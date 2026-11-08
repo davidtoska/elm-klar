@@ -14,7 +14,7 @@ API may change until then. See [ROADMAP.md](ROADMAP.md) for remaining work.
 
 - Building an application: [AI.md](AI.md).
 - Full module reference: [generated documentation](ai/modules/README.md).
-- Complete programs: [example/src/Examples/](example/src/Examples/).
+- Standalone Elm/Go/SQLite applications: [apps/](apps/README.md).
 - Developing the library: [AGENTS.md](AGENTS.md).
 
 After publication, install with `elm install davidtoska/elm-klar`. For now,
@@ -42,8 +42,8 @@ Table.view TableMsg
 The application owns the rows and requests. `Table.remote` presents loading,
 failure, empty, refreshing and retained old data. Stateful components follow the
 Elm Architecture with `State`, `Msg`, `update` and `view`.
-The [application starter](example/src/Examples/Application.elm) shows complete
-wiring for the shell, settings, table, requests and overlays.
+The [Kitchen Sink application](apps/kitchen-sink/README.md) shows complete
+wiring for the shell, settings, table, HTTP requests and overlays.
 
 ## What Klar provides
 
@@ -63,25 +63,31 @@ Use the [generated module index](ai/modules/README.md) for the complete catalog.
 - **Application-owned integration.** Applications may use HTTP, ports and
   JavaScript adapters for persistence and external data at their boundary.
 
-## Run the showcase
+## Run the website and applications
 
 ```bash
 npm install
-npm start
+npm --prefix apps/kitchen-sink ci
+npm --prefix apps/realworld ci
+npm run dev
 ```
 
-Open `http://localhost:8000`. The showcase has live component examples, an
-attribute inspector, complete programs and simulated backend failures.
-Component pages link to the generated API reference instead of separate API tables.
-Press `Ctrl K` for the command palette and `?` for shortcuts.
+Open `http://localhost:8000`. The website introduces the library and provides
+live component demonstrations, an attribute inspector, generated API references
+and documentation for people and agents. Press `Ctrl K` to find a component.
+Local startup also builds and launches Calendar, Kitchen Sink, RealWorld and Harbor as
+separate Go processes, with persistent SQLite databases. Open them from Applications;
+Ctrl+C stops all processes. `npm start` runs the same launcher. To choose another
+port, use `npm run dev -- 8001`. The terminal prints links to Calendar, the company
+workspace, invitations, Google connections, Kitchen Sink and RealWorld; the website's
+Applications page links to them too. See [website/](website/README.md) for static hosting.
 
 Useful walkthroughs:
 
-- [Orders: failure, editing, retry and focus](example/ORDERS.md).
-- [Connected application patterns](example/APPLICATIONS.md).
+- [Application architecture and scenario migration](apps/README.md).
 - [Real Elm/Go/SQLite consumer and its findings](apps/kitchen-sink/README.md).
-- [Go HTTP query and upload contracts](example/HTTP.md).
-- [Process studio and its simulated server](example/WORKFLOWS.md).
+- [RealWorld publishing app with demo identities and consumer findings](apps/realworld/README.md).
+- [Go HTTP query and upload contracts](website/HTTP.md).
 - [Calendar application and its Go/SQLite backend](apps/calendar/README.md).
 
 Run `npm run check` for the repository checks, tests and builds. Browser checks

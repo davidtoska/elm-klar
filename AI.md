@@ -11,18 +11,20 @@ For work on the library itself, read [AGENTS.md](AGENTS.md).
    `whenToUse`, `whenNot`, `quickPath` and `related`.
 3. Read the selected [module references](ai/modules/README.md). They contain
    signatures, defaults, examples and the public contract, generated from Elm docs.
-4. Copy the nearest [complete program](example/src/Examples/). Start with
-   [Application.elm](example/src/Examples/Application.elm) for the shell, routing,
-   settings, table, simulated requests and overlays, or
-   [EditForm.elm](example/src/Examples/EditForm.elm) for a declared form.
+4. Use the [standalone applications](apps/README.md) for complete consumer wiring.
+   [Kitchen Sink](apps/kitchen-sink/README.md) exercises the public API broadly;
+   [Calendar](apps/calendar/README.md) demonstrates an independent product.
+   [RealWorld](apps/realworld/README.md) exercises a publishing community with
+   demo identities; [Harbor](apps/harbor/README.md) is a persistent operations
+   simulation. All use Elm clients, Go HTTP servers and SQLite persistence.
 
 Do not depend on library internals or copy its implementation. The generated
 references are the API guide; the showcase's implementation is not a prerequisite.
 
 For real Go/SQLite integration, see the [kitchen-sink consumer](apps/kitchen-sink/README.md)
 and its [findings and verification limits](apps/kitchen-sink/FINDINGS.md). It exercises
-HTTP queries, form saves and file uploads; the smaller examples use Elm simulators.
-The short [HTTP boundary guide](example/HTTP.md) connects the query wire format,
+HTTP queries, form saves and file uploads.
+The short [HTTP boundary guide](website/HTTP.md) connects the query wire format,
 request tickets, multipart progress, cancellation and persistence to that code.
 
 ## Component conventions
@@ -74,18 +76,18 @@ request tickets, multipart progress, cancellation and persistence to that code.
 
 ## Application frame and common traps
 
-- Follow [Application.elm](example/src/Examples/Application.elm) for `AppShell`:
+- Follow [Kitchen Sink](apps/kitchen-sink/README.md) for `AppShell`:
   its update returns the address, which is where the application learns route changes.
   A leave guard adds the wiring documented in `Klar.LeaveGuard`; see
-  [MultiStep.elm](example/src/Examples/MultiStep.elm).
+  the Forms and Structure scenarios in that application.
 - `Browser.application` and `Browser.document` mount with `Elm.Main.init()`.
   `Browser.element` and `Browser.sandbox` need a node. The shell needs `elm/url`
   as a direct application dependency.
 - Keep a page's `h1` outside remote content so it exists during loading and failure.
   A card or form-section title is an `h2`; nested sections need the right heading level.
 - Retry controls may disappear. Follow the component's documented retry-focus wiring;
-  a retry region needs a stable id. The [Orders walkthrough](example/ORDERS.md)
-  covers the keyboard path through failure and recovery.
+  a retry region needs a stable id. Kitchen Sink exercises failure and recovery
+  against its Go backend.
 - Draw wizard step fields inside `Form.stepBody` so a new step does not reuse the
   focused input from the previous step.
 - In a server table, `AllMatching { except }` is not a list of selected ids.
@@ -101,7 +103,7 @@ request tickets, multipart progress, cancellation and persistence to that code.
 Before publication, pin a checkout or git submodule and include its `src` directory
 in the application's `source-directories`. Elm uses the application's dependencies,
 not the dependencies of the source folder. For a new local app, copy
-[example/elm.json](example/elm.json), change `source-directories` to
+[apps/calendar/elm.json](apps/calendar/elm.json), change `source-directories` to
 `["src", "vendor/klar/src"]` (using your actual checkout path), and remove or adapt
 the test dependencies. Keep its compiler version and direct/indirect dependencies.
 After publication, use `elm install davidtoska/elm-klar` instead.
@@ -109,12 +111,13 @@ After publication, use `elm install davidtoska/elm-klar` instead.
 Compile a program with `elm make src/Main.elm --output=main.js`. For a shell-based
 `Browser.application`, an HTML page only needs `<script src="main.js"></script>`
 and `<script>Elm.Main.init();</script>`; Klar supplies the page styles.
-The [starter's HTML](example/examples/application.html) shows the mounting shape.
+The [calendar HTML](apps/calendar/index.html) shows the mounting shape.
 
 Add `elm/http` or other transport only to your application when needed. Settle
 responses into `Remote`; never put credentials or provider calls in Klar modules.
-The [connected-app guide](example/APPLICATIONS.md) and
-[process studio guide](example/WORKFLOWS.md) explain the simulated server boundaries.
+New repository applications belong in `apps/`, with their own Elm client,
+Go HTTP server and SQLite database. The library website is documentation,
+with isolated component fixtures; it is not an application backend.
 
 For the application's agent instructions, point to this guide, the generated index
 and the relevant complete program. Keep application-specific decisions there;

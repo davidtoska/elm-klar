@@ -5,11 +5,13 @@ elm-stuff/
 # Node tooling
 node_modules/
 
-# Showcase application build output
-/example/main.js
-/example/examples/*.js
-/example/docs.json
-/example/reference/
+# Website build output
+/website/main.js
+/website/docs.json
+/website/reference/
+/website/AI.md
+/website/klar-index.json
+/website/ai/
 
 # Editors and OS
 .idea/

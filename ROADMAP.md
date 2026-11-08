@@ -56,7 +56,7 @@ against the current code before fixing them; a roadmap item is not a confirmed t
 - Resolve the priorities above, then run `npm run check` and `npm run check:compat`.
 - Review the independent [kitchen-sink trial](apps/kitchen-sink/FINDINGS.md),
   resolve confirmed gaps and preserve its distinction between rendering and
-  interaction coverage. Keep the [HTTP integration guide](example/HTTP.md) tied
+  interaction coverage. Keep the [HTTP integration guide](website/HTTP.md) tied
   to the runnable consumer when its application protocol changes.
 - Review README, AI.md, public contracts and the first-release changelog.
 - Publish only at the owner's request, following [AGENTS.md](AGENTS.md#releasing).

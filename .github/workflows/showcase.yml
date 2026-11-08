@@ -1,6 +1,6 @@
-name: Showcase
+name: Website
 
-# Publishes the showcase application (example/) on GitHub Pages.
+# Publishes the static library website on GitHub Pages. Go apps run separately.
 # Turn it on once under Settings > Pages > Source: "GitHub Actions". After that it
 # runs for every release tag, or by hand from the Actions tab.
 
@@ -34,14 +34,15 @@ jobs:
 
       - run: npm ci
 
-      - run: node scripts/build-example.mjs --optimize
+      - run: node scripts/build-website.mjs --optimize
 
       - name: Collect the files of the page
         run: |
           mkdir _site
-          cp example/index.html example/showcase.css example/main.js _site/
-          cp -r example/examples _site/examples
-          cp -r example/reference _site/reference
+          cp website/index.html website/showcase.css website/main.js _site/
+          cp website/playground.js website/AI.md website/klar-index.json _site/
+          cp -r website/ai _site/ai
+          cp -r website/reference _site/reference
 
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -18,20 +18,29 @@ jobs:
 
       # elm, elm-test and elm-format are pinned in package.json
       - run: npm ci
+      - run: npm --prefix apps/kitchen-sink ci
+      - run: npm --prefix apps/realworld ci
+      - run: npx --prefix apps/kitchen-sink playwright install --with-deps chromium
 
       - uses: actions/setup-go@v5
         with:
           go-version-file: apps/calendar/go.mod
-          cache-dependency-path: apps/calendar/go.sum
+          cache-dependency-path: |
+            apps/calendar/go.sum
+            apps/kitchen-sink/go.sum
+            apps/realworld/go.sum
+            apps/harbor/go.sum
 
       - name: Cache Elm packages
         uses: actions/cache@v4
         with:
           path: ~/.elm
-          key: elm-${{ hashFiles('elm.json', 'example/elm.json', 'apps/calendar/elm.json') }}
+          key: elm-${{ hashFiles('elm.json', 'website/elm.json', 'apps/*/elm.json') }}
 
       # stylesheet, icons, docs, API, formatting, tests, the showcase
       - run: npm run check
+        env:
+          PLAYWRIGHT_CHANNEL: chromium
 
   # the previous compiler (0.19.1) and the oldest versions of the dependencies that
   # elm.json allows: a package must build with everything it claims to support
