@@ -1,0 +1,149 @@
+{
+  "method": "Nonblank lines excluding lines beginning // or -- after repository formatters. Main.elm split at view signature; backend files classified by primary responsibility. Mixed-purpose lines are not claimed as exact semantic attribution.",
+  "files": [
+    {
+      "file": "src/Api.elm",
+      "bucket": "boundary adapters",
+      "lines": 155
+    },
+    {
+      "file": "src/Copy.elm",
+      "bucket": "declarative UI",
+      "lines": 126
+    },
+    {
+      "file": "src/Main.elm",
+      "bucket": "lifecycle glue and application types",
+      "lines": 976
+    },
+    {
+      "file": "src/Main.elm",
+      "bucket": "declarative UI",
+      "lines": 419
+    },
+    {
+      "file": "src/WorkflowEditor.elm",
+      "bucket": "boundary adapters",
+      "lines": 79
+    },
+    {
+      "file": "server/administration.go",
+      "bucket": "domain logic",
+      "lines": 146
+    },
+    {
+      "file": "server/catalog.go",
+      "bucket": "boundary adapters",
+      "lines": 208
+    },
+    {
+      "file": "server/commands.go",
+      "bucket": "domain logic",
+      "lines": 935
+    },
+    {
+      "file": "server/commercial.go",
+      "bucket": "domain logic",
+      "lines": 287
+    },
+    {
+      "file": "server/contract.go",
+      "bucket": "boundary adapters",
+      "lines": 36
+    },
+    {
+      "file": "server/execution.go",
+      "bucket": "domain logic",
+      "lines": 675
+    },
+    {
+      "file": "server/files.go",
+      "bucket": "boundary adapters",
+      "lines": 162
+    },
+    {
+      "file": "server/http.go",
+      "bucket": "boundary adapters",
+      "lines": 838
+    },
+    {
+      "file": "server/main.go",
+      "bucket": "boundary adapters",
+      "lines": 55
+    },
+    {
+      "file": "server/preparation.go",
+      "bucket": "domain logic",
+      "lines": 205
+    },
+    {
+      "file": "server/seed.go",
+      "bucket": "tests and fixtures",
+      "lines": 215
+    },
+    {
+      "file": "server/server_test.go",
+      "bucket": "tests and fixtures",
+      "lines": 759
+    },
+    {
+      "file": "server/store.go",
+      "bucket": "boundary adapters",
+      "lines": 314
+    },
+    {
+      "file": "scripts/accounting.mjs",
+      "bucket": "build and verification tooling",
+      "lines": 35
+    },
+    {
+      "file": "scripts/browser.test.mjs",
+      "bucket": "tests and fixtures",
+      "lines": 185
+    },
+    {
+      "file": "scripts/run.mjs",
+      "bucket": "build and verification tooling",
+      "lines": 6
+    },
+    {
+      "file": "scripts/server.mjs",
+      "bucket": "build and verification tooling",
+      "lines": 33
+    },
+    {
+      "file": "public/boot.js",
+      "bucket": "boundary adapters",
+      "lines": 1
+    },
+    {
+      "file": "public/index.html",
+      "bucket": "boundary adapters",
+      "lines": 13
+    }
+  ],
+  "totals": {
+    "boundary adapters": 1861,
+    "declarative UI": 545,
+    "lifecycle glue and application types": 976,
+    "domain logic": 2248,
+    "tests and fixtures": 1159,
+    "build and verification tooling": 74
+  },
+  "sourceHashes": {
+    "klar": "257c0d4f6212c79c5e4274570b0313d3410afb9464ab4e9b5d81ddd18c0d0f7d",
+    "publicDocs": "0a4cf502c5087fb74c1277ee12ac7b119c4284fb77f1e2feb733ceba08b565b6",
+    "spec": "bba901259a4fd8c3a51b803adcb4f146a39598684ca2ea83dd8e217a957c9987",
+    "app": "68a00444e3c491066bf3b3c6087074817e65f26548d57d21ee3f68c146d1a966"
+  },
+  "environment": {
+    "platform": "win32",
+    "release": "10.0.26300",
+    "arch": "x64",
+    "cpus": 12,
+    "memoryGiB": 16,
+    "node": "v24.14.0"
+  },
+  "bundleBytes": 1912130,
+  "limits": "This is implementation accounting, not a preregistered independent builder trial or a standard-profile performance result."
+}

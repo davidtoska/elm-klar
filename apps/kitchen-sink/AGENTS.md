@@ -1,6 +1,6 @@
 # Documentation-only consumer
 
-Use `../../AI.md`, search `../../ai/klar-index.json`, and open only the module documentation needed under `../../ai/modules/`. The complete programs named in `AI.md` under `../../example/src/Examples/` are also permitted guidance. Never open Klar source, private modules or the showcase implementation. Compiler diagnostics are permitted; do not follow them into library implementation.
+Use `../../AI.md`, search `../../ai/klar-index.json`, and open only the module documentation needed under `../../ai/modules/`. The sibling Calendar app is also permitted guidance for complete consumer wiring. Never open Klar source, private modules or the website implementation. Compiler diagnostics are permitted; do not follow them into library implementation.
 
 Keep changes inside this application. Record all discovered library or documentation issues and improvement suggestions in `FINDINGS.md`; do not repair the library during this experiment. Separate confirmed findings from app mistakes and untested assumptions.
 

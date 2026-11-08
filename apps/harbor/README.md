@@ -1,0 +1,172 @@
+# Harbor
+
+A local operations application built with Elm, Klar, Go and SQLite. Customer
+requests lead to independently approved offers, customer acceptance, stock
+allocation, supplier purchases, receipts, site-specific deliveries and settlement.
+Quality holds, revised commitments and rejected AI suggestions have persistent
+business consequences.
+
+The product specification uses **Harbor**. This is a working implementation of
+substantial connected paths, not a claim that every requirement in
+[SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
+[coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
+
+## Run
+
+Install the repository's pinned Elm tools with `npm install` at the repository
+root. Install Go 1.26 or set `KLAR_GO` to its executable. The repository's existing
+bundled Go toolchain is also recognized.
+
+```sh
+# From the repository root:
+npm run harbor
+
+# Or, from apps/harbor:
+npm start
+```
+
+Open **http://127.0.0.1:8084**. To use another port:
+
+```sh
+npm run build
+node scripts/run.mjs --addr 127.0.0.1:8085
+```
+
+Root `npm start` also starts Harbor and prints its link at `/harbor-app/` on the
+website. Each app has a separate loopback origin and its own session cookie.
+
+The only directly required Go package is `modernc.org/sqlite`, pinned to the same
+version as the other repository apps. Its Go transitive dependencies are recorded
+in `go.mod` and `go.sum`. The Elm application uses only official `elm/*` packages
+plus Klar through `../../src`. No new npm dependency, application Node server,
+frontend JavaScript framework, ORM, CSS framework or external AI SDK is used.
+
+## Demo identities and data
+
+Choose Harbor Supply or Cove Equipment, then a named persona. Authentication is
+an explicit synthetic demo facility. The server requires `--demo`, binds only to
+a loopback IP, issues an HttpOnly SameSite=Strict cookie, checks the mutation
+header and Origin, and rechecks current membership inside business transactions.
+This is not production identity integration.
+
+| Persona | Responsibility |
+| --- | --- |
+| Morgan | Requests, quotations and customer records |
+| Noor | Independent commercial review |
+| Riley | Scoped customer offer acceptance and delivery feedback |
+| Lin | Supplier offers and purchasing |
+| Taylor | Independent purchase approval and escalation |
+| Casey | Supplier North's own requests, offers and purchases |
+| Sam | Receiving, allocation, transfers, picking and delivery |
+| Alex | Projects, tasks, bookings and workflow authoring |
+| Jamie | Quality holds, return inspection and incidents |
+| Priya | Invoice matching, credits and simulated settlement |
+| Ellis | Read-only investigation |
+| Drew | Membership, role and connector administration |
+
+Sessions are checked on every read and write. Browser requests carry the expected
+organization and actor, so a cookie changed in another tab cannot silently switch
+an existing workspace. External views exclude draft offers/orders, supplier
+competition, internal notes and internal navigation. Sign out is disabled until
+dirty input is saved as a draft or explicitly discarded.
+
+SQLite lives at `data/harbor.sqlite`. Normal startup seeds only an empty database
+and never resets an existing one. To start a separate disposable learning dataset,
+pass a **new** path with `--db data/my-experiment.sqlite`. Tests create independent
+temporary databases and clean up only their own temporary directories.
+
+The learning seed has two organizations; each contains 30 customers, 12 suppliers,
+250 products, three warehouses, 100 draft orders with six lines each, 1,000 opening
+stock movements, 120 tasks, 150 knowledge records and eight workflow draft
+templates. There are twelve enabled personas per organization. It is a smaller
+development fixture, not the complete small/standard/stress profile in SPEC.
+Fixture identities and business values are deterministic; normal creation and
+audit timestamps use the actual server clock. Dates in the flagship request use
+the specification's October/November 2026 scenario.
+
+## First complete business path
+
+1. Sign in as Morgan. Open the twelve-location request from My work and prepare
+   the quotation with `500` basis points (5%). Its total is NOK 228,000.
+2. Attempt review: the missing contact at location 12 is reported. Open the related
+   Beacon Offices customer, update site 12's contact and access instructions, then
+   return to the quotation and request review.
+3. Sign in as Noor and approve that exact revision. Morgan shares it. Riley accepts
+   it in the customer portal, creating one order and reserving 80 eligible kits.
+4. Lin opens the order and creates a purchase for the 40-unit shortage. Choose
+   Supplier North, enter a unit cost in minor units and a delivery date, then request
+   review. Taylor approves; Lin places the purchase. One durable simulated outbound
+   message is created.
+5. Sam receives 40 units at Oslo central with evidence, then allocates stock from
+   the order. Alex can create the installation project and book its twelve tasks.
+6. Sam prepares ten units for each delivery line, confirms picking, dispatches and
+   records delivery evidence. Held batches are rejected at picking and dispatch.
+7. Priya issues the customer invoice, matches its evidence and records a simulated
+   settlement of `22800000` minor units. The order's financial state reconciles.
+
+The regression suite executes this business chain and a disruption variant with
+105 units on the original date, 15 on approved later site dates, five held units,
+alternative suppliers and a transfer. It does not substitute for the independent
+human/operator trials described in SPEC.
+
+## Connected work
+
+- Supplier requests retain the original offers. Selection checks minimum quantity,
+  shipping charges, product status and delivery constraints. Cross-currency
+  comparison uses the explicitly named illustrative EUR/NOK rate.
+- Order changes have separate commercial, planning and customer decisions against
+  the target revision. The original promise remains in history.
+- Receipts append stock movements; damaged units enter a separate held batch.
+  Partial holds move affected reservations. Transfers become available at their
+  destination only after receipt. Stock counts append adjustments.
+- Returns trace to delivered quantities. Inspection and a finance credit are
+  separate decisions. Duplicate supplier invoice references cannot be matched or
+  paid. Received quantities cap supplier invoice matching.
+- The deterministic assistant prepares suggestions with target/evidence revisions.
+  Incorrect product/total, missing evidence and outdated evidence fixtures cannot
+  apply. Only internal planning notes are an enabled AI mutation in this version.
+- The visual process editor supports ordered nodes, branches and bounded returns.
+  Published definitions are immutable; runs retain their definition snapshot.
+  Human review roles, wait deadlines, pause/resume/cancel and five allowlisted
+  bindings are server enforced. Progress is explicit, transactionally durable
+  advancement; there is no autonomous background worker.
+- Price imports prepare an atomic reviewed plan. Bulk reassignment captures exact
+  task IDs and revisions, retains per-target failures and never reapplies successful
+  assignments. Exports capture an authorized query in one SQLite transaction.
+- Files up to 25 MiB are staged, then explicitly attached. Stopping at staging
+  cannot silently attach a file. Downloads always use attachment disposition;
+  uploaded HTML is not executed.
+
+## Verification
+
+```sh
+npm run verify                  # optimized Elm build, Go tests, Chromium workflows
+node scripts/accounting.mjs    # source buckets, hashes and optimized bundle size
+```
+
+Browser tests use the repository's existing dependency-free Chromium driver. They
+exercise real mouse/key input, dirty navigation, raw input preservation, draft
+recovery, locale switching, a 390px portal, a dropped committed response,
+reconciliation and failed refresh with focus preserved. Expected deliberately
+injected HTTP/network failures are distinguished from unexpected console errors.
+Screenshots are written to ignored `screenshots/` for inspection.
+
+The machine-readable implemented service contract is at `/api/v1/contract`.
+Business commands use `{ id, action, revision, fields }`. `id` identifies the
+logical operation; identical retries replay its stored outcome, and changed content
+under the same key is rejected. `/api/v1/commands/{id}` resolves a missing reply.
+Record details expose the permitted current action schemas; clients never choose
+authority by sending a role flag.
+
+## Layout
+
+```text
+src/                 Elm client, HTTP boundary, labels and workflow adapter
+server/              Go HTTP, authorization, transactions, domain rules and tests
+public/              HTML entry point and mounting script; compiled Elm is ignored
+scripts/             build/run/test tooling, browser checks and code accounting
+SPEC.md              product and independent evaluation destination
+COVERAGE.md          implementation and verification limits by requirement
+FINDINGS.md          observed consumer gaps and application tradeoffs
+ACCOUNTING.json      reproducible source counts and reference hashes
+```

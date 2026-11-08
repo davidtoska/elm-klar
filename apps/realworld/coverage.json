@@ -1,0 +1,21 @@
+{
+  "experiment": "Documentation-only RealWorld consumer",
+  "date": "2026-10-26",
+  "librarySourceRead": false,
+  "libraryChanges": false,
+  "verification": { "appVerify": "passed", "goTests": 11, "browserWorkflows": 18, "allAppsVerify": "passed", "fullRepositoryCheck": "intermittent Workplace logout 401 in parallel batch; isolated rerun passed" },
+  "runtime": { "frontend": "Elm + Klar + official elm/*", "backend": "Go standard library + modernc.org/sqlite", "storage": "SQLite" },
+  "features": [
+    { "feature": "Global feed, topic filters, pagination", "implemented": true, "verified": ["Go filtering/counts/paging", "browser navigation"] },
+    { "feature": "Personal feed and follow/unfollow", "implemented": true, "verified": ["Go feed membership and idempotence", "browser follow controls"] },
+    { "feature": "Favorite/unfavorite and profile favorites", "implemented": true, "verified": ["Go idempotence", "browser add/remove favorites"] },
+    { "feature": "Article CRUD and Markdown", "implemented": true, "verified": ["Go ownership/slug changes/persistence", "browser publish/edit/delete/preview/keyboard formatting"] },
+    { "feature": "Comment create/read/delete", "implemented": true, "verified": ["Go ownership/cascade", "browser post/delete/cancel/focus"] },
+    { "feature": "Profiles and settings", "implemented": true, "verified": ["Go validation and update", "browser field errors/save/reload"] },
+    { "feature": "Login, registration and logout", "implemented": "demo identities", "verified": ["Go cookies/tokens/logout", "browser selection/create/reload/sign out/late session reply"] },
+    { "feature": "Remote loading/failure/empty/refresh/old data", "implemented": true, "verified": ["browser failure injection/retry/focus/content retention/empty feed"] },
+    { "feature": "Unsaved navigation", "implemented": true, "verified": ["browser link/Back/Stay/Leave"], "limit": "In-memory drafts; no reload or crash restoration" },
+    { "feature": "Responsive layout and dark mode", "implemented": true, "verified": ["1440/1024/390 px DOM audits", "screenshots"], "limit": "Chrome only; not a comprehensive contrast or accessibility audit" }
+  ],
+  "excluded": ["JWT/password authentication", "official RealWorld certification", "production security", "cross-browser and screen-reader audit", "load testing", "concurrent edit reconciliation"]
+}

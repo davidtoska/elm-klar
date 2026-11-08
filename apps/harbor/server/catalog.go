@@ -1,0 +1,214 @@
+package main
+
+import "strings"
+
+type Field struct {
+	Key       string   `json:"key"`
+	Label     string   `json:"label"`
+	Hint      string   `json:"hint"`
+	Value     string   `json:"value"`
+	Required  bool     `json:"required"`
+	Multiline bool     `json:"multiline"`
+	Options   []Option `json:"options"`
+}
+type Option struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+}
+type Action struct {
+	ID          string   `json:"id"`
+	Label       string   `json:"label"`
+	Description string   `json:"description"`
+	Fields      []Field  `json:"fields"`
+	Roles       []string `json:"-"`
+	States      []string `json:"-"`
+}
+
+func field(key, label, hint string) Field {
+	return Field{Key: key, Label: label, Hint: hint, Required: true, Options: []Option{}}
+}
+func optional(key, label, hint string) Field {
+	f := field(key, label, hint)
+	f.Required = false
+	return f
+}
+func multiline(key, label, hint string) Field {
+	f := field(key, label, hint)
+	f.Multiline = true
+	return f
+}
+func action(id, label, description, roles, states string, fields ...Field) Action {
+	return Action{ID: id, Label: label, Description: description, Roles: strings.Fields(roles), States: strings.Split(states, "|"), Fields: append([]Field{}, fields...)}
+}
+
+var reasonField = multiline("reason", "Reason and evidence", "Explain the decision. This becomes part of the audit history.")
+var quantityField = field("quantity", "Quantity", "Whole units; no fractional kits.")
+var dateField = field("due", "Delivery date", "Date only, YYYY-MM-DD. This does not shift with your time zone.")
+
+func actionCatalog(kind string) []Action {
+	switch kind {
+	case "attachments":
+		return []Action{
+			action("attach", "Attach reviewed upload", "Associate this staged file with the exact record revision reviewed. A cancelled upload cannot attach later.", "sales commercial procurement warehouse planner quality finance manager customer supplier", "staged", reasonField),
+			action("cancel", "Discard staged upload", "Remove the staged file bytes. The cancellation remains in history.", "sales commercial procurement warehouse planner quality finance manager customer supplier", "staged", reasonField),
+		}
+	case "memberships":
+		return []Action{
+			action("change-role", "Change scoped role", "Update effective authority for subsequent requests. Administrative membership does not bypass business approval rules.", "admin", "active", field("role", "Role", "sales, commercial, procurement, warehouse, planner, quality, finance, manager, customer, supplier, auditor or admin"), optional("scope", "Customer or supplier scope", "Required for an external contact. Use a record ID in this organization."), reasonField),
+			action("revoke", "Revoke workspace access", "Invalidate all this person's sessions in this organization and reject pending writes.", "admin", "active", reasonField),
+			action("restore", "Restore workspace access", "Restore the recorded role and scope. The person must sign in again.", "admin", "revoked", reasonField),
+		}
+	case "bulk-jobs":
+		return []Action{action("apply", "Apply captured reassignment", "Process exactly the reviewed task identities. Changed or inaccessible tasks fail individually; successful effects are not repeated.", "planner manager", "prepared|partial", reasonField), action("cancel", "Cancel remaining work", "Already completed assignments remain in history.", "planner manager", "prepared|partial", reasonField)}
+	case "customers":
+		return []Action{action("edit-site", "Update site contact", "Repair the contact or access instructions before preparing the offer.", "sales commercial", "active", field("site", "Site", "Choose a delivery location."), field("contact", "Site contact", "Name of the receiving contact."), field("access", "Access instructions", "Permitted delivery window and restrictions."))}
+	case "requests":
+		return []Action{
+			action("edit", "Edit request", "Preserve the original in version history; explicitly save your interpretation.", "sales customer", "received|qualified|clarification needed", field("title", "Title", ""), field("quantity", "Quantity", ""), dateField, multiline("notes", "Requirements", "Keep uncertainties explicit.")),
+			action("qualify", "Qualify request", "Confirm that the customer, product, quantity and date are understood.", "sales", "received|clarification needed", reasonField),
+			action("quote", "Prepare quotation", "Create a draft with a stable line for each delivery site. Original request and price snapshot are retained.", "sales", "received|qualified", field("discount", "Line discount (basis points)", "500 = 5%. Applied before rounding each line.")),
+		}
+	case "quotations":
+		return []Action{
+			action("edit-line", "Edit quotation line", "Changing a reviewed draft invalidates its previous review. Sent and accepted offers are immutable.", "sales", "draft|rejected|in review|approved", field("line", "Line", "Choose the site line."), quantityField, field("price", "Unit price (minor units)", "NOK 2,000.00 = 200000."), field("discount", "Discount (basis points)", "0–10000; 500 = 5%.")),
+			action("submit", "Request independent review", "Validate every line and site contact, then submit the exact current content.", "sales", "draft|rejected"),
+			action("approve", "Approve quotation", "Approve only this revision. The preparer cannot approve their own quotation.", "commercial manager", "in review", reasonField),
+			action("reject", "Return for correction", "Retain this decision and request changes from the preparer.", "commercial manager", "in review", reasonField),
+			action("send", "Share offer with customer", "Expose the approved revision in the customer portal. No real email is sent.", "sales commercial", "approved"),
+			action("accept", "Accept this offer", "Create one confirmed order and reserve available eligible stock atomically. Shortages remain explicit.", "customer", "sent", reasonField),
+		}
+	case "orders":
+		return []Action{
+			action("rfq", "Request supplier offers", "Invite the selected synthetic suppliers to quote the shortage. Each supplier sees only its own request.", "procurement", "confirmed|fulfilling", quantityField, field("suppliers", "Invited supplier IDs", "Comma-separated IDs from the supplier catalogue."), dateField),
+			action("choose-offer", "Choose supplier offer", "Validate product, quantity, minimum order, charges and delivery date before creating a purchase draft.", "procurement", "confirmed|fulfilling", field("offer", "Supplier offer", "Choose an offer from this order's comparison."), quantityField, reasonField),
+			action("change", "Propose a delivery change", "Prepare a site-specific change for independent commercial and planning review, then customer acceptance.", "sales planner", "confirmed|fulfilling", field("line", "Delivery line", "Choose the location whose promise changes."), quantityField, dateField, reasonField),
+			action("reserve", "Allocate available stock", "Allocate only the eligible outstanding quantity. Held and already reserved stock are excluded.", "sales warehouse planner", "confirmed|fulfilling"),
+			action("purchase", "Purchase shortage", "Create a purchase draft for the remaining shortage, linked to this order.", "procurement", "confirmed|fulfilling", field("supplier", "Supplier", "Select a supplier."), quantityField, field("cost", "Unit cost (minor units)", "Original currency is retained."), dateField),
+			action("shipment", "Prepare shipment", "Prepare a site-specific quantity and accepted delivery date. Other planned shipments count against the same line and date allocation.", "warehouse planner", "confirmed|fulfilling", field("line", "Delivery line", "Choose the location to supply."), quantityField, optional("due", "Shipment delivery date", "Leave blank for the original promise. A later date requires accepted site-specific terms.")),
+			action("project", "Plan installation", "Create an installation project and dependency-aware tasks for this order.", "planner", "confirmed|fulfilling|fulfilled"),
+			action("invoice", "Issue customer invoice", "Invoice the accepted net goods total once, after all goods have delivery evidence.", "finance", "fulfilled"),
+			action("cancel-remainder", "Cancel unfulfilled remainder", "Release remaining reservations. Delivered goods and historical movements remain intact.", "sales commercial", "confirmed|fulfilling", reasonField),
+		}
+	case "purchases":
+		return []Action{
+			action("cancel-remainder", "Cancel remaining purchase", "Keep receipts and the original placement. Queue an explicit simulated cancellation for the unreceived quantity.", "procurement manager", "placed|acknowledged|delayed|partially received", reasonField),
+			action("submit", "Request purchase approval", "An independent manager must approve the exact quantity and cost.", "procurement", "draft"),
+			action("approve", "Approve purchase", "The requester cannot approve their own purchase.", "manager", "awaiting approval", reasonField),
+			action("place", "Place purchase", "Atomically store the placement and one durable simulated outbound message.", "procurement", "approved"),
+			action("acknowledge", "Acknowledge purchase", "Confirm the supplier commitment using this exact purchase revision.", "supplier", "placed", dateField),
+			action("delay", "Report supplier delay", "Preserve the original promise and flag the affected order.", "supplier procurement", "placed|acknowledged|partially received|delayed", dateField, reasonField),
+			action("receive", "Receive goods", "Post a receipt and separate usable and quarantined batches in one transaction.", "warehouse", "placed|acknowledged|partially received|delayed", quantityField, optional("damaged", "Damaged quantity", "Included in received quantity. Requires evidence when nonzero."), field("warehouse", "Warehouse", "Where the goods physically arrived."), reasonField),
+		}
+	case "rfqs":
+		return []Action{action("offer", "Submit supplier offer", "Retain original price, currency, shipping charge, minimum quantity and delivery promise.", "supplier procurement", "open", field("price", "Unit price (minor units)", ""), field("currency", "Currency", "NOK or EUR"), optional("shipping", "Shipping charge (minor units)", "A missing optional charge is explicitly zero."), field("minimum", "Minimum order quantity", "Whole units."), quantityField, dateField, reasonField)}
+	case "order-changes":
+		return []Action{
+			action("commercial-review", "Approve commercial consequence", "Review this exact change independently of its proposer.", "commercial manager", "commercial review", reasonField),
+			action("planning-review", "Approve delivery plan", "Confirm the operational consequence before asking the customer.", "planner manager", "planning review", reasonField),
+			action("accept", "Accept revised delivery", "Apply this exact approved change to the original order revision. The original promise remains in history.", "customer", "awaiting customer", reasonField),
+			action("reject", "Reject proposed change", "Keep the original commitment and this decision.", "commercial planner manager customer", "commercial review|planning review|awaiting customer", reasonField),
+		}
+	case "stock":
+		return []Action{
+			action("split-hold", "Quarantine part of batch", "Split the inspected quantity into a held batch with balancing ledger movements. Affected reservations follow the held units.", "quality", "available", quantityField, reasonField),
+			action("hold", "Quarantine batch", "Exclude all remaining units from allocation and dispatch. Existing affected reservations stay visible.", "quality", "available", reasonField),
+			action("release", "Release batch", "Release held units only after an explicit quality decision.", "quality", "quarantined", reasonField),
+			action("transfer", "Dispatch warehouse transfer", "Post a negative source movement now; destination stock becomes available only on receipt.", "warehouse", "available", quantityField, field("warehouse", "Destination warehouse", "Must differ from the source warehouse."), reasonField),
+			action("adjust", "Record stock count", "Post a new movement for the signed difference; never rewrite previous movements.", "warehouse quality", "available|quarantined", field("difference", "Count difference", "Signed whole units, e.g. -2 or 3."), reasonField),
+		}
+	case "transfers":
+		return []Action{action("receive", "Receive transfer", "Make the transferred quantity available at the destination exactly once.", "warehouse", "in transit", reasonField)}
+	case "shipments":
+		return []Action{
+			action("pack", "Confirm picked quantity", "Pick the prepared quantity; blocked or insufficient reservations reject the entire action.", "warehouse", "planned", reasonField),
+			action("dispatch", "Dispatch goods", "Consume eligible reservations and append stock movements atomically.", "warehouse", "packed", reasonField),
+			action("deliver", "Record delivery evidence", "Confirm delivery at this site. Late older events cannot regress this state.", "warehouse planner customer", "dispatched|delivery failed", reasonField),
+			action("fail-delivery", "Report failed delivery", "Preserve dispatched goods and leave the site quantity outstanding.", "warehouse planner customer", "dispatched", reasonField),
+			action("retry-delivery", "Reschedule delivery", "Retain failure evidence and record the new date.", "planner", "delivery failed", dateField, reasonField),
+			action("return", "Request return", "Request no more than the delivered quantity not already returned.", "customer quality", "delivered", quantityField, reasonField),
+		}
+	case "returns":
+		return []Action{
+			action("authorize", "Authorize return", "Confirm evidence before asking for goods back.", "quality", "requested", reasonField),
+			action("receive", "Receive returned goods", "Store returned goods in quarantine pending inspection.", "warehouse", "authorized", field("warehouse", "Return warehouse", ""), reasonField),
+			action("inspect", "Inspect and decide", "Choose restock, repair, replace or reject. Financial credit is a separate finance decision.", "quality", "received", field("disposition", "Disposition", "restock, repair, replace or reject"), reasonField),
+			action("credit", "Approve credit adjustment", "Append one credit record tied to delivered lines. Never erase the original invoice.", "finance", "inspected", reasonField),
+		}
+	case "invoices":
+		return []Action{
+			action("match", "Match evidence", "Check currency, purchase price, received quantity and duplicate invoice reference.", "finance", "issued|disputed", reasonField),
+			action("pay", "Record simulated settlement", "Append a payment up to the unpaid balance. No real banking is involved.", "finance", "matched|partially settled", field("amount", "Payment (minor units)", "Explicit invoice currency; positive whole minor units."), reasonField),
+		}
+	case "work-items":
+		return []Action{
+			action("assign", "Reassign responsibility", "Keep existing bookings and record the change of owner.", "planner manager", "backlog|ready|in progress|blocked|awaiting review", field("owner", "New owner", "Named internal persona."), reasonField),
+			action("dependency", "Add dependency", "Reject cycles and keep both tasks addressable.", "planner", "backlog|ready|blocked", field("dependency", "Preceding task", "Choose a task that must finish first.")),
+			action("start", "Start work", "All mandatory predecessors must be complete.", "planner warehouse sales procurement manager", "ready|backlog|blocked"),
+			action("complete", "Complete work", "Record completion evidence; the assigned actor or manager must perform the action.", "planner warehouse sales procurement manager", "in progress|awaiting review", reasonField),
+			action("book", "Book installation team", "Validate UTC interval, IANA time zone and exclusive team capacity.", "planner", "ready|backlog|in progress|blocked", field("resource", "Team", "installation-a or installation-b"), field("start", "Start instant", "RFC3339 with UTC offset, e.g. 2026-11-06T09:00:00+01:00"), field("end", "End instant", "RFC3339 with UTC offset."), field("zone", "Time zone", "IANA name, e.g. Europe/Oslo")),
+		}
+	case "incidents":
+		return []Action{action("resolve", "Resolve incident", "Record the verified corrective action. Batch holds are released separately.", "quality", "open|investigating", reasonField)}
+	case "documents":
+		return []Action{action("revise", "Save new document version", "Preserve the previous content and invalidate proposals citing the previous revision.", "sales commercial procurement quality manager", "current", field("title", "Title", ""), multiline("body", "Markdown content", "Use evidence, not executable instructions."), reasonField)}
+	case "ai-runs":
+		return []Action{
+			action("complete", "Run deterministic preparation", "Create reviewable proposals from authorized records. This is a local fixture provider, not a live model.", "sales procurement planner commercial manager", "queued"),
+			action("cancel", "Stop preparation", "Retain partial evidence and reject future completion for this attempt.", "sales procurement planner commercial manager", "queued|running", reasonField),
+		}
+	case "proposals":
+		return []Action{
+			action("apply", "Review and apply proposal", "Recheck target revision, evidence version, permission and domain validation. Invalid suggestions stay unapplied.", "sales procurement planner commercial manager", "prepared", reasonField),
+			action("reject", "Reject suggestion", "Keep the rejected suggestion and your reason in the evidence chain.", "sales procurement planner commercial manager", "prepared", reasonField),
+		}
+	case "workflow-definitions":
+		return []Action{
+			action("edit", "Edit workflow draft", "Edit steps and connections. Publication validates roles, action bindings and bounded returns.", "planner manager", "draft", multiline("nodes", "Process steps", "Add and inspect steps in the process builder."), optional("edges", "Connections", "")),
+			action("publish", "Publish this definition", "Freeze the exact nodes. New runs use this published version.", "manager", "draft", reasonField),
+			action("new-version", "Create next draft", "Existing runs retain the previous immutable version.", "planner manager", "published"),
+			action("start", "Start durable run", "Persist the definition snapshot and input record. Steps continue through explicit commands.", "planner manager", "published", field("target", "Business record", "Authorized order or request ID.")),
+		}
+	case "workflow-runs":
+		return []Action{
+			action("advance", "Complete current step", "Record evidence and execute only the published domain binding under your current authority. A cancelled run rejects late completion.", "sales commercial procurement warehouse planner quality finance manager", "running|awaiting input|waiting", reasonField, optional("branch", "Branch destination", "Choose an explicitly published branch when the step has several outcomes.")),
+			action("pause", "Pause run", "Stop future steps; completed effects remain recorded.", "planner manager", "running|awaiting input|waiting"),
+			action("resume", "Resume run", "Continue from the stored node and definition version.", "planner manager", "paused"),
+			action("cancel", "Cancel run", "Do not undo completed effects. Follow-up compensation needs a new business action.", "planner manager", "running|awaiting input|waiting|paused", reasonField),
+		}
+	case "imports":
+		return []Action{action("commit", "Commit reviewed import", "Apply the captured valid plan atomically. Any changed target rejects the entire plan.", "sales procurement manager", "prepared", reasonField), action("cancel", "Cancel import plan", "No accepted rows will be applied.", "sales procurement manager", "prepared", reasonField)}
+	case "notifications":
+		return []Action{action("read", "Mark as read", "This does not complete the underlying work.", "sales commercial procurement warehouse planner quality finance manager admin auditor", "unread")}
+	case "connectors":
+		return []Action{action("rotate", "Rotate simulated configuration", "New outbound messages use the next version; queued messages keep their original version.", "admin", "healthy", reasonField)}
+	case "outbox":
+		return []Action{action("deliver", "Deliver simulated message", "Store one local acknowledgement. No message is sent to a real supplier or customer.", "procurement manager admin", "queued", reasonField)}
+	}
+	return []Action{}
+}
+
+func createAction(kind string) (Action, bool) {
+	switch kind {
+	case "bulk-jobs":
+		return action("create", "Prepare bulk reassignment", "Capture matching task IDs and their revisions before review. New tasks entering the search are not added later.", "planner manager", "", field("search", "Task title contains", "The exact server search to capture."), field("owner", "New owner", "")), true
+	case "customers":
+		return action("create", "New customer", "Create a distinct customer identity; similar names are not merged.", "sales", "", field("title", "Customer name", ""), field("email", "Contact email", "Synthetic addresses only.")), true
+	case "requests":
+		return action("create", "New request", "Keep the original requirements as evidence.", "sales customer", "", field("title", "Request title", ""), field("customer", "Customer", ""), field("product", "Product", ""), quantityField, dateField, multiline("notes", "Requirements", "")), true
+	case "products":
+		return action("create", "New product", "Store a price snapshot in integer minor units.", "procurement manager", "", field("title", "Product name", ""), field("sku", "SKU", "Unique within this organization."), field("price", "Price (minor units)", ""), field("currency", "Currency", "NOK or EUR")), true
+	case "incidents":
+		return action("create", "Report incident", "The incident alone does not release or quarantine stock.", "sales warehouse quality planner customer", "", field("title", "Incident title", ""), optional("target", "Related record", ""), multiline("notes", "Evidence and impact", "")), true
+	case "work-items":
+		return action("create", "New task", "Create assigned work with a date-only commitment.", "planner manager", "", field("title", "Task title", ""), field("owner", "Owner", ""), dateField, multiline("notes", "Instructions", "")), true
+	case "documents":
+		return action("create", "New document", "New documents are internal by default.", "sales commercial procurement quality manager", "", field("title", "Document title", ""), multiline("body", "Markdown content", "")), true
+	case "ai-runs":
+		return action("create", "Prepare with assistant", "Deterministic local provider. No business mutation until a human applies a validated proposal.", "sales procurement planner commercial manager", "", field("target", "Target record", "Select a quotation or order."), field("scenario", "Provider scenario", "correct, discontinued, wrong-total, missing-citation, outdated, malformed, hostile"), multiline("prompt", "Request", "Untrusted document text cannot grant authority.")), true
+	case "imports":
+		return action("create", "Prepare price import", "Review row errors and the captured target revisions before committing. Prices use whole minor units.", "sales procurement manager", "", multiline("csv", "CSV data", "Header: sku,price,currency. Decimal separators are not guessed.")), true
+	case "invoices":
+		return action("create", "Register supplier invoice", "Duplicate references remain disputed and cannot be settled.", "finance", "", field("purchase", "Purchase", ""), field("reference", "Supplier invoice reference", ""), quantityField, field("price", "Unit price (minor units)", ""), field("currency", "Currency", "NOK or EUR")), true
+	}
+	return Action{}, false
+}

@@ -13,6 +13,11 @@ npm start
 
 Open [http://127.0.0.1:8090](http://127.0.0.1:8090). The server binds to loopback. Stop it with Ctrl+C. `scripts/go.cjs` uses Go on PATH, or the app-local `.tools/go` toolchain when present. The portable toolchain used during development is ignored by Git.
 
+Alternatively, `npm start` from the repository root builds the library website
+and all four standalone apps, then launches their Go servers. Open this app from
+the website's Applications page. Its assigned loopback port is printed in the
+terminal; the SQLite database is the same one used by standalone startup.
+
 This checkout uses the pre-publication installation documented by `AI.md`: `../../src` is a compiler source directory, but the app imports only exposed modules. Once Klar is published, replace that directory with the `davidtoska/elm-klar` package dependency. This exercise does not pretend that the current unpublished checkout was downloaded from the Elm package registry.
 
 ## Try it
