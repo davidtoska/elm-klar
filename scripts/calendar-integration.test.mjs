@@ -33,7 +33,7 @@ test('mounted calendar supports demo sign-in, event writes, persistence and isol
   const dataFile = path.join(directory, 'showcase.sqlite');
   const request = await host(dataFile);
   const config = await request('/config.json');
-  assert.equal(config.data.demo.length, 3);
+  assert.equal(config.data.demo.length, 6);
   assert.equal((await request('/calendar/v3/users/me/calendarList')).response.status, 401);
   const login = await request('/auth/demo', { method: 'POST', body: { email: 'ada@example.com' } });
   assert.equal(login.response.status, 200);

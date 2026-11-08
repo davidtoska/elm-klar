@@ -7,13 +7,12 @@ module Api exposing
     , aclList
     , calendarList
     , config
+    , connection
     , createCalendar
     , deleteCalendar
     , deleteEvent
     , demoLogin
     , events
-    , googleCalendars
-    , googleEvents
     , googleImport
     , importEvent
     , insertEvent
@@ -28,6 +27,7 @@ module Api exposing
     , register
     , respond
     , unsubscribe
+    , workplace
     )
 
 {-| The requests of the calendar. Everything under `/calendar/v3` has the paths
@@ -46,6 +46,16 @@ import Klar.Remote as Remote exposing (Problem)
 import Task exposing (Task)
 import Url
 import Url.Builder as Builder
+
+
+workplace : String -> String -> Maybe Encode.Value -> Decoder a -> (Result Problem a -> msg) -> Cmd msg
+workplace method path body decoder toMsg =
+    request { method = method, url = "/api/workplace" ++ path, body = body, token = Nothing } toMsg decoder
+
+
+connection : String -> String -> Maybe Encode.Value -> Decoder a -> (Result Problem a -> msg) -> Cmd msg
+connection method path body decoder toMsg =
+    request { method = method, url = "/api/" ++ path, body = body, token = Nothing } toMsg decoder
 
 
 type alias User =
@@ -429,65 +439,6 @@ importEvent calendarId event =
 
 
 -- GOOGLE
-
-
-googleBase : String
-googleBase =
-    "https://www.googleapis.com/calendar/v3"
-
-
-{-| The calendars of the signed-in Google account.
--}
-googleCalendars : String -> (Result Problem (List CalendarEntry) -> msg) -> Cmd msg
-googleCalendars token toMsg =
-    request { method = "GET", url = googleBase ++ "/users/me/calendarList?maxResults=250", body = Nothing, token = Just token }
-        toMsg
-        (Decode.field "items" (Decode.list Gcal.calendarEntryDecoder))
-
-
-{-| Every event of a Google calendar as Google wrote it (all pages, recurring
-events as series and their changed instances).
--}
-googleEvents : String -> String -> Task Problem (List Encode.Value)
-googleEvents token calendarId =
-    let
-        page pageToken collected =
-            task
-                { method = "GET"
-                , url =
-                    googleBase
-                        ++ "/calendars/"
-                        ++ Url.percentEncode calendarId
-                        ++ "/events"
-                        ++ Builder.toQuery
-                            (Builder.string "maxResults" "2500"
-                                :: Builder.string "singleEvents" "false"
-                                :: (case pageToken of
-                                        Just t ->
-                                            [ Builder.string "pageToken" t ]
-
-                                        Nothing ->
-                                            []
-                                   )
-                            )
-                , body = Nothing
-                , token = Just token
-                }
-                (Decode.map2 Tuple.pair
-                    (Decode.field "items" (Decode.list Decode.value))
-                    (Decode.maybe (Decode.field "nextPageToken" Decode.string))
-                )
-                |> Task.andThen
-                    (\( items, next ) ->
-                        case next of
-                            Just t ->
-                                page (Just t) (collected ++ items)
-
-                            Nothing ->
-                                Task.succeed (collected ++ items)
-                    )
-    in
-    page Nothing []
 
 
 {-| Sends the events of a Google calendar to the server, which makes a new

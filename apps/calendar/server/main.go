@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"log"
@@ -43,7 +44,25 @@ func main() {
 	if err = s.initialize(*legacy, *demo); err != nil {
 		log.Fatal(err)
 	}
+	if *demo {
+		var realAccounts int
+		if err = s.db.QueryRow("SELECT count(*) FROM google_accounts WHERE mode='google'").Scan(&realAccounts); err != nil {
+			log.Fatal(err)
+		}
+		if realAccounts > 0 {
+			log.Fatal("This database contains private Google connections; start it without --demo.")
+		}
+	}
 	a := &application{store: s, assets: appDir, prefix: strings.TrimRight(*prefix, "/"), googleClientID: *google, demo: *demo}
+	a.googleSecret = os.Getenv("GOOGLE_CLIENT_SECRET")
+	a.googleRedirect = os.Getenv("GOOGLE_REDIRECT_URI")
+	a.googleKey = os.Getenv("GOOGLE_TOKEN_KEY")
+	if a.googleKey != "" {
+		if _, err := a.credentialCipher(); err != nil {
+			log.Fatal(err)
+		}
+	}
+	go a.pollGoogle(context.Background())
 	listen := *addr
 	if listen == "" {
 		listen = net.JoinHostPort("127.0.0.1", *port)

@@ -9,6 +9,7 @@ import Api exposing (AclRule, User)
 import Browser
 import Browser.Dom as Dom
 import Browser.Navigation as Nav
+import Connections
 import Dict exposing (Dict)
 import File exposing (File)
 import Gcal exposing (AccessRole(..), CalendarEntry, Event, EventTime(..), ResponseStatus(..))
@@ -68,7 +69,7 @@ import Process
 import Task
 import Time
 import Url exposing (Url)
-import Url.Builder as Builder
+import Workplace
 
 
 main : Program () Model Msg
@@ -77,7 +78,16 @@ main =
         { init = init
         , update = update
         , view = view
-        , subscriptions = \_ -> Time.every 30000 Tick
+        , subscriptions =
+            \model ->
+                Sub.batch
+                    [ Time.every 30000 Tick
+                    , if isSignedIn model then
+                        Sub.map (ConnectionsMsg model.workSession) (Connections.subscriptions model.connections)
+
+                      else
+                        Sub.none
+                    ]
         , onUrlRequest = AppShell.onUrlRequest ShellMsg
         , onUrlChange = AppShell.onUrlChange ShellMsg
         }
@@ -89,6 +99,7 @@ main =
 
 type Page
     = CalendarPage
+    | WorkplacePage
     | InvitationsPage
     | ImportPage
 
@@ -159,15 +170,16 @@ type Progress
 
 type alias Model =
     { shell : AppShell.State Page
+    , workplace : Workplace.Model
+    , connections : Connections.Model
+    , workSession : Int
     , page : Page
     , key : Nav.Key
-    , origin : String
     , settings : Settings.Settings
     , zone : Time.Zone
     , zoneName : String
     , now : Time.Posix
     , today : Date
-    , googleClientId : String
     , demoUsers : List User
     , auth : Auth
     , registering : Bool
@@ -200,25 +212,14 @@ type alias Model =
     , fileTarget : Select.State String
     , fileProgress : Progress
     , reply : Maybe ( String, String )
-    , googleToken : Maybe String
-    , googleCalendars : Remote (List CalendarEntry)
-    , googleChosen : List String
-    , googleProgress : Progress
     }
 
 
 init : () -> Url -> Nav.Key -> ( Model, Cmd Msg )
 init _ url key =
     let
-        token =
-            url.fragment |> Maybe.andThen (fragmentParam "access_token")
-
         page =
-            if token /= Nothing then
-                ImportPage
-
-            else
-                pageFromUrl url
+            pageFromUrl url
 
         epoch =
             Date.fromEpochDay 0
@@ -226,13 +227,14 @@ init _ url key =
     ( { shell = AppShell.init { id = "app-shell", key = key, url = url } |> AppShell.setPage (navigation 0) page
       , page = page
       , key = key
-      , origin = originOf url ++ (url.path |> String.split "/" |> List.reverse |> List.drop 1 |> List.reverse |> String.join "/")
       , settings = Settings.default
+      , workplace = Workplace.init
+      , connections = Connections.init
+      , workSession = 0
       , zone = Time.utc
       , zoneName = "UTC"
       , now = Time.millisToPosix 0
       , today = epoch
-      , googleClientId = ""
       , demoUsers = []
       , auth = Checking
       , registering = False
@@ -265,10 +267,6 @@ init _ url key =
       , fileTarget = Select.init "import-target" |> Select.setValue (Just "primary")
       , fileProgress = Idle
       , reply = Nothing
-      , googleToken = token
-      , googleCalendars = NotAsked
-      , googleChosen = []
-      , googleProgress = Idle
       }
     , Cmd.batch
         [ Task.perform GotZone Time.here
@@ -276,12 +274,6 @@ init _ url key =
         , Task.perform Tick Time.now
         , Api.me GotMe
         , Api.config GotConfig
-        , case token of
-            Just t ->
-                Cmd.batch [ Nav.replaceUrl key "#/import", Api.googleCalendars t GotGoogleCalendars ]
-
-            Nothing ->
-                Cmd.none
         ]
     )
 
@@ -328,47 +320,12 @@ emptyCalendarForm =
     }
 
 
-originOf : Url -> String
-originOf url =
-    (case url.protocol of
-        Url.Http ->
-            "http://"
-
-        Url.Https ->
-            "https://"
-    )
-        ++ url.host
-        ++ (case url.port_ of
-                Just p ->
-                    ":" ++ String.fromInt p
-
-                Nothing ->
-                    ""
-           )
-
-
-fragmentParam : String -> String -> Maybe String
-fragmentParam name fragment =
-    String.split "&" fragment
-        |> List.filterMap
-            (\pair ->
-                case String.split "=" pair of
-                    [ k, v ] ->
-                        if k == name then
-                            Url.percentDecode v
-
-                        else
-                            Nothing
-
-                    _ ->
-                        Nothing
-            )
-        |> List.head
-
-
 pageFromUrl : Url -> Page
 pageFromUrl url =
     case url.fragment of
+        Just "/workplace" ->
+            WorkplacePage
+
         Just "/invitations" ->
             InvitationsPage
 
@@ -387,18 +344,22 @@ pageKeys =
                 CalendarPage ->
                     "calendar"
 
+                WorkplacePage ->
+                    "workplace"
+
                 InvitationsPage ->
                     "invitations"
 
                 ImportPage ->
                     "import"
         )
-        [ CalendarPage, InvitationsPage, ImportPage ]
+        [ CalendarPage, WorkplacePage, InvitationsPage, ImportPage ]
 
 
 navigation : Int -> List (SideNav.Entry Page msg)
 navigation invitations =
     [ SideNav.item pageKeys { key = CalendarPage, label = "Calendar", href = "#/" } |> SideNav.withIcon Icon.calendar
+    , SideNav.item pageKeys { key = WorkplacePage, label = "Company workspace", href = "#/workplace" }
     , SideNav.item pageKeys { key = InvitationsPage, label = "Invitations", href = "#/invitations" }
         |> SideNav.withIcon Icon.mail
         |> (if invitations > 0 then
@@ -407,7 +368,7 @@ navigation invitations =
             else
                 identity
            )
-    , SideNav.item pageKeys { key = ImportPage, label = "Import", href = "#/import" } |> SideNav.withIcon Icon.upload
+    , SideNav.item pageKeys { key = ImportPage, label = "Connections and import", href = "#/import" } |> SideNav.withIcon Icon.upload
     ]
 
 
@@ -417,6 +378,8 @@ navigation invitations =
 
 type Msg
     = NoOp
+    | WorkplaceMsg Int Workplace.Msg
+    | ConnectionsMsg Int Connections.Msg
     | ShellMsg AppShell.Msg
     | ToastMsg Toast.Msg
     | Tick Time.Posix
@@ -511,14 +474,6 @@ type Msg
     | GotFileImport (Result Problem Int)
     | AnswerInvitation Event ResponseStatus
     | GotInvitationImport Event ResponseStatus (Result Problem Int)
-    | GotGoogleCalendars (Result Problem (List CalendarEntry))
-    | ChooseGoogle String Bool
-    | ImportGoogle
-    | GotGoogleImport (Result Problem (List Api.GoogleImport))
-
-
-
--- UPDATE
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -534,24 +489,26 @@ update msg model =
             in
             case address of
                 Just url ->
-                    if String.contains "access_token=" (Maybe.withDefault "" url.fragment) then
-                        ( { model | shell = shell }, Cmd.map ShellMsg cmd )
+                    let
+                        page =
+                            pageFromUrl url
+                    in
+                    ( { model | page = page, shell = AppShell.setPage (navigation (inviteCount model)) page shell }
+                    , Cmd.batch
+                        [ Cmd.map ShellMsg cmd
+                        , if not (isSignedIn model) then
+                            Cmd.none
 
-                    else
-                        let
-                            page =
-                                pageFromUrl url
-                        in
-                        ( { model | page = page, shell = AppShell.setPage (navigation (inviteCount model)) page shell }
-                        , Cmd.batch
-                            [ Cmd.map ShellMsg cmd
-                            , if page == CalendarPage then
-                                scrollToMorning
+                          else if page == CalendarPage then
+                            Cmd.batch [ scrollToMorning, Api.calendarList GotCalendars ]
 
-                              else
-                                Cmd.none
-                            ]
-                        )
+                          else if page == InvitationsPage then
+                            loadInvites model
+
+                          else
+                            Cmd.none
+                        ]
+                    )
 
                 Nothing ->
                     ( { model | shell = shell }, Cmd.map ShellMsg cmd )
@@ -620,10 +577,32 @@ update msg model =
                     ( model, Cmd.none )
 
         GotConfig (Ok config) ->
-            ( { model | googleClientId = config.googleClientId, demoUsers = config.demo }, Cmd.none )
+            ( { model | demoUsers = config.demo }, Cmd.none )
 
         GotConfig (Err _) ->
             ( model, Cmd.none )
+
+        WorkplaceMsg session inner ->
+            if session /= model.workSession || not (isSignedIn model) then
+                ( model, Cmd.none )
+
+            else
+                let
+                    ( workplace, cmd ) =
+                        Workplace.update inner model.workplace
+                in
+                ( { model | workplace = workplace }, Cmd.map (WorkplaceMsg session) cmd )
+
+        ConnectionsMsg session inner ->
+            if session /= model.workSession || not (isSignedIn model) then
+                ( model, Cmd.none )
+
+            else
+                let
+                    ( connections, cmd ) =
+                        Connections.update inner model.connections
+                in
+                ( { model | connections = connections }, Cmd.map (ConnectionsMsg session) cmd )
 
         DemoLogin email ->
             ( { model | authBusy = True, authProblem = Nothing }, Api.demoLogin email GotAuth )
@@ -670,7 +649,7 @@ update msg model =
             ( model, Api.logout SignedOutDone )
 
         SignedOutDone _ ->
-            ( { model | auth = SignedOut, calendars = Loading, events = Dict.empty, invites = Loading, people = [] }, Cmd.none )
+            ( { model | auth = SignedOut, calendars = Loading, events = Dict.empty, invites = Loading, people = [], workplace = Workplace.init, connections = Connections.init, workSession = model.workSession + 1 }, Cmd.none )
 
         GotCalendars result ->
             let
@@ -1252,7 +1231,11 @@ update msg model =
             case ( form.entry, Select.value form.shareWith ) of
                 ( Just entry, Just email ) ->
                     ( { model | calendarForm = { form | busy = True } }
-                    , Api.aclInsert entry.id { email = email, role = Gcal.accessRoleFromString form.shareRole } (GotAclChange << Result.map (\_ -> ()))
+                    , Api.connection "POST"
+                        "collaboration/share"
+                        (Just (Encode.object [ ( "calendarId", Encode.string entry.id ), ( "email", Encode.string email ), ( "role", Encode.string form.shareRole ) ]))
+                        (Decode.succeed ())
+                        GotAclChange
                     )
 
                 _ ->
@@ -1433,67 +1416,6 @@ update msg model =
         GotInvitationImport _ _ (Err problem) ->
             ( { model | fileProgress = ImportFailed (Api.message problem) }, Cmd.none )
 
-        GotGoogleCalendars result ->
-            ( { model | googleCalendars = Remote.fromResult result }, Cmd.none )
-
-        ChooseGoogle id on ->
-            ( { model
-                | googleChosen =
-                    if on then
-                        id :: List.filter ((/=) id) model.googleChosen
-
-                    else
-                        List.filter ((/=) id) model.googleChosen
-              }
-            , Cmd.none
-            )
-
-        ImportGoogle ->
-            case ( model.googleToken, Remote.toMaybe model.googleCalendars ) of
-                ( Just token, Just calendars ) ->
-                    let
-                        chosen =
-                            List.filter (\c -> List.member c.id model.googleChosen) calendars
-                    in
-                    ( { model | googleProgress = Working }
-                    , chosen
-                        |> List.map (\entry -> Api.googleEvents token entry.id |> Task.andThen (Api.googleImport entry))
-                        |> Task.sequence
-                        |> Task.attempt GotGoogleImport
-                    )
-
-                _ ->
-                    ( model, Cmd.none )
-
-        GotGoogleImport (Ok results) ->
-            ( { model
-                | googleProgress =
-                    Done
-                        (results
-                            |> List.map (\r -> "“" ++ r.summary ++ "”: " ++ String.fromInt r.imported ++ " events")
-                            |> String.join ", "
-                            |> (\s -> "Imported " ++ s ++ ".")
-                        )
-                , googleChosen = []
-              }
-            , Cmd.none
-            )
-                |> andThen reloadAll
-
-        GotGoogleImport (Err problem) ->
-            ( { model
-                | googleProgress =
-                    ImportFailed
-                        (if Remote.kind problem == Remote.unauthorized then
-                            "Google did not accept the access any longer. Connect again."
-
-                         else
-                            Api.message problem
-                        )
-              }
-            , Cmd.none
-            )
-
 
 
 -- UPDATE HELPERS
@@ -1547,8 +1469,18 @@ isSignedIn model =
 
 signedIn : User -> Model -> ( Model, Cmd Msg )
 signedIn user model =
-    ( { model | auth = SignedIn user, calendars = Loading }
-    , Cmd.batch [ Api.calendarList GotCalendars, Api.people GotPeople, loadInvites model, scrollToMorning ]
+    let
+        ( workplace, cmd ) =
+            Workplace.load Workplace.init
+
+        session =
+            model.workSession + 1
+
+        ( connections, connectionCmd ) =
+            Connections.load Connections.init
+    in
+    ( { model | auth = SignedIn user, calendars = Loading, workplace = workplace, connections = connections, workSession = session }
+    , Cmd.batch [ Api.calendarList GotCalendars, Api.people GotPeople, loadInvites model, scrollToMorning, Cmd.map (WorkplaceMsg session) cmd, Cmd.map (ConnectionsMsg session) connectionCmd ]
     )
 
 
@@ -1737,7 +1669,7 @@ nextHour model =
 
 inviteCount : Model -> Int
 inviteCount model =
-    List.length (pendingInvites model)
+    List.length (pendingInvites model) + Connections.unread model.connections
 
 
 pendingInvites : Model -> List Event
@@ -2131,6 +2063,9 @@ view model =
             ( _, CalendarPage ) ->
                 periodTitle model ++ " · Calendar"
 
+            ( _, WorkplacePage ) ->
+                "Company workspace · Northstar"
+
             ( _, InvitationsPage ) ->
                 "Invitations · Calendar"
 
@@ -2152,7 +2087,7 @@ view model =
                 AppShell.view
                     [ AppShell.state ShellMsg model.shell
                     , AppShell.settings model.settings
-                    , AppShell.brand (AppShell.brandLink { name = "Calendar", href = "#/", logo = Nothing })
+                    , AppShell.brand (AppShell.brandLink { name = "Northstar", href = "#/workplace", logo = Nothing })
                     , AppShell.sidebar (viewSidebar model)
                     , AppShell.userName user.name
                     , AppShell.userRole user.email
@@ -2168,6 +2103,9 @@ view model =
                     [ case model.page of
                         CalendarPage ->
                             viewCalendarPage model
+
+                        WorkplacePage ->
+                            Workplace.view model.workplace |> Html.map (WorkplaceMsg model.workSession)
 
                         InvitationsPage ->
                             viewInvitations model
@@ -2187,13 +2125,13 @@ viewAuth : Model -> Html Msg
 viewAuth model =
     Layout.container [ Layout.maxWidth 440, Layout.padding 8 ]
         [ Layout.stack [ Layout.gap 4 ]
-            [ Text.title "Calendar"
-            , Text.secondary "Your calendars, shared calendars and invitations, in the format of Google Calendar."
+            [ Text.title "Northstar"
+            , Text.secondary "A company workspace with 5,006 employees, 30,000 tasks, projects, approvals and shared calendars."
             , if List.isEmpty model.demoUsers then
                 Html.text ""
 
               else
-                Card.view [ Card.title "Try it as", Card.subtitle "Demo people, no password needed." ]
+                Card.view [ Card.title "Try it as", Card.subtitle "Ada: administrator · Bob and Dana: managers · Cleo and Frida: employees · Evan: auditor. No password needed." ]
                     [ Layout.stack [ Layout.gap 2 ]
                         (List.map
                             (\u ->
@@ -2302,9 +2240,9 @@ viewSidebar model =
             List.filter (\c -> c.accessRole /= Owner) calendars
     in
     Layout.stack [ Layout.gap 4, Layout.padding 3 ]
-        [ Button.view [ Button.primary, Button.block, Button.icon Icon.plus, Button.onClick OpenNew, Button.id "create-event-side" ] "Create event"
+        [ AppShell.sideNav ShellMsg [ SideNav.entries (navigation (inviteCount model)), SideNav.ariaLabel "Pages" ] model.shell
+        , Button.view [ Button.primary, Button.block, Button.icon Icon.plus, Button.onClick OpenNew, Button.id "create-event-side" ] "Create event"
         , Calendar.view MiniMsg [ Calendar.ariaLabel "Go to date", Calendar.size Theme.Small ] (Calendar.setToday model.today model.mini)
-        , AppShell.sideNav ShellMsg [ SideNav.entries (navigation (inviteCount model)), SideNav.ariaLabel "Pages" ] model.shell
         , calendarSection "My calendars"
             (Just (Button.iconOnly [ Button.ghost, Button.small, Button.onClick OpenNewCalendar, Button.id "new-calendar" ] Icon.plus "New calendar"))
             mine
@@ -2998,7 +2936,7 @@ viewSharing model entry =
                 |> List.filter (\p -> p.email /= me && not (List.member p.email shared))
                 |> List.map (\p -> Select.option p.email p.name |> Select.withDescription p.email)
     in
-    Card.view [ Card.title "Share with people", Card.subtitle "As in Google Calendar: see only free/busy, see all details, make changes, or manage sharing." ]
+    Card.view [ Card.title "Share with people", Card.subtitle "Sharing sends an invitation. The recipient accepts in Invitations before access is granted." ]
         [ Layout.stack [ Layout.gap 3 ]
             (RemoteView.view [ RemoteView.onRetry (OpenCalendarSettings entry) ]
                 form.acl
@@ -3168,6 +3106,7 @@ viewInvitations model =
             [ PageHeader.title "Invitations"
             , PageHeader.subtitle "Events others have invited you to, from today and a year ahead."
             ]
+        , Connections.viewInbox model.connections |> Html.map (ConnectionsMsg model.workSession)
         , Html.div []
             (RemoteView.view [ RemoteView.onRetry Reload ]
                 model.invites
@@ -3285,81 +3224,14 @@ viewImport : Model -> Html Msg
 viewImport model =
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
-            [ PageHeader.title "Import"
+            [ PageHeader.title "Connections and import"
             , PageHeader.subtitle "From Google Calendar, from a calendar file, or from an invitation that came by email."
             ]
         , Layout.grid [ Layout.minColumn 420, Layout.gap 4 ]
-            [ viewGoogleImport model
+            [ Connections.viewGoogle model.connections |> Html.map (ConnectionsMsg model.workSession)
             , viewFileImport model
             ]
         ]
-
-
-viewGoogleImport : Model -> Html Msg
-viewGoogleImport model =
-    Card.view [ Card.title "Google Calendar", Card.subtitle "Reads your Google calendars (read only) and copies each into a new calendar here, with its repeating events." ]
-        [ case model.googleToken of
-            Nothing ->
-                if model.googleClientId == "" then
-                    Alert.viewWith [ Alert.tone Theme.Info, Alert.title "Not set up yet" ]
-                        [ Text.paragraph "The server needs an OAuth client id from Google Cloud: start it with GOOGLE_CLIENT_ID set (see apps/calendar/README.md). Until then, export the calendar from Google (Settings, Import and export) and import the .ics file here."
-                        ]
-
-                else
-                    Layout.stack [ Layout.gap 3 ]
-                        [ Text.paragraph "You are sent to Google to allow read access, and come back here with the list of your calendars."
-                        , case Link.external (googleAuthUrl model) of
-                            Just target ->
-                                Button.view [ Button.primary, Button.icon Icon.calendar, Button.href target ] "Connect Google Calendar"
-
-                            Nothing ->
-                                Text.muted "The Google sign-in address could not be made."
-                        ]
-
-            Just _ ->
-                Layout.stack [ Layout.gap 3 ]
-                    (RemoteView.view []
-                        model.googleCalendars
-                        (\calendars ->
-                            [ Layout.stack [ Layout.gap 2 ]
-                                (List.map
-                                    (\c ->
-                                        Checkbox.view
-                                            [ Checkbox.label c.summary
-                                            , Checkbox.hint (roleText c.accessRole)
-                                            , Checkbox.checked (List.member c.id model.googleChosen)
-                                            , Checkbox.onCheck (ChooseGoogle c.id)
-                                            , Checkbox.id ("google-" ++ domId c.id)
-                                            ]
-                                    )
-                                    calendars
-                                )
-                            , Button.view
-                                [ Button.primary
-                                , Button.icon Icon.download
-                                , Button.onClick ImportGoogle
-                                , Button.disabled (List.isEmpty model.googleChosen)
-                                , Button.loading (model.googleProgress == Working)
-                                ]
-                                (Format.plural Locale.en (List.length model.googleChosen) { one = "Import 1 calendar", other = "Import " ++ String.fromInt (List.length model.googleChosen) ++ " calendars" })
-                            ]
-                        )
-                        ++ [ viewProgress model.googleProgress ]
-                    )
-        ]
-
-
-googleAuthUrl : Model -> String
-googleAuthUrl model =
-    "https://accounts.google.com/o/oauth2/v2/auth"
-        ++ Builder.toQuery
-            [ Builder.string "client_id" model.googleClientId
-            , Builder.string "redirect_uri" (model.origin ++ "/")
-            , Builder.string "response_type" "token"
-            , Builder.string "scope" "https://www.googleapis.com/auth/calendar.readonly"
-            , Builder.string "include_granted_scopes" "true"
-            , Builder.string "state" "import"
-            ]
 
 
 viewProgress : Progress -> Html Msg

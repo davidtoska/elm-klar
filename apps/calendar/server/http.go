@@ -33,9 +33,11 @@ func sendError(w http.ResponseWriter, err error) {
 }
 
 type application struct {
-	store                          *store
-	assets, prefix, googleClientID string
-	demo                           bool
+	store                                   *store
+	assets, prefix, googleClientID          string
+	demo                                    bool
+	googleSecret, googleRedirect, googleKey string
+	googleAPI, googleTokenURL               string
 }
 
 type request struct {
@@ -101,6 +103,14 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+	}
+	if len(parts) >= 2 && parts[0] == "api" && parts[1] == "workplace" {
+		a.serveWorkplace(w, q)
+		return
+	}
+	if len(parts) >= 2 && parts[0] == "api" && (parts[1] == "connections" || parts[1] == "collaboration") {
+		a.serveConnections(w, q)
+		return
 	}
 	tx, err := a.store.db.Begin()
 	if err != nil {
@@ -177,7 +187,7 @@ func (a *application) route(q *request) (any, error) {
 		people := []object{}
 		if a.demo {
 			for _, person := range d.Users {
-				if strings.HasSuffix(person.Email, "@example.com") {
+				if demoWorkRoles[person.Email] != "" {
 					people = append(people, publicUser(person))
 				}
 			}
@@ -188,12 +198,15 @@ func (a *application) route(q *request) (any, error) {
 		switch {
 		case p[1] == "demo" && m == "POST":
 			person := d.findUser(str(b["email"]))
-			if !a.demo || person == nil || !strings.HasSuffix(person.Email, "@example.com") {
+			if !a.demo || person == nil || demoWorkRoles[person.Email] == "" {
 				return nil, apiError(404, "notFound", "Not Found")
 			}
 			a.session(q, person)
 			return publicUser(person), nil
 		case p[1] == "register" && m == "POST":
+			if a.demo && strings.HasSuffix(strings.ToLower(strings.TrimSpace(str(b["email"]))), "@example.test") {
+				return nil, apiError(400, "invalid", "Directory-only demo employees cannot register. Use a demo sign-in identity.")
+			}
 			if strings.TrimSpace(str(b["name"])) == "" {
 				return nil, apiError(400, "invalid", "Write your name.")
 			}
@@ -506,14 +519,18 @@ func (a *application) events(q *request, calID string, c *calendar) (any, error)
 			return (query.Get("showDeleted") == "true" || str(ev["status"]) != "cancelled") && overlaps(ev, cal, min, max) && (query.Get("iCalUID") == "" || str(ev["iCalUID"]) == query.Get("iCalUID")) && textMatches(ev, term)
 		}
 		items := []object{}
-		for _, ev := range c.Events {
+		displayed := c.Events
+		if c.External {
+			displayed = googleProjection(c)
+		}
+		for _, ev := range displayed {
 			if keep(ev, c) {
 				items = append(items, viewEvent(ev, c, u, zone, role))
 			}
 		}
 		if calID == u.Email {
 			for _, other := range sortedCalendars(d) {
-				if other.ID == calID {
+				if other.ID == calID || other.External {
 					continue
 				}
 				for _, ev := range other.Events {
@@ -560,6 +577,9 @@ func (a *application) events(q *request, calID string, c *calendar) (any, error)
 		found, err := d.locate(u, calID, p[5])
 		if err != nil {
 			return nil, err
+		}
+		if found.cal.External && m != "GET" {
+			return nil, apiError(403, "forbidden", "Google mirrors are read only. Make changes in Google Calendar.")
 		}
 		switch m {
 		case "GET":

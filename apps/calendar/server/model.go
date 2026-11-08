@@ -382,6 +382,9 @@ func (d *state) locate(u *user, calID, eventID string) (foundEvent, error) {
 	}
 	if calID == u.Email {
 		for _, other := range sortedCalendars(d) {
+			if other.External {
+				continue
+			}
 			if ev := other.Events[eventID]; ev != nil && isAttendee(ev, u) {
 				role := roleOf(other, u)
 				if roleRank[role] < 3 {

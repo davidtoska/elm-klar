@@ -10,11 +10,11 @@ import { browser } from './lib/browser.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-test('calendar: showcase mount, real HTTP save, keyboard focus and persisted session', { timeout: 90000 }, async t => {
+test('calendar: showcase mount, real HTTP save, keyboard focus and persisted session', { timeout: 120000 }, async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'klar-calendar-browser-'));
-  const child = spawn(process.execPath, ['scripts/serve-example.mjs', '0', '--no-build'], {
+  const child = spawn(process.execPath, ['scripts/serve-website.mjs', '0', '--no-build'], {
     cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-    env: { ...process.env, KLAR_CALENDAR_SHOWCASE_DB: path.join(directory, 'calendar.sqlite'), KLAR_CALENDAR_LEGACY_JSON: '' },
+    env: { ...process.env, KLAR_CALENDAR_SHOWCASE_DB: path.join(directory, 'calendar.sqlite'), KLAR_CALENDAR_LEGACY_JSON: '', KLAR_KITCHEN_SINK_DB: path.join(directory, 'consumer.sqlite'), KLAR_REALWORLD_DB: path.join(directory, 'realworld.sqlite') },
   });
   let output = '';
   child.stdout.on('data', data => { output += data; });
@@ -26,7 +26,8 @@ test('calendar: showcase mount, real HTTP save, keyboard focus and persisted ses
     fs.rmSync(directory, { recursive: true, force: true });
   });
   const base = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Showcase startup timed out: ' + output)), 30000);
+    // The shared launcher builds and seeds three independent Go applications.
+    const timer = setTimeout(() => reject(new Error('Showcase startup timed out: ' + output)), 60000);
     child.once('error', error => { clearTimeout(timer); reject(error); });
     child.once('exit', code => { clearTimeout(timer); reject(new Error(`Showcase exited (${code}): ${output}`)); });
     child.on('message', message => { if (message?.type === 'ready') { clearTimeout(timer); resolve(message.url.replace(/\/$/, '')); } });
@@ -38,7 +39,7 @@ test('calendar: showcase mount, real HTTP save, keyboard focus and persisted ses
   const reference = await fetch(base + '/reference/Klar.Calendar.html');
   assert.equal(reference.status, 200);
   assert.ok((await reference.text()).includes('Klar.Calendar'));
-  await b.wait('!!document.querySelector(\'iframe[src="/calendar-app/"]\')?.contentDocument?.body.innerText.includes("ada@example.com")', 'calendar iframe served through the Go proxy');
+  await b.wait('!!document.querySelector(\'a[href="/calendar-app/"]\')', 'standalone calendar application link');
   await b.navigate(base + '/calendar-app/');
   await b.click('button', 'Ada Lovelace (ada@example.com)');
   await b.wait('!!document.querySelector("#create-event")');

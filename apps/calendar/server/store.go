@@ -21,6 +21,7 @@ type user struct {
 }
 
 type calendar struct {
+	External    bool              `json:"external,omitempty"`
 	ID          string            `json:"id"`
 	Etag        string            `json:"etag"`
 	Summary     string            `json:"summary"`
@@ -66,6 +67,10 @@ CREATE TABLE IF NOT EXISTS events (calendar_id TEXT NOT NULL, id TEXT NOT NULL, 
 CREATE TABLE IF NOT EXISTS preferences (email TEXT NOT NULL, calendar_id TEXT NOT NULL, record TEXT NOT NULL CHECK(json_valid(record)), PRIMARY KEY(email,calendar_id));
 CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, email TEXT NOT NULL);`)
 	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err = s.initializeConnections(); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -230,6 +235,13 @@ func saveState(tx *sql.Tx, d *state) error {
 }
 
 func (s *store) initialize(legacy string, demo bool) error {
+	if err := s.initializeCalendar(legacy, demo); err != nil {
+		return err
+	}
+	return s.initializeWorkplace(demo)
+}
+
+func (s *store) initializeCalendar(legacy string, demo bool) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err

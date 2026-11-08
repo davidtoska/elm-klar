@@ -1,0 +1,179 @@
+# Building Northstar as a Klar client
+
+This is a consumer experiment, extended from the existing calendar application.
+The new workplace was built from `AI.md` and generated public references in
+`ai/modules/`. Klar implementation source was not read or edited. Existing
+calendar application code was read and reused. Compiler and repository checks
+necessarily compile the library; that is distinct from inspecting its source.
+
+## Scope and data
+
+- Elm client, ordinary HTTP, Go server, SQLite. No Node application server.
+- Six sign-in personas, 5,006 directory employees, 30,000 seeded work items,
+  twelve projects and eight departments. Synthetic employees cannot sign in.
+- Eight department calendars with 2,400 dated meetings, plus the inherited personal
+  calendars, recurrence and sharing examples. Some meetings invite the employee personas.
+- Assignment, reassignment, checklists, comments, two sequential independent
+  approval steps, rejection with a reason and reopening.
+- Organization roles, independent calendar ACLs, a searchable employee directory,
+  project aggregates and transactional audit history.
+- A task can create a deadline event and invite its assignee through the existing
+  calendar and RSVP protocol. This is an explicit, one-time scheduling operation.
+
+## What worked from the public documentation
+
+The first optimized build succeeded without inspecting component source after
+fixing ordinary Elm syntax in the application. The generated signatures were
+sufficient for AppShell composition, Tabs, server Table, Select with server search,
+DatePicker, RemoteView, Form.Layout, Form.Submission and ApprovalFlow.
+
+`Remote.refresh` and `Remote.settle` keep the old SQL page while a new request is
+running or fails. Request counters discard older query replies. A separate
+session generation in Main discards workplace messages from a previous login.
+Submission tickets handle writes; domain versions handle competing editors.
+Mutation controls stay unavailable until the refreshed version has arrived.
+Checklist changes send the desired boolean value rather than blindly toggling it.
+
+The browser exercise caught a focus mistake in the application: native disabled
+controls lose focus while a request runs. The public Checkbox reference explicitly
+documents `readOnly` with `onCheck`, and the Button reference documents
+`ariaDisabled`. Using those APIs preserves the focus target. The checkbox handler
+also ignores the unchanged value emitted by a read-only checkbox. This was a
+consumer wiring correction, not a library defect.
+
+`Table.server`, `Table.query` and the generated reference's server checklist make
+the transport boundary understandable. Sorting and pagination are SQL operations,
+not sorting one downloaded page and pretending it represents the full dataset.
+The application uses a fixed page size of 25 and safe, whitelisted SQL sort names.
+Search treats SQL wildcard characters as literal text and binds query parameters.
+
+ApprovalFlow is useful as a projection of stored server decisions. It does not
+claim to authorize the action: the Go server checks the actor's current role,
+the active step, the assignee and prior decisions in the write transaction.
+
+## Friction and suggested library work
+
+| Observation | Application response | Suggested library/documentation work |
+| --- | --- | --- |
+| The existing calendar has its own `Grid.elm`; the public Calendar reference describes a date-selection calendar, rather than a day/week employee scheduling surface. | Keep the existing app-owned time grid; deadline scheduling creates all-day events. | Consider a public scheduling grid with typed event/resource identities, keyboard movement, overlaps, selection and bounded visible ranges. The month/date picker should stay a separate concept. |
+| ApprovalFlow takes concrete approvers, but this company authorizes a role pool: any independent manager, then any independent administrator. | Adapt each role seat to the eligible viewer until a real decision identifies its actor. The server remains authoritative. | Document role-pool adaptation, or consider named approval groups without invented person identities. This is a modeling limitation of this composition, not a verified implementation defect. |
+| Role checks and calendar ACLs are separate. A manager can assign work and still be unable to write to another person's calendar. | SQL supplies only writable calendar options; Go checks ACLs again before inserting an event. | Add a consumer example showing organization permissions composed with resource permissions. Do not embed business authorization in Klar. |
+| A deadline, a calendar event, an invitation and an approval are different domain objects. No component synchronizes them. | Keep the relation in SQL and create task link, event and audit entry in one transaction. | Add a calendar-plus-workflow recipe; keep synchronization policy at the application boundary. |
+| A large directory cannot be one static Select.options list. | Server-search Select returns at most 25 employees and drops old search replies. | Include a complete Go/SQL remote-picker recipe, especially selected-label retention and retry behavior. |
+| A reusable save lifecycle still needs application-specific correlation, versions and retry policy. | Use Form.Submission plus HTTP request and task versions, and preserve the user's draft on failure. | A concise recipe connecting Submission tickets, HTTP 409 and a reload/reapply interaction would reduce client wiring. |
+
+These are proposals from consuming the documented API. They are not claims
+about how Klar is implemented. No library change was made to accommodate the app.
+
+## Scale architecture and measured limits
+
+Workplace endpoints read a single authenticated session and bounded SQL pages.
+They deliberately bypass the inherited calendar server's whole-calendar state
+loader. The directory is separate from login accounts, so adding 5,000 employees
+does not create 5,000 password hashes or expose 5,000 dummy sign-in buttons.
+
+SQLite indexes cover due order and status/assignee/project plus due order. The
+server tests check the assignee query plan uses `work_task_assignee`. Snapshot
+statistics and project summaries are real SQL aggregates over the full corpus.
+One local test run measured approximately 150 ms for a 30,000-task snapshot,
+including the page and aggregates. This is a single functional measurement on a
+development machine, not a concurrency benchmark or a capacity guarantee.
+
+SQLite currently serializes requests through one connection and immediate
+transactions. Search uses escaped LIKE, not full-text search. Pagination uses
+OFFSET; deep pages and substring searches are future profiling targets. JSON
+stores task detail while indexed scalar columns drive queries. Audit responses
+are bounded to the most recent fifty entries. These choices demonstrate tens of
+thousands of rows; they do not establish million-row or multi-region readiness.
+The current task page includes the full detail of its 25 records. High-activity
+tasks would need a separate detail endpoint and paginated comments before their
+individual histories grow very large.
+
+The inherited calendar API still loads its calendar aggregate, expands recurrence
+in Elm, and has no resource/room capacity planning. Scaling the task register does
+not prove the calendar will handle thousands of simultaneously displayed calendars.
+That is a separate follow-up experiment rather than a hidden success claim.
+
+## Product boundaries
+
+This is a runnable dummy company application, not production enterprise software.
+It is a single-company workspace: staff and auditors can read its work register;
+departments are organization metadata, not tenant or confidentiality boundaries.
+No SSO, MFA, outgoing email, background reminders, attachments, holiday calendars,
+or shift optimization is implemented. Google one-way synchronization and calendar-sharing notifications are now implemented; see [GOOGLE-CALENDAR.md](GOOGLE-CALENDAR.md) for their verification and remaining live-account checks.
+
+The six seeded personas use four permission classes: administrator, manager,
+employee and auditor. Role changes are persisted and checked on every action;
+an administrator cannot remove their own access. Directory-only staff can receive
+assigned work, but have no login accounts. Registration cannot claim their reserved
+demo addresses. Provisioning real accounts for them is outside this experiment.
+
+Scheduling creates an all-day deadline event, with the calendar's ordinary guest
+RSVP. It does not reserve working hours, enforce free/busy capacity or continuously
+synchronize later task/event edits.
+Reassigning a scheduled task does update its linked invitation in the same SQL
+transaction; the manager also needs write permission to that calendar.
+Approval actors cannot approve their own work, and a single actor cannot satisfy
+both steps. A manager-owned item may therefore
+need the second manager persona for the first approval.
+
+Task creation has no network idempotency key. A manual retry after a lost success
+response could duplicate a newly created task; versioned task actions and the
+schedule-once guard prevent the corresponding duplicate mutations. Account
+provisioning remains the inherited registration flow; role editing is not an
+external employee invitation service.
+
+## Verification
+
+The complete `npm run check` passed: 11,473 library tests, 165 website tests,
+11 calendar Elm tests, compiler checks, Go/SQLite and HTTP integration tests,
+all three repository browser scenarios, public-import checks and Kitchen Sink's
+own verification. The workplace browser scenario runs at 1024px and checks the
+six-person login surface, large-data search, assignment, scheduling, checklists,
+independent approvals and valid ARIA references. It is not a load test or a
+transport-outage browser test. The final remote-picker retry wiring was also
+compiled with optimization and format-validated.
+
+`npm run test:calendar-server` includes real Go HTTP/SQLite tests. Workplace tests
+cover dataset counts, bounded pages, composed filters, literal wildcard searches,
+employee lookup, query plans, reopen without reseeding, role changes, read-only
+auditors, invalid transitions, checklist requirements, independent approvals,
+rejection, optimistic conflicts, concurrent writes, calendar ACLs and guest RSVP.
+
+`npm run test:workplace` builds Elm and runs the real-browser workplace scenario.
+The root `test:browser` also includes this scenario. The calendar's existing Elm,
+HTTP and browser suites remain part of the repository check sequence. See the
+README for commands and the final validation results reported with this change.
+
+
+## Calendar-sharing and Google integration follow-up
+
+This iteration used public Klar documentation and application code only. The new
+`Connections.elm` consumer uses `Remote.refresh/settle` for retained inbox/status data,
+`RemoteView` retry regions and `Form.Submission` for consent/sync actions. No library
+changes were made. Session generations prevent old users' replies from entering a
+new session, and request tickets invalidate reads superseded by a mutation.
+
+The useful product change is a consent lifecycle rather than instant sharing:
+pending invitation, recipient notification, accept/decline/cancel, atomic ACL change,
+and sender notification. A retry cannot duplicate an invitation or acceptance
+notification. Google calendars have a separate read-only/private lifecycle; remote
+guest lists must not be interpreted as local invitations. This was an application
+boundary issue found and fixed during the experiment, not a Klar defect.
+
+The application owns the polling schedule, visible-tab subscription, OAuth grant,
+refresh, encrypted storage, pagination, cursor integrity, lease and retry policy.
+Klar remains transport neutral. `Form.Submission` and retained `Remote` data were
+sufficient for this interface; a documented recipe for background job status and
+polling would reduce consumer work. The calendar grid and recurrence expansion still
+belong to the application; a reusable scheduler/time-grid remains a library gap.
+
+[GOOGLE-CALENDAR.md](GOOGLE-CALENDAR.md) records the implemented contract and tests,
+the fake-provider versus real-account distinction, the private launcher and the
+pending Google consent checklist. Do not equate the 5,006-person SQL fixture with a
+load-tested Google polling installation or production enterprise readiness.
+
+Follow-up verification: the full Go server suite and process-level HTTP integration,
+all 11 calendar Elm tests, all three calendar/workplace/connections browser scenarios,
+`npm run check:quick`, consumer import checks and `git diff --check` passed. The full
+repository test command was not repeated for this application-only iteration.

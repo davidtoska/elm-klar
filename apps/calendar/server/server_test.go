@@ -96,7 +96,7 @@ func TestMountedDemoPersistenceAndIsolation(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "showcase.sqlite")
 	h := host(t, file, "/calendar-app", true, "")
 	config, _ := h.call("GET", "/config.json", "", nil, 200)
-	check(t, len(objects(config["demo"])) == 3, "three demo identities")
+	check(t, len(objects(config["demo"])) == 6, "six demo identities")
 	h.call("GET", "/calendar/v3/users/me/calendarList", "", nil, 401)
 	_, login := h.call("POST", "/auth/demo", "", object{"email": "ada@example.com"}, 200)
 	cookie := strings.Split(login.Header.Get("Set-Cookie"), ";")[0]
@@ -390,5 +390,5 @@ func TestDemoCanSeedAnEmptyLegacyStore(t *testing.T) {
 	}
 	h := host(t, filepath.Join(directory, "demo.sqlite"), "", true, legacy)
 	config, _ := h.call("GET", "/config.json", "", nil, 200)
-	check(t, len(objects(config["demo"])) == 3, "explicit demo mode seeds a wholly empty legacy store")
+	check(t, len(objects(config["demo"])) == 6, "explicit demo mode seeds a wholly empty legacy store")
 }
