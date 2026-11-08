@@ -4,8 +4,8 @@
 //   node scripts/check-ai-md.mjs
 //
 // Keep AI.md short and check local links in the hand-written guides.
-// The generated index owns module coverage. Complete programs live in
-// example/src/Examples/ and are compiled by build-example.mjs; any complete
+// The generated index owns module coverage. Complete consumers live in
+// apps/ and are compiled by build-apps.mjs; any complete
 // Markdown programs are compiled by check-ai-names.mjs.
 //
 // It is part of `npm run check:ai-docs`, next to the staleness check of the generated files.
@@ -34,7 +34,7 @@ function checkLinks(file) {
     if (!fs.existsSync(path.resolve(root, path.dirname(file), link))) problems.push(`${file}: the link ${link} points at nothing`);
   }
 }
-const guides = ['AI.md', 'README.md', 'AGENTS.md', 'CLAUDE.md', 'ROADMAP.md', 'CHANGELOG.md', 'example/APPLICATIONS.md', 'example/WORKFLOWS.md', 'example/ORDERS.md', 'example/HTTP.md', 'apps/calendar/README.md'];
+const guides = ['AI.md', 'README.md', 'AGENTS.md', 'CLAUDE.md', 'ROADMAP.md', 'CHANGELOG.md', 'website/README.md', 'website/HTTP.md', 'apps/README.md', 'apps/calendar/README.md', 'apps/kitchen-sink/README.md', 'apps/realworld/README.md', 'apps/realworld/FINDINGS.md'];
 for (const file of guides) checkLinks(file);
 
 if (problems.length > 0) {

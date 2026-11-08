@@ -60,12 +60,12 @@ export function targetsFor(root, component) {
   const api = new Map(publicAttributes(librarySource).map(a => [a.name, a]));
   if (!api.size) return [];
   const method = 'klar' + component.replaceAll('.', '');
-  const catalog = fs.readFileSync(path.join(root, 'example/src/Page/Gallery/Catalog.elm'), 'utf8');
+  const catalog = fs.readFileSync(path.join(root, 'website/src/Page/Gallery/Catalog.elm'), 'utf8');
   const owner = [...catalog.slice(catalog.indexOf('components section =')).matchAll(/\b(\w+) ->\s*\[([^\]]*)\]/g)].find(match => match[2].includes(JSON.stringify(component)))?.[1];
   const functions = new Map();
   const targets = [];
   const renderers = new Map(signatures(librarySource).filter(sig => /(?:Html|Overlay) msg$/.test(sig.type)).map(sig => [sig.name, arrows(sig.type).slice(0, -1).findIndex(type => /^List \(?Attribute\b/.test(type))]).filter(([, index]) => index >= 0));
-  for (const file of walk(path.join(root, 'example/src/Page')).filter(f => f.endsWith('.elm'))) {
+  for (const file of walk(path.join(root, 'website/src/Page')).filter(f => f.endsWith('.elm'))) {
     const source = normal(fs.readFileSync(file, 'utf8'));
     const module = /^module ([\w.]+)/.exec(source)?.[1];
     const alias = new RegExp('^import Klar\\.' + component.replaceAll('.', '\\.') + '(?: as (\\w+))?\\b', 'm').exec(source);
@@ -141,7 +141,7 @@ export function targetsFor(root, component) {
       const sections = [...body.matchAll(/Doc\.configuredSection \w+\s*\[([^\]]*)\]/g)];
       const relevance = (module === 'Page.Gallery.' + owner || module.startsWith('Page.Gallery.' + owner + '.') ? 1000 : 0) + (sections.length ? sections.some(section => section[1].includes(JSON.stringify(component))) ? 2000 : -4000 : 0);
       const arguments_ = viewArguments(source, ts, start, aliasName, component, librarySource);
-      targets.push({ id, module, domain: owner, function: fn?.name || '', label: `${module.replace('Page.Gallery.', '')} · ${fn?.name} · ${targets.filter(t => t.module === module && t.function === fn?.name).length + 1}`, file: path.relative(path.join(root, 'example'), file).replaceAll(path.sep, '/'), alias: aliasName, imports, constructors, options, arguments: arguments_, relevance, start: ts[start].start, end: ts[last].end, keeps, source });
+      targets.push({ id, module, domain: owner, function: fn?.name || '', label: `${module.replace('Page.Gallery.', '')} · ${fn?.name} · ${targets.filter(t => t.module === module && t.function === fn?.name).length + 1}`, file: path.relative(path.join(root, 'website'), file).replaceAll(path.sep, '/'), alias: aliasName, imports, constructors, options, arguments: arguments_, relevance, start: ts[start].start, end: ts[last].end, keeps, source });
       i = last;
     }
   }
@@ -227,8 +227,8 @@ export function createCompiler(root) {
       const target = targetsFor(root, input.component).find(t => t.id === input.target);
       if (!target) throw Error('The selected target no longer exists. Reload its context.');
       const patched = patchTarget(target, input.component, input.expressions || {}, input.imports, input.definitions);
-      fs.cpSync(path.join(root, 'example/src'), path.join(workspace, 'src'), { recursive: true });
-      const outline = JSON.parse(fs.readFileSync(path.join(root, 'example/elm.json'), 'utf8'));
+      fs.cpSync(path.join(root, 'website/src'), path.join(workspace, 'src'), { recursive: true });
+      const outline = JSON.parse(fs.readFileSync(path.join(root, 'website/elm.json'), 'utf8'));
       outline['source-directories'] = ['src', path.join(root, 'src').replaceAll(path.sep, '/')];
       fs.writeFileSync(path.join(workspace, 'elm.json'), JSON.stringify(outline));
       fs.writeFileSync(path.join(workspace, target.file), patched);
@@ -269,7 +269,7 @@ export function createCompiler(root) {
 
 function previewMain(root, input, domain) {
   const module = 'Page.Gallery.' + domain;
-  const source = fs.readFileSync(path.join(root, 'example/src', ...module.split('.')) + '.elm', 'utf8');
+  const source = fs.readFileSync(path.join(root, 'website/src', ...module.split('.')) + '.elm', 'utf8');
   const api = new Map(signatures(source).map(s => [s.name, s.type]));
   const args = type => arrows(type).slice(0, -1).map(type => ({ 'Config.Config': 'configuration', 'Config': 'configuration', 'Locale': 'Locale.en', 'Settings': 'Settings.default', 'Model': 'model', 'Msg': 'msg' })[type] || type).join(' ');
   const init = 'Demo.init ' + args(api.get('init'));

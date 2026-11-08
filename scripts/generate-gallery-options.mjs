@@ -95,7 +95,7 @@ const renderers=['Button','Badge','Tag','Alert'].map(name=>{
   const type = arrows(entries.find(e=>e.name===name).attributes[0].type).at(-1);
   return `${name.toLowerCase()}View : Config -> List (Klar${name}.${type}) -> String -> Html.Html msg\n${name.toLowerCase()}View config attributes original =\n    Klar${name}.view attributes (Config.get config ${q(name)} "content" |> Maybe.withDefault original)`;
 });
-const catalog = fs.readFileSync(path.join(root, 'example/src/Page/Gallery/Catalog.elm'), 'utf8');
+const catalog = fs.readFileSync(path.join(root, 'website/src/Page/Gallery/Catalog.elm'), 'utf8');
 // Include pure helpers and icon groups too: checking attributes alone silently
 // missed exposed modules with no Attribute type.
 const missingPages = modules.filter(module => !catalog.includes(q(module === 'Klar' ? module : module.slice(5))));
@@ -106,7 +106,7 @@ const require = createRequire(import.meta.url);
 const formatBinary = require('../node_modules/elm-format/binary.js')();
 const formatted = spawnSync(formatBinary, ['--stdin'], { input: output, encoding: 'utf8' });
 if (formatted.status !== 0) throw Error(formatted.stderr || 'Could not format gallery options');
-const target = path.join(root,'example/src/Showcase/Options.elm');
+const target = path.join(root,'website/src/Showcase/Options.elm');
 if (process.argv.includes('--check')) {
   if (fs.readFileSync(target,'utf8').replaceAll('\r\n','\n') !== formatted.stdout.replaceAll('\r\n','\n')) {
     console.error('Gallery controls are stale. Run npm run gen:gallery.');

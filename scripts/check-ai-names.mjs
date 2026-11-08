@@ -10,7 +10,7 @@
 //    elm.json's exposed modules and a name that module exposes (value, type, constructor). The
 //    names in `import Klar.X exposing (...)` lines are checked the same way.
 // 2. PROGRAMS. A fenced elm block that starts with `module` in those documents is a complete
-//    program: it is compiled in a scratch project (the dependencies of example/elm.json).
+//    program: it is compiled in a scratch project (the dependencies of website/elm.json).
 //    Blocks that are fragments are skipped.
 // 3. DUPLICATES. Two complete programs in one document must not declare the same top-level name
 //    in different modules of one file set; two fragment blocks of AI.md must not
@@ -265,7 +265,7 @@ for (const [file, list] of fragmentsByFile) {
 let compiled = 0;
 if (programs.length > 0) {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'klar-ai-names-'));
-  const elmJson = JSON.parse(fs.readFileSync(path.join(root, 'example', 'elm.json'), 'utf8'));
+  const elmJson = JSON.parse(fs.readFileSync(path.join(root, 'website', 'elm.json'), 'utf8'));
   elmJson['source-directories'] = ['.', path.join(root, 'src')];
   fs.writeFileSync(path.join(workspace, 'elm.json'), JSON.stringify(elmJson, null, 4));
   programs.forEach((p, i) => {

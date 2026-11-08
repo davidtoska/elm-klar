@@ -41,11 +41,19 @@ export async function browser() {
   }
   try {
     const activePort = path.join(profile, 'DevToolsActivePort');
-    for (let attempt = 0; !fs.existsSync(activePort); attempt++) {
+    let port;
+    for (let attempt = 0; !port; attempt++) {
       if (attempt > 200 || child.exitCode !== null) throw new Error('Chromium did not start.');
-      await delay(50);
+      try {
+        // On Windows the file may exist before Chromium releases its write lock.
+        const lines = fs.readFileSync(activePort, 'utf8').split('\n');
+        const candidate = Number(lines[0]);
+        if (lines.length > 1 && Number.isInteger(candidate) && candidate > 0 && candidate <= 65535) port = candidate;
+      } catch (error) {
+        if (!['ENOENT', 'EBUSY', 'EPERM', 'EACCES'].includes(error.code)) throw error;
+      }
+      if (!port) await delay(50);
     }
-    const port = fs.readFileSync(activePort, 'utf8').split('\n')[0];
     const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
     socket = new WebSocket(targets.find(target => target.type === 'page').webSocketDebuggerUrl);
     await once(socket, 'open');

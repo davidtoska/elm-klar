@@ -30,11 +30,11 @@ test('every public attribute module has an editable compilation target', () => {
 
 test('source injection replaces the original typed attribute, preserving the real working tree', () => {
   const target = targetsFor(root, 'Button')[0];
-  const before = fs.readFileSync(path.join(root, 'example', target.file), 'utf8');
+  const before = fs.readFileSync(path.join(root, 'website', target.file), 'utf8');
   const source = patchTarget(target, 'Button', { onClick: 'Button.onClick (PlaygroundObserved "custom" [ "payload" ])' });
   assert.match(source, /\| PlaygroundObserved String \(List String\)/);
   assert.match(source, /Debug.log "__klar_playground_callback__"/);
-  assert.equal(fs.readFileSync(path.join(root, 'example', target.file), 'utf8'), before);
+  assert.equal(fs.readFileSync(path.join(root, 'website', target.file), 'utf8'), before);
   assert.throws(() => patchTarget(target, 'Button', { notAnAttribute: 'Button.primary' }), /Unknown attribute/);
 });
 

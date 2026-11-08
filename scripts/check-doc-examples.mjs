@@ -219,7 +219,7 @@ blocks.forEach((b, i) => {
 const workspace = path.join(os.tmpdir(), 'klar-doc-examples-ws');
 fs.mkdirSync(workspace, { recursive: true });
 const dir = path.join(workspace);
-const elmJson = JSON.parse(fs.readFileSync(path.join(root, 'example', 'elm.json'), 'utf8'));
+const elmJson = JSON.parse(fs.readFileSync(path.join(root, 'website', 'elm.json'), 'utf8'));
 elmJson['source-directories'] = ['src', path.relative(workspace, path.join(root, 'src')).split(path.sep).join('/')];
 fs.writeFileSync(path.join(dir, 'elm.json'), JSON.stringify(elmJson, null, 4));
 
