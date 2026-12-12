@@ -214,7 +214,8 @@ view attributes data =
                                     Html.strong [] [ Html.text item.title ]
                             , Html.p [ Internal.cls [ "klar-workbench__prose" ] ] [ Html.text item.body ]
                             , Html.div [ Internal.cls [ "klar-workbench__meta" ] ]
-                                [ Html.text (Settings.dateTime (Settings.withLocale c.locale c.settings) item.at ++ " ")
+                                [ Html.text (Settings.dateTime (Settings.withLocale c.locale c.settings) item.at)
+                                , Html.span [ Attr.attribute "aria-hidden" "true" ] [ Html.text "\u{00A0}·\u{00A0}" ]
                                 , if item.unread then
                                     Html.strong [] [ Html.text (pick "Unread" "Ulest") ]
 

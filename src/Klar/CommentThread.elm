@@ -10,7 +10,7 @@ module Klar.CommentThread exposing
 failed posting, refreshes and late acknowledgements.
 
 Use when: people discuss a case, order or document and need replies in context.
-Do not use when: the content records immutable system changes; use `Klar.AuditLog`.
+Do not use when: the content records immutable system changes (use `Klar.AuditLog`), or the comments are a flat list with no replies, such as the comments under an article (compose [Klar.RemoteView](Klar-RemoteView) with [Klar.Card](Klar-Card)).
 Quick path: `comment`, `init`, `update`, `view`, `acknowledge`
 
     import Klar.CommentThread as Thread

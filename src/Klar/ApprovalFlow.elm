@@ -420,6 +420,15 @@ give to `viewer`.
 
     ApprovalFlow.approver ada (ApprovalFlow.approved { at = Just time, comment = Nothing })
 
+`who` need not be a person. For a role pool ("any manager may approve") there is
+no named group: make one seat per required decision, with your own type such as
+`Seat = Person UserId | RoleSeat String`, show the role name for `RoleSeat` in the
+function you give `view`, and let the step's `Quorum` count seats. While a seat is
+open, pass the eligible viewer as that seat (`viewer (Just (RoleSeat "Manager"))`)
+so the buttons appear for them; once someone has decided, show them as `Person`.
+The library does not know who belongs to the role, so your server stays the
+authority on who may decide.
+
 -}
 approver : approver -> Decision -> Approver approver
 approver who decision =
