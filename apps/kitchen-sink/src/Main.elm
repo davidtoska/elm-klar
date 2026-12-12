@@ -1562,7 +1562,21 @@ receive value model =
 
     else if id == "restore" then
         if ok then
-            ( { model | text = read "text" Decode.string model.text, checked = read "checked" Decode.bool model.checked, slider = read "slider" Decode.float model.slider, history = History.init (read "note" Decode.string (History.present model.history)), settings = model.settings |> Settings.withTheme (read "theme" Decode.string "klar" |> Theme.fromKey |> Maybe.withDefault Theme.klar) |> Settings.withMode (read "mode" Decode.string "light" |> Theme.modeFromKey |> Maybe.withDefault Theme.Light) }, Cmd.none )
+            ( { model
+                | text = read "text" Decode.string model.text
+                , checked = read "checked" Decode.bool model.checked
+                , slider = read "slider" Decode.float model.slider
+                , history =
+                    -- A late reply must not throw away an edit (and its undo steps) made meanwhile.
+                    if History.canUndo model.history || History.canRedo model.history then
+                        model.history
+
+                    else
+                        History.init (read "note" Decode.string (History.present model.history))
+                , settings = model.settings |> Settings.withTheme (read "theme" Decode.string "klar" |> Theme.fromKey |> Maybe.withDefault Theme.klar) |> Settings.withMode (read "mode" Decode.string "light" |> Theme.modeFromKey |> Maybe.withDefault Theme.Light)
+              }
+            , Cmd.none
+            )
 
         else
             ( model, Cmd.none )
