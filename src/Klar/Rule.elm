@@ -203,6 +203,7 @@ import Json.Encode as Encode
 import Klar.Date as Date exposing (Date)
 import Klar.Format as Format
 import Klar.Ids as Ids exposing (Ids)
+import Klar.Internal.Number as Number
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Rule.Vocabulary as Vocabulary exposing (FieldKind(..))
 import Klar.Search as Search
@@ -354,7 +355,8 @@ a row only satisfies `IsEmpty`, `IsNot` and `NotBetween`.
     Rule.numberField "total" "Total" (.total >> Just)
 
 Operands are read with `parseNumber`, so a decimal comma and separators between
-the thousands work.
+the thousands work, and a number that is ten in one language and ten thousand in
+another (`10.000`) is refused rather than guessed.
 
 -}
 numberField : String -> String -> (row -> Maybe Float) -> Field row
@@ -1507,7 +1509,8 @@ renumber start rule =
 
 
 {-| Reads a number the way people type it, with a decimal point or comma and
-with separators between the thousands. Empty or unreadable text is `Nothing`.
+with separators between the thousands. Empty or unreadable text is `Nothing`, and
+so is text that is a number in one language and another number in another.
 
     Rule.parseNumber "12.5" -- Just 12.5
 
@@ -1521,9 +1524,13 @@ with separators between the thousands. Empty or unreadable text is `Nothing`.
 
     Rule.parseNumber "-3" -- Just -3
 
+    Rule.parseNumber "10.000" -- Nothing (ten, or ten thousand?)
+
     Rule.parseNumber "ten" -- Nothing
 
-The rules:
+A rule is kept and read again later, by people who may write numbers another way,
+so its operands are read without a language, and a rule means the same to all of
+them:
 
   - Spaces, also non-breaking ones, separate thousands and are ignored. A
     leading `-` or `+` is the sign, and so is the minus sign `−` (U+2212) that
@@ -1534,190 +1541,18 @@ The rules:
   - A separator that occurs more than once separates thousands, again in groups
     of three digits: "1,234,567" and "1.234.567" are 1234567, "1.2.3" is not a
     number.
-  - A single separator is a decimal separator: "12.5", "12,5", "1234.567". The
-    exception is a point with one to three digits before it and exactly three
-    digits after it, such as "1.234" or "12.500". That is ambiguous, and the point
-    is read as a thousands separator: 1234 and 12500. A comma in the same
-    position stays a decimal comma, as it always was: "1,234" is 1.234. A leading
-    zero is never a group of thousands, so "0.125" is 0.125.
+  - A single separator is a decimal separator: "12.5", "12,5", "1234.567",
+    "0.125". The exception is a point or a comma with one to three digits before
+    it and exactly three after it, such as "1.234", "1,234" or "12.500": that is a
+    thousand times more in English than in Norwegian (or the other way round), so
+    it is not read. `validate` says how to write it instead.
   - An exponent such as "1e3" is read too. Other text ("12kg", "0x10"),
     "Infinity" and numbers too large for a `Float` are `Nothing`.
 
 -}
 parseNumber : String -> Maybe Float
 parseNumber text =
-    let
-        -- no spaces, and the minus sign U+2212 that Klar.Format writes is a "-"
-        compact =
-            text
-                |> String.trim
-                |> String.filter (\char -> not (isSpaceChar char))
-                |> String.replace "−" "-"
-    in
-    case readSeparated compact of
-        Just number ->
-            Just number
-
-        Nothing ->
-            -- whatever else Elm can read, like "1e3" (a comma still means a point)
-            compact
-                |> String.replace "," "."
-                |> String.toFloat
-                |> Maybe.andThen finiteNumber
-
-
-isSpaceChar : Char -> Bool
-isSpaceChar char =
-    char == ' ' || char == '\u{00A0}' || char == '\u{202F}' || char == '\u{2009}'
-
-
-finiteNumber : Float -> Maybe Float
-finiteNumber number =
-    if isNaN number || isInfinite number then
-        Nothing
-
-    else
-        Just number
-
-
-{-| An optional sign and digits with points and commas. `Nothing` for text that
-looks like something else, and for separators in the wrong places.
--}
-readSeparated : String -> Maybe Float
-readSeparated compact =
-    let
-        ( negative, unsigned ) =
-            case String.uncons compact of
-                Just ( '-', rest ) ->
-                    ( True, rest )
-
-                Just ( '+', rest ) ->
-                    ( False, rest )
-
-                _ ->
-                    ( False, compact )
-    in
-    if String.all (\char -> Char.isDigit char || char == '.' || char == ',') unsigned then
-        plainNumber unsigned
-            |> Maybe.andThen String.toFloat
-            |> Maybe.andThen finiteNumber
-            |> Maybe.map
-                (\number ->
-                    if negative then
-                        negate number
-
-                    else
-                        number
-                )
-
-    else
-        Nothing
-
-
-{-| The digits with a decimal point, as `String.toFloat` reads them: "1,234.5"
-becomes "1234.5".
--}
-plainNumber : String -> Maybe String
-plainNumber unsigned =
-    case ( String.indexes "." unsigned, String.indexes "," unsigned ) of
-        ( [], [] ) ->
-            if unsigned == "" then
-                Nothing
-
-            else
-                Just unsigned
-
-        ( [ _ ], [] ) ->
-            oneSeparator "." True unsigned
-
-        ( [], [ _ ] ) ->
-            oneSeparator "," False unsigned
-
-        ( _ :: _ :: _, [] ) ->
-            thousandGroups "." unsigned
-
-        ( [], _ :: _ :: _ ) ->
-            thousandGroups "," unsigned
-
-        ( points, commas ) ->
-            -- both kinds: the last separator is the decimal one
-            if lastIndex points > lastIndex commas then
-                withThousands "." "," unsigned
-
-            else
-                withThousands "," "." unsigned
-
-
-lastIndex : List Int -> Int
-lastIndex indexes =
-    List.maximum indexes |> Maybe.withDefault -1
-
-
-{-| A single separator. A point can separate thousands ("1.234", "12.500");
-a comma is always a decimal comma.
--}
-oneSeparator : String -> Bool -> String -> Maybe String
-oneSeparator separator mayBeThousands unsigned =
-    case String.split separator unsigned of
-        [ whole, fraction ] ->
-            if whole == "" && fraction == "" then
-                Nothing
-
-            else if mayBeThousands && String.length fraction == 3 && whole /= "" && String.length whole <= 3 && not (String.startsWith "0" whole) then
-                Just (whole ++ fraction)
-
-            else
-                Just (decimalNumber whole fraction)
-
-        _ ->
-            Nothing
-
-
-{-| Digits in groups of three after the first group: "1,234,567" with the
-separator "," is "1234567".
--}
-thousandGroups : String -> String -> Maybe String
-thousandGroups separator digits =
-    case String.split separator digits of
-        first :: rest ->
-            if first /= "" && String.length first <= 3 && not (String.startsWith "0" first) && List.all (\group -> String.length group == 3) rest then
-                Just (String.concat (first :: rest))
-
-            else
-                Nothing
-
-        [] ->
-            Nothing
-
-
-{-| Thousands with a separator before the one decimal separator:
-"1,234.5" is `withThousands "." "," "1,234.5"`.
--}
-withThousands : String -> String -> String -> Maybe String
-withThousands decimal thousands unsigned =
-    case String.split decimal unsigned of
-        [ whole, fraction ] ->
-            thousandGroups thousands whole
-                |> Maybe.map (\digits -> decimalNumber digits fraction)
-
-        _ ->
-            Nothing
-
-
-decimalNumber : String -> String -> String
-decimalNumber whole fraction =
-    (if whole == "" then
-        "0"
-
-     else
-        whole
-    )
-        ++ (if fraction == "" then
-                ""
-
-            else
-                "." ++ fraction
-           )
+    Result.toMaybe (Number.readAnyLanguage text)
 
 
 {-| Does the condition have everything it needs to filter? The arguments are the
@@ -2273,7 +2108,19 @@ conditionProblem locale field condition =
         Just
             (case fieldKind field of
                 NumberKind ->
-                    pick "Skriv inn et gyldig tall" "Enter a valid number"
+                    -- "10.000": say how to write it, which "a valid number" does not
+                    condition.values
+                        |> List.filterMap
+                            (\value ->
+                                case Number.readAnyLanguage value of
+                                    Err Number.UnclearGrouping ->
+                                        Number.failureText locale Number.UnclearGrouping
+
+                                    _ ->
+                                        Nothing
+                            )
+                        |> List.head
+                        |> Maybe.withDefault (pick "Skriv inn et gyldig tall" "Enter a valid number")
 
                 DateKind ->
                     if isDayCount condition.operator then

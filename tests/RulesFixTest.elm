@@ -123,15 +123,10 @@ parseNumberTests =
             , parses "1234,567" 1234.567
             , parses "12 345.678" 12345.678
             ]
-        , describe "a single separator with exactly three digits after it is ambiguous"
-            [ parses "1,234" 1.234
-            , parses "12,345" 12.345
-            , parses "123,456" 123.456
-            , parses "1.234" 1234
-            , parses "12.500" 12500
-            , parses "123.456" 123456
-            , parses "1.000" 1000
-            , parses "0.125" 0.125
+        , describe "a single separator with exactly three digits after it is a thousand times apart in English and Norwegian, so it is no number"
+            (List.map isNoNumber [ "1,234", "12,345", "123,456", "1.234", "12.500", "123.456", "1.000", "-1.234", "-1,234" ])
+        , describe "a leading zero is never a group of thousands"
+            [ parses "0.125" 0.125
             , parses "0,125" 0.125
             , parses "00.125" 0.125
             ]
@@ -144,8 +139,6 @@ parseNumberTests =
             , parses "-1,234.5" -1234.5
             , parses "-1.234,5" -1234.5
             , parses "-1 234,5" -1234.5
-            , parses "-1.234" -1234
-            , parses "-1,234" -1.234
             , parses "- 5" -5
             , parsesNamed "the minus sign U+2212 that Klar.Format writes" "−5" -5
             , parsesNamed "the minus sign U+2212 and thousands" "−1 234,5" -1234.5
@@ -162,7 +155,6 @@ parseNumberTests =
             , parses "5." 5
             , parses "5," 5
             , parses "1e3" 1000
-            , parses "1,5e3" 1500
             , parsesNamed "a non-breaking space between the thousands" "1\u{00A0}000" 1000
             ]
         , describe "separators in the wrong places"
@@ -180,6 +172,7 @@ parseNumberTests =
                 , "1.5."
                 , "0,234.5"
                 , "01,234.5"
+                , "1,5e3"
                 ]
             )
         , describe "garbage"
@@ -304,6 +297,10 @@ rulesWithSeparatorsTests =
             \_ -> Expect.equal [ "The first value must not be larger than the second" ] (issues Between [ "2.000,5", "1,000.5" ])
         , test "garbage is still reported as invalid" <|
             \_ -> Expect.equal [ "Enter a valid number" ] (issues GreaterThan [ "1,2,3" ])
+        , test "a number that is ten or ten thousand is reported with how to write it" <|
+            \_ -> Expect.equal [ "The separator is unclear: write thousands as 10,000 and decimals as 10.50" ] (issues GreaterThan [ "10.000" ])
+        , test "an unclear operand does not filter" <|
+            \_ -> Expect.equal [ True, True ] [ matching GreaterThan [ "10.000" ] 5, matching GreaterThan [ "10.000" ] 50000 ]
         , test "a total of -2 000 is below \"-1.234,5\", a total of -1 000 is not" <|
             \_ -> Expect.equal [ True, False ] [ matching LessThan [ "-1.234,5" ] -2000, matching LessThan [ "-1.234,5" ] -1000 ]
         ]

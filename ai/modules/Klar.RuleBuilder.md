@@ -154,7 +154,8 @@ grouped by the heading given with `Rule.inGroup`; the operators come from
 `Rule.fieldOperators` (the field's `Rule.withOperators`, or every operator that
 fits its kind). The value editor follows the field and the operator: a
 text input, a number input (read by `Rule.parseNumber`: a decimal comma or
-point and separators between the thousands, two inputs for "between"), a
+point and separators between the thousands, `10.000` refused as unclear with a
+text that says how to write it, two inputs for "between"), a
 [Klar.DatePicker](Klar.DatePicker.md) (the operand is stored as ISO `YYYY-MM-DD`),
 a whole number of days for "in the last / next N days" and "more than N days
 ago / ahead", a select of periods for "is within" (this month, last quarter

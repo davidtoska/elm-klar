@@ -266,7 +266,8 @@ a row only satisfies `IsEmpty`, `IsNot` and `NotBetween`.
     Rule.numberField "total" "Total" (.total >> Just)
 
 Operands are read with `parseNumber`, so a decimal comma and separators between
-the thousands work.
+the thousands work, and a number that is ten in one language and ten thousand in
+another (`10.000`) is refused rather than guessed.
 
 ### `dateField`
 
@@ -814,7 +815,8 @@ parseNumber : String -> Maybe Float
 ```
 
 Reads a number the way people type it, with a decimal point or comma and
-with separators between the thousands. Empty or unreadable text is `Nothing`.
+with separators between the thousands. Empty or unreadable text is `Nothing`, and
+so is text that is a number in one language and another number in another.
 
     Rule.parseNumber "12.5" -- Just 12.5
 
@@ -828,9 +830,13 @@ with separators between the thousands. Empty or unreadable text is `Nothing`.
 
     Rule.parseNumber "-3" -- Just -3
 
+    Rule.parseNumber "10.000" -- Nothing (ten, or ten thousand?)
+
     Rule.parseNumber "ten" -- Nothing
 
-The rules:
+A rule is kept and read again later, by people who may write numbers another way,
+so its operands are read without a language, and a rule means the same to all of
+them:
 
   - Spaces, also non-breaking ones, separate thousands and are ignored. A
     leading `-` or `+` is the sign, and so is the minus sign `−` (U+2212) that
@@ -841,12 +847,11 @@ The rules:
   - A separator that occurs more than once separates thousands, again in groups
     of three digits: "1,234,567" and "1.234.567" are 1234567, "1.2.3" is not a
     number.
-  - A single separator is a decimal separator: "12.5", "12,5", "1234.567". The
-    exception is a point with one to three digits before it and exactly three
-    digits after it, such as "1.234" or "12.500". That is ambiguous, and the point
-    is read as a thousands separator: 1234 and 12500. A comma in the same
-    position stays a decimal comma, as it always was: "1,234" is 1.234. A leading
-    zero is never a group of thousands, so "0.125" is 0.125.
+  - A single separator is a decimal separator: "12.5", "12,5", "1234.567",
+    "0.125". The exception is a point or a comma with one to three digits before
+    it and exactly three after it, such as "1.234", "1,234" or "12.500": that is a
+    thousand times more in English than in Norwegian (or the other way round), so
+    it is not read. `validate` says how to write it instead.
   - An exponent such as "1e3" is read too. Other text ("12kg", "0x10"),
     "Infinity" and numbers too large for a `Float` are `Nothing`.
 

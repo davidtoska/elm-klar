@@ -397,10 +397,10 @@ sentences =
             \_ -> Expect.equal "Created in more than 1 day" (words Locale.en (Rule.allOf [ Rule.when "created" MoreThanDaysAhead [ "1" ] ]))
         , test "a number reads as it was understood, in the format of the locale" <|
             \_ ->
-                Expect.equal [ "Total > 1,234.5", "Total > " ++ Format.decimal Locale.nb 1 1234.5, "Total = 1.234" ]
+                Expect.equal [ "Total > 1,234.5", "Total > " ++ Format.decimal Locale.nb 1 1234.5, "Total = 0.5" ]
                     [ words Locale.en (Rule.allOf [ Rule.when "total" GreaterThan [ "1 234,5" ] ])
                     , words Locale.nb (Rule.allOf [ Rule.when "total" GreaterThan [ "1 234,5" ] ])
-                    , words Locale.en (Rule.allOf [ Rule.when "total" Is [ "1,234" ] ])
+                    , words Locale.en (Rule.allOf [ Rule.when "total" Is [ "0,5" ] ])
                     ]
         , test "not between" <|
             \_ -> Expect.equal "Total not between 10 – 100" (words Locale.en (Rule.allOf [ Rule.when "total" NotBetween [ "10", "100" ] ]))

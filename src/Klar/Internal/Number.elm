@@ -5,6 +5,7 @@ module Klar.Internal.Number exposing
     , failureText
     , read
     , readAmount
+    , readAnyLanguage
     , separators
     )
 
@@ -114,19 +115,54 @@ read locale raw =
             separators locale
     in
     readWith { grouping = seps.grouping, decimal = seps.decimal, decimals = 0, marks = [], accounting = False } raw
+        |> Result.andThen toNumber
+
+
+{-| Reads a number without knowing the language it was written in: text that is
+kept and read again later, by someone with another language (the operands of a
+`Klar.Rule`). A lone `,` or `.` is a decimal separator, except before digits
+grouped like thousands (`1,234`, `10.000`), which is ten thousand in one language
+and ten in another, and is refused as `UnclearGrouping`. An exponent (`1e3`, and
+the `1e-7` that `String.fromFloat` writes) is read too.
+
+    readAnyLanguage "1 234,5" == Ok 1234.5
+
+    readAnyLanguage "1,234.5" == Ok 1234.5
+
+    readAnyLanguage "1,234" == Err UnclearGrouping
+
+-}
+readAnyLanguage : String -> Result Failure Float
+readAnyLanguage raw =
+    (if String.contains "e" (String.toLower raw) then
+        Result.fromMaybe NotAnAmount (String.toFloat (String.trim raw))
+
+     else
+        readWith { grouping = Nothing, decimal = Nothing, decimals = 0, marks = [], accounting = False } raw
+            |> Result.andThen toNumber
+    )
         |> Result.andThen
-            (\reading ->
-                case String.toFloat (orZero reading.whole ++ "." ++ orZero reading.fraction) of
-                    Just magnitude ->
-                        if reading.negative && magnitude /= 0 then
-                            Ok (negate magnitude)
+            (\n ->
+                if isNaN n || isInfinite n then
+                    Err NotAnAmount
 
-                        else
-                            Ok magnitude
-
-                    Nothing ->
-                        Err NotAnAmount
+                else
+                    Ok n
             )
+
+
+toNumber : Reading -> Result Failure Float
+toNumber reading =
+    case String.toFloat (orZero reading.whole ++ "." ++ orZero reading.fraction) of
+        Just magnitude ->
+            if reading.negative && magnitude /= 0 then
+                Ok (negate magnitude)
+
+            else
+                Ok magnitude
+
+        Nothing ->
+            Err NotAnAmount
 
 
 {-| What to tell the user who wrote unclear separators, in a language that says how
@@ -471,6 +507,8 @@ wellGrouped separator text =
                 && String.length first
                 <= 3
                 && List.all (\group -> String.length group == 3) rest
+                -- `0,234.5` and `01,234` are not thousands
+                && (List.isEmpty rest || not (String.startsWith "0" first))
 
         [] ->
             False

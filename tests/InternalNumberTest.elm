@@ -118,6 +118,45 @@ suite =
                 )
                 [ ( "English", Locale.en ), ( "Norwegian", Locale.nb ) ]
             )
+        , describe "a thousands group never starts with zero"
+            [ refuses Locale.en "0,234.5" UnclearSeparators
+            , refuses Locale.nb "01.234,5" UnclearSeparators
+            , reads Locale.en "0,500" 0.5
+            ]
+        , describe "in any language"
+            (List.map
+                (\( text, expected ) ->
+                    test ("[" ++ text ++ "]") <|
+                        \_ -> Number.readAnyLanguage text |> Expect.equal expected
+                )
+                [ ( "1 234,5", Ok 1234.5 )
+                , ( "1,234.5", Ok 1234.5 )
+                , ( "1.234,5", Ok 1234.5 )
+                , ( "1.234.567", Ok 1234567 )
+                , ( "12,5", Ok 12.5 )
+                , ( "12.5", Ok 12.5 )
+                , ( "0.125", Ok 0.125 )
+                , ( "1234.567", Ok 1234.567 )
+                , ( "−3", Ok -3 )
+                , ( "1e3", Ok 1000 )
+                , ( "1e-7", Ok 1.0e-7 )
+                , ( "1,234", Err UnclearGrouping )
+                , ( "10.000", Err UnclearGrouping )
+                , ( "1e999", Err NotAnAmount )
+                , ( "ten", Err NotAnAmount )
+                , ( "", Err Blank )
+                ]
+            )
+        , test "a number too large for a Float is refused in any language" <|
+            \_ -> Number.readAnyLanguage (String.repeat 400 "9") |> Expect.equal (Err NotAnAmount)
+        , describe "unclear separators are explained in the language"
+            [ test "Norwegian" <|
+                \_ ->
+                    Number.failureText Locale.nb UnclearGrouping
+                        |> Expect.equal (Just "Uklart skilletegn: skriv tusener som 10\u{00A0}000 og desimaler som 10,50")
+            , test "other failures are named by the component" <|
+                \_ -> Number.failureText Locale.en NotAnAmount |> Expect.equal Nothing
+            ]
         , describe "separators"
             [ test "English groups with a comma, decimals with a point" <|
                 \_ -> Number.separators Locale.en |> Expect.equal { grouping = Just ',', decimal = Just '.' }
