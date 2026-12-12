@@ -10,7 +10,7 @@ test('Harbor: real sign-in, keyboard validation, drafts, persistence and respons
   const page = await browser();
   try {
     await page.navigate(server.url + '/');
-    await page.wait('document.querySelector("#sign-in") && !document.querySelector("#sign-in").disabled');
+    await page.wait('document.querySelector("#sign-in")?.getAttribute("aria-busy") === null');
     await page.click('#sign-in');
     await page.wait('document.body.innerText.includes("Good work starts here, Morgan")');
     await page.click('a', 'Open customer request');
@@ -100,7 +100,7 @@ test('Harbor: lost acknowledgement reconciliation and retained-focus refresh fai
   const page = await browser();
   try {
     await page.navigate(server.url + '/#/harbor/customers');
-    await page.wait('document.querySelector("#sign-in") && !document.querySelector("#sign-in").disabled');
+    await page.wait('document.querySelector("#sign-in")?.getAttribute("aria-busy") === null');
     await page.click('#sign-in');
     await page.wait('document.querySelector("#records")?.innerText.includes("Beacon Offices")');
     await page.click('button', 'New customer');
@@ -142,7 +142,7 @@ test('Harbor: workflow draft uses the public visual builder', { timeout: 60000 }
   const page = await browser();
   try {
     await page.navigate(server.url + '/#/harbor/workflow-definitions/harbor-W01');
-    await page.wait('document.querySelector("#sign-in") && !document.querySelector("#sign-in").disabled');
+    await page.wait('document.querySelector("#sign-in")?.getAttribute("aria-busy") === null');
     await page.click('#login-persona');
     await page.wait('document.querySelector("[role=option]")');
     await page.click('[role=option]', 'Alex · Operations planner');
@@ -165,7 +165,7 @@ test('Harbor: changed permissions remove open content and do not restore an unau
   const page = await browser();
   try {
     await page.navigate(server.url + '/#/harbor/customers/harbor-customer-beacon');
-    await page.wait('document.querySelector("#sign-in") && !document.querySelector("#sign-in").disabled');
+    await page.wait('document.querySelector("#sign-in")?.getAttribute("aria-busy") === null');
     await page.click('#sign-in');
     await page.wait('document.querySelector("#action-edit-site")');
     await page.click('#action-edit-site');
