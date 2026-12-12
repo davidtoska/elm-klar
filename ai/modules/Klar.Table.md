@@ -2180,7 +2180,10 @@ filterRange : ColumnAttribute row msg
 
 Adds a from / to number filter to the column; either bound can be left
 empty. It needs a number column (`int`, `float`) or `sortNumber`; on a column
-without numbers there is no filter button.
+without numbers there is no filter button. The bounds are read in the table's
+locale, as `NumberInput.parse` reads them: Norwegian `10.000` (ten, or ten
+thousand?) is refused with a text that says how to write it, and a bound set with
+`setQuery` or `setFilter` is shown with the locale's decimal separator.
 
 ## Column footers
 

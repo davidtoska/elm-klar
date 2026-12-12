@@ -14,7 +14,7 @@ import Klar.Table.Filter exposing (activeDrafts, choicesOf, toFilter)
 import Klar.Table.Identity exposing (lookup, toggled)
 import Klar.Table.Selection exposing (dropAllMatchingOf, pick, selection)
 import Klar.Table.State exposing (density, filters, page, pageSize, search, sort)
-import Klar.Table.Types exposing (Direction(..), Draft(..), Model, Msg(..), Picked(..), Popup(..), State(..))
+import Klar.Table.Types exposing (Bound(..), Direction(..), Draft(..), Model, Msg(..), Picked(..), Popup(..), State(..))
 import Process
 import Set exposing (Set)
 import Task
@@ -90,7 +90,7 @@ step msg model =
         FilterTextChanged colId value delay ->
             schedule delay { model | inputs = Dict.insert colId (TextDraft value) model.inputs }
 
-        FilterRangeChanged colId isFrom value delay ->
+        FilterRangeChanged colId isFrom lang value delay ->
             let
                 ( from, to ) =
                     case Dict.get colId model.inputs of
@@ -98,14 +98,14 @@ step msg model =
                             ( a, b )
 
                         _ ->
-                            ( "", "" )
+                            ( Typed lang "", Typed lang "" )
 
                 next =
                     if isFrom then
-                        RangeDraft value to
+                        RangeDraft (Typed lang value) to
 
                     else
-                        RangeDraft from value
+                        RangeDraft from (Typed lang value)
             in
             schedule delay { model | inputs = Dict.insert colId next model.inputs }
 

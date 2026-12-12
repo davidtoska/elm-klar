@@ -5,10 +5,11 @@ module Klar.Table.Filter exposing (..)
 
 import Dict exposing (Dict)
 import Klar.Internal as Internal
+import Klar.Internal.Number as Number
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Search as Search
 import Klar.Table.Texts as Texts exposing (Texts)
-import Klar.Table.Types exposing (ColumnConfig, Draft(..), Filter(..), Model)
+import Klar.Table.Types exposing (Bound(..), ColumnConfig, Draft(..), Filter(..), Model)
 import Set exposing (Set)
 
 
@@ -30,7 +31,7 @@ toFilter draft =
                 Just (OneOf (Set.toList values))
 
         RangeDraft from to ->
-            case ( parseNumber from, parseNumber to ) of
+            case ( boundValue from, boundValue to ) of
                 ( Nothing, Nothing ) ->
                     Nothing
 
@@ -52,9 +53,88 @@ toDraft f =
             ChoiceDraft (Set.fromList values)
 
         Between low high ->
-            RangeDraft
-                (Maybe.map String.fromFloat low |> Maybe.withDefault "")
-                (Maybe.map String.fromFloat high |> Maybe.withDefault "")
+            RangeDraft (toBound low) (toBound high)
+
+
+toBound : Maybe Float -> Bound
+toBound value =
+    case value of
+        Just n ->
+            Stored n
+
+        Nothing ->
+            -- empty text reads the same in every language
+            Typed Locale.en ""
+
+
+{-| The number of one end of a range: what was typed, read in the language it was
+typed in, or the number that was stored.
+-}
+boundValue : Bound -> Maybe Float
+boundValue bound =
+    case bound of
+        Typed lang raw ->
+            parseNumber lang raw
+
+        Stored n ->
+            Just n
+
+
+{-| What the input of one end of a range shows: the text as it was typed, or a
+stored number written in the language of the table, with its decimal separator
+and without thousands separators, so it reads back as the same number.
+-}
+boundText : Locale -> Bound -> String
+boundText lang bound =
+    case bound of
+        Typed _ raw ->
+            raw
+
+        Stored n ->
+            let
+                plain =
+                    String.fromFloat n
+            in
+            if String.contains "e" plain then
+                -- 1e-7 and 1e21: no language writes these, and both read them
+                plain
+
+            else
+                String.replace "." (Locale.decimalSeparator lang) plain
+
+
+{-| Why the text of one end of a range is not a number, in the language of the
+table, or `Nothing` when it is empty or a number.
+-}
+boundProblem : Texts -> Locale -> Bound -> Maybe String
+boundProblem t lang bound =
+    case bound of
+        Typed typedIn raw ->
+            if String.isEmpty (String.trim raw) then
+                Nothing
+
+            else
+                case readNumber typedIn raw of
+                    Ok _ ->
+                        Nothing
+
+                    Err failure ->
+                        Just (Maybe.withDefault t.notANumber (Number.failureText lang failure))
+
+        Stored _ ->
+            Nothing
+
+
+{-| Is there anything in this end of a range, a number or not?
+-}
+boundIsBlank : Bound -> Bool
+boundIsBlank bound =
+    case bound of
+        Typed _ raw ->
+            raw == ""
+
+        Stored _ ->
+            False
 
 
 choicesOf : String -> Dict String Draft -> Set String
@@ -67,31 +147,37 @@ choicesOf colId inputs =
             Set.empty
 
 
-{-| "12,5", "12.5", "1 234", "−3" (Unicode minus) are numbers.
+{-| A number typed into a range filter, read in a language by the one reader of
+the library (`Klar.Internal.Number`): "12,5", "12.5", "1 234", "−3" (Unicode minus)
+are numbers; Norwegian "10.000" is refused as unclear.
 -}
-parseNumber : String -> Maybe Float
-parseNumber raw =
-    let
-        cleaned =
-            raw
-                |> String.trim
-                |> String.replace "−" "-"
-                |> String.filter (\c -> c /= ' ' && c /= '\u{00A0}')
-                |> String.replace "," "."
-    in
-    if String.isEmpty cleaned then
-        Nothing
+parseNumber : Locale -> String -> Maybe Float
+parseNumber lang raw =
+    Result.toMaybe (readNumber lang raw)
+
+
+readNumber : Locale -> String -> Result Number.Failure Float
+readNumber lang raw =
+    if String.contains "e" (String.toLower raw) then
+        -- what boundText writes for very small and very large numbers
+        case String.toFloat (String.trim raw) of
+            Just n ->
+                finite n
+
+            Nothing ->
+                Err Number.NotAnAmount
 
     else
-        String.toFloat cleaned
-            |> Maybe.andThen
-                (\n ->
-                    if isNaN n || isInfinite n then
-                        Nothing
+        Number.read lang raw |> Result.andThen finite
 
-                    else
-                        Just n
-                )
+
+finite : Float -> Result Number.Failure Float
+finite n =
+    if isNaN n || isInfinite n then
+        Err Number.NotAnAmount
+
+    else
+        Ok n
 
 
 {-| A yes / no column offers "Yes" / "No" in English and "Ja" / "Nei" in

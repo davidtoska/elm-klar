@@ -2,6 +2,7 @@ module Klar.Internal.Number exposing
     ( Failure(..)
     , Reading
     , Separators
+    , failureText
     , read
     , readAmount
     , separators
@@ -126,6 +127,33 @@ read locale raw =
                     Nothing ->
                         Err NotAnAmount
             )
+
+
+{-| What to tell the user who wrote unclear separators, in a language that says how
+to write the number instead; `Nothing` for the other failures, which each component
+names in its own words ("Must be a number", "Not a number").
+-}
+failureText : Locale -> Failure -> Maybe String
+failureText lang failure =
+    case failure of
+        UnclearGrouping ->
+            Just
+                (Locale.pick lang
+                    { nb = "Uklart skilletegn: skriv tusener som 10" ++ Locale.thousandSeparator lang ++ "000 og desimaler som 10" ++ Locale.decimalSeparator lang ++ "50"
+                    , en = "The separator is unclear: write thousands as 10" ++ Locale.thousandSeparator lang ++ "000 and decimals as 10" ++ Locale.decimalSeparator lang ++ "50"
+                    }
+                )
+
+        UnclearSeparators ->
+            Just
+                (Locale.pick lang
+                    { nb = "Uklare skilletegn: skriv tallet med ett desimalskilletegn"
+                    , en = "The separators are unclear: write the number with one decimal separator"
+                    }
+                )
+
+        _ ->
+            Nothing
 
 
 orZero : String -> String

@@ -17,7 +17,7 @@ import Klar.Money as Money exposing (Money)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Search as Search
 import Klar.Table.DomIds exposing (filterInputId, triggerDomId)
-import Klar.Table.Filter exposing (canonicalChoice, choiceLabels, choiceOf, choicesOf, parseNumber, toFilter)
+import Klar.Table.Filter exposing (boundIsBlank, boundProblem, boundText, canonicalChoice, choiceLabels, choiceOf, choicesOf, toFilter)
 import Klar.Table.Layout exposing (usableFilter)
 import Klar.Table.Numeric exposing (formatNumber)
 import Klar.Table.Popup exposing (viewPopup)
@@ -153,7 +153,7 @@ viewFilterContent ctx col =
                     value /= ""
 
                 Just (RangeDraft from to) ->
-                    from /= "" || to /= ""
+                    not (boundIsBlank from && boundIsBlank to)
 
                 Just (ChoiceDraft values) ->
                     not (Set.isEmpty values)
@@ -201,10 +201,18 @@ viewFilterContent ctx col =
                 ( from, to ) =
                     case draft of
                         Just (RangeDraft a b) ->
-                            ( a, b )
+                            ( boundText ctx.loc a, boundText ctx.loc b )
 
                         _ ->
                             ( "", "" )
+
+                problems =
+                    case draft of
+                        Just (RangeDraft a b) ->
+                            ( boundProblem t ctx.loc a, boundProblem t ctx.loc b )
+
+                        _ ->
+                            ( Nothing, Nothing )
 
                 bounds =
                     case ( ctx.config.server, col.number ) of
@@ -223,10 +231,7 @@ viewFilterContent ctx col =
                         _ ->
                             Nothing
 
-                invalid raw =
-                    not (String.isEmpty (String.trim raw)) && parseNumber raw == Nothing
-
-                rangeInput part value isFrom =
+                rangeInput part value problem isFrom =
                     TextInput.view
                         [ TextInput.id (filterInputId ctx.model.id col.id part)
                         , TextInput.label
@@ -239,21 +244,15 @@ viewFilterContent ctx col =
                         , TextInput.inputMode "decimal"
                         , TextInput.locale ctx.loc
                         , TextInput.value value
-                        , TextInput.onInput (\raw -> ctx.toMsg (FilterRangeChanged col.id isFrom raw ctx.delay))
+                        , TextInput.onInput (\raw -> ctx.toMsg (FilterRangeChanged col.id isFrom ctx.loc raw ctx.delay))
                         , TextInput.onEnter (ctx.toMsg PopupClosed)
-                        , TextInput.errorMaybe
-                            (if invalid value then
-                                Just t.notANumber
-
-                             else
-                                Nothing
-                            )
+                        , TextInput.errorMaybe problem
                         ]
             in
             [ Html.div [ Internal.cls [ "klar-table__popover-body" ] ]
                 [ Html.div [ Internal.cls [ "klar-table__range" ] ]
-                    [ rangeInput "from" from True
-                    , rangeInput "to" to False
+                    [ rangeInput "from" from (Tuple.first problems) True
+                    , rangeInput "to" to (Tuple.second problems) False
                     ]
                 , Internal.viewMaybe
                     (\( low, high ) ->

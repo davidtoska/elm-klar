@@ -1530,20 +1530,16 @@ parse lang raw =
 unreadableText : Locale -> Result Number.Failure Float -> String
 unreadableText lang result =
     case result of
-        Err Number.UnclearGrouping ->
-            Locale.pick lang
-                { nb = "Uklart skilletegn: skriv tusener som 10" ++ Locale.thousandSeparator lang ++ "000 og desimaler som 10" ++ Locale.decimalSeparator lang ++ "50"
-                , en = "The separator is unclear: write thousands as 10" ++ Locale.thousandSeparator lang ++ "000 and decimals as 10" ++ Locale.decimalSeparator lang ++ "50"
-                }
+        Err failure ->
+            Maybe.withDefault (mustBeANumber lang) (Number.failureText lang failure)
 
-        Err Number.UnclearSeparators ->
-            Locale.pick lang
-                { nb = "Uklare skilletegn: skriv tallet med ett desimalskilletegn"
-                , en = "The separators are unclear: write the number with one decimal separator"
-                }
+        Ok _ ->
+            mustBeANumber lang
 
-        _ ->
-            Locale.pick lang { nb = "Må være et tall", en = "Must be a number" }
+
+mustBeANumber : Locale -> String
+mustBeANumber lang =
+    Locale.pick lang { nb = "Må være et tall", en = "Must be a number" }
 
 
 {-| Letters and other characters that no number is written with.

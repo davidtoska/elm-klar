@@ -83,7 +83,17 @@ type alias Model =
 type Draft
     = TextDraft String
     | ChoiceDraft (Set String)
-    | RangeDraft String String
+    | RangeDraft Bound Bound
+
+
+{-| One end of a range filter. What the user typed is kept as they typed it, with
+the language of the table when they typed it, and read in that language; a bound
+the application set (`setQuery`, `setFilter`) is kept as a number and written in
+the language of the moment.
+-}
+type Bound
+    = Typed Locale String
+    | Stored Float
 
 
 type Picked
@@ -107,7 +117,7 @@ type Msg
     | PageSizeChanged Int
     | SearchChanged String Int
     | FilterTextChanged String String Int
-    | FilterRangeChanged String Bool String Int
+    | FilterRangeChanged String Bool Locale String Int
     | FilterChoiceToggled String String Bool
     | FilterChoicesSet String (List String)
     | OptionQueryChanged String

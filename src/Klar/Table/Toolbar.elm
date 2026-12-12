@@ -14,7 +14,7 @@ import Klar.Table.Bulk exposing (viewBulkBar)
 import Klar.Table.ColumnLogic exposing (findColumn)
 import Klar.Table.DomIds exposing (triggerDomId)
 import Klar.Table.Export exposing (viewExportMenu)
-import Klar.Table.Filter exposing (activeDrafts, canonicalChoice, choiceLabels, parseNumber)
+import Klar.Table.Filter exposing (activeDrafts, boundValue, canonicalChoice, choiceLabels)
 import Klar.Table.HeaderFilters exposing (loadedRows, rangeDecimals)
 import Klar.Table.Identity exposing (isJust)
 import Klar.Table.Numeric exposing (formatNumber)
@@ -297,7 +297,7 @@ describeDraft ctx col draft =
             in
             col.title
                 ++ ": "
-                ++ (case ( parseNumber from, parseNumber to ) of
+                ++ (case ( boundValue from, boundValue to ) of
                         ( Just low, Just high ) ->
                             show (min low high) ++ "–" ++ show (max low high)
 

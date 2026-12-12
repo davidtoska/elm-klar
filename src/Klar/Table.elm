@@ -970,7 +970,7 @@ type Msg
     | PageSizeChanged Int
     | SearchChanged String Int
     | FilterTextChanged String String Int
-    | FilterRangeChanged String Bool String Int
+    | FilterRangeChanged String Bool Locale String Int
     | FilterChoiceToggled String String Bool
     | FilterChoicesSet String (List String)
     | OptionQueryChanged String
@@ -1428,7 +1428,10 @@ filterValue arg1 =
 
 {-| Adds a from / to number filter to the column; either bound can be left
 empty. It needs a number column (`int`, `float`) or `sortNumber`; on a column
-without numbers there is no filter button.
+without numbers there is no filter button. The bounds are read in the table's
+locale, as `NumberInput.parse` reads them: Norwegian `10.000` (ten, or ten
+thousand?) is refused with a text that says how to write it, and a bound set with
+`setQuery` or `setFilter` is shown with the locale's decimal separator.
 -}
 filterRange : ColumnAttribute row msg
 filterRange =
@@ -2167,8 +2170,8 @@ unwrapMsg msg =
         FilterTextChanged arg1 arg2 arg3 ->
             Types.FilterTextChanged arg1 arg2 arg3
 
-        FilterRangeChanged arg1 arg2 arg3 arg4 ->
-            Types.FilterRangeChanged arg1 arg2 arg3 arg4
+        FilterRangeChanged arg1 arg2 arg3 arg4 arg5 ->
+            Types.FilterRangeChanged arg1 arg2 arg3 arg4 arg5
 
         FilterChoiceToggled arg1 arg2 arg3 ->
             Types.FilterChoiceToggled arg1 arg2 arg3
@@ -2279,8 +2282,8 @@ fromCoreMsg msg =
         Types.FilterTextChanged arg1 arg2 arg3 ->
             FilterTextChanged arg1 arg2 arg3
 
-        Types.FilterRangeChanged arg1 arg2 arg3 arg4 ->
-            FilterRangeChanged arg1 arg2 arg3 arg4
+        Types.FilterRangeChanged arg1 arg2 arg3 arg4 arg5 ->
+            FilterRangeChanged arg1 arg2 arg3 arg4 arg5
 
         Types.FilterChoiceToggled arg1 arg2 arg3 ->
             FilterChoiceToggled arg1 arg2 arg3
