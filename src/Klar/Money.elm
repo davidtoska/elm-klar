@@ -121,10 +121,10 @@ import Dict
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar.Format as Format
+import Klar.Internal.Number as Number exposing (Reading)
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Money.Arithmetic as Arithmetic
 import Klar.Money.Currencies as Currencies
-import Klar.Money.Reading as Reading exposing (Reading)
 
 
 
@@ -701,9 +701,13 @@ parseRounded locale cur text =
 
 readAmount : Bool -> Locale -> Currency -> String -> Result Problem Money
 readAmount rounded locale ((Currency details) as cur) text =
-    Reading.read
-        { grouping = groupingCharacter locale
-        , decimal = separatorCharacter (Locale.decimalSeparator locale)
+    let
+        seps =
+            Number.separators locale
+    in
+    Number.readAmount
+        { grouping = seps.grouping
+        , decimal = seps.decimal
         , decimals = details.decimals
         , marks = Currencies.marks details.code
         }
@@ -711,43 +715,19 @@ readAmount rounded locale ((Currency details) as cur) text =
         |> Result.mapError
             (\failure ->
                 case failure of
-                    Reading.Blank ->
+                    Number.Blank ->
                         Empty
 
-                    Reading.NotAnAmount ->
+                    Number.NotAnAmount ->
                         NotAnAmount
 
-                    Reading.UnclearSeparators ->
+                    Number.UnclearSeparators ->
                         UnclearSeparators
 
-                    Reading.UnclearGrouping ->
+                    Number.UnclearGrouping ->
                         UnclearGrouping
             )
         |> Result.andThen (fromReading rounded cur)
-
-
-{-| The thousands separator of a language when it is a comma or a point: the
-character that `1,234` is split at.
--}
-groupingCharacter : Locale -> Maybe Char
-groupingCharacter locale =
-    separatorCharacter (Locale.thousandSeparator locale)
-
-
-{-| A separator of a language when it is a comma or a point.
--}
-separatorCharacter : String -> Maybe Char
-separatorCharacter separator =
-    case String.uncons separator of
-        Just ( c, "" ) ->
-            if c == ',' || c == '.' then
-                Just c
-
-            else
-                Nothing
-
-        _ ->
-            Nothing
 
 
 fromReading : Bool -> Currency -> Reading -> Result Problem Money

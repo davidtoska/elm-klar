@@ -1,35 +1,45 @@
-module Klar.Money.Reading exposing
+module Klar.Internal.Number exposing
     ( Failure(..)
     , Reading
+    , Separators
     , read
+    , readAmount
+    , separators
     )
 
-{-| Reads the text of an amount: the way a person writes one, in a field or in a
-spreadsheet that was pasted. It produces the sign, the digits before the decimal
-separator and the digits after it, as text. Turning those into minor units, and
+{-| The one reader of numbers that people write: in a field, in a filter, in a
+spreadsheet that was pasted. `read` gives a number in a language; `readAmount` gives
+the sign and the digits of an amount as text, and turning those into minor units, and
 saying whether there are too many decimals for a currency, is `Klar.Money`'s job.
 
-It reads like `NumberInput.parseIn`:
+Both read the separators the same way:
 
   - `,` and `.` are both a decimal separator when there is only one of them;
   - two kinds together (`1.234,56`, `1,234.56`) are read with the last as the decimal
     separator and the other as the thousands separator, which must then be well
     placed (groups of exactly three);
   - the same separator several times (`1.234.567`) is a thousands separator;
-  - spaces, no-break spaces and apostrophes are ignored;
+  - spaces, no-break spaces, thin spaces, tabs and apostrophes are ignored;
   - a lone comma before exactly three digits is a thousands separator in a language
     that groups with a comma (English), as in `1,234`;
   - a lone separator that is not the decimal separator of the language, before
     digits grouped like thousands (`10.000` in Norwegian), is refused as unclear: many
     people write ten thousand that way, others write ten, and the two readings are a
-    thousand times apart.
+    thousand times apart. `10.5` and `0.500` are not grouped like thousands, so they
+    are decimals.
 
-On top of that, an amount has things around it that a number has not: the currency
-(its code, its symbol, the other ways it is written), a minus sign, plus sign or
-parentheses, and the Norwegian ending `,-`. Anything of another currency is not taken
-away, so it stays and the text is not an amount.
+A number may have one leading `+`, `-`, `−` (U+2212) or `–` (U+2013). An amount has
+more things around it that a number has not: the currency (its code, its symbol, the
+other ways it is written), parentheses for a negative amount, and the Norwegian ending
+`,-`. Anything of another currency is not taken away, so it stays and the text is not
+an amount.
+
+Invariant: whatever `Klar.Format` writes in a language is read back by `read` in the
+same language.
 
 -}
+
+import Klar.Locale as Locale exposing (Locale)
 
 
 {-| What was read: `-` or not, the digits before the separator (without thousands
@@ -42,7 +52,7 @@ type alias Reading =
     }
 
 
-{-| Why the text is not an amount: it is empty, it is something else, or it has
+{-| Why the text is not a number: it is empty, it is something else, or it has
 separators that cannot be read with certainty. `UnclearGrouping` is the lone
 separator of `10.000` in a language whose decimal separator is a comma.
 -}
@@ -53,12 +63,83 @@ type Failure
     | UnclearGrouping
 
 
-{-| Reads the text.
+{-| The separators of a language when they are a `,` or a `.`: the thousands
+separator (a comma in English; `Nothing` in Norwegian, which groups with a space)
+and the decimal separator (a point in English, a comma in Norwegian).
+-}
+type alias Separators =
+    { grouping : Maybe Char
+    , decimal : Maybe Char
+    }
 
-  - `grouping` is the thousands separator of the language when it is a `,` or a `.`
-    (a comma in English), otherwise `Nothing`.
-  - `decimal` is the decimal separator of the language when it is a `,` or a `.` (a
-    point in English, a comma in Norwegian), otherwise `Nothing`.
+
+{-| The separators of a language, from `Klar.Locale`.
+-}
+separators : Locale -> Separators
+separators locale =
+    { grouping = separatorCharacter (Locale.thousandSeparator locale)
+    , decimal = separatorCharacter (Locale.decimalSeparator locale)
+    }
+
+
+separatorCharacter : String -> Maybe Char
+separatorCharacter separator =
+    case String.uncons separator of
+        Just ( c, "" ) ->
+            if isSeparator c then
+                Just c
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| Reads a number written in a language. It never rounds and never guesses: `-0`
+is 0, and text that could be two numbers is an `Err`.
+
+    read Locale.en "1,234.5" == Ok 1234.5
+
+    read Locale.nb "1 234,5" == Ok 1234.5
+
+    read Locale.nb "10.000" == Err UnclearGrouping
+
+-}
+read : Locale -> String -> Result Failure Float
+read locale raw =
+    let
+        seps =
+            separators locale
+    in
+    readWith { grouping = seps.grouping, decimal = seps.decimal, decimals = 0, marks = [], accounting = False } raw
+        |> Result.andThen
+            (\reading ->
+                case String.toFloat (orZero reading.whole ++ "." ++ orZero reading.fraction) of
+                    Just magnitude ->
+                        if reading.negative && magnitude /= 0 then
+                            Ok (negate magnitude)
+
+                        else
+                            Ok magnitude
+
+                    Nothing ->
+                        Err NotAnAmount
+            )
+
+
+orZero : String -> String
+orZero digits =
+    if digits == "" then
+        "0"
+
+    else
+        digits
+
+
+{-| Reads the text of an amount.
+
+  - `grouping` and `decimal` are the `separators` of the language.
   - `decimals` is the number of decimals of the currency. With three or more, the
     thousands separator of the language before exactly three digits (`1,234` in
     English) can be a thousands separator or a decimal one, and both are an amount,
@@ -67,13 +148,29 @@ type Failure
     symbols.
 
 -}
-read : { grouping : Maybe Char, decimal : Maybe Char, decimals : Int, marks : List String } -> String -> Result Failure Reading
-read config raw =
+readAmount : { grouping : Maybe Char, decimal : Maybe Char, decimals : Int, marks : List String } -> String -> Result Failure Reading
+readAmount config raw =
+    readWith { grouping = config.grouping, decimal = config.decimal, decimals = config.decimals, marks = config.marks, accounting = True } raw
+
+
+type alias Config =
+    { grouping : Maybe Char
+    , decimal : Maybe Char
+    , decimals : Int
+    , marks : List String
+
+    -- parentheses for a negative amount and the Norwegian `,-`
+    , accounting : Bool
+    }
+
+
+readWith : Config -> String -> Result Failure Reading
+readWith config raw =
     if String.trim raw == "" then
         Err Blank
 
     else
-        case peel config.marks { text = String.trim raw, signs = 0, negative = False, marked = False, noFraction = False } of
+        case peel config { text = String.trim raw, signs = 0, negative = False, marked = False, noFraction = False } of
             Nothing ->
                 Err NotAnAmount
 
@@ -117,16 +214,17 @@ type alias Peeled =
 
 
 {-| Takes away what stands around the amount, one thing at a time, until nothing is
-left to take. `Nothing` when a currency mark is found twice.
+left to take. `Nothing` when a currency mark is found twice. Parentheses and the
+Norwegian `,-` are taken only from an amount (`accounting`).
 -}
-peel : List String -> Peeled -> Maybe Peeled
-peel marks state =
+peel : Config -> Peeled -> Maybe Peeled
+peel config state =
     let
         text =
             String.trim state.text
 
         sign negative rest =
-            peel marks { state | text = rest, signs = state.signs + 1, negative = state.negative || negative }
+            peel config { state | text = rest, signs = state.signs + 1, negative = state.negative || negative }
     in
     case String.uncons text of
         Just ( '+', rest ) ->
@@ -142,32 +240,38 @@ peel marks state =
             sign True rest
 
         Just ( '(', rest ) ->
-            if String.endsWith ")" rest then
+            if config.accounting && String.endsWith ")" rest then
                 sign True (String.dropRight 1 rest)
 
             else
                 Just { state | text = text }
 
         _ ->
-            case ( dropMarkAtStart marks text, dropMarkAtEnd marks text ) of
+            case ( dropMarkAtStart config.marks text, dropMarkAtEnd config.marks text ) of
                 ( Just rest, _ ) ->
                     if state.marked then
                         Nothing
 
                     else
-                        peel marks { state | text = rest, marked = True }
+                        peel config { state | text = rest, marked = True }
 
                 ( Nothing, Just rest ) ->
                     if state.marked then
                         Nothing
 
                     else
-                        peel marks { state | text = rest, marked = True }
+                        peel config { state | text = rest, marked = True }
 
                 ( Nothing, Nothing ) ->
-                    case dropNoFraction text of
+                    case
+                        if config.accounting then
+                            dropNoFraction text
+
+                        else
+                            Nothing
+                    of
                         Just rest ->
-                            peel marks { state | text = rest, noFraction = True }
+                            peel config { state | text = rest, noFraction = True }
 
                         Nothing ->
                             Just { state | text = text }
