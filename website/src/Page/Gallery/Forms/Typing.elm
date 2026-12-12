@@ -638,16 +638,17 @@ NumberInput.view PriceMsg [ NumberInput.noSteppers, NumberInput.prefixText "USD"
         , Doc.configuredExample playground
             [ "NumberInput" ]
             { title = "How the text is read"
-            , description = Just "NumberInput.parse: a single separator is always the decimal separator, several equal separators are thousands separators. So \"1.234\" is one and 234 thousandths, not 1234."
-            , code = Just """NumberInput.parse "1 234,56" -- Just 1234.56
-NumberInput.parse "1.234,56" -- Just 1234.56
-NumberInput.parse "1.234" -- Just 1.234
-NumberInput.parse "abc" -- Nothing"""
+            , description = Just "NumberInput.parse reads text in a language, as the field does. Two kinds of separator: the last is the decimal one. A lone comma before three digits groups thousands in English; in Norwegian a lone point before three digits (\"10.000\") is refused as unclear: ten or ten thousand."
+            , code = Just """NumberInput.parse Locale.nb "1 234,56" -- Just 1234.56
+NumberInput.parse Locale.nb "1.234,56" -- Just 1234.56
+NumberInput.parse Locale.en "1,234" -- Just 1234
+NumberInput.parse Locale.nb "10.000" -- Nothing (unclear)
+NumberInput.parse Locale.nb "abc" -- Nothing"""
             }
             (resultTable playground
                 [ "Text", "Number" ]
                 (List.map
-                    (\text -> ( "\"" ++ text ++ "\"", showNumber (NumberInput.parse text) ))
+                    (\text -> ( "\"" ++ text ++ "\"", showNumber (NumberInput.parse Locale.nb text) ))
                     [ "12", "12,5", "12.5", "1 234,56", "1.234,56", "1,234.56", "1.234.567", "1.234", "-3,5", "−3,5", ",5", "12,", "abc", "1,2,3", "" ]
                 )
             )

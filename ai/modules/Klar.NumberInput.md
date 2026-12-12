@@ -28,8 +28,7 @@ isValid : State -> Bool
 isTouched : State -> Bool
 
 -- Reading numbers
-parse : String -> Maybe Float
-parseIn : Locale.Locale -> String -> Maybe Float
+parse : Locale.Locale -> String -> Maybe Float
 
 -- Label, hint and error
 label : String -> Attribute msg
@@ -126,14 +125,16 @@ goes.
 decimal point and a comma groups thousands: `1,234.5` and `1234.5` are both
 1234.5, and `1,234` is 1234. In Norwegian a comma is the decimal comma, and a
 space or a point groups thousands, as people write them: `1 234,5`, `1.234,5`
-and `1234,5` are all 1234.5, `10.000` is ten thousand and `1,234` is 1.234.
+and `1234,5` are all 1234.5 and `1,234` is 1.234. A lone point before three
+digits (`10.000`) is refused as unclear, ten or ten thousand, and the error says
+how to write it; the text stays as typed.
 Spaces and apostrophes are ignored in both. The other separator than the
 decimal one that cannot group thousands is read as the decimal separator: `1,5`,
 `12,34` and `0,500` in English, `1.5`, `12.25` and `0.500` in Norwegian. A
 number written with both separators is read with the last one as the decimal
 separator, so `1.234,56` and `1,234.56` are both 1234.56. Whatever the field
 reads, it shows when it is left, so a reading the user did not mean is seen at
-once. See `parseIn`.
+once. See `parse`.
 
 **What the field shows.** The number is written by `Klar.Format` when the user
 leaves the field, with the separators of the language: a point as the decimal
@@ -354,67 +355,42 @@ makes it `False` again.
 ### `parse`
 
 ```elm
-parse : String -> Maybe Float
-```
-
-Reads a number the way people write it, in no language in particular: `,`
-and `.` both work as the decimal separator, spaces and apostrophes are ignored,
-and a leading `-` or `+` is allowed. A single `.` or `,` is always a decimal
-separator. Gives `Nothing` for anything else, and for empty text.
-
-    NumberInput.parse "12,5" --> Just 12.5
-
-    NumberInput.parse "1 234,56" --> Just 1234.56
-
-    NumberInput.parse "1.234,56" --> Just 1234.56
-
-    NumberInput.parse "1,234.56" --> Just 1234.56
-
-    NumberInput.parse "1.234" --> Just 1.234
-
-    NumberInput.parse "1,234" --> Just 1.234
-
-    NumberInput.parse "twelve" --> Nothing
-
-The field itself reads what is typed with `parseIn`, which lets the language
-decide what a lone comma means.
-
-### `parseIn`
-
-```elm
-parseIn : Locale.Locale -> String -> Maybe Float
+parse : Locale.Locale -> String -> Maybe Float
 ```
 
 Reads a number the way the field does while the user types, in the language
-of the field. It reads like `parse`, except that a lone separator between groups
-of three digits is what the language says it is. In English a comma groups
-thousands, so `1,234` is 1234, as `Klar.Format` writes it, and a point is the
-decimal point. In Norwegian a comma is the decimal comma, so `1,234` is 1.234,
-and a point groups thousands, as many write it, so `10.000` is 10000. The other
-separator than the decimal one that cannot group thousands (`1,5`, `12,34`,
-`0,500` in English, `1.5`, `12.25`, `0.500` in Norwegian) is the decimal
-separator, and a number written with both separators is read with the last one
-as the decimal separator (`1.234,56` and `1,234.56` are 1234.56 in both).
-Spaces, no-break spaces and apostrophes are ignored.
+of the field. `,` and `.` are both a decimal separator; a number written with both
+is read with the last one as the decimal separator (`1.234,56` and `1,234.56` are
+1234.56 in both languages), and the same separator several times groups thousands
+(`1.234.567`). Spaces, no-break spaces and apostrophes are ignored, and a leading
+`-`, `−` or `+` is allowed.
 
-    NumberInput.parseIn Locale.en "1,234.5" --> Just 1234.5
+A lone separator before exactly three digits is what the language says it is. In
+English a comma groups thousands, so `1,234` is 1234, as `Klar.Format` writes it.
+In Norwegian a comma is the decimal comma, so `1,234` is 1.234; a lone point
+before digits grouped like thousands (`10.000`) is refused as unclear, because
+many write ten thousand that way and others ten, and the field asks the user to
+write it again. `1.5`, `12.25` and `0.500` are decimals in both languages.
 
-    NumberInput.parseIn Locale.en "1,234" --> Just 1234
+Gives `Nothing` for empty text, for anything that is not a number and for such
+unclear text. Whatever `Klar.Format.decimal` writes in a language, `parse` reads
+back with the same language.
 
-    NumberInput.parseIn Locale.en "1,5" --> Just 1.5
+    NumberInput.parse Locale.en "1,234.5" --> Just 1234.5
 
-    NumberInput.parseIn Locale.nb "1 234,5" --> Just 1234.5
+    NumberInput.parse Locale.en "1,234" --> Just 1234
 
-    NumberInput.parseIn Locale.nb "1234,5" --> Just 1234.5
+    NumberInput.parse Locale.en "1,5" --> Just 1.5
 
-    NumberInput.parseIn Locale.nb "1,234" --> Just 1.234
+    NumberInput.parse Locale.nb "1 234,5" --> Just 1234.5
 
-    NumberInput.parseIn Locale.nb "10.000" --> Just 10000
+    NumberInput.parse Locale.nb "1,234" --> Just 1.234
 
-    NumberInput.parseIn Locale.nb "1.5" --> Just 1.5
+    NumberInput.parse Locale.nb "1.5" --> Just 1.5
 
-Whatever `Klar.Format.decimal` writes in a language, `parseIn` reads back with
-the same language.
+    NumberInput.parse Locale.nb "10.000" --> Nothing
+
+    NumberInput.parse Locale.en "twelve" --> Nothing
 
 ## Label, hint and error
 
@@ -560,7 +536,7 @@ grouped : Attribute msg
 Shows thousands separators, as `Klar.Format` writes them: 1234567 appears as
 `1,234,567` in English and as `1 234 567` (with no-break spaces) in Norwegian.
 The range error writes its limits the same way. What the user types is read in
-the same language (see `parseIn`), so `1,234.5` is a number in English and
+the same language (see `parse`), so `1,234.5` is a number in English and
 `1 234,5` in Norwegian. Default: no separators.
 
 ### `prefixText`
@@ -655,5 +631,5 @@ The language of the built-in texts and of the number format: the error
 messages, the names of the stepper buttons ("Increase value" and "Decrease
 value"), the separators the number is written with (`12.5` in English, `12,5` in
 Norwegian; with `grouped`, `1,234.5` and `1 234,5`) and the way what the user
-types is read (see `parseIn`). Default `Locale.default`, which is English. Texts
+types is read (see `parse`). Default `Locale.default`, which is English. Texts
 you pass in yourself are shown as they are.

@@ -2,7 +2,7 @@ module Klar.NumberInput exposing
     ( view, Attribute
     , State, Msg, init, update
     , value, setValue, setLimits, clear, isValid, isTouched
-    , parse, parseIn
+    , parse
     , label, labelHidden, hint, error, errorMaybe, required, optionalText
     , min, max, step, noSteppers
     , decimals, grouped, prefixText, suffixText, alignRight, placeholder, size
@@ -70,14 +70,16 @@ goes.
 decimal point and a comma groups thousands: `1,234.5` and `1234.5` are both
 1234.5, and `1,234` is 1234. In Norwegian a comma is the decimal comma, and a
 space or a point groups thousands, as people write them: `1 234,5`, `1.234,5`
-and `1234,5` are all 1234.5, `10.000` is ten thousand and `1,234` is 1.234.
+and `1234,5` are all 1234.5 and `1,234` is 1.234. A lone point before three
+digits (`10.000`) is refused as unclear, ten or ten thousand, and the error says
+how to write it; the text stays as typed.
 Spaces and apostrophes are ignored in both. The other separator than the
 decimal one that cannot group thousands is read as the decimal separator: `1,5`,
 `12,34` and `0,500` in English, `1.5`, `12.25` and `0.500` in Norwegian. A
 number written with both separators is read with the last one as the decimal
 separator, so `1.234,56` and `1,234.56` are both 1234.56. Whatever the field
 reads, it shows when it is left, so a reading the user did not mean is seen at
-once. See `parseIn`.
+once. See `parse`.
 
 **What the field shows.** The number is written by `Klar.Format` when the user
 leaves the field, with the separators of the language: a point as the decimal
@@ -156,7 +158,7 @@ follow `locale`.
 
 # Reading numbers
 
-@docs parse, parseIn
+@docs parse
 
 
 # Label, hint and error
@@ -193,6 +195,7 @@ import Klar.Field as Field
 import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Internal as Internal
+import Klar.Internal.Number as Number
 import Klar.Internal.TextField as TextField
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Theme as Theme exposing (Size(..))
@@ -595,12 +598,20 @@ left out of the reading; the text itself is kept as it was typed.
 -}
 readTyped : Rules -> String -> Maybe Float
 readTyped rules raw =
-    case parseIn rules.locale raw of
-        Just number ->
-            Just number
+    Result.toMaybe (reading rules raw)
 
-        Nothing ->
-            parseIn rules.locale (withoutUnits rules.units raw)
+
+{-| Like `readTyped`, with the reason when the text is not a number: the field's
+error message names an unclear separator.
+-}
+reading : Rules -> String -> Result Number.Failure Float
+reading rules raw =
+    case Number.read rules.locale raw of
+        Ok number ->
+            Ok number
+
+        Err _ ->
+            Number.read rules.locale (withoutUnits rules.units raw)
 
 
 withoutUnits : List String -> String -> String
@@ -900,7 +911,7 @@ decimals places =
 {-| Shows thousands separators, as `Klar.Format` writes them: 1234567 appears as
 `1,234,567` in English and as `1 234 567` (with no-break spaces) in Norwegian.
 The range error writes its limits the same way. What the user types is read in
-the same language (see `parseIn`), so `1,234.5` is a number in English and
+the same language (see `parse`), so `1,234.5` is a number in English and
 `1 234,5` in Norwegian. Default: no separators.
 -}
 grouped : Attribute msg
@@ -985,7 +996,7 @@ name value_ =
 messages, the names of the stepper buttons ("Increase value" and "Decrease
 value"), the separators the number is written with (`12.5` in English, `12,5` in
 Norwegian; with `grouped`, `1,234.5` and `1 234,5`) and the way what the user
-types is read (see `parseIn`). Default `Locale.default`, which is English. Texts
+types is read (see `parse`). Default `Locale.default`, which is English. Texts
 you pass in yourself are shown as they are.
 -}
 locale : Locale -> Attribute msg
@@ -1031,7 +1042,7 @@ view toMsg attributes ((State state) as current) =
         -- Built-in errors win over the application's own until they are fixed.
         builtInError =
             if showParseError then
-                Just (Locale.pick config.locale { nb = "Må være et tall", en = "Must be a number" })
+                Just (unreadableText config.locale (reading rules (Maybe.withDefault "" state.draft)))
 
             else
                 rangeError config current
@@ -1474,111 +1485,65 @@ fieldNumber lang useGrouping places number =
     String.replace "−" "-" (readableNumber lang useGrouping places number)
 
 
-{-| Reads a number the way people write it, in no language in particular: `,`
-and `.` both work as the decimal separator, spaces and apostrophes are ignored,
-and a leading `-` or `+` is allowed. A single `.` or `,` is always a decimal
-separator. Gives `Nothing` for anything else, and for empty text.
-
-    NumberInput.parse "12,5" --> Just 12.5
-
-    NumberInput.parse "1 234,56" --> Just 1234.56
-
-    NumberInput.parse "1.234,56" --> Just 1234.56
-
-    NumberInput.parse "1,234.56" --> Just 1234.56
-
-    NumberInput.parse "1.234" --> Just 1.234
-
-    NumberInput.parse "1,234" --> Just 1.234
-
-    NumberInput.parse "twelve" --> Nothing
-
-The field itself reads what is typed with `parseIn`, which lets the language
-decide what a lone comma means.
-
--}
-parse : String -> Maybe Float
-parse =
-    readNumber Nothing
-
-
 {-| Reads a number the way the field does while the user types, in the language
-of the field. It reads like `parse`, except that a lone separator between groups
-of three digits is what the language says it is. In English a comma groups
-thousands, so `1,234` is 1234, as `Klar.Format` writes it, and a point is the
-decimal point. In Norwegian a comma is the decimal comma, so `1,234` is 1.234,
-and a point groups thousands, as many write it, so `10.000` is 10000. The other
-separator than the decimal one that cannot group thousands (`1,5`, `12,34`,
-`0,500` in English, `1.5`, `12.25`, `0.500` in Norwegian) is the decimal
-separator, and a number written with both separators is read with the last one
-as the decimal separator (`1.234,56` and `1,234.56` are 1234.56 in both).
-Spaces, no-break spaces and apostrophes are ignored.
+of the field. `,` and `.` are both a decimal separator; a number written with both
+is read with the last one as the decimal separator (`1.234,56` and `1,234.56` are
+1234.56 in both languages), and the same separator several times groups thousands
+(`1.234.567`). Spaces, no-break spaces and apostrophes are ignored, and a leading
+`-`, `−` or `+` is allowed.
 
-    NumberInput.parseIn Locale.en "1,234.5" --> Just 1234.5
+A lone separator before exactly three digits is what the language says it is. In
+English a comma groups thousands, so `1,234` is 1234, as `Klar.Format` writes it.
+In Norwegian a comma is the decimal comma, so `1,234` is 1.234; a lone point
+before digits grouped like thousands (`10.000`) is refused as unclear, because
+many write ten thousand that way and others ten, and the field asks the user to
+write it again. `1.5`, `12.25` and `0.500` are decimals in both languages.
 
-    NumberInput.parseIn Locale.en "1,234" --> Just 1234
+Gives `Nothing` for empty text, for anything that is not a number and for such
+unclear text. Whatever `Klar.Format.decimal` writes in a language, `parse` reads
+back with the same language.
 
-    NumberInput.parseIn Locale.en "1,5" --> Just 1.5
+    NumberInput.parse Locale.en "1,234.5" --> Just 1234.5
 
-    NumberInput.parseIn Locale.nb "1 234,5" --> Just 1234.5
+    NumberInput.parse Locale.en "1,234" --> Just 1234
 
-    NumberInput.parseIn Locale.nb "1234,5" --> Just 1234.5
+    NumberInput.parse Locale.en "1,5" --> Just 1.5
 
-    NumberInput.parseIn Locale.nb "1,234" --> Just 1.234
+    NumberInput.parse Locale.nb "1 234,5" --> Just 1234.5
 
-    NumberInput.parseIn Locale.nb "10.000" --> Just 10000
+    NumberInput.parse Locale.nb "1,234" --> Just 1.234
 
-    NumberInput.parseIn Locale.nb "1.5" --> Just 1.5
+    NumberInput.parse Locale.nb "1.5" --> Just 1.5
 
-Whatever `Klar.Format.decimal` writes in a language, `parseIn` reads back with
-the same language.
+    NumberInput.parse Locale.nb "10.000" --> Nothing
+
+    NumberInput.parse Locale.en "twelve" --> Nothing
 
 -}
-parseIn : Locale -> String -> Maybe Float
-parseIn lang =
-    readNumber (groupingPoint lang)
+parse : Locale -> String -> Maybe Float
+parse lang raw =
+    Result.toMaybe (Number.read lang raw)
 
 
-{-| The separator that groups thousands when it stands alone between groups of
-three digits: the one that is not the decimal separator of the language. A comma
-in English (`1,234`), and a point in Norwegian, where many write `10.000` for
-ten thousand although the standard is a space.
+{-| Why the text of the field is not a number, in the language of the field.
 -}
-groupingPoint : Locale -> Maybe Char
-groupingPoint lang =
-    if Locale.decimalSeparator lang == "," then
-        Just '.'
+unreadableText : Locale -> Result Number.Failure Float -> String
+unreadableText lang result =
+    case result of
+        Err Number.UnclearGrouping ->
+            Locale.pick lang
+                { nb = "Uklart skilletegn: skriv tusener som 10" ++ Locale.thousandSeparator lang ++ "000 og desimaler som 10" ++ Locale.decimalSeparator lang ++ "50"
+                , en = "The separator is unclear: write thousands as 10" ++ Locale.thousandSeparator lang ++ "000 and decimals as 10" ++ Locale.decimalSeparator lang ++ "50"
+                }
 
-    else
-        Just ','
+        Err Number.UnclearSeparators ->
+            Locale.pick lang
+                { nb = "Uklare skilletegn: skriv tallet med ett desimalskilletegn"
+                , en = "The separators are unclear: write the number with one decimal separator"
+                }
 
-
-readNumber : Maybe Char -> String -> Maybe Float
-readNumber grouping raw =
-    let
-        compact =
-            String.filter (\c -> not (isSpaceLike c)) raw
-
-        ( negative, body ) =
-            splitSign compact
-    in
-    if body == "" then
-        Nothing
-
-    else if not (String.all (\c -> Char.isDigit c || isSeparator c) body) then
-        Nothing
-
-    else
-        splitNumber grouping body
-            |> Maybe.andThen toNumber
-            |> Maybe.map
-                (\number ->
-                    if negative then
-                        negate number
-
-                    else
-                        number
-                )
+        _ ->
+            Locale.pick lang { nb = "Må være et tall", en = "Must be a number" }
 
 
 {-| Letters and other characters that no number is written with.
@@ -1598,136 +1563,3 @@ isSpaceLike c =
 isSeparator : Char -> Bool
 isSeparator c =
     c == ',' || c == '.'
-
-
-splitSign : String -> ( Bool, String )
-splitSign text =
-    case String.uncons text of
-        Just ( '-', rest ) ->
-            ( True, rest )
-
-        Just ( '−', rest ) ->
-            ( True, rest )
-
-        Just ( '–', rest ) ->
-            ( True, rest )
-
-        Just ( '+', rest ) ->
-            ( False, rest )
-
-        _ ->
-            ( False, text )
-
-
-{-| Whole digits (without thousands separators) and fraction digits. `grouping`
-is the character that the language groups thousands with, if it is a comma or a
-point.
--}
-splitNumber : Maybe Char -> String -> Maybe ( String, String )
-splitNumber grouping body =
-    let
-        separators =
-            String.toList body |> List.filter isSeparator
-    in
-    case List.reverse separators of
-        [] ->
-            Just ( body, "" )
-
-        lastSeparator :: earlier ->
-            case uniqueChars earlier of
-                [] ->
-                    -- One separator: the decimal separator, unless it is the
-                    -- thousands separator of the language and the digits are
-                    -- grouped by three (`1,234` in English, but not `0,500`,
-                    -- which is a decimal comma by any language).
-                    if grouping == Just lastSeparator && wellGrouped lastSeparator body && not (String.startsWith "0" body) then
-                        Just ( String.filter (\c -> c /= lastSeparator) body, "" )
-
-                    else
-                        Just (splitAtLast lastSeparator body)
-
-                [ thousands ] ->
-                    if thousands /= lastSeparator then
-                        let
-                            ( whole, fraction ) =
-                                splitAtLast lastSeparator body
-                        in
-                        if wellGrouped thousands whole then
-                            Just ( String.filter (\c -> c /= thousands) whole, fraction )
-
-                        else
-                            Nothing
-
-                    else if wellGrouped thousands body then
-                        Just ( String.filter (\c -> c /= thousands) body, "" )
-
-                    else
-                        Nothing
-
-                _ ->
-                    Nothing
-
-
-splitAtLast : Char -> String -> ( String, String )
-splitAtLast separator text =
-    case List.reverse (String.split (String.fromChar separator) text) of
-        fraction :: wholeParts ->
-            ( String.join (String.fromChar separator) (List.reverse wholeParts), fraction )
-
-        [] ->
-            ( text, "" )
-
-
-{-| `1.234.567`: one to three digits, then groups of exactly three.
--}
-wellGrouped : Char -> String -> Bool
-wellGrouped separator text =
-    case String.split (String.fromChar separator) text of
-        first :: rest ->
-            String.length first
-                >= 1
-                && String.length first
-                <= 3
-                && List.all (\group -> String.length group == 3) rest
-
-        [] ->
-            False
-
-
-uniqueChars : List Char -> List Char
-uniqueChars chars =
-    List.foldl
-        (\c seen ->
-            if List.member c seen then
-                seen
-
-            else
-                seen ++ [ c ]
-        )
-        []
-        chars
-
-
-toNumber : ( String, String ) -> Maybe Float
-toNumber ( whole, fraction ) =
-    if whole == "" && fraction == "" then
-        Nothing
-
-    else if not (String.all Char.isDigit whole && String.all Char.isDigit fraction) then
-        Nothing
-
-    else
-        String.toFloat
-            ((if whole == "" then
-                "0"
-
-              else
-                whole
-             )
-                ++ (if fraction == "" then
-                        ""
-
-                    else
-                        "." ++ fraction
-                   )
-            )

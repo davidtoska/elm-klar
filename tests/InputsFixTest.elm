@@ -495,14 +495,14 @@ saysAbout attributes number message =
 
 
 {-| What typing this text gives, in the language of the field, both for the
-field and for `parseIn`.
+field and for `parse`.
 -}
 reads : Locale.Locale -> String -> Float -> Test
 reads lang text expected =
     test (languageName lang ++ ": " ++ text ++ " is " ++ String.fromFloat expected) <|
         \_ ->
             Expect.all
-                [ \_ -> Expect.equal (Just expected) (NumberInput.parseIn lang text)
+                [ \_ -> Expect.equal (Just expected) (NumberInput.parse lang text)
                 , \_ -> after [ typeIn [ NumberInput.locale lang ] text ] fresh |> expectNumber (Just expected)
                 , \_ -> after [ typeIn [ NumberInput.locale lang ] text, leave [ NumberInput.locale lang ] ] fresh |> expectNumber (Just expected)
                 ]
@@ -613,8 +613,6 @@ numberFormatTests =
                 , reads Locale.nb "1 234 567,89" 1234567.89
                 , reads Locale.nb "1,234" 1.234
                 , reads Locale.nb "12,5" 12.5
-                , reads Locale.nb "1.234" 1234
-                , reads Locale.nb "10.000" 10000
                 , reads Locale.nb "1.5" 1.5
                 , reads Locale.nb "12.25" 12.25
                 , reads Locale.nb "0.500" 0.5
@@ -624,31 +622,37 @@ numberFormatTests =
                 , reads Locale.nb "1.234.567" 1234567
                 ]
             , test "the same text means different numbers in the two languages" <|
-                \_ -> Expect.equal ( Just 1234, Just 1.234 ) ( NumberInput.parseIn Locale.en "1,234", NumberInput.parseIn Locale.nb "1,234" )
+                \_ -> Expect.equal ( Just 1234, Just 1.234 ) ( NumberInput.parse Locale.en "1,234", NumberInput.parse Locale.nb "1,234" )
             , test "text that is not a number is not a number in either language" <|
                 \_ ->
                     Expect.equal [ Nothing, Nothing, Nothing, Nothing ]
-                        [ NumberInput.parseIn Locale.en "twelve", NumberInput.parseIn Locale.nb "twelve", NumberInput.parseIn Locale.en "1,2,3", NumberInput.parseIn Locale.nb "1,2,3" ]
+                        [ NumberInput.parse Locale.en "twelve", NumberInput.parse Locale.nb "twelve", NumberInput.parse Locale.en "1,2,3", NumberInput.parse Locale.nb "1,2,3" ]
             ]
-        , describe "NumberInput.parse does not depend on a language"
-            [ test "a lone comma is the decimal comma" <|
-                \_ -> Expect.equal [ Just 1.234, Just 1.5, Just 1.234 ] [ NumberInput.parse "1,234", NumberInput.parse "1,5", NumberInput.parse "1.234" ]
-            , test "mixed separators and spaces are read as before" <|
-                \_ -> Expect.equal [ Just 1234.56, Just 1234.56, Just 1234.5, Just 12.5 ] [ NumberInput.parse "1.234,56", NumberInput.parse "1,234.56", NumberInput.parse "1 234,5", NumberInput.parse "12,5" ]
+        , describe "a lone point before thousands is unclear in Norwegian"
+            [ test "parse refuses it rather than guess ten or ten thousand" <|
+                \_ -> Expect.equal [ Nothing, Nothing, Just 10 ] [ NumberInput.parse Locale.nb "10.000", NumberInput.parse Locale.nb "1.234", NumberInput.parse Locale.en "10.000" ]
+            , test "the field says how to write it once it is left" <|
+                \_ ->
+                    after [ typeIn [ NumberInput.locale Locale.nb ] "10.000", leave [ NumberInput.locale Locale.nb ] ] fresh
+                        |> expectShown [ Selector.class "klar-field__error" ] (Query.has [ Selector.text "Uklart skilletegn: skriv tusener som 10\u{00A0}000 og desimaler som 10,50" ]) [ NumberInput.locale Locale.nb ]
+            , test "the text the user typed is kept" <|
+                \_ ->
+                    after [ typeIn [ NumberInput.locale Locale.nb ] "10.000", leave [ NumberInput.locale Locale.nb ] ] fresh
+                        |> expectNumber Nothing
             ]
         , describe "what Klar.Format writes, the field reads back"
             [ Test.fuzz2 (Fuzz.floatRange -1000000000 1000000000) (Fuzz.intRange 0 3) "a decimal number in English" <|
                 \number places ->
-                    NumberInput.parseIn Locale.en (Format.decimal Locale.en places number)
+                    NumberInput.parse Locale.en (Format.decimal Locale.en places number)
                         |> expectNear (Format.decimal Locale.en places number) number places
             , Test.fuzz2 (Fuzz.floatRange -1000000000 1000000000) (Fuzz.intRange 0 3) "a decimal number in Norwegian" <|
                 \number places ->
-                    NumberInput.parseIn Locale.nb (Format.decimal Locale.nb places number)
+                    NumberInput.parse Locale.nb (Format.decimal Locale.nb places number)
                         |> expectNear (Format.decimal Locale.nb places number) number places
             , Test.fuzz (Fuzz.intRange -2000000000 2000000000) "a whole number in English" <|
-                \n -> Expect.equal (Just (toFloat n)) (NumberInput.parseIn Locale.en (Format.int Locale.en n))
+                \n -> Expect.equal (Just (toFloat n)) (NumberInput.parse Locale.en (Format.int Locale.en n))
             , Test.fuzz (Fuzz.intRange -2000000000 2000000000) "a whole number in Norwegian" <|
-                \n -> Expect.equal (Just (toFloat n)) (NumberInput.parseIn Locale.nb (Format.int Locale.nb n))
+                \n -> Expect.equal (Just (toFloat n)) (NumberInput.parse Locale.nb (Format.int Locale.nb n))
             ]
         , describe "the text of the field is read back as the same number"
             [ test "the number is shown grouped after the field is left, and typing it again gives the same number" <|
@@ -701,7 +705,7 @@ numberFormatTests =
         ]
 
 
-{-| The number that `parseIn` gave, within the rounding of the decimals.
+{-| The number that `parse` gave, within the rounding of the decimals.
 -}
 expectNear : String -> Float -> Int -> Maybe Float -> Expectation
 expectNear text number places parsed =

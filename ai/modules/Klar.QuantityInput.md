@@ -98,7 +98,7 @@ a new limit or a removed unit cannot leave a previously valid cached value behin
 It returns `Ok Nothing` for a blank optional quantity, a complete typed quantity
 for valid input, and a localized `Err` for incomplete, invalid, out-of-range or
 unavailable-unit input. A trailing decimal separator is incomplete, not silently
-accepted as a whole number. Numeric parsing otherwise follows `Klar.NumberInput.parseIn`.
+accepted as a whole number. Numeric parsing otherwise follows `Klar.NumberInput.parse`.
 The number is a finite Float; use `Klar.MoneyInput` for exact currency arithmetic.
 
 Validation is shown after blur or `touch`; `value` is strict immediately, also

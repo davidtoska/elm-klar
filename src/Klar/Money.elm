@@ -649,7 +649,7 @@ isNegative (Money _ minor) =
 
 
 {-| Reads an amount the way a person writes it, in a currency. It reads like
-[`NumberInput.parseIn`](Klar-NumberInput#parseIn): `,` and `.` are both a decimal
+[`NumberInput.parse`](Klar-NumberInput#parse): `,` and `.` are both a decimal
 separator, spaces and no-break spaces are ignored, and `1.234,56` and `1,234.56` are
 both 1234.56. The language decides what a lone comma before three digits means:
 `1,234` is 1234 in English and 1.234 in Norwegian. A lone point before digits

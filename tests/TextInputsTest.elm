@@ -846,7 +846,7 @@ numberInputTests =
             \_ ->
                 let
                     asNumber lang text =
-                        NumberInput.parseIn lang text
+                        NumberInput.parse lang text
 
                     asMoney lang text =
                         Money.parse lang Money.nok text |> Result.toMaybe |> Maybe.map (\money -> toFloat (Money.toMinor money) / 100)
@@ -854,7 +854,7 @@ numberInputTests =
                 Expect.all
                     (List.map
                         (\( lang, text ) -> \_ -> Expect.equal (asNumber lang text) (asMoney lang text))
-                        -- Norwegian 10.000 is not here: Money refuses it as unclear (never guess), NumberInput still reads ten thousand
+                        -- Norwegian 10.000 is refused by both as unclear: never a guess
                         [ ( Locale.nb, "1.5" )
                         , ( Locale.nb, "0.500" )
                         , ( Locale.nb, "1.234,5" )
@@ -862,6 +862,7 @@ numberInputTests =
                         , ( Locale.en, "10,000" )
                         , ( Locale.en, "1.5" )
                         , ( Locale.en, "1,234.5" )
+                        , ( Locale.nb, "10.000" )
                         ]
                     )
                     ()
@@ -875,8 +876,8 @@ numberInputTests =
                     , \_ -> typedAndLeft [ NumberInput.decimals 1 ] "1.45" |> Result.map NumberInput.value |> Expect.equal (Ok (Just 1.5))
                     ]
                     ()
-        , test "in Norwegian 10.000 is ten thousand" <|
-            \_ -> typedAndLeft [ NumberInput.locale Locale.nb ] "10.000" |> Result.map NumberInput.value |> Expect.equal (Ok (Just 10000))
+        , test "in Norwegian 10.000 is unclear (ten or ten thousand) and gives no number" <|
+            \_ -> typedAndLeft [ NumberInput.locale Locale.nb ] "10.000" |> Result.map NumberInput.value |> Expect.equal (Ok Nothing)
         , test "a computed number is shown without the noise of floating point" <|
             \_ ->
                 Expect.all
