@@ -181,6 +181,23 @@ handles =
                     |> Result.map (Table.columnWidth (Table.columnId "number"))
                     |> Result.map (Maybe.map (\px -> px < 100))
                     |> Expect.equal (Ok (Just True))
+        , test "when every column has a width, the table is as wide as its columns" <|
+            \_ ->
+                view
+                    [ Table.columns
+                        [ Table.text (Table.columnId "number") "Order" .number [ Table.width 150 ]
+                        , Table.text customer "Customer" .customer [ Table.width 200 ]
+                        ]
+                    , Table.resizable
+                    ]
+                    start
+                    |> Query.find [ Selector.class "klar-table__table" ]
+                    |> Query.has [ Selector.attribute (Attr.attribute "style" "min-width:350px;width:350px") ]
+        , test "with a column that shares the space, the table fills its frame" <|
+            \_ ->
+                view attributes start
+                    |> Query.find [ Selector.class "klar-table__table" ]
+                    |> Query.hasNot [ Selector.attribute (Attr.attribute "style" "min-width:350px;width:350px") ]
         , test "with resizable there is one for each column" <|
             \_ ->
                 view attributes start

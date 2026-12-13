@@ -18,7 +18,7 @@ import Klar.Table.DomIds exposing (scrollDomId)
 import Klar.Table.Footer exposing (viewFoot, viewFooter)
 import Klar.Table.Header exposing (viewHead)
 import Klar.Table.Identity exposing (isJust)
-import Klar.Table.Layout exposing (activeRowHidden, activeRowRequested, hasFocusableContent, isTreegrid, scrollVars, tableMinWidth, viewColgroup)
+import Klar.Table.Layout exposing (activeRowHidden, activeRowRequested, fixedWidth, hasFocusableContent, isTreegrid, scrollVars, tableMinWidth, viewColgroup)
 import Klar.Table.Processing exposing (process)
 import Klar.Table.Selection exposing (selectionTotal)
 import Klar.Table.State exposing (page, pageSize)
@@ -333,7 +333,18 @@ viewFrame ctx =
             [ let
                 tableAttributes =
                     [ Internal.cls [ "klar-table__table" ]
-                    , Internal.styleVars [ ( "min-width", Internal.px (tableMinWidth ctx) ) ]
+                    , Internal.styleVars
+                        (( "min-width", Internal.px (tableMinWidth ctx) )
+                            -- When every column of a resizable table has a width, the table is
+                            -- as wide as they are: at 100% the browser would share the rest out
+                            -- among them, and a dragged edge would drift from the pointer.
+                            :: (if ctx.config.resizable && List.all (\col -> fixedWidth ctx col /= Nothing) ctx.visible then
+                                    [ ( "width", Internal.px (tableMinWidth ctx) ) ]
+
+                                else
+                                    []
+                               )
+                        )
 
                     -- Rows that expand make a tree grid (see isTreegrid): screen
                     -- readers then leave the arrow keys to the rows. Every other
