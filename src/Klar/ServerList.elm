@@ -30,7 +30,10 @@ second timer here.
 
 The application keeps the part that is its own: the request to the server, the
 columns, the fields and where the saved views are stored. The library never knows how
-the request is sent.
+the request is sent. A full wiring (a Select or Checkbox outside the table feeding the list
+through `setRule`, the address with its loop guard, sign-in and 401, saved views, and when
+plain `Table.server` is enough) is
+[recipe 11](https://github.com/davidtoska/elm-klar/blob/main/website/RECIPES.md).
 
     module Main exposing (main)
 
@@ -140,11 +143,11 @@ per field instead of the rule reads it with `Rule.valuesOf`, given the filter ba
 fields (a choice field, made with `Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]`):
 
     -- ?status=open,pending
-    statusParameter : ServerList.Request -> List Url.Builder.QueryParameter
+    statusParameter : ServerList.Request -> List ( String, String )
     statusParameter request =
         case Rule.valuesOf fields "status" request.rule of
             Just values ->
-                [ Url.Builder.string "status" (String.join "," values) ]
+                [ ( "status", String.join "," values ) ]
 
             Nothing ->
                 []

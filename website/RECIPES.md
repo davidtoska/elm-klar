@@ -666,3 +666,321 @@ Traps:
 
 Real: [fleet Route.elm](../apps/fleet/src/Route.elm) (paths) and the fallback in
 [fleet http.go](../apps/fleet/server/http.go).
+
+## 11. Server list with a filter outside the table (ServerList)
+
+Modules: `ServerList`, `Table`, `FilterBar`, `Rule`, `SavedViews`, `Select`, `Checkbox`, `Remote`,
+`elm/url`, `elm/browser`.
+
+Fleet, People and Tracker each wired a plain `Table.server` by hand: a ticket counter, a
+comparison of `Table.query` before and after `update`, `Table.setPage 1` whenever a filter outside the table
+changed, the query written into the address, and a guard against `Nav.replaceUrl` calling
+`UrlChanged` again. `ServerList` does every one of those steps. Pick by what the screen has:
+
+| The screen has | Use |
+| --- | --- |
+| All the rows in the browser | `Table` in client mode, no server |
+| Rows on a server, a table only (search, sort, pages, bulk actions), no filters of its own, no link to the list | `Table.server` ([Table docs](../ai/modules/README.md)) |
+| Rows on a server and a filter bar, saved views, or the list in the address | `ServerList` |
+| The same, and a Select, Checkbox or tabs outside the table that filter it | `ServerList` with `setRule` (this recipe) |
+| More rows than anyone pages through | `ServerList.initScrolling`, wired the same way |
+
+If you are about to write a ticket counter or `Table.setPage 1`, you want `ServerList`.
+
+The model holds the list and the controls that live outside it. The controls own no
+filter of their own: their value is a `Rule`, and the list owns the rule.
+
+```elm
+type alias Order =
+    { id : String, status : String, owner : String }
+
+type alias Model =
+    { key : Nav.Key
+    , orders : ServerList.State String Order
+    , status : Select.State String
+    , mineOnly : Bool
+    , me : String
+    , signedIn : Bool
+    , settings : Settings.Settings
+    }
+
+type Msg
+    = OrdersMsg (ServerList.Msg Order)
+    | GotOrders ServerList.Request (Result Remote.Problem (ServerList.Answer Order))
+    | StatusMsg (Select.Msg String)
+    | MineOnlyChanged Bool
+    | UrlChanged Url
+    | SignedIn
+    | SignedOut
+
+fields : List (Rule.Field Order)
+fields =
+    [ Rule.choiceField "status" "Status" statuses .status
+        |> Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]
+    , Rule.textField "owner" "Owner" .owner
+    ]
+
+-- the one place that turns a step into commands, the address and stored views
+follow : Model -> ServerList.Step String Order -> ( Model, Cmd Msg )
+follow model step =
+    ( { model | orders = step.state }
+    , Cmd.batch
+        [ Cmd.map OrdersMsg step.cmd
+        , Cmd.batch (List.map fetchOrders step.requests)
+        , if List.isEmpty step.requests then
+            Cmd.none
+
+          else
+            Nav.replaceUrl model.key ("/orders?" ++ ServerList.toQueryString step.state)
+        , case step.save of
+            Just views ->
+                storeViews (SavedViews.changes (ServerList.savedViews model.orders) views)
+
+            Nothing ->
+                Cmd.none
+        ]
+    )
+```
+
+### The filter outside the table
+
+A Select or a Checkbox only turns its value into a rule and calls `ServerList.setRule`.
+`setRule` puts the rule into the filter bar's state and goes back to page 1 itself, asks once,
+and the list drops the answer of any earlier request (its ticket is inside the state), so
+there is no `Table.setPage 1` and no ticket counter in your code. A rule that is the one
+already shown asks for nothing, so setting the same value twice sends no request.
+
+```elm
+-- the rule of the controls: the whole filter, rebuilt from both of them
+controlsRule : Maybe String -> Maybe String -> Rule.Rule
+controlsRule status owner =
+    Rule.allOf
+        (List.filterMap identity
+            [ Maybe.map (Rule.is "status") status
+            , Maybe.map (Rule.is "owner") owner
+            ])
+
+ownerOf : Bool -> String -> Maybe String
+ownerOf mineOnly me =
+    if mineOnly then
+        Just me
+
+    else
+        Nothing
+
+-- the branches of update
+StatusMsg inner ->
+    let
+        ( status, cmd ) =
+            Select.update inner model.status
+
+        next =
+            { model | status = status }
+    in
+    if Select.value status /= Select.value model.status then
+        follow next (ServerList.setRule (controlsRule (Select.value status) (ownerOf next.mineOnly model.me)) model.orders)
+            |> Tuple.mapSecond (\more -> Cmd.batch [ Cmd.map StatusMsg cmd, more ])
+
+    else
+        ( next, Cmd.map StatusMsg cmd )
+
+MineOnlyChanged on ->
+    let
+        next =
+            { model | mineOnly = on }
+    in
+    follow next (ServerList.setRule (controlsRule (Select.value next.status) (ownerOf next.mineOnly model.me)) model.orders)
+
+OrdersMsg inner ->
+    follow model (ServerList.update inner model.orders)
+
+view shown =
+    Html.div []
+        [ Select.view StatusMsg
+            [ Select.label "Status"
+            , Select.options (List.map (\c -> Select.option c.value c.label) statuses)
+            , Select.clearable
+            , Select.settings shown.settings
+            ]
+            shown.status
+        , Checkbox.view
+            [ Checkbox.label "Only mine"
+            , Checkbox.checked shown.mineOnly
+            , Checkbox.onCheck MineOnlyChanged
+            ]
+        , ServerList.viewTable OrdersMsg
+            [ Table.columns columns
+            , Table.rowId Ids.string .id
+            , Table.ariaLabel "Orders"
+            , Table.searchable
+            , Table.settings shown.settings
+            ]
+            shown.orders
+        ]
+```
+
+Answers go through your own message so a 401 can leave the page, and everything else goes to
+the list (`got` is a message of the list, not a function of yours that needs a ticket):
+
+```text
+fetchOrders : ServerList.Request -> Cmd Msg
+fetchOrders request =
+    -- GET /api/orders?offset=..&limit=..&q=..&sort=..&status=a,b, answering { rows, total }
+    Http.get
+        { url = ordersUrl request
+        , expect = Http.expectJson (\result -> GotOrders request (Result.mapError toProblem result)) answerDecoder
+        }
+
+ordersUrl : ServerList.Request -> String
+ordersUrl request =
+    Url.Builder.absolute [ "api", "orders" ]
+        (List.concat
+            [ [ Url.Builder.int "offset" request.offset
+              , Url.Builder.int "limit" request.limit
+              ]
+            , if String.isEmpty request.query.search then
+                []
+
+              else
+                [ Url.Builder.string "q" request.query.search ]
+            , case Rule.valuesOf fields "status" request.rule of
+                Just values ->
+                    [ Url.Builder.string "status" (String.join "," values) ]
+
+                Nothing ->
+                    []
+            ])
+
+```
+
+The branches of `update`:
+
+```elm
+GotOrders request result ->
+    case result of
+        Err problem ->
+            if Remote.kind problem == Remote.unauthorized then
+                signOut model
+
+            else
+                follow model (ServerList.update (ServerList.got request result) model.orders)
+
+        Ok _ ->
+            follow model (ServerList.update (ServerList.got request result) model.orders)
+```
+
+`Rule.valuesOf : List (Field row) -> String -> Rule -> Maybe (List String)` is for a backend with
+one parameter per field. Give it the same `fields` as the filter bar and a choice field made with
+`Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]`; `Nothing` means "send no parameter for this
+field". A backend that reads the whole rule instead takes `Rule.encode request.rule` as JSON.
+
+### The list in the address
+
+`toQueryString` writes the search, sort, page, page size, the active saved view, and the
+rule (as JSON), so a pasted link restores the controls too. Two things make it work:
+
+- `Nav.replaceUrl` in `follow` (above) runs only when the step asked for rows.
+- `Browser.application` calls `onUrlChange` for your own `replaceUrl` too. Compare the address
+  with `toQueryString` and do nothing when they are the same, or the list answers its own
+  address. (`fromQueryString` also asks for nothing when the address says what is shown, but the
+  guard saves the control sync below.)
+
+After a real address change (Back, a link) the controls must show what the list now has:
+read it from `ServerList.rule`, not from your old model.
+
+```elm
+UrlChanged url ->
+    if Maybe.withDefault "" url.query == ServerList.toQueryString model.orders then
+        ( model, Cmd.none )
+
+    else
+        let
+            step =
+                ServerList.fromQueryString (Maybe.withDefault "" url.query) model.orders
+        in
+        follow { model | status = statusShowing step.state model.status } step
+
+statusShowing : ServerList.State String Order -> Select.State String -> Select.State String
+statusShowing orders status =
+    Select.setValue
+        (case Rule.valuesOf fields "status" (ServerList.rule orders) of
+            Just [ one ] ->
+                Just one
+
+            _ ->
+                Nothing
+        )
+        status
+```
+
+In `init`, make the list, give its state to `fromQueryString` with the query of the first URL and
+follow that step: it carries the first request, so there is exactly one. The sort ids
+in `sort=` are your `Table.columnId` strings, so `Table.columnId "createdAt"` must be what
+the backend sorts on; `request.limit` is the page size (the table's `pageSize`), and
+`request.offset` is `(page - 1) * pageSize`.
+
+### Sign-in and 401
+
+`ServerList.init` asks at once. When the list may not ask yet (the user is not signed in),
+keep the state of `init` and drop its requests: it stays loading and sends nothing. When the user
+is signed in, follow `ServerList.refresh` (the first time it is the first request). On sign-out
+put `(ServerList.init "orders" []).state` back so old rows are not shown to the next user.
+
+```elm
+SignedIn ->
+    follow { model | signedIn = True } (ServerList.refresh model.orders)
+
+SignedOut ->
+    ( { model | signedIn = False, orders = (ServerList.init "orders" []).state }, Cmd.none )
+```
+
+The 401 check sits in `GotOrders` before `got` (above): to the list a problem is a failure with
+Try again; only your code can send the user to sign in.
+
+### Saved views
+
+The step's `save` is the whole list of views after the user saved, renamed, deleted or changed the
+default. `SavedViews.changes before after` turns two lists into `Created`, `Updated` and `Deleted key`
+for a backend that keeps one record per view. A backend that stores a query string stores the
+view as JSON instead (`SavedViews.encode`, read back with `SavedViews.decoder`), with the rule and
+query inside it: a view is a rule and a query, not an address. Give a new view's key back with
+`SavedViews.withKey` and `ServerList.setViews` when the backend answered. The views come from the
+backend after `init`; `setViews` applies a view that the address named (`view=Open`), then the default.
+
+```elm
+storeChange : SavedViews.Change -> Cmd Msg
+storeChange change =
+    case change of
+        SavedViews.Created saved ->
+            postView (SavedViews.encode saved)
+
+        SavedViews.Updated saved ->
+            putView saved.key (SavedViews.encode saved)
+
+        SavedViews.Deleted key ->
+            deleteView key
+
+ViewsLoaded (Ok views) ->
+    follow model (ServerList.setViews views model.orders)
+
+-- in view: the saved views and the filter bar sit above the table
+-- ServerList.viewSavedViews OrdersMsg [] model.orders
+-- ServerList.viewFilterBar OrdersMsg [ FilterBar.fields fields ] model.orders
+```
+
+Traps:
+
+- **`setRule` replaces the whole rule.** If the filter bar is also shown, the chips the user added
+  are replaced by the controls' rule. Show either the outside controls or the filter bar for the same
+  fields, or rebuild the rule from both: `ServerList.rule model.orders` then add yours with `Rule.allOf`.
+- Build the rule from the controls' values every time (`controlsRule`), not by adding to the old rule.
+- No `Table.setPage 1`, no ticket, no `Table.query` comparison, no `Process.sleep`: they are in the list.
+- Give the columns no filter of their own (`Table.filterText`...): the backend reads `request.rule`
+  for filters and `request.query` for search, sort and page only.
+- Write the address only from steps that asked for rows (`List.isEmpty step.requests`), and
+  guard `UrlChanged` as above.
+- A refresh after you changed a row on the server is `ServerList.refresh`; a change on the screen is `ServerList.mapRows`.
+
+Real: [kitchen-sink Main.elm](../apps/kitchen-sink/src/Main.elm) wires `ServerList` with a filter bar and
+saved views. Fleet, People and Tracker ([apps](../apps/README.md)) still wire `Table.server` by hand
+and are the before picture of this recipe.
