@@ -574,3 +574,95 @@ Real: `StartUpload`, `UploadProgress`, `Uploaded`, `CancelUpload`, `RemoveUpload
 `Http.track` subscription in [kitchen-sink Main.elm](../apps/kitchen-sink/src/Main.elm) (it
 refocuses with `Klar.focus` instead of `focusNext`); the Go side and limits are in the
 [HTTP boundary guide](HTTP.md).
+
+## 10. Path routes with Browser.application (no `#`)
+
+Modules: `AppShell`, `SideNav`, `elm/url` (`Url.Parser`), `elm/browser` (`Browser.Navigation`).
+The shell's docs show `#/orders` routes; real paths (`/orders`, `/orders/10482`) work the
+same way, because `AppShell.onUrlRequest` and `AppShell.update` follow every internal link
+with `pushUrl` whatever the address looks like. Only three things change: the parser, the
+`href`s and the server.
+
+```elm
+type Page = Orders | OrderDetail Int | Customers | NotFound
+
+pageFromUrl : Url -> Page
+pageFromUrl url =
+    Parser.parse
+        (Parser.oneOf
+            [ Parser.map Orders Parser.top
+            , Parser.map Orders (Parser.s "orders")
+            , Parser.map OrderDetail (Parser.s "orders" </> Parser.int)
+            , Parser.map Customers (Parser.s "customers")
+            ])
+        url
+        |> Maybe.withDefault NotFound
+
+pageToString : Page -> String
+pageToString page =
+    case page of
+        Orders -> "orders"
+        OrderDetail id -> "order-" ++ String.fromInt id
+        Customers -> "customers"
+        NotFound -> "not-found"
+
+pageKeys : Ids Page
+pageKeys =
+    Ids.list pageToString [ Orders, Customers ]
+
+navigation : List (SideNav.Entry Page msg)
+navigation =
+    [ SideNav.item pageKeys { key = Orders, label = "Orders", href = "/orders" }
+    , SideNav.item pageKeys { key = Customers, label = "Customers", href = "/customers" }
+    ]
+```
+
+The rest is the wiring in the [AppShell](../ai/modules/README.md) module docs, unchanged:
+`init` calls `pageFromUrl url` and `AppShell.setPage navigation page`; the `Just url` that
+`AppShell.update` returns goes through `pageFromUrl` again; `Browser.application` gets
+`onUrlRequest = AppShell.onUrlRequest ShellMsg` and `onUrlChange = AppShell.onUrlChange ShellMsg`.
+A side-menu link is an ordinary `<a href="/orders">`: the shell follows it with `pushUrl`,
+marks the entry as current, closes the drawer and moves focus to the content.
+
+Your own navigation uses `Nav.pushUrl` with the same paths. Keep the key from `init`:
+
+```elm
+openOrder : Nav.Key -> Int -> Cmd msg
+openOrder key id =
+    Nav.pushUrl key ("/orders/" ++ String.fromInt id)
+```
+
+When the control that pushed goes away with the page (a Save button that opens the new order),
+add `AppShell.goToContent` in the same update.
+
+Traps:
+
+- **The server must answer every page path with the same `index.html`.** A reload or a
+  pasted link to `/orders/10482` asks the server for that path, not for the file. A Go
+  server serves the real files (script, stylesheet) and the API first, and falls back to
+  the page for everything else:
+
+  ```go
+  func (s *server) static(w http.ResponseWriter, r *http.Request) {
+      name := filepath.Join(s.public, filepath.Clean("/"+r.URL.Path))
+      if info, err := os.Stat(name); err == nil && !info.IsDir() {
+          http.ServeFile(w, r, name)
+          return
+      }
+      http.ServeFile(w, r, filepath.Join(s.public, "index.html")) // deep link: Elm routes it
+  }
+  ```
+
+  Register `/api/` before this handler so a wrong API path stays a 404 and never an HTML
+  page. A static file server (nginx, a bucket) needs the equivalent rewrite rule.
+- Load the script and stylesheet with absolute paths (`/main.js`), or a deep link such as
+  `/orders/10482` looks for `/orders/main.js`. The same goes for `<base>`: leave it out.
+- A link with a `target` (`_blank`) and a link to another origin are not followed by the
+  shell; anything that is not navigation is a button.
+- Do not mix styles for the same page: `#/orders` and `/orders` are different addresses.
+  A fragment that does not start with `/` stays an element of the page (a scroll target).
+- The page that the parser does not know is a value (`NotFound`), not a crash: draw a
+  not-found page inside the shell.
+
+Real: [fleet Route.elm](../apps/fleet/src/Route.elm) (paths) and the fallback in
+[fleet http.go](../apps/fleet/server/http.go).

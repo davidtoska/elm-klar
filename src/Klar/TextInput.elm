@@ -362,6 +362,10 @@ onFocus msg =
 Ctrl, Alt or Cmd). The key press is cancelled, so it does not submit a
 surrounding `form`; leave `onEnter` out to let Enter submit it. The Enter that
 confirms a word in an input method (Chinese, Japanese, Korean) sends nothing.
+
+Inside a `form`, use either `onEnter` or the form's own `onSubmit` for one
+action, never both: a field without `onEnter` still submits the form natively,
+so route both to one message and ignore it while a request is under way.
 -}
 onEnter : msg -> Attribute msg
 onEnter msg =

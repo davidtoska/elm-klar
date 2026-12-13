@@ -187,6 +187,10 @@ the content of the current page:
 `PageHeader.title`) and `viewPage` stand for your own routing and page views. `elm/url` must be a direct
 dependency of the application, as for every `Browser.application`.
 
+The same wiring serves path routes (`/orders/10482`) instead of fragments; the parser, the
+`href`s and the server's index.html fallback for deep links are in
+[recipe 10](https://github.com/davidtoska/elm-klar/blob/main/website/RECIPES.md).
+
 An address you push yourself (`Nav.pushUrl` from tabs that choose a route, a row that
 opens its order, a step) and the Back and Forward buttons keep focus where it is, because
 the control that has it usually stays: the next arrow key still works in the tabs. When
