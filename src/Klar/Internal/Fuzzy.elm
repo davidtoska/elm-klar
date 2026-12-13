@@ -1,4 +1,4 @@
-module Klar.Internal.Fuzzy exposing (Match, best, inOrder)
+module Klar.Internal.Fuzzy exposing (Match, best)
 
 {-| The match of letters in order that `Klar.Search` and the select family share, so a
 select and a search find the same texts: the letters of a word appear in this order,
@@ -37,36 +37,6 @@ places letters haystack =
     List.map (\letter -> { size = String.length letter, at = String.indexes letter haystack }) letters
 
 
-{-| Whether the letters appear in this order and close together, so "brgn" finds
-"Bergen" but "aron" does not find "Navigation and structure". The same texts as
-`best` finds, found more cheaply: the first place that fits is enough.
--}
-inOrder : List String -> String -> Bool
-inOrder letters haystack =
-    case places letters haystack of
-        first :: rest ->
-            anyFits (limitFor letters haystack) first.size (List.take maxStarts first.at) rest
-
-        [] ->
-            False
-
-
-anyFits : Int -> Int -> List Int -> List Places -> Bool
-anyFits limit size starts rest =
-    case starts of
-        [] ->
-            False
-
-        start :: laterStarts ->
-            case walk (start + size) rest [] [ start ] of
-                Just ( positions, advanced ) ->
-                    width start positions <= limit || anyFits limit size laterStarts advanced
-
-                Nothing ->
-                    -- a walk from a later start can only end later
-                    False
-
-
 {-| The best place where the letters appear in order and close together, and its
 quality:
 
@@ -82,7 +52,7 @@ starts at the start of the text or after a character that is neither an ASCII
 letter nor a digit (a space, `-`, `/`, `.`, `(` ...); letters beyond ASCII count
 as letters.
 
-The texts it finds are exactly those of `inOrder`: the walk from each start of the
+The walk from each start of the
 first letter (at most `maxStarts`) gives the narrowest place from that start, which
 settles qualities 1 to 3 and whether there is a match at all. Only then is quality 0
 looked for, over every place of every letter (`wordRuns`, one merge per letter).

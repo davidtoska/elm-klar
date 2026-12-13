@@ -422,26 +422,55 @@ readSymbol units (Quantity.State state) =
 
                             size =
                                 String.length mark
+
+                            written =
+                                String.trim option.symbol
                         in
                         if String.endsWith mark lower && String.length text > size then
-                            Just ( size, option, String.trim (String.dropRight size text) )
+                            Just
+                                { size = size
+                                , exact = String.endsWith written text
+                                , option = option
+                                , rest = String.trim (String.dropRight size text)
+                                }
 
                         else if String.startsWith mark lower && String.length text > size then
-                            Just ( size, option, String.trim (String.dropLeft size text) )
+                            Just
+                                { size = size
+                                , exact = String.startsWith written text
+                                , option = option
+                                , rest = String.trim (String.dropLeft size text)
+                                }
 
                         else
                             Nothing
                     )
                 -- What is left must hold a digit, so a lone "kg" is not read as "k" in grams.
-                |> List.filter (\( _, _, rest ) -> String.any Char.isDigit rest)
-                |> List.sortBy (\( size, _, _ ) -> negate size)
+                |> List.filter (\found -> String.any Char.isDigit found.rest)
+                -- The longest symbol, then the one written in the same case, then the
+                -- selected unit ("Mb" and "MB", or two units that share a symbol).
+                |> List.sortBy
+                    (\found ->
+                        ( negate found.size
+                        , if found.exact then
+                            0
+
+                          else
+                            1
+                        , if found.option.selected then
+                            0
+
+                          else
+                            1
+                        )
+                    )
     in
     if state.composing then
         NoSymbol
 
     else
         case matching of
-            ( _, option, rest ) :: _ ->
+            { option, rest } :: _ ->
                 if option.selected then
                     SelectedUnit rest
 

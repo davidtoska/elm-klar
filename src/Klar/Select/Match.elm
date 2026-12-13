@@ -19,8 +19,11 @@ module Klar.Select.Match exposing
 A query is split into words and every word has to match. Case and diacritics
 are ignored. A word scores 0 when the label is that word, 1 when the label
 starts with it, 2 when a word of the label starts with it, 3 when it occurs
-anywhere in the label, and 6 when its letters appear in order and close
-together (only for words of three letters or more). The description and the
+anywhere in the label, and 6 to 9 when its letters appear in order and close
+together (only for words of three letters or more): 6 plus a quality from 0
+(best) to 3, as in `Klar.Search`. So a word found in the description (3 more
+than its label score, 6 for a substring) beats scattered letters in the label
+of quality 1 to 3 (7 to 9). The description and the
 keywords are searched too, and count 3 points worse than the same match in the
 label. The scores of the words add up; lower is better, and equal matches keep
 their order.
@@ -40,8 +43,8 @@ import Klar.Select.Option as Option exposing (Option)
 -- MATCHING
 --
 -- Every query word is scored like `Klar.Search.score` does it (0 exact,
--- 1 prefix, 2 word prefix, 3 substring, 6 letters in order for words of 3+
--- letters), against the label and against the description and keywords
+-- 1 prefix, 2 word prefix, 3 substring, 6 to 9 letters in order for words of
+-- 3+ letters: 6 plus the quality of `Fuzzy.best`), against the label and against the description and keywords
 -- (those count 3 more); a word takes its better score and the scores of the
 -- words are added. So "acme berlin" finds "Acme Supplies" with the description
 -- "Berlin", and a word found in the description beats scattered letters in the

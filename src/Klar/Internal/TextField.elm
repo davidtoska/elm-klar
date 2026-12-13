@@ -196,10 +196,16 @@ controlAttributes field extra =
                 []
 
             else
-                List.filterMap identity
-                    [ Maybe.map (\_ -> Field.hintId field) (FieldConfig.hint field)
-                    , Maybe.map (\_ -> FieldConfig.id field ++ "-error") (FieldConfig.error field)
-                    ]
+                Field.describedByIds field
+
+        -- a blank error is no error: `Field.view` draws none
+        hasError =
+            case FieldConfig.error field of
+                Just text ->
+                    String.trim text /= ""
+
+                Nothing ->
+                    False
 
         described =
             own ++ List.filter (\id -> id /= "") extra.describedBy
@@ -211,7 +217,7 @@ controlAttributes field extra =
 
         ids ->
             Attr.attribute "aria-describedby" (String.join " " ids)
-    , Internal.attrIf (FieldConfig.error field /= Nothing || extra.invalid) (Attr.attribute "aria-invalid" "true")
+    , Internal.attrIf (hasError || extra.invalid) (Attr.attribute "aria-invalid" "true")
     , Internal.attrIf (FieldConfig.isRequired field) (Attr.attribute "aria-required" "true")
     ]
 
