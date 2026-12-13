@@ -72,7 +72,11 @@ The list opens when the field is clicked, with `ArrowDown`, `ArrowUp` or
 `Alt+ArrowDown`, or from the clock button. The keyboard focus stays in the
 field, which is a combobox with a listbox popup: `ArrowUp` and `ArrowDown` move
 through the list, `PageUp` and `PageDown` move by eight, `Enter` chooses, and
-`Escape` or `Alt+ArrowUp` closes it. When the field holds a time that is not in
+`Escape` or `Alt+ArrowUp` closes it. `Escape` in the closed field, after the
+user has typed in it, undoes the typing: the field shows what it showed before
+and `value` is the time it had then (once the text has been taken by leaving
+the field or `Enter`, there is nothing left to undo, and `Escape` goes on to an
+enclosing [Klar.Modal](Klar-Modal)). When the field holds a time that is not in
 the list, nothing is highlighted as the list opens, so `Enter` never changes it
 by itself. Typing while the list is open scrolls it to the nearest time.
 
@@ -216,7 +220,29 @@ type alias Inner =
     , problem : Maybe TimeProblem
     , open : Bool
     , highlight : Maybe Int
+
+    -- The field as it was before the user started typing, for `Escape` in the
+    -- closed field; `Nothing` when there is no typing to undo.
+    , undo : Maybe Snapshot
     }
+
+
+type alias Snapshot =
+    { time : Maybe Time
+    , draft : Maybe String
+    , problem : Maybe TimeProblem
+    }
+
+
+{-| Forgets the field before the typing once there is no typed text left.
+-}
+settle : Inner -> Inner
+settle s =
+    if s.draft == Nothing then
+        { s | undo = Nothing }
+
+    else
+        s
 
 
 {-| An empty field. The `String` is the DOM id of the text input and must be
@@ -235,6 +261,7 @@ init id =
         , problem = Nothing
         , open = False
         , highlight = Nothing
+        , undo = Nothing
         }
 
 
@@ -291,7 +318,11 @@ it with "Invalid time", `value` is `Nothing` and `isValid` is `False`.
 
 -}
 setValue : Maybe Time -> State -> State
-setValue maybeTime (State s) =
+setValue maybeTime (State full) =
+    let
+        s =
+            { full | undo = Nothing }
+    in
     case maybeTime of
         Just given ->
             if isTimeOfDay given then
@@ -334,7 +365,7 @@ until then `value` keeps its old time.
 -}
 setText : String -> State -> State
 setText typed (State s) =
-    State { s | draft = Just typed, problem = Nothing }
+    State { s | draft = Just typed, problem = Nothing, undo = Nothing }
 
 
 {-| Reads the field again with the limits of these attributes, as if the user
@@ -364,13 +395,13 @@ setLimits attributes (State s) =
         ( Nothing, Just accepted ) ->
             case Parse.time { min = rules.min, max = rules.max } (Parse.formatTime accepted) of
                 Err problem ->
-                    State { committed | time = Nothing, draft = Just (Parse.formatTime accepted), problem = Just problem }
+                    State { committed | time = Nothing, draft = Just (Parse.formatTime accepted), problem = Just problem, undo = Nothing }
 
                 Ok _ ->
-                    State committed
+                    State (settle committed)
 
         _ ->
-            State committed
+            State (settle committed)
 
 
 {-| Opens the list and moves the focus to the text input, where it stays.
@@ -429,6 +460,7 @@ type Msg
     | Closed
     | Refocused
     | Cleared
+    | Restored
     | Noop
 
 
@@ -458,12 +490,32 @@ focus or scrolls the list. Map the command with the constructor of your own
 
 -}
 update : Msg -> State -> ( State, Cmd Msg )
-update msg (State s) =
+update msg state =
+    let
+        ( State s, cmd ) =
+            handle msg state
+    in
+    ( State (settle s), cmd )
+
+
+handle : Msg -> State -> ( State, Cmd Msg )
+handle msg (State s) =
     case msg of
         Typed rules typed ->
             let
                 draft =
-                    { s | draft = Just typed, problem = Nothing, highlight = Nothing }
+                    { s
+                        | draft = Just typed
+                        , problem = Nothing
+                        , highlight = Nothing
+                        , undo =
+                            case s.undo of
+                                Nothing ->
+                                    Just { time = s.time, draft = s.draft, problem = s.problem }
+
+                                kept ->
+                                    kept
+                    }
 
                 accepted =
                     if looksComplete typed then
@@ -553,6 +605,16 @@ update msg (State s) =
             ( State { s | time = Nothing, draft = Nothing, problem = Nothing, highlight = Nothing }
             , Internal.focus s.id Noop
             )
+
+        Restored ->
+            case s.undo of
+                Just before ->
+                    ( State { s | time = before.time, draft = before.draft, problem = before.problem, undo = Nothing }
+                    , Cmd.none
+                    )
+
+                Nothing ->
+                    ( State s, Cmd.none )
 
         Noop ->
             ( State s, Cmd.none )
@@ -700,7 +762,7 @@ openPopup rules s =
                 Nothing ->
                     Nothing
     in
-    ( State { committed | open = True, highlight = highlight }
+    ( State (settle { committed | open = True, highlight = highlight })
     , Cmd.batch
         [ Internal.focus s.id Noop
         , case best of
@@ -1127,7 +1189,11 @@ view toMsg attributes (State s) =
     Field.view field
         (Html.div [ Internal.cls [ "klar-anchor", "klar-anchor--block", "klar-timepicker" ] ]
             [ Html.div
-                [ Internal.cls
+                [ -- Escape in the closed field undoes the typing; with nothing to
+                  -- undo it is left alone, so an enclosing modal can take it.
+                  Internal.attrIf (s.undo /= Nothing && not inactive && not s.open)
+                    (Popup.onEscape (toMsg Restored))
+                , Internal.cls
                     [ "klar-input"
                     , "klar-input--" ++ Internal.sizeSuffix config.size
                     , "klar-timepicker__box"

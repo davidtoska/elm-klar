@@ -88,7 +88,11 @@ may never have left the fields.
 
 Keyboard: `ArrowDown` or `Alt+ArrowDown` in either text field opens the
 calendar. So does `Enter`, unless the user has just typed something that was not
-taken yet: then `Enter` takes the text. The keys inside the calendar are those of
+taken yet: then `Enter` takes the text. `Escape` in a field, after the user has
+typed in the fields, undoes the typing: both fields show what they showed before
+and `from`, `to` and `value` are what they were then (once the text has been
+taken by leaving the fields or `Enter`, there is nothing left to undo, and
+`Escape` goes on to an enclosing [Klar.Modal](Klar-Modal)). The keys inside the calendar are those of
 [Klar.Calendar](Klar-Calendar). The arrow keys, `Home` and `End` move between
 the quick choices, and only one of them is in the tab order: the one they moved
 to, or else the pressed one, or else the first. `Escape` closes the popup (inside the month and year choosers it goes back
@@ -200,7 +204,45 @@ type alias Inner =
     -- The quick choice the arrow keys moved the focus to in the open popup, by
     -- index: it is the one tab stop of the group.
     , presetFocus : Maybe Int
+
+    -- Both fields as they were before the user started typing, for `Escape`
+    -- in a field; `Nothing` when there is no typing to undo.
+    , undo : Maybe Snapshot
     }
+
+
+type alias Snapshot =
+    { from : Maybe Date
+    , to : Maybe Date
+    , fromDraft : Maybe String
+    , toDraft : Maybe String
+    , fromProblem : Maybe Problem
+    , toProblem : Maybe Problem
+    , rangeProblem : Maybe Problem
+    }
+
+
+snapshotOf : Inner -> Snapshot
+snapshotOf s =
+    { from = s.from
+    , to = s.to
+    , fromDraft = s.fromDraft
+    , toDraft = s.toDraft
+    , fromProblem = s.fromProblem
+    , toProblem = s.toProblem
+    , rangeProblem = s.rangeProblem
+    }
+
+
+{-| Forgets the fields before the typing once there is no typed text left.
+-}
+settle : Inner -> Inner
+settle s =
+    if s.fromDraft == Nothing && s.toDraft == Nothing then
+        { s | undo = Nothing }
+
+    else
+        s
 
 
 {-| An empty field. The `String` must be unique on the page: the two text
@@ -224,6 +266,7 @@ init id =
         , open = False
         , calendar = Calendar.initRange (id ++ "-popup-cal") |> Calendar.setMonths 2
         , presetFocus = Nothing
+        , undo = Nothing
         }
 
 
@@ -356,6 +399,7 @@ setValue maybeRange (State s) =
                 Calendar.setRange
                     (Maybe.map2 Tuple.pair start finish)
                     s.calendar
+            , undo = Nothing
         }
 
 
@@ -382,6 +426,7 @@ setText texts (State s) =
             , fromProblem = Nothing
             , toProblem = Nothing
             , rangeProblem = Nothing
+            , undo = Nothing
         }
 
 
@@ -424,7 +469,7 @@ setLimits attributes (State s) =
                             inner
 
                         Err found ->
-                            setProblem side (Format.date config.locale accepted) found inner
+                            setProblem side (Format.date config.locale accepted) found { inner | undo = Nothing }
 
                 _ ->
                     inner
@@ -434,6 +479,7 @@ setLimits attributes (State s) =
             |> recheck FromSide
             |> recheck ToSide
             |> checkPeriod config.maxRangeDays
+            |> settle
         )
 
 
@@ -519,6 +565,7 @@ type Msg
     | PickedPreset Date Date
     | MovedToPreset Int
     | Cleared
+    | Restored
     | Noop
 
 
@@ -536,12 +583,31 @@ your own `Msg`.
 
 -}
 update : Msg -> State -> ( State, Cmd Msg )
-update msg (State s) =
+update msg state =
+    let
+        ( State s, cmd ) =
+            handle msg state
+    in
+    ( State (settle s), cmd )
+
+
+handle : Msg -> State -> ( State, Cmd Msg )
+handle msg (State s) =
     case msg of
         Typed side limits reading ->
             let
                 draft =
-                    setDraft side reading.text s
+                    setDraft side
+                        reading.text
+                        { s
+                            | undo =
+                                case s.undo of
+                                    Nothing ->
+                                        Just (snapshotOf s)
+
+                                    kept ->
+                                        kept
+                        }
             in
             ( State
                 (if Parse.isComplete reading.text then
@@ -619,6 +685,27 @@ update msg (State s) =
                 }
             , Internal.focus (fromId s.id) Noop
             )
+
+        Restored ->
+            case s.undo of
+                Just before ->
+                    ( State
+                        { s
+                            | from = before.from
+                            , to = before.to
+                            , fromDraft = before.fromDraft
+                            , toDraft = before.toDraft
+                            , fromProblem = before.fromProblem
+                            , toProblem = before.toProblem
+                            , rangeProblem = before.rangeProblem
+                            , calendar = Calendar.setRange (Maybe.map2 Tuple.pair before.from before.to) s.calendar
+                            , undo = Nothing
+                        }
+                    , Cmd.none
+                    )
+
+                Nothing ->
+                    ( State s, Cmd.none )
 
         Noop ->
             ( State s, Cmd.none )
@@ -781,7 +868,7 @@ openPopup limits readings s =
                 |> Calendar.setRange (Maybe.map2 Tuple.pair committed.from committed.to)
                 |> Calendar.showDate target
     in
-    ( State { committed | open = True, calendar = calendar, presetFocus = Nothing }
+    ( State (settle { committed | open = True, calendar = calendar, presetFocus = Nothing })
     , Cmd.map CalendarMsg (Calendar.focus calendar)
     )
 
@@ -1577,6 +1664,11 @@ view toMsg attributes (State s) =
                     ]
                 , Attr.attribute "role" "group"
                 , Attr.attribute "aria-label" groupLabel
+
+                -- Escape in either field undoes the typing; with nothing to undo
+                -- it is left alone, so an enclosing modal can take it.
+                , Internal.attrIf (s.undo /= Nothing && not inactive && not isOpen_)
+                    (Popup.onEscape (toMsg Restored))
                 ]
                 [ input FromSide
                     fromShown

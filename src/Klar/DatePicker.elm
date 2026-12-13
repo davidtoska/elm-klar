@@ -97,7 +97,11 @@ The application gives the field `settings` (for the marker in the calendar, the
 
 Keyboard: `ArrowDown` or `Alt+ArrowDown` in the field opens the calendar. So
 does `Enter`, unless the user has just typed something that was not taken yet:
-then `Enter` takes the text as the date. In the calendar the arrow keys,
+then `Enter` takes the text as the date. `Escape` in the field, after the user
+has typed in it, undoes the typing: the field shows what it showed before and
+`value` is the date it had then (once the text has been taken by leaving the
+field or `Enter`, there is nothing left to undo, and `Escape` goes on to an
+enclosing [Klar.Modal](Klar-Modal)). In the calendar the arrow keys,
 `PageUp`, `PageDown`, `Home` and `End` move, `Enter` picks, and `Escape` closes
 the calendar and returns to the field (inside the month and year choosers it
 goes back one step first). `Tab` out of the calendar closes it. The keys of the
@@ -194,6 +198,17 @@ type alias Inner =
     , problem : Maybe Problem
     , open : Bool
     , calendar : Calendar.State
+
+    -- The field as it was before the user started typing, for `Escape` in the
+    -- field; `Nothing` when there is no typing to undo.
+    , undo : Maybe Snapshot
+    }
+
+
+type alias Snapshot =
+    { date : Maybe Date
+    , draft : Maybe String
+    , problem : Maybe Problem
     }
 
 
@@ -213,6 +228,7 @@ init id =
         , problem = Nothing
         , open = False
         , calendar = Calendar.init (id ++ "-popup-cal")
+        , undo = Nothing
         }
 
 
@@ -298,6 +314,7 @@ setValue maybeDate (State s) =
             , draft = Nothing
             , problem = Nothing
             , calendar = Calendar.setValue maybeDate s.calendar
+            , undo = Nothing
         }
 
 
@@ -317,7 +334,7 @@ then `value` keeps its old date.
 -}
 setText : String -> State -> State
 setText typed (State s) =
-    State { s | draft = Just typed, problem = Nothing }
+    State { s | draft = Just typed, problem = Nothing, undo = Nothing }
 
 
 {-| Reads the field again with the limits of these attributes, as if the user
@@ -350,7 +367,7 @@ setLimits attributes (State s) =
         ( Nothing, Just accepted ) ->
             case Parse.check rules accepted of
                 Ok _ ->
-                    State committed
+                    State (settle committed)
 
                 Err found ->
                     State
@@ -358,10 +375,11 @@ setLimits attributes (State s) =
                             | date = Nothing
                             , draft = Just (Format.date config.locale accepted)
                             , problem = Just found
+                            , undo = Nothing
                         }
 
         _ ->
-            State committed
+            State (settle committed)
 
 
 {-| Opens the calendar and moves the focus into it, after reading any pending
@@ -424,6 +442,7 @@ type Msg
     | CalendarMsg Calendar.Msg
     | PickedToday Date
     | Cleared
+    | Restored
     | Noop
 
 
@@ -440,12 +459,42 @@ the browser focus. Map the command with the constructor of your own `Msg`.
 
 -}
 update : Msg -> State -> ( State, Cmd Msg )
-update msg (State s) =
+update msg state =
+    let
+        ( State s, cmd ) =
+            handle msg state
+    in
+    ( State (settle s), cmd )
+
+
+{-| Forgets the field before the typing once there is no typed text left.
+-}
+settle : Inner -> Inner
+settle s =
+    if s.draft == Nothing then
+        { s | undo = Nothing }
+
+    else
+        s
+
+
+handle : Msg -> State -> ( State, Cmd Msg )
+handle msg (State s) =
     case msg of
         Typed typed result ->
             let
                 draft =
-                    { s | draft = Just typed, problem = Nothing }
+                    { s
+                        | draft = Just typed
+                        , problem = Nothing
+                        , undo =
+                            case s.undo of
+                                Nothing ->
+                                    Just { date = s.date, draft = s.draft, problem = s.problem }
+
+                                kept ->
+                                    kept
+                    }
             in
             ( State
                 (if Parse.isComplete typed then
@@ -517,6 +566,23 @@ update msg (State s) =
             , Internal.focus s.id Noop
             )
 
+        Restored ->
+            case s.undo of
+                Just before ->
+                    ( State
+                        { s
+                            | date = before.date
+                            , draft = before.draft
+                            , problem = before.problem
+                            , calendar = Calendar.setValue before.date s.calendar
+                            , undo = Nothing
+                        }
+                    , Cmd.none
+                    )
+
+                Nothing ->
+                    ( State s, Cmd.none )
+
         Noop ->
             ( State s, Cmd.none )
 
@@ -575,7 +641,7 @@ openPopup bounds reading s =
                 |> Calendar.setValue committed.date
                 |> Calendar.showDate target
     in
-    ( State { committed | open = True, calendar = calendar }
+    ( State (settle { committed | open = True, calendar = calendar })
     , Cmd.map CalendarMsg (Calendar.focus calendar)
     )
 
@@ -960,7 +1026,11 @@ view toMsg attributes (State s) =
     Field.view field
         (Html.div [ Internal.cls [ "klar-anchor", "klar-anchor--block", "klar-datepicker" ] ]
             [ Html.div
-                [ Internal.cls
+                [ -- Escape in the field undoes the typing; with nothing to undo it
+                  -- is left alone, so an enclosing modal can take it.
+                  Internal.attrIf (s.undo /= Nothing && not inactive && not isOpen_)
+                    (Popup.onEscape (toMsg Restored))
+                , Internal.cls
                     [ "klar-input"
                     , "klar-input--" ++ Internal.sizeSuffix config.size
                     , "klar-datepicker__box"
