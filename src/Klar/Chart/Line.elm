@@ -5,6 +5,9 @@ module Klar.Chart.Line exposing (..)
 
 import Array exposing (Array)
 import Html exposing (Html)
+import Html.Lazy as Lazy
+import Klar.Date exposing (Date)
+import Klar.Locale exposing (Locale)
 import Klar.Chart.Axis exposing (axisFor, buildAxis, niceNum, verticalTicks, widen, xPos, yPos)
 import Klar.Chart.Buckets as Buckets
 import Klar.Chart.Config exposing (area, ariaLabel, categories, centerCaption, centerLabel, configure, dates, description, emptyText, height, heightOf, hideLegend, horizontal, id, includeZero, legend, locale, maxLabels, onRetry, onSelect, pointsOnHover, range, selectable, settings, showLegend, stacked, thresholds, title, tone, unit, valueFormat, valueLabels, width, yMax, yMin, zoneToneFor)
@@ -27,11 +30,11 @@ line attributes seriesList =
         prepared =
             prepare config seriesList
     in
-    withState config "line" (heightOf config 220) (prepared.n > 0 && hasAnyValue prepared) (\() -> lineBody config prepared)
+    withState config "line" (heightOf config 220) (prepared.n > 0 && hasAnyValue prepared) (\() -> lineBody config seriesList prepared)
 
 
-lineBody : Config msg -> Prepared -> Html msg
-lineBody config prepared =
+lineBody : Config msg -> List Series -> Prepared -> Html msg
+lineBody config seriesList prepared =
     let
         t =
             texts config.locale
@@ -111,10 +114,46 @@ lineBody config prepared =
             xLabels
         , legendIfWanted config "line" prepared
         , trendNote config keys trends
-        , dataTable config
-            (t.category :: List.map .name prepared.series)
-            (tableRows config prepared)
+        , Lazy.lazy7 lineTable
+            seriesList
+            config.categories
+            config.dates
+            config.valueFormat
+            config.unit
+            config.locale
+            (Maybe.withDefault "" (firstJust [ config.ariaLabel, config.title ]))
         ]
+
+
+{-| The hidden data table of a line chart, drawn through `Html.Lazy` on the pieces
+of the configuration the table reads (the series, the categories, the dates, the
+value format, the unit, the locale and the table's name). They are the application's
+own values, so while the data in the model is the same, a new render skips building
+and diffing up to a thousand rows. The table is rebuilt from them, so the markup is
+the one `dataTable` always drew.
+-}
+lineTable : List Series -> List String -> List Date -> Maybe (Float -> String) -> String -> Locale -> String -> Html msg
+lineTable seriesList cats dateList format unitText localeValue name =
+    let
+        base =
+            configure []
+
+        config =
+            { base
+                | categories = cats
+                , dates = dateList
+                , valueFormat = format
+                , unit = unitText
+                , locale = localeValue
+                , ariaLabel = Just name
+            }
+
+        prepared =
+            prepare config seriesList
+    in
+    dataTable config
+        ((texts localeValue).category :: List.map .name prepared.series)
+        (tableRows config prepared)
 
 
 {-| The categories a bucketed line's slots stand for, one per bucket, in axis order.

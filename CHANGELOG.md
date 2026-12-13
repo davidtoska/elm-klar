@@ -65,6 +65,9 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
 
 - Prepared Table rows, virtual Table, Tree, VirtualList and PermissionMatrix, one-pass
   permission counts, cheap Tree key presses, and `npm run perf:large` (100 000+ rows).
+- The hidden data table of line and bar charts is drawn through `Html.Lazy` on the
+  series, categories, dates, value format, unit and locale, so a re-render with the
+  same data in the model no longer rebuilds and diffs up to a thousand rows.
 
 ### Dependencies and tooling
 

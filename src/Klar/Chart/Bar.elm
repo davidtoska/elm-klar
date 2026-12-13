@@ -5,6 +5,9 @@ module Klar.Chart.Bar exposing (..)
 
 import Array
 import Html exposing (Html)
+import Html.Lazy as Lazy
+import Klar.Date exposing (Date)
+import Klar.Locale exposing (Locale)
 import Html.Attributes as Attr
 import Klar.Chart.Axis exposing (axisFor, buildAxis, niceNum, verticalTicks, widen, xPos, yPos)
 import Klar.Chart.Config exposing (area, ariaLabel, categories, centerCaption, centerLabel, configure, dates, description, emptyText, height, heightOf, hideLegend, horizontal, id, includeZero, legend, locale, maxLabels, onRetry, onSelect, pointsOnHover, range, selectable, settings, showLegend, stacked, thresholds, title, tone, unit, valueFormat, valueLabels, width, yMax, yMin, zoneToneFor)
@@ -33,11 +36,11 @@ bar attributes seriesList =
             else
                 220
     in
-    withState config "bar" (heightOf config fallbackHeight) (prepared.n > 0 && hasAnyValue prepared) (\() -> barBody config prepared)
+    withState config "bar" (heightOf config fallbackHeight) (prepared.n > 0 && hasAnyValue prepared) (\() -> barBody config seriesList prepared)
 
 
-barBody : Config msg -> Prepared -> Html msg
-barBody config prepared =
+barBody : Config msg -> List Series -> Prepared -> Html msg
+barBody config seriesList prepared =
     let
         t =
             texts config.locale
@@ -163,13 +166,6 @@ barBody config prepared =
                     220
                 )
 
-        totalHeader =
-            if config.stacked then
-                [ t.total ]
-
-            else
-                []
-
         trends =
             seriesTrends config (not (List.isEmpty config.dates)) prepared
     in
@@ -188,10 +184,55 @@ barBody config prepared =
             xLabels
         , legendIfWanted config "bar" prepared
         , trendNote config keys trends
-        , dataTable config
-            (t.category :: List.map .name prepared.series ++ totalHeader)
-            (barTableRows config prepared)
+        , Lazy.lazy8 barTable
+            seriesList
+            config.categories
+            config.dates
+            config.valueFormat
+            config.unit
+            config.locale
+            config.stacked
+            (Maybe.withDefault "" (firstJust [ config.ariaLabel, config.title ]))
         ]
+
+
+{-| The hidden data table of a bar chart, drawn through `Html.Lazy` on the pieces
+of the configuration the table reads (see `Klar.Chart.Line.lineTable`).
+-}
+barTable : List Series -> List String -> List Date -> Maybe (Float -> String) -> String -> Locale -> Bool -> String -> Html msg
+barTable seriesList cats dateList format unitText localeValue isStacked name =
+    let
+        base =
+            configure []
+
+        config =
+            { base
+                | categories = cats
+                , dates = dateList
+                , valueFormat = format
+                , unit = unitText
+                , locale = localeValue
+                , stacked = isStacked
+                , ariaLabel = Just name
+            }
+
+        prepared =
+            prepare config seriesList
+
+        t =
+            texts localeValue
+    in
+    dataTable config
+        (t.category
+            :: List.map .name prepared.series
+            ++ (if isStacked then
+                    [ t.total ]
+
+                else
+                    []
+               )
+        )
+        (barTableRows config prepared)
 
 
 barPlot : Config msg -> Keys -> Axis -> Prepared -> Maybe Placement -> Html msg
