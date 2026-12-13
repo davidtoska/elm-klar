@@ -16,10 +16,15 @@ Quick path: `init`, `update`, `view` with `rowId`, `remote`, `columns`, `ariaLab
 
     import Klar.DataGrid as Grid
     import Klar.Ids as Ids
+    import Klar.Money as Money
+    import Klar.Remote as Remote exposing (Remote)
 
-    -- model: { grid : Grid.State, products : Remote (List Product) }
+    -- model: { grid : Grid.State String, products : Remote (List Product) }
     -- init:  grid = Grid.init "price-grid"
     -- update:
+    RetryProducts ->
+        ( { model | products = Remote.refresh model.products }, loadProducts )
+
     GridMsg inner ->
         let
             ( grid, cmd ) =
@@ -46,6 +51,7 @@ Quick path: `init`, `update`, `view` with `rowId`, `remote`, `columns`, `ariaLab
         , Grid.settings model.settings
         , Grid.rowId Ids.string .sku
         , Grid.remote model.products
+        , Grid.onRetry RetryProducts
         , Grid.columns
             [ Grid.text "sku" { header = "SKU", get = .sku, set = \v p -> { p | sku = v } } |> Grid.readOnly
             , Grid.money "price" { header = "Price", currency = Money.nok, get = .price, set = \v p -> { p | price = v } } |> Grid.required
@@ -782,14 +788,18 @@ required (Column c) =
 
 
 {-| A number from `low` to `high`, both included, as `Form.Spec.range`. A number
-outside stays as typed, with the problem.
+outside stays as typed, with the problem. It checks `number` columns and `money`
+columns (the amount in the main unit, 125.5 for 125.50 NOK); `text`, `date` and
+`choice` columns ignore it.
 -}
 range : Float -> Float -> Column row -> Column row
 range low high (Column c) =
     Column { c | range = Just ( low, high ) }
 
 
-{-| A whole number: no decimals, as `Form.Spec.whole`.
+{-| A whole number: no decimals, as `Form.Spec.whole`. It checks `number` columns and
+`money` columns (whole currency units, no minor units); `text`, `date` and `choice`
+columns ignore it.
 -}
 whole : Column row -> Column row
 whole (Column c) =
@@ -911,8 +921,24 @@ verdict reading c typed =
 
                 else
                     Money.parse locale k.currency typed
-                        |> Result.map (\amount -> k.set (Just amount))
                         |> Result.mapError (Money.problemText locale)
+                        |> Result.andThen
+                            (\amount ->
+                                if c.whole && modBy (10 ^ Money.decimals k.currency) (Money.toMinor amount) /= 0 then
+                                    Err (Locale.pick locale { nb = "Må være et helt beløp", en = "Must be a whole amount" })
+
+                                else
+                                    case c.range of
+                                        Just ( low, high ) ->
+                                            if Money.toFloat amount < low || Money.toFloat amount > high then
+                                                Err (outsideRange locale low high)
+
+                                            else
+                                                Ok (k.set (Just amount))
+
+                                        Nothing ->
+                                            Ok (k.set (Just amount))
+                            )
 
             DateKind k ->
                 case Parse.date { locale = locale, today = reading.today, min = Nothing, max = Nothing, isDisabled = \_ -> False } typed of
@@ -955,18 +981,21 @@ verdict reading c typed =
                                 case c.range of
                                     Just ( low, high ) ->
                                         if value < low || value > high then
-                                            Err
-                                                (Locale.pick locale
-                                                    { nb = "Må være mellom " ++ formatNumber locale low ++ " og " ++ formatNumber locale high
-                                                    , en = "Must be between " ++ formatNumber locale low ++ " and " ++ formatNumber locale high
-                                                    }
-                                                )
+                                            Err (outsideRange locale low high)
 
                                         else
                                             Ok (k.set (Just value))
 
                                     Nothing ->
                                         Ok (k.set (Just value))
+
+
+outsideRange : Locale -> Float -> Float -> String
+outsideRange locale low high =
+    Locale.pick locale
+        { nb = "Må være mellom " ++ formatNumber locale low ++ " og " ++ formatNumber locale high
+        , en = "Must be between " ++ formatNumber locale low ++ " and " ++ formatNumber locale high
+        }
 
 
 {-| A typed cell that differs from its row: the column, the typed text and what it
@@ -1201,8 +1230,8 @@ after your update has taken the row out of the rows; the last argument is the me
 the focus task sends (usually a no-op).
 
     RemoveRow id ->
-        ( { model | products = removeProduct id model.products }
-        , Grid.focusAfterRemoval Ids.string model.grid (List.map .sku model.products) id NoOp
+        ( { model | products = Remote.map (List.filter (\p -> p.sku /= id)) model.products }
+        , Grid.focusAfterRemoval Ids.string model.grid (model.products |> Remote.toMaybe |> Maybe.withDefault [] |> List.map .sku) id NoOp
         )
 
 -}
@@ -1368,7 +1397,7 @@ view toMsg attributes (State s) =
             List.foldl (\( key, row ) n -> n + List.length (List.filter (\e -> isErr e.verdict) (editedCells config s key row))) 0 (keyed config)
     in
     Freshness.region s.id
-        [ Internal.cls [ "klar-data-grid" ], Internal.attrIf (Freshness.waiting config.remote) (Attr.attribute "aria-busy" "true") ]
+        [ Internal.cls [ "klar-data-grid" ] ]
         (if Freshness.waiting config.remote then
             Locale.pick config.locale { en = "Loading", nb = "Laster" }
 
@@ -1424,12 +1453,12 @@ viewEmpty config =
         [ Html.text (Locale.pick config.locale { en = "No rows", nb = "Ingen rader" }) ]
 
 
-{-| A few placeholder rows, one line per row, hidden from screen readers (the root says
-`aria-busy`).
+{-| A few placeholder rows, one line per row, hidden from screen readers and marked
+`aria-busy` (the status of the root says "Loading", which `aria-busy` on the root would hold back).
 -}
 viewSkeleton : Config id row msg -> Html msg
 viewSkeleton config =
-    Html.div [ Internal.cls [ "klar-data-grid__skeleton" ], Attr.attribute "aria-hidden" "true" ]
+    Html.div [ Internal.cls [ "klar-data-grid__skeleton" ], Attr.attribute "aria-hidden" "true", Attr.attribute "aria-busy" "true" ]
         (List.map
             (\i -> Html.div [ Internal.cls [ "klar-data-grid__skeleton-row" ] ] [ Skeleton.line (60 + modBy 4 (i * 7) * 10) ])
             (List.range 1 (max 3 (min 5 (List.length config.columns))))

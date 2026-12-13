@@ -346,7 +346,11 @@ suite =
             , test "Loading shows an aria-busy skeleton and no grid" <|
                 \_ ->
                     Expect.all
-                        [ Query.has [ S.attribute (Attr.attribute "aria-busy" "true"), S.class "klar-data-grid__skeleton" ]
+                        [ Query.has [ S.class "klar-data-grid__skeleton" ]
+                        , Query.find [ S.class "klar-data-grid__skeleton" ] >> Query.has [ S.attribute (Attr.attribute "aria-busy" "true") ]
+                        , Query.find [ S.attribute (Attr.attribute "role" "status"), S.containing [ S.text "Loading" ] ] >> Query.has [ S.text "Loading" ]
+                        , -- only the skeleton is busy, not the root that holds the status
+                          Query.findAll [ S.attribute (Attr.attribute "aria-busy" "true") ] >> Query.count (Expect.equal 1)
                         , Query.hasNot [ S.attribute (Attr.attribute "role" "grid") ]
                         ]
                         (remoteView Remote.Loading start |> Query.fromHtml)
@@ -717,6 +721,23 @@ suite =
                         , \_ -> orderHtml Locale.en (Grid.init "orders") |> Query.find [ S.id (orderCell "o1" "status") ] |> Query.has [ S.text "Open" ]
                         ]
                         ()
+            , test "range and whole check money columns by the amount, and are ignored by date and text columns" <|
+                \_ ->
+                    let
+                        problemsOf locale value =
+                            orderEdit locale "o1" "total" value
+                                |> Result.map (\state -> Grid.problems (moneyRangeAttributes locale) state |> List.map .problem)
+                    in
+                    Expect.all
+                        [ \_ -> problemsOf Locale.en "-5" |> Expect.equal (Ok [ "Must be between 0 and 1,000" ])
+                        , \_ -> problemsOf Locale.en "1000.01" |> Expect.equal (Ok [ "Must be between 0 and 1,000" ])
+                        , \_ -> problemsOf Locale.en "1000" |> Expect.equal (Ok [])
+                        , \_ -> problemsOf Locale.en "12.5" |> Expect.equal (Ok [])
+                        , \_ -> orderEdit Locale.en "o1" "due" "2026-11-01" |> Result.map (\state -> Grid.problems (moneyRangeAttributes Locale.en) state) |> Expect.equal (Ok [])
+                        , \_ -> orderEdit Locale.en "o1" "total" "12.5" |> Result.map (\state -> Grid.problems (moneyWholeAttributes Locale.en) state |> List.map .problem) |> Expect.equal (Ok [ "Must be a whole amount" ])
+                        , \_ -> orderEdit Locale.en "o1" "total" "12" |> Result.map (\state -> Grid.problems (moneyWholeAttributes Locale.en) state |> List.map .problem) |> Expect.equal (Ok [])
+                        ]
+                        ()
             , test "a typed amount is exact, in the column's currency" <|
                 \_ ->
                     orderEdit Locale.nb "o1" "total" "1 000 000 000 000,01"
@@ -870,6 +891,26 @@ orderAttributesWith list locale =
             }
         ]
     ]
+
+
+{-| The money column with range 0 1000, and a date column that range and whole must ignore.
+-}
+moneyRangeAttributes : Locale.Locale -> List (Grid.Attribute String Order Grid.Msg)
+moneyRangeAttributes locale =
+    orderAttributes locale
+        ++ [ Grid.columns
+                [ Grid.money "total" { header = "Total", currency = Money.nok, get = .total, set = \v o -> { o | total = v } } |> Grid.range 0 1000
+                , Grid.date "due" { header = "Due", get = .due, set = \v o -> { o | due = v } } |> Grid.range 0 1 |> Grid.whole
+                ]
+           ]
+
+
+moneyWholeAttributes : Locale.Locale -> List (Grid.Attribute String Order Grid.Msg)
+moneyWholeAttributes locale =
+    orderAttributes locale
+        ++ [ Grid.columns
+                [ Grid.money "total" { header = "Total", currency = Money.nok, get = .total, set = \v o -> { o | total = v } } |> Grid.whole ]
+           ]
 
 
 orderHtml : Locale.Locale -> Grid.State String -> Query.Single Grid.Msg
