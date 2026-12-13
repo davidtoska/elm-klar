@@ -1167,6 +1167,10 @@ css =
 .klar-filedrop--over .klar-filedrop__zone {
   background: var(--klar-primary-subtle);
   border-color: var(--klar-primary);
+  /* A cue that is not only colour: the dashed edge turns solid and doubles. */
+  border-style: solid;
+  outline: 2px solid var(--klar-primary);
+  outline-offset: -3px;
 }
 
 .klar-filedrop--invalid .klar-filedrop__zone { border-color: var(--klar-danger); }

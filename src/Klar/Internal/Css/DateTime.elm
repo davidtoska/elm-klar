@@ -320,6 +320,13 @@ css =
   gap: 2px;
 }
 
+.klar-calendar__dots-more {
+  font-size: 8px;
+  line-height: 5px;
+  font-weight: var(--klar-weight-medium);
+  color: var(--klar-text-muted);
+}
+
 .klar-calendar__dot {
   width: 5px;
   height: 5px;

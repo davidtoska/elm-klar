@@ -99,7 +99,13 @@ suite =
                     |> Expect.all
                         [ Query.findAll [ Selector.class "klar-calendar__dot" ] >> Query.count (Expect.equal 3)
                         , Query.has [ label "Thursday 22 October 2026, A, B, C, D, E" ]
+                        , Query.findAll [ Selector.class "klar-calendar__dots-more" ] >> Query.count (Expect.equal 1)
                         ]
+        , test "three dots or fewer show no plus" <|
+            \_ ->
+                day [ Calendar.dot thursday Info "A", Calendar.dot thursday Success "B", Calendar.dot thursday Warning "C" ]
+                    |> Query.findAll [ Selector.class "klar-calendar__dots-more" ]
+                    |> Query.count (Expect.equal 0)
         , test "marks on other days do not reach this one" <|
             \_ ->
                 day [ Calendar.dot (date 2026 10 23) Info "Delivery" ]

@@ -67,6 +67,21 @@ labelTests =
                     |> Query.fromHtml
                     |> Query.findAll [ Selector.class "klar-chart__ylabel" ]
                     |> Query.count (Expect.lessThan 30)
+        , test "a line axis that does not include zero marks its floor, one that does not" <|
+            \_ ->
+                Expect.all
+                    [ \_ ->
+                        Chart.line [ Chart.categories [ "A", "B" ], Chart.yMin 50 ] [ Chart.series "S" [ 100, 120 ] ]
+                            |> Query.fromHtml
+                            |> Query.findAll [ Selector.class "klar-chart__axis--floor" ]
+                            |> Query.count (Expect.equal 1)
+                    , \_ ->
+                        Chart.line [ Chart.categories [ "A", "B" ] ] [ Chart.series "S" [ 0, 120 ] ]
+                            |> Query.fromHtml
+                            |> Query.findAll [ Selector.class "klar-chart__axis--floor" ]
+                            |> Query.count (Expect.equal 0)
+                    ]
+                    ()
         , test "the last category always has its label" <|
             \_ ->
                 Chart.line [ Chart.categories (names 14) ] [ Chart.series "Orders" (values 14) ]

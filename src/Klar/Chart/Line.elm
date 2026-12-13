@@ -244,7 +244,15 @@ linePlot config keys axis prepared placed showPoints =
     in
     Html.div [ Internal.cls [ "klar-chart__plot" ] ]
         (List.map (\tick -> gridLine False "klar-chart__grid" (yAt tick)) axis.ticks
-            ++ [ gridLine False "klar-chart__axis" baselineY ]
+            ++ [ gridLine False
+                    (if axis.lo > 0 || axis.hi < 0 then
+                        "klar-chart__axis klar-chart__axis--floor"
+
+                     else
+                        "klar-chart__axis"
+                    )
+                    baselineY
+               ]
             ++ List.concatMap seriesLayers prepared.series
             ++ [ Html.div
                     [ Internal.cls [ "klar-chart__slots" ]

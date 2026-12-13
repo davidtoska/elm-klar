@@ -1727,6 +1727,21 @@ viewDay ctx year month day =
                         )
                     |> List.take 3
 
+            hasMoreDots =
+                (marks
+                    |> List.filter
+                        (\(Marker _ kind _) ->
+                            case kind of
+                                Dot _ ->
+                                    True
+
+                                Count _ ->
+                                    False
+                        )
+                    |> List.length
+                )
+                    > 3
+
             spoken =
                 String.join ", "
                     (dayLabel config.locale day :: labels)
@@ -1829,6 +1844,12 @@ viewDay ctx year month day =
                                     []
                             )
                             tones
+                            ++ (if hasMoreDots then
+                                    [ Html.span [ Internal.cls [ "klar-calendar__dots-more" ] ] [ Html.text "+" ] ]
+
+                                else
+                                    []
+                               )
                         )
                 , if totalCount > 0 then
                     Html.span [ Internal.cls [ "klar-calendar__count" ], Attr.attribute "aria-hidden" "true" ]

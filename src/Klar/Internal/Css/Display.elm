@@ -499,6 +499,9 @@ css =
 
 .klar-chart__axis { border-top-color: var(--klar-chart-axis); }
 
+/* The floor of an axis that does not include zero is not a zero baseline: dashed. */
+.klar-chart__axis--floor { border-top-style: dashed; }
+
 .klar-chart__grid--v,
 .klar-chart__axis--v {
   top: 0;
