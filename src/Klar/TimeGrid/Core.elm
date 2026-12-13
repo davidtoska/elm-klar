@@ -25,6 +25,7 @@ module Klar.TimeGrid.Core exposing
     , Spot
     , State(..)
     , Surface(..)
+    , allDayToggleId
     , bodyId
     , cellId
     , dayLabel
@@ -41,6 +42,8 @@ module Klar.TimeGrid.Core exposing
     , helpId
     , init
     , liveText
+    , moreKey
+    , moreListId
     , noteText
     , reveal
     , rootId
@@ -346,6 +349,7 @@ type LayoutMsg
     = ToggleAllDay
     | OpenOverflow Cell
     | CloseOverflow
+    | LeaveOverflow
 
 
 {-| Handles a message.
@@ -739,9 +743,25 @@ updateLayout msg model =
             ( { model | allDayOpen = not model.allDayOpen }, Cmd.none )
 
         OpenOverflow cell ->
-            ( { model | overflow = Just cell }, Cmd.none )
+            -- the list is focused on open; its "+n" button takes the Tab stop of the
+            -- events, so focus comes back to it
+            ( { model | overflow = Just cell, event = Just (moreKey cell), surface = Events }
+            , Internal.focus (moreListId model.id) NoOp
+            )
 
         CloseOverflow ->
+            -- Escape, a click away or a pick: focus goes back to the "+n" button
+            case model.overflow of
+                Just cell ->
+                    ( { model | overflow = Nothing }
+                    , Internal.focusFirst [ eventDomId model.id (moreKey cell), model.id ] NoOp
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        LeaveOverflow ->
+            -- Tab: the focus goes on where the browser takes it
             ( { model | overflow = Nothing }, Cmd.none )
 
 
@@ -1465,6 +1485,34 @@ cellId id cell =
 eventDomId : String -> String -> String
 eventDomId id key =
     id ++ "-event-" ++ Internal.percentEncode key
+
+
+{-| The key of a "+n" button of hidden events: it takes part in the roving of the
+events like an event (its DOM id is `eventDomId` of it), so arrow keys reach it. It
+starts with a control character, so it never meets the key of an application's id.
+-}
+moreKey : Cell -> String
+moreKey cell =
+    "\u{0001}more-"
+        ++ String.fromInt (Date.toEpochDay cell.date)
+        ++ "-"
+        ++ Maybe.withDefault "" cell.resource
+        ++ "-"
+        ++ String.fromInt cell.minute
+
+
+{-| The "+n more" / "Show fewer" button of the all-day row.
+-}
+allDayToggleId : String -> String
+allDayToggleId id =
+    id ++ "-all-day-toggle"
+
+
+{-| The list of hidden events a "+n" button opens.
+-}
+moreListId : String -> String
+moreListId id =
+    id ++ "-more-list"
 
 
 

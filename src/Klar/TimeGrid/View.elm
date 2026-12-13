@@ -53,6 +53,7 @@ import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Overlay.Focus as Focus
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.TimeGrid.Core as Core exposing (Config, Context, Event(..), Extra, Model, Msg(..), Placement(..), Spot, State(..))
@@ -111,8 +112,10 @@ type alias Frame id msg =
     , rows : List Int
     , events : Dict String (Prepared id)
     , placed : List Layout.Placed
+    , more : List Layout.More
     , segments : List Segment
     , lanes : Int
+    , allDayToggle : Maybe Int
     , context : Context
     , slotStop : Maybe Core.Cell
     , eventStop : Maybe String
@@ -179,14 +182,44 @@ view toMsg config (State model) =
                 prepared
                 |> Tuple.mapSecond List.reverse
 
-        placed =
+        limited =
             placeTimed zone hours slot columns (config.resources /= []) unique
+                |> Layout.limit (mostColumns (List.length columns))
+
+        placed =
+            limited.shown
+
+        allSegments =
+            placeBars zone range columns config.resources unique
+
+        allLanes =
+            List.foldl (\s m -> max m (s.lane + 1)) 0 allSegments
+
+        -- more than `allDayLanes` lanes: the rest is behind "+n more", which takes a
+        -- lane of its own (and stays to close the row again)
+        allDayToggle =
+            allLanes > allDayLanes
 
         segments =
-            placeBars zone range columns config.resources unique
+            if allDayToggle && not model.allDayOpen then
+                List.filter (\s -> s.lane < allDayLanes) allSegments
+
+            else
+                allSegments
+
+        hiddenBars =
+            allSegments
+                |> List.filter (\s -> s.lane >= allDayLanes && s.head)
+                |> List.length
 
         lanes =
             List.foldl (\s m -> max m (s.lane + 1)) 0 segments
+                + (if allDayToggle then
+                    1
+
+                   else
+                    0
+                  )
 
         skippedByColumn =
             List.indexedMap (\c col -> ( c, Wall.skipped zone col.date )) columns
@@ -199,6 +232,8 @@ view toMsg config (State model) =
 
         spots =
             spotsOf zone config events placed segments
+                ++ moreSpots columns events limited.more
+                |> orderSpots
 
         context =
             { columns = List.map (\col -> { date = col.date, resource = col.resource }) columns
@@ -225,8 +260,15 @@ view toMsg config (State model) =
             , rows = rows
             , events = events
             , placed = placed
+            , more = limited.more
             , segments = segments
             , lanes = lanes
+            , allDayToggle =
+                if allDayToggle then
+                    Just hiddenBars
+
+                else
+                    Nothing
             , context = context
             , slotStop = Core.slotTabStop context model
             , eventStop = Core.eventTabStop context model
@@ -530,6 +572,77 @@ spotsOf zone config events placed segments =
     bars ++ timed
 
 
+{-| How many overlap columns a cluster may draw before "+n" takes its last one. Elm
+cannot measure the column, so this stands in for the minimum event width: the more
+columns the grid has, the narrower each is.
+-}
+mostColumns : Int -> Int
+mostColumns count =
+    if count <= 1 then
+        6
+
+    else if count <= 3 then
+        5
+
+    else if count <= 7 then
+        4
+
+    else
+        3
+
+
+{-| The "+n" buttons as stops of the events' roving: not movable, at the time of the
+first event they hide (whose time they carry, for the keys that need one).
+-}
+moreSpots : List Shown -> Dict String (Prepared id) -> List Layout.More -> List Spot
+moreSpots columns events more =
+    List.filterMap
+        (\m ->
+            case ( List.drop m.day columns |> List.head, List.head m.keys |> Maybe.andThen (\k -> Dict.get k events) ) of
+                ( Just col, Just first ) ->
+                    Just
+                        { key = Core.moreKey (moreCell col m)
+                        , title = "+" ++ String.fromInt (List.length m.keys)
+                        , column = m.day
+                        , lane = 0
+                        , top = m.top
+                        , bottom = m.bottom
+                        , place = { resource = col.resource, start = Wall.dayStart col.date + m.top, end = Wall.dayStart col.date + m.bottom }
+                        , when = first.when
+                        , allDay = False
+                        , movable = False
+                        }
+
+                _ ->
+                    Nothing
+        )
+        more
+
+
+moreCell : Shown -> Layout.More -> Core.Cell
+moreCell col m =
+    { date = col.date, resource = col.resource, minute = m.top }
+
+
+{-| The all-day bars first (as they come), then the timed stops by column and top, a
+"+n" after the events that start with it.
+-}
+orderSpots : List Spot -> List Spot
+orderSpots spots =
+    let
+        ( bars, timed ) =
+            List.partition .allDay spots
+
+        isMore s =
+            if String.startsWith "\u{0001}" s.key then
+                1
+
+            else
+                0
+    in
+    bars ++ List.sortBy (\s -> ( ( s.column, s.top ), isMore s, s.key )) timed
+
+
 
 -- WARNINGS AND LIVE TEXT
 
@@ -674,10 +787,54 @@ viewEvents frame settled _ =
             , Attr.attribute "role" "group"
             , Attr.attribute "aria-label" frame.t.allDayEvents
             ]
-            (List.filterMap (viewSegment frame) frame.segments)
+            -- the toggle first, so it stays the same element when lanes come and go
+            -- and keeps the focus
+            (viewAllDayToggle frame :: List.filterMap (viewSegment frame) frame.segments)
         , Html.div [ Internal.cls [ "klar-time-grid__columns" ] ]
             (List.indexedMap (viewColumn frame) frame.columns)
         ]
+
+
+{-| The lanes the all-day row shows before "+n more".
+-}
+allDayLanes : Int
+allDayLanes =
+    3
+
+
+{-| "+n more" under the first lanes of the all-day row when more lanes are needed, and
+"Show fewer" when they are all shown: a plain button (`aria-expanded`) in a lane of
+its own over all columns. It is a Tab stop of its own, drawn only when needed.
+-}
+viewAllDayToggle : Frame id msg -> Html msg
+viewAllDayToggle frame =
+    case frame.allDayToggle of
+        Just hidden ->
+            Html.button
+                [ Attr.type_ "button"
+                , Attr.id (Core.allDayToggleId frame.model.id)
+                , Internal.cls [ "klar-time-grid__all-day-toggle" ]
+                , Internal.styleVars [ ( "grid-row", String.fromInt frame.lanes ) ]
+                , Attr.attribute "aria-expanded"
+                    (if frame.model.allDayOpen then
+                        "true"
+
+                     else
+                        "false"
+                    )
+                , Events.onClick (frame.toMsg (LayoutMsg Core.ToggleAllDay))
+                ]
+                [ Html.text
+                    (if frame.model.allDayOpen then
+                        frame.t.fewerAllDay
+
+                     else
+                        frame.t.moreAllDay hidden
+                    )
+                ]
+
+        Nothing ->
+            Html.text ""
 
 
 viewColumn : Frame id msg -> Int -> Shown -> Html msg
@@ -697,7 +854,158 @@ viewColumn frame c col =
                     Nothing
             )
             frame.placed
+            ++ List.filterMap
+                (\m ->
+                    if m.day == c then
+                        Just (viewMore frame col m)
+
+                    else
+                        Nothing
+                )
+                frame.more
             ++ [ viewPreview frame c, viewNow frame c col ]
+        )
+
+
+{-| A "+n" button in the last overlap column a cluster may draw, over the time of the
+events it hides. It is a stop of the events' roving (`moreSpots`); Enter, Space or a
+click opens a list of the hidden events (a popup: focused on open, Escape or a click
+away closes it and focus goes back to the button, Tab closes it and goes on). Picking
+an event in the list opens it (`onOpen`) and closes the list.
+-}
+viewMore : Frame id msg -> Shown -> Layout.More -> Html msg
+viewMore frame col m =
+    let
+        model =
+            frame.model
+
+        cell =
+            moreCell col m
+
+        key =
+            Core.moreKey cell
+
+        open =
+            model.overflow == Just cell
+
+        count =
+            List.length m.keys
+
+        hidden =
+            List.filterMap (\k -> Dict.get k frame.events) m.keys
+
+        spot =
+            List.filter (\s -> s.key == key) frame.context.spots |> List.head
+
+        navigation =
+            case spot of
+                Just s ->
+                    List.map (Tuple.mapSecond frame.toMsg) (Core.eventKeys frame.context model s)
+
+                Nothing ->
+                    []
+
+        listLabel =
+            frame.t.moreEvents count ++ ", " ++ Core.dayLabel frame.locale col.date ++ " " ++ clock m.top ++ "–" ++ clock m.bottom
+    in
+    Html.div
+        [ Internal.cls [ "klar-anchor", "klar-time-grid__more" ]
+        , Internal.styleVars
+            [ ( "--klar-time-grid-top", slots frame (m.top - frame.hours.from) )
+            , ( "--klar-time-grid-size", slots frame (max frame.slot (m.bottom - m.top)) )
+            , ( "--klar-time-grid-x", fraction m.column m.columns )
+            , ( "--klar-time-grid-w", fraction 1 m.columns )
+            ]
+        ]
+        [ Html.button
+            [ Attr.type_ "button"
+            , Attr.id (Core.eventDomId model.id key)
+            , Internal.cls [ "klar-time-grid__more-button" ]
+            , Attr.tabindex
+                (if frame.eventStop == Just key then
+                    0
+
+                 else
+                    -1
+                )
+            , Attr.attribute "aria-label" listLabel
+            , Attr.attribute "aria-haspopup" "dialog"
+            , Attr.attribute "aria-expanded"
+                (if open then
+                    "true"
+
+                 else
+                    "false"
+                )
+            , Events.onFocus (frame.toMsg (GrabMsg (Core.EventFocus key)))
+            , Events.onClick (frame.toMsg (LayoutMsg (Core.OpenOverflow cell)))
+            , Internal.onKeys navigation
+            ]
+            [ Html.text ("+" ++ String.fromInt count) ]
+        , if open then
+            Html.div
+                [ Internal.cls [ "klar-layer" ]
+                , Events.onClick (frame.toMsg (LayoutMsg Core.CloseOverflow))
+                , Event.preventDefaultOn "keydown" (Focus.escape (Core.moreListId model.id) (frame.toMsg (LayoutMsg Core.CloseOverflow)))
+                ]
+                [ Html.div
+                    [ Internal.cls [ "klar-popup", "klar-time-grid__more-list" ]
+                    , Attr.id (Core.moreListId model.id)
+                    , Attr.tabindex -1
+                    , Attr.attribute "role" "dialog"
+                    , Attr.attribute "aria-label" listLabel
+                    , focusLeft (Core.moreListId model.id) (frame.toMsg (LayoutMsg Core.LeaveOverflow))
+                    ]
+                    [ Html.ul [ Internal.cls [ "klar-time-grid__more-items" ] ]
+                        (List.map
+                            (\p ->
+                                Html.li []
+                                    [ Html.button
+                                        [ Attr.type_ "button"
+                                        , Internal.cls [ "klar-time-grid__more-item", flag p.extra.muted "klar-time-grid__more-item--muted" ]
+                                        , Attr.attribute "aria-label" (eventLabel frame p False)
+                                        , Internal.attrMaybe (\o -> Events.onClick (o p.id)) frame.config.onOpen
+                                        ]
+                                        [ Html.span [ Internal.cls [ "klar-time-grid__event-title" ] ] [ Html.text p.title ]
+                                        , Html.span [ Internal.cls [ "klar-time-grid__event-time" ] ]
+                                            [ Html.text
+                                                (case p.when of
+                                                    TimedAt w ->
+                                                        Core.timeText frame.settings w.start ++ "–" ++ Core.timeText frame.settings w.end
+
+                                                    AllDayOn _ ->
+                                                        ""
+                                                )
+                                            ]
+                                        ]
+                                    ]
+                            )
+                            hidden
+                        )
+                    ]
+                ]
+
+          else
+            Html.text ""
+        ]
+
+
+{-| Sends `msg` when the focus leaves the element with the id for one outside it (Tab);
+a click away has no related target and is the layer's.
+-}
+focusLeft : String -> msg -> Html.Attribute msg
+focusLeft ownerId msg =
+    Event.on "focusout"
+        (Decode.field "relatedTarget" (Decode.nullable (Focus.isInside ownerId))
+            |> Decode.andThen
+                (\found ->
+                    case found of
+                        Just False ->
+                            Decode.succeed msg
+
+                        _ ->
+                            Decode.fail "focus stays inside"
+                )
         )
 
 
@@ -1788,6 +2096,9 @@ type alias Texts =
     , failed : String
     , tryAgain : String
     , continues : String
+    , moreEvents : Int -> String
+    , moreAllDay : Int -> String
+    , fewerAllDay : String
     , doesNotExist : String
     , tentative : String
     , cancelled : String
@@ -1822,6 +2133,15 @@ texts locale =
     , failed = pick "Events could not be loaded:" "Kunne ikke laste hendelser:"
     , tryAgain = pick "Try again" "Prøv igjen"
     , continues = pick "continues" "fortsetter"
+    , moreEvents =
+        \n ->
+            if n == 1 then
+                pick "1 more event" "1 hendelse til"
+
+            else
+                pick (String.fromInt n ++ " more events") (String.fromInt n ++ " hendelser til")
+    , moreAllDay = \n -> pick ("+" ++ String.fromInt n ++ " more") ("+" ++ String.fromInt n ++ " til")
+    , fewerAllDay = pick "Show fewer" "Vis færre"
     , doesNotExist = pick "Does not exist: the clock is put forward" "Finnes ikke: klokken stilles frem"
     , tentative = pick "tentative" "foreløpig"
     , cancelled = pick "cancelled" "avlyst"

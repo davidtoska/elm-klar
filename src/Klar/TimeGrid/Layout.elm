@@ -2,6 +2,7 @@ module Klar.TimeGrid.Layout exposing
     ( Hours, hours, fullDay
     , Timed, Piece, Edge(..), pieces
     , Placed, layout, layoutDay
+    , More, limit
     , Bar, Laned, lanes, laneCount
     )
 
@@ -19,11 +20,13 @@ right over the columns that are free for its whole height. No cascading offsets.
 @docs Hours, hours, fullDay
 @docs Timed, Piece, Edge, pieces
 @docs Placed, layout, layoutDay
+@docs More, limit
 @docs Bar, Laned, lanes, laneCount
 
 -}
 
 import Klar.Date as Date exposing (Date)
+import Set
 
 
 
@@ -304,6 +307,101 @@ placeCluster cluster =
                 , columns = columns
                 }
             )
+
+
+{-| A "+n" place in a day column: a cluster needed more columns than may be drawn, so
+its last drawn column (`column` of `columns`) holds a button from `top` to `bottom`
+(minutes of the day) that lists the hidden events (`keys`, by start).
+-}
+type alias More =
+    { day : Int, top : Int, bottom : Int, column : Int, columns : Int, keys : List String }
+
+
+{-| At most `most` columns per cluster (at least 2). A cluster that needs more keeps
+its first `most - 1` columns (events that spanned further are cut to them) and gives
+the last column to a `More` of the events it hides. Marks at the edges pass through.
+-}
+limit : Int -> List Placed -> { shown : List Placed, more : List More }
+limit most placed =
+    let
+        cap =
+            max 2 most
+
+        ( inside, marks ) =
+            List.partition (\pl -> pl.piece.edge == Inside) placed
+
+        days =
+            List.foldl (\pl acc -> Set.insert pl.piece.day acc) Set.empty inside
+                |> Set.toList
+
+        limitCluster cluster =
+            case cluster of
+                first :: _ ->
+                    if first.columns <= cap then
+                        ( cluster, [] )
+
+                    else
+                        let
+                            ( kept, hidden ) =
+                                List.partition (\pl -> pl.column < cap - 1) cluster
+                        in
+                        ( List.map (\pl -> { pl | span = min pl.span (cap - 1 - pl.column), columns = cap }) kept
+                        , [ { day = first.piece.day
+                            , top = List.foldl (\pl m -> min m pl.piece.top) 1440 hidden
+                            , bottom = List.foldl (\pl m -> max m pl.piece.bottom) 0 hidden
+                            , column = cap - 1
+                            , columns = cap
+                            , keys =
+                                hidden
+                                    |> List.sortBy (\pl -> ( pl.piece.top, negate pl.piece.bottom, pl.piece.key ))
+                                    |> List.map (\pl -> pl.piece.key)
+                            }
+                          ]
+                        )
+
+                [] ->
+                    ( [], [] )
+
+        results =
+            List.concatMap
+                (\d ->
+                    List.filter (\pl -> pl.piece.day == d) inside
+                        |> placedClusters
+                        |> List.map limitCluster
+                )
+                days
+    in
+    { shown = List.concatMap Tuple.first results ++ marks
+    , more = List.concatMap Tuple.second results
+    }
+
+
+{-| The placed pieces of one day in their clusters (runs of transitively overlapping
+pieces), the same runs `layoutDay` made.
+-}
+placedClusters : List Placed -> List (List Placed)
+placedClusters dayPlaced =
+    let
+        sorted =
+            List.sortBy (\pl -> ( pl.piece.top, negate pl.piece.bottom, pl.piece.key )) dayPlaced
+
+        step pl ( current, currentEnd, done ) =
+            if List.isEmpty current || pl.piece.top < currentEnd then
+                ( pl :: current, max currentEnd pl.piece.bottom, done )
+
+            else
+                ( [ pl ], pl.piece.bottom, List.reverse current :: done )
+
+        ( last, _, finished ) =
+            List.foldl step ( [], 0, [] ) sorted
+    in
+    List.reverse
+        (if List.isEmpty last then
+            finished
+
+         else
+            List.reverse last :: finished
+        )
 
 
 firstFree : Int -> Int -> List Int -> Maybe Int

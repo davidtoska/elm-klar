@@ -383,3 +383,48 @@ Built December 2026: `src/Klar/TimeGrid/Wall.elm`, `Layout.elm`, `Span.elm` (not
 - `Span.days n` starts at the shown date; `workWeek` is Monday to Friday of the week that
   holds it (a Saturday shows the week before it); `next`/`previous` move `days n` by n days and
   the weeks by 7.
+
+## S3-S6 notes
+
+- **Scrolling during a drag.** Pointer positions are kept in the body's content
+  coordinates: the body's `scrollTop`/`scrollLeft` are decoded at the press and on each
+  move (and on the body's own `scroll`), so a wheel scroll during a drag does not make the
+  preview drift. There is no auto-scroll at the edges in v1 (as `Sortable`); the
+  application can make the body tall enough or the person scrolls with the wheel.
+- **Keyboard only in v1.** All-day bars, the continued pieces of an event across midnight
+  (the parts after the first) and the edge marks of events wholly outside the shown hours
+  are not taken by the pointer: a click on a bar or a mark opens the event, a continued
+  piece (drawn for the eye, `aria-hidden`) does nothing. They are moved with the keyboard (Space, arrows, Enter) or the application's own dialog.
+- **Long-press on a slot** (touch and pen) creates a one-slot event when the finger is
+  lifted without moving; moving after the long-press stretches it as a mouse drag does.
+- **"Moved to"** is the announcement after a drop of a move and also after a resize (the
+  text says the new time range, which covers both).
+
+## S7 notes
+
+- **"+n" past the overlap columns.** Elm cannot measure a column, so the minimum event
+  width stands as a count (`View.mostColumns`): 6 overlap columns with one day column, 5
+  with up to 3, 4 with up to 7, else 3. `Layout.limit` keeps a cluster's first `n - 1`
+  columns (spans cut to them) and gives the last to a "+n" button over the time of the
+  events it hides. The button is a stop of the events' roving (after the events that start
+  with it; its key starts with a control character, so it never meets an application key);
+  Enter, Space or a click opens a `klar-popup` dialog listing the hidden events, focused on
+  open; Escape or a click away closes it and focus goes back to the button; Tab closes it
+  quietly; picking an event sends `onOpen` and closes it. The hidden events are not in the
+  arrow-key order, so they are not grabbed with the keyboard from the grid; they are opened
+  from the list. Not `Klar.Popover` itself: its trigger and state are its own, and the
+  list must live inside the grid's state (`overflow`).
+- **All-day "+n more".** More than 3 lanes: the first 3 are drawn and a "+n more" button
+  (n = hidden bars) takes a lane of its own over all columns; pressed, every lane is drawn
+  and it says "Show fewer" (`aria-expanded`). It is the all-day group's first child, so it
+  stays the same element and keeps the focus, and a Tab stop of its own, drawn only when
+  needed.
+- **Already done by S2-S6** and kept: resource columns (day-major, resource label in the
+  header), moves between resources (Left/Right with the keyboard, across columns with the
+  pointer; tested in `TimeGridGrabTest`), cut texts "starts 06:30" / "ends 20:00", edge
+  marks, the look classes (tone, category 0-7, tentative, muted, pending, locked) on
+  tokens, `maxHeight` and `reveal`.
+- **Open:** headers in two rows for resources (day once over its resources), horizontal
+  scroll with a sticky gutter past a minimum column width, a browser pass of the "+n" popup
+  near the bottom edge and in a scrolled body (the absolute fallback is clipped by the
+  body without CSS anchor positioning).
