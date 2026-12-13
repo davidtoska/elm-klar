@@ -10,6 +10,8 @@ import Html.Attributes as Attr
 import Json.Encode as Encode
 import Klar.DataGrid as Grid
 import Klar.Ids as Ids
+import Klar.Locale as Locale
+import Klar.Settings as Settings
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -31,9 +33,9 @@ attributes list =
     , Grid.rowId Ids.string .sku
     , Grid.rows list
     , Grid.columns
-        [ Grid.text "sku" { header = "SKU", get = .sku }
-        , Grid.text "name" { header = "Product", get = .name }
-        , Grid.text "unit" { header = "Unit", get = .unit }
+        [ Grid.text "sku" { header = "SKU", get = .sku, set = \v p -> { p | sku = v } } |> Grid.readOnly
+        , Grid.text "name" { header = "Product", get = .name, set = \v p -> { p | name = v } }
+        , Grid.text "unit" { header = "Unit", get = .unit, set = \v p -> { p | unit = v } }
         ]
     ]
 
@@ -123,7 +125,9 @@ suite =
                     Expect.all
                         [ \_ -> html |> Query.findAll [ S.attribute (Attr.attribute "role" "columnheader") ] |> Query.count (Expect.equal 3)
                         , \_ -> html |> Query.findAll [ S.attribute (Attr.attribute "role" "row") ] |> Query.count (Expect.equal 26)
-                        , \_ -> html |> Query.find [ S.id (cell "p2" "unit") ] |> Query.has [ S.attribute (Attr.attribute "aria-colindex" "3"), S.attribute (Attr.attribute "aria-readonly" "true"), S.text "box" ]
+                        , \_ -> html |> Query.find [ S.id (cell "p2" "unit") ] |> Query.has [ S.attribute (Attr.attribute "aria-colindex" "3"), S.text "box" ]
+                        , \_ -> html |> Query.find [ S.id (cell "p2" "sku") ] |> Query.has [ S.attribute (Attr.attribute "aria-readonly" "true") ]
+                        , \_ -> html |> Query.findAll [ S.attribute (Attr.attribute "aria-readonly" "true") ] |> Query.count (Expect.equal 25)
                         , \_ -> html |> Query.findAll [ S.attribute (Attr.attribute "aria-rowindex" "3") ] |> Query.count (Expect.equal 1)
                         ]
                         ()
@@ -210,4 +214,117 @@ suite =
                         ]
                         ()
             ]
+        , describe "editing"
+            [ test "Enter starts editing with the cell's text in a labelled text box" <|
+                \_ ->
+                    press "p2" "name" "Enter" False start
+                        |> Result.map (\state -> view state |> Query.fromHtml |> Query.find [ S.id (input "p2" "name") ] |> Query.has [ S.attribute (Attr.value "Product 2"), S.attribute (Attr.attribute "aria-label" "Product") ])
+                        |> Result.withDefault (Expect.fail "no start")
+            , test "a printable key starts editing with that key as the text" <|
+                \_ ->
+                    press "p2" "name" "x" False start
+                        |> Result.map (\state -> view state |> Query.fromHtml |> Query.find [ S.id (input "p2" "name") ] |> Query.has [ S.attribute (Attr.value "x") ])
+                        |> Result.withDefault (Expect.fail "no start")
+            , test "a read-only cell does not start editing" <|
+                \_ ->
+                    Expect.all [ \_ -> expectNoKey "p2" "sku" "Enter", \_ -> expectNoKey "p2" "sku" "x" ] ()
+            , test "typed text and Enter: the row is a change, the focus moves down" <|
+                \_ ->
+                    edit "p2" "name" "Crate" "Enter" False
+                        |> Result.map
+                            (\state ->
+                                Expect.all
+                                    [ \_ -> Grid.changes (attributes products) state |> List.map (\c -> ( c.id, c.after.name, c.columns )) |> Expect.equal [ ( "p2", "Crate", [ "name" ] ) ]
+                                    , \_ -> focusedOf state |> Expect.equal (Just ( "p3", "name" ))
+                                    , \_ -> Grid.editing Ids.string state |> Expect.equal Nothing
+                                    , \_ -> view state |> Query.fromHtml |> Query.find [ S.id (cell "p2" "name") ] |> Query.has [ S.class "klar-data-grid__cell--changed", S.text "Crate", S.text "(changed)" ]
+                                    ]
+                                    ()
+                            )
+                        |> Result.withDefault (Expect.fail "no edit")
+            , test "Tab keeps the text and moves right, wrapping to the next row" <|
+                \_ ->
+                    Expect.all
+                        [ \_ -> edit "p2" "name" "A" "Tab" False |> Result.map focusedOf |> Expect.equal (Ok (Just ( "p2", "unit" )))
+                        , \_ -> edit "p2" "unit" "kg" "Tab" False |> Result.map focusedOf |> Expect.equal (Ok (Just ( "p3", "sku" )))
+                        ]
+                        ()
+            , test "Escape puts the text back and no change is left" <|
+                \_ ->
+                    edit "p2" "name" "Crate" "Escape" False
+                        |> Result.map (\state -> ( Grid.changes (attributes products) state |> List.length, Grid.editing Ids.string state ))
+                        |> Expect.equal (Ok ( 0, Nothing ))
+            , test "leaving the text box keeps the text" <|
+                \_ ->
+                    typeIn "p2" "name" "Crate"
+                        |> Result.andThen (on (input "p2" "name") Event.blur)
+                        |> Result.map (\state -> Grid.changes (attributes products) state |> List.map .id)
+                        |> Expect.equal (Ok [ "p2" ])
+            , test "the typed text is kept as typed and follows its row when sorted" <|
+                \_ ->
+                    edit "p2" "unit" "  12,50 " "Enter" False
+                        |> Result.map (\state -> Grid.view identity (attributes (List.reverse products)) state |> Query.fromHtml |> Query.find [ S.id (cell "p2" "unit") ] |> Query.has [ S.text "  12,50 " ])
+                        |> Result.withDefault (Expect.fail "no edit")
+            , test "text equal to the row's own value is no change" <|
+                \_ ->
+                    edit "p2" "name" "Product 2" "Enter" False
+                        |> Result.map (\state -> Grid.changes (attributes products) state)
+                        |> Expect.equal (Ok [])
+            , test "revertRow and revertAll forget the typed text" <|
+                \_ ->
+                    edit "p2" "name" "Crate" "Enter" False
+                        |> Result.map
+                            (\state ->
+                                ( Grid.changes (attributes products) (Grid.revertRow Ids.string "p2" state) |> List.length
+                                , Grid.changes (attributes products) (Grid.revertAll state) |> List.length
+                                )
+                            )
+                        |> Expect.equal (Ok ( 0, 0 ))
+            , test "the changed mark speaks Norwegian with Norwegian settings" <|
+                \_ ->
+                    edit "p2" "name" "Kasse" "Enter" False
+                        |> Result.map (\state -> Grid.view identity (Grid.settings (Settings.withLocale Locale.nb Settings.default) :: attributes products) state |> Query.fromHtml |> Query.has [ S.text "(endret)" ])
+                        |> Result.withDefault (Expect.fail "no edit")
+            ]
         ]
+
+
+input : String -> String -> String
+input row column =
+    Grid.inputDomId "prices" row column
+
+
+on : String -> ( String, Encode.Value ) -> Grid.State String -> Result String (Grid.State String)
+on domId event state =
+    view state
+        |> Query.fromHtml
+        |> Query.find [ S.id domId ]
+        |> Event.simulate event
+        |> Event.toResult
+        |> Result.map (\msg -> Tuple.first (Grid.update msg state))
+
+
+typeIn : String -> String -> String -> Result String (Grid.State String)
+typeIn row column value =
+    press row column "Enter" False start
+        |> Result.andThen (on (input row column) (Event.input value))
+
+
+{-| Start editing a cell, type a value, then press a key in the text box.
+-}
+edit : String -> String -> String -> String -> Bool -> Result String (Grid.State String)
+edit row column value key shift =
+    typeIn row column value
+        |> Result.andThen
+            (on (input row column)
+                (Event.custom "keydown"
+                    (Encode.object
+                        [ ( "key", Encode.string key )
+                        , ( "ctrlKey", Encode.bool False )
+                        , ( "metaKey", Encode.bool False )
+                        , ( "shiftKey", Encode.bool shift )
+                        , ( "altKey", Encode.bool False )
+                        ]
+                    )
+                )
+            )
