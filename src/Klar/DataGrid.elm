@@ -8,13 +8,13 @@ module Klar.DataGrid exposing
     , accept
     , ariaLabel
     , canSave
-    , cellDomId
+    , cellId
     , changes
     , columns
     , editing
     , focusedCell
     , init
-    , inputDomId
+    , inputId
     , number
     , problems
     , range
@@ -781,6 +781,24 @@ accept attributes (State s) =
 -- IDS
 
 
+{-| The DOM id of a cell, for `Klar.focus` (after a save, or to bring the user to a
+problem): the row id and the column id.
+
+    Klar.focus (Grid.cellId Ids.string model.grid "sku-17" "price") NoOp
+
+-}
+cellId : Ids id -> State id -> id -> String -> String
+cellId ids (State s) row column =
+    cellDomId s.id (Ids.toKey ids row) column
+
+
+{-| The DOM id of the text box of the cell being edited, for `Klar.focus`.
+-}
+inputId : Ids id -> State id -> id -> String -> String
+inputId ids (State s) row column =
+    inputDomId s.id (Ids.toKey ids row) column
+
+
 {-| The DOM id of a cell: the grid id, `-c-`, the row key and the column id, each
 made safe for an id.
 -}
@@ -1120,13 +1138,13 @@ viewCell env ri key row ci (Column c) =
 then `Shift+`, then the key. A key with Alt is not bound.
 -}
 blurDecoder : msg -> String -> Decoder msg
-blurDecoder commit inputId =
+blurDecoder commit boxId =
     -- When the window loses focus (the user switches to another application) the
     -- text box gets a blur but stays the document's active element: editing goes on.
     Decode.oneOf [ Decode.at [ "target", "ownerDocument", "activeElement", "id" ] Decode.string, Decode.succeed "" ]
         |> Decode.andThen
             (\active ->
-                if active == inputId then
+                if active == boxId then
                     Decode.fail "the window lost focus, not the text box"
 
                 else

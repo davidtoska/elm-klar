@@ -52,7 +52,7 @@ start =
 
 cell : String -> String -> String
 cell row column =
-    Grid.cellDomId "prices" row column
+    Grid.cellId Ids.string start row column
 
 
 keyDown : String -> Bool -> ( String, Encode.Value )
@@ -411,7 +411,7 @@ suite =
                         |> Expect.equal (Ok ( Nothing, [ "p2" ] ))
             , test "row and column keys that hold the separator never share a cell id" <|
                 \_ ->
-                    Grid.cellDomId "g" "a-unit" "price" |> Expect.notEqual (Grid.cellDomId "g" "a" "unit-price")
+                    Grid.cellId Ids.string start "a-unit" "price" |> Expect.notEqual (Grid.cellId Ids.string start "a" "unit-price")
             ]
         , describe "number columns"
             [ test "a number is shown as the language writes it, at the end of the cell" <|
@@ -507,7 +507,7 @@ lineView locale f =
 
 lineCell : String -> String -> String
 lineCell row column =
-    Grid.cellDomId "lines" row column
+    Grid.cellId Ids.string (Grid.init "lines") row column
 
 
 {-| Start editing a line cell with Enter, type, and press Enter.
@@ -524,8 +524,8 @@ lineEdit locale row column value =
     in
     Ok (Grid.init "lines")
         |> Result.andThen (apply (lineCell row column) (keyDown "Enter" False))
-        |> Result.andThen (apply (Grid.inputDomId "lines" row column) (Event.input value))
-        |> Result.andThen (apply (Grid.inputDomId "lines" row column) (keyDown "Enter" False))
+        |> Result.andThen (apply (Grid.inputId Ids.string (Grid.init "lines") row column) (Event.input value))
+        |> Result.andThen (apply (Grid.inputId Ids.string (Grid.init "lines") row column) (keyDown "Enter" False))
 
 
 problemTexts : Locale.Locale -> Grid.State String -> List String
@@ -535,7 +535,7 @@ problemTexts locale state =
 
 input : String -> String -> String
 input row column =
-    Grid.inputDomId "prices" row column
+    Grid.inputId Ids.string start row column
 
 
 on : String -> ( String, Encode.Value ) -> Grid.State String -> Result String (Grid.State String)
