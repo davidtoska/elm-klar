@@ -117,7 +117,7 @@ type Msg
     | LongGridMsg Grid.Msg
     | Save Settings
     | RevertAll
-    | FocusCell String String
+    | FocusCell String Grid.ColumnId
     | NoOp
 
 
@@ -192,6 +192,36 @@ update msg model =
 -- THE GRID
 
 
+skuColumn : Grid.ColumnId
+skuColumn =
+    Grid.columnId "sku"
+
+
+nameColumn : Grid.ColumnId
+nameColumn =
+    Grid.columnId "name"
+
+
+priceColumn : Grid.ColumnId
+priceColumn =
+    Grid.columnId "price"
+
+
+stockColumn : Grid.ColumnId
+stockColumn =
+    Grid.columnId "stock"
+
+
+availableFromColumn : Grid.ColumnId
+availableFromColumn =
+    Grid.columnId "availableFrom"
+
+
+statusColumn : Grid.ColumnId
+statusColumn =
+    Grid.columnId "status"
+
+
 attributes : Settings -> List Product -> List (Grid.Attribute String Product Msg)
 attributes settings rows =
     [ Grid.ariaLabel "Price list"
@@ -199,18 +229,18 @@ attributes settings rows =
     , Grid.rowId Ids.string .sku
     , Grid.remote (Remote.Loaded rows)
     , Grid.columns
-        [ Grid.text "sku" { header = "SKU", get = .sku, set = \value row -> { row | sku = value } }
+        [ Grid.text skuColumn { header = "SKU", get = .sku, set = \value row -> { row | sku = value } }
             |> Grid.readOnly
-        , Grid.text "name" { header = "Product", get = .name, set = \value row -> { row | name = value } }
+        , Grid.text nameColumn { header = "Product", get = .name, set = \value row -> { row | name = value } }
             |> Grid.required
-        , Grid.money "price" { header = "Price (NOK)", currency = Money.nok, get = .price, set = \value row -> { row | price = value } }
+        , Grid.money Money.nok priceColumn { header = "Price (NOK)", get = .price, set = \value row -> { row | price = value } }
             |> Grid.required
-        , Grid.number "stock" { header = "Stock", get = .stock >> Maybe.map toFloat, set = \value row -> { row | stock = Maybe.map round value } }
+        , Grid.number stockColumn { header = "Stock", get = .stock >> Maybe.map toFloat, set = \value row -> { row | stock = Maybe.map round value } }
             |> Grid.whole
             |> Grid.range 0 100000
-        , Grid.date "availableFrom" { header = "Available from", get = .availableFrom, set = \value row -> { row | availableFrom = value } }
-        , Grid.choice "status"
-            statusIds
+        , Grid.date availableFromColumn { header = "Available from", get = .availableFrom, set = \value row -> { row | availableFrom = value } }
+        , Grid.choice statusIds
+            statusColumn
             { header = "Status"
             , options =
                 [ Select.option Active "Active"
@@ -232,13 +262,13 @@ longAttributes settings =
     , Grid.remote (Remote.Loaded longProducts)
     , Grid.virtual
     , Grid.columns
-        [ Grid.text "sku" { header = "SKU", get = .sku, set = \value row -> { row | sku = value } }
+        [ Grid.text skuColumn { header = "SKU", get = .sku, set = \value row -> { row | sku = value } }
             |> Grid.readOnly
-        , Grid.text "name" { header = "Product", get = .name, set = \value row -> { row | name = value } }
+        , Grid.text nameColumn { header = "Product", get = .name, set = \value row -> { row | name = value } }
             |> Grid.required
-        , Grid.money "price" { header = "Price (NOK)", currency = Money.nok, get = .price, set = \value row -> { row | price = value } }
+        , Grid.money Money.nok priceColumn { header = "Price (NOK)", get = .price, set = \value row -> { row | price = value } }
             |> Grid.required
-        , Grid.number "stock" { header = "Stock", get = .stock >> Maybe.map toFloat, set = \value row -> { row | stock = Maybe.map round value } }
+        , Grid.number stockColumn { header = "Stock", get = .stock >> Maybe.map toFloat, set = \value row -> { row | stock = Maybe.map round value } }
             |> Grid.whole
             |> Grid.range 0 100000
         ]
@@ -296,7 +326,7 @@ view playground settings _ model =
                       else
                         Layout.stack [ Layout.gap 1 ]
                             (List.map
-                                (\change -> Text.text (change.id ++ ": " ++ String.join ", " change.columns))
+                                (\change -> Text.text (change.id ++ ": " ++ String.join ", " (List.map Grid.columnName change.columns)))
                                 edited
                             )
                     , Text.strong "Problems"
@@ -309,7 +339,7 @@ view playground settings _ model =
                                 (\problem ->
                                     Button.view
                                         [ Button.secondary, Button.small, Button.onClick (FocusCell problem.id problem.column) ]
-                                        (problem.id ++ " / " ++ problem.column ++ ": " ++ problem.problem)
+                                        (problem.id ++ " / " ++ Grid.columnName problem.column ++ ": " ++ problem.problem)
                                 )
                                 problems
                             )
@@ -376,14 +406,14 @@ view playground settings _ model =
         ]
 
 
-selectionText : Maybe { from : { row : String, column : String }, to : { row : String, column : String } } -> String
+selectionText : Maybe { from : { row : String, column : Grid.ColumnId }, to : { row : String, column : Grid.ColumnId } } -> String
 selectionText range =
     case range of
         Nothing ->
             "No range"
 
         Just { from, to } ->
-            from.row ++ " / " ++ from.column ++ " to " ++ to.row ++ " / " ++ to.column
+            from.row ++ " / " ++ Grid.columnName from.column ++ " to " ++ to.row ++ " / " ++ Grid.columnName to.column
 
 
 stateGrid : Settings -> String -> Remote.Remote (List Product) -> Html Msg
@@ -395,10 +425,10 @@ stateGrid settings id data =
         , Grid.remote data
         , Grid.onRetry NoOp
         , Grid.columns
-            [ Grid.text "sku" { header = "SKU", get = .sku, set = \value row -> { row | sku = value } }
+            [ Grid.text skuColumn { header = "SKU", get = .sku, set = \value row -> { row | sku = value } }
                 |> Grid.readOnly
-            , Grid.text "name" { header = "Product", get = .name, set = \value row -> { row | name = value } }
-            , Grid.money "price" { header = "Price (NOK)", currency = Money.nok, get = .price, set = \value row -> { row | price = value } }
+            , Grid.text nameColumn { header = "Product", get = .name, set = \value row -> { row | name = value } }
+            , Grid.money Money.nok priceColumn { header = "Price (NOK)", get = .price, set = \value row -> { row | price = value } }
             ]
         ]
         (Grid.init id)
@@ -410,7 +440,12 @@ gridCode =
     = GridMsg Grid.Msg
     | Save
     | RevertAll
-    | FocusCell String String
+    | FocusCell String Grid.ColumnId
+
+-- each column's id, made once (nameColumn, priceColumn ... likewise)
+skuColumn : Grid.ColumnId
+skuColumn =
+    Grid.columnId "sku"
 
 attributes : List Product -> List (Grid.Attribute String Product Msg)
 attributes rows =
@@ -419,18 +454,18 @@ attributes rows =
     , Grid.rowId Ids.string .sku
     , Grid.remote (Remote.Loaded rows)
     , Grid.columns
-        [ Grid.text "sku" { header = "SKU", get = .sku, set = \\value row -> { row | sku = value } }
+        [ Grid.text skuColumn { header = "SKU", get = .sku, set = \\value row -> { row | sku = value } }
             |> Grid.readOnly
-        , Grid.text "name" { header = "Product", get = .name, set = \\value row -> { row | name = value } }
+        , Grid.text nameColumn { header = "Product", get = .name, set = \\value row -> { row | name = value } }
             |> Grid.required
-        , Grid.money "price" { header = "Price (NOK)", currency = Money.nok, get = .price, set = \\value row -> { row | price = value } }
+        , Grid.money Money.nok priceColumn { header = "Price (NOK)", get = .price, set = \\value row -> { row | price = value } }
             |> Grid.required
-        , Grid.number "stock" { header = "Stock", get = .stock >> Maybe.map toFloat, set = \\value row -> { row | stock = Maybe.map round value } }
+        , Grid.number stockColumn { header = "Stock", get = .stock >> Maybe.map toFloat, set = \\value row -> { row | stock = Maybe.map round value } }
             |> Grid.whole
             |> Grid.range 0 100000
-        , Grid.date "availableFrom" { header = "Available from", get = .availableFrom, set = \\value row -> { row | availableFrom = value } }
-        , Grid.choice "status"
-            statusIds
+        , Grid.date availableFromColumn { header = "Available from", get = .availableFrom, set = \\value row -> { row | availableFrom = value } }
+        , Grid.choice statusIds
+            statusColumn
             { header = "Status"
             , options =
                 [ Select.option Active "Active"
@@ -468,18 +503,18 @@ FocusCell row column ->
 
 longGridCode : String
 longGridCode =
-    """-- the same attributes as any grid, plus Grid.virtual
+    """-- the same attributes and column ids as any grid, plus Grid.virtual
 Grid.view LongGridMsg
     [ Grid.ariaLabel "Long product list"
     , Grid.rowId Ids.string .sku
     , Grid.remote (Remote.Loaded model.products) -- ten thousand rows
     , Grid.virtual
     , Grid.columns
-        [ Grid.text "sku" { header = "SKU", get = .sku, set = \\value row -> { row | sku = value } }
+        [ Grid.text skuColumn { header = "SKU", get = .sku, set = \\value row -> { row | sku = value } }
             |> Grid.readOnly
-        , Grid.text "name" { header = "Product", get = .name, set = \\value row -> { row | name = value } }
-        , Grid.money "price" { header = "Price (NOK)", currency = Money.nok, get = .price, set = \\value row -> { row | price = value } }
-        , Grid.number "stock" { header = "Stock", get = .stock >> Maybe.map toFloat, set = \\value row -> { row | stock = Maybe.map round value } }
+        , Grid.text nameColumn { header = "Product", get = .name, set = \\value row -> { row | name = value } }
+        , Grid.money Money.nok priceColumn { header = "Price (NOK)", get = .price, set = \\value row -> { row | price = value } }
+        , Grid.number stockColumn { header = "Stock", get = .stock >> Maybe.map toFloat, set = \\value row -> { row | stock = Maybe.map round value } }
             |> Grid.whole
         ]
     ]

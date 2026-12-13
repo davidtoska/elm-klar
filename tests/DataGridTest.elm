@@ -38,9 +38,9 @@ attributes list =
     , Grid.rowId Ids.string .sku
     , Grid.remote (Remote.Loaded list)
     , Grid.columns
-        [ Grid.text "sku" { header = "SKU", get = .sku, set = \v p -> { p | sku = v } } |> Grid.readOnly
-        , Grid.text "name" { header = "Product", get = .name, set = \v p -> { p | name = v } }
-        , Grid.text "unit" { header = "Unit", get = .unit, set = \v p -> { p | unit = v } }
+        [ Grid.text (Grid.columnId "sku") { header = "SKU", get = .sku, set = \v p -> { p | sku = v } } |> Grid.readOnly
+        , Grid.text (Grid.columnId "name") { header = "Product", get = .name, set = \v p -> { p | name = v } }
+        , Grid.text (Grid.columnId "unit") { header = "Unit", get = .unit, set = \v p -> { p | unit = v } }
         ]
     ]
 
@@ -57,9 +57,9 @@ remoteAttributes data =
     , Grid.remote data
     , Grid.onRetry Retry
     , Grid.columns
-        [ Grid.text "sku" { header = "SKU", get = .sku, set = \v p -> { p | sku = v } } |> Grid.readOnly
-        , Grid.text "name" { header = "Product", get = .name, set = \v p -> { p | name = v } }
-        , Grid.text "unit" { header = "Unit", get = .unit, set = \v p -> { p | unit = v } }
+        [ Grid.text (Grid.columnId "sku") { header = "SKU", get = .sku, set = \v p -> { p | sku = v } } |> Grid.readOnly
+        , Grid.text (Grid.columnId "name") { header = "Product", get = .name, set = \v p -> { p | name = v } }
+        , Grid.text (Grid.columnId "unit") { header = "Unit", get = .unit, set = \v p -> { p | unit = v } }
         ]
     ]
 
@@ -81,7 +81,7 @@ start =
 
 cell : String -> String -> String
 cell row column =
-    Grid.cellId Ids.string start row column
+    Grid.cellId Ids.string start row (Grid.columnId column)
 
 
 keyDown : String -> Bool -> ( String, Encode.Value )
@@ -189,7 +189,7 @@ focusOn row column state =
 selectionOf : Grid.State String -> Maybe ( ( String, String ), ( String, String ) )
 selectionOf state =
     Grid.selection Ids.string state
-        |> Maybe.map (\r -> ( ( r.from.row, r.from.column ), ( r.to.row, r.to.column ) ))
+        |> Maybe.map (\r -> ( ( r.from.row, Grid.columnName r.from.column ), ( r.to.row, Grid.columnName r.to.column ) ))
 
 
 expectSelection : Maybe ( ( String, String ), ( String, String ) ) -> Result String (Grid.State String) -> Expect.Expectation
@@ -199,7 +199,7 @@ expectSelection expected result =
 
 focusedOf : Grid.State String -> Maybe ( String, String )
 focusedOf state =
-    Grid.focusedCell Ids.string state |> Maybe.map (\c -> ( c.row, c.column ))
+    Grid.focusedCell Ids.string state |> Maybe.map (\c -> ( c.row, Grid.columnName c.column ))
 
 
 expectMove : String -> String -> String -> Bool -> ( String, String ) -> Expect.Expectation
@@ -640,10 +640,27 @@ suite =
                             ]
             , test "without rowId every column is read-only" <|
                 \_ ->
-                    Grid.view identity [ Grid.remote (Remote.Loaded products), Grid.columns [ Grid.text "name" { header = "Product", get = .name, set = \v p -> { p | name = v } } ] ] start
+                    Grid.view identity [ Grid.remote (Remote.Loaded products), Grid.columns [ Grid.text (Grid.columnId "name") { header = "Product", get = .name, set = \v p -> { p | name = v } } ] ] start
                         |> Query.fromHtml
                         |> Query.find [ S.id (cell "0" "name") ]
                         |> Query.has [ S.attribute (Attr.attribute "aria-readonly" "true") ]
+            , test "without rowId the grid is aria-readonly, marks the problem and shows no text" <|
+                \_ ->
+                    Grid.view identity [ Grid.remote (Remote.Loaded products), Grid.columns [ Grid.text (Grid.columnId "name") { header = "Product", get = .name, set = \v p -> { p | name = v } } ] ] start
+                        |> Query.fromHtml
+                        |> Expect.all
+                            [ Query.has [ S.attribute (Attr.attribute "data-klar-problem" "no-row-id") ]
+                            , Query.find [ S.attribute (Attr.attribute "role" "grid") ] >> Query.has [ S.attribute (Attr.attribute "aria-readonly" "true") ]
+                            , Query.hasNot [ S.containing [ S.text "No cell can be edited" ] ]
+                            ]
+            , test "with rowId there is no problem mark" <|
+                \_ ->
+                    view start
+                        |> Query.fromHtml
+                        |> Query.hasNot [ S.attribute (Attr.attribute "data-klar-problem" "no-row-id") ]
+            , test "a column id gives back the text it was made from" <|
+                \_ ->
+                    Grid.columnName (Grid.columnId "price") |> Expect.equal "price"
             , test "Loading shows an aria-busy skeleton and no grid" <|
                 \_ ->
                     Expect.all
@@ -657,7 +674,7 @@ suite =
                         (remoteView Remote.Loading start |> Query.fromHtml)
             , test "without remote the grid shows the loading skeleton" <|
                 \_ ->
-                    Grid.view Inner [ Grid.rowId Ids.string .sku, Grid.columns [ Grid.text "name" { header = "Product", get = .name, set = \v p -> { p | name = v } } ] ] start
+                    Grid.view Inner [ Grid.rowId Ids.string .sku, Grid.columns [ Grid.text (Grid.columnId "name") { header = "Product", get = .name, set = \v p -> { p | name = v } } ] ] start
                         |> Query.fromHtml
                         |> Expect.all
                             [ Query.has [ S.class "klar-data-grid__skeleton" ]
@@ -733,7 +750,7 @@ suite =
                         |> Result.map
                             (\state ->
                                 Expect.all
-                                    [ \_ -> Grid.changes (attributes products) state |> List.map (\c -> ( c.id, c.after.name, c.columns )) |> Expect.equal [ ( "p2", "Crate", [ "name" ] ) ]
+                                    [ \_ -> Grid.changes (attributes products) state |> List.map (\c -> ( c.id, c.after.name, List.map Grid.columnName c.columns )) |> Expect.equal [ ( "p2", "Crate", [ "name" ] ) ]
                                     , \_ -> focusedOf state |> Expect.equal (Just ( "p3", "name" ))
                                     , \_ -> Grid.editing Ids.string state |> Expect.equal Nothing
                                     , \_ -> view state |> Query.fromHtml |> Query.find [ S.id (cell "p2" "name") ] |> Query.has [ S.class "klar-data-grid__cell--changed", S.text "Crate", S.text "(changed)" ]
@@ -826,7 +843,7 @@ suite =
                             )
                         |> Event.toResult
                         |> Result.map (\msg -> Grid.update msg start |> Tuple.first |> Grid.editing Ids.string)
-                        |> Expect.equal (Ok (Just { row = "p2", column = "name" }))
+                        |> Expect.equal (Ok (Just { row = "p2", column = Grid.columnId "name" }))
             , test "a double click starts editing with the cell's text" <|
                 \_ ->
                     on (cell "p2" "name") (Event.custom "dblclick" (Encode.object [])) start
@@ -836,7 +853,7 @@ suite =
                 \_ ->
                     typeIn "p2" "name" "Crate"
                         |> Result.map (\state -> Grid.revertAll state |> Grid.editing Ids.string)
-                        |> Expect.equal (Ok (Just { row = "p2", column = "name" }))
+                        |> Expect.equal (Ok (Just { row = "p2", column = Grid.columnId "name" }))
             , test "accept forgets what the saved rows now hold and keeps what was typed since" <|
                 \_ ->
                     edit "p2" "name" "Crate" "Enter" False
@@ -896,7 +913,7 @@ suite =
                         |> Expect.equal (Ok 0)
             , test "without rowId the rows are known by their position, each cell its own id" <|
                 \_ ->
-                    Grid.view identity (List.filter (\_ -> True) [ Grid.remote (Remote.Loaded products), Grid.columns [ Grid.text "name" { header = "Product", get = .name, set = \v p -> { p | name = v } } ] ]) start
+                    Grid.view identity (List.filter (\_ -> True) [ Grid.remote (Remote.Loaded products), Grid.columns [ Grid.text (Grid.columnId "name") { header = "Product", get = .name, set = \v p -> { p | name = v } } ] ]) start
                         |> Query.fromHtml
                         |> Expect.all
                             [ Query.findAll [ S.id (cell "0" "name") ] >> Query.count (Expect.equal 1)
@@ -910,7 +927,7 @@ suite =
                         |> Expect.equal (Ok ( Nothing, [ "p2" ] ))
             , test "row and column keys that hold the separator never share a cell id" <|
                 \_ ->
-                    Grid.cellId Ids.string start "a-unit" "price" |> Expect.notEqual (Grid.cellId Ids.string start "a" "unit-price")
+                    Grid.cellId Ids.string start "a-unit" (Grid.columnId "price") |> Expect.notEqual (Grid.cellId Ids.string start "a" (Grid.columnId "unit-price"))
             ]
         , describe "number columns"
             [ test "a number is shown as the language writes it, at the end of the cell" <|
@@ -930,7 +947,7 @@ suite =
                         |> Result.map
                             (\state ->
                                 Expect.all
-                                    [ \_ -> Grid.problems (lineAttributes Locale.en) state |> Expect.equal [ { id = "l1", column = "price", typed = "abc", problem = "Must be a number" } ]
+                                    [ \_ -> Grid.problems (lineAttributes Locale.en) state |> Expect.equal [ { id = "l1", column = Grid.columnId "price", typed = "abc", problem = "Must be a number" } ]
                                     , \_ -> Grid.canSave (lineAttributes Locale.en) state |> Expect.equal False
                                     , \_ -> Grid.changes (lineAttributes Locale.en) state |> Expect.equal []
                                     , \_ ->
@@ -1109,7 +1126,7 @@ bigHtml state =
 
 bigCell : String -> String -> String
 bigCell row column =
-    Grid.cellId Ids.string start row column
+    Grid.cellId Ids.string start row (Grid.columnId column)
 
 
 bigApply : String -> ( String, Encode.Value ) -> Grid.State String -> Result String (Grid.State String)
@@ -1164,8 +1181,8 @@ twinAttributes : Locale.Locale -> List (Grid.Attribute String Order Grid.Msg)
 twinAttributes locale =
     orderAttributes locale
         ++ [ Grid.columns
-                [ Grid.choice "status"
-                    statusIds
+                [ Grid.choice statusIds
+                    (Grid.columnId "status")
                     { header = "Status"
                     , options = [ Select.option Open "Open", Select.option Shipped "open" ]
                     , get = .status
@@ -1181,10 +1198,10 @@ orderAttributesWith list locale =
     , Grid.rowId Ids.string .id
     , Grid.remote (Remote.Loaded list)
     , Grid.columns
-        [ Grid.money "total" { header = "Total", currency = Money.nok, get = .total, set = \v o -> { o | total = v } } |> Grid.required
-        , Grid.date "due" { header = "Due", get = .due, set = \v o -> { o | due = v } }
-        , Grid.choice "status"
-            statusIds
+        [ Grid.money Money.nok (Grid.columnId "total") { header = "Total", get = .total, set = \v o -> { o | total = v } } |> Grid.required
+        , Grid.date (Grid.columnId "due") { header = "Due", get = .due, set = \v o -> { o | due = v } }
+        , Grid.choice statusIds
+            (Grid.columnId "status")
             { header = "Status"
             , options = [ Select.option Open "Open", Select.option Shipped "Shipped", Select.option Archived "Archived" |> Select.disabledOption ]
             , get = .status
@@ -1200,8 +1217,8 @@ moneyRangeAttributes : Locale.Locale -> List (Grid.Attribute String Order Grid.M
 moneyRangeAttributes locale =
     orderAttributes locale
         ++ [ Grid.columns
-                [ Grid.money "total" { header = "Total", currency = Money.nok, get = .total, set = \v o -> { o | total = v } } |> Grid.range 0 1000
-                , Grid.date "due" { header = "Due", get = .due, set = \v o -> { o | due = v } } |> Grid.range 0 1 |> Grid.whole
+                [ Grid.money Money.nok (Grid.columnId "total") { header = "Total", get = .total, set = \v o -> { o | total = v } } |> Grid.range 0 1000
+                , Grid.date (Grid.columnId "due") { header = "Due", get = .due, set = \v o -> { o | due = v } } |> Grid.range 0 1 |> Grid.whole
                 ]
            ]
 
@@ -1210,7 +1227,7 @@ moneyWholeAttributes : Locale.Locale -> List (Grid.Attribute String Order Grid.M
 moneyWholeAttributes locale =
     orderAttributes locale
         ++ [ Grid.columns
-                [ Grid.money "total" { header = "Total", currency = Money.nok, get = .total, set = \v o -> { o | total = v } } |> Grid.whole ]
+                [ Grid.money Money.nok (Grid.columnId "total") { header = "Total", get = .total, set = \v o -> { o | total = v } } |> Grid.whole ]
            ]
 
 
@@ -1221,7 +1238,7 @@ orderHtml locale state =
 
 orderCell : String -> String -> String
 orderCell row column =
-    Grid.cellId Ids.string (Grid.init "orders") row column
+    Grid.cellId Ids.string (Grid.init "orders") row (Grid.columnId column)
 
 
 orderApply : Locale.Locale -> String -> ( String, Encode.Value ) -> Grid.State String -> Result String (Grid.State String)
@@ -1237,7 +1254,7 @@ orderEdit : Locale.Locale -> String -> String -> String -> Result String (Grid.S
 orderEdit locale row column value =
     let
         box =
-            Grid.inputId Ids.string (Grid.init "orders") row column
+            Grid.inputId Ids.string (Grid.init "orders") row (Grid.columnId column)
     in
     Ok (Grid.init "orders")
         |> Result.andThen (orderApply locale (orderCell row column) (keyDown "Enter" False))
@@ -1275,8 +1292,8 @@ lineAttributes locale =
     , Grid.rowId Ids.string .id
     , Grid.remote (Remote.Loaded lines)
     , Grid.columns
-        [ Grid.number "price" { header = "Price", get = .price, set = \v l -> { l | price = v } } |> Grid.required |> Grid.range 0 100000
-        , Grid.number "qty" { header = "Quantity", get = .qty, set = \v l -> { l | qty = v } } |> Grid.whole
+        [ Grid.number (Grid.columnId "price") { header = "Price", get = .price, set = \v l -> { l | price = v } } |> Grid.required |> Grid.range 0 100000
+        , Grid.number (Grid.columnId "qty") { header = "Quantity", get = .qty, set = \v l -> { l | qty = v } } |> Grid.whole
         ]
     ]
 
@@ -1293,7 +1310,7 @@ lineView locale f =
 
 lineCell : String -> String -> String
 lineCell row column =
-    Grid.cellId Ids.string (Grid.init "lines") row column
+    Grid.cellId Ids.string (Grid.init "lines") row (Grid.columnId column)
 
 
 {-| Start editing a line cell with Enter, type, and press Enter.
@@ -1310,8 +1327,8 @@ lineEdit locale row column value =
     in
     Ok (Grid.init "lines")
         |> Result.andThen (apply (lineCell row column) (keyDown "Enter" False))
-        |> Result.andThen (apply (Grid.inputId Ids.string (Grid.init "lines") row column) (Event.input value))
-        |> Result.andThen (apply (Grid.inputId Ids.string (Grid.init "lines") row column) (keyDown "Enter" False))
+        |> Result.andThen (apply (Grid.inputId Ids.string (Grid.init "lines") row (Grid.columnId column)) (Event.input value))
+        |> Result.andThen (apply (Grid.inputId Ids.string (Grid.init "lines") row (Grid.columnId column)) (keyDown "Enter" False))
 
 
 problemTexts : Locale.Locale -> Grid.State String -> List String
@@ -1321,7 +1338,7 @@ problemTexts locale state =
 
 input : String -> String -> String
 input row column =
-    Grid.inputId Ids.string start row column
+    Grid.inputId Ids.string start row (Grid.columnId column)
 
 
 on : String -> ( String, Encode.Value ) -> Grid.State String -> Result String (Grid.State String)
@@ -1409,7 +1426,7 @@ undoSuite =
                     |> Result.andThen (press "p5" "unit" "ArrowDown" False)
                     |> Result.andThen (mod "p6" "unit" "z")
                     |> Result.map (Grid.focusedCell Ids.string)
-                    |> Expect.equal (Ok (Just { row = "p2", column = "name" }))
+                    |> Expect.equal (Ok (Just { row = "p2", column = Grid.columnId "name" }))
         , test "two edits are two steps" <|
             \_ ->
                 typedAndCommitted "p2" "x"
@@ -1597,8 +1614,8 @@ undoSuite =
 
 zaColumns : List (Grid.Column Product)
 zaColumns =
-    [ Grid.text "z" { header = "Z", get = .name, set = \v p -> { p | name = v } }
-    , Grid.text "a" { header = "A", get = .unit, set = \v p -> { p | unit = v } }
+    [ Grid.text (Grid.columnId "z") { header = "Z", get = .name, set = \v p -> { p | name = v } }
+    , Grid.text (Grid.columnId "a") { header = "A", get = .unit, set = \v p -> { p | unit = v } }
     ]
 
 
@@ -1693,7 +1710,7 @@ inputEvent kind data =
 
 editingOf : Grid.State String -> Maybe ( String, String )
 editingOf state =
-    Grid.editing Ids.string state |> Maybe.map (\e -> ( e.row, e.column ))
+    Grid.editing Ids.string state |> Maybe.map (\e -> ( e.row, Grid.columnName e.column ))
 
 
 altKey : String -> ( String, Encode.Value )
@@ -1902,7 +1919,7 @@ clipboardSuite =
                         )
                     |> Result.map
                         (\state ->
-                            ( Grid.problems (lineAttributes Locale.en) state |> List.map (\p -> ( p.id, p.column, p.typed ))
+                            ( Grid.problems (lineAttributes Locale.en) state |> List.map (\p -> ( p.id, Grid.columnName p.column, p.typed ))
                             , Grid.canSave (lineAttributes Locale.en) state
                             , problemTexts Locale.en state |> List.drop 1
                             )

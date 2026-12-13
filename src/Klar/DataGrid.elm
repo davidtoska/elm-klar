@@ -3,9 +3,9 @@ module Klar.DataGrid exposing
     , State, init, Msg, update, focusedCell, selection, editing, revertRow, revertAll
     , undo, redo, canUndo, canRedo
     , Attribute, rowId, remote, onRetry, columns, virtual, ariaLabel, settings
-    , Column, text, number, money, date, choice, readOnly, required, range, whole
+    , Column, ColumnId, columnId, columnName, text, number, money, date, choice, readOnly, required, range, whole
     , changes, Change, problems, Problem, canSave, accept
-    , cellId, inputId, focusAfterRemoval
+    , cellId, inputId, focus, focusAfterRemoval
     )
 
 {-| An editable grid of typed cells: rows of text, numbers, amounts, dates and choices
@@ -13,7 +13,7 @@ that the user edits in place with the keyboard, like a spreadsheet.
 
 Use when: the user edits many typed values in rows (a price list, stock counts) and saves them together.
 Do not use when: the data is read-only; use [Klar.Table](Klar-Table). One record with labelled fields is [Klar.Form](Klar-Form).
-Quick path: `init`, `update`, `view` with `rowId`, `remote`, `columns`, `ariaLabel`; save with `changes`, then `accept`
+Quick path: `init`, `update`, `view` with `rowId` (required: without it the grid is read-only), `remote`, `columns`, `ariaLabel`; save with `changes`, then `accept`
 
     import Klar.DataGrid as Grid
     import Klar.Ids as Ids
@@ -47,6 +47,11 @@ Quick path: `init`, `update`, `view` with `rowId`, `remote`, `columns`, `ariaLab
     -- view:
     Grid.view GridMsg (gridAttributes model) model.grid
 
+    sku : Grid.ColumnId
+    sku =
+        Grid.columnId "sku"
+
+    -- price and stock likewise
     gridAttributes model =
         [ Grid.ariaLabel "Price list"
         , Grid.settings model.settings
@@ -54,9 +59,9 @@ Quick path: `init`, `update`, `view` with `rowId`, `remote`, `columns`, `ariaLab
         , Grid.remote model.products
         , Grid.onRetry RetryProducts
         , Grid.columns
-            [ Grid.text "sku" { header = "SKU", get = .sku, set = \v p -> { p | sku = v } } |> Grid.readOnly
-            , Grid.money "price" { header = "Price", currency = Money.nok, get = .price, set = \v p -> { p | price = v } } |> Grid.required
-            , Grid.number "stock" { header = "In stock", get = .stock, set = \v p -> { p | stock = v } } |> Grid.whole |> Grid.range 0 100000
+            [ Grid.text sku { header = "SKU", get = .sku, set = \v p -> { p | sku = v } } |> Grid.readOnly
+            , Grid.money Money.nok price { header = "Price", get = .price, set = \v p -> { p | price = v } } |> Grid.required
+            , Grid.number stock { header = "In stock", get = .stock, set = \v p -> { p | stock = v } } |> Grid.whole |> Grid.range 0 100000
             ]
         ]
 
@@ -111,9 +116,11 @@ focus (the keys do: Mod+Z focuses the undone cell, also in a `virtual` grid).
 `text`, `number`, `money` (exact, one currency), `date` and `choice` (one of a few
 [Klar.Select](Klar-Select) options) read and write a cell as a typed value. The rules
 `required`, `range` and `whole` make a typed text invalid, and `readOnly` makes a column
-not editable.
+not editable. Every column is named by a `ColumnId`, made once with `columnId` and kept
+as a value, as in [Klar.Table](Klar-Table): the same value names the column in
+`focusedCell`, `changes`, `problems` and `cellId`.
 
-@docs Column, text, number, money, date, choice, readOnly, required, range, whole
+@docs Column, ColumnId, columnId, columnName, text, number, money, date, choice, readOnly, required, range, whole
 
 
 # Saving
@@ -127,7 +134,7 @@ listed by `problems` and left out of `after`.
 
 # Focus
 
-@docs cellId, inputId, focusAfterRemoval
+@docs cellId, inputId, focus, focusAfterRemoval
 
 
 # Keys
@@ -757,12 +764,12 @@ setTyped row column value typed =
 column id. `Nothing` before the user has been in the grid. A row or column that is
 gone is still answered here; the grid itself hands the stop to the first cell.
 -}
-focusedCell : Ids id -> State id -> Maybe { row : id, column : String }
+focusedCell : Ids id -> State id -> Maybe { row : id, column : ColumnId }
 focusedCell ids (State s) =
     s.cell
         |> Maybe.andThen
             (\cell ->
-                Ids.fromKey ids cell.row |> Maybe.map (\row -> { row = row, column = cell.column })
+                Ids.fromKey ids cell.row |> Maybe.map (\row -> { row = row, column = ColumnId cell.column })
             )
 
 
@@ -776,7 +783,7 @@ It is the box in the order of the rows and columns last given to `view`, and is 
 meaningful against them: `Nothing` when its anchor or corner is not in the ids given here.
 
 -}
-selection : Ids id -> State id -> Maybe { from : { row : id, column : String }, to : { row : id, column : String } }
+selection : Ids id -> State id -> Maybe { from : { row : id, column : ColumnId }, to : { row : id, column : ColumnId } }
 selection ids (State s) =
     case ( s.anchor, s.cell ) of
         ( Just a, Just f ) ->
@@ -784,7 +791,7 @@ selection ids (State s) =
                 Nothing
 
             else
-                Maybe.map2 (\from to -> { from = { row = from, column = a.column }, to = { row = to, column = f.column } })
+                Maybe.map2 (\from to -> { from = { row = from, column = ColumnId a.column }, to = { row = to, column = ColumnId f.column } })
                     (Ids.fromKey ids a.row)
                     (Ids.fromKey ids f.row)
 
@@ -794,12 +801,12 @@ selection ids (State s) =
 
 {-| The cell being edited, if any.
 -}
-editing : Ids id -> State id -> Maybe { row : id, column : String }
+editing : Ids id -> State id -> Maybe { row : id, column : ColumnId }
 editing ids (State s) =
     s.editing
         |> Maybe.andThen
             (\e ->
-                Ids.fromKey ids e.row |> Maybe.map (\row -> { row = row, column = e.column })
+                Ids.fromKey ids e.row |> Maybe.map (\row -> { row = row, column = ColumnId e.column })
             )
 
 
@@ -952,11 +959,17 @@ configure attributes =
             { config | columns = List.map (\(Column c) -> Column { c | editable = False }) config.columns }
 
 
-{-| How a row is known: its id, with the `Ids` of the id type. Every row needs one,
-unique in the grid; the focused cell and the typed text follow their row when the
-rows are sorted. Without it a row is known by its position (as in `Klar.Table`)
-and every column is read-only: `changes` could not name the rows, and typed text
-would stay at its place when the order changes.
+{-| How a row is known: its id, with the `Ids` of the id type (the same attribute as
+`Klar.Table.rowId`). Every row needs one, unique in the grid; the focused cell and the
+typed text follow their row when the rows are sorted.
+
+A grid needs it, unlike a table. Without it a row is known by its position, as in
+`Klar.Table`, but no cell can be edited (`changes` could not name the rows, and typed
+text would stay at its place when the order changes). The grid stays read-only
+(`aria-readonly`) and shows end users nothing about it; its root carries
+`data-klar-problem="no-row-id"` for you to find in tests. A grid that is only
+read is a [Klar.Table](Klar-Table).
+
 -}
 rowId : Ids id -> (row -> id) -> Attribute id row msg
 rowId ids toId =
@@ -1058,18 +1071,52 @@ type Kind row
     | ChoiceKind { labels : List String, label : row -> String, pick : String -> List (row -> row), clear : row -> row }
 
 
-plain : String -> String -> Kind row -> Column row
-plain id header kind =
+{-| The id of a column, which `focusedCell`, `selection`, `editing`, `changes`,
+`problems` and `cellId` name the column by. Make it once with `columnId`, keep it as a
+value of your own and give it to the column and to the functions that talk about the
+column, so that a misspelled id cannot happen (as `Klar.Table.ColumnId`):
+
+    price : Grid.ColumnId
+    price =
+        Grid.columnId "price"
+
+    Grid.money Money.nok price { header = "Price", get = .price, set = \v p -> { p | price = v } }
+
+    Klar.focus (Grid.cellId Ids.string model.grid "sku-17" price) NoOp
+
+-}
+type ColumnId
+    = ColumnId String
+
+
+{-| Names a column. The text has to be unique in the grid; it is also part of the DOM
+id of the column's cells.
+-}
+columnId : String -> ColumnId
+columnId =
+    ColumnId
+
+
+{-| The text a column id was made from, for a message to the server that names the
+fields that changed (`Change.columns`) or a problem's field.
+-}
+columnName : ColumnId -> String
+columnName (ColumnId name) =
+    name
+
+
+plain : ColumnId -> String -> Kind row -> Column row
+plain (ColumnId id) header kind =
     Column { id = id, header = header, kind = kind, editable = True, required = False, range = Nothing, whole = False }
 
 
 {-| A text column: what the cell shows (`get`) and how a typed text goes into a
 copy of the row (`set`). The text is kept and written exactly as typed.
 
-    Grid.text "name" { header = "Product", get = .name, set = \value product -> { product | name = value } }
+    Grid.text name { header = "Product", get = .name, set = \value product -> { product | name = value } }
 
 -}
-text : String -> { header : String, get : row -> String, set : String -> row -> row } -> Column row
+text : ColumnId -> { header : String, get : row -> String, set : String -> row -> row } -> Column row
 text id spec =
     plain id spec.header (TextKind { get = spec.get, set = spec.set })
 
@@ -1079,28 +1126,29 @@ typed text is read in that language (`1 234,5` in Norwegian, `1,234.5` in Englis
 the unclear `10.000` is refused, as in every number field of Klar). An empty cell
 is `Nothing`. Add `required`, `range` or `whole`.
 
-    Grid.number "price" { header = "Price", get = .price, set = \value product -> { product | price = value } }
+    Grid.number price { header = "Price", get = .price, set = \value product -> { product | price = value } }
         |> Grid.required
         |> Grid.range 0 100000
 
 -}
-number : String -> { header : String, get : row -> Maybe Float, set : Maybe Float -> row -> row } -> Column row
+number : ColumnId -> { header : String, get : row -> Maybe Float, set : Maybe Float -> row -> row } -> Column row
 number id spec =
     plain id spec.header (NumberKind { get = spec.get, set = spec.set })
 
 
-{-| An amount of money in one currency, exact (never a `Float`). The cell shows the
+{-| An amount of money in this currency, exact (never a `Float`); the currency comes
+first, as in `Form.Spec.money`. The cell shows the
 amount as the language writes it, without the currency (put it in the header), and a
 typed text is read like `Money.parse` reads it: `1 234,50` in Norwegian, `1,234.50`
 in English, the currency's code or symbol around it allowed, more decimals than the
 currency has refused. An empty cell is `Nothing`; add `required`.
 
-    Grid.money "price" { header = "Price (NOK)", currency = Money.nok, get = .price, set = \value product -> { product | price = value } }
+    Grid.money Money.nok price { header = "Price (NOK)", get = .price, set = \value product -> { product | price = value } }
 
 -}
-money : String -> { header : String, currency : Currency, get : row -> Maybe Money, set : Maybe Money -> row -> row } -> Column row
-money id spec =
-    plain id spec.header (MoneyKind { currency = spec.currency, get = spec.get, set = spec.set })
+money : Currency -> ColumnId -> { header : String, get : row -> Maybe Money, set : Maybe Money -> row -> row } -> Column row
+money currency id spec =
+    plain id spec.header (MoneyKind { currency = currency, get = spec.get, set = spec.set })
 
 
 {-| A date. The cell shows it in the short form of the language (`20.10.2026` in
@@ -1108,10 +1156,10 @@ Norwegian, `2026-10-20` in English) and reads a typed date the way `Klar.DatePic
 does (`20.10`, `2026-10-20`, `today`, `+3` with today from `settings`). An empty cell is
 `Nothing`; add `required`.
 
-    Grid.date "due" { header = "Due", get = .due, set = \value order -> { order | due = value } }
+    Grid.date due { header = "Due", get = .due, set = \value order -> { order | due = value } }
 
 -}
-date : String -> { header : String, get : row -> Maybe Date, set : Maybe Date -> row -> row } -> Column row
+date : ColumnId -> { header : String, get : row -> Maybe Date, set : Maybe Date -> row -> row } -> Column row
 date id spec =
     plain id spec.header (DateKind { get = spec.get, set = spec.set })
 
@@ -1120,10 +1168,10 @@ date id spec =
 the row's value; while editing, the text box suggests the labels, and a typed text
 must be one of them (upper or lower case alike; a name two options share is refused).
 A disabled option is shown but not chosen. An empty cell is `Nothing`; add `required`.
-Values are compared by their key in `Ids`, as `Form.Spec.choice` does.
+Values are compared by their key in `Ids`, which comes first, as in `Form.Spec.choice`.
 
-    Grid.choice "status"
-        statusIds
+    Grid.choice statusIds
+        status
         { header = "Status"
         , options = [ Select.option Active "Active", Select.option Paused "Paused" ]
         , get = .status >> Just
@@ -1131,8 +1179,8 @@ Values are compared by their key in `Ids`, as `Form.Spec.choice` does.
         }
 
 -}
-choice : String -> Ids value -> { header : String, options : List (Select.Option value), get : row -> Maybe value, set : Maybe value -> row -> row } -> Column row
-choice id ids spec =
+choice : Ids value -> ColumnId -> { header : String, options : List (Select.Option value), get : row -> Maybe value, set : Maybe value -> row -> row } -> Column row
+choice ids id spec =
     let
         key label =
             String.toLower (String.trim label)
@@ -1197,8 +1245,8 @@ whole (Column c) =
     Column { c | whole = True }
 
 
-columnId : Column row -> String
-columnId (Column c) =
+columnKey : Column row -> String
+columnKey (Column c) =
     c.id
 
 
@@ -1428,7 +1476,7 @@ type alias Change id row =
     { id : id
     , before : row
     , after : row
-    , columns : List String
+    , columns : List ColumnId
     }
 
 
@@ -1463,7 +1511,7 @@ changes attributes (State s) =
                             { id = toId row
                             , before = row
                             , after = List.foldl (\( _, write ) acc -> write acc) row valid
-                            , columns = List.map Tuple.first valid
+                            , columns = List.map (Tuple.first >> ColumnId) valid
                             }
                 )
                 (keyed config)
@@ -1474,7 +1522,7 @@ typed and the problem, in the language of `settings`.
 -}
 type alias Problem id =
     { id : id
-    , column : String
+    , column : ColumnId
     , typed : String
     , problem : String
     }
@@ -1500,7 +1548,7 @@ problems attributes (State s) =
                             (\e ->
                                 case e.verdict of
                                     Err problem ->
-                                        Just { id = toId row, column = e.column.id, typed = e.typed, problem = problem }
+                                        Just { id = toId row, column = ColumnId e.column.id, typed = e.typed, problem = problem }
 
                                     Ok _ ->
                                         Nothing
@@ -1598,37 +1646,57 @@ acceptRows config s =
 {-| The DOM id of a cell, for `Klar.focus` (after a save, or to bring the user to a
 problem): the row id and the column id.
 
-    Klar.focus (Grid.cellId Ids.string model.grid "sku-17" "price") NoOp
+    Klar.focus (Grid.cellId Ids.string model.grid "sku-17" price) NoOp
 
 -}
-cellId : Ids id -> State id -> id -> String -> String
-cellId ids (State s) row column =
+cellId : Ids id -> State id -> id -> ColumnId -> String
+cellId ids (State s) row (ColumnId column) =
     cellDomId s.id (Ids.toKey ids row) column
 
 
 {-| The DOM id of the text box of the cell being edited, for `Klar.focus`.
 -}
-inputId : Ids id -> State id -> id -> String -> String
-inputId ids (State s) row column =
+inputId : Ids id -> State id -> id -> ColumnId -> String
+inputId ids (State s) row (ColumnId column) =
     inputDomId s.id (Ids.toKey ids row) column
+
+
+{-| Moves keyboard focus to the grid: to the focused cell, else to whatever holds the
+Tab stop (the first cell when none was focused, or when the focused row is gone or not
+drawn in a `virtual` grid), else to the grid itself (the id given to `init`). Use it when whatever had focus is gone, as
+`Klar.Table.focus`: a bar of actions on the grid that went away, say.
+
+    ( model, Cmd.map GridMsg (Grid.focus model.grid) )
+
+-}
+focus : State id -> Cmd Msg
+focus (State s) =
+    Internal.focusFirst
+        [ Maybe.map (\cell -> cellDomId s.id cell.row cell.column) s.cell |> Maybe.withDefault ""
+
+        -- the Tab stop is the clipboard box of the stop cell, the first one when no cell has focus
+        , proxyDomId s.id
+        , s.id
+        ]
+        NoOp
 
 
 {-| Moves focus after your application removes a row, because the cell that had it is
 gone. Focus goes to the cell in the same column as the grid's focused cell, in the next
 row, else in the row before it, else to the grid itself (the id given to `init`). Give it
 the row ids as they were **before** you removed the row, and the id that goes. Use it
-after your update has taken the row out of the rows; the last argument is the message
-the focus task sends (usually a no-op).
+after your update has taken the row out of the rows. It is a grid command, as `focus`
+and `Klar.Table.focus`: map it with the grid's message.
 
     RemoveRow id ->
         ( { model | products = Remote.map (List.filter (\p -> p.sku /= id)) model.products }
-        , Grid.focusAfterRemoval Ids.string model.grid (model.products |> Remote.toMaybe |> Maybe.withDefault [] |> List.map .sku) id NoOp
+        , Cmd.map GridMsg (Grid.focusAfterRemoval Ids.string model.grid (model.products |> Remote.toMaybe |> Maybe.withDefault [] |> List.map .sku) id)
         )
 
 -}
-focusAfterRemoval : Ids id -> State id -> List id -> id -> msg -> Cmd msg
-focusAfterRemoval ids state rowIds removed done =
-    Internal.focusFirst [ idAfterRemoval ids state rowIds removed ] done
+focusAfterRemoval : Ids id -> State id -> List id -> id -> Cmd Msg
+focusAfterRemoval ids state rowIds removed =
+    Internal.focusFirst [ idAfterRemoval ids state rowIds removed ] NoOp
 
 
 {-| The DOM id focusAfterRemoval focuses (Klar.Internal.Removal picks the row).
@@ -1705,9 +1773,12 @@ boxPx =
         , Grid.rowId Ids.string .sku
         , Grid.remote model.products
         , Grid.onRetry RetryProducts
-        , Grid.columns [ Grid.text "name" { header = "Product", get = .name, set = \v p -> { p | name = v } } ]
+        , Grid.columns [ Grid.text name { header = "Product", get = .name, set = \v p -> { p | name = v } } ]
         ]
         model.grid
+
+Without `rowId` no cell can be edited: the grid is `aria-readonly` and its root carries
+`data-klar-problem="no-row-id"`.
 
 -}
 view : (Msg -> msg) -> List (Attribute id row msg) -> State id -> Html msg
@@ -1720,7 +1791,7 @@ view toMsg attributes (State s) =
             List.map Tuple.first (keyed config)
 
         columnIds =
-            List.map columnId config.columns
+            List.map columnKey config.columns
 
         rowCount =
             List.length keys
@@ -2110,6 +2181,14 @@ isErr result =
 viewTable : Env msg -> Config id row msg -> List ( Int, Int ) -> Int -> Int -> Html msg
 viewTable env config ranges rowCount colCount =
     let
+        noRowId =
+            case config.toId of
+                Nothing ->
+                    True
+
+                Just _ ->
+                    False
+
         s =
             env.state
     in
@@ -2129,6 +2208,8 @@ viewTable env config ranges rowCount colCount =
         , Attr.attribute "aria-rowcount" (String.fromInt (rowCount + 1))
         , Attr.attribute "aria-colcount" (String.fromInt colCount)
         , Attr.attribute "aria-multiselectable" "true"
+        , Internal.attrIf noRowId (Attr.attribute "aria-readonly" "true")
+        , Internal.attrIf noRowId (Attr.attribute "data-klar-problem" "no-row-id")
         ]
         [ Html.div [ Internal.cls [ "klar-data-grid__head" ], Attr.attribute "role" "rowgroup" ]
             [ Html.div [ Internal.cls [ "klar-data-grid__row" ], Attr.attribute "role" "row", Attr.attribute "aria-rowindex" "1" ]

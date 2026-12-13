@@ -1,5 +1,7 @@
 # Klar.Grid: design
 
+The API sketch below is superseded by the module docs of `Klar.DataGrid`.
+
 Status: slice 1 built as the unexposed module `Klar.DataGrid` (December 2026). It is
 named DataGrid, not Grid, because `Klar.Layout` already uses "grid" (and the class
 `klar-grid`) for its responsive layout grid; the name below is the provisional one. This is the
@@ -95,6 +97,8 @@ Grid.maxHeight : Int -> Attribute id row msg -- draws a window of the rows
 Grid.text : String -> { header : String, get : row -> String, set : String -> row -> row } -> List Rule -> Column row
 Grid.int : String -> { header : String, get : row -> Maybe Int, set : Maybe Int -> row -> row } -> List Rule -> Column row
 Grid.decimal, Grid.money, Grid.date, Grid.select -- same shape, typed
+-- (as built: the id is an opaque Grid.ColumnId made with Grid.columnId, as Table's;
+--  Grid.money takes its Currency first and Grid.choice its Ids first, as Form.Spec)
 
 -- reading
 Grid.changes : List (Attribute id row msg) -> State id -> List (Change id row)
