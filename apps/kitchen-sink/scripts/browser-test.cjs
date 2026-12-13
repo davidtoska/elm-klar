@@ -22,7 +22,8 @@ fs.mkdirSync(screenshots,{recursive:true});
   }
   let navigation = 0;
   async function go(group) {
-    await page.goto(base+'/?test='+ (++navigation) +'#/'+group);
+    // The very first load pays for cold start (browser, server, 5 MB script); give only that one a longer budget.
+    await page.goto(base+'/?test='+ (++navigation) +'#/'+group,navigation===1?{timeout:60000}:{});
     await page.getByRole('heading',{name:group,exact:true}).first().waitFor();
     await page.getByText('Connecting to Go / SQLite…',{exact:true}).waitFor({state:'hidden'});
   }
@@ -226,6 +227,10 @@ fs.mkdirSync(screenshots,{recursive:true});
     await page.locator('#component-Accordion').getByRole('button',{name:'Shipping',exact:true}).click();
     await page.getByText('Delivery in two days.',{exact:true}).waitFor();
     const history=page.locator('#component-History');
+    // The app restores the saved note asynchronously. Wait until the field shows the stored value, otherwise a late restore
+    // reply can replace the note between reading `before` and Undo (the app deliberately keeps edits that already have undo steps).
+    const stored=await (await page.request.get(base+'/api/documents/playground')).json().catch(()=>({}));
+    if(typeof stored.note==='string') await page.waitForFunction(note=>[...document.querySelectorAll('#component-History input')].some(i=>i.value===note),stored.note);
     const before=await history.getByRole('textbox').inputValue();
     await history.getByRole('textbox').fill('Edited history note');
     await history.getByRole('button',{name:/Undo/}).click();
