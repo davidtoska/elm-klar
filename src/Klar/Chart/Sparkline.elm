@@ -5,6 +5,7 @@ module Klar.Chart.Sparkline exposing (..)
 
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Klar.Chart.Buckets as Buckets
 import Klar.Chart.Colors exposing (colorClass, toneClass, toneClassFor)
 import Klar.Chart.Config exposing (area, ariaLabel, categories, centerCaption, centerLabel, configure, dates, description, emptyText, height, heightOf, hideLegend, horizontal, id, includeZero, legend, locale, maxLabels, onRetry, onSelect, pointsOnHover, range, selectable, settings, showLegend, stacked, thresholds, title, tone, unit, valueFormat, valueLabels, width, yMax, yMin, zoneToneFor)
 import Klar.Chart.Masks exposing (maskUrl, polygonShape, polylineShape, ringPolygon)
@@ -53,8 +54,17 @@ sparkline attributes rawValues =
             else
                 100 * toFloat i / toFloat (n - 1)
 
+        -- A long line is drawn from min-max buckets (`Klar.Chart.Buckets`): the
+        -- first, the last and each bucket's lowest and highest point stay.
+        drawn =
+            if Buckets.on n then
+                Buckets.thin (Buckets.bucketOf n) (List.indexedMap Tuple.pair values)
+
+            else
+                List.indexedMap Tuple.pair values
+
         coordinates =
-            List.indexedMap (\i v -> ( xAt i, yAt v )) values
+            List.map (\( i, v ) -> ( xAt i, yAt v )) drawn
 
         pointList =
             coordinates

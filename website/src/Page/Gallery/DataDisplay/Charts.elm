@@ -32,6 +32,7 @@ import Showcase.Sample as Sample
 type alias Model =
     { retrying : List String
     , picked : Maybe Int
+    , pickedReading : Maybe Int
     }
 
 
@@ -40,11 +41,12 @@ type Msg
     | RetryDone String
     | Focused
     | Picked Int
+    | PickedReading Int
 
 
 init : Model
 init =
-    { retrying = [], picked = Nothing }
+    { retrying = [], picked = Nothing, pickedReading = Nothing }
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -61,6 +63,9 @@ update msg model =
 
         Picked index ->
             ( { model | picked = Just index }, Cmd.none )
+
+        PickedReading index ->
+            ( { model | pickedReading = Just index }, Cmd.none )
 
         RetryDone example ->
             ( { model | retrying = List.filter (\other -> other /= example) model.retrying }, Cmd.none )
@@ -81,7 +86,7 @@ view playground locale model =
         [ "Chart" ]
         "Charts"
         "The charts are built from HTML and CSS: bars, markers and donut slices are elements, and only the lines and areas are SVG (a mask in the color of the series). They fill the width of their container, text and lines keep a fixed size, and every chart has a hidden data table for screen readers. Hold the pointer over a category to see the values. Colors are handed out to the series in a fixed order; pin a series to a color with withSlot to keep it when other series come and go."
-        (lineExamples playground locale
+        (lineExamples playground locale model
             ++ barExamples playground locale model
             ++ donutExamples playground locale
             ++ gaugeExamples playground locale
@@ -118,9 +123,24 @@ twelve base amplitude phase =
 -- LINE
 
 
-lineExamples : Config.Config -> Locale -> List (Html Msg)
-lineExamples playground locale =
+lineExamples : Config.Config -> Locale -> Model -> List (Html Msg)
+lineExamples playground locale model =
     let
+        -- a slow wave with noise, a peak at reading 6 201 and a dip at reading 2 501
+        readings =
+            List.range 0 9999
+                |> List.map
+                    (\i ->
+                        if i == 6200 then
+                            190
+
+                        else if i == 2500 then
+                            12
+
+                        else
+                            toFloat (round (100 + 30 * sin (toFloat i / 900) + 6 * sin (toFloat i * 1.7)))
+                    )
+
         dense =
             List.range 0 364
                 |> List.map (\i -> toFloat (round (60 + 25 * sin (toFloat i / 28) + 8 * sin (toFloat i / 3))))
@@ -131,7 +151,7 @@ lineExamples playground locale =
     [ Doc.configuredExample playground
         [ "Chart" ]
         { title = "Line chart with several series"
-        , description = Just "A dashed line is a forecast or a target. The months that are not over yet are gaps in the line, not zeros."
+        , description = Just "A dashed line is a forecast or a target. The months that are not over yet are gaps in the line, not zeros. Each series also has its own marker shape, by palette slot (circle, square, diamond, triangle and so on), so colour is never the only cue: the lines stay apart in grayscale and for colour-blind readers."
         , code = Just """Chart.line [ Chart.title "Orders per month", Chart.categories months ]
     [ Chart.series "2025" [ 120, 180, 90, 220 ]
     , Chart.seriesMaybe "2026" [ Just 140, Just 200, Nothing, Nothing ]
@@ -149,8 +169,10 @@ lineExamples playground locale =
                     ]
                 )
             )
-            [ Chart.series "2025" (twelve 240 90 0)
+            [ Chart.series "2024" (twelve 200 80 1.1)
+            , Chart.series "2025" (twelve 240 90 0)
             , Chart.seriesMaybe "2026" (List.map Just (List.take 9 (twelve 260 100 0.4)) ++ [ Nothing, Nothing, Nothing ])
+            , Chart.series "2023" (twelve 170 70 2.2)
             , Chart.series "Target" (List.repeat 12 280) |> Chart.dashed |> Chart.withSlot 8
             ]
         )
@@ -225,6 +247,34 @@ lineExamples playground locale =
                 )
             )
             [ Chart.series "Utilization" dense ]
+        )
+    , Doc.configuredExample playground
+        [ "Chart" ]
+        { title = "10 000 points"
+        , description = Just "Above 1 000 categories a line is drawn from 500 buckets: each bucket keeps its lowest and highest point, so the peak at reading 6 201 and the dip at reading 2 501 are still there. There are 500 slots for the pointer and the arrow keys instead of 10 000; each stands for one real reading (the first, the last, or the bucket's peak or dip), and its tooltip and onSelect name that reading. The value axis, the trend note and the data table use every value."
+        , code = Just "Chart.line [ Chart.title \"Sensor readings\", Chart.onSelect PickedReading ] [ Chart.series \"Temperature\" readings ]"
+        }
+        (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
+            [ Chart.line
+                (Options.klarChart playground
+                    (List.concat
+                        [ Config.keep playground "Chart" "title" (Chart.title "Sensor readings")
+                        , Config.keep playground "Chart" "height" (Chart.height 200)
+                        , Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default))
+                        , Config.keep playground "Chart" "onSelect" (Chart.onSelect PickedReading)
+                        ]
+                    )
+                )
+                [ Chart.series "Temperature" readings ]
+            , Text.caption
+                (case model.pickedReading of
+                    Just index ->
+                        "Picked: reading " ++ String.fromInt (index + 1)
+
+                    Nothing ->
+                        "Pick a reading"
+                )
+            ]
         )
     , Doc.configuredExample playground
         [ "Chart" ]
@@ -797,7 +847,7 @@ scatterSeries =
                         )
                 )
     in
-    [ cloud "Road" 5 31, cloud "Rail" 40 17 ]
+    [ cloud "Road" 5 31, cloud "Rail" 40 17, cloud "Sea" 22 43 ]
 
 
 scatterExamples : Config.Config -> Locale -> List (Html Msg)
@@ -809,7 +859,7 @@ scatterExamples playground locale =
     [ Doc.configuredExample playground
         [ "Chart" ]
         { title = "Scatter chart"
-        , description = Just "Chart.scatter puts every point at its x and y on two numeric axes. Points are a little transparent so that overlapping points can be told apart; every point series has its own color and a legend entry. xAxisLabel and yAxisLabel title the axes and head the columns of the hidden data table. Tab to the chart and the arrow keys walk the points in the order given, each with its tooltip."
+        , description = Just "Chart.scatter puts every point at its x and y on two numeric axes. Points are a little transparent so that overlapping points can be told apart; every point series has its own color, its own marker shape (colour is never the only cue) and a legend entry. xAxisLabel and yAxisLabel title the axes and head the columns of the hidden data table. Tab to the chart and the arrow keys walk the points in the order given, each with its tooltip."
         , code = Just """Chart.scatter
     [ Chart.title "Orders against distance"
     , Chart.xAxisLabel "Distance (km)"

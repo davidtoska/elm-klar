@@ -698,6 +698,20 @@ The value axis follows the data; add `includeZero` to start it at zero. A
 missing value (see `seriesMaybe`) leaves a gap in the line. The legend shows for
 two or more series, and each category has a tooltip with its values.
 
+**Large series.** Above 1000 categories the line is drawn from 500 buckets of
+neighbouring categories: each bucket keeps the lowest and the highest point of every
+series, and every stretch of a line keeps its first and last point, so a peak or a
+dip is never lost and a gap stays a gap. The pointer and the arrow keys then walk
+500 slots, not every category. Each slot stands for one real category, whose
+tooltip it shows and whose index `onSelect` sends: the first slot the first
+category, the last slot the last, and any other the point of the bucket farthest
+from the bucket's mean in the first series (its peak or dip). The value axis, the
+trend note, the data table and the point count in the accessible name use every
+value. Markers show on the last point and under the pointer or the keyboard, as
+for any line of more than 40 categories. A sparkline of more than 1000 values is
+drawn from the same buckets. Bar, combo and scatter charts are not bucketed: keep
+them to a few hundred categories or points.
+
 -}
 line : List (Attribute msg) -> List Series -> Html msg
 line arg1 arg2 =
@@ -785,7 +799,8 @@ an `ariaLabel` that says what it shows, because a sparkline has no title.
 
 Values that are not numbers are left out. With one value there is only the dot,
 with none a dash. The default height is 28px and the width fills the container
-(see `width`).
+(see `width`). Above 1000 values the line is drawn from 500 min-max buckets (see
+`line`); the summary in its name still uses every value.
 
 -}
 sparkline : List (Attribute msg) -> List Float -> Html msg

@@ -6,6 +6,7 @@ module Klar.Chart.Line exposing (..)
 import Array exposing (Array)
 import Html exposing (Html)
 import Klar.Chart.Axis exposing (axisFor, buildAxis, niceNum, verticalTicks, widen, xPos, yPos)
+import Klar.Chart.Buckets as Buckets
 import Klar.Chart.Config exposing (area, ariaLabel, categories, centerCaption, centerLabel, configure, dates, description, emptyText, height, heightOf, hideLegend, horizontal, id, includeZero, legend, locale, maxLabels, onRetry, onSelect, pointsOnHover, range, selectable, settings, showLegend, stacked, thresholds, title, tone, unit, valueFormat, valueLabels, width, yMax, yMin, zoneToneFor)
 import Klar.Chart.Keys as Keys exposing (Keys)
 import Klar.Chart.Masks exposing (maskUrl, polygonShape, polylineShape, ringPolygon)
@@ -75,8 +76,22 @@ lineBody config prepared =
         label =
             summaryLine config t.line (List.length prepared.series) n
 
+        -- Above `Buckets.threshold` categories the slots are one per bucket, each
+        -- standing for one real category (see `Klar.Chart.Buckets`).
+        slotIndexes =
+            if Buckets.on n then
+                Just (bucketSlots prepared placed)
+
+            else
+                Nothing
+
         keys =
-            Keys.keys config "line" n (\() -> List.map (slotTip config prepared) (List.range 0 (n - 1)))
+            case slotIndexes of
+                Just indexes ->
+                    Keys.keys config "line" (List.length indexes) (\() -> List.map (slotTip config prepared) indexes)
+
+                Nothing ->
+                    Keys.keys config "line" n (\() -> List.map (slotTip config prepared) (List.range 0 (n - 1)))
 
         trends =
             seriesTrends config True prepared
@@ -91,7 +106,7 @@ lineBody config prepared =
             (heightOf config 220)
             (tickGutter config axis)
             label
-            (linePlot config keys axis prepared placed showPoints)
+            (linePlotWith slotIndexes config keys axis prepared placed showPoints)
             yLabels
             xLabels
         , legendIfWanted config "line" prepared
@@ -102,11 +117,56 @@ lineBody config prepared =
         ]
 
 
+{-| The categories a bucketed line's slots stand for, one per bucket, in axis order.
+The value that picks a bucket's point is the first series' value there (the first
+series with a value, when it has none).
+-}
+bucketSlots : Prepared -> Maybe Placement -> List Int
+bucketSlots prepared placed =
+    let
+        order =
+            case placed of
+                Just p ->
+                    p.order
+
+                Nothing ->
+                    List.range 0 (prepared.n - 1)
+    in
+    Buckets.representatives
+        (\i -> firstJust (List.map (valueAt i) prepared.series))
+        (Buckets.chunks order)
+
+
 linePlot : Config msg -> Keys -> Axis -> Prepared -> Maybe Placement -> Bool -> Html msg
-linePlot config keys axis prepared placed showPoints =
+linePlot =
+    linePlotWith Nothing
+
+
+{-| The plot of a line chart. `bucketSlots` is `Just` the slots' categories when the
+line is bucketed: the lines are then drawn from min-max buckets and there is one slot
+per bucket, placed at the category it stands for.
+-}
+linePlotWith : Maybe (List Int) -> Config msg -> Keys -> Axis -> Prepared -> Maybe Placement -> Bool -> Html msg
+linePlotWith bucketSlotIndexes config keys axis prepared placed showPoints =
     let
         n =
             prepared.n
+
+        placeOf i =
+            case placed of
+                Just p ->
+                    Array.get i p.places |> Maybe.withDefault i
+
+                Nothing ->
+                    i
+
+        thinned run =
+            case bucketSlotIndexes of
+                Just _ ->
+                    Buckets.thin (\i -> Buckets.bucketOf n (placeOf i)) run
+
+                Nothing ->
+                    run
 
         xAt i =
             case placed of
@@ -138,6 +198,7 @@ linePlot config keys axis prepared placed showPoints =
                             runs n s.values
                     )
                         |> List.filter (\run -> List.length run >= 2)
+                        |> List.map thinned
 
                 lineShapes =
                     List.map (\run -> polylineShape 2 s.dashed (pointsOf run)) stretches
@@ -213,24 +274,38 @@ linePlot config keys axis prepared placed showPoints =
         ends =
             List.map (\s -> lastMeasured order s) prepared.series
 
-        slot i =
+        -- the slots: every category, or one per bucket (its place is the bucket's)
+        slotCount =
+            case bucketSlotIndexes of
+                Just indexes ->
+                    List.length indexes
+
+                Nothing ->
+                    n
+
+        slotList =
+            case bucketSlotIndexes of
+                Just indexes ->
+                    List.indexedMap Tuple.pair indexes
+
+                Nothing ->
+                    List.map (\i -> ( placeOf i, i )) order
+
+        slot ( place, i ) =
             categoryElementAt config
                 keys
-                prepared.n
-                (case placed of
-                    Just p ->
-                        Array.get i p.places |> Maybe.withDefault i
-
-                    Nothing ->
-                        i
-                )
+                slotCount
+                place
                 i
                 (slotTip config prepared i)
-                (case placed of
-                    Just p ->
+                (case ( bucketSlotIndexes, placed ) of
+                    ( Just _, _ ) ->
+                        [ slotAt (xAt i) (100 / toFloat (max 1 slotCount)) ]
+
+                    ( Nothing, Just p ) ->
                         [ slotAt (xAtIndex p i) p.width ]
 
-                    Nothing ->
+                    ( Nothing, Nothing ) ->
                         []
                 )
                 (List.map2 Tuple.pair prepared.series ends
@@ -272,9 +347,9 @@ linePlot config keys axis prepared placed showPoints =
             ++ List.concatMap seriesLayers prepared.series
             ++ [ Html.div
                     [ Internal.cls [ "klar-chart__slots" ]
-                    , Internal.styleVars [ ( "--klar-n", String.fromInt n ) ]
+                    , Internal.styleVars [ ( "--klar-n", String.fromInt slotCount ) ]
                     ]
-                    (List.map slot order)
+                    (List.map slot slotList)
                ]
         )
 
