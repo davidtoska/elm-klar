@@ -6,8 +6,10 @@ module Klar.Internal.ChoicePopup exposing
     , viewClearButton
     , viewEmpty
     , viewFooter
+    , viewFooterQuiet
     , viewLayer
     , viewSkeleton
+    , viewStatus
     )
 
 {-| Shared DOM primitives for list and tree pickers. The callers own their
@@ -118,14 +120,31 @@ search config attributes =
         ]
 
 
+{-| The footer with a live status. Pickers that keep one stable `viewStatus`
+region in the popup use `viewFooterQuiet` instead, so nothing is said twice.
+-}
 viewFooter : String -> List (Html msg) -> Html msg
 viewFooter status actions =
+    footer
+        [ Attr.attribute "role" "status"
+        , Attr.attribute "aria-live" "polite"
+        ]
+        status
+        actions
+
+
+{-| The footer with a visible status that is not itself a live region.
+-}
+viewFooterQuiet : String -> List (Html msg) -> Html msg
+viewFooterQuiet =
+    footer []
+
+
+footer : List (Html.Attribute msg) -> String -> List (Html msg) -> Html msg
+footer live status actions =
     Html.div [ Internal.cls [ "klar-select__footer" ] ]
         [ Html.span
-            [ Internal.cls [ "klar-select__status", "klar-tabular", "klar-truncate" ]
-            , Attr.attribute "role" "status"
-            , Attr.attribute "aria-live" "polite"
-            ]
+            (Internal.cls [ "klar-select__status", "klar-tabular", "klar-truncate" ] :: live)
             [ Html.text status ]
         , if List.isEmpty actions then
             Html.text ""
@@ -133,6 +152,21 @@ viewFooter status actions =
           else
             Html.div [ Internal.cls [ "klar-select__actions" ] ] actions
         ]
+
+
+{-| One polite live region that stays in the popup for as long as it is open:
+only its text changes (the option count, "No matches", "No options", the
+loading text), so screen readers announce every change. Put it last in the popup,
+outside the body that is swapped while loading and searching.
+-}
+viewStatus : String -> Html msg
+viewStatus text =
+    Html.span
+        [ Internal.cls [ "klar-sr-only" ]
+        , Attr.attribute "role" "status"
+        , Attr.attribute "aria-live" "polite"
+        ]
+        [ Html.text text ]
 
 
 viewSkeleton : Int -> Html msg

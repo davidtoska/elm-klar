@@ -134,6 +134,7 @@ import Html.Keyed as Keyed
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Field as Field
 import Klar.Field.Config as FieldConfig
+import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
@@ -505,7 +506,7 @@ refusal rules state piece =
             (Locale.pick rules.lang
                 { nb =
                     "Du kan bare legge til "
-                        ++ String.fromInt limit
+                        ++ Format.int rules.lang limit
                         ++ (if limit == 1 then
                                 " verdi"
 
@@ -514,7 +515,7 @@ refusal rules state piece =
                            )
                 , en =
                     "You can only add "
-                        ++ String.fromInt limit
+                        ++ Format.int rules.lang limit
                         ++ (if limit == 1 then
                                 " value"
 
@@ -917,7 +918,7 @@ view toMsg attributes (State state) =
                   , case config.maxTags of
                         Just limit ->
                             Html.span [ Internal.cls [ "klar-taginput__count", "klar-tabular" ], Attr.attribute "aria-hidden" "true" ]
-                                [ Html.text (String.fromInt count ++ "/" ++ String.fromInt limit) ]
+                                [ Html.text (Format.int config.locale count ++ "/" ++ Format.int config.locale limit) ]
 
                         Nothing ->
                             Html.text ""
@@ -1065,14 +1066,14 @@ summary lang maxCount tags =
             case maxCount of
                 Just limit ->
                     Locale.pick lang
-                        { nb = String.fromInt count ++ " av " ++ String.fromInt limit ++ " verdier"
-                        , en = String.fromInt count ++ " of " ++ String.fromInt limit ++ " values"
+                        { nb = Format.int lang count ++ " av " ++ Format.int lang limit ++ " verdier"
+                        , en = Format.int lang count ++ " of " ++ Format.int lang limit ++ " values"
                         }
 
                 Nothing ->
                     Locale.pick lang
                         { nb =
-                            String.fromInt count
+                            Format.int lang count
                                 ++ (if count == 1 then
                                         " verdi"
 
@@ -1080,7 +1081,7 @@ summary lang maxCount tags =
                                         " verdier"
                                    )
                         , en =
-                            String.fromInt count
+                            Format.int lang count
                                 ++ (if count == 1 then
                                         " value"
 
@@ -1105,7 +1106,7 @@ spoken lang announcement =
             tag ++ Locale.pick lang { nb = " lagt til", en = " added" }
 
         Added tags ->
-            String.fromInt (List.length tags) ++ Locale.pick lang { nb = " verdier lagt til", en = " values added" }
+            Format.int lang (List.length tags) ++ Locale.pick lang { nb = " verdier lagt til", en = " values added" }
 
         Removed tag ->
             tag ++ Locale.pick lang { nb = " fjernet", en = " removed" }

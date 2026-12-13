@@ -176,6 +176,7 @@ import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
+import Klar.Internal.ChoicePopup as ChoicePopup
 import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Locale as Locale exposing (Locale)
@@ -2562,6 +2563,29 @@ viewPopup toMsg config t env data =
 
         hasRows =
             loaded && rowCount > 0
+
+        statusText =
+            case topLevel of
+                Loaded _ ->
+                    case content of
+                        Just cache ->
+                            if cache.rows.shown > 0 then
+                                footerStatus t data cache
+
+                            else if Index.size cache.index == 0 then
+                                t.noOptions
+
+                            else
+                                t.noMatches
+
+                        Nothing ->
+                            t.loading
+
+                Failed _ ->
+                    ""
+
+                _ ->
+                    t.loading
     in
     View.viewLayer (toMsg Close)
         (Html.div
@@ -2602,6 +2626,7 @@ viewPopup toMsg config t env data =
                 , noop = toMsg NoOp
                 }
             , body
+            , ChoicePopup.viewStatus statusText
             ]
         )
 
@@ -2610,18 +2635,15 @@ viewLoading : Texts -> Html msg
 viewLoading t =
     Html.div [ Attr.attribute "aria-busy" "true" ]
         [ View.viewSkeleton 5
-        , View.viewFooter t.loading []
+        , ChoicePopup.viewFooterQuiet t.loading []
         ]
 
 
-viewFooter : (Msg id -> msg) -> Config id msg -> Texts -> Data id -> Cache id -> Html msg
-viewFooter toMsg _ t data cache =
+footerStatus : Texts -> Data id -> Cache id -> String
+footerStatus t data cache =
     let
         rows =
             cache.rows
-
-        count =
-            Dict.size data.chosen
 
         base =
             if rows.filtering then
@@ -2629,13 +2651,19 @@ viewFooter toMsg _ t data cache =
 
             else
                 t.options rows.total
+    in
+    if data.multiple then
+        base ++ " · " ++ t.selected (Dict.size data.chosen)
 
-        status =
-            if data.multiple then
-                base ++ " · " ++ t.selected count
+    else
+        base
 
-            else
-                base
+
+viewFooter : (Msg id -> msg) -> Config id msg -> Texts -> Data id -> Cache id -> Html msg
+viewFooter toMsg _ t data cache =
+    let
+        count =
+            Dict.size data.chosen
 
         actions =
             if data.multiple then
@@ -2660,7 +2688,7 @@ viewFooter toMsg _ t data cache =
             else
                 []
     in
-    View.viewFooter status actions
+    ChoicePopup.viewFooterQuiet (footerStatus t data cache) actions
 
 
 viewTree : (Msg id -> msg) -> Config id msg -> Texts -> Env id -> Data id -> Cache id -> Maybe Int -> (Int -> Bool) -> Html msg
