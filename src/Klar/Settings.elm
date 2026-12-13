@@ -3,6 +3,7 @@ module Klar.Settings exposing
     , withLocale, withZone, withNow, withPlatform, withDensity, withTheme, withMode
     , locale, zone, now, today, platform, density, theme, mode
     , Platform, pc, mac, platformFromUserAgent
+    , encodePreferences, preferencesDecoder
     , scope
     , time, dateTime, toDate
     )
@@ -102,6 +103,18 @@ off. With the zone given, the times are written as they are on the user's wall
 @docs Platform, pc, mac, platformFromUserAgent
 
 
+# Keeping the person's choices
+
+The language, the mode and the density are what a person chooses in a settings page,
+and the application keeps them between visits (in `localStorage` or on its server).
+`encodePreferences` writes them as JSON and `preferencesDecoder` puts them back onto
+the application's own settings. The zone, the time now, the keyboard and the theme are
+not kept: the browser says the first three again at every start, and the theme is the
+application's (keep it yourself with `Theme.key` if people choose it).
+
+@docs encodePreferences, preferencesDecoder
+
+
 # Where the density applies
 
 @docs scope
@@ -115,6 +128,8 @@ off. With the zone given, the times are written as they are on the user's wall
 
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Json.Decode as Decode exposing (Decoder)
+import Json.Encode as Encode
 import Klar.Date as Date exposing (Date)
 import Klar.Format as Format
 import Klar.Internal as Internal
@@ -246,8 +261,8 @@ withTheme value (Settings data) =
 
 {-| Light, dark, or the choice of the operating system. The default is `Light`. Like
 the theme, it is drawn by `Klar.stylesheetFor`. Offer it to the person (a switch in
-the menu of the user, with `Theme.modes` and `Theme.modeName`), and keep it in the
-model (`Theme.modeKey` to store it).
+the menu of the user, with `Theme.modes` and `Theme.modeName`), and keep it between
+visits with `encodePreferences`.
 
     Settings.withMode Dark model.settings
 
@@ -379,6 +394,180 @@ platformFromUserAgent text =
 
     else
         Pc
+
+
+
+-- PREFERENCES
+
+
+{-| The person's choices in the settings as a JSON object, to keep in `localStorage` or
+send to the server: the language (`"en"` or `"nb"`, as `Settings.locale` gives it), the
+mode (`"light"`, `"dark"` or `"system"`, as `Theme.modeKey`) and the density
+(`"compact"`, `"normal"` or `"comfortable"`). The zone, the time now, the keyboard and the
+theme are not written. All three fields are always written, so saving pins the language
+shown at that moment: from then on the kept language wins over the browser's.
+
+    {"locale":"nb","mode":"dark","density":"compact"}
+
+The object has no version field (unlike `Table.encodeLayout`): `preferencesDecoder`
+never refuses anything and reads each field on its own, so a field added later is
+simply ignored by an older reader and missing for a newer one.
+
+Write it again after every change the person makes:
+
+    SetMode value ->
+        let
+            settings =
+                Settings.withMode value model.settings
+        in
+        ( { model | settings = settings }
+        , savePreferences (Encode.encode 0 (Settings.encodePreferences settings))
+        )
+
+-}
+encodePreferences : Settings -> Encode.Value
+encodePreferences (Settings data) =
+    Encode.object
+        [ ( "locale", Encode.string (Locale.toCode (Maybe.withDefault Locale.default data.locale)) )
+        , ( "mode", Encode.string (Theme.modeKey data.mode) )
+        , ( "density", Encode.string (densityKey data.density) )
+        ]
+
+
+{-| Puts what `encodePreferences` wrote back onto the settings you give it, which keep
+everything else (zone, time now, keyboard, theme). It never fails, whatever JSON it is
+given, so a broken or old preference never stops the application from starting: a
+missing field, a field of the wrong type, an unknown token (`"mode":"sepia"`), `null`
+or something that is not an object keeps the value of the settings you gave, and a field
+it does not know is ignored. The language is read with `Locale.fromCode`, so `"nb-NO"`
+and `"no"` are Bokmål too; the mode and the density must be written as
+`encodePreferences` writes them.
+
+From `localStorage`, through a flag at start (`null` when nothing is kept yet). Text
+that is not JSON at all fails in `Decode.decodeString` before the decoder runs, so keep
+`Result.withDefault`:
+
+    // index.html (a Browser.document or Browser.application, so no `node`)
+    var app = Elm.Main.init({ flags: { language: navigator.language, preferences: localStorage.getItem("preferences") } });
+    app.ports.savePreferences.subscribe(function (text) { localStorage.setItem("preferences", text); });
+
+    -- Main.elm
+    port module Main exposing (main)
+
+    port savePreferences : String -> Cmd msg
+
+    type Msg
+        = GotZone Time.Zone
+        | GotNow Time.Posix
+        | SetMode Mode
+
+    init : { language : String, preferences : Maybe String } -> ( Model, Cmd Msg )
+    init flags =
+        let
+            base =
+                Settings.default
+                    |> Settings.withTheme Theme.ocean
+                    |> Settings.withLocale (Locale.fromCode flags.language |> Maybe.withDefault Locale.default)
+        in
+        ( { settings =
+                Decode.decodeString (Settings.preferencesDecoder base) (Maybe.withDefault "" flags.preferences)
+                    |> Result.withDefault base
+          }
+        , Cmd.batch [ Task.perform GotZone Time.here, Task.perform GotNow Time.now ]
+        )
+
+When the page parses the JSON itself and passes the object (a `Decode.Value` flag,
+with `JSON.parse` in a `try` in JavaScript), use `decodeValue`, which then never fails:
+
+    Decode.decodeValue (Settings.preferencesDecoder base) flags.preferences
+        |> Result.withDefault base
+
+From a field of the server's answer (`{"name":"Kari","preferences":{"locale":"nb","mode":"dark"}}`),
+read as a `Decode.Value` and put onto the settings the model has when it arrives:
+
+    -- the request decodes  Decode.field "preferences" Decode.value
+    GotPreferences (Ok value) ->
+        ( { model
+            | settings =
+                Decode.decodeValue (Settings.preferencesDecoder model.settings) value
+                    |> Result.withDefault model.settings
+          }
+        , Cmd.none
+        )
+
+    -- and saves them with  Http.jsonBody (Settings.encodePreferences model.settings)
+
+A server that keeps these choices under other names or tokens must map them to this
+shape, or not use it: the decoder reads only `locale`, `mode` and `density`.
+
+-}
+preferencesDecoder : Settings -> Decoder Settings
+preferencesDecoder base =
+    Decode.map3
+        (\maybeLocale maybeMode maybeDensity ->
+            base
+                |> applyMaybe withLocale maybeLocale
+                |> applyMaybe withMode maybeMode
+                |> applyMaybe withDensity maybeDensity
+        )
+        (optionalToken "locale" Locale.fromCode)
+        (optionalToken "mode" Theme.modeFromKey)
+        (optionalToken "density" densityFromKey)
+
+
+{-| A string field read with `read`; `Nothing` when it is missing, not a string, not
+known, or when the value is not an object at all. Never fails.
+-}
+optionalToken : String -> (String -> Maybe a) -> Decoder (Maybe a)
+optionalToken name read =
+    Decode.oneOf
+        [ Decode.field name (Decode.map read Decode.string)
+        , Decode.succeed Nothing
+        ]
+
+
+applyMaybe : (a -> Settings -> Settings) -> Maybe a -> Settings -> Settings
+applyMaybe set maybeValue settings =
+    case maybeValue of
+        Just value ->
+            set value settings
+
+        Nothing ->
+            settings
+
+
+{-| The stored token of a density. Kept apart from the CSS class modifier on purpose:
+these tokens are kept by applications and never change.
+-}
+densityKey : Density -> String
+densityKey value =
+    case value of
+        Compact ->
+            "compact"
+
+        Normal ->
+            "normal"
+
+        Comfortable ->
+            "comfortable"
+
+
+{-| The density with the token `densityKey` writes for it.
+-}
+densityFromKey : String -> Maybe Density
+densityFromKey wanted =
+    case wanted of
+        "compact" ->
+            Just Compact
+
+        "normal" ->
+            Just Normal
+
+        "comfortable" ->
+            Just Comfortable
+
+        _ ->
+            Nothing
 
 
 

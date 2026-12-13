@@ -49,8 +49,11 @@ error. Each has a light and a dark mode; the mode is `Light`, `Dark` or `System`
     view model =
         Html.div [] [ Klar.stylesheetFor model.settings, page ]
 
-A choice the person makes is stored with `key` and `modeKey` and read back with
-`fromKey` and `modeFromKey`; `name` and `modeName` are the texts of a picker:
+The person's mode is kept between visits with `Settings.encodePreferences` and read
+back with `Settings.preferencesDecoder`, together with the language and the density. A
+theme the person chooses is kept with `key` and read back with `fromKey`. `modeKey` and
+`modeFromKey` are the values of a mode picker's options; `name` and `modeName` are the
+texts of a picker:
 
     Radio.options (List.map (\theme -> Radio.option (Theme.key theme) (Theme.name (Settings.locale model.settings) theme)) Theme.all)
 
@@ -316,8 +319,9 @@ modeName locale mode =
             Locale.pick locale { nb = "System", en = "System" }
 
 
-{-| A short stable text for a mode (`"light"`, `"dark"`, `"system"`), to store the
-person's choice with; `modeFromKey` reads it back. The keys never change.
+{-| A short stable text for a mode (`"light"`, `"dark"`, `"system"`), for the
+values of a mode picker's options; `modeFromKey` reads it back. The keys never
+change. Keep the person's mode with `Settings.encodePreferences`.
 -}
 modeKey : Mode -> String
 modeKey mode =
