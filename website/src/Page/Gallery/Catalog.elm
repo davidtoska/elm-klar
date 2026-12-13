@@ -461,7 +461,7 @@ components section =
             [ "Table", "Budget", "Pagination", "VirtualList" ]
 
         Forms ->
-            [ "TextArea", "NumberInput", "PasswordInput", "Radio", "CheckboxGroup", "Switch", "Slider", "SegmentedControl", "SearchInput", "TagInput", "FileDrop", "InlineEdit", "Form.Layout", "Field", "Validate", "Search" ]
+            [ "TextArea", "NumberInput", "PasswordInput", "PinInput", "Radio", "CheckboxGroup", "Switch", "Slider", "SegmentedControl", "SearchInput", "TagInput", "FileDrop", "InlineEdit", "Form.Layout", "Field", "Validate", "Search" ]
 
         FormModel ->
             [ "Form", "Form.Spec", "Form.Check", "Form.Submission", "Ids" ]
@@ -479,7 +479,7 @@ components section =
             [ "AppShell", "SideNav", "PageHeader", "Breadcrumbs", "Tabs", "Accordion", "Toolbar", "DescriptionList", "Stepper" ]
 
         DataDisplay ->
-            [ "Tree", "Timeline", "Stat", "Chart", "Avatar", "Progress", "ListItem", "JsonViewer" ]
+            [ "Tree", "Timeline", "Stat", "Chart", "Avatar", "Indicator", "Progress", "ShowMore", "ListItem", "JsonViewer" ]
 
         Rules ->
             [ "Rule", "RuleBuilder", "FilterBar", "SavedViews" ]

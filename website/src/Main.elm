@@ -22,6 +22,7 @@ import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.Blocks as Blocks
 import Page.Gallery as Gallery
 import Page.Gallery.Catalog as Catalog
 import Page.Gallery.Examples as Applications
@@ -48,6 +49,7 @@ type alias Model =
     , route : Route
     , shell : AppShell.State String
     , gallery : Gallery.Model
+    , blocks : Blocks.Model
     , settings : Settings
     , locale : Locale
     , palette : Palette.State
@@ -58,6 +60,7 @@ type alias Model =
 type Msg
     = ShellMsg AppShell.Msg
     | GalleryMsg Gallery.Msg
+    | BlocksMsg Blocks.Msg
     | PaletteMsg Palette.Msg
     | ShortcutMsg Shortcut.Msg
     | OpenSearch
@@ -76,6 +79,7 @@ init _ url key =
         , route = Route.fromUrl url
         , shell = AppShell.init { id = "klar-website", key = key, url = url }
         , gallery = Gallery.init
+        , blocks = Blocks.init
         , settings = Settings.default
         , locale = Locale.en
         , palette = Palette.init "website-search"
@@ -93,11 +97,32 @@ enter model =
                 |> Maybe.withDefault ( model.gallery, Cmd.none )
 
         shell =
-            AppShell.setPage menu (Route.path model.route) model.shell
+            AppShell.setPage menu (Route.path (navRoute model.route)) model.shell
+
+        focus =
+            case model.route of
+                -- a link to one block: its heading takes focus and scrolls into view
+                Blocks (Just slug) ->
+                    Klar.focus slug NoOp
+
+                _ ->
+                    Cmd.map ShellMsg (AppShell.goToContent shell)
     in
     ( { model | gallery = gallery, shell = shell }
-    , Cmd.batch [ Cmd.map GalleryMsg cmd, Cmd.map ShellMsg (AppShell.goToContent shell) ]
+    , Cmd.batch [ Cmd.map GalleryMsg cmd, focus ]
     )
+
+
+{-| The entry of the side navigation that a route belongs to.
+-}
+navRoute : Route -> Route
+navRoute route =
+    case route of
+        Blocks _ ->
+            Blocks Nothing
+
+        _ ->
+            route
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -122,6 +147,11 @@ update msg model =
             Gallery.update inner model.gallery
                 |> Tuple.mapFirst (\gallery -> { model | gallery = gallery })
                 |> Tuple.mapSecond (Cmd.map GalleryMsg)
+
+        BlocksMsg inner ->
+            Blocks.update inner model.blocks
+                |> Tuple.mapFirst (\blocks -> { model | blocks = blocks })
+                |> Tuple.mapSecond (Cmd.map BlocksMsg)
 
         PaletteMsg inner ->
             Palette.update inner model.palette
@@ -181,7 +211,7 @@ shortcuts =
 menu : List (SideNav.Entry String Msg)
 menu =
     [ SideNav.section "Klar"
-        [ nav Home "Introduction", nav (Components Nothing) "Component library", nav (Components (Just "examples")) "Applications" ]
+        [ nav Home "Introduction", nav (Components Nothing) "Component library", nav (Components (Just "examples")) "Applications", nav (Blocks Nothing) "Blocks" ]
     , SideNav.section "Components"
         (Catalog.all
             |> List.filter ((/=) Catalog.Examples)
@@ -248,7 +278,7 @@ view model =
                 [ Palette.view PaletteMsg
                     [ Palette.settings (pageSettings model)
                     , Palette.sections
-                        [ Palette.section "Pages" [ Palette.item "Introduction" (Navigate Home), Palette.item "Applications" (Navigate (Components (Just "examples"))) ]
+                        [ Palette.section "Pages" [ Palette.item "Introduction" (Navigate Home), Palette.item "Applications" (Navigate (Components (Just "examples"))), Palette.item "Blocks" (Navigate (Blocks Nothing)) ]
                         , Palette.section "Components"
                             (List.concatMap Catalog.components Catalog.all
                                 |> List.map (\name -> Palette.item name (Navigate (Components (Just (Catalog.componentSlug name)))))
@@ -285,6 +315,7 @@ content model =
                 , Layout.row [ Layout.gap 3, Layout.wrap ]
                     [ Button.view [ Button.primary, Button.href (Link.internal "#/components") ] "Explore the components"
                     , Button.view [ Button.secondary, Button.href (Link.internal "#/components/examples") ] "Try the applications"
+                    , Button.view [ Button.secondary, Button.href (Link.internal "#/blocks") ] "Copy a block"
                     , Button.view [ Button.href (Link.internal "AI.md"), Button.newTab ] "Build with Klar"
                     ]
                 , Layout.grid [ Layout.minColumn 260, Layout.gap 5 ]
@@ -309,6 +340,9 @@ content model =
 
             else
                 Html.map GalleryMsg (Gallery.view (pageSettings model) model.locale (section model.route) model.gallery)
+
+        Blocks _ ->
+            Html.map BlocksMsg (Blocks.view (pageSettings model) model.blocks)
 
         NotFound ->
             missing

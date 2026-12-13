@@ -12,6 +12,7 @@ import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.NumberInput as NumberInput
 import Klar.PasswordInput as PasswordInput
+import Klar.PinInput as PinInput
 import Klar.Remote as Remote
 import Klar.RemoteView as RemoteView
 import Klar.Search as Search
@@ -43,6 +44,8 @@ type alias Model =
     { texts : Dict String String
     , numbers : Dict String NumberInput.State
     , passwords : Dict String PasswordInput.State
+    , pins : Dict String PinInput.State
+    , pinChecked : Maybe String
     , searches : Dict String SearchInput.State
 
     -- the search with a delay, which counts what happens
@@ -89,6 +92,15 @@ init =
             , ( "pw-repeat", PasswordInput.reveal (PasswordInput.setValue "secret" (PasswordInput.init "pw-repeat")) )
             , ( "pw-small", PasswordInput.setValue "secret" (PasswordInput.init "pw-small") )
             ]
+    , pins =
+        Dict.fromList
+            [ ( "pin-signin", PinInput.init "pin-signin" )
+            , ( "pin-card", PinInput.init "pin-card" |> PinInput.setLength 4 )
+            , ( "pin-voucher", PinInput.init "pin-voucher" |> PinInput.setKind PinInput.alphanumeric )
+            , ( "pin-wrong", PinInput.init "pin-wrong" |> PinInput.setValue "482913" )
+            , ( "pin-disabled", PinInput.init "pin-disabled" |> PinInput.setValue "123456" )
+            ]
+    , pinChecked = Nothing
     , searches =
         Dict.fromList
             [ ( "search-loading", SearchInput.setValue "Fjord" (SearchInput.init "search-loading") ) ]
@@ -130,6 +142,11 @@ passwordOf key model =
     Dict.get key model.passwords |> Maybe.withDefault (PasswordInput.init key)
 
 
+pinOf : String -> Model -> PinInput.State
+pinOf key model =
+    Dict.get key model.pins |> Maybe.withDefault (PinInput.init key)
+
+
 searchOf : String -> Model -> SearchInput.State
 searchOf key model =
     Dict.get key model.searches |> Maybe.withDefault (SearchInput.init key)
@@ -144,6 +161,8 @@ type Msg
     | TextChanged String String
     | NumberMsg String NumberInput.Msg
     | PasswordMsg String PasswordInput.Msg
+    | PinMsg String PinInput.Msg
+    | PinCleared String
     | SearchMsg SearchInput.Msg
     | SearchDone String
     | SearchStateMsg String SearchInput.Msg
@@ -173,6 +192,37 @@ update msg model =
                     PasswordInput.update inner (passwordOf key model)
             in
             ( { model | passwords = Dict.insert key state model.passwords }, Cmd.map (PasswordMsg key) cmd )
+
+        PinMsg key inner ->
+            let
+                before =
+                    pinOf key model
+
+                ( after, cmd ) =
+                    PinInput.update inner before
+
+                checked =
+                    case ( key, PinInput.value before, PinInput.value after ) of
+                        ( "pin-signin", Nothing, Just code ) ->
+                            Just code
+
+                        _ ->
+                            model.pinChecked
+            in
+            ( { model | pins = Dict.insert key after model.pins, pinChecked = checked }, Cmd.map (PinMsg key) cmd )
+
+        PinCleared key ->
+            ( { model
+                | pins = Dict.insert key (PinInput.clear (pinOf key model)) model.pins
+                , pinChecked =
+                    if key == "pin-signin" then
+                        Nothing
+
+                    else
+                        model.pinChecked
+              }
+            , Klar.focus key NoOp
+            )
 
         SearchMsg inner ->
             let
@@ -264,6 +314,7 @@ sections playground lang model =
     [ textAreas playground lang model
     , numbers playground lang model
     , passwords playground lang model
+    , pins playground lang model
     , searches playground lang model
     ]
 
@@ -811,6 +862,125 @@ PasswordInput.value model.password -- String"""
                     (\text -> ( "\"" ++ text ++ "\"", String.fromInt (PasswordInput.strength text) ))
                     [ "", "abc", "aaaaaaaa", "12345678", "password123", "Tiger1234", "summertime", "Summer2026", "Summer-2026!", "Blue-Falcon-Lamp-42" ]
                 )
+            )
+        ]
+
+
+
+-- PIN
+
+
+pins : Config.Config -> Locale -> Model -> Html Msg
+pins playground lang model =
+    let
+        common =
+            Config.keep playground "PinInput" "settings" (PinInput.settings (Settings.default |> Settings.withLocale lang))
+    in
+    Doc.configuredSection playground
+        [ "PinInput" ]
+        "One-time code and PIN"
+        "A row of boxes for a sign-in code, a verification code or a PIN. Typing moves to the next box, Backspace in an empty box goes back, the arrows, Home and End move, and a code pasted into any box fills them all (spaces and hyphens are dropped). A character that does not belong is refused and nothing else changes. Compare PinInput.value before and after update: from Nothing to Just is the moment the code is complete."
+        [ Doc.configuredExample playground
+            [ "PinInput" ]
+            { title = "Sign-in code"
+            , description = Just "Type six digits, or paste \"123 456\" into any box. The code is checked the moment the last box is filled; Clear empties the boxes and puts focus back in the first."
+            , code = Just """PinInput.view CodeMsg
+    [ PinInput.label "Sign-in code"
+    , PinInput.hint "We sent a six-digit code to your phone."
+    ]
+    model.code
+
+-- update: check the code the moment it is complete
+case ( PinInput.value model.code, PinInput.value code ) of
+    ( Nothing, Just entered ) ->
+        ( { model | code = code }, Cmd.batch [ Cmd.map CodeMsg cmd, verify entered ] )
+
+    _ ->
+        ( { model | code = code }, Cmd.map CodeMsg cmd )"""
+            }
+            (stack playground
+                [ PinInput.view (PinMsg "pin-signin")
+                    (Options.klarPinInput playground
+                        (List.concat
+                            [ Config.keep playground "PinInput" "label" (PinInput.label "Sign-in code")
+                            , Config.keep playground "PinInput" "hint" (PinInput.hint "We sent a six-digit code to your phone.")
+                            , common
+                            ]
+                        )
+                    )
+                    (pinOf "pin-signin" model)
+                , readout
+                    (case model.pinChecked of
+                        Just code ->
+                            "Checked the code " ++ code ++ " when the last box was filled."
+
+                        Nothing ->
+                            "Waiting for six digits."
+                    )
+                , Options.buttonView playground
+                    (Options.klarButton playground
+                        (List.concat
+                            [ Config.keep playground "Button" "small" Button.small
+                            , Config.keep playground "Button" "onClick" (Button.onClick (PinCleared "pin-signin"))
+                            ]
+                        )
+                    )
+                    "Clear"
+                ]
+            )
+        , Doc.configuredExample playground
+            [ "PinInput" ]
+            { title = "PIN, letters and states"
+            , description = Just "A masked four-digit PIN, a code with letters (kept in the case typed), an error from the server, and disabled while the code is checked."
+            , code = Just """PinInput.init "card-pin" |> PinInput.setLength 4
+
+PinInput.view PinMsg [ PinInput.label "Card PIN", PinInput.masked ] model.pin
+
+PinInput.init "voucher" |> PinInput.setKind PinInput.alphanumeric"""
+            }
+            (grid playground
+                260
+                [ PinInput.view (PinMsg "pin-card")
+                    (Options.klarPinInput playground
+                        (List.concat
+                            [ Config.keep playground "PinInput" "label" (PinInput.label "Card PIN")
+                            , Config.keep playground "PinInput" "masked" PinInput.masked
+                            , common
+                            ]
+                        )
+                    )
+                    (pinOf "pin-card" model)
+                , PinInput.view (PinMsg "pin-voucher")
+                    (Options.klarPinInput playground
+                        (List.concat
+                            [ Config.keep playground "PinInput" "label" (PinInput.label "Voucher code")
+                            , Config.keep playground "PinInput" "size" (PinInput.size Small)
+                            , common
+                            ]
+                        )
+                    )
+                    (pinOf "pin-voucher" model)
+                , PinInput.view (PinMsg "pin-wrong")
+                    (Options.klarPinInput playground
+                        (List.concat
+                            [ Config.keep playground "PinInput" "label" (PinInput.label "Verification code")
+                            , Config.keep playground "PinInput" "error" (PinInput.error "The code is wrong or has expired")
+                            , common
+                            ]
+                        )
+                    )
+                    (pinOf "pin-wrong" model)
+                , PinInput.view (always NoOp)
+                    (Options.klarPinInput playground
+                        (List.concat
+                            [ Config.keep playground "PinInput" "label" (PinInput.label "Checking ...")
+                            , Config.keep playground "PinInput" "disabled" (PinInput.disabled True)
+                            , common
+                            ]
+                        )
+                    )
+                    (pinOf "pin-disabled" model)
+                ]
             )
         ]
 
