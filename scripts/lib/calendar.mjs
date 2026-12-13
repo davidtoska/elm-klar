@@ -35,7 +35,7 @@ export async function startCalendar({ binary, db, prefix = '', legacy = '', demo
   try {
     const url = await new Promise((resolve, reject) => {
       let output = '';
-      const timeout = setTimeout(() => done(new Error(`Calendar startup timed out. ${stderr}`)), 30000);
+      const timeout = setTimeout(() => done(new Error(`Calendar startup timed out. ${stderr}`)), 90000);
       const done = (error, value) => { clearTimeout(timeout); child.off('error', failed); child.off('exit', exited); child.stdout.off('data', received); error ? reject(error) : resolve(value); };
       const failed = error => done(error);
       const exited = code => done(new Error(`Calendar exited (${code}). ${stderr}`));

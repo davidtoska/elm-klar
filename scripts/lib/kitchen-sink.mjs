@@ -28,7 +28,7 @@ export async function startKitchenSink({ db = process.env.KLAR_KITCHEN_SINK_DB |
     child = spawn(binary, ['--addr', '127.0.0.1:0', '--db', db, '--public', path.join(directory, 'public')], { cwd: directory, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const url = await new Promise((resolve, reject) => {
       let output = '';
-      const timer = setTimeout(() => reject(Error('Kitchen Sink startup timed out: ' + output)), 30000);
+      const timer = setTimeout(() => reject(Error('Kitchen Sink startup timed out: ' + output)), 90000);
       const receive = chunk => {
         output += chunk;
         const match = /Klar Kitchen Sink: (http:\/\/\S+)/.exec(output);

@@ -30,14 +30,15 @@ if (!process.argv.includes('--no-build')) {
 
 const legacyStore = [path.join(root, 'calendar/server/showcase-data.json'), path.join(calendarDir, 'server/showcase-data.json')].find(file => fs.existsSync(file)) || '';
 const calendar = await startCalendar({ prefix: '/calendar-app', db: process.env.KLAR_CALENDAR_SHOWCASE_DB, legacy: process.env.KLAR_CALENDAR_LEGACY_JSON ?? legacyStore });
+console.log("serve-website: calendar ready");
 let kitchenSink;
-try { kitchenSink = await startKitchenSink(); }
+try { kitchenSink = await startKitchenSink(); console.log("serve-website: kitchen sink ready"); }
 catch (error) { await calendar.close(); throw error; }
 let realWorld;
-try { realWorld = await startRealWorld(); }
+try { realWorld = await startRealWorld(); console.log("serve-website: realworld ready"); }
 catch (error) { await calendar.close(); await kitchenSink.close(); throw error; }
 let harbor;
-try { harbor = await startHarbor({ db: process.env.KLAR_HARBOR_DB || path.join(root, 'apps/harbor/data/harbor.sqlite') }); }
+try { harbor = await startHarbor({ db: process.env.KLAR_HARBOR_DB || path.join(root, 'apps/harbor/data/harbor.sqlite') }); console.log("serve-website: harbor ready"); }
 catch (error) { await calendar.close(); await kitchenSink.close(); await realWorld.close(); throw error; }
 
 const types = {

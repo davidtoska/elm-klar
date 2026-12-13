@@ -95,6 +95,11 @@ export async function browser() {
       const state = await evaluate('({ focus: document.activeElement?.tagName + "#" + document.activeElement?.id, text: document.body.innerText.slice(-2500) })');
       throw new Error(`Timed out waiting for ${description}\n${JSON.stringify(state, null, 2)}`);
     }
+    // Elm renders on requestAnimationFrame: wait two frames so reads after an input see
+    // the next render. Capped, because a headless page may suspend rAF entirely.
+    async function nextFrames() {
+      await Promise.race([evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))').catch(() => {}), delay(250)]);
+    }
     async function click(selector, text) {
       const target = text === undefined
         ? `document.querySelector(${JSON.stringify(selector)})`
@@ -108,15 +113,14 @@ export async function browser() {
       })()`);
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...position, button: 'left', clickCount: 1 });
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...position, button: 'left', clickCount: 1 });
+      await nextFrames();
     }
     async function key(key, modifiers = 0) {
       const codes = { Enter: 13, Tab: 9, Escape: 27, ArrowDown: 40, ArrowUp: 38, Backspace: 8, a: 65 };
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key, modifiers, windowsVirtualKeyCode: codes[key] || 0,
         ...(key === 'Enter' ? { text: '\r', unmodifiedText: '\r' } : {}) });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key, modifiers, windowsVirtualKeyCode: codes[key] || 0 });
-      // Elm schedules focus for the next frame; let its key handler render before
-      // the next key. A headless page may suspend requestAnimationFrame entirely.
-      await delay(30);
+      await nextFrames();
     }
     await send('Runtime.enable');
     await send('Log.enable');

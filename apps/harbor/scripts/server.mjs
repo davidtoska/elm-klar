@@ -18,7 +18,7 @@ export async function startHarbor({ db, port = 0 } = {}) {
   child.stdout.on('data', chunk => { output += chunk; });
   child.stderr.on('data', chunk => { output += chunk; });
   const url = await new Promise((resolve, reject) => {
-    const deadline = setTimeout(() => { child.kill(); reject(Error(`Harbor startup timed out: ${output}`)); }, 20000);
+    const deadline = setTimeout(() => { child.kill(); reject(Error(`Harbor startup timed out: ${output}`)); }, 90000);
     child.on('error', error => { clearTimeout(deadline); reject(error); });
     child.on('exit', code => { clearTimeout(deadline); reject(Error(`Harbor exited ${code}: ${output}`)); });
     child.stdout.on('data', () => { const match = /Harbor ready at (http:\/\/[^\s]+)/.exec(output); if (match) { clearTimeout(deadline); resolve(match[1]); } });

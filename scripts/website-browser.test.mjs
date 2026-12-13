@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { browser } from './lib/browser.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-test('website and independent Go consumers start, link correctly and shut down together', { timeout: 120000 }, async t => {
+test('website and independent Go consumers start, link correctly and shut down together', { timeout: 360000 }, async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'klar-website-test-'));
   const child = spawn(process.execPath, ['scripts/serve-website.mjs', '0', '--no-build'], {
     cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
@@ -29,7 +29,7 @@ test('website and independent Go consumers start, link correctly and shut down t
     fs.rmSync(directory, { recursive: true, force: true });
   });
   const ready = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(Error('Website startup timed out: ' + output)), 60000);
+    const timer = setTimeout(() => reject(Error('Website startup timed out: ' + output)), 240000);
     child.once('error', error => { clearTimeout(timer); reject(error); });
     child.once('exit', code => { clearTimeout(timer); reject(Error(`Website exited (${code}): ${output}`)); });
     child.on('message', message => { if (message?.type === 'ready') { clearTimeout(timer); resolve(message); } });

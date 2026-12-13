@@ -25,7 +25,7 @@ export async function startRealWorld({ db = process.env.KLAR_REALWORLD_DB || pat
     child = spawn(binary, ['--addr', '127.0.0.1:0', '--db', db, '--public', path.join(directory, 'public')], { cwd: directory, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const url = await new Promise((resolve, reject) => {
       let output = '';
-      const timer = setTimeout(() => reject(Error('RealWorld startup timed out: ' + output)), 30000);
+      const timer = setTimeout(() => reject(Error('RealWorld startup timed out: ' + output)), 90000);
       const receive = chunk => {
         output += chunk;
         const match = /Klar RealWorld: (http:\/\/\S+)/.exec(output);

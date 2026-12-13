@@ -25,6 +25,9 @@ test('connections: share consent and sender notification, Google simulator synch
  async function signIn(name,email,page='invitations') {await b.navigate(base+'#/'+page);await b.click('button',`${name} (${email})`);await b.wait('Array.from(document.querySelectorAll("a")).some(e=>e.getAttribute("href")==="#/workplace")');}
  async function settled(){await b.wait('!Array.from(document.querySelectorAll("button")).some(e=>e.getAttribute("aria-disabled")==="true" && e.textContent.includes("Sync now"))');}
  async function signOut(){await b.navigate(base+'#/workplace');await b.wait('Array.from(document.querySelectorAll("button")).some(e=>e.textContent.trim()==="Refresh data" && e.getAttribute("aria-disabled")!=="true")');await settled();await b.wait('window.__activeRequests===0 && Date.now()-window.__networkChange>200');await b.click('button','Sign out');await b.wait('document.body.textContent.includes("Ada Lovelace (ada@example.com)")');}
+ // The inbox is fetched at sign-in and then only polled every 15 s: click "Refresh notifications" until the text shows.
+ async function waitText(text){const deadline=Date.now()+30000;const test='document.body.textContent.includes('+JSON.stringify(text)+')';
+  for(;;){try{await b.wait(test);return;}catch(error){if(Date.now()>deadline)throw error;await b.click('button','Refresh notifications');}}}
  async function google(){return b.evaluate("fetch('api/connections/google').then(r=>r.json())");}
  async function waitSaved(){await b.evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');await b.wait('document.body.textContent.includes("Saved. Server data refreshed.")');await settled();}
  await signIn('Ada Lovelace','ada@example.com','');
@@ -43,7 +46,7 @@ test('connections: share consent and sender notification, Google simulator synch
  await b.wait('document.body.textContent.includes("accepted")');
  const accessible=await b.evaluate(`fetch('calendar/v3/calendars/${encodeURIComponent(cal.id)}/events').then(r=>r.status)`);assert.equal(accessible,200);
  await signOut();await signIn('Ada Lovelace','ada@example.com');
- await b.wait('document.body.textContent.includes("bob@example.com accepted your calendar invitation.")');
+ await waitText("bob@example.com accepted your calendar invitation.");
  await b.click('button','Mark notifications read');await waitSaved();
  await b.wait('document.body.textContent.includes("Notifications · 0 unread")');
  await b.navigate(base+'#/import');

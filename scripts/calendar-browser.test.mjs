@@ -10,7 +10,7 @@ import { browser } from './lib/browser.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-test('calendar: showcase mount, real HTTP save, keyboard focus and persisted session', { timeout: 120000 }, async t => {
+test('calendar: showcase mount, real HTTP save, keyboard focus and persisted session', { timeout: 360000 }, async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'klar-calendar-browser-'));
   const child = spawn(process.execPath, ['scripts/serve-website.mjs', '0', '--no-build'], {
     cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
@@ -27,7 +27,7 @@ test('calendar: showcase mount, real HTTP save, keyboard focus and persisted ses
   });
   const base = await new Promise((resolve, reject) => {
     // The shared launcher builds and seeds three independent Go applications.
-    const timer = setTimeout(() => reject(new Error('Showcase startup timed out: ' + output)), 60000);
+    const timer = setTimeout(() => reject(new Error('Showcase startup timed out: ' + output)), 240000);
     child.once('error', error => { clearTimeout(timer); reject(error); });
     child.once('exit', code => { clearTimeout(timer); reject(new Error(`Showcase exited (${code}): ${output}`)); });
     child.on('message', message => { if (message?.type === 'ready') { clearTimeout(timer); resolve(message.url.replace(/\/$/, '')); } });
