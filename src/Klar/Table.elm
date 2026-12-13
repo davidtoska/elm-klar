@@ -551,13 +551,11 @@ import Json.Encode as Encode
 import Klar.Date as Date exposing (Date)
 import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids exposing (Ids)
-import Klar.Internal.Window as Window
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Money as Money exposing (Money)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
-import Klar.Sortable.Machine as Machine
 import Klar.Table.Blocks as Blocks
 import Klar.Table.Columns as Columns
 import Klar.Table.Config as Config
@@ -1001,7 +999,7 @@ would fall back to the page.
 -}
 focus : State id -> Cmd Msg
 focus arg1 =
-    Cmd.map fromCoreMsg (Update.focus (unwrapState arg1))
+    Cmd.map Msg (Update.focus (unwrapState arg1))
 
 
 {-| The ids (see `rowId`) of the rows that are expanded. Rows only expand when you
@@ -1160,62 +1158,7 @@ opening a popup and so on. You never make one. Give `view` a constructor of your
 own that wraps it (`TableMsg`), and hand the `m` in `TableMsg m` to `update`.
 -}
 type Msg
-    = NoOp
-    | SortClicked String Bool
-    | PageChanged Int
-    | PageSizeChanged Int
-    | SearchChanged String Int
-    | FilterTextChanged String String Int
-    | FilterRangeChanged String Bool Locale String Int
-    | FilterChoiceToggled String String Bool
-    | FilterChoicesSet String (List String)
-    | OptionQueryChanged String
-    | FilterCleared String
-    | FiltersCleared
-    | AllCleared
-    | Debounced Int
-    | PopupOpened Types.Popup (List String)
-    | PopupClosed
-    | PopupLeft
-    | RowMenu String String (List String) Menu.Msg
-    | RowMenuOpened String String (List String)
-    | RowSelected String Bool
-    | RowsSelected (List String) Bool
-    | RangeSelected (List String) Bool String
-    | SelectionExtended { select : List String, deselect : List String, anchor : String } Msg
-    | MatchingSelected (List String)
-    | AllMatchingPicked
-    | SelectionCleared String
-    | ExpandToggled String
-    | GroupToggled String
-    | GroupCollapsedAway { key : String, page : Int, row : Int }
-    | DensityChanged Density
-    | ColumnToggled String Bool
-    | ColumnMenu String Menu.Msg
-    | ColumnSorted String Direction
-    | ColumnsOrdered (List String)
-    | ColumnShifted String (List String) String
-    | ColumnDragPressed Types.ColumnDragStart Machine.Msg
-    | ColumnDrag Machine.Msg
-    | ColumnPinned String (Maybe Pin) (List String)
-    | ColumnHidden String (Maybe String)
-    | ColumnsReset
-    | ResizeStarted String Int Bool Bool Float Int
-    | ResizeMoved Float
-    | ResizeEnded
-    | ResizeCancelled
-    | ColumnResized String (Maybe Int)
-    | RowFocused Int
-    | HeadFocused String
-    | HeadMoved String String
-    | FocusRow Int String
-    | FocusVirtualRow Int String Window.Geometry
-    | Scrolled Float
-    | BlockScrolled Float Int
-    | ScrollSettled Int
-    | RetryClicked
-    | FirstPageClicked
-    | ExportClicked String String
+    = Msg Types.Msg
 
 
 {-| Applies a message from the table to its state. The `Cmd` moves keyboard
@@ -1225,7 +1168,7 @@ constructor: `Cmd.map TableMsg cmd`.
 -}
 update : Msg -> State id -> ( State id, Cmd Msg )
 update arg1 arg2 =
-    Tuple.mapBoth fromCoreState (Cmd.map fromCoreMsg) (Update.update (unwrapMsg arg1) (unwrapState arg2))
+    Tuple.mapBoth fromCoreState (Cmd.map Msg) (Update.update (unwrapMsg arg1) (unwrapState arg2))
 
 
 {-| One column of the table. Make it with `text`, `int`, `float`, `date`,
@@ -1296,6 +1239,47 @@ total for each currency in the order of their codes when the column holds severa
 (`EUR 300.00 · NOK 1,250.00`); prepared rows (`remotePrepared`) work them out once.
 The search box skips it unless you add `includeInSearch`. Use it instead of `float`
 for every amount of money.
+
+**An amount that arrives as minor units** (`"balance": 123450`) becomes a `Money` where
+the row is decoded, never per row in the column: decode it with
+`Money.minorDecoder`, keep the `Money` in the row and give the column the field. The
+decoder fails on a number outside the exact range, so there is no `Maybe` left to
+handle, and `Money.encodeMinor` writes it back.
+
+    import Json.Decode as Decode exposing (Decoder)
+    import Klar.Money as Money exposing (Money)
+    import Klar.Table as Table
+
+    type alias Account =
+        { code : String, balance : Money }
+
+    accountDecoder : Decoder Account
+    accountDecoder =
+        Decode.map2 Account
+            (Decode.field "code" Decode.string)
+            (Decode.field "balance" (Money.minorDecoder Money.nok))
+
+    balanceColumn : Table.Column Account msg
+    balanceColumn =
+        Table.money (Table.columnId "balance") "Balance" .balance [ Table.footerSum ]
+
+    -- when each row carries its own currency code, read the code first
+    amountIn : String -> Decoder Money
+    amountIn field =
+        Decode.field "currency" Decode.string
+            |> Decode.andThen
+                (\code ->
+                    case Money.currency code of
+                        Just cur ->
+                            Decode.field field (Money.minorDecoder cur)
+
+                        Nothing ->
+                            Decode.fail ("Unknown currency: " ++ code)
+                )
+
+Never show amounts with `Table.text` and a formatted string: that column sorts as text
+(`900.00` after `1,000.00`), is not right-aligned, has no footer sums and exports the
+formatted text instead of a number.
 
 -}
 money : ColumnId -> String -> (row -> Money) -> List (ColumnAttribute row msg) -> Column row msg
@@ -1959,7 +1943,7 @@ scroll area is still on its way to the top.
 resetBlocks : State id -> Blocks row -> ( Blocks row, Cmd Msg )
 resetBlocks (State model) rows =
     ( Blocks.resetToTop rows
-    , Cmd.map fromCoreMsg (Update.scrollTo model.id 0)
+    , Cmd.map Msg (Update.scrollTo model.id 0)
     )
 
 
@@ -2536,7 +2520,7 @@ call; the `State` only holds what the user changed.
 -}
 view : (Msg -> msg) -> List (Attribute id row msg) -> State id -> Html msg
 view arg1 arg2 arg3 =
-    View.view (fromCoreMsg >> arg1) (List.map unwrapAttribute arg2) (unwrapState arg3)
+    View.view (Msg >> arg1) (List.map unwrapAttribute arg2) (unwrapState arg3)
 
 
 unwrapState : State id -> Types.State id
@@ -2702,344 +2686,5 @@ fromCoreSelection selected =
 
 
 unwrapMsg : Msg -> Types.Msg
-unwrapMsg msg =
-    case msg of
-        NoOp ->
-            Types.NoOp
-
-        SortClicked arg1 arg2 ->
-            Types.SortClicked arg1 arg2
-
-        PageChanged arg1 ->
-            Types.PageChanged arg1
-
-        PageSizeChanged arg1 ->
-            Types.PageSizeChanged arg1
-
-        SearchChanged arg1 arg2 ->
-            Types.SearchChanged arg1 arg2
-
-        FilterTextChanged arg1 arg2 arg3 ->
-            Types.FilterTextChanged arg1 arg2 arg3
-
-        FilterRangeChanged arg1 arg2 arg3 arg4 arg5 ->
-            Types.FilterRangeChanged arg1 arg2 arg3 arg4 arg5
-
-        FilterChoiceToggled arg1 arg2 arg3 ->
-            Types.FilterChoiceToggled arg1 arg2 arg3
-
-        FilterChoicesSet arg1 arg2 ->
-            Types.FilterChoicesSet arg1 arg2
-
-        OptionQueryChanged arg1 ->
-            Types.OptionQueryChanged arg1
-
-        FilterCleared arg1 ->
-            Types.FilterCleared arg1
-
-        FiltersCleared ->
-            Types.FiltersCleared
-
-        AllCleared ->
-            Types.AllCleared
-
-        Debounced arg1 ->
-            Types.Debounced arg1
-
-        PopupOpened arg1 arg2 ->
-            Types.PopupOpened arg1 arg2
-
-        PopupClosed ->
-            Types.PopupClosed
-
-        PopupLeft ->
-            Types.PopupLeft
-
-        RowMenu arg1 arg2 arg3 arg4 ->
-            Types.RowMenu arg1 arg2 arg3 arg4
-
-        RowMenuOpened arg1 arg2 arg3 ->
-            Types.RowMenuOpened arg1 arg2 arg3
-
-        RowSelected arg1 arg2 ->
-            Types.RowSelected arg1 arg2
-
-        RowsSelected arg1 arg2 ->
-            Types.RowsSelected arg1 arg2
-
-        RangeSelected arg1 arg2 arg3 ->
-            Types.RangeSelected arg1 arg2 arg3
-
-        SelectionExtended arg1 arg2 ->
-            Types.SelectionExtended arg1 (unwrapMsg arg2)
-
-        MatchingSelected arg1 ->
-            Types.MatchingSelected arg1
-
-        AllMatchingPicked ->
-            Types.AllMatchingPicked
-
-        SelectionCleared arg1 ->
-            Types.SelectionCleared arg1
-
-        ExpandToggled arg1 ->
-            Types.ExpandToggled arg1
-
-        GroupToggled arg1 ->
-            Types.GroupToggled arg1
-
-        GroupCollapsedAway arg1 ->
-            Types.GroupCollapsedAway arg1
-
-        DensityChanged arg1 ->
-            Types.DensityChanged arg1
-
-        ColumnToggled arg1 arg2 ->
-            Types.ColumnToggled arg1 arg2
-
-        ColumnMenu arg1 arg2 ->
-            Types.ColumnMenu arg1 arg2
-
-        ColumnSorted arg1 arg2 ->
-            Types.ColumnSorted arg1 (toCoreDirection arg2)
-
-        ColumnsOrdered arg1 ->
-            Types.ColumnsOrdered arg1
-
-        ColumnShifted arg1 arg2 arg3 ->
-            Types.ColumnShifted arg1 arg2 arg3
-
-        ColumnDragPressed arg1 arg2 ->
-            Types.ColumnDragPressed arg1 arg2
-
-        ColumnDrag arg1 ->
-            Types.ColumnDrag arg1
-
-        ColumnPinned arg1 arg2 arg3 ->
-            Types.ColumnPinned arg1 (Maybe.map toCorePin arg2) arg3
-
-        ColumnHidden arg1 arg2 ->
-            Types.ColumnHidden arg1 arg2
-
-        ColumnsReset ->
-            Types.ColumnsReset
-
-        ResizeStarted arg1 arg2 arg3 arg4 arg5 arg6 ->
-            Types.ResizeStarted arg1 arg2 arg3 arg4 arg5 arg6
-
-        ResizeMoved arg1 ->
-            Types.ResizeMoved arg1
-
-        ResizeEnded ->
-            Types.ResizeEnded
-
-        ResizeCancelled ->
-            Types.ResizeCancelled
-
-        ColumnResized arg1 arg2 ->
-            Types.ColumnResized arg1 arg2
-
-        RowFocused arg1 ->
-            Types.RowFocused arg1
-
-        HeadFocused arg1 ->
-            Types.HeadFocused arg1
-
-        HeadMoved arg1 arg2 ->
-            Types.HeadMoved arg1 arg2
-
-        FocusRow arg1 arg2 ->
-            Types.FocusRow arg1 arg2
-
-        FocusVirtualRow arg1 arg2 arg3 ->
-            Types.FocusVirtualRow arg1 arg2 arg3
-
-        Scrolled arg1 ->
-            Types.Scrolled arg1
-
-        BlockScrolled arg1 arg2 ->
-            Types.BlockScrolled arg1 arg2
-
-        ScrollSettled arg1 ->
-            Types.ScrollSettled arg1
-
-        RetryClicked ->
-            Types.RetryClicked
-
-        FirstPageClicked ->
-            Types.FirstPageClicked
-
-        ExportClicked arg1 arg2 ->
-            Types.ExportClicked arg1 arg2
-
-
-fromCoreMsg : Types.Msg -> Msg
-fromCoreMsg msg =
-    case msg of
-        Types.NoOp ->
-            NoOp
-
-        Types.SortClicked arg1 arg2 ->
-            SortClicked arg1 arg2
-
-        Types.PageChanged arg1 ->
-            PageChanged arg1
-
-        Types.PageSizeChanged arg1 ->
-            PageSizeChanged arg1
-
-        Types.SearchChanged arg1 arg2 ->
-            SearchChanged arg1 arg2
-
-        Types.FilterTextChanged arg1 arg2 arg3 ->
-            FilterTextChanged arg1 arg2 arg3
-
-        Types.FilterRangeChanged arg1 arg2 arg3 arg4 arg5 ->
-            FilterRangeChanged arg1 arg2 arg3 arg4 arg5
-
-        Types.FilterChoiceToggled arg1 arg2 arg3 ->
-            FilterChoiceToggled arg1 arg2 arg3
-
-        Types.FilterChoicesSet arg1 arg2 ->
-            FilterChoicesSet arg1 arg2
-
-        Types.OptionQueryChanged arg1 ->
-            OptionQueryChanged arg1
-
-        Types.FilterCleared arg1 ->
-            FilterCleared arg1
-
-        Types.FiltersCleared ->
-            FiltersCleared
-
-        Types.AllCleared ->
-            AllCleared
-
-        Types.Debounced arg1 ->
-            Debounced arg1
-
-        Types.PopupOpened arg1 arg2 ->
-            PopupOpened arg1 arg2
-
-        Types.PopupClosed ->
-            PopupClosed
-
-        Types.PopupLeft ->
-            PopupLeft
-
-        Types.RowMenu arg1 arg2 arg3 arg4 ->
-            RowMenu arg1 arg2 arg3 arg4
-
-        Types.RowMenuOpened arg1 arg2 arg3 ->
-            RowMenuOpened arg1 arg2 arg3
-
-        Types.RowSelected arg1 arg2 ->
-            RowSelected arg1 arg2
-
-        Types.RowsSelected arg1 arg2 ->
-            RowsSelected arg1 arg2
-
-        Types.RangeSelected arg1 arg2 arg3 ->
-            RangeSelected arg1 arg2 arg3
-
-        Types.SelectionExtended arg1 arg2 ->
-            SelectionExtended arg1 (fromCoreMsg arg2)
-
-        Types.MatchingSelected arg1 ->
-            MatchingSelected arg1
-
-        Types.AllMatchingPicked ->
-            AllMatchingPicked
-
-        Types.SelectionCleared arg1 ->
-            SelectionCleared arg1
-
-        Types.ExpandToggled arg1 ->
-            ExpandToggled arg1
-
-        Types.GroupToggled arg1 ->
-            GroupToggled arg1
-
-        Types.GroupCollapsedAway arg1 ->
-            GroupCollapsedAway arg1
-
-        Types.DensityChanged arg1 ->
-            DensityChanged arg1
-
-        Types.ColumnToggled arg1 arg2 ->
-            ColumnToggled arg1 arg2
-
-        Types.ColumnMenu arg1 arg2 ->
-            ColumnMenu arg1 arg2
-
-        Types.ColumnSorted arg1 arg2 ->
-            ColumnSorted arg1 (fromCoreDirection arg2)
-
-        Types.ColumnsOrdered arg1 ->
-            ColumnsOrdered arg1
-
-        Types.ColumnShifted arg1 arg2 arg3 ->
-            ColumnShifted arg1 arg2 arg3
-
-        Types.ColumnDragPressed arg1 arg2 ->
-            ColumnDragPressed arg1 arg2
-
-        Types.ColumnDrag arg1 ->
-            ColumnDrag arg1
-
-        Types.ColumnPinned arg1 arg2 arg3 ->
-            ColumnPinned arg1 (Maybe.map fromCorePin arg2) arg3
-
-        Types.ColumnHidden arg1 arg2 ->
-            ColumnHidden arg1 arg2
-
-        Types.ColumnsReset ->
-            ColumnsReset
-
-        Types.ResizeStarted arg1 arg2 arg3 arg4 arg5 arg6 ->
-            ResizeStarted arg1 arg2 arg3 arg4 arg5 arg6
-
-        Types.ResizeMoved arg1 ->
-            ResizeMoved arg1
-
-        Types.ResizeEnded ->
-            ResizeEnded
-
-        Types.ResizeCancelled ->
-            ResizeCancelled
-
-        Types.ColumnResized arg1 arg2 ->
-            ColumnResized arg1 arg2
-
-        Types.RowFocused arg1 ->
-            RowFocused arg1
-
-        Types.HeadFocused arg1 ->
-            HeadFocused arg1
-
-        Types.HeadMoved arg1 arg2 ->
-            HeadMoved arg1 arg2
-
-        Types.FocusRow arg1 arg2 ->
-            FocusRow arg1 arg2
-
-        Types.FocusVirtualRow arg1 arg2 arg3 ->
-            FocusVirtualRow arg1 arg2 arg3
-
-        Types.Scrolled arg1 ->
-            Scrolled arg1
-
-        Types.BlockScrolled arg1 arg2 ->
-            BlockScrolled arg1 arg2
-
-        Types.ScrollSettled arg1 ->
-            ScrollSettled arg1
-
-        Types.RetryClicked ->
-            RetryClicked
-
-        Types.FirstPageClicked ->
-            FirstPageClicked
-
-        Types.ExportClicked arg1 arg2 ->
-            ExportClicked arg1 arg2
+unwrapMsg (Msg msg) =
+    msg

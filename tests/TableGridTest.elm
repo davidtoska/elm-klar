@@ -559,8 +559,8 @@ moneyTests =
                 click [ Selector.id "orders-trigger-export" ] start
                     |> Result.map (\msg -> Tuple.first (Table.update msg start))
                     |> Result.andThen (click [ Selector.id "orders-popup-export-option-0" ])
-                    |> Result.map Debug.toString
-                    |> Expect.equal (Ok ("ExportClicked \"sales.csv\" " ++ Debug.toString "Sale;Amount\u{000D}\nS-1;0,10\u{000D}\nS-2;0,20\u{000D}\nS-3;1234,50\u{000D}\nS-4;-5,00"))
+                    |> Result.map (Debug.toString >> exportedPayload)
+                    |> Expect.equal (Ok (Just ("\"sales.csv\" " ++ Debug.toString "Sale;Amount\u{000D}\nS-1;0,10\u{000D}\nS-2;0,20\u{000D}\nS-3;1234,50\u{000D}\nS-4;-5,00")))
         , test "the search box skips amounts" <|
             \_ -> shownRows [ Table.searchable ] (Table.setSearch "1234" start) 0
         ]
@@ -613,3 +613,26 @@ searchEscapeTests =
                     |> Event.toResult
                     |> Expect.err
         ]
+
+
+{-| The file name and CSV text an export click carries, in the text of the
+message: what follows `ExportClicked`, without the closing parentheses of the
+constructors around it. It does not depend on how `Table.Msg` wraps its payload.
+-}
+exportedPayload : String -> Maybe String
+exportedPayload text =
+    case String.split "ExportClicked " text of
+        [ _, rest ] ->
+            Just (dropClosing rest)
+
+        _ ->
+            Nothing
+
+
+dropClosing : String -> String
+dropClosing text =
+    if String.endsWith ")" text then
+        dropClosing (String.dropRight 1 text)
+
+    else
+        text

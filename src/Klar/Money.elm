@@ -141,7 +141,9 @@ type Money
 {-| The amount `minor` of the smallest unit of a currency: `Money.fromMinor
 Money.nok 12550` is 125.50 NOK, and `Money.fromMinor Money.jpy 500` is 500 yen.
 `Nothing` when the number is beyond 9 007 199 254 740 991 in either direction,
-where whole numbers stop being exact.
+where whole numbers stop being exact. For amounts in JSON use `minorDecoder`,
+which turns that `Nothing` into a decoder error, so rows hold a `Money` (for
+`Table.money`) and never fall back to zero.
 -}
 fromMinor : Currency -> Int -> Maybe Money
 fromMinor cur minor =

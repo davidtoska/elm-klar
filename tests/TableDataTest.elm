@@ -880,15 +880,15 @@ exportTests =
         -- message is opaque, so the test reads them from its text.
         clickOn index attributes state =
             Orders.send attributes (byId ("orders-popup-export-option-" ++ String.fromInt index)) Event.click state
-                |> Result.map Debug.toString
+                |> Result.map (Debug.toString >> exportedPayload)
 
         saves index attributes csv name state =
             clickOn index attributes state
-                |> Expect.equal (Ok ("TableMsg (ExportClicked " ++ Debug.toString name ++ " " ++ Debug.toString csv ++ ")"))
+                |> Expect.equal (Ok (Just (Debug.toString name ++ " " ++ Debug.toString csv)))
 
         savesAs index attributes name state =
             clickOn index attributes state
-                |> Result.map (String.startsWith ("TableMsg (ExportClicked " ++ Debug.toString name ++ " "))
+                |> Result.map (Maybe.map (String.startsWith (Debug.toString name ++ " ")) >> Maybe.withDefault False)
                 |> Expect.equal (Ok True)
 
         twoColumns =
@@ -1056,3 +1056,26 @@ exportTests =
         , test "the export button is disabled while the rows are loading" <|
             \_ -> element (Table.remote Loading :: exporting) (byId "orders-trigger-export") [ Selector.disabled True ] start
         ]
+
+
+{-| The file name and CSV text an export click carries, in the text of the
+message: what follows `ExportClicked`, without the closing parentheses of the
+constructors around it. It does not depend on how `Table.Msg` wraps its payload.
+-}
+exportedPayload : String -> Maybe String
+exportedPayload text =
+    case String.split "ExportClicked " text of
+        [ _, rest ] ->
+            Just (dropClosing rest)
+
+        _ ->
+            Nothing
+
+
+dropClosing : String -> String
+dropClosing text =
+    if String.endsWith ")" text then
+        dropClosing (String.dropRight 1 text)
+
+    else
+        text
