@@ -6,10 +6,11 @@ import { test } from 'node:test';
 import { browser } from './lib/browser.mjs';
 import { startCalendar } from './lib/calendar.mjs';
 
-test('workplace: large SQL pages, keyboard search, task workflow, invitations and six sign-in personas', { timeout: 120000 }, async t => {
+test('workplace: large SQL pages, keyboard search, task workflow, invitations and six sign-in personas', { timeout: 300000 }, async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'klar-workplace-browser-'));
   const server = await startCalendar({ db: path.join(directory, 'company.sqlite'), prefix: '/calendar-app' });
-  const b = await browser();
+  // 5000 employees and 30000 tasks from SQL take longer than 12 s under a parallel test run.
+  const b = await browser({ waitMs: 90000 });
   t.after(async () => {
     await b.close(); await server.close();
     assert.equal(path.dirname(directory), path.resolve(os.tmpdir()));

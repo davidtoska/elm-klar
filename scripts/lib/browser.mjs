@@ -24,7 +24,9 @@ function sweepOldProfiles() {
   }
 }
 
-export async function browser() {
+// waitMs: how long wait, click, text and navigate look for their condition (default 12 s);
+// a page that loads a large data set under a parallel test run needs more.
+export async function browser({ waitMs = 12000 } = {}) {
   const candidates = [process.env.KLAR_BROWSER,
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -147,7 +149,7 @@ export async function browser() {
       return result.result.value;
     }
     async function wait(expression, description = expression) {
-      const deadline = Date.now() + 12000;
+      const deadline = Date.now() + waitMs;
       while (Date.now() < deadline) {
         if (await evaluate(expression)) return;
         await delay(30);
