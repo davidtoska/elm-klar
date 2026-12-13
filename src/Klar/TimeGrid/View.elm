@@ -43,6 +43,7 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.TimeGrid.Core as Core exposing (Config, Context, Event(..), Extra, Model, Msg(..), Placement(..), Spot, State(..))
 import Klar.TimeGrid.Layout as Layout
+import Klar.TimeGrid.Slots as Slots
 import Klar.TimeGrid.Span as Span
 import Klar.TimeGrid.Wall as Wall
 import Set
@@ -476,6 +477,7 @@ spotsOf zone config events placed segments =
                                     , top = 0
                                     , bottom = 0
                                     , place = placeOf p
+                                    , when = p.when
                                     , allDay = True
                                     , movable = movable p
                                     }
@@ -498,6 +500,7 @@ spotsOf zone config events placed segments =
                                     , top = pl.piece.top
                                     , bottom = pl.piece.bottom
                                     , place = placeOf p
+                                    , when = p.when
                                     , allDay = False
                                     , movable = movable p
                                     }
@@ -696,12 +699,24 @@ viewPiece frame pl =
                         pl.piece
 
                     position =
-                        Internal.styleVars
-                            [ ( "--klar-time-grid-top", slots frame (piece.top - frame.hours.from) )
-                            , ( "--klar-time-grid-size", slots frame (piece.bottom - piece.top) )
-                            , ( "--klar-time-grid-x", fraction pl.column pl.columns )
-                            , ( "--klar-time-grid-w", fraction pl.span pl.columns )
-                            ]
+                        case grabbedAt frame p.key piece.first of
+                            Just ( to, column ) ->
+                                -- held by the keyboard: drawn where it would land, the
+                                -- same element in its own column, so it keeps the focus
+                                Internal.styleVars
+                                    [ ( "--klar-time-grid-top", slots frame (clamp frame.hours.from frame.hours.to (Wall.minuteOfDay to.start) - frame.hours.from) )
+                                    , ( "--klar-time-grid-size", slots frame (max frame.slot (to.end - to.start)) )
+                                    , ( "--klar-time-grid-x", String.fromInt (column - piece.day) )
+                                    , ( "--klar-time-grid-w", "1" )
+                                    ]
+
+                            Nothing ->
+                                Internal.styleVars
+                                    [ ( "--klar-time-grid-top", slots frame (piece.top - frame.hours.from) )
+                                    , ( "--klar-time-grid-size", slots frame (piece.bottom - piece.top) )
+                                    , ( "--klar-time-grid-x", fraction pl.column pl.columns )
+                                    , ( "--klar-time-grid-w", fraction pl.span pl.columns )
+                                    ]
 
                     classes =
                         eventClasses frame p
@@ -737,7 +752,17 @@ viewPiece frame pl =
                                ]
 
                     shownTime =
-                        pieceTime frame p piece
+                        case ( grabbedAt frame p.key piece.first, frame.model.grab ) of
+                            ( Just _, Just g ) ->
+                                case Core.grabTarget frame.zone g of
+                                    TimedAt w ->
+                                        Core.timeText frame.settings w.start ++ "–" ++ Core.timeText frame.settings w.end
+
+                                    AllDayOn _ ->
+                                        pieceTime frame p piece
+
+                            _ ->
+                                pieceTime frame p piece
                 in
                 if piece.first then
                     eventButton frame p (classes ++ [ "klar-time-grid__event--timed" ]) position (piece.continuesAfter || piece.continuesBefore) shownTime
@@ -759,9 +784,30 @@ viewSegment frame segment =
         |> Maybe.map
             (\p ->
                 let
+                    -- held by the keyboard: drawn over the days it would land on
+                    shift =
+                        case ( frame.model.grab, segment.head ) of
+                            ( Just g, True ) ->
+                                if g.key == p.key then
+                                    (Date.toEpochDay (Wall.dayOf g.to.start) - Date.toEpochDay (Wall.dayOf g.from.start))
+                                        * max 1 (List.length frame.config.resources)
+
+                                else
+                                    0
+
+                            _ ->
+                                0
+
+                    lastColumn =
+                        max 0 (List.length frame.columns - 1)
+
                     position =
                         Internal.styleVars
-                            [ ( "grid-column", String.fromInt (segment.first + 1) ++ " / " ++ String.fromInt (segment.last + 2) )
+                            [ ( "grid-column"
+                              , String.fromInt (clamp 0 lastColumn (segment.first + shift) + 1)
+                                    ++ " / "
+                                    ++ String.fromInt (clamp 0 lastColumn (segment.last + shift) + 2)
+                              )
                             , ( "grid-row", String.fromInt (segment.lane + 1) )
                             ]
 
@@ -835,10 +881,40 @@ eventButton frame p classes position continues shownTime =
         , Attr.attribute "aria-describedby" (Core.helpId model.id)
         , Attr.attribute "data-key" p.key
         , Events.onFocus (frame.toMsg (GrabMsg (Core.EventFocus p.key)))
+        , -- Tab, or a click elsewhere, puts a held event back
+          Internal.attrIf (Maybe.map .key model.grab == Just p.key) (Events.onBlur (frame.toMsg (GrabMsg Core.GrabLeave)))
         , Internal.attrMaybe (\open -> Events.onClick (open p.id)) frame.config.onOpen
         , Internal.onKeys (internalKeys ++ openKeys)
         ]
         (eventContent frame p shownTime)
+
+
+{-| Where the keyboard holds an event (its first piece only): its place and the index
+of the column it would land in.
+-}
+grabbedAt : Frame id msg -> String -> Bool -> Maybe ( Core.Place, Int )
+grabbedAt frame key firstPiece =
+    case frame.model.grab of
+        Just g ->
+            if g.key == key && firstPiece then
+                let
+                    day =
+                        Wall.dayOf g.to.start
+
+                    withResources =
+                        frame.config.resources /= []
+                in
+                frame.columns
+                    |> List.indexedMap Tuple.pair
+                    |> List.filter (\( _, col ) -> col.date == day && (not withResources || col.resource == g.to.resource))
+                    |> List.head
+                    |> Maybe.map (\( c, _ ) -> ( g.to, c ))
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
 
 
 eventContent : Frame id msg -> Prepared id -> String -> List (Html msg)
@@ -1196,7 +1272,9 @@ viewCell frame minute c col =
          , Internal.attrIf selected (Attr.attribute "aria-selected" "true")
          ]
             ++ (if stop then
-                    [ Internal.onKeys (List.map (Tuple.mapSecond frame.toMsg) (Core.slotKeys frame.context model cell)) ]
+                    [ Internal.onKeys (List.map (Tuple.mapSecond frame.toMsg) (Core.slotKeys frame.context model cell))
+                    , Attr.attribute "aria-label" (cellLabel frame c cell)
+                    ]
 
                 else
                     []
@@ -1212,6 +1290,40 @@ viewCell frame minute c col =
 
 
 -- HELPERS
+
+
+{-| What the focused cell says: its column, its time and how many timed events cover
+it ("Tuesday 15 December, Room 1, 10:00, 2 events"). Only the Tab stop has it, so the
+cells stay lean.
+-}
+cellLabel : Frame id msg -> Int -> Core.Cell -> String
+cellLabel frame c cell =
+    let
+        covering =
+            frame.placed
+                |> List.filter
+                    (\pl ->
+                        (pl.piece.day == c)
+                            && (pl.piece.edge == Layout.Inside)
+                            && (pl.piece.top <= cell.minute)
+                            && (cell.minute < max pl.piece.bottom (pl.piece.top + frame.slot))
+                    )
+                |> List.length
+
+        col =
+            { date = cell.date
+            , resource = cell.resource
+            , label =
+                cell.resource
+                    |> Maybe.andThen (\key -> List.filter (\r -> r.key == key) frame.config.resources |> List.head)
+                    |> Maybe.map .label
+            }
+    in
+    columnLabel frame col
+        ++ ", "
+        ++ Core.timeText frame.settings (Wall.slotMoment frame.zone cell.date cell.minute)
+        ++ ", "
+        ++ Slots.countText frame.locale covering
 
 
 columnLabel : Frame id msg -> Shown -> String

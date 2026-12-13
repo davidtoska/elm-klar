@@ -36,6 +36,7 @@ module Klar.TimeGrid.Core exposing
     , finish
     , focus
     , focusEvent
+    , grabTarget
     , gridId
     , helpId
     , init
@@ -50,6 +51,7 @@ module Klar.TimeGrid.Core exposing
     , timeText
     , update
     , visibleRange
+    , whenText
     )
 
 {-| The state, the messages and the update of `Klar.TimeGrid`. Not exposed.
@@ -58,8 +60,8 @@ Every `Msg` variant and every `State` field the grid needs is defined here, so t
 slices that fill in the behaviour (S3 slot keyboard and create, S4 event keyboard,
 S5 pointer, S6 remote, S7 resources and overflow) each fill only their own part:
 
-  - `updateSlots`, `slotKeys`, `slotTabStop` (S3)
-  - `updateGrab`, `eventKeys`, `eventTabStop` (S4)
+  - `updateSlots`, `slotKeys`, `slotTabStop` (S3; the pure moves in `Klar.TimeGrid.Slots`)
+  - `updateGrab`, `eventKeys`, `eventTabStop` (S4; the pure moves in `Klar.TimeGrid.Grab`)
   - `updateDrag` (S5)
   - `updateLayout` (S7; the toggles are already complete)
   - `noteText` (S3, S4 and S6 each their own notes)
@@ -86,7 +88,9 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme exposing (Tone)
+import Klar.TimeGrid.Grab as Grab
 import Klar.TimeGrid.Layout as Layout
+import Klar.TimeGrid.Slots as Slots
 import Klar.TimeGrid.Span as Span exposing (Span)
 import Klar.TimeGrid.Wall as Wall
 import Task
@@ -176,10 +180,10 @@ type alias Cell =
 
 
 {-| A new-event selection: the cell it started at and the cell it ends at (inclusive,
-in the same column).
+in the same column), and the slot length it was made with (for its spoken times).
 -}
 type alias Selection =
-    { anchor : Cell, end : Cell }
+    { anchor : Cell, end : Cell, slot : Int }
 
 
 {-| Where an event is or would be: its resource and its start and end as wall minutes.
@@ -189,10 +193,11 @@ type alias Place =
 
 
 {-| A keyboard grab: the event, its title (for the announcements), where it was and
-where it would go.
+where it would go, its true length in milliseconds (kept by a move across a change of
+the clock) and whether it is an event over whole days (`allDay`).
 -}
 type alias Grab =
-    { key : String, title : String, from : Place, to : Place }
+    { key : String, title : String, from : Place, to : Place, length : Int, allDay : Bool }
 
 
 {-| The pointer gesture: nothing, pressed (under the 4 px threshold or waiting for the
@@ -292,8 +297,9 @@ type Msg
 
   - `SlotFocus`: a cell got the focus (it holds the Tab stop now).
   - `SlotGo`: an arrow, Home/End or Ctrl+Home/End: focus this cell.
-  - `SlotPeriod`: PageUp (-1) or PageDown (+1): the period before or after.
-  - `SlotToday`: `t`: show and focus today.
+  - `SlotPeriod`: PageUp or PageDown: show this date (the period before or after) and
+    focus this cell (the same place, moved out of a stretch that does not exist).
+  - `SlotToday`: `t`: show today and focus this cell.
   - `SlotSelect`: Enter or Space: start a new-event selection at the cell.
   - `SlotExtend`: Shift+Up/Down: the selection now ends at the cell.
   - `SlotCreate`: Enter during a selection: a new event at this time.
@@ -303,9 +309,9 @@ type Msg
 type SlotMsg
     = SlotFocus Cell
     | SlotGo Cell
-    | SlotPeriod Int
-    | SlotToday Date
-    | SlotSelect Cell
+    | SlotPeriod Date Cell
+    | SlotToday Date Cell
+    | SlotSelect Selection
     | SlotExtend Cell
     | SlotCreate Placement
     | SlotCancel
@@ -325,7 +331,7 @@ type SlotMsg
 type GrabMsg
     = EventFocus String
     | EventGo String
-    | GrabStart { key : String, title : String, place : Place }
+    | GrabStart { key : String, title : String, place : Place, length : Int, allDay : Bool }
     | GrabTo Place
     | GrabDrop Placement
     | GrabCancel
@@ -376,44 +382,141 @@ update msg (State model) =
     ( State next, cmd )
 
 
-{-| S3 fills the branches marked "S3".
+{-| The slot grid: focus, moves (a move past the first or last column shows the
+period before or after), pages, today, and the new-event selection. The targets come
+from `slotKeys`, so a cell here always exists.
 -}
 updateSlots : SlotMsg -> Model -> ( Model, Cmd Msg )
 updateSlots msg model =
     case msg of
         SlotFocus cell ->
-            ( { model | cell = Just cell, surface = Slots }, Cmd.none )
+            ( { model
+                | cell = Just cell
+                , surface = Slots
+                , selection =
+                    -- a click in another column leaves a selection
+                    model.selection
+                        |> Maybe.andThen
+                            (\s ->
+                                if sameColumn s.anchor cell then
+                                    Just s
 
-        SlotGo _ ->
-            -- S3
-            ( model, Cmd.none )
+                                else
+                                    Nothing
+                            )
+              }
+            , Cmd.none
+            )
 
-        SlotPeriod _ ->
-            -- S3
-            ( model, Cmd.none )
+        SlotGo cell ->
+            let
+                range =
+                    Span.range model.span model.shown
 
-        SlotToday _ ->
-            -- S3
-            ( model, Cmd.none )
+                outside =
+                    Date.compare cell.date range.from == LT || Date.compare cell.date range.to == GT
+            in
+            ( { model
+                | cell = Just cell
+                , surface = Slots
+                , shown =
+                    if outside then
+                        cell.date
 
-        SlotSelect _ ->
-            -- S3
-            ( model, Cmd.none )
+                    else
+                        model.shown
+                , note =
+                    if outside then
+                        NotePeriod
 
-        SlotExtend _ ->
-            -- S3
-            ( model, Cmd.none )
+                    else
+                        Quiet
+              }
+            , focusCell model.id cell
+            )
 
-        SlotCreate _ ->
-            -- S3
-            ( model, Cmd.none )
+        SlotPeriod shown cell ->
+            ( { model | shown = shown, cell = Just cell, surface = Slots, selection = Nothing, note = NotePeriod }
+            , focusCell model.id cell
+            )
+
+        SlotToday today cell ->
+            let
+                moved =
+                    Span.range model.span today /= Span.range model.span model.shown
+            in
+            ( { model
+                | shown = today
+                , cell = Just cell
+                , surface = Slots
+                , selection = Nothing
+                , note =
+                    if moved then
+                        NotePeriod
+
+                    else
+                        Quiet
+              }
+            , focusCell model.id cell
+            )
+
+        SlotSelect selection ->
+            ( { model | selection = Just selection, cell = Just selection.end, surface = Slots, grab = Nothing, note = NoteSelecting }
+            , if selection.end == selection.anchor then
+                Cmd.none
+
+              else
+                focusCell model.id selection.end
+            )
+
+        SlotExtend cell ->
+            case model.selection of
+                Just s ->
+                    if sameColumn s.anchor cell then
+                        ( { model | selection = Just { s | end = cell }, cell = Just cell, note = NoteSelecting }
+                        , focusCell model.id cell
+                        )
+
+                    else
+                        ( model, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        SlotCreate placement ->
+            case model.selection of
+                Just s ->
+                    ( finish { event = Nothing, when = placement, resource = s.anchor.resource }
+                        { model | selection = Nothing, note = NoteCreated }
+                    , Cmd.none
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none )
 
         SlotCancel ->
-            -- S3
-            ( model, Cmd.none )
+            case model.selection of
+                Just _ ->
+                    ( { model | selection = Nothing, note = NoteSelectionCancelled }, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
 
 
-{-| S4 fills the branches marked "S4".
+sameColumn : Cell -> Cell -> Bool
+sameColumn a b =
+    a.date == b.date && a.resource == b.resource
+
+
+focusCell : String -> Cell -> Cmd Msg
+focusCell id cell =
+    Internal.focusFirst [ cellId id cell, id ] NoOp
+
+
+{-| The events: focus, moves between events, and the keyboard grab. The targets come
+from `eventKeys`, which only offers a grab for an event that may be moved. A drop
+where the event already is finishes nothing; a real drop focuses the event again
+after the application has drawn it at its new time.
 -}
 updateGrab : GrabMsg -> Model -> ( Model, Cmd Msg )
 updateGrab msg model =
@@ -421,28 +524,59 @@ updateGrab msg model =
         EventFocus key ->
             ( { model | event = Just key, surface = Events }, Cmd.none )
 
-        EventGo _ ->
-            -- S4
-            ( model, Cmd.none )
+        EventGo key ->
+            ( { model | event = Just key, surface = Events, note = Quiet }
+            , Internal.focusFirst [ eventDomId model.id key ] NoOp
+            )
 
-        GrabStart _ ->
-            -- S4
-            ( model, Cmd.none )
+        GrabStart g ->
+            ( { model
+                | grab = Just { key = g.key, title = g.title, from = g.place, to = g.place, length = g.length, allDay = g.allDay }
+                , event = Just g.key
+                , surface = Events
+                , selection = Nothing
+                , note = NoteGrabbed
+              }
+            , Cmd.none
+            )
 
-        GrabTo _ ->
-            -- S4
-            ( model, Cmd.none )
+        GrabTo place ->
+            case model.grab of
+                Just g ->
+                    ( { model | grab = Just { g | to = place }, note = NoteMoved }, Cmd.none )
 
-        GrabDrop _ ->
-            -- S4
-            ( model, Cmd.none )
+                Nothing ->
+                    ( model, Cmd.none )
+
+        GrabDrop placement ->
+            case model.grab of
+                Just g ->
+                    if g.to == g.from then
+                        ( { model | grab = Nothing, note = NoteGrabCancelled }, Cmd.none )
+
+                    else
+                        ( finish { event = Just g.key, when = placement, resource = g.to.resource }
+                            { model | grab = Nothing, event = Just g.key, surface = Events, note = NoteDropped }
+                        , Internal.focusFirst [ eventDomId model.id g.key, model.id ] NoOp
+                        )
+
+                Nothing ->
+                    ( model, Cmd.none )
 
         GrabCancel ->
-            -- S4
-            ( model, Cmd.none )
+            leaveGrab model
 
         GrabLeave ->
-            -- S4
+            leaveGrab model
+
+
+leaveGrab : Model -> ( Model, Cmd Msg )
+leaveGrab model =
+    case model.grab of
+        Just _ ->
+            ( { model | grab = Nothing, note = NoteGrabCancelled }, Cmd.none )
+
+        Nothing ->
             ( model, Cmd.none )
 
 
@@ -584,7 +718,8 @@ type alias Column =
 
 {-| An event as the keyboard sees it: its key, title, the column of its first piece
 (`column` is -1 for an all-day bar, with `lane`), the minutes of the day of that piece
-as drawn, its place (wall minutes) and whether it may be moved.
+as drawn, its place (wall minutes), its time as the application gave it (`when`, for
+the true length a move keeps) and whether it may be moved.
 -}
 type alias Spot =
     { key : String
@@ -594,6 +729,7 @@ type alias Spot =
     , top : Int
     , bottom : Int
     , place : Place
+    , when : Placement
     , allDay : Bool
     , movable : Bool
     }
@@ -616,21 +752,252 @@ type alias Context =
     }
 
 
-{-| The keys of the slot cell that holds the Tab stop (S3).
+{-| The keys of the slot cell that holds the Tab stop. An arrow with nowhere to go is
+taken all the same (`NoOp`), so it does not scroll the body under the focus.
+
+  - Arrows: the cell above, below, left, right (Left and Right go on into the period
+    before or after); Home and End: the first and last cell of the column; Ctrl+Home
+    and Ctrl+End (Cmd on a Mac): the first and last cell of the grid; PageUp and
+    PageDown: the period before and after; `t`: today.
+  - Enter or Space starts a new-event selection of one slot, Shift+Up or Shift+Down
+    one of two (unless read only). During a selection the arrows Up and Down (with or
+    without Shift) move its end, Enter or Space creates, Escape cancels.
+
 -}
 slotKeys : Context -> Model -> Cell -> List ( String, Msg )
-slotKeys _ _ _ =
-    -- S3
-    []
+slotKeys context model cell =
+    let
+        go target =
+            case target of
+                Just c ->
+                    SlotMsg (SlotGo c)
+
+                Nothing ->
+                    NoOp
+
+        extend target =
+            case target of
+                Just c ->
+                    SlotMsg (SlotExtend c)
+
+                Nothing ->
+                    NoOp
+
+        startWith target =
+            case target of
+                Just c ->
+                    SlotMsg (SlotSelect { anchor = cell, end = c, slot = context.slot })
+
+                Nothing ->
+                    NoOp
+
+        period shown =
+            let
+                moved =
+                    Slots.shiftedCell model.span model.shown shown cell
+            in
+            case Slots.at context { date = moved.date, resource = moved.resource } moved.minute of
+                Just c ->
+                    SlotMsg (SlotPeriod shown c)
+
+                Nothing ->
+                    NoOp
+
+        today =
+            case context.today of
+                Just date ->
+                    let
+                        moved =
+                            Slots.todayCell model.span date cell
+                    in
+                    case Slots.at context { date = moved.date, resource = moved.resource } moved.minute of
+                        Just c ->
+                            [ ( "t", SlotMsg (SlotToday date c) ) ]
+
+                        Nothing ->
+                            []
+
+                Nothing ->
+                    []
+
+        navigation =
+            [ ( "ArrowUp", go (Slots.up context cell) )
+            , ( "ArrowDown", go (Slots.down context cell) )
+            , ( "ArrowLeft", go (Slots.left context model.span model.shown cell) )
+            , ( "ArrowRight", go (Slots.right context model.span model.shown cell) )
+            , ( "Home", go (Slots.home context cell) )
+            , ( "End", go (Slots.end context cell) )
+            , ( "Mod+Home", go (Slots.firstCell context) )
+            , ( "Mod+End", go (Slots.lastCell context) )
+            , ( "PageUp", period (Span.previous model.span model.shown) )
+            , ( "PageDown", period (Span.next model.span model.shown) )
+            ]
+                ++ today
+
+        select =
+            SlotMsg (SlotSelect { anchor = cell, end = cell, slot = context.slot })
+    in
+    case model.selection of
+        Just s ->
+            if sameColumn s.anchor cell then
+                let
+                    create =
+                        SlotMsg (SlotCreate (TimedAt (Slots.selectionTimes context.zone context.slot s)))
+                in
+                [ ( "ArrowUp", extend (Slots.up context cell) )
+                , ( "ArrowDown", extend (Slots.down context cell) )
+                , ( "Shift+ArrowUp", extend (Slots.up context cell) )
+                , ( "Shift+ArrowDown", extend (Slots.down context cell) )
+                , ( "ArrowLeft", NoOp )
+                , ( "ArrowRight", NoOp )
+                , ( "Enter", create )
+                , ( " ", create )
+                , ( "Escape", SlotMsg SlotCancel )
+                ]
+
+            else
+                navigation
+
+        Nothing ->
+            if context.readOnly then
+                navigation
+
+            else
+                navigation
+                    ++ [ ( "Enter", select )
+                       , ( " ", select )
+                       , ( "Shift+ArrowUp", startWith (Slots.up context cell) )
+                       , ( "Shift+ArrowDown", startWith (Slots.down context cell) )
+                       ]
 
 
-{-| The keys of the event that holds the Tab stop (S4). The view adds Enter for
-`onOpen` after these, so a binding of Enter here (a drop) wins.
+{-| The keys of the event that holds the Tab stop. The view adds Enter for `onOpen`
+after these, so a binding of Enter here (a drop) wins.
+
+  - Up and Down: the event before and after in the same column (all-day bars: in
+    their order); Left and Right: the event nearest in time in the nearest column
+    with events; Home and End: the first and last event of the view.
+  - Space picks the event up, unless it is locked or the grid read only (Space then
+    presses the button, which opens it). While it is held: Up and Down move it by a
+    slot, Left and Right by a column (an all-day bar by a day), Shift+Up and Shift+Down
+    move its end; Enter or Space drops it, Escape puts it back. Tab puts it back too
+    (the view sends `GrabLeave` when the event loses the focus).
+
 -}
 eventKeys : Context -> Model -> Spot -> List ( String, Msg )
-eventKeys _ _ _ =
-    -- S4
-    []
+eventKeys context model spot =
+    case model.grab of
+        Just g ->
+            if g.key == spot.key then
+                grabKeys context g spot
+
+            else
+                []
+
+        Nothing ->
+            let
+                go target =
+                    case target of
+                        Just s ->
+                            GrabMsg (EventGo s.key)
+
+                        Nothing ->
+                            NoOp
+
+                navigation =
+                    [ ( "ArrowUp", go (Grab.previous context.spots spot) )
+                    , ( "ArrowDown", go (Grab.next context.spots spot) )
+                    , ( "ArrowLeft", go (Grab.nearestBeside context.spots -1 spot) )
+                    , ( "ArrowRight", go (Grab.nearestBeside context.spots 1 spot) )
+                    , ( "Home", go (Grab.first context.spots) )
+                    , ( "End", go (Grab.last context.spots) )
+                    ]
+            in
+            if spot.movable && not context.readOnly then
+                navigation
+                    ++ [ ( " "
+                         , GrabMsg
+                            (GrabStart
+                                { key = spot.key
+                                , title = spot.title
+                                , place = spot.place
+                                , length = lengthOf spot.when
+                                , allDay = isAllDayOn spot.when
+                                }
+                            )
+                         )
+                       ]
+
+            else
+                navigation
+
+
+grabKeys : Context -> Grab -> Spot -> List ( String, Msg )
+grabKeys context g spot =
+    let
+        move target =
+            case target of
+                Just place ->
+                    GrabMsg (GrabTo place)
+
+                Nothing ->
+                    NoOp
+
+        drop =
+            GrabMsg (GrabDrop (grabTarget context.zone g))
+
+        common =
+            [ ( "Enter", drop ), ( " ", drop ), ( "Escape", GrabMsg GrabCancel ) ]
+    in
+    if spot.allDay then
+        common
+            ++ [ ( "ArrowLeft", move (Grab.moveSideways context True -1 g.to) )
+               , ( "ArrowRight", move (Grab.moveSideways context True 1 g.to) )
+               , ( "ArrowUp", NoOp )
+               , ( "ArrowDown", NoOp )
+               ]
+
+    else
+        common
+            ++ [ ( "ArrowUp", move (Grab.moveVertical context -1 g.to) )
+               , ( "ArrowDown", move (Grab.moveVertical context 1 g.to) )
+               , ( "ArrowLeft", move (Grab.moveSideways context False -1 g.to) )
+               , ( "ArrowRight", move (Grab.moveSideways context False 1 g.to) )
+               , ( "Shift+ArrowUp", move (Grab.resizeEnd context -1 g.to) )
+               , ( "Shift+ArrowDown", move (Grab.resizeEnd context 1 g.to) )
+               ]
+
+
+{-| Where a grab would be dropped, as the application will read it.
+-}
+grabTarget : Time.Zone -> Grab -> Placement
+grabTarget zone g =
+    case Grab.target zone g of
+        Grab.TimedTarget t ->
+            TimedAt t
+
+        Grab.DaysTarget d ->
+            AllDayOn d
+
+
+lengthOf : Placement -> Int
+lengthOf when =
+    case when of
+        TimedAt w ->
+            Time.posixToMillis w.end - Time.posixToMillis w.start
+
+        AllDayOn _ ->
+            0
+
+
+isAllDayOn : Placement -> Bool
+isAllDayOn when =
+    case when of
+        TimedAt _ ->
+            False
+
+        AllDayOn _ ->
+            True
 
 
 {-| The cell that holds the Tab stop of the slot grid: the last focused cell when it
@@ -713,37 +1080,101 @@ eventTabStop context model =
 texts of its own notes.
 -}
 noteText : Locale -> Settings -> Model -> String
-noteText locale _ model =
+noteText locale settings model =
+    let
+        zone =
+            Settings.zone settings
+
+        when =
+            whenText locale settings
+    in
     case model.note of
         Quiet ->
             ""
 
         NotePeriod ->
-            -- S3
-            ""
+            let
+                range =
+                    Span.range model.span model.shown
+
+                shown =
+                    if range.from == range.to then
+                        dayLabel locale range.from
+
+                    else
+                        dayLabel locale range.from ++ " " ++ Locale.pick locale { en = "to", nb = "til" } ++ " " ++ dayLabel locale range.to
+            in
+            Locale.pick locale { en = "Showing ", nb = "Viser " } ++ shown ++ "."
 
         NoteSelecting ->
-            -- S3
-            ""
+            case model.selection of
+                Just s ->
+                    Locale.pick locale { en = "New event, ", nb = "Ny hendelse, " }
+                        ++ when (TimedAt (Slots.selectionTimes zone s.slot s))
+                        ++ Locale.pick locale
+                            { en = ". Shift+Up and Shift+Down change it, Enter creates it, Escape cancels."
+                            , nb = ". Shift+pil opp og Shift+pil ned endrer den, Enter oppretter den, Escape avbryter."
+                            }
+
+                Nothing ->
+                    ""
 
         NoteCreated ->
-            -- S3
-            ""
+            case model.finished of
+                Just done ->
+                    Locale.pick locale { en = "Creating a new event, ", nb = "Oppretter en ny hendelse, " } ++ when done.when ++ "."
+
+                Nothing ->
+                    ""
 
         NoteSelectionCancelled ->
             Locale.pick locale { en = "New event cancelled.", nb = "Ny hendelse avbrutt." }
 
         NoteGrabbed ->
-            -- S4
-            ""
+            case model.grab of
+                Just g ->
+                    Locale.pick locale { en = "Picked up ", nb = "Plukket opp " }
+                        ++ g.title
+                        ++ ", "
+                        ++ when (grabTarget zone g)
+                        ++ (if g.allDay then
+                                Locale.pick locale
+                                    { en = ". Left and Right move it a day, Enter drops it, Escape cancels."
+                                    , nb = ". Pil venstre og høyre flytter den en dag, Enter slipper den, Escape avbryter."
+                                    }
+
+                            else
+                                Locale.pick locale
+                                    { en = ". Arrow keys move it, Shift+Up and Shift+Down change its end, Enter drops it, Escape cancels."
+                                    , nb = ". Piltastene flytter den, Shift+pil opp og Shift+pil ned endrer slutten, Enter slipper den, Escape avbryter."
+                                    }
+                           )
+
+                Nothing ->
+                    ""
 
         NoteMoved ->
-            -- S4
-            ""
+            case model.grab of
+                Just g ->
+                    g.title
+                        ++ ", "
+                        ++ when (grabTarget zone g)
+                        ++ movedFrom locale settings g
+                        ++ Locale.pick locale
+                            { en = ". Enter to drop, Escape to cancel."
+                            , nb = ". Enter for å slippe, Escape for å avbryte."
+                            }
+
+                Nothing ->
+                    ""
 
         NoteDropped ->
-            -- S4
-            ""
+            case model.finished of
+                Just done ->
+                    Locale.pick locale { en = "Moved to ", nb = "Flyttet til " } ++ when done.when ++ "."
+
+                Nothing ->
+                    ""
 
         NoteGrabCancelled ->
             Locale.pick locale { en = "Move cancelled.", nb = "Flytting avbrutt." }
@@ -904,6 +1335,78 @@ dayLabel locale date =
         { en = weekday ++ " " ++ dayNumber ++ " " ++ month
         , nb = weekday ++ " " ++ dayNumber ++ ". " ++ month
         }
+
+
+{-| A time in words: "Tuesday 15 December, 10:00 to 11:30", across midnight with both
+days, and "Tuesday 15 December to Thursday 17 December" for whole days.
+-}
+whenText : Locale -> Settings -> Placement -> String
+whenText locale settings placement =
+    let
+        to =
+            " " ++ Locale.pick locale { en = "to", nb = "til" } ++ " "
+    in
+    case placement of
+        TimedAt w ->
+            let
+                zone =
+                    Settings.zone settings
+
+                startDay =
+                    Date.fromPosix zone w.start
+
+                endDay =
+                    Date.fromPosix zone w.end
+            in
+            if startDay == endDay then
+                dayLabel locale startDay ++ ", " ++ timeText settings w.start ++ to ++ timeText settings w.end
+
+            else
+                dayLabel locale startDay ++ ", " ++ timeText settings w.start ++ to ++ dayLabel locale endDay ++ ", " ++ timeText settings w.end
+
+        AllDayOn d ->
+            if d.from == d.to then
+                dayLabel locale d.from
+
+            else
+                dayLabel locale d.from ++ to ++ dayLabel locale d.to
+
+
+{-| ", moved from 10:00" (with the day or the resource when they changed), ", end moved
+from 11:30" after a resize, or nothing when the grab is back where it was.
+-}
+movedFrom : Locale -> Settings -> Grab -> String
+movedFrom locale settings g =
+    let
+        zone =
+            Settings.zone settings
+
+        fromDay =
+            Wall.dayOf g.from.start
+
+        sameDay =
+            fromDay == Wall.dayOf g.to.start
+
+        at wall =
+            timeText settings (Wall.toMoment zone wall)
+    in
+    if g.to.start /= g.from.start || g.to.resource /= g.from.resource then
+        Locale.pick locale { en = ", moved from ", nb = ", flyttet fra " }
+            ++ (if g.allDay then
+                    dayLabel locale fromDay
+
+                else if sameDay then
+                    at g.from.start
+
+                else
+                    dayLabel locale fromDay ++ ", " ++ at g.from.start
+               )
+
+    else if g.to.end /= g.from.end then
+        Locale.pick locale { en = ", end moved from ", nb = ", slutten flyttet fra " } ++ at g.from.end
+
+    else
+        ""
 
 
 {-| A moment on the 24-hour clock of the settings (`10:30`, with "UTC" while the zone
