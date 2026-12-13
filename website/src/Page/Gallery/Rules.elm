@@ -821,7 +821,7 @@ subscriptions _ =
 
 view : Config.Config -> Locale -> Model -> Html Msg
 view playground locale model =
-    Overlay.host
+    Doc.overlayHost
         { attributes = []
         , page =
             [ Doc.configuredPage playground

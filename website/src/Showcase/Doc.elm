@@ -3,6 +3,7 @@ module Showcase.Doc exposing
     , configuredPage
     , configuredSection
     , example
+    , overlayHost
     , page
     , reference
     , section
@@ -28,7 +29,41 @@ The styles are in `showcase.css`; they use the design tokens of the library.
 
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Klar.Overlay as Overlay exposing (Overlay)
 import Showcase.Config as Config exposing (Config)
+
+
+{-| An `Overlay.host` for a demo page that lives inside the website's own
+`AppShell`. The shell already draws the page start (`klar-page-start`), so this
+host is built from `Overlay.layer` and draws no second one. A page has one host.
+-}
+overlayHost :
+    { attributes : List (Html.Attribute msg)
+    , page : List (Html msg)
+    , overlays : List (Overlay msg)
+    }
+    -> Html msg
+overlayHost options =
+    let
+        around =
+            Overlay.layer options.overlays
+    in
+    Html.div
+        ([ Attr.class "klar-overlay-host", Attr.tabindex -1 ] ++ options.attributes)
+        (around.watch
+            (Html.div
+                ([ Attr.class "klar-overlay-host__page", Attr.tabindex -1 ]
+                    ++ (if around.blocked then
+                            [ Attr.attribute "inert" "" ]
+
+                        else
+                            []
+                       )
+                )
+                options.page
+                :: around.overlays
+            )
+        )
 
 
 configuredExample : Config -> List String -> { title : String, description : Maybe String, code : Maybe String } -> Html msg -> Html msg

@@ -15,32 +15,7 @@ const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 
 // Known findings: { page, kind, key, source: 'library' | 'website' | 'false-positive', reason }.
 // `key` is matched as a substring of the finding's description (id, selector or tag).
-// Overlay.host renders its page wrapper with the fixed id from Klar.Internal (pageId, src/Klar/Internal.elm:744).
-// The website shell has one host and each of these demo pages adds a second one, so the id exists twice.
-// Library bug if nested hosts are supported (the id should be per host); otherwise website demo nesting.
-const PAGE_START = "two nested Overlay.host both render id klar-page-start (fixed id in Klar.Internal)";
 const known = [
-  { page: 'overlay', kind: 'duplicate-id', key: '#klar-page-start', source: 'library', reason: PAGE_START },
-  { page: 'modal', kind: 'duplicate-id', key: '#klar-page-start', source: 'library', reason: PAGE_START },
-  { page: 'confirm-dialog', kind: 'duplicate-id', key: '#klar-page-start', source: 'library', reason: PAGE_START },
-  { page: 'drawer', kind: 'duplicate-id', key: '#klar-page-start', source: 'library', reason: PAGE_START },
-  { page: 'toast', kind: 'duplicate-id', key: '#klar-page-start', source: 'library', reason: PAGE_START },
-  { page: 'popover', kind: 'duplicate-id', key: '#klar-page-start', source: 'library', reason: PAGE_START },
-  { page: 'tooltip', kind: 'duplicate-id', key: '#klar-page-start', source: 'library', reason: PAGE_START },
-  { page: 'context-menu', kind: 'duplicate-id', key: '#klar-page-start', source: 'library', reason: PAGE_START },
-  { page: 'command-palette', kind: 'duplicate-id', key: '#klar-page-start', source: 'library', reason: PAGE_START },
-  { page: 'shortcut-help', kind: 'duplicate-id', key: '#klar-page-start', source: 'library', reason: PAGE_START },
-  { page: 'rule', kind: 'duplicate-id', key: '#klar-page-start', source: 'library', reason: PAGE_START },
-  { page: 'rule-builder', kind: 'duplicate-id', key: '#klar-page-start', source: 'library', reason: PAGE_START },
-  { page: 'filter-bar', kind: 'duplicate-id', key: '#klar-page-start', source: 'library', reason: PAGE_START },
-  { page: 'saved-views', kind: 'duplicate-id', key: '#klar-page-start', source: 'library', reason: PAGE_START },
-  { page: 'status-page', kind: 'duplicate-id', key: '#klar-page-start', source: 'library', reason: PAGE_START },
-  { page: 'bulk-bar', kind: 'duplicate-id', key: '#klar-page-start', source: 'library', reason: PAGE_START },
-  { page: 'leave-guard', kind: 'duplicate-id', key: '#klar-page-start', source: 'library', reason: PAGE_START },
-  { page: 'history', kind: 'duplicate-id', key: '#klar-page-start', source: 'library', reason: PAGE_START },
-  { page: 'remote', kind: 'duplicate-id', key: '#klar-page-start', source: 'library', reason: PAGE_START },
-  { page: 'remote-view', kind: 'duplicate-id', key: '#klar-page-start', source: 'library', reason: PAGE_START },
-  { page: 'server-list', kind: 'duplicate-id', key: '#klar-page-start', source: 'library', reason: PAGE_START },
 ];
 
 function serve() {

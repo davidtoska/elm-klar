@@ -30,6 +30,12 @@ does the rest:
 An application built on [Klar.AppShell](Klar-AppShell) gives the same list to
 `AppShell.overlays` and does not use `host`.
 
+A page has one host: either `AppShell` or `Overlay.host`, never both. Both draw the
+start of the page with the fixed id `klar-page-start`, where focus goes when a dialog
+closes and its opener is gone, and an id may exist only once. A page that must put
+overlays inside a shell (a demo, say) builds its own wrapper from `layer`, which draws
+no page id.
+
 Because an overlay cannot be drawn in any other way, the application cannot
 forget one:
 
