@@ -93,7 +93,8 @@ copy, cut and paste reach the grid (see Clipboard below).
 
 The state keeps the last 100 steps of typed text. A committed edit (Enter, Tab, leaving
 the text box with a changed text), Delete on a cell, a paste, a cut, emptying a range,
-a fill (Mod+D, Mod+R or a drag of the fill handle) and `revertRow` are one step each;
+a fill (Mod+D, Mod+R, a drag or a double click of the fill handle, a series included)
+and `revertRow` are one step each;
 Escape and an edit that ends with the text it began with are none. Mod+Z on a cell undoes,
 Mod+Y or Mod+Shift+Z redoes, and the focus goes to the cell that changed; the grid's status
 line says "Undone: Price of Hammer" (the row is named by its first column). In the text box of a cell being edited the keys are the
@@ -247,9 +248,20 @@ status line says "Filled 6 cells". The fill handle is their pointer form: a smal
 drawn in the corner of the range (or of the focused cell) while the grid has the focus,
 the box has an editable cell and no cell is being edited. Dragging it down, up, left or
 right (one way only, the one the pointer moved further) outlines the cells it will fill;
-letting go fills them by repeating the range's values (a range of two rows fills a, b,
-a, b ...), with the same rules and status line as the keys, and the range then covers
-the range and the filled cells. Escape during the drag cancels it, and so does a button
+letting go fills them, with the same rules and status line as the keys, and the range
+then covers the range and the filled cells. As in a spreadsheet, a line of the range
+along the drag (a column dragged down or up, a row dragged left or right) that holds two
+or more numbers, amounts or dates with one step between them goes on as a series: 1, 2
+fills 3, 4, 5; 10, 20 fills 30; two dates a week apart go on weekly; up or left it counts
+back. Every other line repeats its values (a range of two rows fills a, b, a, b ...), so a
+single value, text and choices are copied. Mod (Ctrl, or Cmd on a Mac) held when letting
+go repeats the values instead of extending a series. A dragged row reads its numbers
+with the column of its first cell. A value of a series is written as typed text and
+checked as typed: one the column's rules refuse (below the `range`, say) is kept with its
+problem, never moved into range. A double click on the handle fills down as far as the
+block beside the range goes (the column before it, else the one after it, read from the
+row below the range to its first blank cell), as one fill; with nothing beside the row
+below, nothing is filled. Escape during the drag cancels it, and so does a button
 let go outside the grid (seen when the pointer next enters a cell) or the focus leaving
 the grid. It works with a finger or a pen too (the handle does not scroll the page). The handle is hidden from assistive
 technology and is no Tab stop: Mod+D and Mod+R are the way from the keyboard. Read-only cells do not edit: Enter, F2, a printable key,
@@ -310,7 +322,8 @@ import Json.Encode as Encode
 import Klar.Button as Button
 import Klar.Calendar.Parse as Parse
 import Klar.DataGrid.Chunks as Chunks
-import Klar.Date exposing (Date)
+import Klar.DataGrid.Series as Series
+import Klar.Date as Date exposing (Date)
 import Klar.ErrorState as ErrorState
 import Klar.Format as Format
 import Klar.Icon as Icon
@@ -500,6 +513,7 @@ type Msg
     | FillPressed Cell
     | FillOver Cell
     | Filled (Maybe Filling)
+    | FilledDown (Maybe Filling)
     | Scrolled Float
     | Started Start { row : String, column : String, text : String, own : String }
     | Typed String
@@ -666,6 +680,20 @@ update msg (State state) =
             -- the drag let go (`Just`: the cells it fills) or cancelled (Escape: `Nothing`)
             case ( s.fill, s.editing, result ) of
                 ( Just _, Nothing, Just f ) ->
+                    let
+                        done =
+                            writeBlock Fill f.writes { s | fill = Nothing }
+                    in
+                    ( State { done | anchor = Just f.anchor, corner = Just f.corner }, Cmd.none )
+
+                _ ->
+                    ( State { s | fill = Nothing }, Cmd.none )
+
+        FilledDown result ->
+            -- a double click on the fill handle (no drag: the clicks' own presses started
+            -- and ended one, or left it to the next press); `Nothing`: nothing beside it
+            case ( s.editing, result ) of
+                ( Nothing, Just f ) ->
                     let
                         done =
                             writeBlock Fill f.writes { s | fill = Nothing }
@@ -1632,6 +1660,52 @@ shownOf locale c row =
             k.label row
 
 
+{-| The series a line of source texts makes in a column of this kind, for the fill
+handle (`Klar.DataGrid.Series`): the text at each place (0 is the first source cell), as
+the column shows it. Numbers, amounts and dates make a series; text and choices repeat
+(`Nothing`), and so does a source with a blank or unreadable text in it. The texts are
+read with the column's own reading but without its rules: a value of the series that
+breaks `range` or `whole` is written all the same and shows its problem, as if typed.
+An amount the currency cannot hold is `Nothing` at its place (the cell repeats its source).
+-}
+seriesOf : { a | locale : Locale, today : Maybe Date } -> ColumnData row -> List String -> Maybe (Int -> Maybe String)
+seriesOf reading c texts =
+    let
+        locale =
+            reading.locale
+
+        all read =
+            List.foldr (\t acc -> Maybe.map2 (::) (read t) acc) (Just []) texts
+    in
+    case c.kind of
+        NumberKind _ ->
+            all (\t -> Result.toMaybe (Number.read locale t))
+                |> Maybe.andThen Series.decimal
+                |> Maybe.map (\at i -> Just (formatNumber locale (at i)))
+
+        MoneyKind k ->
+            all (\t -> Result.toMaybe (Money.parse locale k.currency t) |> Maybe.map Money.toMinor)
+                |> Maybe.andThen Series.whole
+                |> Maybe.map (\at i -> Money.fromMinor k.currency (at i) |> Maybe.map (Money.toAmountString locale))
+
+        DateKind _ ->
+            all
+                (\t ->
+                    Parse.date { locale = locale, today = reading.today, min = Nothing, max = Nothing, isDisabled = \_ -> False } t
+                        |> Result.toMaybe
+                        |> Maybe.andThen identity
+                        |> Maybe.map Date.toEpochDay
+                )
+                |> Maybe.andThen Series.whole
+                |> Maybe.map (\at i -> Just (Format.date locale (Date.fromEpochDay (at i))))
+
+        TextKind _ ->
+            Nothing
+
+        ChoiceKind _ ->
+            Nothing
+
+
 formatNumber : Locale -> Float -> String
 formatNumber locale value =
     let
@@ -2294,6 +2368,7 @@ view toMsg attributes (State s) =
             , today = config.today
             , range = selected
             , ownAt = ownAt
+            , seriesAt = \c texts -> Array.get c columnArray |> Maybe.andThen (\(Column col) -> seriesOf config col texts)
             , rangeText = rangeTsv config s
             , fill = Nothing
             }
@@ -2908,7 +2983,7 @@ viewTable env config rows layout rowCount colCount =
         -- (always attached: a fast click lets go before the view that follows the press)
         , Event.on "pointerup"
             (if s.fill /= Nothing then
-                Decode.lazy (\_ -> Decode.succeed (fillRelease env))
+                fillRelease env
 
              else
                 Decode.succeed (env.toMsg Released)
@@ -3390,59 +3465,135 @@ fillSource env =
                 |> Maybe.map (\( r, c ) -> { top = r, bottom = r, start = c, end = c })
 
 
-{-| A fill drag let go: the source box's text repeated over the cells the drag reached
-(a source of two rows fills down a, b, a, b ...; up, the row above the source takes its
-last row), each the text the source cell shows, checked as typed. As a keyboard fill:
-read-only cells are skipped and counted, one undo step. The range becomes the source and
-the filled cells together. Worked out only when the pointer is let go, from the cell it
-is let go on where the event knows it (`fillReleaseAt`), so a release in the same frame as
-the last move fills to where the pointer is, not to the cell of the last view.
+{-| A fill drag let go: the cells the drag reached are filled from the source box (see
+`fillOf`). Worked out only when the pointer is let go, from the cell it is let go on where
+the event knows it (`fillReleaseAt`), so a release in the same frame as the last move
+fills to where the pointer is, not to the cell of the last view. Mod (Ctrl, or Cmd on a
+Mac) held as the pointer is let go repeats the values instead of extending a series.
 -}
-fillRelease : Env msg -> msg
+fillRelease : Env msg -> Decoder msg
 fillRelease env =
-    fillWith env env.fill
+    Decode.map (\repeat -> env.toMsg (Filled (Maybe.map (fillOf env repeat) env.fill))) modHeld
 
 
 {-| A fill drag let go over this cell.
 -}
-fillReleaseAt : Env msg -> Cell -> msg
+fillReleaseAt : Env msg -> Cell -> Decoder msg
 fillReleaseAt env over =
-    fillWith env (fillPlan env over)
+    Decode.map (\repeat -> env.toMsg (Filled (Maybe.map (fillOf env repeat) (fillPlan env over)))) modHeld
 
 
-fillWith : Env msg -> Maybe { source : Range, box : Range } -> msg
-fillWith env plan =
-    env.toMsg
-        (Filled
-            (plan
-                |> Maybe.map
-                    (\{ source, box } ->
-                        let
-                            height =
-                                source.bottom - source.top + 1
+{-| Mod (Ctrl or Meta) held during a pointer event.
+-}
+modHeld : Decoder Bool
+modHeld =
+    Decode.oneOf
+        [ Decode.map2 (||) (Decode.field "ctrlKey" Decode.bool) (Decode.field "metaKey" Decode.bool)
+        , Decode.succeed False
+        ]
 
-                            width =
-                                source.end - source.start + 1
 
-                            cells =
-                                List.concatMap
-                                    (\r ->
-                                        List.map
-                                            (\c -> ( ( r, c ), shownAt env (source.top + modBy height (r - source.top)) (source.start + modBy width (c - source.start)) ))
-                                            (List.range box.start box.end)
-                                    )
-                                    (List.range box.top box.bottom)
+{-| What a fill from the source box over the cells of `box` (beyond it on one axis) writes:
+each line along the fill (a column filling down or up, a row filling left or right) whose
+source cells read as a series of two or more numbers, amounts or dates with one step
+(1, 2; 10, 20; two dates a week apart) goes on with that series, read and written by the
+column of the line's first source cell (`seriesAt`); every other line repeats its source
+cells (a, b, a, b ...; up or left, the cell next to the source takes its last value).
+`repeat` repeats every line. Each text is checked as typed: a value of a series that
+breaks the column's rules is written and shows its problem. As a keyboard fill:
+read-only cells are skipped and counted, one undo step. The range becomes the source and
+the filled cells together.
+-}
+fillOf : Env msg -> Bool -> { source : Range, box : Range } -> Filling
+fillOf env repeat { source, box } =
+    let
+        height =
+            source.bottom - source.top + 1
 
-                            cellAt r c =
-                                { row = Array.get r env.keys |> Maybe.withDefault "", column = columnAt c env }
-                        in
-                        { writes = writesOf env ( box.top, box.start ) cells
-                        , anchor = cellAt (min source.top box.top) (min source.start box.start)
-                        , corner = cellAt (max source.bottom box.bottom) (max source.end box.end)
-                        }
-                    )
+        width =
+            source.end - source.start + 1
+
+        down =
+            box.top > source.bottom || box.bottom < source.top
+
+        -- the series of each line, by its column (down or up) or row (left or right)
+        series =
+            if repeat then
+                Dict.empty
+
+            else if down then
+                List.range source.start source.end
+                    |> List.filterMap (\c -> env.seriesAt c (List.map (\r -> shownAt env r c) (List.range source.top source.bottom)) |> Maybe.map (Tuple.pair c))
+                    |> Dict.fromList
+
+            else
+                List.range source.top source.bottom
+                    |> List.filterMap (\r -> env.seriesAt source.start (List.map (\c -> shownAt env r c) (List.range source.start source.end)) |> Maybe.map (Tuple.pair r))
+                    |> Dict.fromList
+
+        repeated r c =
+            shownAt env (source.top + modBy height (r - source.top)) (source.start + modBy width (c - source.start))
+
+        textAt r c =
+            let
+                ( line, place ) =
+                    if down then
+                        ( c, r - source.top )
+
+                    else
+                        ( r, c - source.start )
+            in
+            Dict.get line series
+                |> Maybe.andThen (\at -> at place)
+                |> Maybe.withDefault (repeated r c)
+
+        cells =
+            List.concatMap
+                (\r -> List.map (\c -> ( ( r, c ), textAt r c )) (List.range box.start box.end))
+                (List.range box.top box.bottom)
+
+        cellAt r c =
+            { row = Array.get r env.keys |> Maybe.withDefault "", column = columnAt c env }
+    in
+    { writes = writesOf env ( box.top, box.start ) cells
+    , anchor = cellAt (min source.top box.top) (min source.start box.start)
+    , corner = cellAt (max source.bottom box.bottom) (max source.end box.end)
+    }
+
+
+{-| A double click on the fill handle: the source box fills down as far as the block of
+filled cells beside it goes, as in a spreadsheet. The column beside the source (the one
+before it, else the one after it) is read from the row below the source down to its
+first blank cell; the source fills down to that row. `Nothing` when the cell beside the
+row below the source is blank on both sides, or the source is on the last row.
+-}
+fillToBlockEnd : Env msg -> Bool -> Maybe Filling
+fillToBlockEnd env repeat =
+    fillSource env
+        |> Maybe.andThen
+            (\source ->
+                let
+                    filledAt r c =
+                        c >= 0 && c <= env.lastCol && String.trim (shownAt env r c) /= ""
+
+                    -- the last row of the block in this column, from the row below the source
+                    lastFilled c r =
+                        if r <= env.lastRow && filledAt r c then
+                            lastFilled c (r + 1)
+
+                        else
+                            r - 1
+
+                    beside =
+                        List.filter (\c -> filledAt (source.bottom + 1) c) [ source.start - 1, source.end + 1 ]
+                in
+                case beside of
+                    c :: _ ->
+                        Just (fillOf env repeat { source = source, box = { source | top = source.bottom + 1, bottom = lastFilled c (source.bottom + 1) } })
+
+                    [] ->
+                        Nothing
             )
-        )
 
 
 {-| The pointer of a fill drag entered a cell (a mouse; see `fillMove` for a touch): the
@@ -3596,11 +3747,33 @@ fillHandle env ri ci at =
         , Internal.attrIf (env.state.fill /= Nothing)
             (Event.stopPropagationOn "pointerup"
                 (Decode.oneOf
-                    [ Decode.map (fillReleaseAt env) (fillCell env ri ci)
-                    , Decode.lazy (\_ -> Decode.succeed (fillRelease env))
+                    [ fillCell env ri ci |> Decode.andThen (fillReleaseAt env)
+                    , fillRelease env
                     ]
                     |> Decode.map (\message -> ( message, True ))
                 )
+            )
+
+        -- a double click on the square itself fills down to the end of the block beside
+        -- the source; one on the press area around it (a negative offset) is the cell's
+        -- own double click, which edits
+        , Event.custom "dblclick"
+            (Decode.map3 (\x y repeat -> { x = x, y = y, repeat = repeat })
+                (Decode.field "offsetX" Decode.float)
+                (Decode.field "offsetY" Decode.float)
+                modHeld
+                |> Decode.andThen
+                    (\click ->
+                        if click.x < -1 || click.y < -1 then
+                            Decode.fail "the press area around the square: the cell edits"
+
+                        else
+                            Decode.succeed
+                                { message = env.toMsg (FilledDown (fillToBlockEnd env click.repeat))
+                                , stopPropagation = True
+                                , preventDefault = True
+                                }
+                    )
             )
         ]
         []
@@ -3666,6 +3839,10 @@ type alias Env msg =
     -- the row's own text of the cell at a row and a column index (for a paste or a clear,
     -- which leave nothing typed where the text is the row's own)
     , ownAt : Int -> Int -> String
+
+    -- the series a fill drag extends: the source texts of one line read by the column at
+    -- this index (`seriesOf`); called only when a fill is let go, never by the view itself
+    , seriesAt : Int -> List String -> Maybe (Int -> Maybe String)
 
     -- a range as tab-separated text, for the clipboard: called only by the decoder of a
     -- copy or cut (never by the view itself), so a large range costs nothing per view
@@ -3945,7 +4122,7 @@ viewCell env ri key row shownRowSave ci (Column c) =
          -- a mouse let go on a cell fills to that cell (not to the cell of the last view,
          -- which a release in the same frame as the last move has not drawn yet)
          , Internal.attrIf (s.fill /= Nothing && not isEditing)
-            (Event.stopPropagationOn "pointerup" (Decode.lazy (\_ -> Decode.succeed ( fillReleaseAt env { row = key, column = c.id }, True ))))
+            (Event.stopPropagationOn "pointerup" (Decode.map (\message -> ( message, True )) (fillReleaseAt env { row = key, column = c.id })))
 
          -- a second tap on the focused cell (`tap`, from its touch `pointerdown`) edits it
          , Internal.attrIf (s.tap == Just { row = key, column = c.id } && not isEditing)

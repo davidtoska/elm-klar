@@ -142,6 +142,34 @@ The grid is for typing into cells. One way for each job.
   press there is a fill, not a second tap to edit or a range drag, so it is kept small;
   a double click there still edits. The handle is `aria-hidden` and no Tab stop: the
   keys are Mod+D and Mod+R.
+- **Series fill** (Excel, Sheets, AG Grid): a line of the source along the drag (a
+  column dragged down or up, a row dragged left or right) whose texts read as two or
+  more numbers, amounts or dates with one step goes on with that step (1, 2 then 3, 4,
+  5; 10, 20 then 30; dates by their step in days); up or left it counts back (1, 2 up
+  gives 0, -1). Everything else repeats as before: a single value, text, choices, a
+  blank or unreadable cell in the line, values that do not step evenly (no trend fit as
+  Excel does for 1, 2, 4). Detection is pure (`Klar.DataGrid.Series`): numbers are
+  compared and extended at the most decimals the source has (0.1, 0.2 gives 0.3, not
+  0.30000000000000004), amounts in minor units, dates as epoch days. Each column kind
+  reads the texts with its own reading (language, currency) and writes the values as it
+  shows them; a dragged row reads its numbers with the column of its first cell. The
+  rules (`range`, `whole`, `required`) are not consulted: a value of the series is typed
+  text, checked as typed, so one that breaks a rule (a -1 under `range 0 100`) is kept
+  with its problem (rule 7), never clamped or skipped. A modifier toggles: Mod (Ctrl, or
+  Cmd on a Mac) held as the pointer is let go repeats the values instead (one way only:
+  Excel's Ctrl also turns a single number into a +1 series; Klar keeps one rule, a
+  series needs two values). Read when the pointer is let go (`ctrlKey`/`metaKey` of the
+  `pointerup`), so it can be pressed during the drag. Mod+D and Mod+R still copy, as in
+  Excel. One fill, series or not, is one undo step.
+- **Double click on the fill handle** (Excel): fills down as far as the block beside
+  the source goes. The column before the source (else the one after it) is read from
+  the row below the source down to its first blank cell; the source fills down to that
+  row, as one fill (series included, Mod held repeats), one undo step, the range then
+  covering the source and the filled cells. With both neighbours blank in the row below
+  (or the source on the last row) nothing is filled. What the filled cells held is
+  written over (read-only cells skipped), as by a drag. Only a double click on the square itself (`offsetX/Y` not left of or
+  above it): one on the press area reaching into the cell is the cell's own and edits.
+  A finger's double tap also sends `dblclick`; nothing else depends on it.
 
 ## Row saves
 
@@ -235,7 +263,7 @@ rule 8 (one way, `label`/`ariaLabel`, `onChange`).
   Ctrl+End draws the last row); price-list example on the website; generated docs.
 - Since built: ranges, copy and paste as tab-separated text, undo, fill down and right
   (Mod+D, Mod+R), Shift+Space, row saves (`saves`, `onRetrySave`), the read-only marker,
-  drag to select, tap to edit, Tab and Enter inside a range, the fill handle.
-- Later: a date picker, pinned columns, Mod+Space for a column, a double click on the
-  fill handle (fill down as far as the column beside it has data), a fill that continues
-  a series (1, 2, 3 ...) instead of repeating it.
+  drag to select, tap to edit, Tab and Enter inside a range, the fill handle, series
+  fill and a double click on the fill handle.
+- Later: a date picker, pinned columns, Mod+Space for a column, text series ("Item 1",
+  "Item 2"; month names) and trend fill for values that do not step evenly.
