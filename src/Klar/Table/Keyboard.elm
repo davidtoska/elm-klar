@@ -3,13 +3,14 @@ module Klar.Table.Keyboard exposing (..)
 {-| Row keyboard, range selection and control-target event decoders.
 -}
 
+import Array
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Internal.Composition as Composition
 import Klar.Internal.Window as Window
 import Klar.Table.DomIds exposing (rowDomId)
 import Klar.Table.Identity exposing (isJust, keysBetween)
 import Klar.Table.Selection exposing (isLongClientTable, selectAllMsg, selectableKeys)
-import Klar.Table.Types exposing (Ctx, Msg(..), RowInfo)
+import Klar.Table.Types exposing (Ctx, Msg(..), RowInfo, VisualRow(..))
 
 
 {-| The keys a Shift range runs over, in the order of the table: the rows of the
@@ -215,11 +216,40 @@ rowKeyMsg ctx info key shift =
             if ctx.hasExpand && info.expanded && not info.disabled then
                 Just (ctx.toMsg (ExpandToggled info.key))
 
+            else if ctx.grouped then
+                -- as in a tree: from a row to the row of its group
+                groupRowAbove ctx info.index
+                    |> Maybe.map focusRow
+                    |> Maybe.withDefault Nothing
+
             else
                 Nothing
 
         _ ->
             Nothing
+
+
+{-| The drawn index of the group row above a data row, if it is drawn.
+-}
+groupRowAbove : Ctx row msg -> Int -> Maybe Int
+groupRowAbove ctx index =
+    let
+        search position =
+            if position < 0 then
+                Nothing
+
+            else
+                case Array.get position ctx.data.visual of
+                    Just (GroupRow _) ->
+                        Just (ctx.data.first + position)
+
+                    Just (DataRow _) ->
+                        search (position - 1)
+
+                    Nothing ->
+                        Nothing
+    in
+    search (index - ctx.data.first - 1)
 
 
 {-| Keys on a group row: the keys that move between rows, as on any row, and

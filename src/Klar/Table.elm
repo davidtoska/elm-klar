@@ -2166,7 +2166,8 @@ A page holds `pageSize` rows of the open groups and the group rows among them; a
 page that starts inside a group shows its group row again. The pagination and the
 "Showing 1-50 of 980 rows" text count those rows. The table is a tree grid: a
 group row is at level 1 and says whether it is expanded, its rows are at level 2,
-and ArrowRight, ArrowLeft, Enter and Space open and collapse the focused group.
+and ArrowRight, ArrowLeft, Enter and Space open and collapse the focused group; ArrowLeft
+on a row of a group goes to the row of its group.
 Which groups are collapsed is kept in the `State`.
 
 Client mode only (without `server`); a table in server mode ignores it. Works with

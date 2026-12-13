@@ -11,6 +11,7 @@ import Klar.Ids as Ids
 import Klar.Remote as Remote
 import Klar.Table.Columns as Columns
 import Klar.Table.Config as Config
+import Klar.Table.DomIds exposing (rowDomId)
 import Klar.Table.State as State
 import Klar.Table.Types exposing (Attribute, ColumnId(..), Msg, Picked(..), State(..))
 import Klar.Table.Update as Update
@@ -249,4 +250,32 @@ suite =
                                 ()
                         )
                     |> Result.withDefault (Expect.fail "no message")
+        , test "ArrowLeft on a data row goes to the row of its group" <|
+            \_ ->
+                let
+                    rowId =
+                        rowDomId "orders" 3
+
+                    press =
+                        Event.custom "keydown"
+                            (Encode.object
+                                [ ( "key", Encode.string "ArrowLeft" )
+                                , ( "target", Encode.object [ ( "id", Encode.string rowId ) ] )
+                                , ( "ctrlKey", Encode.bool False )
+                                , ( "metaKey", Encode.bool False )
+                                , ( "altKey", Encode.bool False )
+                                , ( "shiftKey", Encode.bool False )
+                                , ( "isComposing", Encode.bool False )
+                                , ( "keyCode", Encode.int 0 )
+                                ]
+                            )
+                in
+                -- # Late, o4, # Open, o1: from o1 (3) to # Open (2)
+                view start
+                    |> Query.fromHtml
+                    |> Query.find [ S.tag "tr", S.id rowId ]
+                    |> Event.simulate press
+                    |> Event.toResult
+                    |> Result.map (\msg -> (\(State model) -> model.activeRow) (Tuple.first (Update.update msg start)))
+                    |> Expect.equal (Ok 2)
         ]
