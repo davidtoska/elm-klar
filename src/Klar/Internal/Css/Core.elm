@@ -102,7 +102,9 @@ css =
   text-underline-offset: 0.15em;
 }
 
-.klar-link:hover { text-decoration-thickness: 2px; }
+@media (hover: hover) {
+  .klar-link:hover { text-decoration-thickness: 2px; }
+}
 
 .klar-code {
   font-family: var(--klar-font-mono);
@@ -392,7 +394,9 @@ css =
     box-shadow var(--klar-dur-fast) var(--klar-ease);
 }
 
-.klar-button:hover { text-decoration: none; }
+@media (hover: hover) {
+  .klar-button:hover { text-decoration: none; }
+}
 
 /* The ring is a box-shadow, which Windows high contrast removes: the outline is
    transparent here and takes a system color there (see the forced-colors block). */
@@ -455,7 +459,9 @@ css =
   padding: 0;
   font-weight: var(--klar-weight);
 }
-.klar-button--link:hover { text-decoration: underline; }
+@media (hover: hover) {
+  .klar-button--link:hover { text-decoration: underline; }
+}
 
 /* A toggle button that is on (Button.pressed True). The quiet looks take the accent
    color, so that it reads as "selected" and not just as "hovered"; the solid look
@@ -466,10 +472,12 @@ css =
   --_fg: var(--klar-primary);
   --_border: var(--klar-primary-border);
 }
-.klar-button--secondary[aria-pressed="true"]:hover,
-.klar-button--ghost[aria-pressed="true"]:hover {
-  --_bg: var(--klar-primary-subtle-hover);
-  --_fg: var(--klar-primary-hover);
+@media (hover: hover) {
+  .klar-button--secondary[aria-pressed="true"]:hover,
+  .klar-button--ghost[aria-pressed="true"]:hover {
+    --_bg: var(--klar-primary-subtle-hover);
+    --_fg: var(--klar-primary-hover);
+  }
 }
 .klar-button--primary[aria-pressed="true"] { --_bg: var(--klar-primary-active); --_border: var(--klar-primary-active); }
 .klar-button--link[aria-pressed="true"] { text-decoration: underline; }
@@ -481,20 +489,26 @@ css =
 .klar-button--tone-danger { --_fg: var(--klar-danger); }
 
 .klar-button--secondary.klar-button--tone-danger { --_border: var(--klar-danger); }
-.klar-button--secondary.klar-button--tone-danger:hover {
-  --_bg: var(--klar-danger-subtle);
-  --_fg: var(--klar-danger-hover);
-  --_border: var(--klar-danger-hover);
+@media (hover: hover) {
+  .klar-button--secondary.klar-button--tone-danger:hover {
+    --_bg: var(--klar-danger-subtle);
+    --_fg: var(--klar-danger-hover);
+    --_border: var(--klar-danger-hover);
+  }
 }
 .klar-button--secondary.klar-button--tone-danger:active { --_bg: var(--klar-danger-border); }
 
-.klar-button--ghost.klar-button--tone-danger:hover {
-  --_bg: var(--klar-danger-subtle);
-  --_fg: var(--klar-danger-hover);
+@media (hover: hover) {
+  .klar-button--ghost.klar-button--tone-danger:hover {
+    --_bg: var(--klar-danger-subtle);
+    --_fg: var(--klar-danger-hover);
+  }
 }
 .klar-button--ghost.klar-button--tone-danger:active { --_bg: var(--klar-danger-border); }
 
-.klar-button--link.klar-button--tone-danger:hover { --_fg: var(--klar-danger-hover); }
+@media (hover: hover) {
+  .klar-button--link.klar-button--tone-danger:hover { --_fg: var(--klar-danger-hover); }
+}
 
 .klar-button--sm { height: var(--klar-control-sm); padding: 0 8px; font-size: var(--klar-text-sm); gap: 5px; }
 .klar-button--lg { height: var(--klar-control-lg); padding: 0 16px; font-size: var(--klar-text-lg); }
@@ -875,7 +889,9 @@ css =
   color: var(--klar-text-secondary);
 }
 
-.klar-alert__close:hover { background: var(--klar-tint-hover); color: var(--klar-text); }
+@media (hover: hover) {
+  .klar-alert__close:hover { background: var(--klar-tint-hover); color: var(--klar-text); }
+}
 
 /* ---- Empty & error states ------------------------------------------- */
 
@@ -958,7 +974,9 @@ css =
   transition: border-color var(--klar-dur-fast) var(--klar-ease), box-shadow var(--klar-dur-fast) var(--klar-ease);
 }
 
-.klar-input:hover { border-color: var(--klar-gray-400); }
+@media (hover: hover) {
+  .klar-input:hover { border-color: var(--klar-gray-400); }
+}
 
 .klar-input:focus-within {
   border-color: var(--klar-focus-color);
@@ -973,7 +991,9 @@ css =
 .klar-input--invalid:focus-within { border-color: var(--klar-danger); box-shadow: var(--klar-focus-ring-danger); }
 
 .klar-input--disabled { background: var(--klar-gray-50); color: var(--klar-text-disabled); cursor: not-allowed; }
-.klar-input--disabled:hover { border-color: var(--klar-border-strong); }
+@media (hover: hover) {
+  .klar-input--disabled:hover { border-color: var(--klar-border-strong); }
+}
 .klar-input--readonly { background: var(--klar-gray-50); }
 
 .klar-input__control {
@@ -1016,7 +1036,9 @@ css =
   touch-action: manipulation;
 }
 
-.klar-input__clear:hover { background: var(--klar-gray-150); color: var(--klar-text); }
+@media (hover: hover) {
+  .klar-input__clear:hover { background: var(--klar-gray-150); color: var(--klar-text); }
+}
 
 /* A finger needs a 24px target; the hit box grows, the circle does not. */
 @media (any-pointer: coarse) {
@@ -1087,7 +1109,9 @@ css =
   transition: background-color var(--klar-dur-fast) var(--klar-ease), border-color var(--klar-dur-fast) var(--klar-ease);
 }
 
-.klar-check:hover .klar-check__box { border-color: var(--klar-primary); }
+@media (hover: hover) {
+  .klar-check:hover .klar-check__box { border-color: var(--klar-primary); }
+}
 
 .klar-check__input:focus-visible + .klar-check__box {
   box-shadow: var(--klar-focus-ring);
@@ -1123,7 +1147,9 @@ css =
 
 .klar-check--disabled { cursor: not-allowed; opacity: 0.55; }
 .klar-check--disabled .klar-check__input { cursor: not-allowed; }
-.klar-check--disabled:hover .klar-check__input:not(:checked) + .klar-check__box { border-color: var(--klar-gray-400); }
+@media (hover: hover) {
+  .klar-check--disabled:hover .klar-check__input:not(:checked) + .klar-check__box { border-color: var(--klar-gray-400); }
+}
 
 .klar-check__text { display: flex; flex-direction: column; gap: 2px; }
 .klar-check__label { color: var(--klar-text); }
@@ -1136,8 +1162,10 @@ css =
 .klar-check--readonly,
 .klar-check--readonly .klar-check__input,
 .klar-check--readonly .klar-check__box { cursor: default; }
-.klar-check--readonly:hover .klar-check__box[aria-checked="false"],
-.klar-check--readonly:not(.klar-check--indeterminate):hover .klar-check__input:not(:checked) + .klar-check__box { border-color: var(--klar-gray-400); }
+@media (hover: hover) {
+  .klar-check--readonly:hover .klar-check__box[aria-checked="false"],
+  .klar-check--readonly:not(.klar-check--indeterminate):hover .klar-check__input:not(:checked) + .klar-check__box { border-color: var(--klar-gray-400); }
+}
 
 .klar-check__box[aria-checked="true"] {
   background: var(--klar-primary);

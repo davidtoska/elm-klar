@@ -9,7 +9,9 @@ css =
     """
 .klar-workflow-node { display:flex; align-items:center; gap:var(--klar-space-3); width:100%; min-width:0; text-align:left; color:var(--klar-text); background:var(--klar-surface); border:1px solid var(--klar-border); border-radius:var(--klar-radius); padding:var(--klar-space-3); font:inherit; }
 button.klar-workflow-node { cursor:pointer; }
-button.klar-workflow-node:hover { border-color:var(--klar-primary); background:var(--klar-surface-hover); }
+@media (hover: hover) {
+  button.klar-workflow-node:hover { border-color:var(--klar-primary); background:var(--klar-surface-hover); }
+}
 button.klar-workflow-node:focus-visible { outline:2px solid var(--klar-primary); outline-offset:2px; }
 .klar-workflow-node--selected { border-color:var(--klar-primary); box-shadow:0 0 0 1px var(--klar-primary-border); }
 .klar-workflow-node__icon { display:flex; align-items:center; justify-content:center; padding:var(--klar-space-2); color:var(--klar-primary); background:var(--klar-primary-subtle); border-radius:var(--klar-radius); }

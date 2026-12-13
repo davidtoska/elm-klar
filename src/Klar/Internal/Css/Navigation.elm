@@ -134,7 +134,9 @@ css =
   text-decoration: none;
 }
 
-.klar-app-shell__brand-link:hover { text-decoration: none; }
+@media (hover: hover) {
+  .klar-app-shell__brand-link:hover { text-decoration: none; }
+}
 
 .klar-app-shell__logo { display: inline-flex; flex: none; color: var(--klar-primary); }
 
@@ -166,9 +168,11 @@ css =
   transition: border-color var(--klar-dur-fast) var(--klar-ease), background-color var(--klar-dur-fast) var(--klar-ease);
 }
 
-.klar-app-shell__search:hover {
-  background: var(--klar-surface);
-  border-color: var(--klar-gray-400);
+@media (hover: hover) {
+  .klar-app-shell__search:hover {
+    background: var(--klar-surface);
+    border-color: var(--klar-gray-400);
+  }
 }
 
 .klar-app-shell__search:focus-visible {
@@ -456,10 +460,12 @@ css =
   transition: background-color var(--klar-dur-fast) var(--klar-ease), color var(--klar-dur-fast) var(--klar-ease);
 }
 
-.klar-side-nav__link:hover {
-  background: var(--klar-gray-100);
-  color: var(--klar-text);
-  text-decoration: none;
+@media (hover: hover) {
+  .klar-side-nav__link:hover {
+    background: var(--klar-gray-100);
+    color: var(--klar-text);
+    text-decoration: none;
+  }
 }
 
 .klar-side-nav__link:focus-visible {
@@ -498,7 +504,9 @@ css =
   color: var(--klar-gray-500);
 }
 
-.klar-side-nav__link:hover .klar-side-nav__icon { color: var(--klar-gray-700); }
+@media (hover: hover) {
+  .klar-side-nav__link:hover .klar-side-nav__icon { color: var(--klar-gray-700); }
+}
 .klar-side-nav__link--current .klar-side-nav__icon,
 .klar-side-nav__link--current:hover .klar-side-nav__icon { color: var(--klar-primary); }
 .klar-side-nav__link--disabled .klar-side-nav__icon { color: var(--klar-text-disabled); }
@@ -971,10 +979,12 @@ css =
   text-decoration: none;
 }
 
-.klar-breadcrumbs__link:hover {
-  background: var(--klar-gray-100);
-  color: var(--klar-primary);
-  text-decoration: none;
+@media (hover: hover) {
+  .klar-breadcrumbs__link:hover {
+    background: var(--klar-gray-100);
+    color: var(--klar-primary);
+    text-decoration: none;
+  }
 }
 
 .klar-breadcrumbs__text { color: var(--klar-text-secondary); }
@@ -1093,7 +1103,9 @@ css =
   transition: color var(--klar-dur-fast) var(--klar-ease), background-color var(--klar-dur-fast) var(--klar-ease);
 }
 
-.klar-tabs__tab:hover { color: var(--klar-text); }
+@media (hover: hover) {
+  .klar-tabs__tab:hover { color: var(--klar-text); }
+}
 
 .klar-tabs__tab:focus-visible {
   outline: 2px solid var(--klar-focus-color);
@@ -1136,7 +1148,9 @@ css =
 .klar-tabs--line .klar-tabs__list { box-shadow: inset 0 -1px 0 var(--klar-border); }
 
 .klar-tabs--line .klar-tabs__tab { border-bottom: 2px solid transparent; }
-.klar-tabs--line .klar-tabs__tab:not(.klar-tabs__tab--disabled):hover { border-bottom-color: var(--klar-gray-300); }
+@media (hover: hover) {
+  .klar-tabs--line .klar-tabs__tab:not(.klar-tabs__tab--disabled):hover { border-bottom-color: var(--klar-gray-300); }
+}
 
 .klar-tabs--line .klar-tabs__tab--active,
 .klar-tabs--line .klar-tabs__tab--active:hover {
@@ -1163,7 +1177,9 @@ css =
 
 .klar-tabs--boxed.klar-tabs--sm .klar-tabs__tab { height: 28px; }
 
-.klar-tabs--boxed .klar-tabs__tab:not(.klar-tabs__tab--disabled):hover { background: var(--klar-gray-100); }
+@media (hover: hover) {
+  .klar-tabs--boxed .klar-tabs__tab:not(.klar-tabs__tab--disabled):hover { background: var(--klar-gray-100); }
+}
 
 .klar-tabs--boxed .klar-tabs__tab--active,
 .klar-tabs--boxed .klar-tabs__tab--active:hover {
@@ -1209,7 +1225,9 @@ css =
   border-inline-end: 2px solid transparent;
 }
 
-.klar-tabs--vertical.klar-tabs--line .klar-tabs__tab:not(.klar-tabs__tab--disabled):hover { border-inline-end-color: var(--klar-gray-300); }
+@media (hover: hover) {
+  .klar-tabs--vertical.klar-tabs--line .klar-tabs__tab:not(.klar-tabs__tab--disabled):hover { border-inline-end-color: var(--klar-gray-300); }
+}
 
 .klar-tabs--vertical.klar-tabs--line .klar-tabs__tab--active,
 .klar-tabs--vertical.klar-tabs--line .klar-tabs__tab--active:hover { border-inline-end-color: var(--klar-primary); }
@@ -1275,7 +1293,9 @@ css =
   transition: background-color var(--klar-dur-fast) var(--klar-ease);
 }
 
-.klar-accordion__header:hover { background: var(--klar-gray-50); }
+@media (hover: hover) {
+  .klar-accordion__header:hover { background: var(--klar-gray-50); }
+}
 
 .klar-accordion__header:focus-visible {
   outline: 2px solid var(--klar-focus-color);
@@ -1571,7 +1591,9 @@ button.klar-stepper__head {
   cursor: pointer;
 }
 
-button.klar-stepper__head:hover:not(:disabled) .klar-stepper__label { text-decoration: underline; }
+@media (hover: hover) {
+  button.klar-stepper__head:hover:not(:disabled) .klar-stepper__label { text-decoration: underline; }
+}
 
 button.klar-stepper__head:focus-visible {
   outline: 2px solid var(--klar-focus-color);

@@ -60,7 +60,9 @@ css =
   cursor: pointer;
   overflow-wrap: anywhere;
 }
-.klar-workbench__title-button:hover { text-decoration: underline; }
+@media (hover: hover) {
+  .klar-workbench__title-button:hover { text-decoration: underline; }
+}
 .klar-workbench__prose { margin: var(--klar-space-2) 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .klar-workbench__meta { color: var(--klar-text-secondary); font-size: var(--klar-text-xs); font-variant-numeric: tabular-nums; }
 .klar-workbench__more { padding: var(--klar-space-3); display: flex; justify-content: center; }
@@ -107,7 +109,9 @@ css =
   cursor: pointer;
   overflow-wrap: anywhere;
 }
-.klar-work-queue__item:hover { background: var(--klar-surface-hover); }
+@media (hover: hover) {
+  .klar-work-queue__item:hover { background: var(--klar-surface-hover); }
+}
 .klar-work-queue__item--selected { background: var(--klar-primary-subtle); border-inline-start-color: var(--klar-primary); }
 .klar-work-queue__summary { color: var(--klar-text-secondary); }
 .klar-work-queue__help { margin: 0; padding: var(--klar-space-3); color: var(--klar-text-secondary); font-size: var(--klar-text-xs); }
@@ -133,7 +137,9 @@ css =
 .klar-conflict-resolver__base,
 .klar-conflict-resolver__choice { min-inline-size: 0; display: flex; flex-direction: column; gap: var(--klar-space-2); padding: var(--klar-space-3); border: 1px solid var(--klar-border); border-radius: var(--klar-radius); background: var(--klar-surface-subtle); }
 .klar-conflict-resolver__choice { cursor: pointer; background: var(--klar-surface); }
-.klar-conflict-resolver__choice:hover { border-color: var(--klar-border-strong); }
+@media (hover: hover) {
+  .klar-conflict-resolver__choice:hover { border-color: var(--klar-border-strong); }
+}
 .klar-conflict-resolver__choice--selected { border-color: var(--klar-primary); background: var(--klar-primary-subtle); }
 .klar-conflict-resolver__value { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--klar-font-mono); font-size: var(--klar-text-sm); }
 .klar-conflict-resolver__value em { color: var(--klar-text-secondary); font-family: var(--klar-font); }

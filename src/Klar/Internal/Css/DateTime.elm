@@ -79,8 +79,10 @@ css =
   cursor: pointer;
 }
 
-.klar-calendar__title:hover {
-  background: var(--klar-gray-100);
+@media (hover: hover) {
+  .klar-calendar__title:hover {
+    background: var(--klar-gray-100);
+  }
 }
 
 .klar-calendar__title:focus-visible,
@@ -133,9 +135,11 @@ css =
   }
 }
 
-.klar-calendar__nav:hover {
-  background: var(--klar-gray-100);
-  color: var(--klar-text);
+@media (hover: hover) {
+  .klar-calendar__nav:hover {
+    background: var(--klar-gray-100);
+    color: var(--klar-text);
+  }
 }
 
 .klar-calendar__nav--disabled,
@@ -279,8 +283,10 @@ css =
   box-shadow: inset 0 0 0 1px var(--klar-primary), inset 0 0 0 2px var(--klar-surface);
 }
 
-.klar-calendar__day--selected:hover {
-  background: var(--klar-primary-hover);
+@media (hover: hover) {
+  .klar-calendar__day--selected:hover {
+    background: var(--klar-primary-hover);
+  }
 }
 
 .klar-calendar__day--preview-end,
@@ -473,8 +479,10 @@ css =
   cursor: pointer;
 }
 
-.klar-calendar__pick:hover {
-  background: var(--klar-gray-100);
+@media (hover: hover) {
+  .klar-calendar__pick:hover {
+    background: var(--klar-gray-100);
+  }
 }
 
 .klar-calendar__pick--today {
@@ -574,11 +582,13 @@ css =
   color: var(--klar-text-secondary);
 }
 
-.klar-datepicker__button:hover,
-.klar-daterange__button:hover,
-.klar-timepicker__button:hover {
-  background: var(--klar-gray-100);
-  color: var(--klar-text);
+@media (hover: hover) {
+  .klar-datepicker__button:hover,
+  .klar-daterange__button:hover,
+  .klar-timepicker__button:hover {
+    background: var(--klar-gray-100);
+    color: var(--klar-text);
+  }
 }
 
 .klar-datepicker__button:disabled,
@@ -962,8 +972,10 @@ css =
   cursor: pointer;
 }
 
-.klar-calendar__today:hover {
-  background: var(--klar-primary-subtle);
+@media (hover: hover) {
+  .klar-calendar__today:hover {
+    background: var(--klar-primary-subtle);
+  }
 }
 
 .klar-calendar__today:focus-visible {
@@ -976,8 +988,10 @@ css =
   cursor: not-allowed;
 }
 
-.klar-calendar__today[aria-disabled="true"]:hover {
-  background: transparent;
+@media (hover: hover) {
+  .klar-calendar__today[aria-disabled="true"]:hover {
+    background: transparent;
+  }
 }
 
 /* ---- Forced colors (high contrast) ------------------------------------

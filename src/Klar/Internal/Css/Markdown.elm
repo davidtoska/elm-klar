@@ -207,7 +207,9 @@ css =
   text-underline-offset: 2px;
 }
 
-.klar-md__link:hover { text-decoration-color: currentColor; }
+@media (hover: hover) {
+  .klar-md__link:hover { text-decoration-color: currentColor; }
+}
 
 .klar-md__external {
   display: inline-block;
@@ -241,7 +243,9 @@ css =
 }
 
 a.klar-md__placeholder { color: var(--klar-text-link); text-decoration: none; }
-a.klar-md__placeholder:hover { border-style: solid; }
+@media (hover: hover) {
+  a.klar-md__placeholder:hover { border-style: solid; }
+}
 
 /* The text was longer than the limit and is cut. */
 .klar-md__notice {
@@ -276,7 +280,9 @@ a.klar-md__placeholder:hover { border-style: solid; }
   transition: border-color var(--klar-dur-fast) var(--klar-ease), box-shadow var(--klar-dur-fast) var(--klar-ease);
 }
 
-.klar-mdeditor:hover { border-color: var(--klar-gray-400); }
+@media (hover: hover) {
+  .klar-mdeditor:hover { border-color: var(--klar-gray-400); }
+}
 
 .klar-mdeditor:focus-within {
   border-color: var(--klar-focus-color);
@@ -295,7 +301,9 @@ a.klar-md__placeholder:hover { border-style: solid; }
   color: var(--klar-text-disabled);
 }
 
-.klar-mdeditor--disabled:hover { border-color: var(--klar-border-strong); }
+@media (hover: hover) {
+  .klar-mdeditor--disabled:hover { border-color: var(--klar-border-strong); }
+}
 
 /* The bar: the tabs (narrow) and the toolbar. */
 .klar-mdeditor__bar {

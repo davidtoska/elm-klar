@@ -59,9 +59,11 @@ css =
   inset: -4px;
 }
 
-.klar-tree-select__toggle:hover {
-  background: var(--klar-gray-150);
-  color: var(--klar-text);
+@media (hover: hover) {
+  .klar-tree-select__toggle:hover {
+    background: var(--klar-gray-150);
+    color: var(--klar-text);
+  }
 }
 
 .klar-tree-select__toggle .klar-icon {

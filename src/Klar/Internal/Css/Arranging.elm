@@ -92,7 +92,9 @@ css =
   cursor: pointer;
 }
 
-.klar-sortable__move:hover { background: var(--klar-surface-hover); color: var(--klar-text); }
+@media (hover: hover) {
+  .klar-sortable__move:hover { background: var(--klar-surface-hover); color: var(--klar-text); }
+}
 
 .klar-sortable__move:focus-visible {
   outline: 2px solid var(--klar-focus-color);
@@ -133,9 +135,11 @@ css =
   -webkit-touch-callout: none;
 }
 
-.klar-sortable__handle:hover {
-  background: var(--klar-gray-150);
-  color: var(--klar-text);
+@media (hover: hover) {
+  .klar-sortable__handle:hover {
+    background: var(--klar-gray-150);
+    color: var(--klar-text);
+  }
 }
 
 .klar-sortable__handle:focus-visible {
@@ -264,9 +268,11 @@ css =
   cursor: not-allowed;
 }
 
-.klar-sortable--disabled .klar-sortable__handle:hover {
-  background: transparent;
-  color: var(--klar-text-muted);
+@media (hover: hover) {
+  .klar-sortable--disabled .klar-sortable__handle:hover {
+    background: transparent;
+    color: var(--klar-text-muted);
+  }
 }
 
 .klar-sortable__empty {

@@ -617,6 +617,22 @@ html:has(.klar-modal-lock) {
     display: block;
     animation: klar-tip-in var(--klar-dur-fast) var(--klar-ease) 450ms backwards;
   }
+
+  /* Hoverable (WCAG 1.4.13): a shown wrapped tip takes the pointer, so moving onto it
+     keeps the wrap hovered (the bubble is a child of the wrap). The bridge below
+     covers the gap between the element and the tip. The keyframes keep it inert while
+     it is still invisible. A `data-tip` tip is a pseudo-element with no room for a
+     bridge, so it stays click-through and is not hoverable. */
+  .klar-tip-wrap:hover > .klar-tip-bubble {
+    pointer-events: auto;
+  }
+}
+
+.klar-tip-bubble::before {
+  content: "";
+  position: absolute;
+  inset: -8px 0;
+  z-index: -1;
 }
 
 [data-tip]:focus-visible::after,
@@ -638,7 +654,7 @@ html:has(.klar-modal-lock) {
 }
 
 @keyframes klar-tip-in {
-  from { opacity: 0; }
+  from { opacity: 0; pointer-events: none; }
   to { opacity: 1; }
 }
 
@@ -755,8 +771,10 @@ html:has(.klar-modal-lock) {
   border-radius: var(--klar-radius);
 }
 
-.klar-context-area:hover {
-  background: var(--klar-surface-hover);
+@media (hover: hover) {
+  .klar-context-area:hover {
+    background: var(--klar-surface-hover);
+  }
 }
 
 .klar-context-area:focus-visible {
@@ -883,9 +901,11 @@ html:has(.klar-modal-lock) {
   color: var(--klar-text-muted);
 }
 
-.klar-palette__clear:hover {
-  background: var(--klar-gray-150);
-  color: var(--klar-text);
+@media (hover: hover) {
+  .klar-palette__clear:hover {
+    background: var(--klar-gray-150);
+    color: var(--klar-text);
+  }
 }
 
 .klar-palette__results {

@@ -38,7 +38,9 @@ css =
 .klar-textarea--sm { --_pad-y: 4px; --_pad-x: 8px; font-size: var(--klar-text-sm); }
 .klar-textarea--lg { --_pad-y: 8px; --_pad-x: 12px; font-size: var(--klar-text-lg); }
 
-.klar-textarea:hover { border-color: var(--klar-gray-400); }
+@media (hover: hover) {
+  .klar-textarea:hover { border-color: var(--klar-gray-400); }
+}
 
 .klar-textarea:focus-within {
   border-color: var(--klar-focus-color);
@@ -54,7 +56,9 @@ css =
 }
 
 .klar-textarea--disabled { background: var(--klar-gray-50); color: var(--klar-text-disabled); cursor: not-allowed; }
-.klar-textarea--disabled:hover { border-color: var(--klar-border-strong); }
+@media (hover: hover) {
+  .klar-textarea--disabled:hover { border-color: var(--klar-border-strong); }
+}
 .klar-textarea--readonly { background: var(--klar-gray-50); }
 
 .klar-textarea__control {
@@ -211,7 +215,9 @@ css =
   border-start-end-radius: calc(var(--klar-radius) - 1px);
   border-end-end-radius: calc(var(--klar-radius) - 1px);
 }
-.klar-number__step:hover:not(:disabled) { background: var(--klar-gray-100); color: var(--klar-text); }
+@media (hover: hover) {
+  .klar-number__step:hover:not(:disabled) { background: var(--klar-gray-100); color: var(--klar-text); }
+}
 .klar-number__step:active:not(:disabled) { background: var(--klar-gray-150); }
 .klar-number__step:disabled { color: var(--klar-text-disabled); cursor: not-allowed; }
 
@@ -239,7 +245,9 @@ css =
   color: var(--klar-text-muted);
 }
 
-.klar-password__toggle:hover:not(:disabled) { background: var(--klar-gray-100); color: var(--klar-text); }
+@media (hover: hover) {
+  .klar-password__toggle:hover:not(:disabled) { background: var(--klar-gray-100); color: var(--klar-text); }
+}
 .klar-password__toggle:disabled { cursor: not-allowed; color: var(--klar-text-disabled); }
 
 .klar-password__meter {
@@ -378,7 +386,9 @@ css =
   transition: transform var(--klar-dur-fast) var(--klar-ease);
 }
 
-.klar-radio:hover .klar-radio__dot { border-color: var(--klar-primary); }
+@media (hover: hover) {
+  .klar-radio:hover .klar-radio__dot { border-color: var(--klar-primary); }
+}
 
 .klar-radio__input:checked + .klar-radio__dot { border-color: var(--klar-primary); }
 .klar-radio__input:checked + .klar-radio__dot::after { transform: scale(1); }
@@ -397,7 +407,9 @@ css =
 
 .klar-radio--disabled { cursor: not-allowed; opacity: 0.55; }
 .klar-radio--disabled .klar-radio__input { cursor: not-allowed; }
-.klar-radio--disabled:hover .klar-radio__dot { border-color: var(--klar-gray-400); }
+@media (hover: hover) {
+  .klar-radio--disabled:hover .klar-radio__dot { border-color: var(--klar-gray-400); }
+}
 .klar-radio--disabled .klar-radio__input:checked + .klar-radio__dot,
 .klar-radio--disabled:hover .klar-radio__input:checked + .klar-radio__dot { border-color: var(--klar-primary); }
 
@@ -409,8 +421,12 @@ css =
    dimmed like disabled ones. */
 .klar-radio--readonly { cursor: default; }
 .klar-radio--readonly .klar-radio__input { cursor: default; }
-.klar-radio--readonly:hover .klar-radio__dot { border-color: var(--klar-gray-400); }
-.klar-radio--readonly:hover .klar-radio__input:checked + .klar-radio__dot { border-color: var(--klar-primary); }
+@media (hover: hover) {
+  .klar-radio--readonly:hover .klar-radio__dot { border-color: var(--klar-gray-400); }
+}
+@media (hover: hover) {
+  .klar-radio--readonly:hover .klar-radio__input:checked + .klar-radio__dot { border-color: var(--klar-primary); }
+}
 
 /* Windows high contrast: the dot, its ring and the focus ring in system colors. */
 @media (forced-colors: active) {
@@ -490,10 +506,14 @@ css =
   transition: transform var(--klar-dur) var(--klar-ease);
 }
 
-.klar-switch:hover .klar-switch__track { background: var(--klar-gray-400); }
+@media (hover: hover) {
+  .klar-switch:hover .klar-switch__track { background: var(--klar-gray-400); }
+}
 
 .klar-switch--on .klar-switch__track { background: var(--klar-primary); }
-.klar-switch--on:hover .klar-switch__track { background: var(--klar-primary-hover); }
+@media (hover: hover) {
+  .klar-switch--on:hover .klar-switch__track { background: var(--klar-primary-hover); }
+}
 .klar-switch--on .klar-switch__thumb { transform: translateX(calc(var(--_w) - var(--_h))); }
 
 .klar-switch__input:focus-visible + .klar-switch__track { box-shadow: var(--klar-focus-ring); }
@@ -502,8 +522,12 @@ css =
 
 .klar-switch--disabled { cursor: not-allowed; opacity: 0.55; }
 .klar-switch--disabled .klar-switch__input { cursor: not-allowed; }
-.klar-switch--disabled:hover .klar-switch__track { background: var(--klar-gray-300); }
-.klar-switch--disabled.klar-switch--on:hover .klar-switch__track { background: var(--klar-primary); }
+@media (hover: hover) {
+  .klar-switch--disabled:hover .klar-switch__track { background: var(--klar-gray-300); }
+}
+@media (hover: hover) {
+  .klar-switch--disabled.klar-switch--on:hover .klar-switch__track { background: var(--klar-primary); }
+}
 
 .klar-switch--loading { cursor: progress; }
 .klar-switch--loading .klar-switch__input { cursor: progress; }
@@ -547,8 +571,12 @@ css =
 .klar-switch--readonly,
 .klar-switch--readonly .klar-switch__input,
 .klar-switch--readonly .klar-switch__track { cursor: default; }
-.klar-switch--readonly:hover .klar-switch__track { background: var(--klar-gray-300); }
-.klar-switch--readonly.klar-switch--on:hover .klar-switch__track { background: var(--klar-primary); }
+@media (hover: hover) {
+  .klar-switch--readonly:hover .klar-switch__track { background: var(--klar-gray-300); }
+}
+@media (hover: hover) {
+  .klar-switch--readonly.klar-switch--on:hover .klar-switch__track { background: var(--klar-primary); }
+}
 .klar-switch__track:focus-visible { outline: none; box-shadow: var(--klar-focus-ring); }
 
 /* Windows high contrast replaces backgrounds and removes shadows, which would
@@ -688,7 +716,9 @@ css =
   box-shadow: var(--klar-shadow-sm);
 }
 
-.klar-slider__input:hover:not(:disabled)::-webkit-slider-thumb { background: var(--klar-primary-subtle); }
+@media (hover: hover) {
+  .klar-slider__input:hover:not(:disabled)::-webkit-slider-thumb { background: var(--klar-primary-subtle); }
+}
 .klar-slider__input:active:not(:disabled)::-webkit-slider-thumb { background: var(--klar-primary-subtle-hover); }
 .klar-slider__input:focus-visible::-webkit-slider-thumb { box-shadow: var(--klar-focus-ring); }
 .klar-slider__input:focus-visible::-moz-range-thumb { box-shadow: var(--klar-focus-ring); }
@@ -965,9 +995,11 @@ css =
   padding: 0;
 }
 
-.klar-segmented__item:hover .klar-segmented__content {
-  background: var(--klar-gray-150);
-  color: var(--klar-text);
+@media (hover: hover) {
+  .klar-segmented__item:hover .klar-segmented__content {
+    background: var(--klar-gray-150);
+    color: var(--klar-text);
+  }
 }
 
 .klar-segmented__input:checked + .klar-segmented__content {
@@ -983,8 +1015,12 @@ css =
 
 .klar-segmented__item--disabled { cursor: not-allowed; opacity: 0.5; }
 .klar-segmented__item--disabled .klar-segmented__input { cursor: not-allowed; }
-.klar-segmented__item--disabled:hover .klar-segmented__content { background: transparent; color: var(--klar-text-secondary); }
-.klar-segmented__item--disabled:hover .klar-segmented__input:checked + .klar-segmented__content { background: var(--klar-surface); color: var(--klar-blue-700); }
+@media (hover: hover) {
+  .klar-segmented__item--disabled:hover .klar-segmented__content { background: transparent; color: var(--klar-text-secondary); }
+}
+@media (hover: hover) {
+  .klar-segmented__item--disabled:hover .klar-segmented__input:checked + .klar-segmented__content { background: var(--klar-surface); color: var(--klar-blue-700); }
+}
 
 .klar-segmented--disabled .klar-segmented__item { cursor: not-allowed; }
 
@@ -992,8 +1028,12 @@ css =
    not dimmed like disabled ones. */
 .klar-segmented__item--readonly,
 .klar-segmented__item--readonly .klar-segmented__input { cursor: default; }
-.klar-segmented__item--readonly:hover .klar-segmented__content { background: transparent; color: var(--klar-text-secondary); }
-.klar-segmented__item--readonly:hover .klar-segmented__input:checked + .klar-segmented__content { background: var(--klar-surface); color: var(--klar-blue-700); }
+@media (hover: hover) {
+  .klar-segmented__item--readonly:hover .klar-segmented__content { background: transparent; color: var(--klar-text-secondary); }
+}
+@media (hover: hover) {
+  .klar-segmented__item--readonly:hover .klar-segmented__input:checked + .klar-segmented__content { background: var(--klar-surface); color: var(--klar-blue-700); }
+}
 
 /* Windows high contrast: the chosen segment is a background and a shadow, which
    the system would take away, so it is drawn in the system's selection colors. */
@@ -1120,7 +1160,9 @@ css =
   transition: border-color var(--klar-dur-fast) var(--klar-ease), background-color var(--klar-dur-fast) var(--klar-ease);
 }
 
-.klar-filedrop__zone:hover { border-color: var(--klar-gray-400); }
+@media (hover: hover) {
+  .klar-filedrop__zone:hover { border-color: var(--klar-gray-400); }
+}
 
 .klar-filedrop--over .klar-filedrop__zone {
   background: var(--klar-primary-subtle);
@@ -1292,9 +1334,11 @@ css =
   transition: background-color var(--klar-dur-fast) var(--klar-ease), border-color var(--klar-dur-fast) var(--klar-ease);
 }
 
-.klar-inline-edit__display:hover {
-  background: var(--klar-gray-50);
-  border-color: var(--klar-border);
+@media (hover: hover) {
+  .klar-inline-edit__display:hover {
+    background: var(--klar-gray-50);
+    border-color: var(--klar-border);
+  }
 }
 
 /* While saving the text keeps its place (and the keyboard focus), but cannot be
@@ -1302,10 +1346,12 @@ css =
 .klar-inline-edit__display--busy,
 .klar-inline-edit__display--disabled { cursor: default; }
 
-.klar-inline-edit__display--busy:hover,
-.klar-inline-edit__display--disabled:hover {
-  background: transparent;
-  border-color: transparent;
+@media (hover: hover) {
+  .klar-inline-edit__display--busy:hover,
+  .klar-inline-edit__display--disabled:hover {
+    background: transparent;
+    border-color: transparent;
+  }
 }
 
 .klar-inline-edit__pencil {
@@ -1357,9 +1403,13 @@ css =
   color: var(--klar-text-muted);
 }
 
-.klar-inline-edit__action:hover { background: var(--klar-gray-100); color: var(--klar-text); }
+@media (hover: hover) {
+  .klar-inline-edit__action:hover { background: var(--klar-gray-100); color: var(--klar-text); }
+}
 .klar-inline-edit__action--save { color: var(--klar-success); }
-.klar-inline-edit__action--save:hover { background: var(--klar-success-subtle); color: var(--klar-green-700); }
+@media (hover: hover) {
+  .klar-inline-edit__action--save:hover { background: var(--klar-success-subtle); color: var(--klar-green-700); }
+}
 
 /* an editor that is open when the field is disabled: its buttons are inert */
 .klar-inline-edit__action:disabled,
@@ -1550,7 +1600,9 @@ css =
   text-decoration: underline;
   cursor: pointer;
 }
-.klar-form-summary__link:hover { color: var(--klar-danger-hover); }
+@media (hover: hover) {
+  .klar-form-summary__link:hover { color: var(--klar-danger-hover); }
+}
 
 /* The region around the status message: it can take focus (Form.focusStatus),
    so the retry button being replaced by "Saving ..." does not drop focus to the page. */

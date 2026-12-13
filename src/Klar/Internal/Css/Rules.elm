@@ -420,7 +420,9 @@ css =
   line-height: 1.5;
 }
 
-.klar-rules__import:hover { border-color: var(--klar-gray-400); }
+@media (hover: hover) {
+  .klar-rules__import:hover { border-color: var(--klar-gray-400); }
+}
 
 .klar-rules__import:focus {
   outline: none;
@@ -508,9 +510,11 @@ css =
   transition: background-color var(--klar-dur-fast) var(--klar-ease), border-color var(--klar-dur-fast) var(--klar-ease);
 }
 
-.klar-filterbar__pill:hover {
-  border-color: var(--klar-gray-400);
-  color: var(--klar-text);
+@media (hover: hover) {
+  .klar-filterbar__pill:hover {
+    border-color: var(--klar-gray-400);
+    color: var(--klar-text);
+  }
 }
 
 .klar-filterbar__pill:focus-visible {
@@ -535,7 +539,9 @@ css =
 }
 
 .klar-filterbar__pill--on .klar-filterbar__pill-check { color: var(--klar-blue-600); }
-.klar-filterbar__pill--on:hover { border-color: var(--klar-blue-400); color: var(--klar-blue-800); }
+@media (hover: hover) {
+  .klar-filterbar__pill--on:hover { border-color: var(--klar-blue-400); color: var(--klar-blue-800); }
+}
 
 /* A preset that does not fit the fields: drawn, but it cannot be turned on */
 .klar-filterbar__pill--invalid,
@@ -607,7 +613,9 @@ css =
   cursor: pointer;
 }
 
-.klar-filterbar__chip-main:hover { background: var(--klar-blue-100); }
+@media (hover: hover) {
+  .klar-filterbar__chip-main:hover { background: var(--klar-blue-100); }
+}
 
 .klar-filterbar__chip-main:focus-visible,
 .klar-filterbar__chip-remove:focus-visible {
@@ -616,7 +624,9 @@ css =
 }
 
 .klar-filterbar__chip-main--static { cursor: default; }
-.klar-filterbar__chip-main--static:hover { background: transparent; }
+@media (hover: hover) {
+  .klar-filterbar__chip-main--static:hover { background: transparent; }
+}
 
 .klar-filterbar__chip-field { color: var(--klar-gray-700); flex: none; }
 .klar-filterbar__chip-op { color: var(--klar-text-muted); flex: none; }
@@ -643,7 +653,9 @@ css =
   color: var(--klar-gray-600);
 }
 
-.klar-filterbar__chip-remove:hover { background: var(--klar-blue-100); color: var(--klar-text); }
+@media (hover: hover) {
+  .klar-filterbar__chip-remove:hover { background: var(--klar-blue-100); color: var(--klar-text); }
+}
 
 .klar-filterbar__chip--open {
   border-color: var(--klar-blue-400);
@@ -657,8 +669,10 @@ css =
 }
 
 .klar-filterbar__chip--incomplete .klar-filterbar__chip-remove { border-left-color: var(--klar-gray-300); }
-.klar-filterbar__chip--incomplete .klar-filterbar__chip-main:hover,
-.klar-filterbar__chip--incomplete .klar-filterbar__chip-remove:hover { background: var(--klar-gray-50); }
+@media (hover: hover) {
+  .klar-filterbar__chip--incomplete .klar-filterbar__chip-main:hover,
+  .klar-filterbar__chip--incomplete .klar-filterbar__chip-remove:hover { background: var(--klar-gray-50); }
+}
 .klar-filterbar__chip--incomplete .klar-filterbar__chip-value { color: var(--klar-text-muted); }
 
 .klar-filterbar__chip--group {
@@ -667,7 +681,9 @@ css =
 }
 
 .klar-filterbar__chip--group .klar-filterbar__chip-remove { border-left-color: var(--klar-border); }
-.klar-filterbar__chip--group .klar-filterbar__chip-remove:hover { background: var(--klar-gray-100); }
+@media (hover: hover) {
+  .klar-filterbar__chip--group .klar-filterbar__chip-remove:hover { background: var(--klar-gray-100); }
+}
 .klar-filterbar__chip--group .klar-filterbar__chip-value { font-weight: var(--klar-weight); }
 
 .klar-filterbar__add .klar-button { border-style: dashed; box-shadow: none; }
@@ -1016,7 +1032,9 @@ css =
   text-align: left;
 }
 
-.klar-savedviews__action:hover { background: var(--klar-gray-100); }
+@media (hover: hover) {
+  .klar-savedviews__action:hover { background: var(--klar-gray-100); }
+}
 
 .klar-savedviews__action:focus-visible {
   outline: 2px solid var(--klar-focus-color);

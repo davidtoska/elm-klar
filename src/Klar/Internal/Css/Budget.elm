@@ -42,7 +42,9 @@ css =
   white-space: nowrap;
 }
 .klar-budget__cell { padding: var(--klar-space-1); border-bottom: 1px solid var(--klar-border); min-width: 8rem; }
-.klar-budget__line:hover .klar-budget__cell { background: var(--klar-surface-subtle); }
+@media (hover: hover) {
+  .klar-budget__line:hover .klar-budget__cell { background: var(--klar-surface-subtle); }
+}
 .klar-budget__cell:first-child { width: 100%; min-width: 12rem; }
 .klar-budget__input {
   display: block;
@@ -56,7 +58,9 @@ css =
   color: var(--klar-text);
   font: inherit;
 }
-.klar-budget__input:hover { background: var(--klar-surface-subtle); border-color: var(--klar-border); }
+@media (hover: hover) {
+  .klar-budget__input:hover { background: var(--klar-surface-subtle); border-color: var(--klar-border); }
+}
 .klar-budget__input[aria-invalid="true"] { border-color: var(--klar-danger); background: var(--klar-danger-subtle); }
 .klar-budget__input:focus-visible { outline: 2px solid var(--klar-primary); outline-offset: -2px; background: var(--klar-surface); }
 .klar-budget__number, .klar-budget__table th.klar-budget__number { text-align: right; font-variant-numeric: tabular-nums; }
@@ -87,9 +91,13 @@ css =
   font: inherit;
   cursor: pointer;
 }
-.klar-budget__remove:hover { color: var(--klar-danger); background: var(--klar-surface-subtle); }
+@media (hover: hover) {
+  .klar-budget__remove:hover { color: var(--klar-danger); background: var(--klar-surface-subtle); }
+}
 .klar-budget__add { color: var(--klar-primary); font-weight: 500; }
-.klar-budget__add:hover { background: var(--klar-surface-subtle); border-color: var(--klar-border); }
+@media (hover: hover) {
+  .klar-budget__add:hover { background: var(--klar-surface-subtle); border-color: var(--klar-border); }
+}
 .klar-budget__remove:focus-visible, .klar-budget__add:focus-visible, .klar-budget__scroll:focus-visible { outline: 2px solid var(--klar-primary); outline-offset: -2px; }
 .klar-budget__error { max-width: 18rem; font-size: var(--klar-text-sm); color: var(--klar-danger); text-align: left; }
 .klar-budget__error:empty { display: none; }

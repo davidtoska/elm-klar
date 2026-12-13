@@ -402,7 +402,9 @@ css =
 }
 
 .klar-permissions__reset * { pointer-events: none; }
-.klar-permissions__reset:hover { background: var(--klar-surface-hover); color: var(--klar-text); }
+@media (hover: hover) {
+  .klar-permissions__reset:hover { background: var(--klar-surface-hover); color: var(--klar-text); }
+}
 
 .klar-permissions__cell--override:hover > .klar-permissions__reset,
 .klar-permissions__cell--override:focus > .klar-permissions__reset { display: inline-flex; }

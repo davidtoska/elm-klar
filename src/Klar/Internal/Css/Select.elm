@@ -62,7 +62,9 @@ css =
 .klar-vlist__item .klar-list-item__main { min-height: 0; height: 100%; }
 
 .klar-vlist--interactive .klar-vlist__item { cursor: pointer; }
-.klar-vlist--interactive .klar-vlist__item:hover { background: var(--klar-surface-hover); }
+@media (hover: hover) {
+  .klar-vlist--interactive .klar-vlist__item:hover { background: var(--klar-surface-hover); }
+}
 
 .klar-vlist__item--selected,
 .klar-vlist--interactive .klar-vlist__item--selected:hover { background: var(--klar-primary-subtle); }

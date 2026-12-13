@@ -223,7 +223,9 @@ css =
 }
 
 .klar-link--standalone { text-decoration: none; }
-.klar-link--standalone:hover { text-decoration: underline; }
+@media (hover: hover) {
+  .klar-link--standalone:hover { text-decoration: underline; }
+}
 
 .klar-link--current,
 .klar-link--current:visited {

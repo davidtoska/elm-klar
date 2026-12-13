@@ -324,7 +324,9 @@ css =
   cursor: pointer;
 }
 
-.klar-diff__fold-button:hover { text-decoration: underline; }
+@media (hover: hover) {
+  .klar-diff__fold-button:hover { text-decoration: underline; }
+}
 
 .klar-diff__fold-button:focus-visible {
   outline: 2px solid var(--klar-focus-color);
@@ -336,7 +338,9 @@ css =
   cursor: default;
 }
 
-.klar-diff__fold-button--static:hover { text-decoration: none; }
+@media (hover: hover) {
+  .klar-diff__fold-button--static:hover { text-decoration: none; }
+}
 
 .klar-diff__fold-label {
   display: inline-flex;
@@ -623,7 +627,9 @@ css =
   cursor: pointer;
 }
 
-.klar-compare__pick:hover { background: var(--klar-surface-hover); color: var(--klar-text); }
+@media (hover: hover) {
+  .klar-compare__pick:hover { background: var(--klar-surface-hover); color: var(--klar-text); }
+}
 
 .klar-compare__pick:focus-visible { outline: 2px solid var(--klar-focus-color); outline-offset: 1px; }
 
@@ -697,10 +703,14 @@ css =
 
 .klar-compare__none-mark { color: var(--klar-text-muted); }
 
-.klar-compare__row:hover > .klar-compare__cell--same,
-.klar-compare__row:hover > .klar-compare__cell--alone { background: var(--klar-surface-hover); }
+@media (hover: hover) {
+  .klar-compare__row:hover > .klar-compare__cell--same,
+  .klar-compare__row:hover > .klar-compare__cell--alone { background: var(--klar-surface-hover); }
+}
 
-.klar-compare__row:hover > .klar-compare__label { background: var(--klar-surface-hover); }
+@media (hover: hover) {
+  .klar-compare__row:hover > .klar-compare__label { background: var(--klar-surface-hover); }
+}
 
 .klar-compare__heading-row { background: var(--klar-gray-50); }
 
