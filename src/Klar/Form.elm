@@ -5,6 +5,7 @@ module Klar.Form exposing
     , submit, finish, submission
     , problems, hasProblems, outside, problem, problemInRow, rejected, reveal, focus, domId, goToProblem
     , currentStep, attempted, advance, back, goTo
+    , edit, left, problemText
     , bind, textInput, textArea, markdownEditor, numberInput, select, multiSelect, radio, switch, checkbox, datePicker, dateRangePicker, moneyInput, maskedInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, stepper, stepBody, summary
     )
 
@@ -276,6 +277,11 @@ at `RuleBuilder.focusId`), and they are then in the summary, the stepper marks a
 # Steps
 
 @docs currentStep, attempted, advance, back, goTo
+
+
+# Your own control
+
+@docs edit, left, problemText
 
 
 # Drawing the form
@@ -1133,3 +1139,57 @@ moves to the step. Put `summary` at the top of every step.
 summary : View msg -> Html msg
 summary =
     Core.summary
+
+
+
+-- YOUR OWN CONTROL
+
+
+{-| A message that puts a value in a field as the user's edit, for a control the
+form has no binding for and that you draw yourself. It does what the form's own
+controls do: the field becomes dirty, a problem the server gave for it goes, and
+its problems show as they would for the form's control of that kind (at once for
+a choice, after `left` for a text). `set` is for loading a record and does none
+of this.
+
+Draw the control with the field's `domId` as its id, so that `focus` and the
+lines of the summary find it, and its problem from `problemText`:
+
+    SegmentedControl.view
+        [ SegmentedControl.label "Priority"
+        , SegmentedControl.id (Form.domId f.priority)
+        , SegmentedControl.options
+            [ SegmentedControl.option Normal "Normal"
+            , SegmentedControl.option Urgent "Urgent"
+            ]
+        , SegmentedControl.selected (Form.get f.priority model.form |> Maybe.withDefault Normal)
+        , SegmentedControl.onChange (\priority -> FormMsg (Form.edit f.priority (Just priority)))
+        , SegmentedControl.errorMaybe (Form.problemText v f.priority)
+        ]
+
+-}
+edit : Field c -> c -> Msg
+edit =
+    Core.editField
+
+
+{-| A message that marks a field as left by the user, so its problems show from
+now on, as the form's own text controls do on blur. Send it from your control's
+blur event; it changes no value.
+
+    TextInput.onBlur (FormMsg (Form.left f.code))
+
+-}
+left : Field c -> Msg
+left =
+    Core.leftField
+
+
+{-| The problem shown at a field in this view, or `Nothing`: the same text the
+form's own control and the summary show, and `Nothing` while the problem is not
+shown yet (the field was not left and the form not submitted). Give it to your
+control's `errorMaybe`.
+-}
+problemText : View msg -> Field c -> Maybe String
+problemText =
+    Core.problemText

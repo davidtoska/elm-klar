@@ -112,6 +112,7 @@ type alias Outside =
 type Msg
     = Typed String String
     | Left String
+    | Edited String Raw
     | SelectMsg String (Select.Msg String)
     | MultiMsg String (MultiSelect.Msg String)
     | NumberMsg String NumberInput.Msg
@@ -2241,6 +2242,14 @@ updateReady declared msg ((State data) as current) =
         Left key ->
             ( touch key current, Cmd.none )
 
+        Edited key raw ->
+            case Dict.get key data.slots of
+                Just old ->
+                    ( moved key old (putRaw raw old) current, Cmd.none )
+
+                Nothing ->
+                    ( current, Cmd.none )
+
         Toggled key value ->
             case Dict.get key data.slots of
                 Just ((SToggle _) as old) ->
@@ -3279,6 +3288,30 @@ on screen.
 focus : Field c -> Cmd Msg
 focus handle =
     focusOn (domId handle)
+
+
+{-| A message that puts a value in a field as the user's edit: the field is dirty,
+the server's problem for it goes, and its problems show as for the form's own
+control of that kind. For a control the application draws itself.
+-}
+editField : Field c -> c -> Msg
+editField (Field field) value =
+    Edited field.key (field.toRaw value)
+
+
+{-| A message that marks a field as left, so that its problems show from now on.
+-}
+leftField : Field c -> Msg
+leftField (Field field) =
+    Left field.key
+
+
+{-| The problem shown at a field in this view, for a control the application
+draws itself.
+-}
+problemText : View msg -> Field c -> Maybe String
+problemText (View view) (Field field) =
+    Dict.get field.key view.byField
 
 
 goToProblem : Form step fields values -> Problem step -> State step -> ( State step, Cmd Msg )

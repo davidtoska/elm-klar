@@ -85,6 +85,11 @@ advance :
 back : Form step fields values -> State step -> ( State step, Cmd Msg )
 goTo : Form step fields values -> step -> State step -> ( State step, Cmd Msg )
 
+-- Your own control
+edit : Field c -> c -> Msg
+left : Field c -> Msg
+problemText : View msg -> Field c -> Maybe String
+
 -- Drawing the form
 bind : Locale.Locale -> (Msg -> msg) -> Form step fields values -> State step -> View msg
 textInput : View msg -> Field String -> List (TextInput.Attribute msg) -> Html msg
@@ -965,6 +970,59 @@ goTo : Form step fields values -> step -> State step -> ( State step, Cmd Msg )
 Goes to a step, for the "Edit" buttons of a review page. Going back is free.
 Going forward checks every step on the way, as the stepper does: it stops at the
 first one with problems, shows them and puts the focus on the summary.
+
+## Your own control
+
+### `edit`
+
+```elm
+edit : Field c -> c -> Msg
+```
+
+A message that puts a value in a field as the user's edit, for a control the
+form has no binding for and that you draw yourself. It does what the form's own
+controls do: the field becomes dirty, a problem the server gave for it goes, and
+its problems show as they would for the form's control of that kind (at once for
+a choice, after `left` for a text). `set` is for loading a record and does none
+of this.
+
+Draw the control with the field's `domId` as its id, so that `focus` and the
+lines of the summary find it, and its problem from `problemText`:
+
+    SegmentedControl.view
+        [ SegmentedControl.label "Priority"
+        , SegmentedControl.id (Form.domId f.priority)
+        , SegmentedControl.options
+            [ SegmentedControl.option Normal "Normal"
+            , SegmentedControl.option Urgent "Urgent"
+            ]
+        , SegmentedControl.selected (Form.get f.priority model.form |> Maybe.withDefault Normal)
+        , SegmentedControl.onChange (\priority -> FormMsg (Form.edit f.priority (Just priority)))
+        , SegmentedControl.errorMaybe (Form.problemText v f.priority)
+        ]
+
+### `left`
+
+```elm
+left : Field c -> Msg
+```
+
+A message that marks a field as left by the user, so its problems show from
+now on, as the form's own text controls do on blur. Send it from your control's
+blur event; it changes no value.
+
+    TextInput.onBlur (FormMsg (Form.left f.code))
+
+### `problemText`
+
+```elm
+problemText : View msg -> Field c -> Maybe String
+```
+
+The problem shown at a field in this view, or `Nothing`: the same text the
+form's own control and the summary show, and `Nothing` while the problem is not
+shown yet (the field was not left and the form not submitted). Give it to your
+control's `errorMaybe`.
 
 ## Drawing the form
 
