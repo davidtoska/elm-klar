@@ -222,6 +222,71 @@ rowKeyMsg ctx info key shift =
             Nothing
 
 
+{-| Keys on a group row: the keys that move between rows, as on any row, and
+ArrowRight (expand), ArrowLeft (collapse), Enter and Space (either).
+-}
+groupRowKeys : Ctx row msg -> Int -> String -> Bool -> msg -> Decoder ( msg, Bool )
+groupRowKeys ctx index domId expanded toggle =
+    Composition.unlessComposing
+        (Decode.map4 (\key command alt shift -> { key = key, command = command, alt = alt, shift = shift })
+            (Decode.field "key" Decode.string)
+            (Decode.map2 (||) (Decode.field "ctrlKey" Decode.bool) (Decode.field "metaKey" Decode.bool))
+            (Decode.field "altKey" Decode.bool)
+            (Decode.field "shiftKey" Decode.bool)
+            |> Decode.andThen
+                (\event ->
+                    let
+                        info =
+                            { index = index
+                            , key = ""
+                            , domId = domId
+                            , disabled = True
+                            , selected = False
+                            , expanded = expanded
+                            , click = Nothing
+                            , menu = Nothing
+                            , menuTrigger = ""
+                            }
+
+                        answer =
+                            if event.command || event.alt then
+                                Nothing
+
+                            else
+                                case event.key of
+                                    "ArrowRight" ->
+                                        if expanded then
+                                            Just (ctx.toMsg NoOp)
+
+                                        else
+                                            Just toggle
+
+                                    "ArrowLeft" ->
+                                        if expanded then
+                                            Just toggle
+
+                                        else
+                                            Just (ctx.toMsg NoOp)
+
+                                    "Enter" ->
+                                        Just toggle
+
+                                    " " ->
+                                        Just toggle
+
+                                    _ ->
+                                        rowKeyMsg ctx info event.key event.shift
+                    in
+                    case answer of
+                        Just msg ->
+                            Decode.succeed ( msg, True )
+
+                        Nothing ->
+                            Decode.fail "unhandled key"
+                )
+        )
+
+
 {-| A row click, unless it started on a control inside the row (a button, a
 link, a checkbox, a menu, an inline action).
 -}

@@ -64,6 +64,9 @@ type alias Texts =
     , actions : String
     , details : String
     , showDetails : String -> String
+    , groupRows : Int -> String
+    , expandGroup : String -> String
+    , collapseGroup : String -> String
     , hideDetails : String -> String
     , sortHint : String
     , multiSortHint : String
@@ -209,6 +212,17 @@ texts loc =
             , actions = "Handlinger"
             , details = "Detaljer"
             , showDetails = \name -> "Vis detaljer for " ++ name
+            , groupRows =
+                \count ->
+                    String.fromInt count
+                        ++ (if count == 1 then
+                                " rad"
+
+                            else
+                                " rader"
+                           )
+            , expandGroup = \title -> "Vis gruppen " ++ title
+            , collapseGroup = \title -> "Skjul gruppen " ++ title
             , hideDetails = \name -> "Skjul detaljer for " ++ name
             , resizeColumn = \title -> "Endre bredden på kolonnen " ++ title
             , columnMenu = \title -> "Valg for kolonnen " ++ title
@@ -354,6 +368,17 @@ texts loc =
             , actions = "Actions"
             , details = "Details"
             , showDetails = \name -> "Show details for " ++ name
+            , groupRows =
+                \count ->
+                    String.fromInt count
+                        ++ (if count == 1 then
+                                " row"
+
+                            else
+                                " rows"
+                           )
+            , expandGroup = \title -> "Expand group " ++ title
+            , collapseGroup = \title -> "Collapse group " ++ title
             , hideDetails = \name -> "Hide details for " ++ name
             , resizeColumn = \title -> "Resize column " ++ title
             , columnMenu = \title -> "Options for column " ++ title

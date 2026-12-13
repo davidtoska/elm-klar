@@ -157,7 +157,8 @@ view toMsg attributes (State model) =
                        else
                         0
                       )
-            , interactiveRows = isJust config.onRowClick || hasSelect || hasExpand || hasMenu
+            , interactiveRows = isJust config.onRowClick || hasSelect || hasExpand || hasMenu || not (Array.isEmpty data.visual)
+            , grouped = not (Array.isEmpty data.visual)
             , activeRow =
                 if model.activeRow < rowCount then
                     model.activeRow

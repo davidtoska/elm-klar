@@ -264,7 +264,7 @@ virtual =
 
 
 {-| Groups the rows of a client table by the text of a column, one level. Not
-public yet: the group rows are not drawn.
+public yet: paging counts group rows against `Data.total` (see PLAN T415).
 -}
 groupBy : ColumnId -> Attribute id row msg
 groupBy (ColumnId colId) =

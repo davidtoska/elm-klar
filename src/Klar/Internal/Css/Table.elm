@@ -702,6 +702,33 @@ css =
 .klar-table__expand .klar-icon { transition: transform var(--klar-dur) var(--klar-ease); }
 .klar-table__expand--open .klar-icon { transform: rotate(90deg); }
 
+/* A group row of a grouped table (groupBy): one cell over every column, with the toggle,
+   the group's name and its number of rows, one line high (a table that scrolls counts it as
+   a row of the row height). */
+.klar-table__group-row { background: var(--klar-surface-subtle); cursor: pointer; }
+.klar-table__group { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.klar-table__group-inner { display: flex; align-items: center; gap: var(--klar-space-2); min-width: 0; }
+.klar-table__group-title { font-weight: var(--klar-weight-bold); overflow: hidden; text-overflow: ellipsis; }
+.klar-table__group-count { color: var(--klar-text-secondary); }
+
+.klar-table__group-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--klar-radius);
+  background: transparent;
+  color: var(--klar-text-secondary);
+  cursor: pointer;
+}
+
+.klar-table__group-toggle:hover { background: var(--klar-gray-150); color: var(--klar-text); }
+.klar-table__group-toggle .klar-icon { transform: rotate(90deg); transition: transform var(--klar-dur) var(--klar-ease); }
+.klar-table__group-row--collapsed .klar-table__group-toggle .klar-icon { transform: none; }
+
 .klar-table__td--menu,
 .klar-table__th--menu {
   padding: 0 var(--klar-space-1);

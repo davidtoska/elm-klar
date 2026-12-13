@@ -3,6 +3,7 @@ module Klar.Table.Body exposing (..)
 {-| Loading, empty, failed and data bodies, keyed rows, details and cells.
 -}
 
+import Array
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
@@ -23,11 +24,11 @@ import Klar.Settings as Settings
 import Klar.Skeleton as Skeleton
 import Klar.Table.DomIds exposing (detailDomId, rowDomId, scrollDomId)
 import Klar.Table.Identity exposing (isJust)
-import Klar.Table.Keyboard exposing (ignoreControls, rangeMsg, rowContextMenu, rowKeys, startsOnControl)
+import Klar.Table.Keyboard exposing (groupRowKeys, ignoreControls, rangeMsg, rowContextMenu, rowKeys, startsOnControl)
 import Klar.Table.Layout exposing (dataCellClasses, gridPart, isFiltered, isTreegrid, pinLeft, pinStyle, selectWidth, systemCells, systemPinStyle)
 import Klar.Table.Selection exposing (isPicked, rowIsDisabled)
 import Klar.Table.Toolbar exposing (resetFiltersButton)
-import Klar.Table.Types exposing (ColumnConfig, Ctx, DataStatus(..), Msg(..))
+import Klar.Table.Types exposing (ColumnConfig, Ctx, DataStatus(..), Msg(..), VisualRow(..))
 import Klar.Table.Window exposing (virtualWindow)
 import Set exposing (Set)
 
@@ -63,14 +64,134 @@ viewBody ctx =
                 ]
 
             Ready ->
-                if List.isEmpty ctx.data.pageRows then
+                if noRowsDrawn ctx then
                     [ ( "state-empty", stateRow ctx (viewEmpty ctx) ) ]
 
                 else
-                    ctx.data.pageRows
-                        |> List.indexedMap (\i row -> viewRowAndDetail ctx (ctx.data.first + i) row)
-                        |> List.concat
+                    List.concatMap Tuple.second (drawnRows ctx)
         )
+
+
+{-| Nothing to draw: no data rows, and in a grouped table no group rows either (a
+table whose groups are all collapsed still draws them).
+-}
+noRowsDrawn : Ctx row msg -> Bool
+noRowsDrawn ctx =
+    if ctx.grouped then
+        Array.isEmpty ctx.data.visual
+
+    else
+        List.isEmpty ctx.data.pageRows
+
+
+{-| The rows drawn, each with its index among the rows of the table (what the keys
+move over): the data rows of the page or the window, and in a grouped table the
+group rows between them.
+-}
+drawnRows : Ctx row msg -> List ( Int, List ( String, Html msg ) )
+drawnRows ctx =
+    if ctx.grouped then
+        let
+            step entry ( index, rows, acc ) =
+                case ( entry, rows ) of
+                    ( GroupRow group, _ ) ->
+                        ( index + 1, rows, ( index, [ viewGroupRow ctx index group ] ) :: acc )
+
+                    ( DataRow _, row :: rest ) ->
+                        ( index + 1, rest, ( index, viewRowAndDetail ctx index row ) :: acc )
+
+                    ( DataRow _, [] ) ->
+                        ( index, rows, acc )
+
+            ( _, _, drawn ) =
+                Array.foldl step ( ctx.data.first, ctx.data.pageRows, [] ) ctx.data.visual
+        in
+        List.reverse drawn
+
+    else
+        List.indexedMap (\i row -> ( ctx.data.first + i, viewRowAndDetail ctx (ctx.data.first + i) row )) ctx.data.pageRows
+
+
+{-| The row of a group: its name and number of rows, with a button that collapses
+and expands it. In the tree grid it is a row of level 1 that says whether it is
+expanded; the data rows under it are of level 2. ArrowRight and ArrowLeft, Enter and
+Space expand and collapse it.
+-}
+viewGroupRow : Ctx row msg -> Int -> { key : String, title : String, count : Int, collapsed : Bool } -> ( String, Html msg )
+viewGroupRow ctx index group =
+    let
+        domId =
+            rowDomId ctx.model.id index
+
+        toggle =
+            ctx.toMsg (GroupToggled group.key)
+
+        title =
+            if String.isEmpty (String.trim group.title) then
+                "–"
+
+            else
+                group.title
+    in
+    ( "group-" ++ group.key
+    , Html.tr
+        [ Internal.cls
+            [ "klar-table__row"
+            , "klar-table__group-row"
+            , if group.collapsed then
+                "klar-table__group-row--collapsed"
+
+              else
+                ""
+            ]
+        , Attr.id domId
+        , Attr.attribute "aria-rowindex" (String.fromInt (ctx.data.offset + index + 2))
+        , gridPart ctx "row"
+        , Attr.attribute "aria-level" "1"
+        , Attr.attribute "aria-expanded"
+            (if group.collapsed then
+                "false"
+
+             else
+                "true"
+            )
+        , Attr.tabindex
+            (if index == ctx.activeRow then
+                0
+
+             else
+                -1
+            )
+        , Event.on "focusin" (Decode.succeed (ctx.toMsg (RowFocused index)))
+        , Event.preventDefaultOn "keydown" (groupRowKeys ctx index domId (not group.collapsed) toggle)
+        , Event.on "click" (ignoreControls toggle)
+        ]
+        [ Html.td
+            [ Internal.cls [ "klar-table__td", "klar-table__group" ]
+            , gridPart ctx "gridcell"
+            , Attr.colspan ctx.colCount
+            ]
+            [ Html.div [ Internal.cls [ "klar-table__group-inner" ] ]
+                [ Html.button
+                    [ Internal.cls [ "klar-table__group-toggle" ]
+                    , Attr.type_ "button"
+                    , Attr.tabindex -1
+                    , Attr.attribute "aria-label"
+                        (if group.collapsed then
+                            ctx.t.expandGroup title
+
+                         else
+                            ctx.t.collapseGroup title
+                        )
+                    , Event.on "click" (Decode.succeed toggle)
+                    ]
+                    [ Icon.sized Icon.Small Icon.chevronRight ]
+                , Html.span [ Internal.cls [ "klar-table__group-title" ] ] [ Html.text title ]
+                , Html.span [ Internal.cls [ "klar-table__group-count" ] ] [ Html.text (ctx.t.groupRows group.count) ]
+                ]
+            ]
+        ]
+    )
 
 
 {-| The bodies of the table: one, or for a table that scrolls the empty room
@@ -79,17 +200,19 @@ below them.
 -}
 viewBodies : Ctx row msg -> List ( String, Html msg )
 viewBodies ctx =
-    if ctx.config.virtual && ctx.data.status == Ready && not (List.isEmpty ctx.data.pageRows) then
+    if ctx.config.virtual && ctx.data.status == Ready && not (noRowsDrawn ctx) then
         let
+            drawn =
+                drawnRows ctx
+
             after =
-                ctx.data.rowCount - ctx.data.first - List.length ctx.data.pageRows
+                ctx.data.rowCount - ctx.data.first - List.length drawn
 
             chunk =
                 virtualWindow.chunk
 
             chunks =
-                ctx.data.pageRows
-                    |> List.indexedMap (\i row -> ( ctx.data.first + i, row ))
+                drawn
                     |> List.foldr
                         (\( index, row ) groups ->
                             case groups of
@@ -112,7 +235,7 @@ viewBodies ctx =
                     ( "chunk-" ++ String.fromInt number
                     , Html.Keyed.node "tbody"
                         [ Internal.cls [ "klar-table__body" ] ]
-                        (List.concatMap (\( index, row ) -> viewRowAndDetail ctx index row) members)
+                        (List.concatMap Tuple.second members)
                     )
                 )
                 chunks
@@ -274,7 +397,15 @@ viewRowAndDetail ctx index row =
                     , gridPart ctx "row"
 
                     -- in the tree grid the details are the child of their row
-                    , Internal.attrIf (isTreegrid ctx) (Attr.attribute "aria-level" "2")
+                    , Internal.attrIf (isTreegrid ctx)
+                        (Attr.attribute "aria-level"
+                            (if ctx.grouped then
+                                "3"
+
+                             else
+                                "2"
+                            )
+                        )
                     ]
                     [ Html.td
                         [ Internal.cls [ "klar-table__detail" ]
@@ -614,8 +745,16 @@ viewRow ctx index row key expanded =
 
                   -- a tree grid tells on the row whether its details are open; a
                   -- disabled row cannot open them, so it says nothing (unless they are open)
-                  , Internal.attrIf (isTreegrid ctx) (Attr.attribute "aria-level" "1")
-                  , Internal.attrIf (isTreegrid ctx && (expanded || not disabled))
+                  , Internal.attrIf (isTreegrid ctx)
+                        (Attr.attribute "aria-level"
+                            (if ctx.grouped then
+                                "2"
+
+                             else
+                                "1"
+                            )
+                        )
+                  , Internal.attrIf (isTreegrid ctx && ctx.hasExpand && (expanded || not disabled))
                         (Attr.attribute "aria-expanded"
                             (if expanded then
                                 "true"

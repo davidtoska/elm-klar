@@ -407,6 +407,9 @@ type alias Ctx row msg =
     , pinOffsets : Array Int
     , colCount : Int
     , interactiveRows : Bool
+
+    -- the rows are grouped (`Data.visual` holds group rows)
+    , grouped : Bool
     , activeRow : Int
     , rowCount : Int
     , pageKeys : List String

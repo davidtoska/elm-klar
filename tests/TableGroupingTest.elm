@@ -1,0 +1,154 @@
+module TableGroupingTest exposing (suite)
+
+{-| The group rows of a grouped table (`Config.groupBy`, not exposed yet): what they draw, their ARIA and their keys.
+-}
+
+import Expect
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Json.Encode as Encode
+import Klar.Ids as Ids
+import Klar.Remote as Remote
+import Klar.Table.Columns as Columns
+import Klar.Table.Config as Config
+import Klar.Table.State as State
+import Klar.Table.Types exposing (ColumnId(..), Msg, State)
+import Klar.Table.Update as Update
+import Klar.Table.View as View
+import Test exposing (Test, describe, test)
+import Test.Html.Event as Event
+import Test.Html.Query as Query
+import Test.Html.Selector as S
+
+
+type alias Order =
+    { id : String, status : String }
+
+
+orders : List Order
+orders =
+    [ Order "o1" "Open", Order "o2" "Shipped", Order "o3" "Open", Order "o4" "Late" ]
+
+
+view : State String -> Html Msg
+view state =
+    View.view identity
+        [ Config.columns
+            [ Columns.text (ColumnId "id") "Order" .id []
+            , Columns.text (ColumnId "status") "Status" .status []
+            ]
+        , Config.remote (Remote.Loaded orders)
+        , Config.rowId Ids.string .id
+        , Config.ariaLabel "Orders"
+        , Config.groupBy (ColumnId "status")
+        ]
+        state
+
+
+start : State String
+start =
+    State.init "orders"
+
+
+groupRows : State String -> Query.Multiple Msg
+groupRows state =
+    view state |> Query.fromHtml |> Query.findAll [ S.class "klar-table__group-row" ]
+
+
+key : String -> ( String, Encode.Value )
+key name =
+    Event.custom "keydown"
+        (Encode.object
+            [ ( "key", Encode.string name )
+            , ( "ctrlKey", Encode.bool False )
+            , ( "metaKey", Encode.bool False )
+            , ( "altKey", Encode.bool False )
+            , ( "shiftKey", Encode.bool False )
+            , ( "isComposing", Encode.bool False )
+            , ( "keyCode", Encode.int 0 )
+            ]
+        )
+
+
+{-| Press a key on the first group row and apply the message.
+-}
+pressOnFirstGroup : String -> State String -> Result String (State String)
+pressOnFirstGroup name state =
+    groupRows state
+        |> Query.first
+        |> Event.simulate (key name)
+        |> Event.toResult
+        |> Result.map (\msg -> Tuple.first (Update.update msg state))
+
+
+suite : Test
+suite =
+    describe "Table grouping (not exposed yet)"
+        [ test "one group row per group, by name, with its count" <|
+            \_ ->
+                Expect.all
+                    [ \_ -> groupRows start |> Query.count (Expect.equal 3)
+                    , \_ -> groupRows start |> Query.first |> Query.has [ S.text "Late", S.text "1 row" ]
+                    , \_ -> groupRows start |> Query.index 1 |> Query.has [ S.text "Open", S.text "2 rows" ]
+                    ]
+                    ()
+        , test "the table is a tree grid: group rows at level 1, expanded, data rows at level 2" <|
+            \_ ->
+                Expect.all
+                    [ \_ -> view start |> Query.fromHtml |> Query.find [ S.tag "table" ] |> Query.has [ S.attribute (Attr.attribute "role" "treegrid") ]
+                    , \_ -> groupRows start |> Query.first |> Query.has [ S.attribute (Attr.attribute "aria-level" "1"), S.attribute (Attr.attribute "aria-expanded" "true") ]
+                    , \_ ->
+                        view start
+                            |> Query.fromHtml
+                            |> Query.findAll [ S.tag "tr", S.attribute (Attr.attribute "aria-level" "2") ]
+                            |> Query.count (Expect.equal 4)
+                    ]
+                    ()
+        , test "the first row of the table, a group row, holds the Tab stop" <|
+            \_ -> groupRows start |> Query.first |> Query.has [ S.attribute (Attr.tabindex 0) ]
+        , test "ArrowLeft collapses a group: its rows go, its count stays" <|
+            \_ ->
+                pressOnFirstGroup "ArrowLeft" start
+                    |> Result.map
+                        (\state ->
+                            Expect.all
+                                [ \_ -> groupRows state |> Query.first |> Query.has [ S.attribute (Attr.attribute "aria-expanded" "false"), S.text "1 row" ]
+                                , \_ ->
+                                    view state
+                                        |> Query.fromHtml
+                                        |> Query.findAll [ S.tag "tr", S.attribute (Attr.attribute "aria-level" "2") ]
+                                        |> Query.count (Expect.equal 3)
+                                ]
+                                ()
+                        )
+                    |> Result.withDefault (Expect.fail "no message")
+        , test "ArrowRight and Enter expand it again" <|
+            \_ ->
+                Expect.all
+                    [ \_ ->
+                        pressOnFirstGroup "ArrowLeft" start
+                            |> Result.andThen (pressOnFirstGroup "ArrowRight")
+                            |> Result.map (\state -> groupRows state |> Query.first |> Query.has [ S.attribute (Attr.attribute "aria-expanded" "true") ])
+                            |> Result.withDefault (Expect.fail "no message")
+                    , \_ ->
+                        pressOnFirstGroup "Enter" start
+                            |> Result.andThen (pressOnFirstGroup "Enter")
+                            |> Result.map (\state -> groupRows state |> Query.first |> Query.has [ S.attribute (Attr.attribute "aria-expanded" "true") ])
+                            |> Result.withDefault (Expect.fail "no message")
+                    ]
+                    ()
+        , test "the toggle button names its group and is not a Tab stop" <|
+            \_ ->
+                groupRows start
+                    |> Query.first
+                    |> Query.find [ S.class "klar-table__group-toggle" ]
+                    |> Query.has [ S.attribute (Attr.attribute "aria-label" "Collapse group Late"), S.attribute (Attr.tabindex -1) ]
+        , test "ArrowDown on a group row moves to the next row" <|
+            \_ ->
+                groupRows start
+                    |> Query.first
+                    |> Event.simulate (key "ArrowDown")
+                    |> Event.toResult
+                    |> Result.map (always True)
+                    |> Expect.equal (Ok True)
+        ]

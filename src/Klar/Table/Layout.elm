@@ -31,6 +31,17 @@ menuWidth =
     48
 
 
+{-| The rows drawn: the data rows, and in a grouped table the group rows too.
+-}
+drawnCount : Ctx row msg -> Int
+drawnCount ctx =
+    if ctx.grouped then
+        Array.length ctx.data.visual
+
+    else
+        List.length ctx.data.pageRows
+
+
 {-| In a table that scrolls: is the row that has the tab stop out of the drawn rows?
 -}
 activeRowHidden : Ctx row msg -> Bool
@@ -41,7 +52,7 @@ activeRowHidden ctx =
         == Ready
         && ctx.data.rowCount
         > 0
-        && (ctx.activeRow < ctx.data.first || ctx.activeRow >= ctx.data.first + List.length ctx.data.pageRows)
+        && (ctx.activeRow < ctx.data.first || ctx.activeRow >= ctx.data.first + drawnCount ctx)
 
 
 {-| The scroll area itself got the focus (Tab reached it): focus goes on to the row
@@ -451,7 +462,7 @@ a screen reader in a grid gives up reading the table cell by cell in browse mode
 -}
 isTreegrid : Ctx row msg -> Bool
 isTreegrid ctx =
-    ctx.interactiveRows && ctx.hasExpand
+    ctx.interactiveRows && (ctx.hasExpand || ctx.grouped)
 
 
 {-| Where a data column is pinned, by its index among the visible columns.
