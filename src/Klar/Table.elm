@@ -11,7 +11,7 @@ module Klar.Table exposing
     , selectable, bulkActions, rowActions, onRowClick, currentRow, expandedRow, rowTone, rowDisabled
     , onRefresh, onRetry, emptyState
     , toolbarActions, exportCsv, csvSeparator, columnChooser, densityToggle
-    , pageSizes, rangeText, unpaged, virtual, resizable, columnMenu, zebra, maxHeight, fillHeight
+    , pageSizes, rangeText, unpaged, virtual, groupBy, resizable, columnMenu, zebra, maxHeight, fillHeight
     , Rows, prepareRows, rowsArray, remotePrepared
     , Column, text, int, float, money, date, maybeDate, badge, status, bool, custom, actions
     , ColumnAttribute, width, minWidth, alignRight, alignCenter, pinned, pinnedEnd, hiddenByDefault, alwaysVisible, wrap, noTooltip, cell, hint
@@ -478,7 +478,7 @@ search, filters, page) is kept apart, with `query`.
 
 # Pagination and layout
 
-@docs pageSizes, rangeText, unpaged, virtual, resizable, columnMenu, zebra, maxHeight, fillHeight
+@docs pageSizes, rangeText, unpaged, virtual, groupBy, resizable, columnMenu, zebra, maxHeight, fillHeight
 
 
 # Many rows
@@ -2151,6 +2151,37 @@ in view, so a page can be a few hundred rows.
 virtual : Attribute id row msg
 virtual =
     fromCoreAttribute Config.virtual
+
+
+{-| Groups the rows by the text of a column (orders by status): each group gets a
+row of its own with its name and its number of rows, and a button that collapses
+and opens it. One level; the column may be hidden. The groups come in the order
+of the user's sort when it is on that column, otherwise by name; the rows of a
+group keep the user's sort. Filters and the search apply first, so a group with
+no matching row is not shown.
+
+A page holds `pageSize` rows of the open groups and the group rows among them; a
+page that starts inside a group shows its group row again. The pagination and the
+"Showing 1-50 of 980 rows" text count those rows. The table is a tree grid: a
+group row is at level 1 and says whether it is expanded, its rows are at level 2,
+and ArrowRight, ArrowLeft, Enter and Space open and collapse the focused group.
+Which groups are collapsed is kept in the `State`.
+
+Client mode only (without `server`); a table in server mode ignores it. Works with
+`virtual`.
+
+    Table.view TableMsg
+        [ Table.columns columns
+        , Table.remote model.orders
+        , Table.rowId Ids.string .id
+        , Table.groupBy (Table.columnId "status")
+        ]
+        model.table
+
+-}
+groupBy : ColumnId -> Attribute id row msg
+groupBy arg1 =
+    fromCoreAttribute (Config.groupBy (unwrapColumnId arg1))
 
 
 {-| Lets the user change the width of a column: every column gets a handle at the

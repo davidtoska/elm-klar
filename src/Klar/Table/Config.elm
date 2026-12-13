@@ -263,8 +263,8 @@ virtual =
     Attribute (\config -> { config | virtual = True })
 
 
-{-| Groups the rows of a client table by the text of a column, one level. Not
-public yet: paging counts group rows against `Data.total` (see PLAN T415).
+{-| Groups the rows of a client table by the text of a column, one level
+(`Klar.Table.groupBy`; the paging is in `Processing.groupedPage`).
 -}
 groupBy : ColumnId -> Attribute id row msg
 groupBy (ColumnId colId) =
