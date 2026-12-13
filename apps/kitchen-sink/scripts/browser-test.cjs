@@ -221,22 +221,30 @@ fs.mkdirSync(screenshots,{recursive:true});
     await page.getByText('Event persisted in SQLite',{exact:true}).waitFor();
   });
   await test('tabs accordion and history',async()=>{
-    await go('Structure');
+    // The app restores the saved note with a late reply, and Elm renders in animation frames: both are awaited as observable
+    // conditions, never assumed. The reply is registered before the navigation so it cannot be missed.
+    const restored=page.waitForResponse(r=>r.url().endsWith('/api/documents/playground')&&r.request().method()==='GET');
+    await go('Structure');await restored;
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
     await page.locator('#component-Tabs').getByRole('tab',{name:'History',exact:true}).click();
     await page.getByText('Shipment history',{exact:true}).waitFor();
     await page.locator('#component-Accordion').getByRole('button',{name:'Shipping',exact:true}).click();
     await page.getByText('Delivery in two days.',{exact:true}).waitFor();
     const history=page.locator('#component-History');
-    // The app restores the saved note asynchronously. Wait until the field shows the stored value, otherwise a late restore
-    // reply can replace the note between reading `before` and Undo (the app deliberately keeps edits that already have undo steps).
-    const stored=await (await page.request.get(base+'/api/documents/playground')).json().catch(()=>({}));
-    if(typeof stored.note==='string') await page.waitForFunction(note=>[...document.querySelectorAll('#component-History input')].some(i=>i.value===note),stored.note);
-    const before=await history.getByRole('textbox').inputValue();
-    await history.getByRole('textbox').fill('Edited history note');
-    await history.getByRole('button',{name:/Undo/}).click();
-    assert.equal(await history.getByRole('textbox').inputValue(),before);
-    await history.getByRole('button',{name:/Redo/}).click();
-    assert.equal(await history.getByRole('textbox').inputValue(),'Edited history note');
+    const field=history.getByRole('textbox');
+    const shows=async(expected,step)=>{
+      // Poll the field: the click returns before Elm has rendered the new state.
+      try{await page.waitForFunction(([note])=>document.querySelector('#component-History input')?.value===note,[expected],{timeout:5000})}
+      catch{assert.equal(await field.inputValue(),expected,step)}
+    };
+    const before=await field.inputValue();
+    await field.fill('Edited history note');
+    await shows('Edited history note','after fill');
+    // aria-disabled buttons keep their place, so wait until the state allows the step before pressing.
+    await history.getByRole('button',{name:/Undo/}).and(page.locator(':not([aria-disabled=true])')).click();
+    await shows(before,'after Undo');
+    await history.getByRole('button',{name:/Redo/}).and(page.locator(':not([aria-disabled=true])')).click();
+    await shows('Edited history note','after Redo');
   });
   await test('dirty draft guard stays and leaves',async()=>{
     await go('Structure');
