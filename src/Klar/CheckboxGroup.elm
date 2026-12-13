@@ -228,9 +228,11 @@ errorMaybe maybe =
     updateField (Field.setError maybe)
 
 
-{-| Marks the group as required with a `*` after the legend. It is a visual mark
-and checks nothing: ARIA has no required state for a group of checkboxes, so
-tell screen reader users in the `hint` too ("Choose at least one").
+{-| Marks the group as required with a `*` after the legend. It checks nothing.
+ARIA has no required state for a group of checkboxes, so the legend also
+carries a hidden " (required)" (" (må fylles ut)" in Norwegian, from
+`settings`) and screen readers hear the group as "Extras (required)". Say how
+many to choose in the `hint` ("Choose at least one").
 -}
 required : Attribute value msg
 required =
@@ -347,7 +349,8 @@ size value =
 
 
 {-| The settings of the application (`Klar.Settings`): the language of the built-in
-text, which is the label of the select-all box. English by default, see
+text, which is the label of the select-all box and the hidden "(required)" of a
+`required` group. English by default, see
 [Klar.Locale](Klar-Locale).
 -}
 settings : Settings -> Attribute value msg
@@ -436,7 +439,7 @@ view attributes =
                    , Internal.attrIf (FieldConfig.label field /= Nothing) (Attr.attribute "aria-labelledby" (FieldConfig.id field ++ "-legend"))
                    ]
             )
-            [ viewLegend field
+            [ viewLegend config.locale field
             , if config.selectAll && not (List.isEmpty config.options) then
                 Html.div [ Internal.cls [ "klar-checkgroup__all" ] ]
                     [ Checkbox.view
@@ -480,8 +483,8 @@ view attributes =
         )
 
 
-viewLegend : Field.Config -> Html msg
-viewLegend field =
+viewLegend : Locale -> Field.Config -> Html msg
+viewLegend locale field =
     case FieldConfig.label field of
         Just text ->
             Html.legend
@@ -499,6 +502,13 @@ viewLegend field =
                 [ Html.text text
                 , Internal.viewIf (FieldConfig.isRequired field)
                     (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
+
+                -- ARIA has no required state for a group, so the legend (the
+                -- group's name) says it in words the screen reader reads.
+                , Internal.viewIf (FieldConfig.isRequired field)
+                    (Html.span [ Internal.cls [ "klar-sr-only" ] ]
+                        [ Html.text (Locale.pick locale { nb = " (må fylles ut)", en = " (required)" }) ]
+                    )
                 , case ( FieldConfig.isRequired field, FieldConfig.optionalText field ) of
                     ( False, Just optional ) ->
                         Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]

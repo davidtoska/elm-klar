@@ -1,5 +1,5 @@
 module Klar.Form.Layout exposing
-    ( view, section, grid, fullRow, actions, stickyActions
+    ( view, section, grid, fullRow, actions, stickyActions, requiredNote
     , errorSummary, focusSummary
     , Status(..), status, focusStatus
     , unsavedChanges, unsavedFlag
@@ -221,7 +221,7 @@ are English; `FormLayout.settings (Settings.withLocale Locale.nb Settings.defaul
 
 # Layout
 
-@docs view, section, grid, fullRow, actions, stickyActions
+@docs view, section, grid, fullRow, actions, stickyActions, requiredNote
 
 
 # Problems after a submit
@@ -248,7 +248,7 @@ The form itself (`view`). The `id` is also read by `errorSummary` and `status`:
 @docs id, ariaLabel, onSubmit, stacked
 
 The settings of the application, which give the language of the texts that
-`errorSummary`, `status`, `unsavedChanges` and `unsavedFlag` draw:
+`errorSummary`, `status`, `unsavedChanges`, `unsavedFlag` and `requiredNote` draw:
 
 @docs settings
 
@@ -613,6 +613,43 @@ the form is longer than the window.
 stickyActions : List (Html msg) -> Html msg
 stickyActions children =
     Html.div [ Internal.cls [ "klar-form-actions", "klar-form-actions--sticky" ] ] children
+
+
+{-| A line that says what the `*` after a label means: "Required fields are
+marked with \*" ("Felt som må fylles ut, er merket med \*" in Norwegian), with
+the same red `*` as the labels. Put it at the top of a form whose fields use
+`required`, so the mark is not a symbol people must guess. Screen readers skip
+it: they already hear "required" on each field, where the `*` is hidden from
+them. Reads `settings`.
+
+    FormLayout.view [ FormLayout.id "customer", FormLayout.onSubmit Save ]
+        [ FormLayout.requiredNote [ FormLayout.settings model.settings ]
+        , Form.summary v
+        , Form.textInput v fields.name []
+        ]
+
+A form where most fields are required reads better with the optional ones
+marked instead (`optionalText`), and then needs no note.
+
+-}
+requiredNote : List (Attribute msg) -> Html msg
+requiredNote attributes =
+    let
+        config =
+            configure attributes
+    in
+    Html.p
+        [ Internal.cls [ "klar-field__hint" ]
+        , Attr.attribute "aria-hidden" "true"
+        ]
+        [ Html.text
+            (Locale.pick (Settings.locale config.settings)
+                { nb = "Felt som må fylles ut, er merket med"
+                , en = "Required fields are marked with"
+                }
+            )
+        , Html.span [ Internal.cls [ "klar-field__required" ] ] [ Html.text "*" ]
+        ]
 
 
 
