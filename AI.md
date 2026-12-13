@@ -27,8 +27,7 @@ the [HTTP boundary guide](website/HTTP.md) and the [recipes for common screens](
 ## Task to module (each is `Klar.<Name>`)
 
 - Page frame, navigation, language and zone: `AppShell`, `SideNav`, `PageHeader`, `Settings`, `Locale`
-- A list of records (client rows): `Table`; with server paging and filters: `ServerList`; a short list: `ListItem`
-- Edit many typed values in rows like a spreadsheet (price lists, stock counts): `DataGrid`
+- A list of records: `Table`; server paging and filters: `ServerList`; a short list: `ListItem`; editable like a spreadsheet: `DataGrid`
 - Loading, failure and retry for any data: `Remote` and `RemoteView`
 - Edit a record: `Form` with `Form.Spec` and `Form.Submission`; pickers `Select`, `DatePicker`, `MoneyInput`
 - Details beside a list: `Drawer`, `Modal`, `ConfirmDialog`; notices `Toast`, `Alert`

@@ -130,6 +130,7 @@ pageSizes : List Int -> Attribute id row msg
 rangeText : (Int -> Int -> Int -> String) -> Attribute id row msg
 unpaged : Attribute id row msg
 virtual : Attribute id row msg
+groupBy : ColumnId -> Attribute id row msg
 resizable : Attribute id row msg
 columnMenu : Attribute id row msg
 zebra : Attribute id row msg
@@ -1750,6 +1751,37 @@ it) and the header and the totals row stay in view. The keyboard works as in a
 paged table, and PageUp and PageDown move by a screenful. In server mode the
 pagination stays, and `virtual` only draws the rows of the current page that are
 in view, so a page can be a few hundred rows.
+
+### `groupBy`
+
+```elm
+groupBy : ColumnId -> Attribute id row msg
+```
+
+Groups the rows by the text of a column (orders by status): each group gets a
+row of its own with its name and its number of rows, and a button that collapses
+and opens it. One level; the column may be hidden. The groups come in the order
+of the user's sort when it is on that column, otherwise by name; the rows of a
+group keep the user's sort. Filters and the search apply first, so a group with
+no matching row is not shown.
+
+A page holds `pageSize` rows of the open groups and the group rows among them; a
+page that starts inside a group shows its group row again. The pagination and the
+"Showing 1-50 of 980 rows" text count those rows. The table is a tree grid: a
+group row is at level 1 and says whether it is expanded, its rows are at level 2,
+and ArrowRight, ArrowLeft, Enter and Space open and collapse the focused group.
+Which groups are collapsed is kept in the `State`.
+
+Client mode only (without `server`); a table in server mode ignores it. Works with
+`virtual`.
+
+    Table.view TableMsg
+        [ Table.columns columns
+        , Table.remote model.orders
+        , Table.rowId Ids.string .id
+        , Table.groupBy (Table.columnId "status")
+        ]
+        model.table
 
 ### `resizable`
 

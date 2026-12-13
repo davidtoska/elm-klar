@@ -2915,6 +2915,60 @@
       "reference": "ai/modules/Klar.Table.md"
     },
     {
+      "name": "Klar.DataGrid",
+      "import": "import Klar.DataGrid as Grid",
+      "group": "Tables and lists",
+      "purpose": "An editable grid of typed cells: rows of text, numbers, amounts, dates and choices that the user edits in place with the keyboard, like a spreadsheet.",
+      "whenToUse": "the user edits many typed values in rows (a price list, stock counts) and saves them together.",
+      "whenNot": "the data is read-only; use Klar.Table. One record with labelled fields is Klar.Form.",
+      "state": [
+        "State"
+      ],
+      "msg": [
+        "Msg"
+      ],
+      "ids": [],
+      "stateful": true,
+      "quickPath": [
+        "init",
+        "update",
+        "view",
+        "rowId",
+        "remote",
+        "columns",
+        "ariaLabel",
+        "changes",
+        "accept"
+      ],
+      "mainFunctions": [
+        "view",
+        "init",
+        "update",
+        "focusedCell",
+        "editing",
+        "revertRow",
+        "revertAll",
+        "rowId"
+      ],
+      "related": [
+        "Klar.Remote",
+        "Klar.Table",
+        "Klar.Form",
+        "Klar.Select"
+      ],
+      "keywords": [
+        "data grid",
+        "datagrid",
+        "tables and lists",
+        "editable",
+        "typed",
+        "cells",
+        "numbers",
+        "amounts"
+      ],
+      "reference": "ai/modules/Klar.DataGrid.md"
+    },
+    {
       "name": "Klar.Budget",
       "import": "import Klar.Budget as Budget",
       "group": "Tables and lists",

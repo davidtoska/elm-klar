@@ -34,6 +34,7 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme exposing (Tone(..))
 import Page.Gallery.Tables.Budgets as Budgets
+import Page.Gallery.Tables.Grouped as Grouped
 import Page.Gallery.Tables.Large as Large
 import Process
 import Set
@@ -63,6 +64,7 @@ type alias Model =
     , norwegian : Table.State OrderId
     , pagers : Pagers
     , large : Large.Model
+    , grouped : Grouped.Model
     , budget : Budgets.Model
     }
 
@@ -207,6 +209,7 @@ type Msg
     | ManyPage Int
       -- 50 000 rows
     | LargeMsg Large.Msg
+    | GroupedMsg Grouped.Msg
     | BudgetMsg Budgets.Msg
 
 
@@ -268,6 +271,7 @@ init =
       , norwegian = Table.init "norwegian-orders" |> Table.setPageSize 10
       , pagers = { full = { page = 6, pageSize = 25 }, compact = 1, few = 2, many = 1234 }
       , large = Large.init
+      , grouped = Grouped.init
       , budget = Budgets.init
       }
     , fetchCmd
@@ -668,6 +672,10 @@ update msg model =
         LargeMsg inner ->
             Large.update inner model.large
                 |> Tuple.mapBoth (\large -> { model | large = large }) (Cmd.map LargeMsg)
+
+        GroupedMsg inner ->
+            Grouped.update inner model.grouped
+                |> Tuple.mapBoth (\grouped -> { model | grouped = grouped }) (Cmd.map GroupedMsg)
 
         BudgetMsg inner ->
             Budgets.update inner model.budget
@@ -1728,6 +1736,7 @@ view playground locale model =
         , Html.Lazy.lazy2 (serverSection playground) locale model.server
         , Html.Lazy.lazy2 (columnsSection playground) locale model.columns
         , Html.Lazy.lazy2 (viewsSection playground) locale model.views
+        , Html.map GroupedMsg (Grouped.view playground locale model.grouped)
         , Html.Lazy.lazy2 (simpleSection playground) locale model.simple
         , Html.Lazy.lazy2 (statesSection playground) locale model.states
         , Html.Lazy.lazy2 (narrowSection playground) locale model.narrow

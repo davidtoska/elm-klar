@@ -87,8 +87,8 @@ type PointSeries  -- opaque: no constructors are exposed
 scatter : List (Attribute msg) -> List PointSeries -> Html msg
 scatterRemote : List (Attribute msg) -> Remote.Remote (List PointSeries) -> Html msg
 point : Float -> Float -> Point
-withSize : Float -> Point -> Point
-withLabel : String -> Point -> Point
+pointSize : Float -> Point -> Point
+pointLabel : String -> Point -> Point
 pointSeries : String -> List Point -> PointSeries
 pointSlot : Int -> PointSeries -> PointSeries
 pointTone : Theme.Tone -> PointSeries -> PointSeries
@@ -162,7 +162,7 @@ Here `months` and `warehouses` are lists of strings with one name per value.
 Use `line` for a trend over categories, usually time, `bar` to compare categories
 (side by side, or `stacked` to show a total), `combo` for bars and lines in one
 plot (revenue as bars and margin as a line on a second axis), `scatter` for the
-relation between two numbers (with `withSize` it is a bubble chart), `heatmap`
+relation between two numbers (with `pointSize` it is a bubble chart), `heatmap`
 for a number in every cell of a grid of rows and columns, `donut` for the parts of one whole,
 `gauge` and `meter` for one value against a scale, and `sparkline` for a tiny
 trend without axes inside a table cell or a [Klar.Stat](Klar.Stat.md) tile. For the
@@ -790,7 +790,7 @@ yMin : Float -> Attribute msg
 ```
 
 Fixes the lower end of the value axis (the horizontal axis of a horizontal bar
-chart). Values below it are cut off at the edge of the plot. A limit that cannot
+chart; the vertical axis of a scatter chart). Values below it are cut off at the edge of the plot. A limit that cannot
 make an axis, such as a minimum above the maximum, is ignored and the axis
 follows the data.
 
@@ -801,7 +801,7 @@ yMax : Float -> Attribute msg
 ```
 
 Fixes the upper end of the value axis (the horizontal axis of a horizontal bar
-chart). Values above it are cut off at the edge of the plot. A limit that cannot
+chart; the vertical axis of a scatter chart). Values above it are cut off at the edge of the plot. A limit that cannot
 make an axis is ignored and the axis follows the data.
 
 ### `includeZero`
@@ -956,8 +956,8 @@ type Point  -- opaque: no constructors are exposed
 ```
 
 One point of a scatter chart: where it is on the two axes, and optionally how
-big it is and what it is called. Make one with `point`, adjust it with `withSize`
-and `withLabel`, and collect points in a `pointSeries`.
+big it is and what it is called. Make one with `point`, adjust it with `pointSize`
+and `pointLabel`, and collect points in a `pointSeries`.
 
 ### `PointSeries`
 
@@ -976,7 +976,7 @@ scatter : List (Attribute msg) -> List PointSeries -> Html msg
 ```
 
 A scatter chart: every point at its x and y on two numeric axes, to show how two
-numbers relate. Add `withSize` to the points for a bubble chart.
+numbers relate. Add `pointSize` to the points for a bubble chart.
 
     Chart.scatter
         [ Chart.title "Orders against distance"
@@ -984,8 +984,8 @@ numbers relate. Add `withSize` to the points for a bubble chart.
         , Chart.yAxisLabel "Orders"
         ]
         [ Chart.pointSeries "Warehouses"
-            [ Chart.point 12.5 340 |> Chart.withLabel "Oslo"
-            , Chart.point 80 120 |> Chart.withLabel "Bergen"
+            [ Chart.point 12.5 340 |> Chart.pointLabel "Oslo"
+            , Chart.point 80 120 |> Chart.pointLabel "Bergen"
             ]
         ]
 
@@ -993,7 +993,8 @@ Both axes follow the data; `xMin`, `xMax`, `yMin` and `yMax` fix them. Points ar
 drawn a little transparent, so overlapping points can be told apart, but crowded
 data is not thinned out. The legend shows for two or more series. With `onSelect`
 every point is a button that sends its index in all the points of all the series,
-counted in the order given. The hidden data table has the columns series, label, x,
+counted in the order given. The index counts every point given, also those that are
+not drawn because their x or y is not a finite number. The hidden data table has the columns series, label, x,
 y and size.
 
 ### `scatterRemote`
@@ -1017,32 +1018,32 @@ point : Float -> Float -> Point
 ```
 
 A point at `x` and `y` on the two axes of a scatter chart. A point whose `x` or
-`y` is not a number (NaN, infinity) is dropped by `pointSeries`.
+`y` is not a number (NaN, infinity) is not drawn (and not listed in the table), but it keeps its place in the index of `onSelect`.
 
     Chart.point 12.5 340
 
-### `withSize`
+### `pointSize`
 
 ```elm
-withSize : Float -> Point -> Point
+pointSize : Float -> Point -> Point
 ```
 
 Gives a point a size, which turns the scatter chart into a bubble chart: the
 area of the bubble follows the size, from 6 to 28 pixels across. A size that is not
 a positive number is ignored. `sizeLabel` says what the size means.
 
-    Chart.point 12.5 340 |> Chart.withSize 58
+    Chart.point 12.5 340 |> Chart.pointSize 58
 
-### `withLabel`
+### `pointLabel`
 
 ```elm
-withLabel : String -> Point -> Point
+pointLabel : String -> Point -> Point
 ```
 
 Names a point. The name is written in its tooltip, in the hidden data table and
 in its text alternative.
 
-    Chart.point 12.5 340 |> Chart.withLabel "Oslo"
+    Chart.point 12.5 340 |> Chart.pointLabel "Oslo"
 
 ### `pointSeries`
 
@@ -1051,7 +1052,7 @@ pointSeries : String -> List Point -> PointSeries
 ```
 
 A named list of points: one color, one entry in the legend. Points that are not
-finite numbers are dropped.
+finite numbers are not drawn, but they keep their place in the index of `onSelect`.
 
     Chart.pointSeries "Warehouses" [ Chart.point 12.5 340, Chart.point 20 410 ]
 
@@ -1079,7 +1080,8 @@ xAxisLabel : String -> Attribute msg
 ```
 
 The title of the horizontal axis of a scatter chart ("Distance (km)"). It is
-also the header of the x column of the hidden data table.
+also the header of the x column of the hidden data table. Only `scatter` draws it;
+the other charts ignore it.
 
 ### `yAxisLabel`
 
@@ -1088,7 +1090,8 @@ yAxisLabel : String -> Attribute msg
 ```
 
 The title of the vertical axis of a scatter chart ("Orders"). It is also the
-header of the y column of the hidden data table.
+header of the y column of the hidden data table. Only `scatter` draws it; the other
+charts ignore it.
 
 ### `xMin`
 
@@ -1240,8 +1243,9 @@ it is also part of the accessible name (which says "Gauge" without it).
 range : Float -> Float -> Attribute msg
 ```
 
-The scale of a gauge or meter: its lowest and its highest value. The default
-is 0 to 100. If the first number is the larger, the two are swapped.
+The scale of a gauge, meter or heat map: its lowest and its highest value. The
+default for a gauge and a meter is 0 to 100; for a heat map it is the lowest and the
+highest value in the grid. If the first number is the larger, the two are swapped.
 
     Chart.range 0 5000
 
