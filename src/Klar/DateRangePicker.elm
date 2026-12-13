@@ -1,7 +1,7 @@
 module Klar.DateRangePicker exposing
     ( view
     , State, init, Msg, update
-    , value, from, to, isValid, text, setValue, clear, setText, setLimits
+    , value, from, to, isValid, problem, text, setValue, clear, setText, setLimits
     , isOpen, open, close, visibleMonth
     , Preset, preset, presets, noPresets
     , Attribute, settings, min, max, maxRangeDays, disabledWhen
@@ -116,7 +116,7 @@ text comes from `locale`; the default is English.
 
 # The period
 
-@docs value, from, to, isValid, text, setValue, clear, setText, setLimits
+@docs value, from, to, isValid, problem, text, setValue, clear, setText, setLimits
 
 
 # The calendar popup
@@ -274,6 +274,22 @@ isValid (State s) =
     s.fromProblem == Nothing && s.toProblem == Nothing && s.rangeProblem == Nothing
 
 
+{-| The message the field shows under itself while `isValid` is `False`, in the
+language of the attributes (an unreadable date, a date outside the limits, an end
+before the start, a period longer than `maxRangeDays`), or `Nothing` when the period
+is valid. Your own `error` is not part of it. For an error summary of your own:
+
+    DateRangePicker.problem periodAttributes model.period
+
+-}
+problem : List (Attribute msg) -> State -> Maybe String
+problem attributes (State s) =
+    [ s.fromProblem, s.toProblem, s.rangeProblem ]
+        |> List.filterMap identity
+        |> List.head
+        |> Maybe.map (Parse.message (configure attributes).locale)
+
+
 {-| The text in the two inputs that has not been replaced by a formatted date
 yet: text the user is still typing, or text that could not be read. Each part
 is empty when its input shows an accepted date or nothing. Together with `from`
@@ -405,8 +421,8 @@ setLimits attributes (State s) =
                         Ok _ ->
                             inner
 
-                        Err problem ->
-                            setProblem side (Format.date config.locale accepted) problem inner
+                        Err found ->
+                            setProblem side (Format.date config.locale accepted) found inner
 
                 _ ->
                     inner
@@ -660,13 +676,13 @@ setDraft side typed s =
 the problem, and the side has no accepted date.
 -}
 setProblem : Side -> String -> Problem -> Inner -> Inner
-setProblem side shown problem s =
+setProblem side shown found s =
     case side of
         FromSide ->
-            { s | from = Nothing, fromDraft = Just shown, fromProblem = Just problem }
+            { s | from = Nothing, fromDraft = Just shown, fromProblem = Just found }
 
         ToSide ->
-            { s | to = Nothing, toDraft = Just shown, toProblem = Just problem }
+            { s | to = Nothing, toDraft = Just shown, toProblem = Just found }
 
 
 {-| Keeps what the reading of a field's text says, leaving the text as typed. A
@@ -684,14 +700,14 @@ accept side maxDays reading s =
                     ( FromSide, Ok maybeDate ) ->
                         { s | from = maybeDate, fromProblem = Nothing }
 
-                    ( FromSide, Err problem ) ->
-                        { s | from = Nothing, fromProblem = Just problem }
+                    ( FromSide, Err found ) ->
+                        { s | from = Nothing, fromProblem = Just found }
 
                     ( ToSide, Ok maybeDate ) ->
                         { s | to = maybeDate, toProblem = Nothing }
 
-                    ( ToSide, Err problem ) ->
-                        { s | to = Nothing, toProblem = Just problem }
+                    ( ToSide, Err found ) ->
+                        { s | to = Nothing, toProblem = Just found }
                 )
 
 
@@ -1478,7 +1494,7 @@ view toMsg attributes (State s) =
                         Nothing ->
                             format s.to
 
-        problem =
+        firstProblem =
             [ s.fromProblem, s.toProblem, s.rangeProblem ]
                 |> List.filterMap identity
                 |> List.head
@@ -1486,7 +1502,7 @@ view toMsg attributes (State s) =
         field =
             config.field
                 |> Field.setId (fromId s.id)
-                |> (case problem of
+                |> (case firstProblem of
                         Just found ->
                             Field.setError (Just (Parse.message config.locale found))
 
@@ -1735,10 +1751,10 @@ viewPopup toMsg config words s =
                             Ok ( start, finish ) ->
                                 [ Button.onClick (toMsg (PickedPreset start finish)) ]
 
-                            Err problem ->
+                            Err found ->
                                 -- The reason is the tooltip of the dimmed button and its
                                 -- accessible description.
-                                [ Button.title (Parse.message config.locale problem) ]
+                                [ Button.title (Parse.message config.locale found) ]
                        )
                 )
                 fields.label

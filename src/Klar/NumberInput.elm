@@ -1,7 +1,7 @@
 module Klar.NumberInput exposing
     ( view, Attribute
     , State, Msg, init, update
-    , value, setValue, setLimits, clear, isValid, isTouched
+    , value, setValue, setLimits, clear, isValid, isTouched, problem
     , parse
     , label, labelHidden, hint, error, errorMaybe, required, optionalText
     , min, max, step, noSteppers
@@ -153,7 +153,7 @@ follow `locale`.
 
 # The number
 
-@docs value, setValue, setLimits, clear, isValid, isTouched
+@docs value, setValue, setLimits, clear, isValid, isTouched, problem
 
 
 # Reading numbers
@@ -1008,6 +1008,45 @@ locale value_ =
 -- VIEW
 
 
+{-| The message the field shows under itself about what is in it, in the language of
+the attributes, or `Nothing`: "Must be a number", "Must be at least 1", or which
+separators to write when `10.000` could be read two ways. It is
+judged by the limits in the attributes you pass, which are the ones you give to `view`,
+and it follows the same timing as the field: the start of a number (`-`, `1,`) has no
+message while the user is typing it. Your own `error` is not part of it. It is for
+showing, not for deciding: `Nothing` also means a half-typed number, so check
+`isValid` before you save. For an error summary of your own:
+
+    NumberInput.problem quantityAttributes model.quantity
+
+-}
+problem : List (Attribute msg) -> State -> Maybe String
+problem attributes current =
+    builtInProblem (configure attributes) current
+
+
+builtInProblem : Config -> State -> Maybe String
+builtInProblem config ((State state) as current) =
+    -- While typing, "-" or "," is just the start of a number: the message
+    -- waits until the field is left, unless the text has letters in it.
+    if not (isReadable current) && (not state.focused || hasForeignCharacters (Maybe.withDefault "" state.draft)) then
+        Just (unreadableText config.locale (reading (rulesOf config) (Maybe.withDefault "" state.draft)))
+
+    else
+        rangeError config current
+
+
+rulesOf : Config -> Rules
+rulesOf config =
+    { min = config.min
+    , max = config.max
+    , step = config.step
+    , decimals = config.decimals
+    , locale = config.locale
+    , units = List.filter (\unit -> unit /= "") [ adornmentText config.prefix, adornmentText config.suffix ]
+    }
+
+
 {-| A number field with its label, hint and error message. The first argument
 wraps the field's own messages in one of yours, and the state comes last.
 
@@ -1025,27 +1064,11 @@ view toMsg attributes ((State state) as current) =
             configure attributes
 
         rules =
-            { min = config.min
-            , max = config.max
-            , step = config.step
-            , decimals = config.decimals
-            , locale = config.locale
-            , units = List.filter (\unit -> unit /= "") [ adornmentText config.prefix, adornmentText config.suffix ]
-            }
-
-        -- While typing, "-" or "," is just the start of a number: the message
-        -- waits until the field is left, unless the text has letters in it.
-        showParseError =
-            not (isReadable current)
-                && (not state.focused || hasForeignCharacters (Maybe.withDefault "" state.draft))
+            rulesOf config
 
         -- Built-in errors win over the application's own until they are fixed.
         builtInError =
-            if showParseError then
-                Just (unreadableText config.locale (reading rules (Maybe.withDefault "" state.draft)))
-
-            else
-                rangeError config current
+            builtInProblem config current
 
         field =
             config.field

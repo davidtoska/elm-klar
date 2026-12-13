@@ -221,11 +221,11 @@ dates =
             \_ ->
                 problemsOf Locale.en (Form.set f.due (Just (day 2027 1 1)) filled)
                     |> Expect.equal [ ( "Due date", "The date cannot be after 2026-12-31" ) ]
-        , test "the picker gets the limits of the declaration: a typed date before minDate is refused" <|
+        , test "the picker gets the limits of the declaration: a typed date before minDate is refused, and the summary says why as the field does" <|
             \_ ->
                 typeInto dueDate "2025-12-31" filled
                     |> problemsOf Locale.en
-                    |> Expect.equal [ ( "Due date", "Invalid date" ) ]
+                    |> Expect.equal [ ( "Due date", "The date cannot be before 2026-01-01" ) ]
         , test "a typed date inside the limits is the value, and the form is dirty" <|
             \_ ->
                 typeInto dueDate "2026-03-15" filled
@@ -303,11 +303,11 @@ amounts =
 identifiers : Test
 identifiers =
     describe "identifiers"
-        [ test "an incomplete organisation number is a problem" <|
+        [ test "an incomplete organisation number is a problem, in the words of the field" <|
             \_ ->
                 typeInto orgnr "97476067" filled
                     |> problemsOf Locale.en
-                    |> Expect.equal [ ( "Organisation number", "Incomplete or invalid" ) ]
+                    |> Expect.equal [ ( "Organisation number", "Too short: 8 of 9 digits" ) ]
         , test "a complete organisation number is the value without separators" <|
             \_ ->
                 typeInto orgnr "974 760 673" (Form.set f.orgnr Nothing filled)

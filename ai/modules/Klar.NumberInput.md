@@ -26,6 +26,7 @@ setLimits : List (Attribute msg) -> State -> State
 clear : State -> State
 isValid : State -> Bool
 isTouched : State -> Bool
+problem : List (Attribute msg) -> State -> Maybe String
 
 -- Reading numbers
 parse : Locale.Locale -> String -> Maybe Float
@@ -349,6 +350,23 @@ isTouched : State -> Bool
 `True` once the user has left the field, pressed Enter in it or used one of
 the stepper buttons. Use it to show errors only after the first visit. `clear`
 makes it `False` again.
+
+### `problem`
+
+```elm
+problem : List (Attribute msg) -> State -> Maybe String
+```
+
+The message the field shows under itself about what is in it, in the language of
+the attributes, or `Nothing`: "Must be a number", "Must be at least 1", or which
+separators to write when `10.000` could be read two ways. It is
+judged by the limits in the attributes you pass, which are the ones you give to `view`,
+and it follows the same timing as the field: the start of a number (`-`, `1,`) has no
+message while the user is typing it. Your own `error` is not part of it. It is for
+showing, not for deciding: `Nothing` also means a half-typed number, so check
+`isValid` before you save. For an error summary of your own:
+
+    NumberInput.problem quantityAttributes model.quantity
 
 ## Reading numbers
 

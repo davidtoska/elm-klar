@@ -1,7 +1,7 @@
 module Klar.DatePicker exposing
     ( view
     , State, init, Msg, update
-    , value, isValid, text, setValue, clear, setText, setLimits
+    , value, isValid, problem, text, setValue, clear, setText, setLimits
     , isOpen, open, close, visibleMonth
     , Attribute, settings, min, max, disabledWhen
     , markers, weekNumbers, alignEnd
@@ -125,7 +125,7 @@ messages, month and weekday names) comes from `locale`; the default is English.
 
 # The date
 
-@docs value, isValid, text, setValue, clear, setText, setLimits
+@docs value, isValid, problem, text, setValue, clear, setText, setLimits
 
 
 # The calendar popup
@@ -251,6 +251,19 @@ isValid (State s) =
     s.problem == Nothing
 
 
+{-| The message the field shows under itself while `isValid` is `False`, in the
+language of the attributes ("Invalid date", "The earliest date is 01.03.2026"), or
+`Nothing` when the date is valid. Your own `error` is not part of it. For an error
+summary of your own:
+
+    DatePicker.problem dueAttributes model.dueDate
+
+-}
+problem : List (Attribute msg) -> State -> Maybe String
+problem attributes (State s) =
+    Maybe.map (Parse.message (configure attributes).locale) s.problem
+
+
 {-| `True` while the calendar popup is open. A field that is `disabled` or
 `readOnly` never draws it.
 -}
@@ -338,12 +351,12 @@ setLimits attributes (State s) =
                 Ok _ ->
                     State committed
 
-                Err problem ->
+                Err found ->
                     State
                         { committed
                             | date = Nothing
                             , draft = Just (Format.date config.locale accepted)
-                            , problem = Just problem
+                            , problem = Just found
                         }
 
         _ ->
@@ -520,8 +533,8 @@ accept reading s =
         Just (Ok maybeDate) ->
             { s | date = maybeDate, problem = Nothing }
 
-        Just (Err problem) ->
-            { s | date = Nothing, problem = Just problem }
+        Just (Err found) ->
+            { s | date = Nothing, problem = Just found }
 
 
 {-| Like `accept`, and replaces the text with the formatted date.
@@ -928,8 +941,8 @@ view toMsg attributes (State s) =
             config.field
                 |> Field.setId s.id
                 |> (case s.problem of
-                        Just problem ->
-                            Field.setError (Just (Parse.message config.locale problem))
+                        Just found ->
+                            Field.setError (Just (Parse.message config.locale found))
 
                         Nothing ->
                             identity

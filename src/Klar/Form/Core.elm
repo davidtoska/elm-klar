@@ -1093,7 +1093,9 @@ makeRefusing refusal label empty toRaw fromRaw finish =
                 in
                 case raw of
                     RUnreadable ->
-                        refuse (refusal locale)
+                        -- the control's own words ("The date cannot be before ..."), so the
+                        -- summary says what the field says; the kind's text while it has none
+                        refuse (Dict.get key data.slots |> Maybe.andThen (controlProblem locale) |> Maybe.withDefault (refusal locale))
 
                     RFiles _ True ->
                         refuse (Locale.pick locale { nb = "Fjern filen som ble avvist", en = "Remove the refused file" })
@@ -1103,6 +1105,30 @@ makeRefusing refusal label empty toRaw fromRaw finish =
                             |> Result.mapError (\message -> [ { field = key, target = key, label = label, message = message } ])
         , reword = Nothing
         }
+
+
+{-| What a control that holds text that is no value says about it, in its own words.
+-}
+controlProblem : Locale -> Slot -> Maybe String
+controlProblem locale slot =
+    case slot of
+        SNumber state ->
+            NumberInput.problem [ NumberInput.locale locale ] state
+
+        SDate state ->
+            DatePicker.problem [ DatePicker.locale locale ] state
+
+        SPeriod state ->
+            DateRangePicker.problem [ DateRangePicker.locale locale ] state
+
+        SMoney state ->
+            MoneyInput.problem [ MoneyInput.locale locale, MoneyInput.allowNegative ] state
+
+        SMasked state ->
+            MaskedInput.problem [ MaskedInput.locale locale ] (MaskedInput.touch state)
+
+        _ ->
+            Nothing
 
 
 lookup : String -> Data -> Maybe Raw

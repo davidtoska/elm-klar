@@ -2482,9 +2482,9 @@
         "update",
         "value",
         "isValid",
+        "problem",
         "text",
-        "setValue",
-        "clear"
+        "setValue"
       ],
       "related": [
         "Klar.Calendar",
@@ -2533,7 +2533,7 @@
         "from",
         "to",
         "isValid",
-        "text"
+        "problem"
       ],
       "related": [
         "Klar.DatePicker",

@@ -23,6 +23,7 @@ value : State -> Maybe ( Date.Date, Date.Date )
 from : State -> Maybe Date.Date
 to : State -> Maybe Date.Date
 isValid : State -> Bool
+problem : List (Attribute msg) -> State -> Maybe String
 text : State -> { from : String, to : String }
 setValue : Maybe ( Date.Date, Date.Date ) -> State -> State
 clear : State -> State
@@ -290,6 +291,19 @@ Text is only tried when it is complete (a day, a month and a four-digit year,
 such as `1.2.2026`, `20.10.2026` or `2026-10-20`), when the user leaves a field
 or presses `Enter`, and when you call `setLimits`, so call `setLimits` first
 when you check this on submit.
+
+### `problem`
+
+```elm
+problem : List (Attribute msg) -> State -> Maybe String
+```
+
+The message the field shows under itself while `isValid` is `False`, in the
+language of the attributes (an unreadable date, a date outside the limits, an end
+before the start, a period longer than `maxRangeDays`), or `Nothing` when the period
+is valid. Your own `error` is not part of it. For an error summary of your own:
+
+    DateRangePicker.problem periodAttributes model.period
 
 ### `text`
 
