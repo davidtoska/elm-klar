@@ -289,6 +289,7 @@ import Klar.Skeleton as Skeleton
 import Klar.Spinner as Spinner
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme exposing (Size(..), Tone)
+import Klar.Tree.Types exposing (CheckCount, ClickMode(..), Config, OpenRequest, Place, Places, StateData, Texts, noChecks)
 import Process
 import Set exposing (Set)
 import Task
@@ -588,26 +589,6 @@ type State id
     = State StateData
 
 
-type alias StateData =
-    { id : String
-    , expanded : Set String
-    , selected : Set String
-    , anchor : Maybe String
-    , checked : Set String
-    , focused : Maybe String
-    , pendingFocus : Maybe String
-    , query : String
-    , searched : String
-    , wait : Int
-    , flips : Set String
-    , extra : Dict String Int
-    , typeahead : String
-    , typeaheadSeq : Int
-    , requests : List String
-    , scrollTop : Float
-    }
-
-
 {-| A tree state with nothing open, selected or checked. The `String` is the DOM
 id of the tree and must be unique on the page. It goes on an element that lies
 over the filter box and the nodes (it takes no clicks), in every state of
@@ -858,22 +839,6 @@ setQuery text (State s) =
 
 
 -- MESSAGES
-
-
-type ClickMode
-    = Replace
-    | ReplaceOrClear
-    | Toggle
-    | Range
-
-
-type alias OpenRequest =
-    { id : String
-    , open : Bool
-    , forced : Bool
-    , load : Bool
-    , focus : Bool
-    }
 
 
 {-| A message of the tree. Wrap it in a constructor of your own message type
@@ -1440,26 +1405,6 @@ type Attribute id msg
     = Attribute (Config id msg -> Config id msg)
 
 
-type alias Config id msg =
-    { label : Maybe String
-    , multiSelect : Bool
-    , allowEmptySelection : Bool
-    , checkboxes : Bool
-    , filterBox : Bool
-    , filterPlaceholder : Maybe String
-    , onOpen : Maybe (id -> msg)
-    , onRetry : Maybe msg
-    , onRetryChildren : Maybe (id -> msg)
-    , compact : Bool
-    , maxHeight : Maybe Int
-    , maxChildren : Int
-    , virtual : Maybe { rowHeight : Int, height : Int }
-    , emptyState : List (EmptyState.Attribute msg)
-    , locale : Locale
-    , settings : Settings
-    }
-
-
 configure : List (Attribute id msg) -> Config id msg
 configure attributes =
     List.foldl (\(Attribute change) config -> change config)
@@ -1682,20 +1627,6 @@ settings given =
 -- TEXT
 
 
-type alias Texts =
-    { filterLabel : String
-    , filterPlaceholder : String
-    , loading : String
-    , load : String
-    , retry : String
-    , emptyBranch : String
-    , noMatches : String
-    , matches : Int -> String
-    , showMore : Int -> String
-    , noNodes : String
-    }
-
-
 texts : Locale -> Texts
 texts loc =
     let
@@ -1913,19 +1844,6 @@ entriesOf row first end offset span acc =
         (List.range 0 (span - 1))
 
 
-{-| Where the node rows stand in the flat list, for `Follow`: the node ids in
-order, how many places the list has, and the nodes that have status rows below
-them, with how many (usually none). Made only when a key is pressed or the focus
-arrives (in the decoder), never for each view; the ids are the same list a `Step`
-carries. A Msg holds no function, so it is plain data.
--}
-type alias Places =
-    { ids : List String
-    , count : Int
-    , statuses : List ( String, Int )
-    }
-
-
 placesOf : Env id msg -> List (Row id) -> List String -> Places
 placesOf env rows ids =
     { ids = ids
@@ -2012,17 +1930,6 @@ flatOf w nodes count stopPlace =
             )
 
 
-{-| The three numbers that put a node in the tree for a screen reader. `index`
-counts from 0 among `total` siblings (all of them, also the ones a "Show more"
-row keeps back), `depth` from 0.
--}
-type alias Place =
-    { level : Int
-    , setsize : Int
-    , posinset : Int
-    }
-
-
 placeOf : Int -> Int -> Int -> Place
 placeOf depth index total =
     { level = depth + 1, setsize = total, posinset = index + 1 }
@@ -2066,17 +1973,6 @@ withRows env =
             env.rows ()
     in
     { env | rows = \() -> rows }
-
-
-{-| How many leaves below a node can be checked, and how many of them are.
--}
-type alias CheckCount =
-    { leaves : Int, checked : Int }
-
-
-noChecks : CheckCount
-noChecks =
-    { leaves = 0, checked = 0 }
 
 
 {-| The counts of every node of the whole tree, in one pass.
