@@ -1510,7 +1510,7 @@ undoSuite =
             \_ ->
                 zaEdit "p2" "a" "x" start
                     |> Result.andThen (applyWith (namedAttributes zaColumns) (cell "p2" "a") (keyDown "z" True))
-                    |> Result.map (\state -> Grid.view identity (namedAttributes zaColumns) state |> Query.fromHtml |> Query.has [ S.text "Undone: A of Product 2."  ])
+                    |> Result.map (\state -> Grid.view identity (namedAttributes zaColumns) state |> Query.fromHtml |> Query.has [ S.text "Undone: A of Product 2." ])
                     |> Result.withDefault (Expect.fail "no undo")
         , test "moving clears the announcement" <|
             \_ ->
@@ -1548,7 +1548,7 @@ undoSuite =
                         (\state ->
                             Expect.all
                                 [ \_ -> focusedOf state |> Expect.equal (Just ( "p2", "z" ))
-                                , \_ -> Grid.view identity (namedAttributes zaColumns) state |> Query.fromHtml |> Query.has [ S.text "Undone: revert of Product 2."  ]
+                                , \_ -> Grid.view identity (namedAttributes zaColumns) state |> Query.fromHtml |> Query.has [ S.text "Undone: revert of Product 2." ]
                                 ]
                                 ()
                         )
@@ -1561,7 +1561,7 @@ undoSuite =
                 in
                 zaEdit "p2" "a" "x" start
                     |> Result.andThen (applyWith attrs (cell "p2" "a") (keyDown "z" True))
-                    |> Result.map (\state -> Grid.view identity attrs state |> Query.fromHtml |> Query.has [ S.text "Angret: A i Product 2."  ])
+                    |> Result.map (\state -> Grid.view identity attrs state |> Query.fromHtml |> Query.has [ S.text "Angret: A i Product 2." ])
                     |> Result.withDefault (Expect.fail "no undo")
         ]
 

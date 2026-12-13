@@ -4,7 +4,7 @@ A data table for records: search, column filters, sorting, selection with bulk a
 
 Import: `import Klar.Table as Table` | Group: Tables and lists
 
-Types: `Msg`, `Rows`, `State`, `Column`, `Filter`, `Layout`, `ColumnId`, `Attribute`, `Direction`, `Selection`, `ColumnAttribute`, `Query`, `Blocks`, `BlockRequest`
+Types: `Msg`, `Pin`, `Rows`, `State`, `Column`, `Filter`, `Layout`, `ColumnId`, `Attribute`, `Direction`, `Selection`, `ColumnAttribute`, `Query`, `Blocks`, `BlockRequest`
 
 ## Signatures
 
@@ -61,6 +61,7 @@ clearSelection : State id -> State id
 dropAllMatching : State id -> State id
 
 -- Expanded rows, columns and density
+type Pin = PinStart | PinEnd | Unpinned
 expandedIds : Ids.Ids id -> State id -> List id
 isExpanded : Ids.Ids id -> id -> State id -> Bool
 expand : Ids.Ids id -> id -> State id -> State id
@@ -72,6 +73,8 @@ isColumnVisible : ColumnId -> State id -> Maybe Bool
 setColumnVisible : ColumnId -> Bool -> State id -> State id
 columnOrder : State id -> List ColumnId
 setColumnOrder : List ColumnId -> State id -> State id
+columnPin : ColumnId -> State id -> Maybe Pin
+setColumnPin : ColumnId -> Maybe Pin -> State id -> State id
 columnWidth : ColumnId -> State id -> Maybe Int
 setColumnWidth : ColumnId -> Maybe Int -> State id -> State id
 density : State id -> Theme.Density
@@ -1071,6 +1074,18 @@ the table.
 
 ## Expanded rows, columns and density
 
+### `Pin`
+
+```elm
+type Pin = PinStart | PinEnd | Unpinned
+```
+
+Where the user pinned a column: `PinStart` (it stays in view at the start while the
+rest scrolls), `PinEnd` (at the end) or `Unpinned` (it scrolls, even if it was declared
+`pinned`). `Unpinned` exists only to override a declared `pinned` or `pinnedEnd`; the
+column menu stores no pin that equals the declared one. Set by the column menu (see `columnMenu`), which also moves the column to the
+edge of its group in `columnOrder`.
+
 ### `expandedIds`
 
 ```elm
@@ -1182,6 +1197,26 @@ in it.
     model.table
         |> Table.setColumnOrder [ Table.columnId "total", Table.columnId "customer" ]
 
+### `columnPin`
+
+```elm
+columnPin : ColumnId -> State id -> Maybe Pin
+```
+
+The pin the user chose for the column with this id, or `Nothing` when its declared
+`pinned` or `pinnedEnd` applies. Keep it with `setColumnPin`, or with a `Layout`.
+
+### `setColumnPin`
+
+```elm
+setColumnPin : ColumnId -> Maybe Pin -> State id -> State id
+```
+
+Pins a column over what it declared (`Just PinStart`, `Just PinEnd`; `Just Unpinned`
+lets a declared pin scroll) or goes back to the declared pin (`Nothing`). It only sets
+the pin: a column that is pinned and does not lead (or trail) the visible columns is
+drawn at the edge of its group all the same.
+
 ### `columnWidth`
 
 ```elm
@@ -1236,7 +1271,7 @@ type Layout  -- opaque: no constructors are exposed
 ```
 
 The layout of a table: which columns the user showed or hid, their order, the
-widths they gave them, and the density. Opaque; keep it with `encodeLayout`, put it back with
+widths they gave them, the pins they chose (`columnPin`) and the density. Opaque; keep it with `encodeLayout`, put it back with
 `setLayout`.
 
 ### `layout`

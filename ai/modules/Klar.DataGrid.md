@@ -25,6 +25,12 @@ editing : Ids.Ids id -> State id -> Maybe { row : id, column : String }
 revertRow : Ids.Ids id -> id -> State id -> State id
 revertAll : State id -> State id
 
+-- Undo
+undo : State id -> State id
+redo : State id -> State id
+canUndo : State id -> Bool
+canRedo : State id -> Bool
+
 -- Attributes
 type Attribute id row msg  -- opaque: no constructors are exposed
 rowId : Ids.Ids id -> (row -> id) -> Attribute id row msg
@@ -248,6 +254,53 @@ revertAll : State id -> State id
 Forget everything that was typed, after a save (the application's rows now hold
 the values) or to throw the edits away. A cell being edited keeps its text box and
 its text, so a revert never takes the focus away from someone typing.
+
+### Undo
+
+The state keeps the last 100 steps of typed text. A committed edit (Enter, Tab, leaving
+the text box with a changed text), Delete on a cell and `revertRow` are one step each;
+Escape and an edit that ends with the text it began with are none. Mod+Z on a cell undoes,
+Mod+Y or Mod+Shift+Z redoes, and the focus goes to the cell that changed; the grid's status
+line says "Undone: Price of Hammer" (the row is named by its first column). In the text box of a cell being edited the keys are the
+browser's own text undo. `revertAll` and `accept` forget the history (after a save the past
+is no longer the user's to undo; both throw away the whole history, past and redo); a new
+step forgets what could be redone. A step whose row is no longer in the grid is skipped
+and dropped by the keys. The functions are for the application's own buttons and do nothing
+while a cell is being edited; they only change the state, they do not move the DOM
+focus (the keys do: Mod+Z focuses the undone cell, also in a `virtual` grid).
+
+### `undo`
+
+```elm
+undo : State id -> State id
+```
+
+Undo the last step: the typed text goes back to what it was and the focus to the cell.
+Nothing happens while a cell is being edited or when there is nothing to undo.
+
+### `redo`
+
+```elm
+redo : State id -> State id
+```
+
+Do again what `undo` took back.
+
+### `canUndo`
+
+```elm
+canUndo : State id -> Bool
+```
+
+Whether `undo` has a step to take back (and no cell is being edited).
+
+### `canRedo`
+
+```elm
+canRedo : State id -> Bool
+```
+
+Whether `redo` has a step to do again.
 
 ## Attributes
 
