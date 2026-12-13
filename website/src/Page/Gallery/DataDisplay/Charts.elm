@@ -1,6 +1,6 @@
 module Page.Gallery.DataDisplay.Charts exposing (Model, Msg, init, update, view)
 
-{-| The chart section: line, bar and donut charts, gauges and meters, sparklines,
+{-| The chart section: line, bar, combo, scatter, heat map and donut charts, gauges and meters, sparklines,
 and their loading, failed and empty states.
 -}
 
@@ -86,6 +86,10 @@ view playground locale model =
             ++ donutExamples playground locale
             ++ gaugeExamples playground locale
             ++ sparklineExamples playground locale
+            ++ comboExamples playground locale
+            ++ scatterExamples playground locale
+            ++ heatmapExamples playground locale
+            ++ moreStateExamples playground locale model
             ++ stateExamples playground locale model
         )
 
@@ -613,6 +617,298 @@ Chart.donut [ Chart.emptyText "No data" ] []"""
             [ row "line" (\attrs data -> Chart.lineRemote (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title "Line"), Config.keep playground "Chart" "height" (Chart.height 120), Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default)) ]) ++ attrs) data) (Chart.byCategory [] [])
             , row "bar" (\attrs data -> Chart.barRemote (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title "Bars"), Config.keep playground "Chart" "height" (Chart.height 120), Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default)) ]) ++ attrs) data) (Chart.byCategory [] [])
             , row "donut" (\attrs data -> Chart.donutRemote (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title "Donut"), Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default)) ]) ++ attrs) data) []
+            ]
+        )
+    ]
+
+
+
+-- COMBO, SCATTER AND HEAT MAP
+
+
+common : Config.Config -> Locale -> Int -> String -> List (Chart.Attribute Msg)
+common playground locale height title =
+    Options.klarChart playground
+        (List.concat
+            [ Config.keep playground "Chart" "title" (Chart.title title)
+            , Config.keep playground "Chart" "height" (Chart.height height)
+            , Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default))
+            ]
+        )
+
+
+percent : Float -> String
+percent value =
+    String.fromFloat value ++ " %"
+
+
+comboData : Chart.Data
+comboData =
+    Chart.byCategory
+        [ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" ]
+        [ Chart.series "Orders" [ 1840, 1720, 2105, 2290, 2410, 2380, 1980, 2060, 2540, 2760, 3320, 3890 ] |> Chart.asBars
+        , Chart.series "Conversion" [ 2.4, 2.3, 2.7, 2.9, 3.1, 3.0, 2.6, 2.8, 3.2, 3.4, 3.9, 4.3 ] |> Chart.secondaryAxis
+        ]
+
+
+comboExamples : Config.Config -> Locale -> List (Html Msg)
+comboExamples playground locale =
+    [ Doc.configuredExample playground
+        [ "Chart" ]
+        { title = "Combo chart: bars and a line on a second axis"
+        , description = Just "Chart.combo draws a series as a line unless it says asBars. A series with secondaryAxis is read against its own axis on the right, described by secondaryUnit, secondaryYMin and secondaryYMax: orders and conversion share the months but not the scale. The gridlines follow the left axis."
+        , code = Just """Chart.combo
+    [ Chart.title "Orders and conversion"
+    , Chart.categories months
+    , Chart.secondaryUnit "%"
+    , Chart.secondaryYMin 0
+    ]
+    [ Chart.series "Orders" orders |> Chart.asBars
+    , Chart.series "Conversion" conversion |> Chart.secondaryAxis
+    ]"""
+        }
+        (Chart.combo
+            (common playground locale 260 "Orders and conversion, 2026"
+                ++ [ Chart.categories (months locale), Chart.secondaryUnit "%", Chart.secondaryYMin 0, Chart.secondaryYMax 5 ]
+            )
+            [ Chart.series "Orders" [ 1840, 1720, 2105, 2290, 2410, 2380, 1980, 2060, 2540, 2760, 3320, 3890 ] |> Chart.asBars
+            , Chart.series "Conversion" [ 2.4, 2.3, 2.7, 2.9, 3.1, 3.0, 2.6, 2.8, 3.2, 3.4, 3.9, 4.3 ] |> Chart.secondaryAxis
+            ]
+        )
+    , Doc.configuredExample playground
+        [ "Chart" ]
+        { title = "Combo chart with two bar series and two lines"
+        , description = Just "Bars sit side by side in each category and the left axis includes zero. Lines can be dashed or given a meaning like in a line chart; secondaryValueFormat writes the right axis."
+        , code = Just """Chart.combo [ Chart.categories quarters, Chart.secondaryValueFormat percent ]
+    [ Chart.series "Domestic" domestic |> Chart.asBars
+    , Chart.series "Export" export |> Chart.asBars
+    , Chart.series "Return rate" returns |> Chart.secondaryAxis |> Chart.withTone Danger
+    , Chart.series "Target" target |> Chart.secondaryAxis |> Chart.dashed |> Chart.withSlot 8
+    ]"""
+        }
+        (Chart.combo
+            (common playground locale 260 "Shipments and returns"
+                ++ [ Chart.categories [ "Q1 2025", "Q2 2025", "Q3 2025", "Q4 2025", "Q1 2026", "Q2 2026", "Q3 2026", "Q4 2026" ]
+                   , Chart.secondaryValueFormat percent
+                   , Chart.secondaryYMin 0
+                   ]
+            )
+            [ Chart.series "Domestic" [ 5120, 5480, 5010, 6240, 5660, 5930, 5470, 6890 ] |> Chart.asBars
+            , Chart.series "Export" [ 2310, 2480, 2690, 2940, 3120, 3380, 3510, 3980 ] |> Chart.asBars
+            , Chart.series "Return rate" [ 6.1, 5.8, 6.4, 7.9, 6.2, 5.6, 5.9, 7.4 ] |> Chart.secondaryAxis |> Chart.withTone Danger
+            , Chart.series "Target" (List.repeat 8 6) |> Chart.secondaryAxis |> Chart.dashed |> Chart.withSlot 8
+            ]
+        )
+    ]
+
+
+warehousePoints : List Chart.Point
+warehousePoints =
+    let
+        wp x y size name =
+            Chart.point x y |> Chart.pointSize size |> Chart.pointLabel name
+    in
+    [ wp 4 910 120 "Oslo Central"
+    , wp 11 840 96 "Drammen"
+    , wp 18 705 74 "Moss"
+    , wp 26 640 61 "Hamar"
+    , wp 38 575 52 "Lillehammer"
+    , wp 52 498 44 "Skien"
+    , wp 71 410 37 "Kristiansand"
+    , wp 95 365 31 "Stavanger"
+    , wp 118 290 24 "Bergen"
+    , wp 142 240 19 "Alesund"
+    , wp 176 205 16 "Trondheim"
+    , wp 230 138 11 "Bodo"
+    ]
+
+
+scatterSeries : List Chart.PointSeries
+scatterSeries =
+    let
+        cloud name offset seed =
+            Chart.pointSeries name
+                (List.range 0 29
+                    |> List.map
+                        (\i ->
+                            let
+                                x =
+                                    toFloat (modBy 97 (i * seed + offset)) + 3
+
+                                noise =
+                                    toFloat (modBy 23 (i * 7 + seed)) - 11
+                            in
+                            Chart.point x (toFloat (round (420 - 2.6 * x + noise * 9)))
+                        )
+                )
+    in
+    [ cloud "Road" 5 31, cloud "Rail" 40 17 ]
+
+
+scatterExamples : Config.Config -> Locale -> List (Html Msg)
+scatterExamples playground locale =
+    let
+        axes =
+            [ Chart.xAxisLabel "Distance to the customer (km)", Chart.yAxisLabel "Orders per day", Chart.xValueFormat (\km -> String.fromFloat km ++ " km") ]
+    in
+    [ Doc.configuredExample playground
+        [ "Chart" ]
+        { title = "Scatter chart"
+        , description = Just "Chart.scatter puts every point at its x and y on two numeric axes. Points are a little transparent so that overlapping points can be told apart; every point series has its own color and a legend entry. xAxisLabel and yAxisLabel title the axes and head the columns of the hidden data table."
+        , code = Just """Chart.scatter
+    [ Chart.title "Orders against distance"
+    , Chart.xAxisLabel "Distance (km)"
+    , Chart.yAxisLabel "Orders per day"
+    ]
+    [ Chart.pointSeries "Road" (List.map (\\( x, y ) -> Chart.point x y) road)
+    , Chart.pointSeries "Rail" (List.map (\\( x, y ) -> Chart.point x y) rail)
+    ]"""
+        }
+        (Chart.scatter (common playground locale 280 "Orders against distance" ++ axes) scatterSeries)
+    , Doc.configuredExample playground
+        [ "Chart" ]
+        { title = "Bubbles with a size and a label"
+        , description = Just "pointSize turns the scatter chart into a bubble chart: the area follows the size, from 6 to 28 pixels across, and sizeLabel says what it means. pointLabel names a point in its tooltip, its table row and its text alternative."
+        , code = Just """Chart.scatter [ Chart.sizeLabel "Staff", Chart.xAxisLabel "Distance (km)", Chart.yAxisLabel "Orders per day" ]
+    [ Chart.pointSeries "Warehouses"
+        [ Chart.point 4 910 |> Chart.pointSize 120 |> Chart.pointLabel "Oslo Central"
+        , Chart.point 118 290 |> Chart.pointSize 24 |> Chart.pointLabel "Bergen"
+        ]
+    ]"""
+        }
+        (Chart.scatter
+            (common playground locale 300 "Warehouses by distance, volume and staff" ++ Chart.sizeLabel "Staff" :: axes)
+            [ Chart.pointSeries "Warehouses" warehousePoints ]
+        )
+    ]
+
+
+weekdays : List String
+weekdays =
+    [ "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" ]
+
+
+hours : List String
+hours =
+    List.range 0 23 |> List.map (\h -> String.padLeft 2 '0' (String.fromInt h))
+
+
+loadGrid : Chart.Grid
+loadGrid =
+    let
+        cell day hour =
+            let
+                h =
+                    toFloat hour
+
+                dayFactor =
+                    if day < 5 then
+                        1
+
+                    else if day == 5 then
+                        0.55
+
+                    else
+                        0.3
+
+                peak =
+                    62 * e (-((h - 10.5) ^ 2) / 18) + 48 * e (-((h - 15) ^ 2) / 12)
+
+                value =
+                    toFloat (round (6 + dayFactor * peak + toFloat (modBy 7 (day * 5 + hour * 3))))
+            in
+            if day >= 5 && hour < 5 then
+                Nothing
+
+            else
+                Just (min 100 value)
+
+        e x =
+            Basics.e ^ x
+    in
+    Chart.grid
+        { rows = weekdays
+        , columns = hours
+        , cells = List.map (\day -> List.map (cell day) (List.range 0 23)) (List.range 0 6)
+        }
+
+
+heatmapExamples : Config.Config -> Locale -> List (Html Msg)
+heatmapExamples playground locale =
+    [ Doc.configuredExample playground
+        [ "Chart" ]
+        { title = "Heat map: load by weekday and hour"
+        , description = Just "Chart.heatmap colors every cell by its value, darker for more, in seven steps with a legend bar. A cell that is Nothing has no measurement and is drawn hatched (the weekend nights here). Hold the pointer over a cell, or Tab to it, to read it."
+        , code = Just """Chart.heatmap [ Chart.title "Dock load", Chart.valueFormat percent ]
+    (Chart.grid
+        { rows = [ "Mon", "Tue" ]
+        , columns = hours
+        , cells = [ [ Just 12, Just 35 ], [ Just 9, Nothing ] ]
+        }
+    )"""
+        }
+        (Chart.heatmap (common playground locale 280 "Dock load by weekday and hour" ++ [ Chart.valueFormat percent ]) loadGrid)
+    , Doc.configuredExample playground
+        [ "Chart" ]
+        { title = "Heat map with value labels, a fixed range and a click"
+        , description = Just "valueLabels writes the value in each cell (on up to 24 columns and 60 rows), range fixes the scale so that two maps can be compared, and onSelect makes every cell a button that sends its index, counted row by row."
+        , code = Just """Chart.heatmap [ Chart.valueLabels, Chart.range 0 100, Chart.onSelect Picked ] grid"""
+        }
+        (Chart.heatmap
+            (common playground locale 240 "Pick rate by weekday and shift"
+                ++ [ Chart.valueLabels, Chart.range 0 100, Chart.valueFormat percent, Chart.onSelect Picked ]
+            )
+            (Chart.grid
+                { rows = weekdays
+                , columns = [ "Early", "Morning", "Noon", "Afternoon", "Evening", "Night" ]
+                , cells =
+                    [ [ Just 71, Just 88, Just 92, Just 85, Just 64, Just 38 ]
+                    , [ Just 69, Just 90, Just 94, Just 87, Just 66, Just 35 ]
+                    , [ Just 72, Just 91, Just 89, Just 83, Just 61, Just 33 ]
+                    , [ Just 70, Just 87, Just 93, Just 86, Just 63, Just 36 ]
+                    , [ Just 68, Just 84, Just 90, Just 79, Just 58, Just 31 ]
+                    , [ Just 41, Just 62, Just 66, Just 52, Just 29, Nothing ]
+                    , [ Just 22, Just 38, Just 41, Just 30, Just 17, Nothing ]
+                    ]
+                }
+            )
+        )
+    ]
+
+
+moreStateExamples : Config.Config -> Locale -> Model -> List (Html Msg)
+moreStateExamples playground locale model =
+    let
+        row example kind data empty =
+            Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 240), Config.keep playground "Layout" "gap" (Layout.gap 5) ]))
+                [ kind [] Remote.Loading
+                , kind
+                    [ Chart.id (chartId example), Chart.onRetry (Retry example) ]
+                    (Pretend.down locale (List.member example model.retrying))
+                , kind [ Chart.emptyText "No orders in this period" ] (Remote.Loaded empty)
+                , kind [] (Remote.refresh (Remote.Loaded data))
+                ]
+
+        small title attrs =
+            common playground locale 140 title ++ attrs
+    in
+    [ Doc.configuredExample playground
+        [ "Chart" ]
+        { title = "Combo, scatter and heat map: loading, failed, empty and refreshing"
+        , description = Just "comboRemote, scatterRemote and heatmapRemote have the states of lineRemote: a skeleton while loading, a message with “Try again” when it failed (here the backend is down on purpose), an empty state, and, for data that is being refreshed, the chart stays on the screen while the new data is on its way. Left to right: loading, failed, empty, refreshing."
+        , code = Just """Chart.comboRemote [ Chart.onRetry Reload ] (Remote.map toData model.orders)
+
+Chart.scatterRemote [ Chart.onRetry Reload ] (Remote.map toPoints model.warehouses)
+
+Chart.heatmapRemote [ Chart.onRetry Reload ] (Remote.map toGrid model.load)
+
+-- while the new data is on its way
+( { model | orders = Remote.refresh model.orders }, fetchOrders )"""
+        }
+        (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 6) ]))
+            [ row "combo" (\attrs data -> Chart.comboRemote (small "Combo" attrs) data) comboData (Chart.byCategory [] [])
+            , row "scatter" (\attrs data -> Chart.scatterRemote (small "Scatter" attrs) data) scatterSeries []
+            , row "heatmap" (\attrs data -> Chart.heatmapRemote (small "Heat map" attrs) data) loadGrid (Chart.grid { rows = [], columns = [], cells = [] })
             ]
         )
     ]
