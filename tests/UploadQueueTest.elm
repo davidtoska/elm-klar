@@ -6,11 +6,13 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Encode as Encode
 import Klar.FileDrop as FileDrop
+import Klar.Format as Format
 import Klar.Ids as Ids
 import Klar.Locale as Locale
 import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Klar.UploadQueue as Upload
+import Klar.UploadQueue.Focus as Focus
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -39,6 +41,11 @@ type Msg
 sample : Upload.FileInfo
 sample =
     { name = "order.pdf", size = 1200, mime = "application/pdf" }
+
+
+focusTargets : List UploadId -> UploadId -> List String
+focusTargets rows removed =
+    Focus.targets { queueId = "uploads", keys = List.map (Ids.toKey ids) rows, removed = Ids.toKey ids removed }
 
 
 entry : Upload.Status -> Upload.Upload UploadId
@@ -210,7 +217,7 @@ suite =
                 \_ ->
                     let
                         regions html =
-                            html |> Query.fromHtml |> Expect.all [ Query.findAll [ S.attribute (Attr.attribute "role" "alert") ] >> Query.count (Expect.equal 2), Query.findAll [ S.attribute (Attr.attribute "role" "status") ] >> Query.count (Expect.atLeast 2) ]
+                            html |> Query.fromHtml |> Expect.all [ Query.findAll [ S.attribute (Attr.attribute "role" "alert") ] >> Query.count (Expect.equal 2), Query.findAll [ S.attribute (Attr.attribute "role" "status") ] >> Query.count (Expect.equal 2) ]
                     in
                     Expect.all
                         [ \_ -> regions (view [] [] (Upload.init "uploads"))
@@ -301,7 +308,114 @@ suite =
             , test "the progressbar has a file-specific name" <|
                 \_ ->
                     shown [] (Upload.transferring { sent = 1, total = Just 3 }) |> Query.find [ S.tag "progress" ] |> Query.has [ S.attribute (Attr.attribute "aria-label" "Bytes sent: order.pdf") ]
-            , test "Norwegian status and control text is built in" <|
+            , test "a determinate row shows its percent, rounded down" <|
+                \_ ->
+                    shown [] (Upload.transferring { sent = 1199, total = Just 1200 }) |> Expect.all [ Query.has [ S.text "99%" ], Query.hasNot [ S.text "100%" ] ]
+            , test "the percent is written in the language of the settings" <|
+                \_ ->
+                    shown [ Upload.settings (Settings.withLocale Locale.nb Settings.default) ] (Upload.transferring { sent = 600, total = Just 1200 })
+                        |> Query.has [ S.text (Format.percent Locale.nb 0 0.5) ]
+            , test "an unknown total shows no percent" <|
+                \_ ->
+                    shown [] (Upload.transferring { sent = 12, total = Nothing }) |> Query.hasNot [ S.text "%" ]
+            ]
+        , describe "Totals in the summary bar"
+            [ test "bytes sent of bytes expected, counting completed files whole" <|
+                \_ ->
+                    view [] [ entry (Upload.transferring { sent = 600, total = Just 1200 }), Upload.upload { id = UploadId 8, file = sample } |> Upload.withStatus Upload.completed ] (Upload.init "uploads")
+                        |> Query.fromHtml
+                        |> Query.has [ S.text (Format.bytes Locale.en 1800 ++ " of " ++ Format.bytes Locale.en 2400) ]
+            , test "a queue without bytes says nothing about totals" <|
+                \_ ->
+                    view [] [ Upload.upload { id = UploadId 7, file = { sample | size = 0 } } ] (Upload.init "uploads")
+                        |> Query.fromHtml
+                        |> Query.hasNot [ S.text " of 0 B" ]
+            , test "an unknown total is left out of the sum" <|
+                \_ ->
+                    shown [] (Upload.transferring { sent = 12, total = Nothing }) |> Query.hasNot [ S.text (Format.bytes Locale.en 12 ++ " of ") ]
+            , test "an invalid report is left out of the sum" <|
+                \_ ->
+                    view [] [ entry (Upload.transferring { sent = 5000, total = Just 1200 }), Upload.upload { id = UploadId 8, file = sample } |> Upload.withStatus Upload.completed ] (Upload.init "uploads")
+                        |> Query.fromHtml
+                        |> Query.has [ S.text (Format.bytes Locale.en 1200 ++ " of " ++ Format.bytes Locale.en 1200) ]
+            , test "Norwegian totals use av and Norwegian byte units" <|
+                \_ ->
+                    shown [ Upload.settings (Settings.withLocale Locale.nb Settings.default) ] Upload.completed
+                        |> Query.has [ S.text (Format.bytes Locale.nb 1200 ++ " av " ++ Format.bytes Locale.nb 1200) ]
+            ]
+        , describe "Rejected files in the summary bar"
+            [ test "files rejected by the rules are counted" <|
+                \_ ->
+                    case pick [ Upload.maxSize 100 ] [ sample ] (Upload.init "uploads") of
+                        Err message ->
+                            Expect.fail message
+
+                        Ok state ->
+                            Expect.all
+                                [ \staging -> view [ Upload.maxSize 100 ] [] staging |> Query.fromHtml |> Query.has [ S.text "1 rejected" ]
+                                , \staging -> view [ Upload.maxSize 100, Upload.settings (Settings.withLocale Locale.nb Settings.default) ] [] staging |> Query.fromHtml |> Query.has [ S.text "1 avvist" ]
+                                ]
+                                state
+            , test "nothing is said without rejected files" <|
+                \_ ->
+                    view [] [] (Upload.init "uploads") |> Query.fromHtml |> Query.hasNot [ S.text "rejected" ]
+            ]
+        , describe "Focus after removal"
+            [ test "the next row's buttons come first, then the previous row's, then the queue" <|
+                \_ ->
+                    let
+                        targets id =
+                            focusTargets [ UploadId 1, UploadId 2, UploadId 3 ] id
+                    in
+                    Expect.all
+                        [ \_ -> targets (UploadId 2) |> List.take 1 |> Expect.equal [ "uploads-3-start" ]
+                        , \_ -> targets (UploadId 2) |> List.member "uploads-1-remove" |> Expect.equal True
+                        , \_ -> targets (UploadId 2) |> List.reverse |> List.head |> Expect.equal (Just "uploads")
+                        , \_ -> targets (UploadId 3) |> List.take 1 |> Expect.equal [ "uploads-2-start" ]
+                        , \_ -> targets (UploadId 1) |> List.take 1 |> Expect.equal [ "uploads-2-start" ]
+                        ]
+                        ()
+            , test "the last remaining row leaves the queue as the target" <|
+                \_ ->
+                    focusTargets [ UploadId 7 ] (UploadId 7) |> Expect.equal [ "uploads" ]
+            , test "an unknown id or duplicate ids fall back to the queue" <|
+                \_ ->
+                    Expect.all
+                        [ \_ -> focusTargets [ UploadId 7 ] (UploadId 1) |> Expect.equal [ "uploads" ]
+                        , \_ -> focusTargets [ UploadId 7, UploadId 7 ] (UploadId 7) |> Expect.equal [ "uploads" ]
+                        ]
+                        ()
+            , test "the targets are real button ids of the rows" <|
+                \_ ->
+                    view [ Upload.onRemove Remove ] [ entry Upload.completed ] (Upload.init "uploads") |> Query.fromHtml |> Query.has [ S.id "uploads-7-remove" ]
+            ]
+        , describe "One live region"
+            [ test "many rows still have exactly one status region" <|
+                \_ ->
+                    view []
+                        [ entry (Upload.failed (Remote.problem Remote.network)), Upload.upload { id = UploadId 8, file = sample } |> Upload.withStatus (Upload.failed (Remote.problem Remote.network)), Upload.upload { id = UploadId 9, file = sample } ]
+                        (Upload.init "uploads")
+                        |> Query.fromHtml
+                        -- one region speaks the failures (the staging field keeps its own, quiet one)
+                        |> Query.findAll [ S.attribute (Attr.attribute "role" "status"), S.containing [ S.text "Failed" ] ]
+                        |> Query.count (Expect.equal 1)
+            , test "the region says the latest failure and how many more" <|
+                \_ ->
+                    view []
+                        [ entry (Upload.failed (Remote.problem Remote.network)), Upload.upload { id = UploadId 8, file = { sample | name = "second.pdf" } } |> Upload.withStatus (Upload.failed (Remote.problem Remote.network)) ]
+                        (Upload.init "uploads")
+                        |> Query.fromHtml
+                        |> Query.find [ S.attribute (Attr.attribute "role" "status"), S.containing [ S.text "Failed" ] ]
+                        |> Query.has [ S.text "second.pdf: Failed: ", S.text "(+1 more)" ]
+            , test "the region says when everything is completed" <|
+                \_ ->
+                    shown [] Upload.completed |> Query.findAll [ S.attribute (Attr.attribute "role" "status"), S.containing [ S.text "All files completed (1)" ] ] |> Query.count (Expect.equal 1)
+            , test "the summary is plain text, not a second region" <|
+                \_ ->
+                    shown [] Upload.completed |> Query.findAll [ S.attribute (Attr.attribute "role" "status"), S.containing [ S.text "completed" ] ] |> Query.count (Expect.equal 1)
+            ]
+        , describe "Language"
+            [ test "Norwegian status and control text is built in" <|
                 \_ ->
                     shown [ Upload.settings (Settings.withLocale Locale.nb Settings.default), Upload.onCancel Cancel ] (Upload.transferring { sent = 1200, total = Just 1200 })
                         |> Expect.all

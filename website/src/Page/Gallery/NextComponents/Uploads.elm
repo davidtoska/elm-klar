@@ -108,22 +108,26 @@ update msg model =
             start (model.entries |> List.filter (\entry -> entry.status /= Upload.pending && not entry.active && entry.status /= Upload.completed && entry.status /= Upload.cancelled) |> List.map .id)
 
         Cancel id ->
-            focus
-                { model
-                    | entries =
-                        List.map
-                            (\entry ->
-                                if entry.id == id then
-                                    { entry | status = Upload.cancelled, active = False }
+            -- the row stays, and its Cancel button becomes Retry: focus that one
+            ( { model
+                | entries =
+                    List.map
+                        (\entry ->
+                            if entry.id == id then
+                                { entry | status = Upload.cancelled, active = False }
 
-                                else
-                                    entry
-                            )
-                            model.entries
-                }
+                            else
+                                entry
+                        )
+                        model.entries
+              }
+            , Klar.focus ("transfer-workbench-" ++ String.fromInt id ++ "-retry") NoOp
+            )
 
         Remove id ->
-            focus { model | entries = List.filter (\entry -> entry.id /= id) model.entries }
+            ( { model | entries = List.filter (\entry -> entry.id /= id) model.entries }
+            , Upload.focusNext model.staging Ids.int (toUploads model.entries) id NoOp
+            )
 
         Advance ->
             ( { model
@@ -171,6 +175,11 @@ update msg model =
             ( model, Cmd.none )
 
 
+toUploads : List Entry -> List (Upload.Upload Int)
+toUploads =
+    List.map (\entry -> Upload.upload { id = entry.id, file = entry.file } |> Upload.withStatus entry.status)
+
+
 subscriptions : Model -> Sub Msg
 subscriptions _ =
     Sub.none
@@ -210,7 +219,7 @@ view playground _ locale model =
                     )
                     { label = "Order and product uploads"
                     , ids = Ids.int
-                    , uploads = List.map (\entry -> Upload.upload { id = entry.id, file = entry.file } |> Upload.withStatus entry.status) model.entries
+                    , uploads = toUploads model.entries
                     , onAdd = Add
                     }
                     model.staging

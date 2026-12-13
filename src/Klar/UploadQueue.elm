@@ -1,6 +1,7 @@
 module Klar.UploadQueue exposing
     ( view
     , State, init, Msg, update, files, rawFiles, rejected, canAdd, clear
+    , focusNext
     , Upload, upload, withStatus, FileInfo
     , Status, pending, transferring, completed, failed, cancelled
     , Attribute, accept, maxSize, maxFiles, disabled, onStart, onStartAll, onRetryAll, onRetry, onCancel, onRemove, settings
@@ -71,10 +72,20 @@ files exist. Limits apply to each staged batch, not completed queue history.
 A failed row's reason has the id `<queue id>-<key>-problem`, and its buttons name it
 with `aria-describedby`, so a screen reader says why it failed at the button. Row
 buttons have stable ids `<queue id>-<key>-start`, `-retry`, `-cancel` and `-remove`.
-The region's `init` id is a stable focus target: when a retry/start/cancel/remove
-action disappears after your update, run `Klar.focus "order-files" NoOp` in that
-handler. The view's "Clear selection" action restores focus to its file chooser;
-the pure `clear` function does not move focus.
+The region's `init` id is a stable focus target: when a retry/start/cancel action
+disappears after your update, run `Klar.focus "order-files" NoOp` in that handler;
+after removing a row use `focusNext`, which goes to the neighbouring row. The view's
+"Clear selection" action restores focus to its file chooser; the pure `clear`
+function does not move focus.
+
+**Totals and announcements.** The summary bar is plain text: counts per status, the
+bytes sent of the bytes expected ("12 MB of 40 MB"; rows with unknown, zero or invalid
+totals are left out, and nothing is said when no bytes are expected) and, when
+staging has rejected files, "2 rejected". A transferring row also shows its percent,
+rounded down, so 1199 of 1200 bytes never reads 100%. The queue has exactly one
+live region (`role="status"`, hidden from sight, always in the page). It says the
+latest failure (and how many more), else an invalid progress report, else that all
+files completed. Rows and the summary are not live regions, so one change is spoken once.
 
 @docs view
 
@@ -82,6 +93,11 @@ the pure `clear` function does not move focus.
 # Staging
 
 @docs State, init, Msg, update, files, rawFiles, rejected, canAdd, clear
+
+
+# Focus
+
+@docs focusNext
 
 
 # Queue entries
@@ -113,6 +129,7 @@ import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
+import Klar.UploadQueue.Focus as Focus
 import Set
 
 
@@ -521,6 +538,20 @@ view toMsg attributes data ((State state) as staging) =
                 , count ((==) Completed) ++ pick " completed" " fullført"
                 , count ((==) Cancelled) ++ pick " cancelled" " avbrutt"
                 ]
+                ++ (case byteTotals data.uploads of
+                        Just ( sent, total ) ->
+                            " · " ++ Format.bytes c.locale sent ++ pick " of " " av " ++ Format.bytes c.locale total
+
+                        Nothing ->
+                            ""
+                   )
+                ++ (case List.length (rejected staging) of
+                        0 ->
+                            ""
+
+                        n ->
+                            " · " ++ Format.int c.locale n ++ pick " rejected" " avvist"
+                   )
 
         row index (Upload item) =
             let
@@ -599,7 +630,6 @@ view toMsg attributes data ((State state) as staging) =
                         ]
                     ]
                 , viewStatus c.locale problemId item.file.name item.status
-                , viewStatusLive c.locale item.file.name item.status
                 , Html.div [ Internal.cls [ "klar-upload-queue__actions" ] ] actions
                 ]
             )
@@ -622,7 +652,7 @@ view toMsg attributes data ((State state) as staging) =
           viewNotice policyChanged
             (pick "File rules changed. Clear the selection and choose files again before adding them." "Filreglene er endret. Tøm utvalget og velg filene på nytt før du legger dem til.")
         , Html.div [ Internal.cls [ "klar-upload-queue__bar" ] ]
-            [ Html.span [ Attr.attribute "role" "status" ] [ Html.text summary ]
+            [ Html.span [] [ Html.text summary ]
             , case c.onStartAll of
                 Just handler ->
                     Button.view [ Button.small, Button.disabled (c.disabled || ambiguousIds || List.isEmpty pendingIds), Button.onClick (handler pendingIds) ] (pick "Start pending files" "Start ventende filer")
@@ -642,25 +672,13 @@ view toMsg attributes data ((State state) as staging) =
             ]
         , viewNotice ambiguousIds
             (pick "Duplicate upload ids: transfer actions are unavailable. Every upload needs a unique id." "Dupliserte opplastings-ID-er: overføringshandlinger er utilgjengelige. Hver opplasting må ha en unik ID.")
-        , -- The empty text is a status that is always in the page, empty while there are files.
-          Html.div
-            [ Internal.cls
-                (if List.isEmpty data.uploads then
-                    [ "klar-upload-queue__empty" ]
+        , -- The one live region of the queue: always in the page, so a change of its text is spoken once.
+          Html.div [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ] [ Html.text (announcement c.locale data.uploads) ]
+        , if List.isEmpty data.uploads then
+            Html.div [ Internal.cls [ "klar-upload-queue__empty" ] ] [ Html.text (pick "No files in the queue" "Ingen filer i køen") ]
 
-                 else
-                    []
-                )
-            , Attr.attribute "role" "status"
-            ]
-            [ Html.text
-                (if List.isEmpty data.uploads then
-                    pick "No files in the queue" "Ingen filer i køen"
-
-                 else
-                    ""
-                )
-            ]
+          else
+            Html.text ""
         , if List.isEmpty data.uploads then
             Html.text ""
 
@@ -703,31 +721,138 @@ viewNotice show message =
         ]
 
 
-{-| The announcement of a row: one sr-only status that is in every row from its first view. Only a failure
-and an invalid report are said; progress ticks are not.
+isInvalidReport : { sent : Int, total : Maybe Int } -> Bool
+isInvalidReport report =
+    report.sent < 0 || Maybe.map (\total -> total < 0 || report.sent > total) report.total == Just True
+
+
+{-| The text of the queue's one live region. It follows the state of the queue, so it is
+spoken when it changes: the latest failure (with how many more), else the latest invalid
+progress report, else "all completed". Progress ticks are never said.
 -}
-viewStatusLive : Locale -> String -> Status -> Html msg
-viewStatusLive lang fileName status =
+announcement : Locale -> List (Upload id) -> String
+announcement lang uploads =
     let
         pick en nb =
             Locale.pick lang { en = en, nb = nb }
 
-        said =
-            case status of
-                Failed problem ->
-                    fileName ++ ": " ++ pick "Failed: " "Feilet: " ++ Remote.title lang problem
+        failures =
+            List.filterMap
+                (\(Upload item) ->
+                    case item.status of
+                        Failed problem ->
+                            Just (item.file.name ++ ": " ++ pick "Failed: " "Feilet: " ++ Remote.title lang problem)
 
-                Transferring report ->
-                    if report.sent < 0 || Maybe.map (\total -> total < 0 || report.sent > total) report.total == Just True then
-                        fileName ++ ": " ++ pick "Invalid progress report" "Ugyldig fremdriftsrapport"
+                        _ ->
+                            Nothing
+                )
+                uploads
+
+        invalid =
+            List.filterMap
+                (\(Upload item) ->
+                    case item.status of
+                        Transferring report ->
+                            if isInvalidReport report then
+                                Just (item.file.name ++ ": " ++ pick "Invalid progress report" "Ugyldig fremdriftsrapport")
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+                )
+                uploads
+    in
+    case List.reverse failures of
+        latest :: more ->
+            if List.isEmpty more then
+                latest
+
+            else
+                latest ++ pick " (+" " (+" ++ Format.int lang (List.length more) ++ pick " more)" " til)"
+
+        [] ->
+            case List.reverse invalid of
+                latest :: _ ->
+                    latest
+
+                [] ->
+                    if not (List.isEmpty uploads) && List.all (\(Upload item) -> item.status == Completed) uploads then
+                        pick "All files completed (" "Alle filer fullført (" ++ Format.int lang (List.length uploads) ++ ")"
 
                     else
                         ""
 
+
+{-| Bytes sent and bytes expected over the rows whose numbers can be trusted. A row
+with an unknown, zero or invalid total in progress is left out, and so is a file of
+unknown size. Nothing when no bytes are expected.
+-}
+byteTotals : List (Upload id) -> Maybe ( Int, Int )
+byteTotals uploads =
+    let
+        part (Upload item) =
+            case item.status of
+                Transferring report ->
+                    case report.total of
+                        Just total ->
+                            if isInvalidReport report then
+                                ( 0, 0 )
+
+                            else
+                                ( report.sent, total )
+
+                        Nothing ->
+                            ( 0, 0 )
+
+                Completed ->
+                    ( max 0 item.file.size, max 0 item.file.size )
+
                 _ ->
-                    ""
+                    ( 0, max 0 item.file.size )
+
+        parts =
+            List.map part uploads
+
+        allSent =
+            List.sum (List.map Tuple.first parts)
+
+        allTotal =
+            List.sum (List.map Tuple.second parts)
     in
-    Html.span [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ] [ Html.text said ]
+    if allTotal > 0 then
+        Just ( allSent, allTotal )
+
+    else
+        Nothing
+
+
+{-| Moves focus after your application removes a row, because the button that was
+clicked is gone. Focus goes to the first button of the next row, else of the row
+before it, else to the queue (`init` id), and at last to the start of the page. Give it
+the uploads as they were **before** you removed the row, and the id that goes. A
+`Cancel` that keeps the row needs no move.
+
+    -- update:
+    RemoveUpload id ->
+        ( { model | uploads = List.filter (\u -> u.id /= id) model.uploads }
+        , UploadQueue.focusNext model.uploadPicker ids (List.map toUpload model.uploads) id NoOp
+        )
+
+-}
+focusNext : State -> Ids id -> List (Upload id) -> id -> msg -> Cmd msg
+focusNext state idCodec uploads removed done =
+    Internal.focusFirst (focusTargets state idCodec uploads removed) done
+
+
+focusTargets : State -> Ids id -> List (Upload id) -> id -> List String
+focusTargets (State state) idCodec uploads removed =
+    Focus.targets
+        { queueId = state.id
+        , keys = List.map (\(Upload item) -> Ids.toKey idCodec item.id) uploads
+        , removed = Ids.toKey idCodec removed
+        }
 
 
 viewStatus : Locale -> String -> String -> Status -> Html msg
@@ -758,7 +883,7 @@ viewStatus lang problemId fileName status =
         Transferring report ->
             let
                 invalid =
-                    report.sent < 0 || Maybe.map (\total -> total < 0 || report.sent > total) report.total == Just True
+                    isInvalidReport report
 
                 exact =
                     Format.int lang report.sent ++ (report.total |> Maybe.map (\total -> pick " of " " av " ++ Format.int lang total) |> Maybe.withDefault "") ++ pick " bytes sent" " byte sendt"
@@ -812,5 +937,19 @@ viewStatus lang problemId fileName status =
                                )
                         )
                         []
-                , Html.span [ Internal.cls [ "klar-upload-queue__meta" ] ] [ Html.text exact ]
+                , Html.span [ Internal.cls [ "klar-upload-queue__meta" ] ]
+                    [ Html.text
+                        (case determinate of
+                            Just total ->
+                                -- rounded down: 1199 of 1200 is 99 %, never a false 100 %
+                                if waiting then
+                                    exact
+
+                                else
+                                    exact ++ " · " ++ Format.percent lang 0 (toFloat (report.sent * 100 // total) / 100)
+
+                            Nothing ->
+                                exact
+                        )
+                    ]
                 ]

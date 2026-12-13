@@ -27,6 +27,9 @@ rejected : State -> List ( FileInfo, FileDrop.Problem )
 canAdd : List (Attribute id msg) -> State -> Bool
 clear : State -> State
 
+-- Focus
+focusNext : State -> Ids.Ids id -> List (Upload id) -> id -> msg -> Cmd msg
+
 -- Queue entries
 type Upload id  -- opaque: no constructors are exposed
 type alias FileInfo = FileDrop.FileInfo
@@ -123,10 +126,20 @@ files exist. Limits apply to each staged batch, not completed queue history.
 A failed row's reason has the id `<queue id>-<key>-problem`, and its buttons name it
 with `aria-describedby`, so a screen reader says why it failed at the button. Row
 buttons have stable ids `<queue id>-<key>-start`, `-retry`, `-cancel` and `-remove`.
-The region's `init` id is a stable focus target: when a retry/start/cancel/remove
-action disappears after your update, run `Klar.focus "order-files" NoOp` in that
-handler. The view's "Clear selection" action restores focus to its file chooser;
-the pure `clear` function does not move focus.
+The region's `init` id is a stable focus target: when a retry/start/cancel action
+disappears after your update, run `Klar.focus "order-files" NoOp` in that handler;
+after removing a row use `focusNext`, which goes to the neighbouring row. The view's
+"Clear selection" action restores focus to its file chooser; the pure `clear`
+function does not move focus.
+
+**Totals and announcements.** The summary bar is plain text: counts per status, the
+bytes sent of the bytes expected ("12 MB of 40 MB"; rows with unknown, zero or invalid
+totals are left out, and nothing is said when no bytes are expected) and, when
+staging has rejected files, "2 rejected". A transferring row also shows its percent,
+rounded down, so 1199 of 1200 bytes never reads 100%. The queue has exactly one
+live region (`role="status"`, hidden from sight, always in the page). It says the
+latest failure (and how many more), else an invalid progress report, else that all
+files completed. Rows and the summary are not live regions, so one change is spoken once.
 
 ### `view`
 
@@ -222,6 +235,26 @@ clear : State -> State
 
 Clears only staging; it never removes queued transfers or moves focus. Call
 after copying `rawFiles` to your model. The view's clear action also restores focus.
+
+## Focus
+
+### `focusNext`
+
+```elm
+focusNext : State -> Ids.Ids id -> List (Upload id) -> id -> msg -> Cmd msg
+```
+
+Moves focus after your application removes a row, because the button that was
+clicked is gone. Focus goes to the first button of the next row, else of the row
+before it, else to the queue (`init` id), and at last to the start of the page. Give it
+the uploads as they were **before** you removed the row, and the id that goes. A
+`Cancel` that keeps the row needs no move.
+
+    -- update:
+    RemoveUpload id ->
+        ( { model | uploads = List.filter (\u -> u.id /= id) model.uploads }
+        , UploadQueue.focusNext model.uploadPicker ids (List.map toUpload model.uploads) id NoOp
+        )
 
 ## Queue entries
 
