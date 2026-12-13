@@ -423,7 +423,7 @@ loadRequestTests =
                     |> Query.find [ Selector.class "klar-tree-wrap" ]
                     |> Query.children [ role "status", Selector.class "klar-sr-only" ]
                     |> Query.first
-                    |> Query.has [ Selector.text "Loading ..." ]
+                    |> Query.has [ Selector.text "Loading Box ..." ]
         , test "the status row of a loading branch is not a live region of its own" <|
             \_ ->
                 render [] (Tree.expand Ids.string "box" start) [ Tree.lazy Ids.string "box" "Box" Remote.Loading ]

@@ -1637,8 +1637,10 @@ texts loc =
     { filterLabel = pick "Filtrer treet" "Filter the tree"
     , filterPlaceholder = pick "Søk i treet ..." "Search the tree ..."
     , loading = pick "Henter ..." "Loading ..."
+    , loadingNode = \name -> pick ("Henter " ++ name ++ " ...") ("Loading " ++ name ++ " ...")
     , load = pick "Last inn" "Load"
     , retry = pick "Prøv igjen" "Try again"
+    , retryNode = \name -> pick ("Prøv igjen: " ++ name) ("Try again: " ++ name)
     , emptyBranch = pick "Ingen elementer" "No items"
     , noMatches = pick "Ingen treff" "No matches"
     , matches = \n -> Format.int loc n ++ " " ++ Format.plural loc n { one = pick "treff" "match", other = pick "treff" "matches" }
@@ -1771,6 +1773,7 @@ type alias Row id =
     , expandable : Bool
     , open : Bool
     , waiting : Bool
+    , waitingLabel : String
 
     -- the failure of the children of an open branch, for the live region
     , failure : Maybe String
@@ -2226,6 +2229,7 @@ rowOf w depth parent index total ((Node n) as node) open =
                     _ ->
                         False
                )
+    , waitingLabel = n.label
     , failure =
         case ( open, n.children ) of
             ( True, Lazy ((Remote.Failed problem) as failed) ) ->
@@ -2780,8 +2784,12 @@ render toMsg config s data =
         live =
             Html.span [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ]
                 [ Html.text
-                    (if Freshness.waiting settled || treeRefreshing || (lazyNews && List.any .waiting rows) then
+                    (if Freshness.waiting settled || treeRefreshing then
                         t.loading
+
+                     else if lazyNews && List.any .waiting rows then
+                        -- Named by the node, so that the branch that loads is told.
+                        rows |> List.filter .waiting |> List.map (\row -> t.loadingNode row.waitingLabel) |> String.join ". "
 
                      else if treeFailure /= "" then
                         treeFailure
@@ -3184,7 +3192,7 @@ viewFlat env flat =
                             entry.row.node
                     in
                     ( entryKey entry
-                    , (childParts env (entry.row.level - 1) entry.row.id n.value n.children).leading
+                    , (childParts env (entry.row.level - 1) entry.row.id n.label n.value n.children).leading
                         |> List.drop number
                         |> List.head
                         |> Maybe.map Tuple.second
@@ -3434,7 +3442,7 @@ viewNode env depth parent place flatHeight ((Node n) as node) =
 
         childGroup =
             if open && flatHeight == Nothing then
-                [ viewChildren env depth n.id n.value n.children ]
+                [ viewChildren env depth n.id n.label n.value n.children ]
 
             else
                 []
@@ -3522,11 +3530,11 @@ viewNode env depth parent place flatHeight ((Node n) as node) =
 children, and for a lazy node a status row in front of them (loading, failed,
 empty, old data).
 -}
-viewChildren : Env id msg -> Int -> String -> id -> Children id -> Html msg
-viewChildren env depth parentId parentValue children =
+viewChildren : Env id msg -> Int -> String -> String -> id -> Children id -> Html msg
+viewChildren env depth parentId parentLabel parentValue children =
     let
         parts =
-            childParts env depth parentId parentValue children
+            childParts env depth parentId parentLabel parentValue children
     in
     viewGroup env
         { root = False, depth = depth + 1, parent = Just parentId, leading = parts.leading, busy = parts.busy }
@@ -3573,8 +3581,8 @@ statusCount children =
 {-| What an open node shows below it: the status rows (keyed), whether the group is
 busy, and the child nodes.
 -}
-childParts : Env id msg -> Int -> String -> id -> Children id -> { leading : List ( String, Html msg ), busy : Bool, nodes : List (Node id) }
-childParts env depth parentId parentValue children =
+childParts : Env id msg -> Int -> String -> String -> id -> Children id -> { leading : List ( String, Html msg ), busy : Bool, nodes : List (Node id) }
+childParts env depth parentId parentLabel parentValue children =
     let
         group leading busy nodes =
             { leading = leading, busy = busy, nodes = nodes }
@@ -3638,7 +3646,7 @@ childParts env depth parentId parentValue children =
                         , Html.span [ Attr.title (Maybe.withDefault (Remote.title env.config.locale problem) (Remote.detail env.config.locale problem)) ] [ Html.text (Remote.title env.config.locale problem) ]
                         , case ( retryChildren, Remote.isRetryable problem ) of
                             ( Just msg, True ) ->
-                                Button.view [ Button.link, Button.icon Icon.refresh, Button.loading (Remote.isRefreshing (Remote.Failed problem)), Button.onClick msg ] env.t.retry
+                                Button.view [ Button.link, Button.icon Icon.refresh, Button.loading (Remote.isRefreshing (Remote.Failed problem)), Button.onClick msg, Button.ariaLabel (env.t.retryNode parentLabel) ] env.t.retry
 
                             _ ->
                                 Html.text ""

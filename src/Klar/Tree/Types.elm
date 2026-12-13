@@ -74,8 +74,10 @@ type alias Texts =
     { filterLabel : String
     , filterPlaceholder : String
     , loading : String
+    , loadingNode : String -> String
     , load : String
     , retry : String
+    , retryNode : String -> String
     , emptyBranch : String
     , noMatches : String
     , matches : Int -> String

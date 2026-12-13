@@ -695,7 +695,7 @@ scrolledTests =
                             |> Query.first
                             |> Query.children [ role "status" ]
                             |> Query.first
-                            |> Query.has [ Selector.text "Loading ..." ]
+                            |> Query.has [ Selector.text "Loading Bravo ..." ]
                     , \_ -> view |> Query.findAll [ Selector.class "klar-tree__status" ] |> Query.count (Expect.equal 1)
                     , \_ -> view |> treeItems |> Query.count (Expect.equal 3)
                     ]
