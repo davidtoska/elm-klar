@@ -91,8 +91,8 @@ copy, cut and paste reach the grid (see Clipboard below).
 ## Undo
 
 The state keeps the last 100 steps of typed text. A committed edit (Enter, Tab, leaving
-the text box with a changed text), Delete on a cell, a paste, a cut, emptying a range
-and `revertRow` are one step each;
+the text box with a changed text), Delete on a cell, a paste, a cut, emptying a range,
+a fill (Mod+D, Mod+R) and `revertRow` are one step each;
 Escape and an edit that ends with the text it began with are none. Mod+Z on a cell undoes,
 Mod+Y or Mod+Shift+Z redoes, and the focus goes to the cell that changed; the grid's status
 line says "Undone: Price of Hammer" (the row is named by its first column). In the text box of a cell being edited the keys are the
@@ -147,10 +147,17 @@ text; Delete empties the cell at once (as in a spreadsheet); a double click star
 editing with the cell's text. A key typed before the text box has the focus is added to the text.
 Shift with any of the moves (Shift+Arrow, Shift+Home, Mod+Shift+Arrow, Shift+PageDown ...) or a click
 with Shift selects the box of cells from where it started to the cell with the focus; Mod+A selects every cell;
+Shift+Space selects the row (the focus goes to its first cell);
 Escape, a move without Shift, a click or editing ends the range (read it with `selection`).
 Delete or Backspace on a range empties every editable cell in it, as one undo step, and
-the status line says "Emptied 6 cells" (read-only cells are left as they are). Read-only
-cells do not edit, and a key that goes nowhere does nothing. Keys with Alt alone are left
+the status line says "Emptied 6 cells" (read-only cells are left as they are).
+Mod+D fills down: the top row of the range is written into the rows below it, and a
+range of one row (or a cell alone) takes the row above; Mod+R fills right the same way
+from the left column. The text written is what the source cells show, checked as typed
+(a paste's rules: read-only cells are skipped and counted), as one undo step, and the
+status line says "Filled 6 cells". Read-only cells do not edit: Enter, F2, a printable key,
+Backspace or Delete on one leaves it as it is and the status line says "SKU is read-only"
+(the column's header). A key that goes nowhere does nothing. Keys with Alt alone are left
 to the browser (Alt+ArrowLeft goes back). Text that comes without a plain key (a dead key
 such as ´ then e, Option+key on a Mac, an input method for Japanese, Chinese or Korean)
 starts editing with the finished text; to see a composition as it is typed, start with
@@ -282,12 +289,13 @@ type Scope
     | Cells Write Int
 
 
-{-| How a block of cells was written.
+{-| How a block of cells was written (`Fill`: Mod+D or Mod+R).
 -}
 type Write
     = Paste
     | Cut
     | Clear
+    | Fill
 
 
 type alias Said =
@@ -303,6 +311,8 @@ type Saying
     | SaidWrite Write { done : Int, total : Int }
     | SaidCopy Int
     | SaidTooMany Int
+      -- a key that would edit a read-only cell: the column (its header is said)
+    | SaidReadOnly String
 
 
 {-| A block of cells to write, worked out by the view when the key or the clipboard
@@ -367,6 +377,7 @@ type Msg
     | Copying String
     | Copied Int
     | TooMany Int
+    | Refused String
     | Restored
     | NoOp
 
@@ -572,6 +583,9 @@ update msg (State state) =
 
         TooMany count ->
             ( State { s | said = Just { what = SaidTooMany count, flip = nextFlip s } }, Cmd.none )
+
+        Refused column ->
+            ( State { s | said = Just { what = SaidReadOnly column, flip = nextFlip s } }, Cmd.none )
 
         Restored ->
             ( State { s | rounds = s.rounds + 1 }, Cmd.none )
@@ -2084,6 +2098,9 @@ saidText config said =
                         { en = "Nothing copied: " ++ String.fromInt count ++ " cells are more than the limit of " ++ limit
                         , nb = "Ingenting kopiert: " ++ String.fromInt count ++ " celler er mer enn grensen på " ++ limit
                         }
+
+                SaidReadOnly column ->
+                    headerOf config column ++ Locale.pick config.locale { en = " is read-only", nb = " er skrivebeskyttet" }
             )
                 ++ "."
                 ++ (if flip then
@@ -2173,6 +2190,13 @@ writeCount locale how { total, all, n } =
             else
                 Locale.pick locale { en = "Emptied " ++ n ++ " of ", nb = "Tømte " ++ n ++ " av " } ++ cellCount locale total
 
+        Fill ->
+            if all then
+                Locale.pick locale { en = "Filled ", nb = "Fylte ut " } ++ cellCount locale total
+
+            else
+                Locale.pick locale { en = "Filled " ++ n ++ " of ", nb = "Fylte ut " ++ n ++ " av " } ++ cellCount locale total
+
 
 {-| "Undone: Price of Hammer", "Redone: paste of 6 cells".
 -}
@@ -2180,17 +2204,7 @@ stepText : Config id row msg -> { undone : Bool, cell : Cell, scope : Scope } ->
 stepText config { undone, cell, scope } =
     let
         header =
-            config.columns
-                |> List.filterMap
-                    (\(Column c) ->
-                        if c.id == cell.column then
-                            Just c.header
-
-                        else
-                            Nothing
-                    )
-                |> List.head
-                |> Maybe.withDefault cell.column
+            headerOf config cell.column
 
         rowName =
             case ( config.columns, List.filter (\( k, _ ) -> k == cell.row) (keyed config) ) of
@@ -2224,6 +2238,9 @@ stepText config { undone, cell, scope } =
 
                 Cells Clear count ->
                     Locale.pick config.locale { en = "emptying of ", nb = "tømming av " } ++ cellCount config.locale count
+
+                Cells Fill count ->
+                    Locale.pick config.locale { en = "fill of ", nb = "utfylling av " } ++ cellCount config.locale count
     in
     (if undone then
         Locale.pick config.locale { en = "Undone: ", nb = "Angret: " }
@@ -2232,6 +2249,23 @@ stepText config { undone, cell, scope } =
         Locale.pick config.locale { en = "Redone: ", nb = "Gjort om igjen: " }
     )
         ++ what
+
+
+{-| The header of a column, by its id (the id itself when the column is gone).
+-}
+headerOf : Config id row msg -> String -> String
+headerOf config column =
+    config.columns
+        |> List.filterMap
+            (\(Column c) ->
+                if c.id == column then
+                    Just c.header
+
+                else
+                    Nothing
+            )
+        |> List.head
+        |> Maybe.withDefault column
 
 
 isErr : Result e a -> Bool
@@ -2572,6 +2606,62 @@ clearing env ri ci =
             targetCells env ri ci
     in
     writesOf env (List.head cells |> Maybe.withDefault ( ri, ci )) (List.map (\cell -> ( cell, "" )) cells)
+
+
+{-| Fill down (`True`, Mod+D) or right (Mod+R), as a spreadsheet does: the first row (or
+column) of the range is written into the other rows (columns) of the range; a range of
+one row (column), or a cell alone, takes the row above (the column to the left). The text
+written is each source cell's as it is shown (the typed text where there is one), checked
+as typed, as a paste is. `Nothing` when there is nothing to fill from (the first row or
+column of the grid).
+-}
+filling : Env msg -> Bool -> Int -> Int -> Maybe Writes
+filling env down ri ci =
+    let
+        r =
+            Maybe.withDefault { top = ri, bottom = ri, start = ci, end = ci } env.range
+
+        -- ( the source line, the lines written ): rows going down, columns going right
+        ( source, written ) =
+            if down then
+                if r.top == r.bottom then
+                    ( r.top - 1, [ r.top ] )
+
+                else
+                    ( r.top, List.range (r.top + 1) r.bottom )
+
+            else if r.start == r.end then
+                ( r.start - 1, [ r.start ] )
+
+            else
+                ( r.start, List.range (r.start + 1) r.end )
+
+        cells =
+            if down then
+                List.concatMap (\row -> List.map (\c -> ( ( row, c ), shownAt env source c )) (List.range r.start r.end)) written
+
+            else
+                List.concatMap (\row -> List.map (\c -> ( ( row, c ), shownAt env row source )) written) (List.range r.top r.bottom)
+    in
+    case cells of
+        ( first_, _ ) :: _ ->
+            if source < 0 then
+                Nothing
+
+            else
+                Just (writesOf env first_ cells)
+
+        [] ->
+            Nothing
+
+
+{-| The text a cell shows: what was typed in it, else the row's own text.
+-}
+shownAt : Env msg -> Int -> Int -> String
+shownAt env r c =
+    Maybe.map2 (\key column -> typedText key column env.state.typed) (Array.get r env.keys) (Array.get c env.columnIds)
+        |> Maybe.andThen identity
+        |> Maybe.withDefault (env.ownAt r c)
 
 
 {-| A pasted text, read as tab-separated rows, written from the top left cell of the range
@@ -3255,12 +3345,17 @@ cellKey env ri ci key editable texts event =
         selectAll name =
             Maybe.map2 (\corner far -> ( name, SelectedAll corner far )) (target env 0 0) (target env lastRow lastCol)
 
+        -- a key that would edit a read-only cell says why nothing happens
         start name value =
             if editable then
                 Just ( name, Started WithText { row = key, column = columnAt ci env, text = value, own = texts.own } )
 
             else
-                Nothing
+                Just ( name, Refused (columnAt ci env) )
+
+        -- Shift+Space selects the row; the focus goes to its first cell
+        selectRow name =
+            Maybe.map2 (\far near -> ( name, SelectedAll far near )) (target env ri lastCol) (target env ri 0)
 
         bindings =
             List.filterMap identity
@@ -3294,6 +3389,7 @@ cellKey env ri ci key editable texts event =
                 , extend "Mod+Shift+ArrowRight" ri lastCol
                 , selectAll "Mod+a"
                 , selectAll "Mod+A"
+                , selectRow "Shift+ "
                 , if env.state.anchor /= Nothing then
                     Just ( "Escape", Collapsed )
 
@@ -3308,11 +3404,14 @@ cellKey env ri ci key editable texts event =
 
                   else
                     start "Backspace" ""
-                , if editable && env.range == Nothing then
+                , if env.range /= Nothing then
+                    Nothing
+
+                  else if editable then
                     Just ( "Delete", Cleared { row = key, column = columnAt ci env, own = texts.own } )
 
                   else
-                    Nothing
+                    Just ( "Delete", Refused (columnAt ci env) )
                 ]
 
         pressed =
@@ -3328,6 +3427,19 @@ cellKey env ri ci key editable texts event =
             -- the browser's), also when there is nothing to undo
             if env.range /= Nothing && (pressed == Just "Delete" || pressed == Just "Backspace") then
                 Decode.succeed ( env.toMsg (Wrote Clear (clearing env ri ci)), True )
+
+            else if List.member pressed [ Just "Mod+d", Just "Mod+D", Just "Mod+r", Just "Mod+R" ] then
+                -- fill down or right; always the grid's on a cell (never the browser's
+                -- bookmark or reload), also when there is nothing to fill from
+                Decode.succeed
+                    ( case filling env (pressed == Just "Mod+d" || pressed == Just "Mod+D") ri ci of
+                        Just writes ->
+                            env.toMsg (Wrote Fill writes)
+
+                        Nothing ->
+                            env.toMsg NoOp
+                    , True
+                    )
 
             else if List.member pressed [ Just "Mod+z", Just "Mod+Z" ] then
                 Decode.succeed ( env.toMsg (Undid (hopFor env True)), True )
@@ -3347,8 +3459,9 @@ cellKey env ri ci key editable texts event =
                     Decode.succeed ( env.toMsg (Started WithKey { row = key, column = columnAt ci env, text = event.key, own = texts.own }), True )
 
                 else
-                    -- the focus is in the clipboard box: no key may type into it
-                    Decode.succeed ( env.toMsg NoOp, True )
+                    -- the focus is in the clipboard box: no key may type into it; the
+                    -- status line says why the cell does not edit
+                    Decode.succeed ( env.toMsg (Refused (columnAt ci env)), True )
 
             else if pressed /= Nothing && pressed /= Just "Shift+Delete" && List.member event.key [ "Enter", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown" ] then
                 -- a key that goes nowhere, or does nothing on a read-only cell: in the clipboard

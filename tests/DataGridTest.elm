@@ -217,6 +217,27 @@ expectInert row column key =
     press row column key False start |> Expect.equal (Ok start)
 
 
+{-| A key that would edit a read-only cell changes nothing and the status line says why.
+-}
+expectRefused : String -> String -> String -> Expect.Expectation
+expectRefused row column key =
+    press row column key False start
+        |> Result.map
+            (\state ->
+                ( ( Grid.editing Ids.string state, Grid.changes (attributes products) state |> List.length, Grid.canUndo state )
+                , view state |> Query.fromHtml |> Query.find [ S.class "klar-data-grid__status" ] |> Query.has [ S.text "SKU is read-only." ]
+                )
+            )
+        |> (\result ->
+                case result of
+                    Ok ( facts, said ) ->
+                        Expect.all [ \_ -> facts |> Expect.equal ( Nothing, 0, False ), \_ -> said ] ()
+
+                    Err problem ->
+                        Expect.fail problem
+           )
+
+
 {-| The Tab stop is the clipboard box inside this cell.
 -}
 hasStop : String -> Query.Single msg -> Expect.Expectation
@@ -587,8 +608,8 @@ suite =
                     press "p2" "name" "Delete" False start
                         |> Result.map (\state -> ( Grid.editing Ids.string state, Grid.changes (attributes products) state |> List.map (\c -> ( c.id, c.after.name )) ))
                         |> Expect.equal (Ok ( Nothing, [ ( "p2", "" ) ] ))
-            , test "Delete and Backspace on a read-only cell do nothing" <|
-                \_ -> Expect.all [ \_ -> expectInert "p2" "sku" "Delete", \_ -> expectInert "p2" "sku" "Backspace" ] ()
+            , test "Delete and Backspace on a read-only cell change nothing and say why" <|
+                \_ -> Expect.all [ \_ -> expectRefused "p2" "sku" "Delete", \_ -> expectRefused "p2" "sku" "Backspace" ] ()
             , test "Backspace and Enter empty the cell" <|
                 \_ ->
                     press "p2" "name" "Backspace" False start
@@ -741,9 +762,9 @@ suite =
                                 )
                             )
                         |> Expect.equal (Ok ( True, 1 ))
-            , test "a read-only cell does not start editing" <|
+            , test "a read-only cell does not start editing, and the status line says why" <|
                 \_ ->
-                    Expect.all [ \_ -> expectInert "p2" "sku" "Enter", \_ -> expectInert "p2" "sku" "x", \_ -> expectInert "p2" "sku" " " ] ()
+                    Expect.all [ \_ -> expectRefused "p2" "sku" "Enter", \_ -> expectRefused "p2" "sku" "F2", \_ -> expectRefused "p2" "sku" "x", \_ -> expectRefused "p2" "sku" " " ] ()
             , test "typed text and Enter: the row is a change, the focus moves down" <|
                 \_ ->
                     edit "p2" "name" "Crate" "Enter" False
