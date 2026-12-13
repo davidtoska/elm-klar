@@ -1003,6 +1003,9 @@ viewTable env config rowCount colCount =
                             [ Internal.cls [ "klar-data-grid__header" ]
                             , Attr.attribute "role" "columnheader"
                             , Attr.attribute "aria-colindex" (String.fromInt (ci + 1))
+
+                            -- a grid with no cell keeps a Tab stop on its first header
+                            , Internal.attrIf (env.stop == Nothing && ci == 0) (Attr.tabindex 0)
                             ]
                             [ Html.text c.header ]
                     )

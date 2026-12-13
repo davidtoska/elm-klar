@@ -273,6 +273,15 @@ suite =
                         |> Result.andThen (on (input "p2" "name") (keyDown "Escape" False))
                         |> Result.map (Grid.changes (attributes products))
                         |> Expect.equal (Ok [])
+            , test "a grid with no rows keeps a Tab stop on its first header" <|
+                \_ ->
+                    Grid.view identity (attributes []) start
+                        |> Query.fromHtml
+                        |> Query.findAll [ S.attribute (Attr.tabindex 0) ]
+                        |> Expect.all
+                            [ Query.count (Expect.equal 1)
+                            , Query.first >> Query.has [ S.attribute (Attr.attribute "role" "columnheader"), S.text "SKU" ]
+                            ]
             , test "without rowId every column is read-only" <|
                 \_ ->
                     Grid.view identity [ Grid.rows products, Grid.columns [ Grid.text "name" { header = "Product", get = .name, set = \v p -> { p | name = v } } ] ] start
