@@ -1209,7 +1209,8 @@ viewPopup toMsg config t state highlighted retry content =
                     ]
             in
             popup
-                [ Freshness.notice
+                [ -- klar-rules: verified the first child of the same popup in every state
+                  Freshness.notice
                     { locale = config.locale, settings = config.settings, onRetry = Nothing, inline = False }
                     config.freshness
                 , if rows.grouped then

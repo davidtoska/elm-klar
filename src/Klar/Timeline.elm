@@ -733,6 +733,7 @@ view attributes events =
                         Ready
 
         notice =
+            -- klar-rules: verified the first child of wrap in every state
             Freshness.notice
                 { locale = config.locale, settings = config.settings, onRetry = config.onRetry, inline = False }
                 config.freshness

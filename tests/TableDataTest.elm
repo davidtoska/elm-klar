@@ -132,7 +132,7 @@ pagingTests =
             element attributes [ Selector.class "klar-pagination__summary" ] [ Selector.text text ] state
 
         liveRegion text state =
-            element [] [ Selector.attribute (Attr.attribute "role" "status") ] [ Selector.text text ] state
+            element [] [ Selector.attribute (Attr.attribute "role" "status"), Selector.attribute (Attr.attribute "aria-live" "polite") ] [ Selector.text text ] state
 
         oslo =
             Table.setFilter (Table.columnId "city") (Just (OneOf [ "Oslo" ]))

@@ -641,7 +641,8 @@ view attributes =
                         , viewDelta config
                         , Internal.viewMaybe (\text -> Html.span [ Internal.cls [ "klar-stat__caption" ] ] [ Html.text text ]) config.caption
                         , viewTrend config
-                        , Freshness.notice
+                        , -- klar-rules: verified inside the tile body, the same element in every freshness
+                          Freshness.notice
                             { locale = config.locale, settings = config.settings, onRetry = config.onRetry, inline = True }
                             config.freshness
                         ]

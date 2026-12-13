@@ -226,6 +226,7 @@ view attributes data toBody =
             wrap [ Freshness.className freshness ]
                 (Freshness.busyAttr freshness)
                 ""
+                -- klar-rules: verified the body is one element in every state (this is wrap for RemoteView)
                 (Freshness.notice
                     { locale = config.locale, settings = config.settings, onRetry = config.onRetry, inline = False }
                     freshness

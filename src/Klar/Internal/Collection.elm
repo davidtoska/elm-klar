@@ -51,6 +51,7 @@ view config emptyTitle remote render =
         [ Internal.cls [ "klar-remote-body", Freshness.className freshness ]
         , Freshness.busyAttr freshness
         ]
+        -- klar-rules: verified the body div is the same element in every freshness (as wrap)
         (Freshness.notice { locale = config.locale, settings = config.settings, onRetry = config.onRetry, inline = False } freshness :: body)
     ]
 

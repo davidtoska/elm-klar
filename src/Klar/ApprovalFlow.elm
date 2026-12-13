@@ -1113,6 +1113,7 @@ viewFlow person config freshness theFlow =
             texts config.locale
 
         notice =
+            -- klar-rules: verified the first child of wrap, the same root in every state
             Freshness.notice { locale = config.locale, settings = config.settings, onRetry = config.onRetry, inline = False } freshness
     in
     case theFlow of

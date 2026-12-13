@@ -64,7 +64,7 @@ npm start            # builds the website and all four Go apps on http://localho
 `package.json` owns the check sequence and individual commands. `npm run check`
 validates text, CSS classes, icons, public docs/API, generated files, formatting,
 tests, builds and browser workflows. `check:rules` reports remaining convention
-violations; its `--strict` mode fails on them.
+violations and fails on them (`--strict`; without the flag it only reports).
 
 Shell pitfalls: backslashes in heredocs are collapsed, so write Elm with lambdas through a
 file, not a heredoc; Elm reports compile errors one module at a time.
@@ -86,6 +86,9 @@ file, not a heredoc; Elm reports compile errors one module at a time.
    and old, so focus survives a refresh; never a `Freshness.Fresh` branch of its own). A
    component with an id whose retry goes away with the failure has `Freshness.region` as its
    root in every state, so `Klar.focus id` after Try again lands on it.
+   `npm run check:rules` fails on a `Freshness.Fresh` branch or a `Freshness.notice` drawn
+   outside `wrap`; one that has been read and is sound (its box is the same element in every
+   state) carries `-- klar-rules: verified <why>` on one of the three lines above it.
 6. **Text** comes from `Klar.Locale` (`Locale.pick` on an `{ en, nb }` record), never
    hard-wired; every component with built-in text has a `locale` attribute. Never `case` on a
    locale.

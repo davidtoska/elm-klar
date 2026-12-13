@@ -58,6 +58,10 @@ css =
 
 /* ---- Toolbar ---------------------------------------------------------- */
 
+/* The slot of the old-data marker: no box of its own (it holds the marker, or only
+   a live region while the data is fresh). */
+.klar-table__notice { display: contents; }
+
 /* The tools and the bulk bar share one grid cell: the bar lies on top of the
    tools, and the toolbar is as tall as the taller of the two, so a bulk bar
    that wraps in a narrow table is never cut off. */

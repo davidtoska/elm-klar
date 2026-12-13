@@ -195,17 +195,16 @@ view toMsg attributes (State model) =
         , Internal.attrIf config.virtual (Internal.styleVars [ ( "--_row-h", Internal.px ctx.geometry.rowHeight ) ])
         ]
         [ viewToolbar ctx
-        , case config.freshness of
-            Freshness.Stale _ ->
-                -- the retry button goes away when the data is fresh: focus waits on the table
-                Html.div [ Events.on "click" (retryClicked ctx) ]
-                    [ Freshness.notice
-                        { locale = config.locale, settings = config.settings, onRetry = config.onRetry, inline = False }
-                        config.freshness
-                    ]
 
-            _ ->
-                Html.text ""
+        -- The slot of the marker is there in every state, so its live region is
+        -- not inserted together with its text (which screen readers may miss).
+        -- The retry button goes away when the data is fresh: focus waits on the table.
+        , Html.div [ Internal.cls [ "klar-table__notice" ], Events.on "click" (retryClicked ctx) ]
+            [ -- klar-rules: verified the div around it is drawn in every state
+              Freshness.notice
+                { locale = config.locale, settings = config.settings, onRetry = config.onRetry, inline = False }
+                config.freshness
+            ]
         , viewFrame ctx
         , viewFooter ctx
         , Html.div [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status", Attr.attribute "aria-live" "polite" ]

@@ -1440,7 +1440,8 @@ viewNotice config freshness =
             _ ->
                 Internal.noAttr
         ]
-        [ Freshness.notice
+        [ -- klar-rules: verified the only child of the notice div, there in every state
+          Freshness.notice
             { locale = config.locale, settings = config.settings, onRetry = config.onRetry, inline = False }
             freshness
         ]

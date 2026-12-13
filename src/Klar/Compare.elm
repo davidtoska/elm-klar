@@ -581,6 +581,7 @@ frame config modifiers attributes content =
 
 staleNotice : Config id msg -> Freshness -> Bool -> Html msg
 staleNotice config freshness inline =
+    -- klar-rules: verified drawn inside the frame, the same element in every freshness
     Freshness.notice
         { locale = config.locale, settings = config.settings, onRetry = config.onRetry, inline = inline }
         freshness

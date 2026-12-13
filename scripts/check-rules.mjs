@@ -15,6 +15,14 @@
 //   the content is then the component's, and must be the same element in every state (or
 //   use `Freshness.wrap`).
 //
+// A Fresh branch or an own notice that has been read and found sound (the box around it is
+// the same element in every state) carries a comment on one of the three lines above it:
+//
+//   -- klar-rules: verified <why it is sound>
+//
+// The reason is required, and a marker with no finding under it is reported, so a marker
+// cannot outlive the code it vouched for.
+//
 //   node scripts/check-rules.mjs            report them (exit 0)
 //   node scripts/check-rules.mjs --strict   fail when there is one
 //
@@ -195,16 +203,40 @@ function walk(dir) {
 const dropped = [];
 const freshBranches = [];
 const ownNotices = [];
+const badMarkers = [];
+let verified = 0;
+const markerPattern = /--\s*klar-rules:\s*verified\b(.*)$/;
 for (const file of walk(path.join(root, 'src'))) {
   if (file.endsWith(path.join('Internal', 'Freshness.elm'))) continue;
-  const lines = stripComments(fs.readFileSync(file, 'utf8').replace(/\r/g, '')).split('\n');
+  const raw = fs.readFileSync(file, 'utf8').replace(/\r/g, '').split('\n');
+  const lines = stripComments(raw.join('\n')).split('\n');
   const at = (index) => `${path.relative(root, file)}:${index + 1}`;
+  const used = new Set();
+  // the marker on one of the three lines above, if there is one
+  const markerAbove = (index) => {
+    for (let k = index - 1; k >= Math.max(0, index - 3); k--) if (markerPattern.test(raw[k])) return k;
+    return -1;
+  };
+  const unlessVerified = (list, index) => {
+    const k = markerAbove(index);
+    if (k < 0) list.push(at(index));
+    else {
+      used.add(k);
+      verified++;
+    }
+  };
   lines.forEach((line, index) => {
     if (/Tuple\.first\s*(\(\s*|<\|\s*)Freshness\.settle\b/.test(line) || /Freshness\.settle\b[^|]*\|>\s*Tuple\.first\b/.test(line)) {
       dropped.push(at(index));
     }
-    if (/\bFreshness\.Fresh\s*\)?\s*->\s*$/.test(line)) freshBranches.push(at(index));
-    if (/\bFreshness\.notice(Saying)?\b/.test(line)) ownNotices.push(at(index));
+    if (/\bFreshness\.Fresh\s*\)?\s*->\s*$/.test(line)) unlessVerified(freshBranches, index);
+    if (/\bFreshness\.notice(Saying)?\b/.test(line)) unlessVerified(ownNotices, index);
+  });
+  raw.forEach((line, index) => {
+    const marker = line.match(markerPattern);
+    if (!marker) return;
+    if (marker[1].trim() === '') badMarkers.push(`${at(index)}: no reason given`);
+    else if (!used.has(index)) badMarkers.push(`${at(index)}: no Fresh branch or notice under it`);
   });
 }
 
@@ -229,7 +261,12 @@ if (ownNotices.length > 0) {
   console.log(`${ownNotices.length} Freshness.notice call(s) outside Freshness.wrap (the box around the content must be the same element in every state):`);
   for (const d of ownNotices) console.log(`  - ${d}`);
 }
-if (found.length + dropped.length + freshBranches.length + ownNotices.length > 0) {
+if (verified > 0) console.log(`rules: ${verified} Fresh branch(es) and notice(s) verified by hand (klar-rules: verified)`);
+if (badMarkers.length > 0) {
+  console.log(`${badMarkers.length} klar-rules marker(s) to fix:`);
+  for (const d of badMarkers) console.log(`  - ${d}`);
+}
+if (found.length + dropped.length + freshBranches.length + ownNotices.length + badMarkers.length > 0) {
   if (strict) process.exit(1);
   console.log('(report only; run with --strict to fail)');
 }

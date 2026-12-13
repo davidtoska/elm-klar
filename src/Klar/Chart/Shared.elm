@@ -119,7 +119,8 @@ withStateInside config kind placeholderHeight hasData body =
                         [ Internal.cls [ "klar-chart-fresh", Freshness.className config.freshness ]
                         , Freshness.busyAttr config.freshness
                         ]
-                        [ Freshness.notice
+                        [ -- klar-rules: verified the chart frame is the same element fresh, refreshing and old
+                          Freshness.notice
                             { locale = config.locale, settings = config.settings, onRetry = config.onRetry, inline = False }
                             config.freshness
                         , body ()

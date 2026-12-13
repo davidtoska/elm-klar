@@ -1744,6 +1744,7 @@ viewMatrix toMsg config ((State state) as wrapped) freshness theMatrix =
             env.t
 
         notice =
+            -- klar-rules: verified placed at the same position in every state
             Freshness.notice { locale = config.locale, settings = config.settings, onRetry = config.onRetry, inline = False } freshness
 
         readonly =
@@ -1854,7 +1855,8 @@ viewToolbar env =
             Html.text ""
 
         -- always in this place, so that the buttons after it keep their focus when it comes and goes
-        , Freshness.notice
+        , -- klar-rules: verified always in this place in the toolbar
+          Freshness.notice
             { locale = env.config.locale, settings = env.config.settings, onRetry = env.config.onRetry, inline = True }
             env.freshness
         , Internal.viewIf (not (List.isEmpty env.config.actions))

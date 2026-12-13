@@ -11,7 +11,7 @@
     "check:ai-names": "node scripts/check-ai-names.mjs",
     "check:doc-examples": "node scripts/check-doc-examples.mjs",
     "check:api": "node scripts/check-api.mjs",
-    "check:rules": "node scripts/check-rules.mjs",
+    "check:rules": "node scripts/check-rules.mjs --strict",
     "check:format": "elm-format --validate src/ tests/ website/src/ website/tests/ apps/calendar/src/ apps/calendar/tests/ apps/kitchen-sink/src/ apps/realworld/src/ apps/harbor/src/",
     "check:text": "node scripts/check-text.mjs",
     "check:icons": "node scripts/check-icons.mjs",

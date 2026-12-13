@@ -1486,7 +1486,8 @@ viewViews ctx =
 
             ( _, list ) ->
                 [ status
-                , Freshness.notice
+                , -- klar-rules: verified the empty states keep placeholders at the same child positions
+                  Freshness.notice
                     { locale = ctx.config.locale
                     , settings = Settings.default
                     , onRetry = ctx.config.onRetry

@@ -805,6 +805,7 @@ viewRemote attributes data =
         ]
         [ -- The one live region, in the slot of the marker of old data: "Loading"
           -- while there is no data, what the marker says once there is.
+          -- klar-rules: verified the list frame is the same element in every freshness
           Freshness.noticeSaying
             { locale = config.locale, settings = config.settings, onRetry = config.onRetry, inline = False }
             (if Freshness.waiting settled then

@@ -610,7 +610,8 @@ viewNotice config freshness =
             _ ->
                 Internal.attrIf False (Attr.title "")
         ]
-        [ Freshness.notice
+        [ -- klar-rules: verified the notice div is the same element in every state
+          Freshness.notice
             { locale = config.locale, settings = config.settings, onRetry = config.onRetry, inline = False }
             freshness
         ]

@@ -1484,7 +1484,7 @@ tableTests =
             , test "a yes and no cell has the word for screen readers" <|
                 \_ -> inTable [ Selector.id "orders-row-1" ] [ Selector.containing [ Selector.class "klar-sr-only", Selector.text "No" ] ] (table [])
             , test "a live region announces the range" <|
-                \_ -> inTable [ attr "role" "status" ] [ attr "aria-live" "polite", Selector.text "Showing 1–8 of 8 rows." ] (table [])
+                \_ -> inTable [ attr "role" "status", attr "aria-live" "polite" ] [ attr "aria-live" "polite", Selector.text "Showing 1–8 of 8 rows." ] (table [])
             , test "the pagination is in the footer" <|
                 \_ -> inTable [ Selector.tag "nav" ] [ attr "aria-label" "Pages of Orders", Selector.id "orders-pagination" ] (table [])
             , test "everything that is named exists, and no id is used twice" <|
@@ -1565,7 +1565,7 @@ tableTests =
             , test "the table is busy and does not know how many rows it has" <|
                 \_ -> inTable [ Selector.tag "table" ] [ attr "aria-busy" "true", attr "aria-rowcount" "-1" ] (table [ Table.remote Loading ])
             , test "a live region says it is loading" <|
-                \_ -> inTable [ attr "role" "status" ] [ Selector.text "Loading ..." ] (table [ Table.remote Loading ])
+                \_ -> inTable [ attr "role" "status", attr "aria-live" "polite" ] [ Selector.text "Loading ..." ] (table [ Table.remote Loading ])
             , test "NotAsked looks the same" <|
                 \_ -> inTable [ Selector.tag "table" ] [ attr "aria-busy" "true" ] (table [ Table.remote NotAsked ])
             , test "so does a table that was never given rows" <|
@@ -1586,7 +1586,7 @@ tableTests =
                     table [ Table.remote (Remote.refresh (Loaded Orders.curated)) ]
                         |> Expect.all
                             [ inTable [ Selector.class "klar-table__progress" ] [ attr "aria-hidden" "true" ]
-                            , inTable [ attr "role" "status" ] [ Selector.text "Refreshing ..." ]
+                            , inTable [ attr "role" "status", attr "aria-live" "polite" ] [ Selector.text "Refreshing ..." ]
                             ]
             , test "refreshing is ignored while the first rows are loading" <|
                 \_ -> noneInTable [ Selector.class "klar-table__progress" ] (table [ Table.remote (Remote.refresh Loading) ])

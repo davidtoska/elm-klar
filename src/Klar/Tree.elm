@@ -351,6 +351,7 @@ lazy ids id label children =
         id
         label
         (case Freshness.settle children of
+            -- klar-rules: verified classifies the data (Lazy or LazyKept); both draw through the same group
             ( Remote.Loaded nodes, Freshness.Fresh ) ->
                 Lazy (Remote.Loaded nodes)
 
@@ -1986,7 +1987,8 @@ render toMsg config s data =
 
         notice =
             Html.div [ Internal.cls [ "klar-tree__notice" ], Events.onClick refocus ]
-                [ Freshness.notice
+                [ -- klar-rules: verified the notice div is there in every state
+                  Freshness.notice
                     { locale = config.locale, settings = config.settings, onRetry = config.onRetry, inline = False }
                     freshness
                 ]
@@ -2588,7 +2590,8 @@ viewChildren env depth parentId parentValue children =
                     case freshness of
                         Freshness.Stale _ ->
                             [ status "s:stale"
-                                [ Freshness.notice
+                                [ -- klar-rules: verified an inline marker (no live region) in a keyed status row; the data rows keep their elements
+                                  Freshness.notice
                                     { locale = env.config.locale
                                     , settings = env.config.settings
                                     , onRetry = retryChildren

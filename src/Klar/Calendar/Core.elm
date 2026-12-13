@@ -1187,7 +1187,8 @@ viewMarksStatus ctx =
                         ]
 
                     else
-                        [ Freshness.notice
+                        [ -- klar-rules: verified inside the status div that is there in every state
+                          Freshness.notice
                             { locale = config.locale, settings = config.settings, onRetry = config.onRetry, inline = True }
                             config.freshness
                         ]
