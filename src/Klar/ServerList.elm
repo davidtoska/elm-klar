@@ -135,7 +135,19 @@ the screen as old data, with a retry; with no rows yet the table shows the failu
 reads `request.rule` for them and `request.query` for the search, the sort and the page.
 Give the columns no filter of their own (`Table.filterText`, `Table.filterSelect` ...):
 `request.query.filters` would carry them in a second language, and a backend that
-forgets them shows filter chips that filter nothing.
+forgets them shows filter chips that filter nothing. A backend that takes one parameter
+per field instead of the rule reads it with `Rule.valuesOf`, given the filter bar's
+fields (a choice field, made with `Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]`):
+
+    -- ?status=open,pending
+    statusParameter : ServerList.Request -> List Url.Builder.QueryParameter
+    statusParameter request =
+        case Rule.valuesOf fields "status" request.rule of
+            Just values ->
+                [ Url.Builder.string "status" (String.join "," values) ]
+
+            Nothing ->
+                []
 
 `update` returns a `Step`: the new state, a command to map into your own message, the
 requests to send (when the query changed), and the list of saved views to store (when
@@ -411,6 +423,21 @@ To start somewhere else (the view the user had, the address of a link), give the
 of this step to `applyView`, `fromQueryString` or `setRule` and follow that step instead:
 it carries the first request. A view named before the views came from the backend waits
 for them: `setViews` applies it then, ahead of the default view.
+
+**A list that may not ask yet** (made before sign-in, or for a page that is not open):
+keep only the state of `init` and drop its requests; it stays loading and asks for
+nothing. Follow `refresh` when the list may ask: that is its first request
+(`fromQueryString`, `applyView` and `setRule` given this state ask too). There is
+no flag to keep: follow `refresh` each time the page opens. The first time it asks for
+page 1; after that it asks again for the page on the screen, whose rows stay there
+while it asks.
+To forget the old rows (signing out), put `(ServerList.init "orders" []).state` back.
+
+    -- in your init, and when the user signs out
+    { orders = (ServerList.init "orders" []).state }
+
+    -- when the user is signed in and opens the page
+    follow model (ServerList.refresh model.orders)
 
 -}
 init : String -> List SavedView -> Step id row
@@ -829,6 +856,23 @@ shows as a row with Try again in the table. The list notes when the answer came 
 chain. An answer to a request that is no longer wanted (an older query, or one asked
 before a `refresh`) is dropped by `update`.
 
+**Signed out.** To the list a problem is a failure to show, with Try again; it cannot
+send the user to sign in. Give the answer a message of your own and look at the
+problem before `got` (your `toProblem` maps the status 401 to `Remote.unauthorized`):
+
+    -- fetchOrders: Http.expectJson (\result -> GotOrders request (Result.mapError toProblem result)) ...
+    GotOrders request result ->
+        case result of
+            Err problem ->
+                if Remote.kind problem == Remote.unauthorized then
+                    signOut model
+
+                else
+                    follow model (ServerList.update (ServerList.got request result) model.orders)
+
+            Ok _ ->
+                follow model (ServerList.update (ServerList.got request result) model.orders)
+
 -}
 got : Request -> Result Remote.Problem (Answer row) -> Msg row
 got request result =
@@ -1058,7 +1102,8 @@ answers come; a refresh that fails keeps them as old data with Try again.
 -}
 refresh : State id row -> Step id row
 refresh (State inner) =
-    refreshInner inner
+    -- its request goes out: a later change asks only when it changes the query
+    refreshInner { inner | fresh = False }
 
 
 {-| The same query again: a list with pages asks for its page, a list that scrolls

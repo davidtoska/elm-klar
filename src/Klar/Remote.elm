@@ -80,6 +80,9 @@ already on the screen:
             Http.NetworkError ->
                 Remote.problem Remote.network
 
+            Http.BadStatus 401 ->
+                Remote.problem Remote.unauthorized
+
             Http.BadStatus 404 ->
                 Remote.problem Remote.notFound
 

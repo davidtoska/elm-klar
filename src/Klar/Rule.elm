@@ -9,7 +9,7 @@ module Klar.Rule exposing
     , validate, Problem, describe, quote
     , addCondition, addGroup, remove, duplicate, move, setCombinator, toggleNegated, setField, setOperator, setValue, addValue, removeValue
     , idOf, nextId, depth, conditionCount, isEmpty
-    , settled, encode, decoder
+    , settled, valuesOf, encode, decoder
     )
 
 {-| Rules as plain data: a tree of conditions and groups that you can edit,
@@ -194,7 +194,10 @@ of the forgiveness of `matches`. What the server must do with it:
     (`IsNot`, `NotContains`, `NotBetween`, `IsNoneOf`).
   - A group with no children matches every row.
 
-@docs settled, encode, decoder
+A server that takes one parameter per field (`?status=open,pending`) instead of the
+rule reads its values with `valuesOf`.
+
+@docs settled, valuesOf, encode, decoder
 
 -}
 
@@ -2077,6 +2080,137 @@ settledValues kind condition =
                 |> List.map one
                 |> Set.fromList
                 |> Set.toList
+
+
+{-| The values that a choice field must have for a row to match, read from the `Is`
+and `IsAnyOf` conditions on it: for a server that takes one parameter per field
+(`?status=open,pending`) instead of the whole rule. Give it the fields (as to
+`matches`) and the id of the field.
+
+    Rule.valuesOf fields "status"
+        (Rule.allOf [ Rule.isAnyOf "status" [ "open", "pending" ], Rule.is "queue" "billing" ])
+    -- Just [ "open", "pending" ]
+
+    Rule.valuesOf fields "assignee" (Rule.allOf [ Rule.is "status" "open" ])
+    -- Nothing
+
+`Just values`: every row that `matches today fields rule` keeps has one of these
+`Choice` values in the field. `Nothing`: the rule does not limit the field to a list
+of values (send no filter for it); always `Nothing` for a field that is not a choice
+field. The rule is read as `matches` reads it: what `matches` leaves out (a field not in
+the list, an operator that is not among the field's operators, a condition that is not
+complete) is left out here too. Several conditions on the field in "all of" keep the
+values they share (`Just []` when they share none: no row matches); an "any of" group
+limits the field only when each of its parts does (to all their values); a negated
+group and the other operators limit nothing.
+
+A server that filters with `valuesOf` alone gets every row the rule matches, and more
+when the rule says something else (another operator, a negated group, "any of" across
+two fields). Keep such a list to these conditions (`withOperators [ Is, IsAnyOf ]` on its
+choice fields, and presets and saved views made of `allOf`, `is` and `isAnyOf`), or
+send the whole rule: `encode (settled fields rule)`.
+
+-}
+valuesOf : List (Field row) -> String -> Rule -> Maybe (List String)
+valuesOf fields field rule =
+    case limitOf fields field rule of
+        Only values ->
+            Just values
+
+        _ ->
+            Nothing
+
+
+{-| What one node says of one field: nothing (`Ignored`, a node that `matches`
+leaves out), no limit (`Free`) or the values a matching row has (`Only`).
+-}
+type Limit
+    = Ignored
+    | Free
+    | Only (List String)
+
+
+{-| A condition takes part exactly when `compile` uses it (`fieldById` and
+`isComplete`). A choice compares as `Match.test` compares it: `Is` with the first
+operand as it is, `IsAnyOf` with every operand as it is (a row's choice is never "",
+which is a missing value, so only "" is left out).
+-}
+limitOf : List (Field row) -> String -> Rule -> Limit
+limitOf fields field rule =
+    case rule of
+        ConditionRule condition ->
+            case fieldById fields condition.field of
+                Nothing ->
+                    Ignored
+
+                Just found ->
+                    if not (isComplete found condition) then
+                        Ignored
+
+                    else if condition.field /= field then
+                        Free
+
+                    else
+                        case ( fieldKind found, condition.operator ) of
+                            ( ChoiceKind _, Is ) ->
+                                Only (List.take 1 condition.values)
+
+                            ( ChoiceKind _, IsAnyOf ) ->
+                                Only (unique (List.filter ((/=) "") condition.values))
+
+                            _ ->
+                                Free
+
+        GroupRule group ->
+            case List.filter ((/=) Ignored) (List.map (limitOf fields field) group.children) of
+                [] ->
+                    Ignored
+
+                [ only ] ->
+                    if group.negated then
+                        Free
+
+                    else
+                        only
+
+                limits ->
+                    if group.negated then
+                        Free
+
+                    else
+                        case group.combinator of
+                            All ->
+                                List.foldl bothLimits Free limits
+
+                            Any ->
+                                List.foldl eitherLimit (Only []) limits
+
+
+{-| Two limits that must both hold.
+-}
+bothLimits : Limit -> Limit -> Limit
+bothLimits next acc =
+    case ( acc, next ) of
+        ( Only have, Only more ) ->
+            Only (List.filter (\value -> List.member value more) have)
+
+        ( Only _, _ ) ->
+            acc
+
+        _ ->
+            next
+
+
+{-| Two limits of which one must hold.
+-}
+eitherLimit : Limit -> Limit -> Limit
+eitherLimit next acc =
+    case ( acc, next ) of
+        ( Only have, Only more ) ->
+            Only (unique (have ++ more))
+
+        _ ->
+            Free
 
 
 {-| The rule as JSON, for storing it or sending it to a backend. The ids of the
