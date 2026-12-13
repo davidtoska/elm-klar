@@ -97,6 +97,23 @@ Quick path: `init`, `begin`, send the returned request, `finish`, `view`.
 `Error` is a closed distinction between field rejection and request failure;
 additional server error kinds belong in `Remote.Problem`, not more constructors.
 
+Which server outcome goes where, when you build the `Result Error String`:
+
+| Server outcome | Give `finish` | What the user sees |
+|---|---|---|
+| 200/201 saved | `Ok "Saved"` | the success text; the form is marked clean |
+| 400/422 with field messages | `Err (Rejected [ { field = "email", message = "..." } ])` | each message on its field and in the summary (the field key is `Spec.serverKey`); focus moves to the summary |
+| 400/422 without field keys | `Err (Rejected [ { field = "", message = "..." } ])` | a form-wide problem in the summary |
+| 409 conflict | `Err (Failed (Remote.problem Remote.conflict))` | the failure status without "Try again" (a conflict does not go away by retrying) |
+| network, timeout, 5xx, 429 | `Err (Failed (Remote.problem Remote.network))`, or `Remote.timeout`, `Remote.server`, `Remote.tooManyRequests` | the failure status with "Try again" when `onRetry` is given; the draft is kept |
+| 401, 403 | `Err (Failed (Remote.problem Remote.unauthorized))` or `Remote.forbidden` | the failure status without "Try again" |
+
+Add `Remote.withTitle` or `Remote.withDetail` to the problem for a text of your
+own. `Failed` is not field-keyed: only `Rejected` marks fields. For a 409 where the
+user must merge their edit with the other person's, load the latest record and draw
+a [`Klar.ConflictResolver`](Klar.ConflictResolver.md) beside the form; the form itself
+only reports the failure.
+
 Tickets reject duplicate and older replies within a state. Keep the state when
 starting another attempt. The application must also correlate replies with the
 record or editor session when it replaces that state with a new `init`.

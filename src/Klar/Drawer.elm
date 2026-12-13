@@ -57,6 +57,14 @@ disabled (a button replaced after an action), focus moves to the drawer itself.
 [Klar.Modal](Klar-Modal) and [Klar.Overlay](Klar-Overlay) explain all of this once,
 for every overlay.
 
+Which id to pass to `open`: a button that opened the drawer needs an id
+(`Button.id`), and that id is the opener. A table row has no id of yours, and the
+row's DOM id is positional and not part of the API, so a drawer opened from
+[`Table.onRowClick`](Klar-Table#onRowClick) passes `""`: the row has focus when
+it is clicked or Enter is pressed, and focus returns to it (to the most recent
+element that had focus and still exists) when the drawer closes. Do not pass the
+table's own id; it would send focus to the table, not to the row.
+
 The details of a row usually load after the drawer opens. Give it the body of
 [Klar.RemoteView](Klar-RemoteView): a skeleton that screen readers hear, the
 failure with a retry, and old or refreshing data, with no `case` of your own.

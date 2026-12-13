@@ -28,6 +28,22 @@ and read the parts with `year`, `month` and `day`.
 
     Date.fromParts 2026 10 20 |> Maybe.map Date.weekday -- Just 2, a Tuesday
 
+**Literal dates in mock data.** `fromParts` and `fromIso` return a `Maybe`, which
+is awkward for a constant. `fromEpochDay` always gives a `Date`: take one fixed
+day as the base and count from it with `addDays`. Day 20800 is 13 December 2026
+(`toEpochDay` reads a day number back, and `fromEpochDay 0` is 1 January 1970).
+
+    sampleBase : Date.Date
+    sampleBase =
+        Date.fromEpochDay 20800
+
+    sampleDueDates : List Date.Date
+    sampleDueDates =
+        List.map (\days -> Date.addDays days sampleBase) [ 0, 3, 14 ]
+
+For a date you know by its parts, `Date.fromParts 2026 12 13 |> Maybe.withDefault
+sampleBase` also works; real data should keep the `Maybe` and handle `Nothing`.
+
 All calculations are pure arithmetic on the proleptic Gregorian calendar and
 are exact. A `Date` is a day in year 1 or later: arithmetic that would go
 before it (`addDays`, `addMonths`, `fromEpochDay`) stops at 1 January of year 1,

@@ -249,7 +249,12 @@ filters, sorts and pages them. In this order:
     `remote` (a `Remote (List row)`, which draws the skeleton, the failure and the empty
     state), `rowId` (a [Klar.Ids](Klar.Ids.md): `Ids.string`, `Ids.int`, or `Ids.make` for your
     own id type) and `ariaLabel` (the name screen readers hear);
-  - when you need them: `searchable`, `selectable`, `bulkActions`, `rowActions`, `onRetry`.
+  - when you need them: `searchable`, `selectable`, `bulkActions`, `rowActions`, `onRetry`;
+  - a row that opens its detail: `onRowClick (\row -> OpenOrder row.id)`, and in that
+    branch `Drawer.open ""` (see `onRowClick`);
+  - in client mode the selection is simply `Table.selectedIds Ids.string model.table` (a
+    `List String`); read it in the bulk action's branch of your `update`. Only a server
+    table needs `Table.selection` (below).
 
 The view of the whole table is one function:
 
@@ -1522,8 +1527,9 @@ controls) or presses Enter on it. The function gets the row. A row that is
 
 A row that opens a [Klar.Drawer](Klar.Drawer.md) or a dialog opens it with
 `Drawer.open ""`: the row has the focus (a click and Enter both give it), and the
-drawer gives it back to the row when it closes. Mark the row whose details are
-open with `currentRow`.
+drawer gives it back to the row when it closes. Do not pass the table's id or a
+row key as the opener; the DOM id of a row is positional and not part of the API.
+Mark the row whose details are open with `currentRow`.
 
     Table.onRowClick (\order -> OpenOrder order.id)
 

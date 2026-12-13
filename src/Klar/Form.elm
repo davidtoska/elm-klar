@@ -175,6 +175,22 @@ inputs become read-only during submission, and `update` ignores control changes.
 Keep the state across attempts; the application must still correlate replies
 when switching records or replacing the editor with a new `init`.
 
+**The reply does not carry the values.** `finish` takes only the ticket and the
+result, and the form holds no copy of what was sent. When the reply branch needs
+the saved values (to update a list, say), carry them in your own message: the
+request has them as `request.values`, so make the message `Replied
+Submission.Ticket Values (Result Submission.Error String)` and have `send` build
+it from the ticket and the values it was given. Pass only the ticket and the
+result on to `Form.finish`. Do not call `toValues` after `finish`: the fields may
+have changed since the request was sent.
+
+**Bind carries only the language.** `Form.bind` takes a `Locale`, not `Settings`,
+so a date control inside a form does not know today or the time zone. Give each
+`datePicker`, `dateRangePicker`, `dateTimePicker` and `timePicker` the picker's
+own `settings` attribute (`DatePicker.settings model.settings`); without it the
+picker has no "Today" button and no marked day. Other controls with built-in
+text take their language from the `Locale` given to `bind`.
+
 The state has no function in it, so the model can be compared, stored and
 tested. A `Msg` is not for comparing: the message of a `date` or `dateRange`
 field carries the rules of its picker, and `==` on it fails at run time.

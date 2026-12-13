@@ -73,6 +73,64 @@ Read it with `selectedId`, `selectedIds`, `expandedIds` and `checkedIds` after
 out-messages. The state refers to nodes by id, so every node id must be unique
 in the whole tree.
 
+A tree with two kinds of node (regions with customers below them) has one id
+type for all of them: a custom type with one constructor for each kind, written
+as text once by one `Ids` (give each kind its own prefix, so a region "7" and a
+customer 7 cannot collide). Every `leaf` and `branch` of the tree gets that same `Ids`,
+and `selectedId` gives back the custom type to match on:
+
+    import Klar.Ids as Ids exposing (Ids)
+    import Klar.Tree as Tree
+
+    type TreeId
+        = Region String
+        | Customer Int
+
+    treeIds : Ids TreeId
+    treeIds =
+        Ids.make
+            { toKey =
+                \id ->
+                    case id of
+                        Region code ->
+                            "region:" ++ code
+
+                        Customer number ->
+                            "customer:" ++ String.fromInt number
+            , fromKey =
+                \key ->
+                    if String.startsWith "region:" key then
+                        Just (Region (String.dropLeft 7 key))
+
+                    else if String.startsWith "customer:" key then
+                        Maybe.map Customer (String.toInt (String.dropLeft 9 key))
+
+                    else
+                        Nothing
+            }
+
+    customerNodes : List (Tree.Node TreeId)
+    customerNodes =
+        [ Tree.branch treeIds
+            (Region "north")
+            "Northern region"
+            [ Tree.leaf treeIds (Customer 17) "Acme AS"
+            , Tree.leaf treeIds (Customer 23) "Fjord Supply"
+            ]
+        ]
+
+    openedCustomer : Tree.State TreeId -> Maybe Int
+    openedCustomer tree =
+        case Tree.selectedId treeIds tree of
+            Just (Customer number) ->
+                Just number
+
+            _ ->
+                Nothing
+
+The model then holds a `Tree.State TreeId`. Only ids that are in your nodes are
+selected, so a region never needs a customer number.
+
 Keyboard: `Tab` enters and leaves the nodes. `Up` and `Down` move, `Right`
 opens a closed node and then moves to its first child, `Left` closes an open node
 and then moves to the parent, `Home` and `End` jump to the first and last visible

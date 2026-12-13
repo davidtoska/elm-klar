@@ -1,31 +1,41 @@
 # Building an application with Klar
 
-Klar is an Elm toolkit for precise, data-dense applications. Build the interface
-with Klar and your own Elm code; keep business logic and transport in the application.
+Klar is an Elm toolkit for precise, data-dense applications. Build the interface with
+Klar and your own Elm; keep business logic and transport in the application.
 For work on the library itself, read [AGENTS.md](AGENTS.md).
 
 ## Read only what you need
 
 1. Read this guide for the conventions and local setup.
-2. Search [ai/klar-index.json](ai/klar-index.json) by `keywords`, `purpose`,
-   `whenToUse`, `whenNot`, `quickPath` and `related`.
-3. Read the selected [module references](ai/modules/README.md). They contain
-   signatures, defaults, examples and the public contract, generated from Elm docs.
-4. Use the [standalone applications](apps/README.md) for complete consumer wiring.
-   [Kitchen Sink](apps/kitchen-sink/README.md) exercises the public API broadly;
-   [Calendar](apps/calendar/README.md) demonstrates an independent product.
-   [RealWorld](apps/realworld/README.md) exercises a publishing community with
-   demo identities; [Harbor](apps/harbor/README.md) is a persistent operations
-   simulation. All use Elm clients, Go HTTP servers and SQLite persistence.
+2. Pick modules from the cheat sheet below, or search the one-line purposes in
+   [ai/modules/README.md](ai/modules/README.md): `grep -i "calendar" ai/modules/README.md`. The full index
+   ([ai/klar-index.json](ai/klar-index.json), 170 KB) has `keywords`, `whenToUse`,
+   `whenNot` and `related`; search it, never read it whole.
+3. Read the selected module reference: `ai/modules/Klar.<Name>.md` (`Klar.Table.md`,
+   `Klar.Form.Spec.md`). Its "Signatures" block comes first and is enough to start;
+   read the prose only for the parts you use. References hold signatures, defaults,
+   examples and the public contract, generated from Elm docs.
+4. Use the [standalone applications](apps/README.md) for complete consumer wiring:
+   [Kitchen Sink](apps/kitchen-sink/README.md) (broad API), [Calendar](apps/calendar/README.md),
+   [RealWorld](apps/realworld/README.md) and [Harbor](apps/harbor/README.md), each with an
+   Elm client, a Go HTTP server and SQLite.
 
-Do not depend on library internals or copy its implementation. The generated
-references are the API guide; the showcase's implementation is not a prerequisite.
+Do not depend on library internals or copy its implementation.
+For real Go/SQLite integration see the [kitchen-sink consumer](apps/kitchen-sink/README.md),
+its [findings](apps/kitchen-sink/FINDINGS.md) and the [HTTP boundary guide](website/HTTP.md).
 
-For real Go/SQLite integration, see the [kitchen-sink consumer](apps/kitchen-sink/README.md)
-and its [findings and verification limits](apps/kitchen-sink/FINDINGS.md). It exercises
-HTTP queries, form saves and file uploads.
-The short [HTTP boundary guide](website/HTTP.md) connects the query wire format,
-request tickets, multipart progress, cancellation and persistence to that code.
+## Task to module (each is `Klar.<Name>`)
+
+- Page frame, navigation, language and zone: `AppShell`, `SideNav`, `PageHeader`, `Settings`, `Locale`
+- A list of records (client rows): `Table`; with server paging and filters: `ServerList`; a short list: `ListItem`
+- Loading, failure and retry for any data: `Remote` and `RemoteView`
+- Edit a record: `Form` with `Form.Spec` and `Form.Submission`; pickers `Select`, `DatePicker`, `MoneyInput`
+- Details beside a list: `Drawer`, `Modal`, `ConfirmDialog`; notices `Toast`, `Alert`
+- A hierarchy (regions, folders): `Tree`; a pick from a hierarchy inside a form: `TreeSelect`
+- Numbers and charts on a dashboard: `Stat`, `Chart`, `Card`, `Layout`, `Text`
+- Fields and values of one record: `DescriptionList`; badges and tags: `Badge`, `Tag`
+- Dates, money, display text, icons: `Date`, `Money`, `Format`, `Icon`
+- Two people edited the same record (409): `ConflictResolver`; history: `AuditLog`, `Timeline`
 
 ## Component conventions
 
@@ -45,7 +55,9 @@ request tickets, multipart progress, cancellation and persistence to that code.
 - Dates are `Klar.Date`, money is `Klar.Money`, presentation is `Klar.Format`.
   Read the language, time zone and current time into `Settings`; pass
   `X.settings model.settings` to every component that has built-in text or needs the
-  zone or today; no component has a `locale` attribute of its own.
+  zone or today; no component has a `locale` attribute of its own. A component
+  left without its `settings` silently stays English. The application's own texts use
+  `Locale.pick (Settings.locale model.settings) { nb = "Lagre", en = "Save" }`.
 
 ## Requests, forms and overlays
 
@@ -77,18 +89,16 @@ request tickets, multipart progress, cancellation and persistence to that code.
 
 ## Application frame and common traps
 
-- Follow [Kitchen Sink](apps/kitchen-sink/README.md) for `AppShell`:
-  its update returns the address, which is where the application learns route changes.
-  A leave guard adds the wiring documented in `Klar.LeaveGuard`; see
-  the Forms and Structure scenarios in that application.
+- Follow [Kitchen Sink](apps/kitchen-sink/README.md) for `AppShell`: its update returns
+  the address, where the application learns route changes. A leave guard adds the
+  wiring documented in `Klar.LeaveGuard`.
 - `Browser.application` and `Browser.document` mount with `Elm.Main.init()`.
   `Browser.element` and `Browser.sandbox` need a node. The shell needs `elm/url`
   as a direct application dependency.
 - Keep a page's `h1` outside remote content so it exists during loading and failure.
   A card or form-section title is an `h2`; nested sections need the right heading level.
-- Retry controls may disappear. Follow the component's documented retry-focus wiring;
-  a retry region needs a stable id. Kitchen Sink exercises failure and recovery
-  against its Go backend.
+- Retry controls may disappear. Follow the component's retry-focus wiring;
+  a retry region needs a stable id.
 - Draw wizard step fields inside `Form.stepBody` so a new step does not reuse the
   focused input from the previous step.
 - In a server table, `AllMatching { except }` is not a list of selected ids.
@@ -101,9 +111,8 @@ request tickets, multipart progress, cancellation and persistence to that code.
       Html.Events.preventDefaultOn "keydown"
           (Decode.succeed () |> Decode.andThen (\_ -> Decode.oneOf [ ... ]))
 
-- Applications own persistence, provider credentials, authorization, tool execution
-  and approval of AI proposals. Ports and JavaScript adapters may live at that boundary;
-  the library remains transport neutral and port-free.
+- Applications own persistence, credentials, authorization, tool execution and approval
+  of AI proposals; ports and JavaScript adapters live there, not in the library.
 - If Klar lacks something, document the limitation with `-- KLAR GAP: ...` and
   build the best honest version. Do not import internals or silently change user input.
 
@@ -111,10 +120,21 @@ request tickets, multipart progress, cancellation and persistence to that code.
 
 Before publication, pin a checkout or git submodule and include its `src` directory
 in the application's `source-directories`. Elm uses the application's dependencies,
-not the dependencies of the source folder. For a new local app, copy
-[apps/calendar/elm.json](apps/calendar/elm.json), change `source-directories` to
-`["src", "vendor/klar/src"]` (using your actual checkout path), and remove or adapt
-the test dependencies. Keep its compiler version and direct/indirect dependencies.
+not the dependencies of the source folder. A complete minimal `elm.json` for a new
+local app (use your checkout path in `source-directories`; for `elm/http` see
+[apps/calendar/elm.json](apps/calendar/elm.json)):
+
+    {
+      "type": "application",
+      "source-directories": ["src", "vendor/klar/src"],
+      "elm-version": "0.19.3",
+      "dependencies": {
+        "direct": { "elm/browser": "1.0.2", "elm/core": "1.0.5", "elm/file": "1.0.5", "elm/html": "1.0.1", "elm/json": "1.1.4", "elm/time": "1.0.0", "elm/url": "1.0.0" },
+        "indirect": { "elm/bytes": "1.0.8", "elm/virtual-dom": "1.0.5" }
+      },
+      "test-dependencies": { "direct": {}, "indirect": {} }
+    }
+
 After publication, use `elm install davidtoska/elm-klar` instead.
 
 Compile a program with `elm make src/Main.elm --output=main.js`. For a shell-based
@@ -122,12 +142,9 @@ Compile a program with `elm make src/Main.elm --output=main.js`. For a shell-bas
 and `<script>Elm.Main.init();</script>`; Klar supplies the page styles.
 The [calendar HTML](apps/calendar/index.html) shows the mounting shape.
 
-Add `elm/http` or other transport only to your application when needed. Settle
-responses into `Remote`; never put credentials or provider calls in Klar modules.
+Settle responses into `Remote`; never put credentials or provider calls in Klar modules.
 New repository applications belong in `apps/`, with their own Elm client,
-Go HTTP server and SQLite database. The library website is documentation,
-with isolated component fixtures; it is not an application backend.
+Go HTTP server and SQLite database; the library website is not an application backend.
 
-For the application's agent instructions, point to this guide, the generated index
-and the relevant complete program. Keep application-specific decisions there;
-do not copy the whole Klar guide into another file.
+In the application's own agent instructions, point to this guide and keep only
+application-specific decisions; do not copy the Klar guide.

@@ -1162,7 +1162,9 @@
         "reset",
         "status"
       ],
-      "related": [],
+      "related": [
+        "Klar.ConflictResolver"
+      ],
       "keywords": [
         "submission",
         "form",
@@ -3347,7 +3349,8 @@
         "Klar.Overlay",
         "Klar.Modal",
         "Klar.Locale",
-        "Klar.RemoteView"
+        "Klar.RemoteView",
+        "Klar.Table"
       ],
       "keywords": [
         "drawer",
