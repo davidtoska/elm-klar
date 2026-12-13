@@ -557,7 +557,7 @@ viewMore toMsg config (State state) hidden =
                 Icon.moreHorizontal
                 label
             , if open then
-                viewHidden toMsg state.id focusable indexed
+                viewHidden toMsg (Locale.pick config.locale { nb = "Skjulte nivåer", en = "Hidden levels" }) state.id focusable indexed
 
               else
                 Html.text ""
@@ -601,8 +601,11 @@ layerKeys toMsg =
             )
 
 
-viewHidden : (Msg -> msg) -> String -> List Int -> List ( Int, Crumb msg ) -> Html msg
-viewHidden toMsg id focusable indexed =
+{-| The list is named ("Hidden levels"), so a screen reader says what the links
+in it are once focus has moved into it.
+-}
+viewHidden : (Msg -> msg) -> String -> String -> List Int -> List ( Int, Crumb msg ) -> Html msg
+viewHidden toMsg listName id focusable indexed =
     Html.div
         [ Internal.cls [ "klar-layer" ]
         , Events.onClick (toMsg Close)
@@ -613,7 +616,7 @@ viewHidden toMsg id focusable indexed =
             , Attr.id (popupId id)
             , Attr.tabindex -1
             ]
-            [ Html.ul [ Internal.cls [ "klar-breadcrumbs__hidden" ] ]
+            [ Html.ul [ Internal.cls [ "klar-breadcrumbs__hidden" ], Attr.attribute "aria-label" listName ]
                 (List.map (viewHiddenCrumb toMsg id focusable) indexed)
             ]
         ]

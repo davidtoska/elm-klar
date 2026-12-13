@@ -259,7 +259,8 @@ withIcon icon entry =
 
 {-| A number pill after the label of a link or a group, such as the number of open
 orders; any other entry is left unchanged. It reads "99+" above 99, and the exact
-number is in the tooltip, grouped the way the language of `settings` writes numbers. In the collapsed menu it becomes a small dot.
+number is in the tooltip and is what a screen reader reads, grouped the way the language of
+`settings` writes numbers. In the collapsed menu it becomes a small dot.
 -}
 withCount : Int -> Entry key msg -> Entry key msg
 withCount n entry =
@@ -867,14 +868,15 @@ viewAside locale_ count badge =
                             [ Internal.cls [ "klar-side-nav__count", "klar-tabular" ]
                             , Attr.title (Format.int locale_ n)
                             ]
-                            [ Html.text
-                                (if n > 99 then
-                                    "99+"
+                            (if n > 99 then
+                                -- "99+" is for the eye; a screen reader reads the whole number
+                                [ Html.span [ Attr.attribute "aria-hidden" "true" ] [ Html.text "99+" ]
+                                , Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (Format.int locale_ n) ]
+                                ]
 
-                                 else
-                                    Format.int locale_ n
-                                )
-                            ]
+                             else
+                                [ Html.text (Format.int locale_ n) ]
+                            )
                     )
                     count
                 , Internal.viewMaybe (\html -> Html.span [ Internal.cls [ "klar-side-nav__badge" ] ] [ html ]) badge

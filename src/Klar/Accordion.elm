@@ -1,7 +1,7 @@
 module Klar.Accordion exposing
     ( view
     , Section, section, lazySection, withSubtitle, withIcon, withCount, withBadge, disabledSection
-    , Attribute, bordered, flush, small, headingLevel
+    , Attribute, bordered, flush, small, headingLevel, settings
     , State, init, setMultiple, Msg, update
     , isExpanded, expandedIds, expand, collapse, toggle, expandAll, collapseAll, setExpandedIds
     )
@@ -105,7 +105,7 @@ to the first and last.
 
 # Attributes
 
-@docs Attribute, bordered, flush, small, headingLevel
+@docs Attribute, bordered, flush, small, headingLevel, settings
 
 
 # State
@@ -124,10 +124,13 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Html.Keyed as Keyed
 import Json.Decode as Decode
+import Klar.Format as Format
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
+import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 
 
 
@@ -215,7 +218,8 @@ withIcon icon (Section config) =
 
 
 {-| A small number pill at the right end of the header, such as the number of
-items in the section. It is shown as it is, without shortening large numbers.
+items in the section. It is shown whole, without shortening large numbers, and
+grouped the way the language of `settings` writes numbers ("12 345" in Norwegian).
 -}
 withCount : Int -> Section key msg -> Section key msg
 withCount n (Section config) =
@@ -259,6 +263,7 @@ type alias Config =
     { flush : Bool
     , small : Bool
     , headingLevel : Int
+    , locale : Locale
     }
 
 
@@ -268,6 +273,7 @@ configure attributes =
         { flush = False
         , small = False
         , headingLevel = 3
+        , locale = Locale.default
         }
         attributes
 
@@ -303,6 +309,18 @@ the page stays correct.
 headingLevel : Int -> Attribute msg
 headingLevel level =
     Attribute (\config -> { config | headingLevel = clamp 1 6 level })
+
+
+{-| The settings of the application (`Klar.Settings`), which give the language the
+counts of `withCount` are written in (digit grouping), the same as in
+[Klar.Tabs](Klar-Tabs) and [Klar.SideNav](Klar-SideNav). English by default.
+
+    Accordion.view AccordionMsg [ Accordion.settings model.settings ] model.accordion sections
+
+-}
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 
@@ -610,7 +628,7 @@ viewSection toMsg config landmarks id enabledKeys current (Section data) =
                     data.subtitle
                 , Html.span [ Internal.cls [ "klar-accordion__aside" ] ]
                     [ Internal.viewMaybe
-                        (\n -> Html.span [ Internal.cls [ "klar-accordion__count", "klar-tabular" ] ] [ Html.text (String.fromInt n) ])
+                        (\n -> Html.span [ Internal.cls [ "klar-accordion__count", "klar-tabular" ] ] [ Html.text (Format.int config.locale n) ])
                         data.count
                     , Internal.viewMaybe identity data.badge
                     ]

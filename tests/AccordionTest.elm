@@ -10,7 +10,10 @@ import Html
 import Html.Attributes as Attr
 import Json.Encode as Encode
 import Klar.Accordion as Accordion
+import Klar.Format as Format
 import Klar.Ids as Ids exposing (Ids)
+import Klar.Locale as Locale
+import Klar.Settings as Settings
 import Support.Css as Css
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
@@ -106,6 +109,33 @@ suite =
         [ modeTests
         , markupTests
         , keyboardTests
+        , countTests
+        ]
+
+
+countTests : Test
+countTests =
+    let
+        counted =
+            [ Accordion.section partIds Alpha "Alpha" [ Html.text "alpha" ] |> Accordion.withCount 12345 ]
+
+        countText attributes =
+            Accordion.view identity attributes single counted
+                |> Query.fromHtml
+                |> Query.find [ Selector.class "klar-accordion__count" ]
+    in
+    describe "the count follows the language of settings"
+        [ test "English grouping by default" <|
+            \_ ->
+                countText []
+                    |> Query.has [ Selector.exactText (Format.int Locale.en 12345) ]
+        , test "Norwegian groups the Norwegian way" <|
+            \_ ->
+                countText [ Accordion.settings (Settings.withLocale Locale.nb Settings.default) ]
+                    |> Expect.all
+                        [ Query.has [ Selector.exactText (Format.int Locale.nb 12345) ]
+                        , \_ -> Format.int Locale.nb 12345 |> Expect.notEqual "12345"
+                        ]
         ]
 
 

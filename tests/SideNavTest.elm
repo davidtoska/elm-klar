@@ -155,6 +155,30 @@ suite =
                         |> Query.fromHtml
                         |> Query.find [ Selector.class "klar-side-nav__count" ]
                         |> Query.has [ Selector.text "99+", Selector.attribute (Attr.title "12\u{00A0}345") ]
+            , test "a screen reader reads the whole count, not 99+" <|
+                \_ ->
+                    SideNav.view identity
+                        [ SideNav.entries [ SideNav.item Ids.string { key = "orders", label = "Orders", href = "#/orders" } |> SideNav.withCount 250 ]
+                        ]
+                        closed
+                        |> Query.fromHtml
+                        |> Query.find [ Selector.class "klar-side-nav__count" ]
+                        |> Expect.all
+                            [ Query.find [ Selector.class "klar-sr-only" ] >> Query.has [ Selector.exactText "250" ]
+                            , Query.find [ Selector.attribute (Attr.attribute "aria-hidden" "true") ] >> Query.has [ Selector.exactText "99+" ]
+                            ]
+            , test "a count up to 99 is plain text, with nothing hidden" <|
+                \_ ->
+                    SideNav.view identity
+                        [ SideNav.entries [ SideNav.item Ids.string { key = "orders", label = "Orders", href = "#/orders" } |> SideNav.withCount 42 ]
+                        ]
+                        closed
+                        |> Query.fromHtml
+                        |> Query.find [ Selector.class "klar-side-nav__count" ]
+                        |> Expect.all
+                            [ Query.has [ Selector.exactText "42" ]
+                            , Query.findAll [ Selector.class "klar-sr-only" ] >> Query.count (Expect.equal 0)
+                            ]
             , test "a link of the full menu has no tooltip: its label is there" <|
                 \_ ->
                     nav [] open

@@ -225,6 +225,25 @@ suite =
                         |> Event.toResult
                         |> Result.map (\_ -> ())
                         |> Expect.equal (Ok ())
+            , test "the list of hidden links is named, in the language of settings" <|
+                \_ ->
+                    let
+                        norwegian =
+                            [ Breadcrumbs.items (trail 6), Breadcrumbs.settings (Settings.withLocale Locale.nb Settings.default) ]
+                    in
+                    Expect.all
+                        [ \_ ->
+                            crumbs [ Breadcrumbs.items (trail 6) ] (opened [ Breadcrumbs.items (trail 6) ])
+                                |> Query.fromHtml
+                                |> Query.find [ Selector.class "klar-breadcrumbs__hidden" ]
+                                |> Query.has [ Selector.attribute (Attr.attribute "aria-label" "Hidden levels") ]
+                        , \_ ->
+                            crumbs norwegian (opened norwegian)
+                                |> Query.fromHtml
+                                |> Query.find [ Selector.class "klar-breadcrumbs__hidden" ]
+                                |> Query.has [ Selector.attribute (Attr.attribute "aria-label" "Skjulte nivåer") ]
+                        ]
+                        ()
             , test "a list opened for another trail is not drawn" <|
                 \_ ->
                     crumbs [ Breadcrumbs.items (trail 7) ] (opened [ Breadcrumbs.items (trail 6) ])
