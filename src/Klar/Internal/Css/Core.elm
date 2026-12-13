@@ -1196,6 +1196,8 @@ css =
 .klar-menu__item--disabled { color: var(--klar-text-disabled); cursor: not-allowed; }
 
 .klar-menu__icon { width: 16px; display: flex; flex: none; color: var(--klar-text-secondary); }
+.klar-menu__item[aria-checked="true"] .klar-menu__icon { color: var(--klar-primary); }
+.klar-menu__dot { width: 6px; height: 6px; margin: auto; border-radius: 50%; background: currentColor; }
 .klar-menu__item--danger .klar-menu__icon { color: inherit; }
 .klar-menu__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .klar-menu__hint { margin-inline-start: var(--klar-space-4); font-size: var(--klar-text-sm); color: var(--klar-text-muted); }

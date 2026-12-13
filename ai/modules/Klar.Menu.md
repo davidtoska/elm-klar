@@ -25,6 +25,8 @@ triggerId : State -> String
 -- Items
 type Item msg  -- opaque: no constructors are exposed
 item : String -> msg -> Item msg
+checkItem : String -> Bool -> msg -> Item msg
+radioItem : String -> Bool -> msg -> Item msg
 separator : Item msg
 heading : String -> Item msg
 withIcon : Icon.Icon -> Item msg -> Item msg
@@ -222,7 +224,7 @@ type Item msg  -- opaque: no constructors are exposed
 ```
 
 One entry of the menu: an action, a separator or a heading. Make them with
-`item`, `separator` and `heading`, and refine an action with `withIcon`,
+`item` (or `checkItem`, `radioItem`), `separator` and `heading`, and refine an action with `withIcon`,
 `withShortcut`, `withHint`, `danger` and `disabledItem`.
 
 ### `item`
@@ -233,6 +235,39 @@ item : String -> msg -> Item msg
 
 A menu entry that sends `msg` when picked: `Menu.item "Edit" EditOrder`. Keep
 labels short; a long one is cut off with an ellipsis.
+
+### `checkItem`
+
+```elm
+checkItem : String -> Bool -> msg -> Item msg
+```
+
+An item that is on or off, with a check mark when it is on: "Show archived",
+"Wrap lines". The state is the application's: give it whether it is on now, and
+the message that turns it the other way. Picking it sends the message and closes
+the menu, like any item. Screen readers hear a `menuitemcheckbox` that is checked
+or not.
+
+    Menu.checkItem "Show archived" model.showArchived (ShowArchived (not model.showArchived))
+
+### `radioItem`
+
+```elm
+radioItem : String -> Bool -> msg -> Item msg
+```
+
+One of a set of choices of which one is chosen, with a dot on the chosen one:
+the density, the sort order. Put the set after a `heading`, which names the group
+for screen readers, and give each item whether it is the chosen one and the
+message that chooses it. Screen readers hear a `menuitemradio` that is checked or
+not.
+
+    Menu.items
+        (Menu.heading "Density"
+            :: List.map
+                (\( density, name ) -> Menu.radioItem name (model.density == density) (DensityChosen density))
+                [ ( Compact, "Compact" ), ( Normal, "Normal" ) ]
+        )
 
 ### `separator`
 

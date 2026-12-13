@@ -1,7 +1,7 @@
 module Klar.Menu exposing
     ( view
     , State, Msg, init, update, isOpen, open, close, triggerId
-    , Item, item, separator, heading, withIcon, withShortcut, withHint, danger, disabledItem
+    , Item, item, checkItem, radioItem, separator, heading, withIcon, withShortcut, withHint, danger, disabledItem
     , Attribute, items, label, kebab, trigger, alignEnd, settings
     )
 
@@ -87,7 +87,7 @@ closes.
 
 # Items
 
-@docs Item, item, separator, heading, withIcon, withShortcut, withHint, danger, disabledItem
+@docs Item, item, checkItem, radioItem, separator, heading, withIcon, withShortcut, withHint, danger, disabledItem
 
 
 # Attributes
@@ -320,7 +320,7 @@ headingId id index =
 
 
 {-| One entry of the menu: an action, a separator or a heading. Make them with
-`item`, `separator` and `heading`, and refine an action with `withIcon`,
+`item` (or `checkItem`, `radioItem`), `separator` and `heading`, and refine an action with `withIcon`,
 `withShortcut`, `withHint`, `danger` and `disabledItem`.
 -}
 type Item msg
@@ -337,7 +337,17 @@ type alias ActionConfig msg =
     , hint : Maybe String
     , danger : Bool
     , disabled : Bool
+    , mark : Mark
     }
+
+
+{-| Whether an action is a plain item, a check box (`menuitemcheckbox`) or one of
+a set of choices (`menuitemradio`), and whether it is on.
+-}
+type Mark
+    = Plain
+    | Checkbox Bool
+    | Radio Bool
 
 
 {-| A menu entry that sends `msg` when picked: `Menu.item "Edit" EditOrder`. Keep
@@ -345,7 +355,40 @@ labels short; a long one is cut off with an ellipsis.
 -}
 item : String -> msg -> Item msg
 item text msg =
-    Action { label = text, onClick = msg, icon = Nothing, shortcut = Nothing, hint = Nothing, danger = False, disabled = False }
+    Action { label = text, onClick = msg, icon = Nothing, shortcut = Nothing, hint = Nothing, danger = False, disabled = False, mark = Plain }
+
+
+{-| An item that is on or off, with a check mark when it is on: "Show archived",
+"Wrap lines". The state is the application's: give it whether it is on now, and
+the message that turns it the other way. Picking it sends the message and closes
+the menu, like any item. Screen readers hear a `menuitemcheckbox` that is checked
+or not.
+
+    Menu.checkItem "Show archived" model.showArchived (ShowArchived (not model.showArchived))
+
+-}
+checkItem : String -> Bool -> msg -> Item msg
+checkItem text checked msg =
+    mapAction (\action -> { action | mark = Checkbox checked }) (item text msg)
+
+
+{-| One of a set of choices of which one is chosen, with a dot on the chosen one:
+the density, the sort order. Put the set after a `heading`, which names the group
+for screen readers, and give each item whether it is the chosen one and the
+message that chooses it. Screen readers hear a `menuitemradio` that is checked or
+not.
+
+    Menu.items
+        (Menu.heading "Density"
+            :: List.map
+                (\( density, name ) -> Menu.radioItem name (model.density == density) (DensityChosen density))
+                [ ( Compact, "Compact" ), ( Normal, "Normal" ) ]
+        )
+
+-}
+radioItem : String -> Bool -> msg -> Item msg
+radioItem text chosen msg =
+    mapAction (\action -> { action | mark = Radio chosen }) (item text msg)
 
 
 {-| A thin line between two groups of items.
@@ -876,7 +919,36 @@ viewEntry context ( index, entry ) =
                         ""
                     ]
                 , Attr.id (optionId context.id index)
-                , Attr.attribute "role" "menuitem"
+                , case action.mark of
+                    Plain ->
+                        Attr.attribute "role" "menuitem"
+
+                    Checkbox _ ->
+                        Attr.attribute "role" "menuitemcheckbox"
+
+                    Radio _ ->
+                        Attr.attribute "role" "menuitemradio"
+                , case action.mark of
+                    Plain ->
+                        Internal.noAttr
+
+                    Checkbox on ->
+                        Attr.attribute "aria-checked"
+                            (if on then
+                                "true"
+
+                             else
+                                "false"
+                            )
+
+                    Radio on ->
+                        Attr.attribute "aria-checked"
+                            (if on then
+                                "true"
+
+                             else
+                                "false"
+                            )
                 , Internal.attrIf action.disabled (Attr.attribute "aria-disabled" "true")
                 , Internal.attrMaybe (Attr.attribute "aria-keyshortcuts")
                     (action.shortcut |> Maybe.andThen (Aria.keyShortcuts { mac = Settings.platform context.settings == Settings.mac }))
@@ -894,7 +966,16 @@ viewEntry context ( index, entry ) =
                     Events.onMouseEnter (context.toMsg (Hover index))
                 ]
                 [ Html.span [ Internal.cls [ "klar-menu__icon" ] ]
-                    [ Internal.viewMaybe Icon.view action.icon ]
+                    [ case action.mark of
+                        Checkbox True ->
+                            Icon.view Icon.check
+
+                        Radio True ->
+                            Html.span [ Internal.cls [ "klar-menu__dot" ], Attr.attribute "aria-hidden" "true" ] []
+
+                        _ ->
+                            Internal.viewMaybe Icon.view action.icon
+                    ]
                 , Html.span [ Internal.cls [ "klar-menu__label" ], Internal.attrIf (String.length action.label > 28) (Attr.title action.label) ] [ Html.text action.label ]
                 , Internal.viewMaybe
                     (\hint -> Html.span [ Internal.cls [ "klar-menu__hint" ] ] [ Html.text hint ])
