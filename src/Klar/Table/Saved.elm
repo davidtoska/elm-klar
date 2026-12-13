@@ -11,7 +11,7 @@ import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar.Table.Order as Order
 import Klar.Table.Resize as Resize
-import Klar.Table.Types exposing (Model)
+import Klar.Table.Types exposing (Model, Pin(..))
 import Klar.Theme exposing (Density(..))
 
 
@@ -19,6 +19,7 @@ type alias Layout =
     { visibility : Dict String Bool
     , order : List String
     , widths : Dict String Int
+    , pins : Dict String Pin
     , density : Density
     }
 
@@ -28,6 +29,7 @@ default =
     { visibility = Dict.empty
     , order = []
     , widths = Dict.empty
+    , pins = Dict.empty
     , density = Normal
     }
 
@@ -37,6 +39,7 @@ fromModel model =
     { visibility = model.visibility
     , order = model.order
     , widths = model.widths
+    , pins = model.pins
     , density = model.density
     }
 
@@ -50,19 +53,29 @@ apply layout model =
         | visibility = layout.visibility
         , order = layout.order
         , widths = layout.widths
+        , pins = layout.pins
         , density = layout.density
     }
 
 
 encode : Layout -> Encode.Value
 encode layout =
+    -- "pins" only when there are any, so a layout without pins is written as before
     Encode.object
-        [ ( "v", Encode.int 1 )
-        , ( "visibility", Encode.dict identity Encode.bool layout.visibility )
-        , ( "order", Encode.list Encode.string layout.order )
-        , ( "widths", Encode.dict identity Encode.int layout.widths )
-        , ( "density", Encode.string (densityName layout.density) )
-        ]
+        (List.concat
+            [ [ ( "v", Encode.int 1 )
+              , ( "visibility", Encode.dict identity Encode.bool layout.visibility )
+              , ( "order", Encode.list Encode.string layout.order )
+              , ( "widths", Encode.dict identity Encode.int layout.widths )
+              ]
+            , if Dict.isEmpty layout.pins then
+                []
+
+              else
+                [ ( "pins", Encode.dict identity (pinName >> Encode.string) layout.pins ) ]
+            , [ ( "density", Encode.string (densityName layout.density) ) ]
+            ]
+        )
 
 
 decoder : Decoder Layout
@@ -74,7 +87,7 @@ decoder =
                     Decode.fail ("This layout was written by a newer version (v" ++ String.fromInt version ++ ")")
 
                 else
-                    Decode.map4 Layout
+                    Decode.map5 Layout
                         (optionalField "visibility" (tolerantDict Decode.bool) Dict.empty)
                         (optionalField "order"
                             (Decode.list (Decode.oneOf [ Decode.map Just Decode.string, Decode.succeed Nothing ])
@@ -85,6 +98,7 @@ decoder =
                         (optionalField "widths" (tolerantDict Decode.int) Dict.empty
                             |> Decode.map (Dict.map (\_ px -> Resize.store px))
                         )
+                        (optionalField "pins" (tolerantDict (Decode.string |> Decode.andThen pinFromName)) Dict.empty)
                         (optionalField "density" (Decode.string |> Decode.map densityFromName) Normal)
             )
 
@@ -126,3 +140,32 @@ densityFromName name =
 
         _ ->
             Normal
+
+
+pinName : Pin -> String
+pinName pin =
+    case pin of
+        PinStart ->
+            "start"
+
+        PinEnd ->
+            "end"
+
+        Unpinned ->
+            "none"
+
+
+pinFromName : String -> Decoder Pin
+pinFromName name =
+    case name of
+        "start" ->
+            Decode.succeed PinStart
+
+        "end" ->
+            Decode.succeed PinEnd
+
+        "none" ->
+            Decode.succeed Unpinned
+
+        _ ->
+            Decode.fail "unknown pin"

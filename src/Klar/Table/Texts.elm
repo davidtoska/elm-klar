@@ -99,6 +99,9 @@ type alias Texts =
     , sortDescending : String
     , moveLeft : String
     , moveRight : String
+    , pinStart : String
+    , pinEnd : String
+    , unpin : String
     , hideColumn : String
     }
 
@@ -233,6 +236,9 @@ texts loc =
             , sortDescending = "Sorter synkende"
             , moveLeft = "Flytt til venstre"
             , moveRight = "Flytt til høyre"
+            , pinStart = "Fest i starten"
+            , pinEnd = "Fest på slutten"
+            , unpin = "Løsne"
             , hideColumn = "Skjul kolonnen"
             , sortHint = "Klikk for å sortere"
             , multiSortHint = "Klikk for å sortere. Shift-klikk for å sortere på flere kolonner."
@@ -392,6 +398,9 @@ texts loc =
             , sortDescending = "Sort descending"
             , moveLeft = "Move left"
             , moveRight = "Move right"
+            , pinStart = "Pin to start"
+            , pinEnd = "Pin to end"
+            , unpin = "Unpin"
             , hideColumn = "Hide column"
             , sortHint = "Click to sort"
             , multiSortHint = "Click to sort. Shift-click to sort by several columns."

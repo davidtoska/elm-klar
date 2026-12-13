@@ -40,7 +40,8 @@ suite =
                         view opened
                             |> Query.findAll [ Selector.attribute (Attr.attribute "role" "menuitem") ]
                             |> Expect.all
-                                [ Query.count (Expect.equal 4)
+                                -- Sort ascending, Sort descending, Move right, Pin to start, Pin to end, Hide
+                                [ Query.count (Expect.equal 6)
                                 , Query.index 2 >> Query.has [ Selector.text "Move right" ]
                                 ]
 

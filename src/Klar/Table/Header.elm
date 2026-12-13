@@ -35,9 +35,10 @@ import Klar.Table.DomIds exposing (columnMenuDomId, resizeDomId, sortDomId, trig
 import Klar.Table.HeaderFilters exposing (viewFilterButton)
 import Klar.Table.Identity exposing (lookup)
 import Klar.Table.Layout exposing (PinSide(..), alignClass, currentWidth, gridPart, pinClasses, pinSide, pinStyle, resizeFloor, selectWidth, systemPinStyle, usableFilter)
+import Klar.Table.Order as Order
 import Klar.Table.Resize as Resize
 import Klar.Table.Selection exposing (isBlockTable, isLongClientTable, isPicked, matchingSelectionState, selectableKeys)
-import Klar.Table.Types exposing (Align(..), ColumnConfig, Ctx, DataStatus(..), Direction(..), Msg(..), Popup(..))
+import Klar.Table.Types as Types exposing (Align(..), ColumnConfig, Ctx, DataStatus(..), Direction(..), Msg(..), Popup(..))
 
 
 viewHead : Ctx row msg -> Html msg
@@ -405,8 +406,10 @@ viewColumnMenu ctx index col =
                 )
                 allIds
 
+        -- a column moves only among those on its own side of the pins: the pinned
+        -- ones and the scrolling ones keep their groups (pin or unpin to change group)
         move offset label =
-            if index + offset < 0 then
+            if index + offset < 0 || pinSide ctx (index + offset) /= pinSide ctx index then
                 []
 
             else
@@ -416,6 +419,73 @@ viewColumnMenu ctx index col =
 
                     Nothing ->
                         []
+
+        -- what is drawn, not the flags: a column the cap leaves scrolling is not pinned
+        side =
+            pinSide ctx index
+
+        declaredPin =
+            ctx.config.columns
+                |> List.filterMap
+                    (\(Types.Column declared) ->
+                        if declared.id == col.id then
+                            Just
+                                (if declared.pinned then
+                                    Types.PinStart
+
+                                 else if declared.pinnedEnd then
+                                    Types.PinEnd
+
+                                 else
+                                    Types.Unpinned
+                                )
+
+                        else
+                            Nothing
+                    )
+                |> List.head
+                |> Maybe.withDefault Types.Unpinned
+
+        pinOrder choice =
+            Order.pin choice
+                col.id
+                (List.map
+                    (\other -> { id = other.id, pinned = other.pinned, pinnedEnd = other.pinnedEnd, shown = List.any (\v -> v.id == other.id) ctx.visible })
+                    ctx.allColumns
+                )
+
+        pinItem choice label =
+            Menu.item label
+                (ctx.toMsg
+                    (ColumnPinned col.id
+                        (if choice == declaredPin then
+                            Nothing
+
+                         else
+                            Just choice
+                        )
+                        (pinOrder choice)
+                    )
+                )
+
+        pinItems =
+            List.concat
+                [ if side == Just PinStart then
+                    []
+
+                  else
+                    [ pinItem Types.PinStart t.pinStart ]
+                , if side == Just PinEnd then
+                    []
+
+                  else
+                    [ pinItem Types.PinEnd t.pinEnd ]
+                , if side /= Nothing then
+                    [ pinItem Types.Unpinned t.unpin ]
+
+                  else
+                    []
+                ]
 
         items =
             List.concat
@@ -428,6 +498,7 @@ viewColumnMenu ctx index col =
                     []
                 , move -1 t.moveLeft
                 , move 1 t.moveRight
+                , pinItems
                 , if col.hideable && List.length ctx.visible > 1 then
                     [ Menu.item t.hideColumn
                         (ctx.toMsg

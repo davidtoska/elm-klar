@@ -243,6 +243,23 @@ step msg model =
         ColumnsOrdered order ->
             ( { model | order = order }, Cmd.none )
 
+        ColumnPinned colId choice order ->
+            -- pinning moves the column, and its menu button goes with it: it keeps the focus
+            ( { model
+                | pins =
+                    -- a pin like the declared one is no override
+                    case choice of
+                        Just pin ->
+                            Dict.insert colId pin model.pins
+
+                        Nothing ->
+                            Dict.remove colId model.pins
+                , order = order
+                , columnMenu = Nothing
+              }
+            , Internal.focus (Menu.triggerId (Menu.init (columnMenuDomId model.id colId))) NoOp
+            )
+
         ColumnHidden colId next ->
             -- the column's menu button goes with it: the next column's takes the focus
             ( { model | visibility = Dict.insert colId False model.visibility, columnMenu = Nothing }

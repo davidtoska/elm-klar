@@ -4,7 +4,7 @@ module Klar.Table exposing
     , ColumnId, columnId, columnName
     , Query, Direction(..), Filter(..), query, setQuery, encodeQuery, queryDecoder, sort, setSort, page, setPage, pageSize, setPageSize, search, setSearch, filters, setFilter, clearFilters
     , Selection(..), selection, selectedIds, selectedCount, isSelected, select, deselect, setSelectedIds, clearSelection, dropAllMatching
-    , expandedIds, isExpanded, expand, collapse, toggle, setExpandedIds, collapseAll, isColumnVisible, setColumnVisible, columnOrder, setColumnOrder, columnWidth, setColumnWidth, density, setDensity
+    , expandedIds, isExpanded, expand, collapse, toggle, setExpandedIds, collapseAll, isColumnVisible, setColumnVisible, columnOrder, setColumnOrder, Pin(..), columnPin, setColumnPin, columnWidth, setColumnWidth, density, setDensity
     , Layout, layout, setLayout, encodeLayout, layoutDecoder
     , Attribute, columns, remote, rowId, rowLabel, server, ariaLabel, settings
     , searchable, searchPlaceholder, searchDebounce, rowFilter, activeExternalFilters, onResetFilters, multiSort
@@ -440,7 +440,7 @@ a saved view.
 
 # Expanded rows, columns and density
 
-@docs expandedIds, isExpanded, expand, collapse, toggle, setExpandedIds, collapseAll, isColumnVisible, setColumnVisible, columnOrder, setColumnOrder, columnWidth, setColumnWidth, density, setDensity
+@docs expandedIds, isExpanded, expand, collapse, toggle, setExpandedIds, collapseAll, isColumnVisible, setColumnVisible, columnOrder, setColumnOrder, Pin, columnPin, setColumnPin, columnWidth, setColumnWidth, density, setDensity
 
 
 # Keeping the layout
@@ -833,7 +833,7 @@ setDensity arg1 arg2 =
 
 
 {-| The layout of a table: which columns the user showed or hid, their order, the
-widths they gave them, and the density. Opaque; keep it with `encodeLayout`, put it back with
+widths they gave them, the pins they chose (`columnPin`) and the density. Opaque; keep it with `encodeLayout`, put it back with
 `setLayout`.
 -}
 type Layout
@@ -1090,6 +1090,36 @@ setColumnOrder arg1 arg2 =
     fromCoreState (State.setColumnOrder (List.map unwrapColumnId arg1) (unwrapState arg2))
 
 
+{-| Where the user pinned a column: `PinStart` (it stays in view at the start while the
+rest scrolls), `PinEnd` (at the end) or `Unpinned` (it scrolls, even if it was declared
+`pinned`). `Unpinned` exists only to override a declared `pinned` or `pinnedEnd`; the
+column menu stores no pin that equals the declared one. Set by the column menu (see `columnMenu`), which also moves the column to the
+edge of its group in `columnOrder`.
+-}
+type Pin
+    = PinStart
+    | PinEnd
+    | Unpinned
+
+
+{-| The pin the user chose for the column with this id, or `Nothing` when its declared
+`pinned` or `pinnedEnd` applies. Keep it with `setColumnPin`, or with a `Layout`.
+-}
+columnPin : ColumnId -> State id -> Maybe Pin
+columnPin arg1 arg2 =
+    Maybe.map fromCorePin (State.columnPin (unwrapColumnId arg1) (unwrapState arg2))
+
+
+{-| Pins a column over what it declared (`Just PinStart`, `Just PinEnd`; `Just Unpinned`
+lets a declared pin scroll) or goes back to the declared pin (`Nothing`). It only sets
+the pin: a column that is pinned and does not lead (or trail) the visible columns is
+drawn at the edge of its group all the same.
+-}
+setColumnPin : ColumnId -> Maybe Pin -> State id -> State id
+setColumnPin arg1 arg2 arg3 =
+    fromCoreState (State.setColumnPin (unwrapColumnId arg1) (Maybe.map toCorePin arg2) (unwrapState arg3))
+
+
 {-| The width in pixels that the user gave the column with this id by resizing it
 (see `resizable`), or `Nothing` when it has its declared width. Keep it with
 `setColumnWidth` to remember the user's column widths.
@@ -1147,6 +1177,7 @@ type Msg
     | ColumnMenu String Menu.Msg
     | ColumnSorted String Direction
     | ColumnsOrdered (List String)
+    | ColumnPinned String (Maybe Pin) (List String)
     | ColumnHidden String (Maybe String)
     | ColumnsReset
     | ResizeStarted String Int Bool Bool Float Int
@@ -2478,6 +2509,32 @@ fromCoreColumnAttribute (Types.ColumnAttribute value) =
     ColumnAttribute value
 
 
+toCorePin : Pin -> Types.Pin
+toCorePin pin =
+    case pin of
+        PinStart ->
+            Types.PinStart
+
+        PinEnd ->
+            Types.PinEnd
+
+        Unpinned ->
+            Types.Unpinned
+
+
+fromCorePin : Types.Pin -> Pin
+fromCorePin pin =
+    case pin of
+        Types.PinStart ->
+            PinStart
+
+        Types.PinEnd ->
+            PinEnd
+
+        Types.Unpinned ->
+            Unpinned
+
+
 toCoreDirection : Direction -> Types.Direction
 toCoreDirection direction =
     case direction of
@@ -2656,6 +2713,9 @@ unwrapMsg msg =
         ColumnsOrdered arg1 ->
             Types.ColumnsOrdered arg1
 
+        ColumnPinned arg1 arg2 arg3 ->
+            Types.ColumnPinned arg1 (Maybe.map toCorePin arg2) arg3
+
         ColumnHidden arg1 arg2 ->
             Types.ColumnHidden arg1 arg2
 
@@ -2812,6 +2872,9 @@ fromCoreMsg msg =
 
         Types.ColumnsOrdered arg1 ->
             ColumnsOrdered arg1
+
+        Types.ColumnPinned arg1 arg2 arg3 ->
+            ColumnPinned arg1 (Maybe.map fromCorePin arg2) arg3
 
         Types.ColumnHidden arg1 arg2 ->
             ColumnHidden arg1 arg2

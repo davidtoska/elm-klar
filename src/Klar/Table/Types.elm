@@ -26,6 +26,12 @@ type Direction
     | Descending
 
 
+type Pin
+    = PinStart
+    | PinEnd
+    | Unpinned
+
+
 type Filter
     = Contains String
     | OneOf (List String)
@@ -92,6 +98,9 @@ type alias Model =
 
     -- widths the user gave columns by resizing, in pixels
     , widths : Dict String Int
+
+    -- pins the user chose, over the declared `pinned` and `pinnedEnd`
+    , pins : Dict String Pin
     , resizing : Maybe Resizing
 
     -- the row the user last selected or deselected by itself: where a Shift range starts
@@ -185,6 +194,7 @@ type Msg
     | ColumnMenu String Menu.Msg
     | ColumnSorted String Direction
     | ColumnsOrdered (List String)
+    | ColumnPinned String (Maybe Pin) (List String)
     | ColumnHidden String (Maybe String)
     | ColumnsReset
     | ResizeStarted String Int Bool Bool Float Int

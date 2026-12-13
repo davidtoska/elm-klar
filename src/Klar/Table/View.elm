@@ -41,9 +41,11 @@ view toMsg attributes (State model) =
         allColumns =
             List.map (\(Column col) -> col) config.columns
                 |> Order.arrange model.order
+                |> Order.applyPins model.pins
 
         visible =
             visibleColumns model allColumns
+                |> Order.applyPins model.pins
 
         pins =
             pinCounts visible

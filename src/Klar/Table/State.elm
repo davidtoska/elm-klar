@@ -10,7 +10,7 @@ import Klar.Table.Identity exposing (idsOf, keysOf, toggled)
 import Klar.Table.Order as Order
 import Klar.Table.Resize as Resize
 import Klar.Table.Selection exposing (dropAllMatchingOf, selection)
-import Klar.Table.Types exposing (ColumnId(..), Direction(..), Filter(..), Model, Picked(..), Popup(..), Query, State(..))
+import Klar.Table.Types exposing (ColumnId(..), Direction(..), Filter(..), Model, Picked(..), Pin, Popup(..), Query, State(..))
 import Klar.Theme as Theme exposing (Density(..))
 import Set exposing (Set)
 
@@ -54,6 +54,7 @@ init tableId =
         , settled = 0
         , settleTimer = 0
         , widths = Dict.empty
+        , pins = Dict.empty
         , resizing = Nothing
         , anchor = Nothing
         }
@@ -239,3 +240,22 @@ columnWidth (ColumnId colId) (State model) =
 setColumnWidth : ColumnId -> Maybe Int -> State id -> State id
 setColumnWidth (ColumnId colId) value (State model) =
     State { model | widths = Resize.setWidth colId value model.widths }
+
+
+columnPin : ColumnId -> State id -> Maybe Pin
+columnPin (ColumnId colId) (State model) =
+    Dict.get colId model.pins
+
+
+setColumnPin : ColumnId -> Maybe Pin -> State id -> State id
+setColumnPin (ColumnId colId) value (State model) =
+    State
+        { model
+            | pins =
+                case value of
+                    Just pin ->
+                        Dict.insert colId pin model.pins
+
+                    Nothing ->
+                        Dict.remove colId model.pins
+        }
