@@ -89,7 +89,7 @@ column (the DOM id of a cell is the start of the row's ids followed by this). `r
 gives the name alone.
 -}
 type alias CodedRole =
-    { labelPrefix : String, idSuffix : String, reasonId : String }
+    { labelPrefix : String, idSuffix : String, reasonId : String, column : Int }
 
 
 {-| The name of a role in `rolesCode`, without the ", " that follows it.
@@ -99,18 +99,54 @@ roleLabel r =
     String.dropRight 2 r.labelPrefix
 
 
-decodeRoles : String -> List CodedRole
+{-| `rolesCode` read back: how many role columns the grid has, and the roles that are drawn
+(all of them, or the window of columns of a wide matrix), in order, each with its column.
+-}
+decodeRoles : String -> { count : Int, roles : List CodedRole }
 decodeRoles code =
     let
         go parts found =
             case parts of
-                labelPrefix :: idSuffix :: reasonId :: rest ->
-                    go rest ({ labelPrefix = labelPrefix, idSuffix = idSuffix, reasonId = reasonId } :: found)
+                labelPrefix :: idSuffix :: reasonId :: column :: rest ->
+                    go rest ({ labelPrefix = labelPrefix, idSuffix = idSuffix, reasonId = reasonId, column = String.toInt column |> Maybe.withDefault 0 } :: found)
 
                 _ ->
                     List.reverse found
     in
-    go (String.split separator code) []
+    case String.split separator code of
+        count :: parts ->
+            { count = String.toInt count |> Maybe.withDefault 0, roles = go parts [] }
+
+        [] ->
+            { count = 0, roles = [] }
+
+
+{-| The cells of a row in the order of its columns: a drawn role's column gets `draw` of the
+role and its value (the values are those of the drawn roles, in the same order), any other
+column `blank`, the same element each time (so the diff skips it). The row keeps one element
+per column, so a column that comes into or leaves the window changes the element in its own
+place and no other cell moves (moving an element would take the focus out of it).
+-}
+placeColumns : Int -> a -> (CodedRole -> v -> a) -> List CodedRole -> List v -> List a
+placeColumns count blank draw roles values =
+    let
+        go column rs vs acc =
+            if column > count then
+                List.reverse acc
+
+            else
+                case ( rs, vs ) of
+                    ( r :: restRoles, v :: restValues ) ->
+                        if r.column == column then
+                            go (column + 1) restRoles restValues (draw r v :: acc)
+
+                        else
+                            go (column + 1) rs vs (blank :: acc)
+
+                    _ ->
+                        go (column + 1) rs vs (blank :: acc)
+    in
+    go 1 roles values []
 
 
 flagGranted : Int

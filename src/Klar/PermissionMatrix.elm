@@ -196,15 +196,17 @@ note says how many were cut: use the filter or the groups). Events are caught on
 the grid, so no cell has handlers of its own, and each row, each cell and each header of a
 role is drawn from plain values with `Html.Lazy`: a render skips the rows and headers in which
 nothing changed, and in a row that changed draws only the cells that changed. The matrix is
-still walked once per render (your `cell` is called for every cell, for the counts, the group
-rows and the header checkboxes, and once more for each row that is drawn), so a key or a
-toggle costs at least one pass over the cells. Measured (`--optimize`, a laptop under load):
-500 roles and 25 permissions (12 500 cells) take 1.2 s to draw first and 50 to 95 ms per key
-or toggle; 500 roles and 100 permissions (50 000 cells) about 4 s first, 115 to 190 ms per key
-and 220 to 330 ms per toggle. Above about 10 000 cells add `virtual`, which draws only the rows
-in view: the same 500 by 100 matrix then takes 1.3 s to draw first, 55 to 80 ms per key and
-100 to 140 ms per toggle. Only rows are left out, not roles: scrolling draws each new row with all its cells,
-so with 500 roles a screenful of scrolling takes about 0.7 s (with 25 roles it is quick).
+still walked once per render (your `cell` and `saved` are called once for every cell, for the
+counts, the group rows, the header checkboxes and the drawn cells), so a key or a toggle costs
+at least one pass over the cells. With more than 48 roles only the role columns in view (and a
+few on each side) are drawn; the others keep an empty cell in their place, the column with the
+focus is always drawn, the keys reach every column, and every drawn cell says its column
+(`aria-colindex`). Measured (`--optimize`, a laptop under load): 500 roles and 25 permissions
+(12 500 cells) take 0.6 s to draw first and 35 to 70 ms per key or toggle; 500 roles and 100
+permissions (50 000 cells) about 1.7 to 2 s first, 105 to 125 ms per key and 190 to 220 ms per
+toggle, and a sideways scroll that brings new columns in 0.4 s. Above about 10 000 cells add
+`virtual`, which draws only the rows in view too: the same 500 by 100 matrix then takes 0.65 s
+to draw first, 50 to 80 ms per key, 75 to 100 ms per toggle and 0.3 s per screenful of scrolling.
 Header checkboxes act
 on every permission that matches the filter, folded groups and rows beyond the cap included.
 
@@ -844,8 +846,8 @@ with the focus stays drawn when it is scrolled away, so the focus stays on it; a
 that moves the focus to a row that is not drawn (the arrows, `PageUp`, `PageDown`,
 `Ctrl+Home`, `Ctrl+End`) scrolls it into view first. The counts above the grid, the
 header checkboxes and the announcements still cover every cell: your `cell` (and
-`saved`) are still called for every cell on each render, once (and once more for each
-drawn row), but only the drawn rows are turned into HTML. The scroll position is kept in the `State`.
+`saved`) are still called for every cell on each render, once, but only the drawn rows
+are turned into HTML. The scroll position is kept in the `State`.
 
 -}
 virtual : { rowHeight : Int, height : Int } -> Attribute role permission msg
@@ -906,7 +908,28 @@ type alias StateData =
 
     -- how far the rows of a `virtual` matrix are scrolled, in pixels
     , scroll : Float
+
+    -- how far the role columns are scrolled sideways, and the widths last measured (for
+    -- the window of columns of a wide matrix)
+    , across : Across
     }
+
+
+{-| The sideways scroll of a wide matrix as the last scroll event saw it, in pixels: the
+offset, the width of the box, of the column of the labels and of a role's column. A width
+of 0 is not measured yet (see `acrossGeometry`).
+-}
+type alias Across =
+    { left : Float
+    , width : Int
+    , label : Int
+    , column : Int
+    }
+
+
+notMeasured : Across
+notMeasured =
+    { left = 0, width = 0, label = 0, column = 0 }
 
 
 {-| What the person did last, for the announcement: the subject, and what the change leads
@@ -945,7 +968,7 @@ the prefix of the ids of its cells.
 -}
 init : String -> State
 init id =
-    State { id = id, query = "", collapsed = Set.empty, focus = Nothing, acted = Nothing, announced = 0, quiet = False, scroll = 0 }
+    State { id = id, query = "", collapsed = Set.empty, focus = Nothing, acted = Nothing, announced = 0, quiet = False, scroll = 0, across = notMeasured }
 
 
 {-| The text in the filter box. Only the permissions that contain every word are shown.
@@ -985,8 +1008,8 @@ type Msg
     = QueryChanged String
     | GroupToggled String
     | Focused RowKey ColumnKey
-    | Moved RowKey ColumnKey (Maybe Follow)
-    | Scrolled Float
+    | Moved RowKey ColumnKey (Maybe Follow) (Maybe FollowColumn)
+    | Scrolled Float Across
     | Did Acted
     | Cleared Int
     | Noop
@@ -1001,6 +1024,15 @@ type alias Follow =
     , count : Int
     , rowHeight : Int
     , height : Int
+    }
+
+
+{-| Where the column a key moved to is in a wide matrix whose role columns are windowed, so
+`update` can move the window to it: the role's place (from 0) and how many roles there are.
+-}
+type alias FollowColumn =
+    { index : Int
+    , count : Int
     }
 
 
@@ -1037,31 +1069,44 @@ update msg (State data) =
         Focused row column ->
             ( State { data | focus = Just ( row, column ) }, Cmd.none )
 
-        Moved row column Nothing ->
-            ( State { data | focus = Just ( row, column ) }
-            , Internal.focus (Grid.domId data.id row column) Noop
-            )
-
-        Moved row column (Just follow) ->
-            -- The window moves to the row in the same update, so the row is drawn when it gets
-            -- the focus one frame later; the browser then scrolls it into view as for any focus
-            -- (the scroll padding keeps it clear of the sticky header), and the scroll event that
-            -- follows sets the offset to what the box really shows. One frame, not a chain of
-            -- tasks: while the focus is on its way a held key would land outside the grid.
+        Moved row column followRow followColumn ->
+            -- The window moves to the row (and the window of columns to the column) in the same
+            -- update, so the cell is drawn when it gets the focus one frame later; the browser
+            -- then scrolls it into view as for any focus (the scroll padding keeps it clear of
+            -- the sticky header and the sticky labels), and the scroll event that follows sets
+            -- the offsets to what the box really shows. One frame, not a chain of tasks: while
+            -- the focus is on its way a held key would land outside the grid.
             ( State
                 { data
                     | focus = Just ( row, column )
-                    , scroll = Window.scrollToRow (followGeometry follow follow.height) data.scroll follow.index
+                    , scroll =
+                        case followRow of
+                            Just follow ->
+                                Window.scrollToRow (followGeometry follow follow.height) data.scroll follow.index
+
+                            Nothing ->
+                                data.scroll
+                    , across =
+                        case followColumn of
+                            Just follow ->
+                                let
+                                    across =
+                                        data.across
+                                in
+                                { across | left = Window.scrollToRow (acrossGeometry across follow.count) across.left follow.index }
+
+                            Nothing ->
+                                data.across
                 }
             , Internal.focus (Grid.domId data.id row column) Noop
             )
 
-        Scrolled offset ->
-            if offset == data.scroll then
+        Scrolled offset across ->
+            if offset == data.scroll && across == data.across then
                 ( State data, Cmd.none )
 
             else
-                ( State { data | scroll = offset }, Cmd.none )
+                ( State { data | scroll = offset, across = across }, Cmd.none )
 
         Did acted ->
             let
@@ -1089,6 +1134,58 @@ pixels high: the header row is sticky at its top, so the rows are seen below it.
 followGeometry : Follow -> Int -> Window.Geometry
 followGeometry follow height =
     { rowHeight = follow.rowHeight, viewport = max follow.rowHeight (height - follow.rowHeight), count = follow.count }
+
+
+{-| A matrix with more roles than this draws only the role columns in view and a few on
+each side (the window of columns); the other columns keep an empty cell in their place.
+-}
+windowColumnsAbove : Int
+windowColumnsAbove =
+    48
+
+
+{-| The role columns as `Klar.Internal.Window` sees them: a column is a "row" as wide as a
+role's column, seen in the box less the sticky column of the labels. Before the first scroll
+event has measured the box, a wide screen and the narrowest columns of the stylesheet
+(compact) are assumed, so that more columns are drawn rather than fewer.
+-}
+acrossGeometry : Across -> Int -> Window.Geometry
+acrossGeometry across count =
+    let
+        column =
+            if across.column > 0 then
+                across.column
+
+            else
+                108
+
+        label =
+            if across.width > 0 then
+                across.label
+
+            else
+                0
+
+        width =
+            if across.width > 0 then
+                across.width
+
+            else
+                2560
+    in
+    { rowHeight = column, viewport = max column (width - label), count = count }
+
+
+{-| The role columns drawn for this sideways scroll: from `first` up to, not including,
+`end` (role places, from 0).
+-}
+columnWindow : Across -> Int -> { first : Int, end : Int }
+columnWindow across count =
+    let
+        w =
+            Window.window { overscan = 8, chunk = 8 } (acrossGeometry across count) across.left
+    in
+    { first = w.first, end = w.end }
 
 
 {-| The DOM id of the box the grid scrolls in.
@@ -1352,12 +1449,35 @@ type alias Env role permission msg =
     -- also from the one pass: for each group row, how many of its members each role is granted
     , groupGranted : Dict String (List Int)
 
+    -- also from the one pass, by the place of the permission: the cells of the row as the lazy
+    -- row takes them (only for the rows that are drawn, "" for the others) and how many of the
+    -- cells of roles that are not locked are granted, for the checkbox of the row
+    , rowCodes : Array RowCode
+
+    -- the role columns that are drawn: the window [first, end) and the column of the tab stop
+    -- (`pinned`, a role's place, -1 for none); every column when the matrix is not wide
+    , columnSpan : { first : Int, end : Int, pinned : Int }
+    , columnsWindowed : Bool
+
     -- how many cells differ from `saved` (0 without it)
     , changed : Int
 
     -- the fingerprint of the own access of every cell (0 unless an action is being announced)
     , fingerprinted : Int
     }
+
+
+type alias RowCode =
+    { code : String
+    , counts : { granted : Int, total : Int }
+    }
+
+
+{-| Is the role at this place drawn?
+-}
+columnDrawn : { first : Int, end : Int, pinned : Int } -> Int -> Bool
+columnDrawn span index =
+    (index >= span.first && index < span.end) || index == span.pinned
 
 
 maxRows : Int
@@ -1501,10 +1621,6 @@ prepare toMsg config state freshness (Matrix data) =
         matched =
             Set.fromList layout.matches
 
-        -- each permission with whether the filter shows it: the header of a role counts those
-        shownPermissions =
-            List.map (\p -> ( p, Set.member p.index matched, Dict.get p.index memberGroup )) permissions
-
         -- the names of the group rows, in order: a group is counted by its place in this list
         groupNames =
             List.filterMap
@@ -1534,90 +1650,217 @@ prepare toMsg config state freshness (Matrix data) =
                 layout.rows
                 |> Tuple.second
 
-        noGroupCounts =
-            Array.repeat (List.length groupNames) 0
+        roleCount =
+            List.length roles
+
+        noCounts =
+            List.repeat roleCount 0
 
         wantsHash =
             state.acted /= Nothing
 
-        -- The one pass over every cell, role by role: what needs every cell (the header
-        -- checkboxes of the roles, the number of changes, whether a cell inherits and the
-        -- fingerprint), counted without keeping a cell. The rows that are drawn ask `cell`
-        -- again, so a `virtual` matrix builds the cells of the rows in view only.
+        editableBits =
+            bitOf (config.onChange /= Nothing) * flagEditable
+
+        columnsWindowed =
+            roleCount > windowColumnsAbove
+
+        -- the role columns that are drawn: the window of columns and the column of the tab stop
+        -- (also in the header row), or every column
+        columnSpan =
+            if columnsWindowed then
+                let
+                    w =
+                        columnWindow state.across roleCount
+                in
+                { first = w.first, end = w.end, pinned = Tuple.second stop - 1 }
+
+            else
+                { first = 0, end = roleCount, pinned = -1 }
+
+        -- the permissions of the rows that are drawn: their cells are written out in the pass
+        drawnPermissions =
+            List.foldl
+                (\( from, to ) found ->
+                    List.foldl
+                        (\index set ->
+                            case Array.get index bodyRows of
+                                Just (Grid.PermissionRow p) ->
+                                    Set.insert p set
+
+                                _ ->
+                                    set
+                        )
+                        found
+                        (List.range from (to - 1))
+                )
+                Set.empty
+                drawn
+
+        rolesReversed =
+            List.reverse roles
+
+        -- One row of the pass: every cell of the permission, from the last role to the first
+        -- so that what is put in front comes out in the order of the roles. The cell is asked
+        -- for once; its flags are read from it with `case` (the same flags as `factsOf`).
+        -- Out come the code of the drawn cells (when the row is drawn), whether each role is
+        -- granted (1 or 0, for the counts of the columns and the groups), how many cells of
+        -- roles that are not locked are granted and how many there are (for the checkbox of
+        -- the row), and the counts over every cell.
+        rowPass p wantCode =
+            let
+                walk rs bits codes grantedSoFar totalSoFar changedSoFar hash inherits =
+                    case rs of
+                        [] ->
+                            { bits = bits, codes = codes, granted = grantedSoFar, total = totalSoFar, changed = changedSoFar, hash = hash, inherits = inherits }
+
+                        r :: rest ->
+                            let
+                                (Cell c) =
+                                    data.cell r.value p.value
+
+                                yes =
+                                    dataGranted c
+
+                                differs =
+                                    case config.saved of
+                                        Just savedCell ->
+                                            let
+                                                (Cell before) =
+                                                    savedCell r.value p.value
+                                            in
+                                            not (sameOwn c.own before.own)
+
+                                        Nothing ->
+                                            False
+
+                                -- 0 exactly when the cell does not inherit
+                                ( inheritance, source ) =
+                                    case ( c.own, c.inherited ) of
+                                        ( Just _, Just inherited ) ->
+                                            ( flagOverriding + bitOf (accessGranted inherited.access) * flagInheritedGranted, inherited.from )
+
+                                        ( Nothing, Just inherited ) ->
+                                            ( flagInheriting + bitOf (accessGranted inherited.access) * flagInheritedGranted, inherited.from )
+
+                                        ( _, Nothing ) ->
+                                            ( 0, Nothing )
+
+                                nextCodes =
+                                    if wantCode && columnDrawn columnSpan r.index then
+                                        String.cons
+                                            (Char.fromCode
+                                                (codeBase
+                                                    + bitOf yes
+                                                    * flagGranted
+                                                    + inheritance
+                                                    + r.lockedBits
+                                                    + bitOf differs
+                                                    * flagChanged
+                                                    + editableBits
+                                                )
+                                            )
+                                            (case source of
+                                                Just text ->
+                                                    escapeCode text
+
+                                                Nothing ->
+                                                    ""
+                                            )
+                                            :: codes
+
+                                    else
+                                        codes
+
+                                unlocked =
+                                    r.lockedBits == 0
+                            in
+                            walk rest
+                                (bitOf yes :: bits)
+                                nextCodes
+                                (grantedSoFar + bitOf (unlocked && yes))
+                                (totalSoFar + bitOf unlocked)
+                                (changedSoFar + bitOf differs)
+                                (if wantsHash then
+                                    modBy hashPrime (hash + accessCode c.own * hashWeight p.index r.index)
+
+                                 else
+                                    hash
+                                )
+                                (inherits || inheritance /= 0)
+            in
+            walk rolesReversed [] [] 0 0
+
+        -- The one pass over every cell, permission by permission: what needs every cell (the
+        -- header checkboxes of the roles, the counts of the group rows, the number of changes,
+        -- whether a cell inherits and the fingerprint) and the cells of the rows that are drawn,
+        -- so that `cell` (and `saved`) is asked once per cell and render. A `virtual` matrix and
+        -- a wide matrix write out the cells in view only.
         pass =
             List.foldl
-                (\r done ->
+                (\p done ->
                     let
-                        column =
-                            List.foldl
-                                (\( p, shown, group ) acc ->
-                                    let
-                                        (Cell c) =
-                                            data.cell r.value p.value
-                                    in
-                                    { groups =
-                                        case group of
-                                            Just place ->
-                                                if dataGranted c then
-                                                    Array.set place (Maybe.withDefault 0 (Array.get place acc.groups) + 1) acc.groups
+                        shown =
+                            Set.member p.index matched
 
-                                                else
-                                                    acc.groups
+                        group =
+                            Dict.get p.index memberGroup
 
-                                            Nothing ->
-                                                acc.groups
-                                    , granted = acc.granted + bitOf (shown && dataGranted c)
-                                    , total = acc.total + bitOf shown
-                                    , changed =
-                                        case config.saved of
-                                            Just savedCell ->
-                                                let
-                                                    (Cell before) =
-                                                        savedCell r.value p.value
-                                                in
-                                                acc.changed + bitOf (not (sameOwn c.own before.own))
+                        wantCode =
+                            Set.member p.index drawnPermissions
 
-                                            Nothing ->
-                                                acc.changed
-                                    , hash =
-                                        if wantsHash then
-                                            modBy hashPrime (acc.hash + accessCode c.own * hashWeight p.index r.index)
-
-                                        else
-                                            acc.hash
-                                    , inherits =
-                                        acc.inherits
-                                            || (case c.inherited of
-                                                    Just _ ->
-                                                        True
-
-                                                    Nothing ->
-                                                        False
-                                               )
-                                    }
-                                )
-                                { groups = noGroupCounts, granted = 0, total = 0, changed = done.changed, hash = done.hash, inherits = done.inherits }
-                                shownPermissions
+                        row =
+                            rowPass p wantCode done.changed done.hash done.inherits
                     in
-                    { columns = { granted = column.granted, total = column.total } :: done.columns
-                    , groupColumns = column.groups :: done.groupColumns
-                    , changed = column.changed
-                    , hash = column.hash
-                    , inherits = column.inherits
+                    { rows =
+                        { code =
+                            if wantCode then
+                                String.join separator row.codes
+
+                            else
+                                ""
+                        , counts = { granted = row.granted, total = row.total }
+                        }
+                            :: done.rows
+                    , columns =
+                        if shown then
+                            List.map2 (+) row.bits done.columns
+
+                        else
+                            done.columns
+                    , shown = done.shown + bitOf shown
+                    , groups =
+                        case group of
+                            Just place ->
+                                case Array.get place done.groups of
+                                    Just counts ->
+                                        Array.set place (List.map2 (+) row.bits counts) done.groups
+
+                                    Nothing ->
+                                        done.groups
+
+                            Nothing ->
+                                done.groups
+                    , changed = row.changed
+                    , hash = row.hash
+                    , inherits = row.inherits
                     }
                 )
-                { columns = [], groupColumns = [], changed = 0, hash = 0, inherits = False }
-                roles
+                { rows = []
+                , columns = noCounts
+                , shown = 0
+                , groups = Array.repeat (List.length groupNames) noCounts
+                , changed = 0
+                , hash = 0
+                , inherits = False
+                }
+                permissions
 
         -- for each group row, how many of its members each role is granted, in the order of
         -- the roles: read from the one pass, so the group rows never call `cell` themselves
         groupGranted =
-            let
-                byRole =
-                    List.reverse pass.groupColumns
-            in
             groupNames
-                |> List.indexedMap (\place name -> ( name, List.map (\counts -> Array.get place counts |> Maybe.withDefault 0) byRole ))
+                |> List.indexedMap (\place name -> ( name, Array.get place pass.groups |> Maybe.withDefault noCounts ))
                 |> Dict.fromList
 
         bodyRows =
@@ -1693,7 +1936,7 @@ prepare toMsg config state freshness (Matrix data) =
     , state = state
     , roles = Array.fromList roles
     , roleList = roles
-    , rolesCode = rolesCodeOf roles
+    , rolesCode = rolesCodeOf roleCount (List.filter (\r -> columnDrawn columnSpan r.index) roles)
     , permissions = Array.fromList permissions
     , roleByKey = roles |> List.map (\r -> ( r.key, r.index )) |> Dict.fromList
     , permissionByKey = permissions |> List.map (\p -> ( p.key, p.index )) |> Dict.fromList
@@ -1715,8 +1958,11 @@ prepare toMsg config state freshness (Matrix data) =
     , rowTokens = Array.fromList rowTokenList
     , columnTokens = Array.fromList columnTokenList
     , inherits = pass.inherits
-    , columnCounts = Array.fromList (List.reverse pass.columns)
+    , columnCounts = pass.columns |> List.map (\yes -> { granted = yes, total = pass.shown }) |> Array.fromList
     , groupGranted = groupGranted
+    , rowCodes = Array.fromList (List.reverse pass.rows)
+    , columnSpan = columnSpan
+    , columnsWindowed = columnsWindowed
     , changed = pass.changed
     , fingerprinted = pass.hash
     }
@@ -2325,8 +2571,8 @@ viewBody env =
                                 []
                        )
                 )
-            , Internal.attrIf (env.window /= Nothing)
-                (Event.on "scroll" (Decode.map (env.toMsg << Scrolled) (Decode.at [ "target", "scrollTop" ] Decode.float)))
+            , Internal.attrIf (env.window /= Nothing || env.columnsWindowed)
+                (Event.on "scroll" (Decode.map env.toMsg (scrollDecoder env)))
             , Event.on "focusin" (Decode.map env.toMsg (focusinDecoder env))
             , Event.on "click" (Decode.map env.toMsg (clickDecoder env))
             , Event.on "change" (Decode.map env.toMsg (changeDecoder env))
@@ -2436,10 +2682,50 @@ viewHeaderRow env =
             [ Internal.cls [ "klar-permissions__th", "klar-permissions__th--corner" ]
             , Attr.attribute "role" "columnheader"
             , Attr.scope "col"
+            , Attr.attribute "aria-colindex" "1"
             ]
             [ Html.text env.t.corner ]
-            :: List.map (viewRoleHeader env (headerShown env) (rowPrefix env 0)) env.roleList
+            :: (let
+                    shown =
+                        headerShown env
+
+                    prefix =
+                        rowPrefix env 0
+                in
+                List.map
+                    (\r ->
+                        if columnDrawn env.columnSpan r.index then
+                            viewRoleHeader env shown prefix r
+
+                        else
+                            blankHeader
+                    )
+                    env.roleList
+               )
         )
+
+
+{-| The header of a role column outside the window of columns: an empty sticky header cell
+in its place, hidden from screen readers (the drawn cells carry `aria-colindex`). The same
+element each time, so the diff skips it.
+-}
+blankHeader : Html msg
+blankHeader =
+    Html.th [ Internal.cls [ "klar-permissions__th", "klar-permissions__th--role" ], Attr.attribute "aria-hidden" "true" ] []
+
+
+{-| A cell outside the window of columns, in a permission row.
+-}
+blankCell : Html msg
+blankCell =
+    Html.td [ Internal.cls [ "klar-permissions__cell" ], Attr.attribute "aria-hidden" "true" ] []
+
+
+{-| A cell outside the window of columns, in a group row.
+-}
+blankSummary : Html msg
+blankSummary =
+    Html.td [ Internal.cls [ "klar-permissions__cell", "klar-permissions__cell--summary" ], Attr.attribute "aria-hidden" "true" ] []
 
 
 {-| How many permissions the checkbox of a role's header grants when it is checked: -1 for
@@ -2619,10 +2905,27 @@ viewGroupRow env rowNumber name members =
         total =
             List.length members
 
-        -- how many of the members each role is granted, in the order of the roles
+        -- how many of the members each drawn role is granted, in the order of the roles
         -- (counted in `prepare`, in the one pass over the cells)
         grantedCounts =
-            Dict.get name env.groupGranted |> Maybe.withDefault (List.map (\_ -> 0) env.roleList)
+            case Dict.get name env.groupGranted of
+                Just counts ->
+                    if env.columnsWindowed then
+                        List.map2 Tuple.pair env.roleList counts
+                            |> List.filterMap
+                                (\( r, count ) ->
+                                    if columnDrawn env.columnSpan r.index then
+                                        Just count
+
+                                    else
+                                        Nothing
+                                )
+
+                    else
+                        counts
+
+                Nothing ->
+                    []
     in
     Lazy.lazy8 drawGroupRow
         env.t
@@ -2679,13 +2982,13 @@ drawGroupRow t codedRoles prefix name rowNumber packed stopColumn grantedCode =
                 , Html.span [ Internal.cls [ "klar-permissions__content", "klar-permissions__count", "klar-tabular" ] ] [ Html.text (String.fromInt total) ]
                 ]
 
-        summary index ( r, yes ) =
+        summary r yes =
             Html.td
                 (Internal.cls [ "klar-permissions__cell", "klar-permissions__cell--summary" ]
                     :: Attr.attribute "role" "gridcell"
                     :: Attr.attribute "aria-label" (t.groupSummary name (roleLabel r) yes total)
                     :: Attr.attribute "aria-expanded" expanded
-                    :: stopAttrsAt prefix r.idSuffix rowNumber (index + 1) stopColumn
+                    :: stopAttrsAt prefix r.idSuffix rowNumber r.column stopColumn
                 )
                 [ Html.span [ Internal.cls [ "klar-permissions__content", "klar-tabular" ] ]
                     [ Html.text (String.fromInt yes ++ "/" ++ String.fromInt total) ]
@@ -2695,20 +2998,24 @@ drawGroupRow t codedRoles prefix name rowNumber packed stopColumn grantedCode =
             grantedCode
                 |> String.split ","
                 |> List.map (\text -> String.toInt text |> Maybe.withDefault 0)
+
+        coded =
+            decodeRoles codedRoles
     in
     Html.tr
         [ Attr.attribute "role" "row"
         , Attr.attribute "aria-rowindex" (String.fromInt (rowNumber + 1))
         , Internal.cls [ "klar-permissions__row", "klar-permissions__row--group" ]
         ]
-        (labelCell :: List.indexedMap summary (List.map2 Tuple.pair (decodeRoles codedRoles) counts))
+        (labelCell :: placeColumns coded.count blankSummary summary coded.roles counts)
 
 
 viewPermissionRow : Env role permission msg -> Int -> PermissionInfo permission -> Html msg
 viewPermissionRow env rowNumber info =
     let
+        -- written out in `prepare`, in the one pass over the cells
         coded =
-            cellsCode env info
+            Array.get info.index env.rowCodes |> Maybe.withDefault { code = "", counts = { granted = 0, total = 0 } }
 
         counts =
             coded.counts
@@ -2755,8 +3062,10 @@ viewPermissionRow env rowNumber info =
 changed (a key that moves the focus draws the one or two rows it touches, not every row): the
 texts, the roles as `rolesCode` writes them, the start of the DOM ids of the row, the name of
 the permission, the row number, the facts of the row as bits, the column of the tab stop in
-this row (-1 when it is in another row) and the cells as `cellsCode` writes them. Each cell is
-drawn with `Html.Lazy` again, so a row that is drawn again draws only the cells that changed.
+this row (-1 when it is in another row) and the cells as the pass of `prepare` writes them: for
+each drawn role a character for its flags (all but the tab stop), then where it inherits from.
+Each cell is drawn with `Html.Lazy` again, so a row that is drawn again draws only the cells
+that changed; a role column outside the window of columns is an empty cell (`blankCell`).
 -}
 drawPermissionRow : Texts -> String -> String -> String -> Int -> Int -> Int -> String -> Html Bool
 drawPermissionRow t codedRoles prefix label rowNumber rowFlags stopColumn codedCells =
@@ -2812,10 +3121,10 @@ drawPermissionRow t codedRoles prefix label rowNumber rowFlags stopColumn codedC
                 , Html.span [ Internal.cls [ "klar-permissions__name" ], Attr.title label ] [ Html.text label ]
                 ]
 
-        drawOne index ( r, segment ) =
+        drawOne r segment =
             let
                 column =
-                    index + 1
+                    r.column
 
                 ( flags, source ) =
                     case String.uncons segment of
@@ -2834,100 +3143,26 @@ drawPermissionRow t codedRoles prefix label rowNumber rowFlags stopColumn codedC
                 (flags + bitOf (column == stopColumn) * flagStop)
                 source
                 r.reasonId
+
+        coded =
+            decodeRoles codedRoles
     in
     Html.tr [ Attr.attribute "role" "row", Attr.attribute "aria-rowindex" (String.fromInt (rowNumber + 1)), Internal.cls [ "klar-permissions__row" ] ]
-        (header :: List.indexedMap drawOne (List.map2 Tuple.pair (decodeRoles codedRoles) (String.split separator codedCells)))
+        (header :: placeColumns coded.count blankCell drawOne coded.roles (String.split separator codedCells))
 
 
-{-| The roles as one string, which the lazy rows take and compare by value: for each role its
-name followed by ", ", "/" followed by its column token and the id of the reason it is locked
-("" when it is not). The parts of the name and the DOM id of a cell that come from its role are
-so joined once per render, not once for every cell of every row that is drawn (see `CodedRole`).
+{-| The roles as one string, which the lazy rows take and compare by value: how many role
+columns there are, then for each role that is drawn its name followed by ", ", "/" followed by
+its column token, the id of the reason it is locked ("" when it is not) and its column. The
+parts of the name and the DOM id of a cell that come from its role are so joined once per
+render, not once for every cell of every row that is drawn (see `CodedRole`). When the window
+of columns moves, the code changes and the rows are drawn again.
 -}
-rolesCodeOf : List (RoleInfo role) -> String
-rolesCodeOf roles =
-    roles
-        |> List.map (\r -> escapeCode r.label ++ ", " ++ separator ++ "/" ++ r.token ++ separator ++ escapeCode r.reasonId)
+rolesCodeOf : Int -> List (RoleInfo role) -> String
+rolesCodeOf count roles =
+    String.fromInt count
+        :: List.map (\r -> escapeCode r.label ++ ", " ++ separator ++ "/" ++ r.token ++ separator ++ escapeCode r.reasonId ++ separator ++ String.fromInt (r.index + 1)) roles
         |> String.join separator
-
-
-{-| The cells of a permission row as one string, which the lazy row takes and compares by
-value: for each role a character for its flags (all but the tab stop), then where it inherits
-from. With it, how many of the cells of roles that are not locked are granted, for the
-checkbox of the row: the cells of a row are made here, once, only for the rows that are drawn.
--}
-cellsCode : Env role permission msg -> PermissionInfo permission -> { code : String, counts : { granted : Int, total : Int } }
-cellsCode env info =
-    let
-        editable =
-            bitOf env.editable * flagEditable
-
-        -- whether the cell differs from `saved`
-        changedAt r c =
-            case env.config.saved of
-                Just savedCell ->
-                    let
-                        (Cell before) =
-                            savedCell r.value info.value
-                    in
-                    not (sameOwn c.own before.own)
-
-                Nothing ->
-                    False
-
-        -- One step per role, from the last to the first, so the codes come out in order with
-        -- no list to reverse: the cell is asked for once, and its flags are read from it with
-        -- `case`, without making its `Facts` (the same flags as `factsOf` gives).
-        step r acc =
-            let
-                (Cell c) =
-                    env.lookup r.value info.value
-
-                yes =
-                    dataGranted c
-
-                ( inheritance, source ) =
-                    case ( c.own, c.inherited ) of
-                        ( Just _, Just inherited ) ->
-                            ( flagOverriding + bitOf (accessGranted inherited.access) * flagInheritedGranted, inherited.from )
-
-                        ( Nothing, Just inherited ) ->
-                            ( flagInheriting + bitOf (accessGranted inherited.access) * flagInheritedGranted, inherited.from )
-
-                        ( _, Nothing ) ->
-                            ( 0, Nothing )
-
-                code =
-                    String.cons
-                        (Char.fromCode
-                            (codeBase
-                                + bitOf yes
-                                * flagGranted
-                                + inheritance
-                                + r.lockedBits
-                                + bitOf (changedAt r c)
-                                * flagChanged
-                                + editable
-                            )
-                        )
-                        (case source of
-                            Just text ->
-                                escapeCode text
-
-                            Nothing ->
-                                ""
-                        )
-            in
-            if r.lockedBits == 0 then
-                { codes = code :: acc.codes, granted = acc.granted + bitOf yes, total = acc.total + 1 }
-
-            else
-                { codes = code :: acc.codes, granted = acc.granted, total = acc.total }
-
-        done =
-            List.foldr step { codes = [], granted = 0, total = 0 } env.roleList
-    in
-    { code = String.join separator done.codes, counts = { granted = done.granted, total = done.total } }
 
 
 {-| "/" and the token of the column of the labels: the end of the DOM id of a row's label.
@@ -2963,6 +3198,7 @@ placeOf : Int -> Int -> List (Html.Attribute msg)
 placeOf row column =
     [ Attr.attribute "data-r" (String.fromInt row)
     , Attr.attribute "data-c" (String.fromInt column)
+    , Attr.attribute "aria-colindex" (String.fromInt (column + 1))
     ]
 
 
@@ -3108,6 +3344,7 @@ drawCell t domId rowNumber column names flags sourceText lockReasonId =
         , Internal.attrMaybe (Attr.attribute "aria-describedby") (Internal.nonEmpty lockReasonId)
         , Attr.attribute "data-r" (String.fromInt rowNumber)
         , Attr.attribute "data-c" (String.fromInt column)
+        , Attr.attribute "aria-colindex" (String.fromInt (column + 1))
         , Attr.id domId
         , Attr.tabindex
             (if is flagStop then
@@ -3552,6 +3789,56 @@ changeDecoder env =
             )
 
 
+{-| A scroll of the box: the offsets, and the widths the window of columns needs (the box,
+the column of the labels and a role's column, read from the header row of the grid). In a
+`virtual` matrix every scroll is sent (the rows follow the offset); otherwise only a scroll
+that changes the role columns that are drawn, or the first one, which measures the box, so
+that scrolling a wide matrix up and down costs no message at all.
+-}
+scrollDecoder : Env role permission msg -> Decoder Msg
+scrollDecoder env =
+    let
+        was =
+            env.state.across
+
+        orElse fallback decoder =
+            Decode.oneOf [ decoder, Decode.succeed fallback ]
+
+        headerCell index =
+            Decode.at [ "target", "firstElementChild", "tHead", "rows", "0", "cells", index, "offsetWidth" ] Decode.int
+
+        roleCount =
+            Array.length env.roles
+    in
+    Decode.map5
+        (\top left width label column -> ( top, { left = left, width = width, label = label, column = column } ))
+        (Decode.at [ "target", "scrollTop" ] Decode.float |> orElse env.state.scroll)
+        (Decode.at [ "target", "scrollLeft" ] Decode.float |> orElse was.left)
+        (Decode.at [ "target", "clientWidth" ] Decode.int |> orElse was.width)
+        (headerCell "0" |> orElse was.label)
+        (headerCell "1" |> orElse was.column)
+        |> Decode.andThen
+            (\( top, across ) ->
+                if env.window /= Nothing || was.width == 0 || columnWindow across roleCount /= columnWindow was roleCount then
+                    Decode.succeed (Scrolled top across)
+
+                else
+                    Decode.fail "the same columns are drawn"
+            )
+
+
+{-| Where the column a key moves to is, in a wide matrix whose role columns are windowed, so
+that `update` moves the window of columns to it. Not for the column of the labels.
+-}
+followColumnOf : Env role permission msg -> Int -> Maybe FollowColumn
+followColumnOf env column =
+    if env.columnsWindowed && column >= 1 then
+        Just { index = column - 1, count = Array.length env.roles }
+
+    else
+        Nothing
+
+
 {-| Where the row a key moves to is, in a `virtual` matrix, so that `update` scrolls it
 into view. Not for the header row, which is always in view, nor in a matrix that is not virtual.
 -}
@@ -3595,7 +3882,7 @@ keyDecoder env =
                                     Decode.succeed ( Noop, True )
 
                                 else
-                                    Decode.succeed ( Moved rowKey columnKey (followOf env row), True )
+                                    Decode.succeed ( Moved rowKey columnKey (followOf env row) (followColumnOf env column), True )
 
                             _ ->
                                 Decode.fail "no such cell"
