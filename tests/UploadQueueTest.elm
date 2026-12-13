@@ -408,14 +408,14 @@ suite =
                         -- one region speaks the failures (the staging field keeps its own, quiet one)
                         |> Query.findAll [ S.attribute (Attr.attribute "role" "status"), S.containing [ S.text "Failed" ] ]
                         |> Query.count (Expect.equal 1)
-            , test "the region says the latest failure and how many more" <|
+            , test "the region names every failed file, so a new failure is always said" <|
                 \_ ->
                     view []
                         [ entry (Upload.failed (Remote.problem Remote.network)), Upload.upload { id = UploadId 8, file = { sample | name = "second.pdf" } } |> Upload.withStatus (Upload.failed (Remote.problem Remote.network)) ]
                         (Upload.init "uploads")
                         |> Query.fromHtml
                         |> Query.find [ S.attribute (Attr.attribute "role" "status"), S.containing [ S.text "Failed" ] ]
-                        |> Query.has [ S.text "second.pdf: Failed: ", S.text "(+1 more)" ]
+                        |> Query.has [ S.text ("Failed uploads (2): " ++ sample.name ++ ", second.pdf") ]
             , test "the region says when everything is completed" <|
                 \_ ->
                     shown [] Upload.completed |> Query.findAll [ S.attribute (Attr.attribute "role" "status"), S.containing [ S.text "All files completed (1)" ] ] |> Query.count (Expect.equal 1)

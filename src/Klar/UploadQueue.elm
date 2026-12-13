@@ -727,8 +727,9 @@ isInvalidReport report =
 
 
 {-| The text of the queue's one live region. It follows the state of the queue, so it is
-spoken when it changes: the latest failure (with how many more), else the latest invalid
-progress report, else "all completed". Progress ticks are never said.
+spoken when it changes: one failure with its reason, several as their count and file
+names (so a new failure always changes the text and its file is named), else the
+latest invalid progress report, else "all completed". Progress ticks are never said.
 -}
 announcement : Locale -> List (Upload id) -> String
 announcement lang uploads =
@@ -741,12 +742,15 @@ announcement lang uploads =
                 (\(Upload item) ->
                     case item.status of
                         Failed problem ->
-                            Just (item.file.name ++ ": " ++ pick "Failed: " "Feilet: " ++ Remote.title lang problem)
+                            Just { name = item.file.name, problem = problem }
 
                         _ ->
                             Nothing
                 )
                 uploads
+
+        shownNames =
+            3
 
         invalid =
             List.filterMap
@@ -764,13 +768,21 @@ announcement lang uploads =
                 )
                 uploads
     in
-    case List.reverse failures of
-        latest :: more ->
-            if List.isEmpty more then
-                latest
+    case failures of
+        [ one ] ->
+            one.name ++ ": " ++ pick "Failed: " "Feilet: " ++ Remote.title lang one.problem
 
-            else
-                latest ++ pick " (+" " (+" ++ Format.int lang (List.length more) ++ pick " more)" " til)"
+        _ :: _ :: _ ->
+            pick "Failed uploads (" "Feilede opplastinger ("
+                ++ Format.int lang (List.length failures)
+                ++ "): "
+                ++ String.join ", " (List.map .name (List.take shownNames failures))
+                ++ (if List.length failures > shownNames then
+                        pick " and " " og " ++ Format.int lang (List.length failures - shownNames) ++ pick " more" " til"
+
+                    else
+                        ""
+                   )
 
         [] ->
             case List.reverse invalid of
