@@ -28,6 +28,11 @@ suite =
                 view start
                     |> Query.findAll [ Selector.attribute (Attr.attribute "aria-haspopup" "menu") ]
                     |> Query.count (Expect.equal 3)
+        , test "only the current column's menu button is a Tab stop" <|
+            \_ ->
+                view start
+                    |> Query.findAll [ Selector.attribute (Attr.attribute "aria-haspopup" "menu"), Selector.attribute (Attr.tabindex 0) ]
+                    |> Query.count (Expect.equal 1)
         , test "the menu offers only what can be done: the first column cannot move left" <|
             \_ ->
                 case openMenu "Order" start of

@@ -11,9 +11,11 @@ the sort button of the column they go to (its filter button when it cannot be
 sorted, its resize handle when it has neither), over the visible columns in the order
 they are drawn, pinned ones included. The keys on the resize handle keep resizing.
 
-The column menu trigger (`Table.columnMenu`) is a `Klar.Menu` trigger whose
-`tabindex` this module cannot set, so it stays a Tab stop in every cell: it is
-reachable by Tab as before, and the rest of the row no longer costs a stop per column.
+The column menu trigger (`Table.columnMenu`) follows the same `tabindex`: Tab
+reaches it after the other controls of the current column. Its arrow keys belong to
+the menu (ArrowDown opens it), so the arrows move between columns from the sort and
+filter buttons; a column whose only control is its menu is reached by the arrows
+through its trigger.
 
 -}
 
@@ -149,6 +151,9 @@ headTarget ctx col =
 
     else if ctx.config.resizable then
         Just (resizeDomId ctx.model.id col.id)
+
+    else if ctx.config.columnMenu then
+        Just (Menu.triggerId (Menu.init (columnMenuDomId ctx.model.id col.id)))
 
     else
         Nothing
@@ -439,7 +444,13 @@ viewColumnMenu ctx index col =
     in
     Menu.view (\menuMsg -> ctx.toMsg (ColumnMenu col.id menuMsg))
         [ Menu.kebab (t.columnMenu col.title)
-        , Menu.trigger [ Button.small ]
+        , Menu.trigger
+            [ Button.small
+            , Button.htmlAttrs
+                [ Attr.tabindex (Roving.tabIndex (headGroup ctx) col.id)
+                , Event.on "focus" (Decode.succeed (ctx.toMsg (HeadFocused col.id)))
+                ]
+            ]
         , Menu.items items
         , Menu.settings ctx.config.settings
         ]
