@@ -605,7 +605,7 @@ update msg model =
             else
                 let
                     ( connections, cmd ) =
-                        Connections.update inner (Connections.withClock (Time.posixToMillis model.now) model.connections)
+                        Connections.update inner model.connections
                 in
                 ( { model | connections = connections }, Cmd.map (ConnectionsMsg session) cmd )
 
@@ -1250,15 +1250,12 @@ update msg model =
             in
             case ( form.entry, Select.value form.shareWith ) of
                 ( Just entry, Just email ) ->
-                    let
-                        body =
-                            Encode.object [ ( "calendarId", Encode.string entry.id ), ( "email", Encode.string email ), ( "role", Encode.string form.shareRole ) ]
-
-                        ( writeKey, key ) =
-                            WriteKey.for "collaboration/share" body model.writeKey
-                    in
-                    ( { model | calendarForm = { form | busy = True }, writeKey = writeKey }
-                    , Api.connectionWrite key "collaboration/share" body (Decode.succeed ()) GotAclChange
+                    ( { model | calendarForm = { form | busy = True } }
+                    , Api.connection "POST"
+                        "collaboration/share"
+                        (Just (Encode.object [ ( "calendarId", Encode.string entry.id ), ( "email", Encode.string email ), ( "role", Encode.string form.shareRole ) ]))
+                        (Decode.succeed ())
+                        GotAclChange
                     )
 
                 _ ->
@@ -1283,7 +1280,7 @@ update msg model =
         GotAclChange (Ok ()) ->
             case model.calendarForm.entry of
                 Just entry ->
-                    updateCalendarForm (\f -> { f | busy = False, shareWith = Select.clear f.shareWith }) { model | writeKey = WriteKey.confirm model.writeKey }
+                    updateCalendarForm (\f -> { f | busy = False, shareWith = Select.clear f.shareWith }) model
                         |> andThen (\m -> ( m, Api.aclList entry.id GotAcl ))
 
                 Nothing ->

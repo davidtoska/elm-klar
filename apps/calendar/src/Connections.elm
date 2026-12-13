@@ -1,4 +1,4 @@
-module Connections exposing (Model, Msg, init, load, subscriptions, unread, update, viewGoogle, viewInbox, withClock)
+module Connections exposing (Model, Msg, init, load, subscriptions, unread, update, viewGoogle, viewInbox)
 
 import Api
 import Browser.Events as Events
@@ -17,7 +17,6 @@ import Klar.Text as Text
 import Task
 import Time
 import Url
-import WriteKey
 
 
 type alias Notice =
@@ -50,7 +49,6 @@ type alias Model =
     , calendars : Remote (List Calendar)
     , submission : Submission.State
     , lastWrite : Maybe ( String, E.Value )
-    , writeKey : WriteKey.State
     , ticket : Int
     , visible : Bool
     , now : Int
@@ -59,14 +57,7 @@ type alias Model =
 
 init : Model
 init =
-    { inbox = Remote.NotAsked, google = Remote.NotAsked, calendars = Remote.NotAsked, submission = Submission.init "connection-save", lastWrite = Nothing, writeKey = WriteKey.init, ticket = 0, visible = True, now = 0 }
-
-
-{-| The first clock reading (milliseconds) makes the keys of this page's writes unique.
--}
-withClock : Int -> Model -> Model
-withClock millis model =
-    { model | writeKey = WriteKey.start millis model.writeKey }
+    { inbox = Remote.NotAsked, google = Remote.NotAsked, calendars = Remote.NotAsked, submission = Submission.init "connection-save", lastWrite = Nothing, ticket = 0, visible = True, now = 0 }
 
 
 type Msg
@@ -169,14 +160,11 @@ update msg model =
                 let
                     attempt =
                         Submission.begin (Ok ()) model.submission
-
-                    ( writeKey, key ) =
-                        WriteKey.for path body model.writeKey
                 in
-                ( { model | submission = attempt.state, lastWrite = Just ( path, body ), writeKey = writeKey, ticket = model.ticket + 1 }
+                ( { model | submission = attempt.state, lastWrite = Just ( path, body ), ticket = model.ticket + 1 }
                 , Cmd.batch
                     [ Cmd.map SubmissionMsg attempt.cmd
-                    , attempt.request |> Maybe.map (\request -> Api.connectionWrite key path body (D.succeed ()) (Written request.ticket)) |> Maybe.withDefault Cmd.none
+                    , attempt.request |> Maybe.map (\request -> Api.connection "POST" path (Just body) (D.succeed ()) (Written request.ticket)) |> Maybe.withDefault Cmd.none
                     ]
                 )
 
@@ -186,16 +174,7 @@ update msg model =
                     Submission.finish ticket (Result.map (\_ -> "Saved. Server data refreshed.") result |> Result.mapError Submission.Failed) model.submission
 
                 next =
-                    { model
-                        | submission = submission
-                        , calendars = Remote.NotAsked
-                        , writeKey =
-                            if Result.toMaybe result == Just () then
-                                WriteKey.confirm model.writeKey
-
-                            else
-                                model.writeKey
-                    }
+                    { model | submission = submission, calendars = Remote.NotAsked }
 
                 ( refreshed, request ) =
                     load next

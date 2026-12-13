@@ -45,31 +45,7 @@ func (a *application) serveConnections(w http.ResponseWriter, q *request) {
 		sendError(w, apiError(401, "authError", "Sign in first."))
 		return
 	}
-	// A write (POST) sent again with its Idempotency-Key gets the first answer.
-	// The scope is this user and path; the Google routes above do not take part.
-	key := q.r.Header.Get(idempotencyHeader)
-	scope := ""
-	if key != "" && q.r.Method == "POST" {
-		scope = email + " " + q.r.URL.Path
-	}
-	if scope != "" {
-		rp, e := findReplay(tx, key, scope)
-		if e != nil {
-			sendError(w, e)
-			return
-		}
-		if rp != nil {
-			writeReplay(w, rp)
-			return
-		}
-	}
 	result, err := a.collaboration(tx, email, q)
-	if err == nil && scope != "" {
-		var encoded []byte
-		if encoded, err = json.Marshal(result); err == nil {
-			err = storeReplay(tx, key, scope, http.StatusOK, append(encoded, '\n'))
-		}
-	}
 	if err == nil {
 		err = tx.Commit()
 	}

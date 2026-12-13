@@ -10,7 +10,6 @@ module Api exposing
     , calendarsUrl
     , config
     , connection
-    , connectionWrite
     , createCalendar
     , createCalendarOnce
     , deleteCalendar
@@ -64,14 +63,6 @@ again after a lost reply is answered with the first reply, not done twice.
 workplaceWrite : String -> String -> Encode.Value -> Decoder a -> (Result Problem a -> msg) -> Cmd msg
 workplaceWrite key path body decoder toMsg =
     create key ("/api/workplace" ++ path) body toMsg decoder
-
-
-{-| A connections or collaboration write (POST) with its `Idempotency-Key` (see WriteKey):
-the same write sent again after a lost reply is answered with the first reply.
--}
-connectionWrite : String -> String -> Encode.Value -> Decoder a -> (Result Problem a -> msg) -> Cmd msg
-connectionWrite key path body decoder toMsg =
-    create key ("/api/" ++ path) body toMsg decoder
 
 
 connection : String -> String -> Maybe Encode.Value -> Decoder a -> (Result Problem a -> msg) -> Cmd msg
