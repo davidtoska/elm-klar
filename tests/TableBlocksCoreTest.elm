@@ -4,6 +4,7 @@ module TableBlocksCoreTest exposing (suite)
 -}
 
 import Expect
+import Klar.Internal.Freshness as Freshness
 import Klar.Remote as Remote
 import Klar.Table.Blocks as Blocks exposing (Blocks, Slot(..))
 import Test exposing (Test, describe, test)
@@ -217,6 +218,102 @@ suite =
                         List.foldl loadAt start (List.range 0 39)
                 in
                 Expect.equal ( Blocks.slotAt 3950 loaded, Blocks.slotAt 50 loaded ) ( Present 3950, Missing )
+        , describe "refresh"
+            [ test "a refresh keeps the rows shown, asks the block in view again with a new ticket, and is refreshing" <|
+                \_ ->
+                    case ask "q" 0 50 start of
+                        ( asked, [ r ] ) ->
+                            let
+                                loaded =
+                                    answer r 100 (Just 1000) asked
+
+                                ( again, made ) =
+                                    ask "q" 0 50 (Blocks.refresh loaded)
+                            in
+                            Expect.all
+                                [ \_ -> Blocks.slotAt 3 again |> Expect.equal (Present 3)
+                                , \_ -> offsets made |> Expect.equal [ 0 ]
+                                , \_ -> List.map .ticket made |> Expect.notEqual [ r.ticket ]
+                                , \_ -> Blocks.freshness again |> Expect.equal Freshness.Refreshing
+                                , \_ -> Blocks.total again |> Expect.equal (Just 1000)
+                                , \_ -> Blocks.awaits r again |> Expect.equal False
+                                , \_ -> Blocks.received r (Ok { rows = [ 7 ], total = Just 1 }) again |> Blocks.slotAt 3 |> Expect.equal (Present 3)
+                                ]
+                                ()
+
+                        _ ->
+                            Expect.fail "expected one request"
+            , test "the answer to a refresh shows the new rows, fresh" <|
+                \_ ->
+                    case ask "q" 0 50 start of
+                        ( asked, [ r ] ) ->
+                            case ask "q" 0 50 (Blocks.refresh (answer r 100 Nothing asked)) of
+                                ( again, [ r2 ] ) ->
+                                    let
+                                        done =
+                                            Blocks.received r2 (Ok { rows = List.map (\i -> i + 1000) (rowsOf r2 100), total = Nothing }) again
+                                    in
+                                    Expect.equal ( Blocks.slotAt 3 done, Blocks.freshness done ) ( Present 1003, Freshness.Fresh )
+
+                                _ ->
+                                    Expect.fail "expected the block to be asked again"
+
+                        _ ->
+                            Expect.fail "expected one request"
+            , test "a failed refresh keeps the rows as old data, and retry asks again with the rows shown" <|
+                \_ ->
+                    case ask "q" 0 50 start of
+                        ( asked, [ r ] ) ->
+                            case ask "q" 0 50 (Blocks.refresh (answer r 100 Nothing asked)) of
+                                ( again, [ r2 ] ) ->
+                                    let
+                                        failed =
+                                            Blocks.received r2 (Err problem) again
+
+                                        ( retried, made ) =
+                                            ask "q" 0 50 (Blocks.retry failed)
+                                    in
+                                    Expect.all
+                                        [ \_ -> Blocks.slotAt 3 failed |> Expect.equal (Present 3)
+                                        , \_ -> Blocks.freshness failed |> Expect.equal (Freshness.Stale { problem = problem, at = Nothing, refreshing = False })
+                                        , \_ -> offsets made |> Expect.equal [ 0 ]
+                                        , \_ -> Blocks.slotAt 3 retried |> Expect.equal (Present 3)
+                                        , \_ -> Blocks.freshness retried |> Expect.equal Freshness.Refreshing
+                                        ]
+                                        ()
+
+                                _ ->
+                                    Expect.fail "expected the block to be asked again"
+
+                        _ ->
+                            Expect.fail "expected one request"
+            , test "a refreshed block out of view is forgotten, not left refreshing" <|
+                \_ ->
+                    case ask "q" 0 50 start of
+                        ( asked, [ r ] ) ->
+                            let
+                                ( far, _ ) =
+                                    ask "q" 5000 5050 (Blocks.refresh (answer r 100 (Just 10000) asked))
+                            in
+                            Expect.equal ( Blocks.slotAt 3 far, Blocks.freshness far ) ( Missing, Freshness.Fresh )
+
+                        _ ->
+                            Expect.fail "expected one request"
+            , test "a block asked before a refresh is asked again, and its old answer is dropped" <|
+                \_ ->
+                    case ask "q" 0 50 start of
+                        ( asked, [ r ] ) ->
+                            let
+                                ( again, made ) =
+                                    ask "q" 0 50 (Blocks.refresh asked)
+                            in
+                            Expect.equal
+                                ( offsets made, answer r 100 Nothing again |> Blocks.slotAt 3 )
+                                ( [ 0 ], Missing )
+
+                        _ ->
+                            Expect.fail "expected one request"
+            ]
         , test "blocksTouching" <|
             \_ ->
                 Expect.equal

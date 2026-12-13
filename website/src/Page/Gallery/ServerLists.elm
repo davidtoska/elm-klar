@@ -7,11 +7,14 @@ page, the total and the ticket of each request. This page keeps the request (a f
 240 orders behind `Process.sleep`), the columns and the fields. The server can be slow, can
 answer out of order (the first request is the slow one: type quickly and watch the last answer
 win) and can fail. The request log under the table says which request left and which answer
-came. A second card shows a `RemoteView` whose "Try again" keeps keyboard focus, and a toast
-that is taken away from `update` when the retry works.
+came. A second card shows a list that scrolls (`ServerList.initScrolling`) over a million
+events that a formula makes up, asked for in blocks of 100 as the user scrolls. A third card
+shows a `RemoteView` whose "Try again" keeps keyboard focus, and a toast that is taken away
+from `update` when the retry works.
 
 -}
 
+import Array exposing (Array)
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar
@@ -105,7 +108,7 @@ search today request =
                 |> List.filter (\order -> String.contains needle (String.toLower (order.id ++ " " ++ order.customer)))
                 |> sortBy request.query.sort
     in
-    { rows = matching |> List.drop ((request.query.page - 1) * request.query.pageSize) |> List.take request.query.pageSize
+    { rows = matching |> List.drop request.offset |> List.take request.limit
     , total = List.length matching
     }
 
@@ -143,6 +146,85 @@ compareOn column direction a b =
             order
 
 
+{-| A million events, made up by a formula instead of kept: the kind repeats every 5 events
+and the level every 3, so whether an event matches a rule depends only on its place in a
+cycle of 15, and the server can count and cut out a block without looking at every event.
+-}
+type alias Event =
+    { id : String
+    , seq : Int
+    , kind : String
+    , level : String
+    }
+
+
+eventCount : Int
+eventCount =
+    1000000
+
+
+eventCycle : Int
+eventCycle =
+    15
+
+
+eventAt : Int -> Event
+eventAt n =
+    { id = "EV-" ++ String.padLeft 7 '0' (String.fromInt (n + 1))
+    , seq = n + 1
+    , kind = pick [ "created", "paid", "packed", "shipped", "returned" ] n
+    , level = pick [ "info", "warning", "error" ] n
+    }
+
+
+eventFields : List (Rule.Field Event)
+eventFields =
+    [ Rule.choiceField "kind" "Kind" (List.map (\kind -> { value = kind, label = kind }) [ "created", "paid", "packed", "shipped", "returned" ]) .kind
+    , Rule.choiceField "level" "Level" (List.map (\level -> { value = level, label = level }) [ "info", "warning", "error" ]) .level
+    ]
+
+
+{-| The server of the events: the places in the cycle that the rule lets through, how many
+events that is, and the events of one block, newest first when the sequence is sorted
+descending.
+-}
+searchEvents : Date -> ServerList.Request -> ServerList.Block Event
+searchEvents today request =
+    let
+        residues =
+            List.range 0 (eventCycle - 1)
+                |> List.filter (\r -> Rule.matches today eventFields request.rule (eventAt r))
+                |> Array.fromList
+
+        perCycle =
+            Array.length residues
+
+        total =
+            Array.foldl (\r sum -> sum + max 0 ((eventCount - 1 - r) // eventCycle + 1)) 0 residues
+
+        nth k =
+            Array.get (modBy (max 1 perCycle) k) residues
+                |> Maybe.map (\r -> eventAt ((k // max 1 perCycle) * eventCycle + r))
+
+        descending =
+            List.head request.query.sort == Just ( Table.columnId "seq", Table.Descending )
+    in
+    { rows =
+        List.range request.offset (min total (request.offset + request.limit) - 1)
+            |> List.filterMap
+                (\k ->
+                    nth
+                        (if descending then
+                            total - 1 - k
+
+                         else
+                            k
+                        )
+                )
+    , total = Just total
+    }
+
+
 
 -- MODEL
 
@@ -170,6 +252,10 @@ type alias Model =
     , supplier : Remote String
     , supplierFailing : Bool
     , toasts : Toast.State Msg
+    , events : ServerList.State String Event
+    , eventsFailing : Bool
+    , blocksAsked : Int
+    , eventsNote : String
     }
 
 
@@ -187,6 +273,10 @@ type Msg
     | SupplierFailingToggled Bool
     | GotSupplier (Result Remote.Problem String) Time.Posix
     | ToastMsg Toast.Msg
+    | EventsMsg (ServerList.Msg Event)
+    | EventsFailingToggled Bool
+    | GotBlock ServerList.Request (Result Remote.Problem (ServerList.Block Event))
+    | ExportEvents
     | NoOp
 
 
@@ -195,6 +285,9 @@ init =
     let
         step =
             ServerList.init "server-orders" initialViews
+
+        eventsStep =
+            ServerList.initScrolling "server-events" []
 
         model =
             { orders = step.state
@@ -208,9 +301,14 @@ init =
             , supplier = Loading
             , supplierFailing = True
             , toasts = Toast.init "server-list-toasts"
+            , events = eventsStep.state
+            , eventsFailing = False
+            , blocksAsked = 0
+            , eventsNote = ""
             }
     in
     follow step model
+        |> andThen (followEvents eventsStep)
         |> andThen (\m -> ( m, Cmd.batch [ Time.here |> Task.perform GotZone, loadSupplier m ] ))
 
 
@@ -302,6 +400,18 @@ update playground msg model =
             in
             ( { model | toasts = toasts }, Cmd.map ToastMsg cmd )
 
+        EventsMsg m ->
+            followEvents (ServerList.update m model.events) model
+
+        EventsFailingToggled on ->
+            ( { model | eventsFailing = on }, Cmd.none )
+
+        GotBlock request result ->
+            followEvents (ServerList.update (ServerList.gotBlock request result) model.events) model
+
+        ExportEvents ->
+            ( { model | eventsNote = describeTarget (ServerList.target Ids.string model.events) }, Cmd.none )
+
         NoOp ->
             ( model, Cmd.none )
 
@@ -311,8 +421,9 @@ to store (nothing is stored on this page).
 -}
 follow : ServerList.Step String Order -> Model -> ( Model, Cmd Msg )
 follow step model =
-    case step.request of
-        Just request ->
+    case step.requests of
+        request :: _ ->
+            -- a list with pages asks one page at a time
             let
                 number =
                     model.sent + 1
@@ -325,8 +436,34 @@ follow step model =
             , Cmd.batch [ Cmd.map OrdersMsg step.cmd, answer model number request ]
             )
 
-        Nothing ->
+        [] ->
             ( { model | orders = step.state }, Cmd.map OrdersMsg step.cmd )
+
+
+{-| The same for the events, which scroll: every block asked is a request of its own.
+-}
+followEvents : ServerList.Step String Event -> Model -> ( Model, Cmd Msg )
+followEvents step model =
+    ( { model | events = step.state, blocksAsked = model.blocksAsked + List.length step.requests }
+    , Cmd.batch (Cmd.map EventsMsg step.cmd :: List.map (answerBlock model) step.requests)
+    )
+
+
+{-| The backend call for a block of events: wait, then answer or fail.
+-}
+answerBlock : Model -> ServerList.Request -> Cmd Msg
+answerBlock model request =
+    Process.sleep 300
+        |> Task.perform
+            (\_ ->
+                GotBlock request
+                    (if model.eventsFailing then
+                        Err (Remote.problem Remote.server)
+
+                     else
+                        Ok (searchEvents model.today request)
+                    )
+            )
 
 
 {-| The backend call: wait, then answer or fail. In an application this is an HTTP request.
@@ -410,6 +547,11 @@ view playground locale model =
                 , description = "A table, a filter bar and saved views over rows that live on a server, with no glue in the application: Klar.ServerList compares the query, goes back to page 1, tickets the requests and drops late answers. Make the server slow, jumble the answers or let it fail."
                 }
                 [ Doc.configuredSection playground [] "An inbox" "" [ inbox playground locale model ]
+                , Doc.configuredSection playground
+                    []
+                    "A million events that scroll"
+                    "ServerList.initScrolling: no pages; the table asks for blocks of 100 rows where scrolling comes to rest, shows skeleton rows until they come, and starts over when the rule or the sort changes."
+                    [ eventLog playground locale model ]
                 , Doc.configuredSection playground [] "A page that is one RemoteView" "" [ supplier playground locale model ]
                 ]
             ]
@@ -486,6 +628,51 @@ inbox playground locale model =
             ]
         , Text.secondary ("The address of the list (toQueryString): #/orders?" ++ ServerList.toQueryString model.orders)
         , Html.pre [ Attr.id "server-log", Attr.style "font-size" "12px", Attr.style "margin" "0" ] [ Html.text (String.join "\n" (List.reverse model.log)) ]
+        ]
+
+
+eventLog : Config.Config -> Locale -> Model -> Html Msg
+eventLog playground locale model =
+    Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
+        [ Switch.view (Options.klarSwitch playground (List.concat [ Config.keep playground "Switch" "label" (Switch.label "The event server fails"), Config.keep playground "Switch" "checked" (Switch.checked model.eventsFailing), Config.keep playground "Switch" "onCheck" (Switch.onCheck EventsFailingToggled) ]))
+        , ServerList.viewFilterBar EventsMsg
+            (Options.klarFilterBar playground
+                (List.concat
+                    [ Config.keep playground "FilterBar" "fields" (FilterBar.fields eventFields)
+                    , Config.keep playground "FilterBar" "totalCount" (FilterBar.totalCount eventCount)
+                    , Config.keep playground "FilterBar" "settings" (FilterBar.settings (Settings.default |> Settings.withLocale locale |> Settings.withZone Time.utc |> Settings.withNow (Date.toPosix Time.utc model.today)))
+                    ]
+                )
+            )
+            model.events
+        , ServerList.viewTable EventsMsg
+            (Options.klarTable playground
+                (List.concat
+                    [ Config.keep playground
+                        "Table"
+                        "columns"
+                        (Table.columns
+                            [ Table.text (Table.columnId "id") "Event" .id [ Table.unsortable ]
+                            , Table.int (Table.columnId "seq") "Sequence" .seq []
+                            , Table.text (Table.columnId "kind") "Kind" .kind [ Table.unsortable ]
+                            , Table.text (Table.columnId "level") "Level" .level [ Table.unsortable ]
+                            ]
+                        )
+                    , Config.keep playground "Table" "rowId" (Table.rowId Ids.string .id)
+                    , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Events")
+                    , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale (Settings.withZone model.zone Settings.default)))
+                    , Config.keep playground "Table" "selectable" Table.selectable
+                    , Config.keep playground "Table" "bulkActions" (Table.bulkActions [ Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "icon" (Button.icon Icon.download), Config.keep playground "Button" "onClick" (Button.onClick ExportEvents) ])) "Export all selected ..." ])
+                    ]
+                )
+            )
+            model.events
+        , if model.eventsNote == "" then
+            Html.text ""
+
+          else
+            Options.alertView playground (Options.klarAlert playground (List.concat [ Config.keep playground "Alert" "tone" (Alert.tone Info), Config.keep playground "Alert" "title" (Alert.title "A request for your backend") ])) model.eventsNote
+        , Text.secondary ("Blocks asked so far: " ++ String.fromInt model.blocksAsked)
         ]
 
 

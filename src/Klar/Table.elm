@@ -13,7 +13,7 @@ module Klar.Table exposing
     , toolbarActions, exportCsv, csvSeparator, columnChooser, densityToggle
     , pageSizes, rangeText, unpaged, virtual, groupBy, resizable, columnMenu, zebra, maxHeight, fillHeight
     , Rows, prepareRows, rowsArray, remotePrepared
-    , Blocks, emptyBlocks, serverScroll, BlockRequest, blockRequests, gotBlock, retryBlocks, resetBlocks, blocksTotal
+    , Blocks, emptyBlocks, serverScroll, BlockRequest, blockRequests, gotBlock, retryBlocks, refreshBlocks, resetBlocks, blocksTotal
     , Column, text, int, float, money, date, maybeDate, badge, status, bool, custom, actions
     , ColumnAttribute, width, minWidth, alignRight, alignCenter, pinned, pinnedEnd, hiddenByDefault, alwaysVisible, wrap, noTooltip, cell, hint
     , sortText, sortNumber, sortMaybeNumber, sortDate, sortWith, unsortable
@@ -500,7 +500,7 @@ A table over more rows than a page can hold, on a server: the table scrolls, and
 asks for blocks of rows where scrolling comes to rest. Up to a million rows and
 beyond (the scroll room is scaled above ten million pixels).
 
-@docs Blocks, emptyBlocks, serverScroll, BlockRequest, blockRequests, gotBlock, retryBlocks, resetBlocks, blocksTotal
+@docs Blocks, emptyBlocks, serverScroll, BlockRequest, blockRequests, gotBlock, retryBlocks, refreshBlocks, resetBlocks, blocksTotal
 
 
 # Columns
@@ -1846,8 +1846,11 @@ answer to `gotBlock`:
         ( { model | rows = rows }, Cmd.batch (List.map fetchBlock requests) )
 
 A changed search, sort or filter drops the rows and starts over; an answer to a
-request for an older query changes nothing. To load the rows again (after an
-edit, or when a rule outside the table changed), use `resetBlocks`. Selection
+request for an older query changes nothing. To load the same rows again (a refresh
+button, after an edit) use `refreshBlocks`: the rows stay on the screen, dimmed,
+until their answers come, and a refresh that fails keeps them as old data with
+Try again (`onRetry`, then `retryBlocks`). When a rule outside the table changed,
+the rows are other rows: use `resetBlocks`. Selection
 works as in server mode: "Select all" picks `AllMatching`; pass `blocksTotal`
 to `selectedCount`.
 
@@ -1858,7 +1861,8 @@ serverScroll arg1 =
 
 
 {-| A block of rows to ask the server for: the query of the table (search, sort
-and filters; ignore its `page` and `pageSize`), the first row of the block,
+and filters, with the block as a page for a backend that pages: `page` is
+`offset // limit + 1` and `pageSize` is `limit`), the first row of the block,
 counting from 0, and how many rows. Hand the request back unchanged, ticket and
 all, with the answer to `gotBlock`.
 -}
@@ -1890,12 +1894,24 @@ gotBlock request result rows =
     Blocks.received { offset = request.offset, limit = request.limit, ticket = request.ticket } result rows
 
 
-{-| Asks the blocks that failed again (from `onRetry`); call `blockRequests` after
-it.
+{-| Asks the blocks that failed again (from `onRetry`), and the ones whose refresh
+failed; call `blockRequests` after it.
 -}
 retryBlocks : Blocks row -> Blocks row
 retryBlocks =
     Blocks.retry
+
+
+{-| Asks for the same rows again, for the same query, keeping them on the screen:
+the rows in view are asked again by the next `blockRequests` and are drawn
+refreshing (dimmed, busy) until their answers come; rows out of view are asked
+when they come into view. A refresh that fails keeps the rows, marked old, with
+Try again (`onRetry`). Answers to the requests made before are dropped. Call
+`blockRequests` after it.
+-}
+refreshBlocks : Blocks row -> Blocks row
+refreshBlocks =
+    Blocks.refresh
 
 
 {-| Forgets every row and the total, to ask again: after an edit, or when a rule

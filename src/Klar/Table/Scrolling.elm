@@ -30,9 +30,9 @@ import Klar.Table.Window exposing (defaultVirtualHeight, headPx, rowPx, virtualW
 
 
 {-| A block to ask the server for: the query of the table (its search, sort and
-filters; its `page` and `pageSize` are to be ignored by the server),
-the first row of the block from 0, how many rows, and the ticket the answer is
-taken with.
+filters, with the block as a page: `page` is `offset // limit + 1` and `pageSize` is
+`limit`), the first row of the block from 0, how many rows, and the ticket the
+answer is taken with.
 -}
 type alias BlockRequest =
     { query : Query
@@ -94,11 +94,12 @@ blockRequests ((State model) as state) blocks =
         ( next, made ) =
             Blocks.requests { queryKey = key, first = window.first, end = window.end } blocks
 
-        asked =
-            { q | page = 1, pageSize = Blocks.blockSize next }
+        -- a block is a page of the block size, for a backend that pages
+        asked r =
+            { q | page = r.offset // max 1 r.limit + 1, pageSize = r.limit }
     in
     ( next
-    , List.map (\r -> { query = asked, offset = r.offset, limit = r.limit, ticket = r.ticket }) made
+    , List.map (\r -> { query = asked r, offset = r.offset, limit = r.limit, ticket = r.ticket }) made
     )
 
 

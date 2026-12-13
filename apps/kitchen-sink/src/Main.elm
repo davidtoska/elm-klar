@@ -199,6 +199,13 @@ type alias Order =
     { id : RecordId, customer : String, total : Int }
 
 
+{-| An event of the event log: one of a million rows that the Go server makes up by
+a formula (see FINDINGS.md, F008).
+-}
+type alias LogEvent =
+    { id : String, seq : Int, kind : String, level : String, warehouse : String, at : Int }
+
+
 type alias Model =
     { page : Page
     , shell : AppShell.State Page
@@ -296,6 +303,9 @@ type alias Model =
     , serverList : ServerList.State RecordId Order
     , serverPending : Dict String ServerList.Request
     , serverCounter : Int
+    , eventLog : ServerList.State String LogEvent
+    , eventLogPending : Dict String ServerList.Request
+    , eventLogCounter : Int
     , form : Form.State ()
     , formTicket : Maybe Submission.Ticket
     , email : String
@@ -425,6 +435,8 @@ type Msg
     | UploadProgress Choice Int Http.Progress
     | ServerMsg (ServerList.Msg Order)
     | InitServer
+    | EventLogMsg (ServerList.Msg LogEvent)
+    | InitEventLog
     | FormMsg Form.Msg
     | SubmitForm
     | ResetForm
@@ -546,6 +558,9 @@ init _ url key =
       , serverList = (ServerList.init "server-orders" []).state
       , serverPending = Dict.empty
       , serverCounter = 0
+      , eventLog = (ServerList.initScrolling "event-log" []).state
+      , eventLogPending = Dict.empty
+      , eventLogCounter = 0
       , form = Form.init customerForm
       , formTicket = Nothing
       , email = ""
@@ -555,7 +570,7 @@ init _ url key =
       , run = Nothing
       , machine = initialMachine
       }
-    , Cmd.batch [ request "orders:0" "GET" "/api/orders" Encode.null, request "restore" "GET" "/api/documents/playground" Encode.null, Task.perform GotZone Time.here, Task.perform GotNow Time.now, Task.perform (\_ -> InitServer) (Task.succeed ()), request "chat-history" "GET" "/api/chat" Encode.null, request "comments-history" "GET" "/api/comments" Encode.null, Cmd.batch (List.map (\documentKey -> request ("restore-" ++ documentKey) "GET" ("/api/documents/" ++ documentKey) Encode.null) [ "views", "server-views", "notifications", "budget", "board", "permissions", "customer", "workflow" ]), request "restore-inline" "GET" "/api/documents/inline" Encode.null, request "audit" "GET" "/api/events" Encode.null ]
+    , Cmd.batch [ request "orders:0" "GET" "/api/orders" Encode.null, request "restore" "GET" "/api/documents/playground" Encode.null, Task.perform GotZone Time.here, Task.perform GotNow Time.now, Task.perform (\_ -> InitServer) (Task.succeed ()), Task.perform (\_ -> InitEventLog) (Task.succeed ()), request "chat-history" "GET" "/api/chat" Encode.null, request "comments-history" "GET" "/api/comments" Encode.null, Cmd.batch (List.map (\documentKey -> request ("restore-" ++ documentKey) "GET" ("/api/documents/" ++ documentKey) Encode.null) [ "views", "server-views", "notifications", "budget", "board", "permissions", "customer", "workflow" ]), request "restore-inline" "GET" "/api/documents/inline" Encode.null, request "audit" "GET" "/api/events" Encode.null ]
     )
 
 
@@ -1409,6 +1424,12 @@ update msg model =
         ServerMsg inner ->
             followServer model (ServerList.update inner model.serverList)
 
+        InitEventLog ->
+            followEventLog model (ServerList.initScrolling "event-log" [])
+
+        EventLogMsg inner ->
+            followEventLog model (ServerList.update inner model.eventLog)
+
         FormMsg inner ->
             let
                 ( next, cmd ) =
@@ -1741,6 +1762,25 @@ receive value model =
                             Err (Remote.problem Remote.server)
                 in
                 followServer { model | serverPending = Dict.remove id model.serverPending } (ServerList.update (ServerList.gotPage pending result) model.serverList)
+
+            Nothing ->
+                ( model, Cmd.none )
+
+    else if String.startsWith "event-log:" id then
+        case Dict.get id model.eventLogPending of
+            Just pending ->
+                let
+                    decoder =
+                        Decode.map2 (\rows total -> { rows = rows, total = Just total }) (Decode.field "rows" (Decode.list logEventDecoder)) (Decode.field "total" Decode.int)
+
+                    result =
+                        if ok then
+                            Decode.decodeValue decoder body |> Result.mapError (\_ -> Remote.problem Remote.unknown)
+
+                        else
+                            Err (Remote.problem Remote.server)
+                in
+                followEventLog { model | eventLogPending = Dict.remove id model.eventLogPending } (ServerList.update (ServerList.gotBlock pending result) model.eventLog)
 
             Nothing ->
                 ( model, Cmd.none )
@@ -2202,6 +2242,7 @@ viewPage model =
                 , Card.view [ Card.title "FilterBar", Card.id "component-FilterBar" ] [ Layout.stack [ Layout.gap 2 ] [ FilterBar.view FilterBarMsg [ FilterBar.fields orderFields, FilterBar.settings (Settings.withLocale locale sampleSettings) ] model.filterBar, Text.paragraph (Rule.describe locale orderFields (FilterBar.rule model.filterBar)) ] ]
                 , Card.view [ Card.title "SavedViews", Card.id "component-SavedViews" ] [ SavedViews.view SavedViewsMsg [ SavedViews.settings model.settings, SavedViews.currentRule (RuleBuilder.rule model.ruleBuilder) ] model.savedViews ]
                 , Card.view [ Card.title "ServerList", Card.id "component-ServerList" ] [ Layout.stack [ Layout.gap 3 ] [ ServerList.viewSavedViews ServerMsg [] model.serverList, ServerList.viewFilterBar ServerMsg [ FilterBar.fields orderFields, FilterBar.settings sampleSettings ] model.serverList, ServerList.viewTable ServerMsg [ Table.ariaLabel "Server-side orders", Table.columns [ Table.text (Table.columnId "id") "Order" (\r -> recordKey r.id) [], Table.text (Table.columnId "customer") "Customer" .customer [ Table.filterText ], Table.int (Table.columnId "total") "Minor units" .total [] ], Table.rowId recordIds .id, Table.searchable, Table.selectable ] model.serverList ] ]
+                , Card.view [ Card.title "ServerList that scrolls", Card.id "component-EventLog" ] [ Layout.stack [ Layout.gap 3 ] [ Text.paragraph "One million events from Go, loaded in blocks of 100 as the table scrolls.", ServerList.viewFilterBar EventLogMsg [ FilterBar.fields eventFields, FilterBar.settings sampleSettings ] model.eventLog, ServerList.viewTable EventLogMsg [ Table.ariaLabel "Event log", Table.settings model.settings, Table.columns [ Table.int (Table.columnId "seq") "Sequence" .seq [], Table.text (Table.columnId "id") "Event" .id [ Table.unsortable ], Table.text (Table.columnId "kind") "Kind" .kind [ Table.unsortable ], Table.text (Table.columnId "level") "Level" .level [ Table.unsortable ], Table.text (Table.columnId "warehouse") "Warehouse" .warehouse [ Table.unsortable ] ], Table.rowId Ids.string .id, Table.searchable, Table.selectable ] model.eventLog ] ]
                 ]
 
         "Forms" ->
@@ -2346,10 +2387,61 @@ followServer model step =
         key =
             "server:" ++ String.fromInt counter
 
+        -- a list with pages asks at most one page at a time
+        asked =
+            List.head step.requests
+
         pending =
-            Maybe.map (\r -> Dict.insert key r model.serverPending) step.request |> Maybe.withDefault model.serverPending
+            Maybe.map (\r -> Dict.insert key r model.serverPending) asked |> Maybe.withDefault model.serverPending
     in
-    ( { model | serverList = step.state, serverCounter = counter, serverPending = pending }, Cmd.batch [ Cmd.map ServerMsg step.cmd, Maybe.map (\r -> request key "POST" "/api/orders/query" (encodeServerQuery r)) step.request |> Maybe.withDefault Cmd.none, Maybe.map (\views -> request "server-views" "PUT" "/api/documents/server-views" (Encode.list SavedViews.encode views)) step.save |> Maybe.withDefault Cmd.none ] )
+    ( { model | serverList = step.state, serverCounter = counter, serverPending = pending }, Cmd.batch [ Cmd.map ServerMsg step.cmd, Maybe.map (\r -> request key "POST" "/api/orders/query" (encodeServerQuery r)) asked |> Maybe.withDefault Cmd.none, Maybe.map (\views -> request "server-views" "PUT" "/api/documents/server-views" (Encode.list SavedViews.encode views)) step.save |> Maybe.withDefault Cmd.none ] )
+
+
+{-| The event log scrolls: every step can ask for several blocks, each a request of its own.
+-}
+followEventLog model step =
+    let
+        keyed =
+            List.indexedMap (\i r -> ( "event-log:" ++ String.fromInt (model.eventLogCounter + i + 1), r )) step.requests
+    in
+    ( { model
+        | eventLog = step.state
+        , eventLogCounter = model.eventLogCounter + List.length keyed
+        , eventLogPending = List.foldl (\( key, r ) pending -> Dict.insert key r pending) model.eventLogPending keyed
+      }
+    , Cmd.batch (Cmd.map EventLogMsg step.cmd :: List.map (\( key, r ) -> request key "POST" "/api/event-log/query" (encodeEventQuery r)) keyed)
+    )
+
+
+encodeEventQuery r =
+    Encode.object
+        [ ( "search", Encode.string r.query.search )
+        , ( "offset", Encode.int r.offset )
+        , ( "limit", Encode.int r.limit )
+        , ( "sort", Encode.list (\( column, direction ) -> Encode.object [ ( "field", Encode.string (Table.columnName column) ), ( "descending", Encode.bool (direction == Table.Descending) ) ]) r.query.sort )
+        , ( "rule", encodeServerRule r.rule )
+        ]
+
+
+logEventDecoder =
+    Decode.map6 LogEvent
+        (Decode.field "id" Decode.string)
+        (Decode.field "seq" Decode.int)
+        (Decode.field "kind" Decode.string)
+        (Decode.field "level" Decode.string)
+        (Decode.field "warehouse" Decode.string)
+        (Decode.field "at" Decode.int)
+
+
+eventFields =
+    let
+        eventChoices values =
+            List.map (\value -> { value = value, label = value }) values
+    in
+    [ Rule.choiceField "kind" "Kind" (eventChoices [ "created", "paid", "packed", "shipped", "returned" ]) .kind
+    , Rule.choiceField "level" "Level" (eventChoices [ "info", "warning", "error" ]) .level
+    , Rule.choiceField "warehouse" "Warehouse" (eventChoices [ "Oslo", "Bergen", "Trondheim", "Stavanger", "Tromsø", "Kristiansand", "Bodø" ]) .warehouse
+    ]
 
 
 encodeServerQuery r =
@@ -2445,6 +2537,12 @@ operatorKey operator =
 
         Rule.IsNotEmpty ->
             "notEmpty"
+
+        Rule.IsAnyOf ->
+            "anyOf"
+
+        Rule.IsNoneOf ->
+            "noneOf"
 
         _ ->
             "unsupported"

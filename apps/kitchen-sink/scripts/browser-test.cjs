@@ -98,6 +98,21 @@ fs.mkdirSync(screenshots,{recursive:true});
     assert((await card.innerText()).includes('Aurora'));
     assert(!(await card.innerText()).includes('Fjord Foods'));
   });
+  await test('event log scrolls to the end of a million Go rows',async()=>{
+    await go('Rules');
+    const card=page.locator('#component-EventLog');
+    await card.getByText('EV-0000001',{exact:true}).waitFor();
+    const asked=[];
+    const listen=r=>{if(r.url().endsWith('/api/event-log/query')) asked.push(r.postDataJSON().offset)};
+    page.on('request',listen);
+    const last=page.waitForResponse(r=>r.url().endsWith('/api/event-log/query') && r.request().postDataJSON()?.offset>=999900);
+    await card.locator('.klar-table__scroll').evaluate(el=>{el.scrollTop=el.scrollHeight});
+    await last;
+    await card.getByText('EV-1000000',{exact:true}).waitFor();
+    page.off('request',listen);
+    // the jump asks for the blocks at the end, not for every block the thumb passed
+    assert(asked.length<=6,'blocks asked: '+asked.join(','));
+  });
   await test('form validation then server field rejection',async()=>{
     await go('Forms');
     await page.locator('#customer-form-name').fill('');
@@ -352,6 +367,7 @@ fs.mkdirSync(screenshots,{recursive:true});
     'Klar.Stat':'remote refresh retains data on failure and can recover',
     'Klar.Table':'server list search makes a filtered Go request',
     'Klar.ServerList':'server list search makes a filtered Go request',
+    // the scrolling mode is checked by 'event log scrolls to the end of a million Go rows'
     'Klar.Form':'form validation then server field rejection',
     'Klar.Form.Submission':'form validation then server field rejection',
     'Klar.Validate':'form validation then server field rejection',

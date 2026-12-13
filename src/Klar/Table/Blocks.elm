@@ -2,13 +2,16 @@ module Klar.Table.Blocks exposing
     ( Blocks
     , Request
     , Slot(..)
+    , awaits
     , blockSize
     , blocksTouching
     , empty
     , estimateCount
+    , freshness
     , maxInFlight
     , maxKept
     , received
+    , refresh
     , requests
     , reset
     , retry
@@ -30,10 +33,16 @@ dictionary is missing. Every request gets a new ticket, and an answer is taken o
 when its block is still asked with that ticket: after a reset, a retry, a purge or a
 second answer it changes nothing.
 
+A refresh (`refresh`) keeps the rows of the loaded blocks on the screen: such a block
+is old until it is asked again (when it is in view), asked again with its rows shown
+until the answer comes, and stale (its rows still shown, with the problem) when the
+answer failed. `freshness` says how the table draws that.
+
 -}
 
 import Array exposing (Array)
 import Dict exposing (Dict)
+import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Remote as Remote
 
 
@@ -60,6 +69,47 @@ type Status row
     = Asked Int
     | Loaded (Array row)
     | Failed Remote.Problem
+      -- after a refresh: rows to ask again, asked again (with a ticket), or kept
+      -- because asking again failed; the rows are shown in all three
+    | Old (Array row)
+    | Reasked Int (Array row)
+    | Stale Remote.Problem (Array row)
+
+
+{-| The rows a block shows, if any.
+-}
+shownRows : Status row -> Maybe (Array row)
+shownRows status =
+    case status of
+        Loaded rows ->
+            Just rows
+
+        Old rows ->
+            Just rows
+
+        Reasked _ rows ->
+            Just rows
+
+        Stale _ rows ->
+            Just rows
+
+        _ ->
+            Nothing
+
+
+{-| The ticket a block waits for an answer with, if it waits.
+-}
+waitingFor : Status row -> Maybe Int
+waitingFor status =
+    case status of
+        Asked ticket ->
+            Just ticket
+
+        Reasked ticket _ ->
+            Just ticket
+
+        _ ->
+            Nothing
 
 
 {-| A block to ask the server for: its first row (from 0), how many rows, and the
@@ -158,14 +208,6 @@ blocksTouching size first end =
 slotAt : Int -> Blocks row -> Slot row
 slotAt index (Blocks b) =
     case Dict.get (index // b.size) b.blocks of
-        Just (Loaded rows) ->
-            case Array.get (modBy b.size index) rows of
-                Just row ->
-                    Present row
-
-                Nothing ->
-                    Missing
-
         Just (Failed problem) ->
             let
                 first =
@@ -181,7 +223,15 @@ slotAt index (Blocks b) =
             in
             Failing { problem = problem, first = first, last = last }
 
-        _ ->
+        Just status ->
+            case shownRows status |> Maybe.andThen (Array.get (modBy b.size index)) of
+                Just row ->
+                    Present row
+
+                Nothing ->
+                    Missing
+
+        Nothing ->
             Missing
 
 
@@ -218,38 +268,73 @@ requests { queryKey, first, end } blocks =
                 Nothing ->
                     True
 
-        wanted =
-            (if end <= first then
+        touched =
+            if end <= first then
                 [ 0 ]
 
-             else
+            else
                 blocksTouching b.size first end
-            )
-                |> List.filter (\index -> inTotal index && not (Dict.member index b.blocks))
+
+        -- an old block (refreshed) out of view is forgotten: it is asked again,
+        -- as a missing one, when it comes into view
+        current =
+            Dict.filter
+                (\index status ->
+                    case status of
+                        Old _ ->
+                            List.member index touched
+
+                        _ ->
+                            True
+                )
+                b.blocks
+
+        toAsk index =
+            case Dict.get index current of
+                Nothing ->
+                    True
+
+                Just (Old _) ->
+                    True
+
+                Just _ ->
+                    False
+
+        wanted =
+            List.filter (\index -> inTotal index && toAsk index) touched
 
         asked =
             Dict.foldl
                 (\_ status n ->
-                    case status of
-                        Asked _ ->
+                    case waitingFor status of
+                        Just _ ->
                             n + 1
 
-                        _ ->
+                        Nothing ->
                             n
                 )
                 0
-                b.blocks
+                current
 
         chosen =
             List.take (max 0 (maxInFlight - asked)) wanted
 
         step index ( acc, list ) =
-            ( { acc | blocks = Dict.insert index (Asked acc.nextTicket) acc.blocks, nextTicket = acc.nextTicket + 1 }
+            let
+                status =
+                    case Dict.get index acc.blocks of
+                        Just (Old rows) ->
+                            Reasked acc.nextTicket rows
+
+                        _ ->
+                            Asked acc.nextTicket
+            in
+            ( { acc | blocks = Dict.insert index status acc.blocks, nextTicket = acc.nextTicket + 1 }
             , { offset = index * b.size, limit = b.size, ticket = acc.nextTicket } :: list
             )
 
         ( next, made ) =
-            List.foldl step ( b, [] ) chosen
+            List.foldl step ( { b | blocks = current }, [] ) chosen
     in
     ( purge (max 0 first // b.size) (Blocks next), List.reverse made )
 
@@ -265,13 +350,29 @@ received request result (Blocks b) =
         index =
             request.offset // b.size
     in
-    if Dict.get index b.blocks /= Just (Asked request.ticket) then
+    if not (awaits request (Blocks b)) then
         Blocks b
 
     else
         case result of
             Err problem ->
-                Blocks { b | blocks = Dict.insert index (Failed problem) b.blocks }
+                Blocks
+                    { b
+                        | blocks =
+                            Dict.update index
+                                (Maybe.map
+                                    (\status ->
+                                        case shownRows status of
+                                            -- a refresh that failed keeps the rows, old
+                                            Just rows ->
+                                                Stale problem rows
+
+                                            Nothing ->
+                                                Failed problem
+                                    )
+                                )
+                                b.blocks
+                    }
 
             Ok answer ->
                 let
@@ -317,24 +418,107 @@ received request result (Blocks b) =
                     }
 
 
-{-| Failed blocks become missing again, to be asked by the next `requests`.
+{-| Whether an answer to this request would be taken: its block is still asked (or
+asked again by a refresh) with the request's ticket.
+-}
+awaits : Request -> Blocks row -> Bool
+awaits request (Blocks b) =
+    case Dict.get (request.offset // b.size) b.blocks |> Maybe.andThen waitingFor of
+        Just ticket ->
+            ticket == request.ticket
+
+        Nothing ->
+            False
+
+
+{-| Failed blocks become missing again, to be asked by the next `requests`; a block
+whose refresh failed becomes old again, its rows shown while it is asked again.
 -}
 retry : Blocks row -> Blocks row
 retry (Blocks b) =
     Blocks
         { b
             | blocks =
-                Dict.filter
-                    (\_ status ->
+                Dict.foldl
+                    (\index status acc ->
                         case status of
                             Failed _ ->
-                                False
+                                acc
+
+                            Stale _ rows ->
+                                Dict.insert index (Old rows) acc
 
                             _ ->
-                                True
+                                Dict.insert index status acc
                     )
+                    Dict.empty
                     b.blocks
         }
+
+
+{-| Ask again for the same query, keeping the rows on the screen: every block with
+rows becomes old (asked again by the next `requests` while it is in view, its rows
+shown until the answer comes), and a block that is asked or failed becomes missing,
+so that it is asked again too. The answers to the requests made before are dropped;
+the total stays until an answer says another.
+-}
+refresh : Blocks row -> Blocks row
+refresh (Blocks b) =
+    Blocks
+        { b
+            | blocks =
+                Dict.foldl
+                    (\index status acc ->
+                        case shownRows status of
+                            Just rows ->
+                                Dict.insert index (Old rows) acc
+
+                            Nothing ->
+                                acc
+                    )
+                    Dict.empty
+                    b.blocks
+        }
+
+
+{-| How fresh the rows on the screen are: refreshing while a block refreshed is
+still to be answered, and old (with the problem, and a retry from the table's
+`onRetry`) while a block's refresh failed.
+-}
+freshness : Blocks row -> Freshness
+freshness (Blocks b) =
+    let
+        look _ status acc =
+            case status of
+                Old _ ->
+                    { acc | busy = True }
+
+                Reasked _ _ ->
+                    { acc | busy = True }
+
+                Stale problem _ ->
+                    if acc.problem == Nothing then
+                        { acc | problem = Just problem }
+
+                    else
+                        acc
+
+                _ ->
+                    acc
+
+        found =
+            Dict.foldl look { busy = False, problem = Nothing } b.blocks
+    in
+    case found.problem of
+        Just problem ->
+            Freshness.Stale { problem = problem, at = Nothing, refreshing = found.busy }
+
+        Nothing ->
+            if found.busy then
+                Freshness.Refreshing
+
+            else
+                Freshness.Fresh
 
 
 {-| Forget every block and the total (a rule outside the table changed): the next
@@ -354,11 +538,11 @@ purge center (Blocks b) =
         settledIndexes =
             Dict.foldl
                 (\index status acc ->
-                    case status of
-                        Asked _ ->
+                    case waitingFor status of
+                        Just _ ->
                             acc
 
-                        _ ->
+                        Nothing ->
                             index :: acc
                 )
                 []

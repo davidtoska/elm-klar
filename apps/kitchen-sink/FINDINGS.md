@@ -36,6 +36,21 @@ The Inbox example clearly documents ServerList tickets, requests and saved-view 
 
 UploadQueue accurately documents that the application owns transfer status, cancellation confirmation and focus when a disappearing action was focused. The app uses actual `elm/http` multipart requests and request tickets to discard late completions. A complete HTTP upload example would help cover tracker cancellation, progress subscriptions and stable-region focus together. Browser file objects cannot be restored by persisting queue metadata; the docs state this correctly.
 
+### F008 — A million-row event log through `ServerList.initScrolling`
+
+Added by an unattended build lane (T416 S7), which, unlike the original exercise, also knew the library source; the app code still uses public modules only.
+
+The Rules page has a second server list, "ServerList that scrolls" (`#component-EventLog`), made with `ServerList.initScrolling`. The table scrolls without pages and every `Step` can carry several block requests (`offset`, `limit`, the table query and the filter bar rule). Each request goes to `POST /api/event-log/query` and is answered with `ServerList.gotBlock`.
+
+The million rows are **not stored in SQLite**. `server/eventlog.go` makes event `n` with a formula: kind, level and warehouse repeat with periods 5, 3 and 7, and the time grows with `n`. Whether an event matches the rule or the search therefore depends only on `n mod 105`. The server tests the 105 places of that cycle, counts the matches arithmetically and computes the k-th match directly, so a block at any offset costs O(105 + limit) with any filter. Sorting is by sequence (ascending or descending); the other columns are unsortable, and the server refuses to sort them. The search looks in kind, level and warehouse, not in the event id. A real event store would use SQLite with `ORDER BY ..., id LIMIT ? OFFSET ?` (or keyset paging) and a cached count. Inserting a million rows at start-up was rejected because of the cost in time and disk for a demo database that every browser test creates fresh.
+
+Findings:
+
+- Wiring is short: the only difference from the paged list is a list of requests per step instead of at most one. A transport that keys pending requests by a counter (as this app does) must give each block its own key.
+- `ServerList.mapRows` cannot reach the rows of a list that scrolls (the table holds them in its blocks); `refresh` is the way after an edit there. This is documented on `mapRows`.
+- After a new rule the table keeps its scroll position, and the table moves back to the start only when the browser clamps the shorter scroll area. Untested assumption: a "scroll to top" from outside the table would make this immediate.
+- Go test: `TestEventLogBlocksOverAMillionRows`. Browser test: "event log scrolls to the end of a million Go rows". Neither was run by the lane that added them.
+
 ## Verification
 
 The app now has 108 scenario cards on 19 pages, covering 151 exposed modules. Helpers and icon modules are used by shared scenarios; they are not claimed as 151 separate UI components. `coverage.json` separates implementation, browser rendering and interaction checks. An import alone does not establish an interaction test.

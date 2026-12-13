@@ -84,7 +84,7 @@ started =
 -}
 asked : (Request -> Expectation) -> Step String Order -> Expectation
 asked check step =
-    case step.request of
+    case List.head step.requests of
         Just request ->
             check request
 
@@ -103,7 +103,7 @@ answer request result state =
 -}
 loaded : State
 loaded =
-    case started.request of
+    case List.head started.requests of
         Just request ->
             answer request page started.state
 
@@ -241,16 +241,16 @@ pendingTests =
                 Expect.equal ( Maybe.map .name (ServerList.activeView step.state), ServerList.rule step.state ) ( Nothing, Rule.emptyGroup )
         , test "a view named after the views came that is not there asks for nothing once the list runs" <|
             \_ ->
-                Expect.equal (ServerList.applyView "Gone" loaded).request Nothing
+                Expect.equal (ServerList.applyView "Gone" loaded).requests []
         , test "a view named right after init asks: its step may be the only one followed" <|
             \_ ->
-                Expect.notEqual (ServerList.applyView "Gone" bare).request Nothing
+                Expect.notEqual (ServerList.applyView "Gone" bare).requests []
         , test "mapTable that leaves the query alone asks for nothing, also before the first answer" <|
             \_ ->
-                Expect.equal (ServerList.mapTable Table.clearSelection started.state).request Nothing
+                Expect.equal (ServerList.mapTable Table.clearSelection started.state).requests []
         , test "the active view applied again after the first answer asks for nothing" <|
             \_ ->
-                Expect.equal (ServerList.applyView "Open" loaded).request Nothing
+                Expect.equal (ServerList.applyView "Open" loaded).requests []
         , test "an address cannot ask for a page larger than 500 rows" <|
             \_ ->
                 (ServerList.query (ServerList.fromQueryString "size=1000000" loaded).state).pageSize
@@ -268,7 +268,7 @@ pendingTests =
                                 step =
                                     ServerList.update (ServerList.gotPage request (Ok { rows = [ { id = "b", status = "open" } ], total = 40 })) onFive.state
                             in
-                            Expect.equal ( step.request, (ServerList.query step.state).page ) ( Nothing, 2 )
+                            Expect.equal ( List.head step.requests, (ServerList.query step.state).page ) ( Nothing, 2 )
                         )
         ]
 
@@ -300,7 +300,7 @@ startTests =
                     |> asked (\request -> Expect.equal request.rule open)
         , test "setViews with the views the list has asks for nothing" <|
             \_ ->
-                Expect.equal (ServerList.setViews views loaded).request Nothing
+                Expect.equal (ServerList.setViews views loaded).requests []
         ]
 
 
@@ -330,7 +330,7 @@ answerTests =
                             Expect.all
                                 [ \_ -> Expect.equal (ServerList.total late.state) 40
                                 , \_ -> Expect.equal (Remote.isRefreshing (ServerList.rows late.state)) True
-                                , \_ -> Expect.equal late.request Nothing
+                                , \_ -> Expect.equal late.requests []
                                 ]
                                 ()
                         )
@@ -350,8 +350,8 @@ answerTests =
                             |> answer latest (Ok { rows = [], total = 7 })
                             |> ServerList.total
                     )
-                    first.request
-                    second.request
+                    (List.head first.requests)
+                    (List.head second.requests)
                     |> Expect.equal (Just 7)
         , test "a failed answer keeps the rows on the screen as old data" <|
             \_ ->
@@ -378,7 +378,7 @@ answerTests =
                     |> asked (\request -> Expect.equal (Remote.isFailed (ServerList.rows (answer request (Err (Remote.problem Remote.server)) started.state))) True)
         , test "every request has a ticket of its own" <|
             \_ ->
-                Maybe.map2 (\a b -> a.ticket /= b.ticket) started.request (ServerList.refresh started.state).request
+                Maybe.map2 (\a b -> a.ticket /= b.ticket) (List.head started.requests) (List.head (ServerList.refresh started.state).requests)
                     |> Expect.equal (Just True)
         ]
 
@@ -405,7 +405,7 @@ queryTests =
         , test "an answer asks for nothing" <|
             \_ ->
                 started
-                    |> asked (\request -> Expect.equal (ServerList.update (ServerList.gotPage request page) started.state).request Nothing)
+                    |> asked (\request -> Expect.equal (ServerList.update (ServerList.gotPage request page) started.state).requests [])
         , test "applying a view puts its rule and its query in place, at page 1, and stores nothing" <|
             \_ ->
                 let
@@ -426,7 +426,7 @@ queryTests =
                         )
         , test "applying an unknown view asks for nothing" <|
             \_ ->
-                Expect.equal (ServerList.applyView "Nope" loaded).request Nothing
+                Expect.equal (ServerList.applyView "Nope" loaded).requests []
         , test "the request has the query and the rule that the state shows" <|
             \_ ->
                 ServerList.refresh loaded
@@ -479,7 +479,7 @@ fixTests =
                         ServerList.init "orders" []
 
                     searched =
-                        case first.request of
+                        case List.head first.requests of
                             Just request ->
                                 (ServerList.mapTable (Table.setSearch "fjord") (answer request page first.state)).state
 
@@ -493,7 +493,7 @@ fixTests =
                     [ \_ -> Expect.equal (ServerList.rule step.state) Rule.emptyGroup
                     , \_ -> Expect.equal (ServerList.query step.state).search "fjord"
                     , \_ -> Expect.equal (ServerList.activeView step.state) Nothing
-                    , \_ -> Expect.equal step.request Nothing
+                    , \_ -> Expect.equal step.requests []
                     ]
                     ()
         , test "a later list of views (the echo of a store) never applies the default" <|
@@ -508,7 +508,7 @@ fixTests =
                 in
                 Expect.all
                     [ \_ -> Expect.equal (ServerList.rule step.state) open
-                    , \_ -> Expect.equal step.request Nothing
+                    , \_ -> Expect.equal step.requests []
                     , \_ -> Expect.equal (List.map .name (ServerList.savedViews step.state)) [ "Packed" ]
                     ]
                     ()
@@ -518,7 +518,7 @@ fixTests =
                     |> asked (\request -> Expect.equal request.query.pageSize 50)
         , test "mapTable that leaves the query alone asks for nothing" <|
             \_ ->
-                Expect.equal (ServerList.mapTable Table.clearSelection loaded).request Nothing
+                Expect.equal (ServerList.mapTable Table.clearSelection loaded).requests []
         , test "a view without a query takes away the search of the view before" <|
             \_ ->
                 let
@@ -554,7 +554,7 @@ fixTests =
                                 step =
                                     ServerList.update (ServerList.gotPage request (Ok { rows = [], total = 0 })) onFive.state
                             in
-                            Expect.equal ( step.request, (ServerList.query step.state).page ) ( Nothing, 1 )
+                            Expect.equal ( List.head step.requests, (ServerList.query step.state).page ) ( Nothing, 1 )
                         )
         , test "the filter bar shows no count after a failed refresh" <|
             \_ ->
@@ -563,7 +563,7 @@ fixTests =
                         ServerList.refresh loaded
 
                     failed =
-                        case step.request of
+                        case List.head step.requests of
                             Just request ->
                                 answer request (Err (Remote.problem Remote.server)) step.state
 
@@ -587,10 +587,10 @@ fixTests =
                     |> Expect.equal (Just [ { id = "a", status = "packed" } ])
         , test "views that arrive while the first page is on its way and change nothing ask for nothing" <|
             \_ ->
-                Expect.equal (ServerList.setViews views started.state).request Nothing
+                Expect.equal (ServerList.setViews views started.state).requests []
         , test "a view applied right after init asks, also when nothing changed" <|
             \_ ->
-                Expect.notEqual (ServerList.applyView "Open" started.state).request Nothing
+                Expect.notEqual (ServerList.applyView "Open" started.state).requests []
         , test "applyView matches the name ignoring case" <|
             \_ ->
                 ServerList.applyView "packed" loaded
@@ -601,7 +601,7 @@ fixTests =
                     state =
                         (ServerList.mapTable (Table.setSort [ ( Table.columnId "status", Table.Descending ) ] >> Table.setPage 2) loaded).state
                 in
-                Expect.equal (ServerList.fromQueryString (ServerList.toQueryString state) state).request Nothing
+                Expect.equal (ServerList.fromQueryString (ServerList.toQueryString state) state).requests []
         , test "the address writes the view, the search, the sort, the page and the size" <|
             \_ ->
                 let

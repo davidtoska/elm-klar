@@ -296,7 +296,7 @@ update msg model =
             ask { model | blocks = Table.retryBlocks model.blocks }
 
         Reload ->
-            ask { model | blocks = Table.resetBlocks model.blocks, failed = Set.empty }
+            ask { model | blocks = Table.refreshBlocks model.blocks, failed = Set.empty }
 
         ServerCountsToggled value ->
             ( { model | serverCounts = value }, Cmd.none )

@@ -1,7 +1,8 @@
 module Klar.ServerList exposing
     ( State, Msg, Step, init, update, gotPage
+    , initScrolling, gotBlock
     , viewTable, viewFilterBar, viewSavedViews
-    , Request, Page, Ticket
+    , Request, Page, Block, Ticket
     , refresh, clearFilters, setRule, setViews, applyView, startSaveView
     , toQueryString, fromQueryString
     , rows, total, rule, query, savedViews, activeView
@@ -12,9 +13,9 @@ module Klar.ServerList exposing
 {-| A list whose rows live on a server: a table, a filter bar and saved views that
 edit one query, and the glue that every such list needs, in one place.
 
-Use when: a screen is a table of rows that the server searches, filters, sorts and pages, with a filter bar and saved views.
-Do not use when: you have all the rows (use `Klar.Table` in client mode) or only one of the parts (use `Klar.Table` with `server`).
-Quick path: `init`, `update`, `gotPage`, `viewTable`, `viewFilterBar`, `viewSavedViews`
+Use when: a screen is a table of rows that the server searches, filters, sorts and pages (or scrolls through), with a filter bar and saved views.
+Do not use when: you have all the rows (use `Klar.Table` in client mode) or only one of the parts (use `Klar.Table` with `server` or `serverScroll`).
+Quick path: `init`, `update`, `gotPage`, `viewTable`, `viewFilterBar`, `viewSavedViews`; for millions of rows that scroll, `initScrolling` and `gotBlock` instead of `init` and `gotPage`
 
 The state owns the three components and what ties them together: the current
 query, a ticket for every request, the page of rows and its total. It does what the
@@ -80,16 +81,10 @@ the request is sent.
     follow step =
         ( { orders = step.state }
         , Cmd.batch
-            [ Cmd.map OrdersMsg step.cmd
-            , case step.request of
-                Just request ->
-                    fetchOrders request
-
-                Nothing ->
-                    Cmd.none
-
-            -- and step.save, when it is `Just views`: store them in your backend
-            ]
+            (Cmd.map OrdersMsg step.cmd
+                :: List.map fetchOrders step.requests
+             -- and step.save, when it is `Just views`: store them in your backend
+            )
         )
 
     -- the application's backend: here a pause and an answer, there an HTTP request
@@ -118,7 +113,7 @@ the request is sent.
             ]
 
 The request has the table's `Query` (search, sort, page, page size) and the filter bar's
-`Rule`: send both, and answer with `gotPage request result`. With `elm/http` that is
+`Rule`, and the page as `offset` and `limit`: send them, and answer with `gotPage request result`. With `elm/http` that is
 `Http.expectJson (\result -> OrdersMsg (ServerList.gotPage request (Result.mapError toProblem result))) pageDecoder`;
 the list notes the time of the answer itself. A failed answer keeps the rows that are on
 the screen as old data, with a retry; with no rows yet the table shows the failure.
@@ -130,7 +125,7 @@ Give the columns no filter of their own (`Table.filterText`, `Table.filterSelect
 forgets them shows filter chips that filter nothing.
 
 `update` returns a `Step`: the new state, a command to map into your own message, the
-request to send (when the query changed), and the list of saved views to store (when
+requests to send (when the query changed), and the list of saved views to store (when
 the user saved, renamed, deleted or changed the default). Nothing here is a function in a
 `Msg` or in the state.
 
@@ -147,6 +142,44 @@ fulfil in its backend (a bulk action, a CSV file of all the matching rows).
 @docs State, Msg, Step, init, update, gotPage
 
 
+# A list that scrolls
+
+For more rows than pages make sense for (an event log of a million rows), make the list
+with `initScrolling` instead of `init`. The table then scrolls without pages
+(`Table.serverScroll`) and asks for blocks of 100 rows as the user scrolls to them: a
+step can carry several requests, each with an `offset` and a `limit`, and each is
+answered with `gotBlock` (or `gotPage`, which is the same answer from a server that
+counts). The query of a block request says the block as a page too (`page` is
+`offset // limit + 1`, `pageSize` is `limit`), for a backend that pages. Everything else
+is the same: the filter bar, the saved views, the address, `target`. A new search, sort
+or rule starts over from the first rows; an answer to a block of an older query, or one
+asked before `refresh`, is dropped. `refresh` keeps the rows on the screen, dimmed,
+while the blocks in view are asked again; a refresh that fails keeps them as old data
+with Try again.
+
+    init =
+        follow (ServerList.initScrolling "events" [])
+
+    fetchEvents : ServerList.Request -> Cmd Msg
+    fetchEvents request =
+        -- GET /api/events?offset=..&limit=..&q=..&sort=.. answering { rows, total }
+        Http.get
+            { url = eventsUrl request
+            , expect =
+                Http.expectJson
+                    (\result -> EventsMsg (ServerList.gotBlock request (Result.mapError toProblem result)))
+                    blockDecoder
+
+            -- a ServerList.Block Event: { rows : List Event, total : Maybe Int }
+            }
+
+A server that cannot count sends `total = Nothing`; the list learns the end from the
+first block that comes back shorter than its `limit`. Until then the filter bar shows
+no count (the table says "at least" in its range).
+
+@docs initScrolling, gotBlock
+
+
 # View
 
 Put the three parts where you want them: the saved views and the filter bar above the
@@ -159,7 +192,7 @@ the match count, the saved views' current rule and query.
 
 # The request
 
-@docs Request, Page, Ticket
+@docs Request, Page, Block, Ticket
 
 
 # Other changes
@@ -213,11 +246,13 @@ import Json.Encode as Encode
 import Klar.FilterBar as FilterBar
 import Klar.Ids exposing (Ids)
 import Klar.Internal as Internal
+import Klar.Internal.Freshness as Freshness
 import Klar.Remote as Remote exposing (Remote(..))
 import Klar.Rule as Rule exposing (Rule)
 import Klar.RuleBuilder.Support as Support
 import Klar.SavedViews as SavedViews exposing (SavedView)
 import Klar.Table as Table
+import Klar.Table.Blocks as Blocks
 import Task
 import Time
 import Url
@@ -245,7 +280,22 @@ type alias Inner id row =
     , viewsArrived : Bool
     , pending : Pending
     , fresh : Bool
+
+    -- A list that scrolls (`initScrolling`) keeps its rows in `scroll`, the table's
+    -- blocks. There `ticket` is the highest block ticket made for an older query (the
+    -- blocks' tickets keep counting across a reset, so an answer with a higher ticket
+    -- is for the query on the screen) and `issued` the highest made so far; `rows` is
+    -- the latest answer for the query on the screen, which gives the filter bar its state.
+    , scroll : Maybe (Table.Blocks row)
+    , issued : Int
     }
+
+
+{-| The rows in a block of a list that scrolls.
+-}
+blockSize : Int
+blockSize =
+    100
 
 
 {-| A view that was named (by `applyView` or an address) before the views came: when
@@ -260,24 +310,27 @@ type Pending
 
 
 {-| The messages of the three parts and of the answer. Wrap it in a constructor of your
-own message type and give it to `update`; make the answer with `gotPage`.
+own message type and give it to `update`; make the answer with `gotPage` (or `gotBlock`
+in a list that scrolls).
 -}
 type Msg row
     = TableMsg Table.Msg
     | FilterBarMsg FilterBar.Msg
     | ViewsMsg SavedViews.Msg
-    | GotPage Ticket (Result Remote.Problem (Page row))
+    | Answered Request (Result Remote.Problem (Block row))
     | Stamped Ticket Time.Posix
     | Refresh
+    | RetryBlocks
     | ClearFilters
 
 
 {-| What happened: the new `state`, a command (to map into your message with `Cmd.map`),
-the `request` to send now (`Nothing` when nothing changed that the server must answer), and
-the saved `views` to store (`Nothing` while the list is as it was).
+the `requests` to send now (empty when nothing changed that the server must answer; at
+most one in a list with pages, a block each in a list that scrolls), and the saved
+`views` to store (`Nothing` while the list is as it was).
 
-An application has one place that turns a `Step` into a command. Send the request even
-when the step came from `init`: it is the first page. A backend that keeps the list as
+An application has one place that turns a `Step` into a command. Send the requests even
+when the step came from `init`: they are the first page. A backend that keeps the list as
 one setting stores `save` as it is; one that keeps each view by its key sends
 `SavedViews.changes (ServerList.savedViews model.orders) views` (the views before, and
 the ones to save).
@@ -286,19 +339,26 @@ the ones to save).
 type alias Step id row =
     { state : State id row
     , cmd : Cmd (Msg row)
-    , request : Maybe Request
+    , requests : List Request
     , save : Maybe (List SavedView)
     }
 
 
 {-| What the server is asked: the table's query (the search, the sort, the page and the
-page size, and the column filters if the columns have any) and the filter bar's rule.
-Answer with `gotPage request`; the ticket inside it lets the list drop an answer that is
-no longer wanted.
+page size, and the column filters if the columns have any), the filter bar's rule, and
+the rows wanted: `offset` (the first, counting from 0) and `limit` (how many). With
+pages, `offset` and `limit` say the page of the query (`(page - 1) * pageSize` and
+`pageSize`); in a list that scrolls they say a block, and the query's `page` and
+`pageSize` say the same block as a page (`offset // limit + 1` and `limit`), so a
+backend that pages serves it too. Answer with `gotPage request` (or `gotBlock request`
+when the server may not count); the ticket inside it lets the list drop an answer that
+is no longer wanted.
 -}
 type alias Request =
     { query : Table.Query
     , rule : Rule
+    , offset : Int
+    , limit : Int
     , ticket : Ticket
     }
 
@@ -311,11 +371,21 @@ type alias Page row =
     }
 
 
+{-| An answer from a server that may not count: the rows, and how many rows match in
+all when the server says it (`Nothing` when it does not). Give it to `gotBlock`.
+-}
+type alias Block row =
+    { rows : List row
+    , total : Maybe Int
+    }
+
+
 {-| Tells a request from the ones before it. You never make one: it is in the
-`Request` and goes back with `gotPage`.
+`Request` and goes back with `gotPage` or `gotBlock`.
 -}
 type Ticket
-    = Ticket Int
+    = PageTicket Int
+    | BlockTicket Int
 
 
 {-| A list with nothing loaded yet, called `id` (the ids of the three parts are made
@@ -331,6 +401,22 @@ for them: `setViews` applies it then, ahead of the default view.
 -}
 init : String -> List SavedView -> Step id row
 init id views =
+    start id views Nothing
+
+
+{-| A list that scrolls instead of paging, called `id`, as `init` makes one: the table
+scrolls over all the rows that match (`Table.serverScroll`) and asks for them in blocks
+of 100 as the user scrolls. The step carries the requests of the first rows: answer
+each with `gotBlock` (or `gotPage` from a server that counts). Use it for more rows than anyone pages through (a log, events,
+millions of rows).
+-}
+initScrolling : String -> List SavedView -> Step id row
+initScrolling id views =
+    start id views (Just (Table.emptyBlocks { blockSize = blockSize }))
+
+
+start : String -> List SavedView -> Maybe (Table.Blocks row) -> Step id row
+start id views scroll =
     let
         step =
             setViews views
@@ -338,12 +424,21 @@ init id views =
                     { table = Table.init id
                     , filterBar = FilterBar.init (id ++ "-filters")
                     , views = SavedViews.init (id ++ "-views")
-                    , rows = NotAsked
+                    , rows =
+                        -- the blocks ask for the first rows themselves (`moreBlocks`)
+                        case scroll of
+                            Just _ ->
+                                Loading
+
+                            Nothing ->
+                                NotAsked
                     , total = 0
                     , ticket = 0
                     , viewsArrived = False
                     , pending = NoPending
                     , fresh = False
+                    , scroll = scroll
+                    , issued = 0
                     }
                 )
     in
@@ -370,20 +465,36 @@ update msg (State inner) =
         -- a message means the list runs: the first request went out
         step =
             updateInner msg { inner | fresh = False }
+
+        changed =
+            case step.state of
+                State after ->
+                    (FilterBar.rule after.filterBar /= FilterBar.rule inner.filterBar)
+                        || (Table.query after.table /= Table.query inner.table)
+
+        byUser =
+            case msg of
+                TableMsg _ ->
+                    True
+
+                FilterBarMsg _ ->
+                    True
+
+                ViewsMsg _ ->
+                    True
+
+                ClearFilters ->
+                    True
+
+                _ ->
+                    False
     in
-    case ( msg, step.request ) of
-        ( GotPage _ _, _ ) ->
-            step
+    if byUser && changed then
+        -- the user changed the list: a view that waits for the views no longer applies
+        { step | state = mapInner (\next -> { next | pending = NoPending }) step.state }
 
-        ( Refresh, _ ) ->
-            step
-
-        ( _, Just _ ) ->
-            -- the user changed the list: a view that waits for the views no longer applies
-            { step | state = mapInner (\next -> { next | pending = NoPending }) step.state }
-
-        _ ->
-            step
+    else
+        step
 
 
 updateInner : Msg row -> Inner id row -> Step id row
@@ -420,65 +531,39 @@ updateInner msg before =
                 )
                 (Cmd.map ViewsMsg cmd)
 
-        GotPage ticket result ->
-            if ticket /= Ticket before.ticket then
-                idle before
+        Answered request result ->
+            -- one answer for both kinds of list: the ticket says which kind asked
+            case ( before.scroll, request.ticket ) of
+                ( Nothing, PageTicket number ) ->
+                    if number /= before.ticket then
+                        idle before
 
-            else
-                case result of
-                    Ok page ->
-                        let
-                            asked =
-                                Table.query before.table
+                    else
+                        pageAnswered request (Result.map (asPage request) result) before
 
-                            lastPage =
-                                max 1 (ceiling (toFloat page.total / toFloat (max 1 asked.pageSize)))
-                        in
-                        if List.isEmpty page.rows && page.total > 0 && asked.page > lastPage then
-                            -- rows were removed and the page is past the end: ask for the last one
-                            ask { before | table = Table.setPage lastPage before.table, total = page.total } Cmd.none
+                ( Just blocks, BlockTicket number ) ->
+                    blockAnswered request number result blocks before
 
-                        else if page.total > 0 && asked.page > lastPage then
-                            -- a backend that answers past the end with the last page: show it as that
-                            { state =
-                                State
-                                    { before
-                                        | rows = Loaded page.rows
-                                        , total = page.total
-                                        , table = Table.setPage lastPage before.table
-                                    }
-                            , cmd = Task.perform (Stamped ticket) Time.now
-                            , request = Nothing
-                            , save = Nothing
-                            }
-
-                        else
-                            { state =
-                                State
-                                    { before
-                                        | rows = Loaded page.rows
-                                        , total = page.total
-                                        , table =
-                                            -- nothing matches any more: page 1 is the same empty answer
-                                            if page.total == 0 && asked.page > 1 then
-                                                Table.setPage 1 before.table
-
-                                            else
-                                                before.table
-                                    }
-                            , cmd = Task.perform (Stamped ticket) Time.now
-                            , request = Nothing
-                            , save = Nothing
-                            }
-
-                    Err problem ->
-                        -- the time is only kept for data that came
-                        idle { before | rows = Remote.refreshWith before.rows (Err problem) (Time.millisToPosix 0) }
+                _ ->
+                    -- a ticket of the other kind was never made by this list
+                    idle before
 
         Stamped ticket at ->
+            let
+                wanted =
+                    case ( ticket, before.scroll ) of
+                        ( PageTicket number, Nothing ) ->
+                            number == before.ticket
+
+                        ( BlockTicket number, Just _ ) ->
+                            number > before.ticket
+
+                        _ ->
+                            False
+            in
             case before.rows of
                 Loaded data ->
-                    if ticket == Ticket before.ticket then
+                    if wanted then
                         idle { before | rows = Remote.refreshWith before.rows (Ok data) at }
 
                     else
@@ -488,27 +573,210 @@ updateInner msg before =
                     idle before
 
         Refresh ->
-            ask before Cmd.none
+            refreshInner before
+
+        RetryBlocks ->
+            let
+                retried =
+                    moreBlocks
+                        { before
+                            | scroll = Maybe.map Table.retryBlocks before.scroll
+                            , rows =
+                                if Remote.isFailed before.rows || Remote.staleProblem before.rows /= Nothing then
+                                    Remote.refresh before.rows
+
+                                else
+                                    before.rows
+                        }
+                        Cmd.none
+            in
+            if List.isEmpty retried.requests then
+                -- no block to ask again (the failure was the list's): ask for the rows in view
+                refreshInner before
+
+            else
+                retried
 
         ClearFilters ->
             clearFilters (State before)
 
 
+{-| A block answer given to a list with pages: a server that does not count says
+the rows up to this page, and one more when the page is full, so that the next page
+can be reached.
+-}
+asPage : Request -> Block row -> Page row
+asPage request block =
+    let
+        count =
+            List.length block.rows
+    in
+    { rows = block.rows
+    , total =
+        case block.total of
+            Just n ->
+                n
+
+            Nothing ->
+                if count >= request.limit then
+                    request.offset + count + 1
+
+                else
+                    request.offset + count
+    }
+
+
+{-| The answer to the latest request of a list with pages.
+-}
+pageAnswered : Request -> Result Remote.Problem (Page row) -> Inner id row -> Step id row
+pageAnswered request result before =
+    let
+        ticket =
+            request.ticket
+    in
+    case result of
+        Ok page ->
+            let
+                asked =
+                    Table.query before.table
+
+                lastPage =
+                    max 1 (ceiling (toFloat page.total / toFloat (max 1 asked.pageSize)))
+            in
+            if List.isEmpty page.rows && page.total > 0 && asked.page > lastPage then
+                -- rows were removed and the page is past the end: ask for the last one
+                ask { before | table = Table.setPage lastPage before.table, total = page.total } Cmd.none
+
+            else if page.total > 0 && asked.page > lastPage then
+                -- a backend that answers past the end with the last page: show it as that
+                { state =
+                    State
+                        { before
+                            | rows = Loaded page.rows
+                            , total = page.total
+                            , table = Table.setPage lastPage before.table
+                        }
+                , cmd = Task.perform (Stamped ticket) Time.now
+                , requests = []
+                , save = Nothing
+                }
+
+            else
+                { state =
+                    State
+                        { before
+                            | rows = Loaded page.rows
+                            , total = page.total
+                            , table =
+                                -- nothing matches any more: page 1 is the same empty answer
+                                if page.total == 0 && asked.page > 1 then
+                                    Table.setPage 1 before.table
+
+                                else
+                                    before.table
+                        }
+                , cmd = Task.perform (Stamped ticket) Time.now
+                , requests = []
+                , save = Nothing
+                }
+
+        Err problem ->
+            -- the time is only kept for data that came
+            idle { before | rows = Remote.refreshWith before.rows (Err problem) (Time.millisToPosix 0) }
+
+
+{-| The answer to a block of a list that scrolls. The blocks take it only while they
+wait for it (the same query, not asked again by a refresh, not answered yet); only
+such an answer changes the state of the list.
+-}
+blockAnswered : Request -> Int -> Result Remote.Problem (Block row) -> Table.Blocks row -> Inner id row -> Step id row
+blockAnswered request number result blocks before =
+    let
+        asked =
+            { offset = request.offset, limit = request.limit, ticket = number }
+    in
+    if not (Blocks.awaits asked blocks) then
+        idle before
+
+    else
+        let
+            received =
+                Blocks.received asked result blocks
+
+            answered =
+                case result of
+                    Ok block ->
+                        { before
+                            | rows =
+                                -- other blocks of a refresh still on their way
+                                if Freshness.busy (Blocks.freshness received) then
+                                    Remote.refresh (Loaded block.rows)
+
+                                else
+                                    Loaded block.rows
+                            , total = Table.blocksTotal received |> Maybe.withDefault 0
+                        }
+
+                    Err problem ->
+                        -- a failed block shows in the table; the list fails only
+                        -- while it has no answer for this query, or a refresh failed
+                        if Remote.isRefreshing before.rows || not (hasData before.rows) then
+                            { before | rows = Remote.refreshWith before.rows (Err problem) (Time.millisToPosix 0) }
+
+                        else
+                            before
+
+            next =
+                moreBlocks { answered | scroll = Just received } Cmd.none
+        in
+        case result of
+            Ok _ ->
+                { next | cmd = Task.perform (Stamped request.ticket) Time.now }
+
+            Err _ ->
+                next
+
+
 {-| The message for the answer to a `Request`: the rows of the page and the total, or
 the problem. The list notes when the answer came (for "Old data from 14:05" after a
 later refresh fails), so there is no `Time.now` to chain. An answer to a request that is
-not the latest is dropped by `update`.
+not the latest is dropped by `update`. In a list that scrolls this answers a block too,
+for a server that counts.
 -}
 gotPage : Request -> Result Remote.Problem (Page row) -> Msg row
 gotPage request result =
-    GotPage request.ticket result
+    Answered request (Result.map (\page -> { rows = page.rows, total = Just page.total }) result)
+
+
+{-| The message for an answer whose total may be unknown, for a server that does not
+count: the rows of the block, in the order of the query, and how many rows match in
+all when the server counts them (`Nothing` when it does not: a block shorter than its
+`limit` then says where the rows end), or the problem. Made for a list that scrolls
+(`initScrolling`), where a failed block shows as a row with Try again in the table;
+a list with pages takes it too, counting the rows up to the page (and one more when
+the page is full, so the next page can be reached). An answer to a block of an older
+query, or one asked before a `refresh`, is dropped by `update`.
+-}
+gotBlock : Request -> Result Remote.Problem (Block row) -> Msg row
+gotBlock request result =
+    Answered request result
+
+
+hasData : Remote a -> Bool
+hasData remote =
+    case Remote.toMaybe remote of
+        Just _ ->
+            True
+
+        Nothing ->
+            False
 
 
 {-| Nothing to ask, nothing to store.
 -}
 idle : Inner id row -> Step id row
 idle inner =
-    { state = State inner, cmd = Cmd.none, request = Nothing, save = Nothing }
+    { state = State inner, cmd = Cmd.none, requests = [], save = Nothing }
 
 
 {-| One message was applied (`before` to `after`): ask again if the query or the rule
@@ -533,7 +801,8 @@ settle before after cmd =
                 ask next cmd
 
             else
-                { state = State next, cmd = cmd, request = Nothing, save = Nothing }
+                -- a list that scrolls asks for the rows that scrolled into view
+                moreBlocks next cmd
     in
     if SavedViews.views next.views /= SavedViews.views before.views then
         { step | save = Just (SavedViews.views next.views) }
@@ -543,28 +812,91 @@ settle before after cmd =
 
 
 {-| Ask now: a new ticket, and the rows that are on the screen stay (dimmed and busy)
-until the answer comes.
+until the answer comes. For a new query a list that scrolls forgets its blocks and asks
+for the rows in view again; the answers to the blocks asked before are dropped (a
+refresh of the same query is `refreshInner`).
 -}
 ask : Inner id row -> Cmd (Msg row) -> Step id row
 ask inner cmd =
-    let
-        ticket =
-            inner.ticket + 1
+    case inner.scroll of
+        Just blocks ->
+            moreBlocks
+                { inner
+                    | scroll = Just (Table.resetBlocks blocks)
+                    , ticket = inner.issued
+                    , rows = Remote.refresh inner.rows
+                }
+                cmd
 
-        next =
-            { inner | ticket = ticket, rows = Remote.refresh inner.rows }
-    in
-    { state = State next
-    , cmd = cmd
-    , request = Just { query = Table.query next.table, rule = FilterBar.rule next.filterBar, ticket = Ticket ticket }
-    , save = Nothing
-    }
+        Nothing ->
+            let
+                ticket =
+                    inner.ticket + 1
+
+                next =
+                    { inner | ticket = ticket, rows = Remote.refresh inner.rows }
+
+                q =
+                    Table.query next.table
+            in
+            { state = State next
+            , cmd = cmd
+            , requests =
+                [ { query = q
+                  , rule = FilterBar.rule next.filterBar
+                  , offset = (max 1 q.page - 1) * q.pageSize
+                  , limit = q.pageSize
+                  , ticket = PageTicket ticket
+                  }
+                ]
+            , save = Nothing
+            }
+
+
+{-| In a list that scrolls: the blocks that the table wants now (the rows where
+scrolling came to rest, the first rows at the start), each a request with the rule.
+With pages: nothing to ask.
+-}
+moreBlocks : Inner id row -> Cmd (Msg row) -> Step id row
+moreBlocks inner cmd =
+    case inner.scroll of
+        Just blocks ->
+            let
+                ( next, made ) =
+                    Table.blockRequests inner.table blocks
+
+                currentRule =
+                    FilterBar.rule inner.filterBar
+            in
+            { state =
+                State
+                    { inner
+                        | scroll = Just next
+                        , issued = List.foldl (\r highest -> max r.ticket highest) inner.issued made
+                    }
+            , cmd = cmd
+            , requests =
+                List.map
+                    (\r ->
+                        { query = r.query
+                        , rule = currentRule
+                        , offset = r.offset
+                        , limit = r.limit
+                        , ticket = BlockTicket r.ticket
+                        }
+                    )
+                    made
+            , save = Nothing
+            }
+
+        Nothing ->
+            { state = State inner, cmd = cmd, requests = [], save = Nothing }
 
 
 forceRequest : Step id row -> Step id row
 forceRequest step =
-    case ( step.request, step.state ) of
-        ( Nothing, State inner ) ->
+    case ( step.requests, step.state ) of
+        ( [], State inner ) ->
             let
                 asked =
                     ask inner step.cmd
@@ -644,11 +976,31 @@ untouched inner =
 
 {-| Asks again with the same query, for a refresh button or after the application
 changed rows on the server (a bulk action). The rows on the screen stay while the
-answer comes.
+answer comes. A list that scrolls keeps its rows too: it asks for the blocks in view
+again (and for the others when they scroll into view), drawn refreshing until their
+answers come; a refresh that fails keeps them as old data with Try again.
 -}
 refresh : State id row -> Step id row
 refresh (State inner) =
-    ask inner Cmd.none
+    refreshInner inner
+
+
+{-| The same query again: a list with pages asks for its page, a list that scrolls
+asks again for the blocks it shows, keeping their rows.
+-}
+refreshInner : Inner id row -> Step id row
+refreshInner inner =
+    case inner.scroll of
+        Just blocks ->
+            moreBlocks
+                { inner
+                    | scroll = Just (Table.refreshBlocks blocks)
+                    , rows = Remote.refresh inner.rows
+                }
+                Cmd.none
+
+        Nothing ->
+            ask inner Cmd.none
 
 
 {-| Takes away every filter: the chips of the filter bar, the column filters and the
@@ -797,7 +1149,7 @@ startSaveView (State before) =
         ( views, cmd ) =
             SavedViews.startSave before.views
     in
-    { state = State { before | views = views }, cmd = Cmd.map ViewsMsg cmd, request = Nothing, save = Nothing }
+    { state = State { before | views = views }, cmd = Cmd.map ViewsMsg cmd, requests = [], save = Nothing }
 
 
 
@@ -1075,7 +1427,9 @@ decode value =
 
 {-| The page of rows, as a `Remote`: loading, failed, the rows, or the rows with the
 note that they are old or being refreshed. Give it to the parts of the page that
-show the rows too.
+show the rows too. In a list that scrolls the table keeps the rows itself, and this is
+only the state of the list (loading, failed, refreshing, old): its rows are the latest
+block that came, not the rows on the screen, so read the state, not the rows.
 -}
 rows : State id row -> Remote (List row)
 rows (State inner) =
@@ -1083,6 +1437,9 @@ rows (State inner) =
 
 
 {-| How many rows match the query in all, from the last answer; 0 before the first.
+In a list that scrolls it is 0 until the server has said the total (or a short block
+has shown where the rows end): with a server that does not count, 0 means "not known
+yet", and the filter bar shows no count.
 -}
 total : State id row -> Int
 total (State inner) =
@@ -1141,7 +1498,8 @@ mapTable change (State before) =
 
 {-| Changes the rows on the screen without asking the server: the row the user just
 edited, as the server accepted it, with no round trip and no flicker. The total, the
-page and the freshness of the rows stay.
+page and the freshness of the rows stay. A list that scrolls holds its rows in the
+table's blocks, which this does not reach: use `refresh` there.
 
     ServerList.mapRows
         (\order ->
@@ -1214,20 +1572,30 @@ target ids (State inner) =
 -- VIEW
 
 
-{-| The table. It gets `Table.server`, the rows, the retry and refresh buttons, the
-count of filters from the filter bar and the button that clears them; give it the rest
-(`Table.columns`, `Table.rowId`, `Table.searchable` ...).
+{-| The table. It gets `Table.server` and the rows (`Table.serverScroll` and the
+blocks in a list that scrolls), the retry and refresh buttons, the count of filters
+from the filter bar and the button that clears them; give it the rest (`Table.columns`,
+`Table.rowId`, `Table.searchable` ...).
 -}
 viewTable : (Msg row -> msg) -> List (Table.Attribute id row msg) -> State id row -> Html msg
 viewTable toMsg attributes (State inner) =
     Table.view (TableMsg >> toMsg)
-        ([ Table.server { total = inner.total }
-         , Table.remote inner.rows
-         , Table.onRetry (toMsg Refresh)
-         , Table.onRefresh (toMsg Refresh)
-         , Table.activeExternalFilters (Rule.conditionCount (FilterBar.rule inner.filterBar))
-         , Table.onResetFilters (toMsg ClearFilters)
-         ]
+        ((case inner.scroll of
+            Just blocks ->
+                [ Table.serverScroll blocks
+                , Table.onRetry (toMsg RetryBlocks)
+                ]
+
+            Nothing ->
+                [ Table.server { total = inner.total }
+                , Table.remote inner.rows
+                , Table.onRetry (toMsg Refresh)
+                ]
+         )
+            ++ [ Table.onRefresh (toMsg Refresh)
+               , Table.activeExternalFilters (Rule.conditionCount (FilterBar.rule inner.filterBar))
+               , Table.onResetFilters (toMsg ClearFilters)
+               ]
             ++ attributes
         )
         inner.table
@@ -1235,7 +1603,9 @@ viewTable toMsg attributes (State inner) =
 
 {-| The filter bar. It gets the match count, in the state of the rows (counting
 while the first answer is on its way, the old count dimmed while a new one is,
-a retry when it failed); give it `FilterBar.fields` and the rest.
+a retry when it failed); give it `FilterBar.fields` and the rest. In a list that scrolls
+the retry asks again for the blocks that failed, and while a server that does not count
+has not shown where the rows end there is no count.
 -}
 viewFilterBar : (Msg row -> msg) -> List (FilterBar.Attribute r msg) -> State id row -> Html msg
 viewFilterBar toMsg attributes (State inner) =
@@ -1247,9 +1617,30 @@ viewFilterBar toMsg attributes (State inner) =
                     Remote.Failed why
 
                 Nothing ->
-                    Remote.map (\_ -> inner.total) inner.rows
+                    case inner.scroll of
+                        Just blocks ->
+                            -- rows came, but a server that does not count has not said
+                            -- the total (and may never): no count, not "counting"
+                            if Table.blocksTotal blocks == Nothing && hasData inner.rows then
+                                Remote.NotAsked
+
+                            else
+                                Remote.map (\_ -> inner.total) inner.rows
+
+                        Nothing ->
+                            Remote.map (\_ -> inner.total) inner.rows
             )
-         , FilterBar.onRetry (toMsg Refresh)
+         , FilterBar.onRetry
+            (toMsg
+                (case inner.scroll of
+                    -- the blocks that failed, not every block
+                    Just _ ->
+                        RetryBlocks
+
+                    Nothing ->
+                        Refresh
+                )
+            )
          ]
             ++ attributes
         )

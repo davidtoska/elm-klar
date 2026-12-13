@@ -11,7 +11,7 @@ import Klar.Locale as Locale
 import Klar.Menu as Menu
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
-import Klar.Table.Blocks exposing (Blocks)
+import Klar.Table.Blocks as Blocks exposing (Blocks)
 import Klar.Table.Types exposing (Attribute(..), Column(..), ColumnId(..), Config, Rows(..), Source(..))
 import Klar.Theme as Theme exposing (Tone)
 
@@ -268,11 +268,26 @@ virtual =
 {-| A server table that scrolls over blocks of rows the application loads as they
 come into view (`Klar.Table.serverScroll`). It draws the rows in view only, has
 no pagination, and its rows come from the blocks (`remote` is not used and
-`server` is turned off, whichever comes first).
+`server` is turned off, whichever comes first). The freshness of its rows (a
+refresh on its way, a refresh that failed) comes from the blocks.
 -}
 serverScroll : Blocks row -> Attribute id row msg
 serverScroll value =
-    Attribute (\config -> { config | blocks = Just value, server = Nothing, virtual = True, paged = False })
+    Attribute
+        (\config ->
+            let
+                freshness =
+                    Blocks.freshness value
+            in
+            { config
+                | blocks = Just value
+                , server = Nothing
+                , virtual = True
+                , paged = False
+                , freshness = freshness
+                , refreshing = Freshness.busy freshness
+            }
+        )
 
 
 {-| Groups the rows of a client table by the text of a column, one level

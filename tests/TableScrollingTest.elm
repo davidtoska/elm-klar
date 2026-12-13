@@ -111,6 +111,19 @@ suite =
                     |> Tuple.second
                     |> List.map (\r -> ( r.offset, r.limit, r.query.page ))
                     |> Expect.equal [ ( 0, 100, 1 ) ]
+        , test "a block's query says the block as a page, for a backend that pages" <|
+            \_ ->
+                let
+                    ( first, requests ) =
+                        Scrolling.blockRequests table start
+
+                    known =
+                        List.foldl (answer 100 (Just 100000)) first requests
+                in
+                Scrolling.blockRequests (restingAt (5000 * 36) 400 table) known
+                    |> Tuple.second
+                    |> List.map (\r -> ( r.offset, r.query.page, r.query.pageSize ))
+                    |> Expect.equal [ ( 4900, 50, 100 ), ( 5000, 51, 100 ) ]
         , test "a block already asked is not asked again, nor one that is loaded" <|
             \_ ->
                 let
@@ -252,6 +265,43 @@ suite =
                         |> Query.fromHtml
                         |> Query.find [ S.class "klar-table__footer-range" ]
                         |> Query.has [ S.text "of at least 200 rows" ]
+            , test "a refresh keeps the rows drawn, the table refreshing" <|
+                \_ ->
+                    let
+                        loaded =
+                            firstBlock (Ok { rows = List.range 0 99, total = Just 5000 })
+
+                        html =
+                            viewBlocks (Tuple.first (Scrolling.blockRequests table (Blocks.refresh loaded))) |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.has [ S.text "10" ]
+                        , \_ -> html |> Query.has [ S.class "klar-table--refreshing" ]
+                        , \_ -> html |> Query.findAll [ S.class "klar-table__row--skeleton" ] |> Query.count (Expect.equal 0)
+                        ]
+                        ()
+            , test "a failed refresh keeps the rows, marked old, with Try again" <|
+                \_ ->
+                    let
+                        loaded =
+                            firstBlock (Ok { rows = List.range 0 99, total = Just 5000 })
+
+                        ( again, requests ) =
+                            Scrolling.blockRequests table (Blocks.refresh loaded)
+
+                        failed =
+                            List.foldl (\r -> Scrolling.gotBlock r (Err (Remote.problem Remote.server))) again requests
+
+                        html =
+                            viewBlocks failed |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.has [ S.text "10" ]
+                        , \_ -> html |> Query.has [ S.class "klar-stale" ]
+                        , \_ -> html |> Query.hasNot [ S.class "klar-table--refreshing" ]
+                        , \_ -> html |> Query.findAll [ S.class "klar-table__failed-text" ] |> Query.count (Expect.equal 0)
+                        ]
+                        ()
             , test "a failed block says which rows, once, with Try again" <|
                 \_ ->
                     let

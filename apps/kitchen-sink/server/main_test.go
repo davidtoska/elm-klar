@@ -278,3 +278,56 @@ func TestIdempotentServerErrorCanBeRetried(t *testing.T) {
 		t.Fatal("a failed attempt must not be stored", w.Code)
 	}
 }
+func TestEventLogBlocksOverAMillionRows(t *testing.T) {
+	a, _ := testApp(t)
+	type block struct {
+		Rows  []eventRow
+		Total int
+	}
+	ask := func(body string) block {
+		t.Helper()
+		w := call(a, "POST", "/api/event-log/query", body)
+		if w.Code != 200 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		var b block
+		if err := json.Unmarshal(w.Body.Bytes(), &b); err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	first := ask(`{"offset":0,"limit":100}`)
+	if first.Total != 1000000 || len(first.Rows) != 100 || first.Rows[0].ID != "EV-0000001" {
+		t.Fatal(first.Total, len(first.Rows), first.Rows[0])
+	}
+	last := ask(`{"offset":999950,"limit":100}`)
+	if len(last.Rows) != 50 || last.Rows[49].ID != "EV-1000000" {
+		t.Fatal(len(last.Rows), last.Rows[len(last.Rows)-1])
+	}
+	newest := ask(`{"offset":0,"limit":10,"sort":[{"field":"seq","descending":true}]}`)
+	if newest.Rows[0].Seq != 1000000 || newest.Rows[1].Seq != 999999 {
+		t.Fatal(newest.Rows[0], newest.Rows[1])
+	}
+	paid := ask(`{"offset":199990,"limit":100,"rule":{"children":[{"field":"kind","operator":"is","values":["paid"]}]}}`)
+	if paid.Total != 200000 || len(paid.Rows) != 10 {
+		t.Fatal(paid.Total, len(paid.Rows))
+	}
+	for _, row := range paid.Rows {
+		if row.Kind != "paid" {
+			t.Fatal(row)
+		}
+	}
+	searched := ask(`{"offset":0,"limit":5,"search":"bergen","rule":{"children":[{"field":"level","operator":"anyOf","values":["error","warning"]}]}}`)
+	for _, row := range searched.Rows {
+		if row.Warehouse != "Bergen" || row.Level == "info" {
+			t.Fatal(row)
+		}
+	}
+	none := ask(`{"offset":0,"limit":100,"search":"nowhere"}`)
+	if none.Total != 0 || len(none.Rows) != 0 {
+		t.Fatal(none)
+	}
+	if w := call(a, "POST", "/api/event-log/query", `{"sort":[{"field":"kind"}]}`); w.Code != 400 {
+		t.Fatal(w.Code)
+	}
+}

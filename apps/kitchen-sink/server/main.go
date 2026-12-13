@@ -109,6 +109,7 @@ func (a app) routes(public string) http.Handler {
 	})
 	mux.HandleFunc("GET /api/orders", a.orders)
 	mux.HandleFunc("POST /api/orders/query", a.queryOrders)
+	mux.HandleFunc("POST /api/event-log/query", a.queryEvents)
 	mux.HandleFunc("GET /api/documents/{id}", a.getDocument)
 	mux.HandleFunc("PUT /api/documents/{id}", a.putDocument)
 	mux.HandleFunc("POST /api/customers", a.idempotent(a.saveCustomer))
