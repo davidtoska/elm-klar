@@ -85,6 +85,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Internal as Internal
 import Klar.Internal.Choice as Choice
 import Klar.Theme as Theme exposing (Size(..))
@@ -348,25 +349,25 @@ view attributes =
             (Field.controlAttributes field
                 ++ [ case mainIndex of
                         Just _ ->
-                            Attr.id (field.id ++ "-group")
+                            Attr.id (FieldConfig.id field ++ "-group")
 
                         Nothing ->
                             -- No radio button can take the focus, so the group
                             -- does, when the error summary moves it here. A
                             -- read-only group with nothing chosen is still
                             -- reached with Tab: the group is then in the tab order.
-                            Attr.id field.id
+                            Attr.id (FieldConfig.id field)
                    , Internal.attrIf (mainIndex == Nothing) (Attr.tabindex (groupTabIndex config isReadOnly))
                    , Internal.cls
                         [ "klar-radio-group"
-                        , if field.error /= Nothing then
+                        , if FieldConfig.error field /= Nothing then
                             "klar-radio-group--invalid"
 
                           else
                             ""
                         ]
                    , Attr.attribute "role" "radiogroup"
-                   , Internal.attrIf (field.label /= Nothing) (Attr.attribute "aria-labelledby" (field.id ++ "-legend"))
+                   , Internal.attrIf (FieldConfig.label field /= Nothing) (Attr.attribute "aria-labelledby" (FieldConfig.id field ++ "-legend"))
                    , Internal.attrIf (isReadOnly && not config.disabled) (Attr.attribute "aria-readonly" "true")
                    ]
             )
@@ -388,24 +389,24 @@ view attributes =
 
 viewLegend : Field.Config -> Html msg
 viewLegend field =
-    case field.label of
+    case FieldConfig.label field of
         Just text ->
             Html.legend
                 [ Internal.cls
                     [ "klar-field__label"
                     , "klar-radio-group__legend"
-                    , if field.labelHidden then
+                    , if FieldConfig.isLabelHidden field then
                         "klar-sr-only"
 
                       else
                         ""
                     ]
-                , Attr.id (field.id ++ "-legend")
+                , Attr.id (FieldConfig.id field ++ "-legend")
                 ]
                 [ Html.text text
-                , Internal.viewIf field.required
+                , Internal.viewIf (FieldConfig.isRequired field)
                     (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
-                , case ( field.required, field.optionalText ) of
+                , case ( FieldConfig.isRequired field, FieldConfig.optionalText field ) of
                     ( False, Just optional ) ->
                         Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]
 
@@ -456,10 +457,10 @@ viewOption config isReadOnly field mainIndex index (Option o) =
     let
         inputId =
             if Just index == mainIndex then
-                field.id
+                FieldConfig.id field
 
             else
-                field.id ++ "-" ++ String.fromInt index
+                FieldConfig.id field ++ "-" ++ String.fromInt index
 
         descriptionId =
             inputId ++ "-description"
@@ -495,7 +496,7 @@ viewOption config isReadOnly field mainIndex index (Option o) =
         [ Html.input
             [ Internal.cls [ "klar-radio__input" ]
             , Attr.type_ "radio"
-            , Attr.name field.id
+            , Attr.name (FieldConfig.id field)
             , Attr.id inputId
 
             -- The value of the option is the application's own: the DOM gets
@@ -529,9 +530,9 @@ the same label but other options are still two groups.
 -}
 ensureId : Config value msg -> Field.Config
 ensureId config =
-    if config.field.id == "" then
+    if FieldConfig.id config.field == "" then
         Field.setId
-            (Choice.groupId "radio" config.field.label (List.map (\(Option o) -> o.label) config.options))
+            (Choice.groupId "radio" (FieldConfig.label config.field) (List.map (\(Option o) -> o.label) config.options))
             config.field
 
     else

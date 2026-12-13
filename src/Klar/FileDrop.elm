@@ -163,6 +163,7 @@ import Html.Keyed as Keyed
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Button as Button
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Format as Format
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
@@ -992,7 +993,7 @@ view toMsg attributes (State state) =
             config.field
                 |> Field.setId state.id
                 |> (\f ->
-                        if f.hint == Nothing then
+                        if FieldConfig.hint f == Nothing then
                             case ruleSummary config of
                                 "" ->
                                     f
@@ -1011,7 +1012,7 @@ view toMsg attributes (State state) =
         -- and the list of files: they say what to choose, so they come first.
         -- The input's aria-describedby points at this paragraph.
         hintBefore =
-            case field.hint of
+            case FieldConfig.hint field of
                 Just text ->
                     [ Html.p
                         [ Internal.cls [ "klar-field__hint", "klar-filedrop__hint" ]
@@ -1025,7 +1026,7 @@ view toMsg attributes (State state) =
     in
     -- stable: the application may show an error after a drop, and the zone must
     -- not move into the wrapper then (the focus is on the file input inside it)
-    Field.view { field | hint = Nothing }
+    Field.view (FieldConfig.withoutHint field)
         (Html.div
             [ Internal.cls
                 [ "klar-filedrop"
@@ -1039,7 +1040,7 @@ view toMsg attributes (State state) =
 
                   else
                     ""
-                , if field.error /= Nothing || hasRejected then
+                , if FieldConfig.error field /= Nothing || hasRejected then
                     "klar-filedrop--invalid"
 
                   else

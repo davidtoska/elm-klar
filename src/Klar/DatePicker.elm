@@ -166,6 +166,7 @@ import Klar.Calendar.Util as Util
 import Klar.Date as Date exposing (Date)
 import Klar.DatePicker.Setup as Setup
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Internal as Internal
@@ -973,7 +974,7 @@ view toMsg attributes (State s) =
                     [ "klar-input"
                     , "klar-input--" ++ Internal.sizeSuffix config.size
                     , "klar-datepicker__box"
-                    , if field.error /= Nothing || config.invalid then
+                    , if FieldConfig.error field /= Nothing || config.invalid then
                         "klar-input--invalid"
 
                       else
@@ -993,7 +994,7 @@ view toMsg attributes (State s) =
                 [ Html.input
                     (Field.controlAttributes field
                         ++ [ Internal.cls [ "klar-input__control" ]
-                           , Internal.attrIf (config.invalid && field.error == Nothing) (Attr.attribute "aria-invalid" "true")
+                           , Internal.attrIf (config.invalid && FieldConfig.error field == Nothing) (Attr.attribute "aria-invalid" "true")
                            , Attr.type_ "text"
                            , Attr.value shown
                            , Attr.placeholder (Maybe.withDefault words.placeholder config.placeholder)
@@ -1065,7 +1066,7 @@ viewPopup toMsg config rules words s =
     in
     Popup.dialog
         { prefix = s.id ++ "-popup"
-        , label = Popup.dialogLabel config.field.label words.dialog
+        , label = Popup.dialogLabel (FieldConfig.label config.field) words.dialog
         , describedBy = Nothing
         , classes = [ "klar-datepicker__popup" ]
         , alignEnd = config.alignEnd

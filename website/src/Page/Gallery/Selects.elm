@@ -142,13 +142,24 @@ isKnownCategory name =
     List.any (\( known, _ ) -> known == name) knownCategories
 
 
-labelOf : List (Option String) -> String -> String
-labelOf options value =
-    options
-        |> List.filter (\opt -> opt.value == value)
+{-| The label an order option shows for an order id, as the application knows it from its own data.
+-}
+orderLabel : String -> String
+orderLabel id =
+    Sample.orders
+        |> List.filter (\order -> orderIdText order.id == id)
         |> List.head
-        |> Maybe.map .label
-        |> Maybe.withDefault value
+        |> Maybe.map (\order -> orderIdText order.id ++ " · " ++ order.customer)
+        |> Maybe.withDefault id
+
+
+countryLabel : String -> String
+countryLabel code =
+    Sample.countries
+        |> List.filter (\country -> countryCodeText country.code == code)
+        |> List.head
+        |> Maybe.map .name
+        |> Maybe.withDefault code
 
 
 {-| An order as the application would store it: its id, and its label from the
@@ -156,7 +167,7 @@ last time the server returned it.
 -}
 savedOrder : String -> Option String
 savedOrder id =
-    Select.option id (labelOf orderOptions id)
+    Select.option id (orderLabel id)
 
 
 {-| What a failed request looks like in the demos that show a value whose
@@ -582,11 +593,11 @@ autoView id locale model attributes =
     Autocomplete.view (AutoMsg id) (Autocomplete.locale locale :: attributes) (autoState id model)
 
 
-valueCaption : List (Option String) -> Maybe String -> Html msg
-valueCaption options value =
+valueCaption : (String -> String) -> Maybe String -> Html msg
+valueCaption labelOf value =
     case value of
         Just v ->
-            Text.caption ("Selected value: " ++ v ++ " (" ++ labelOf options v ++ ")")
+            Text.caption ("Selected value: " ++ v ++ " (" ++ labelOf v ++ ")")
 
         Nothing ->
             Text.caption "No value selected"
@@ -667,7 +678,7 @@ basics playground locale model =
                                 ]
                             )
                         )
-                    , valueCaption countryOptions (Select.value (selectState "sel-basic" model))
+                    , valueCaption countryLabel (Select.value (selectState "sel-basic" model))
                     ]
                 ]
             )
@@ -1155,7 +1166,7 @@ largeLists playground locale model =
                                 ]
                             )
                         )
-                    , valueCaption orderOptions (Select.value (selectState "sel-orders" model))
+                    , valueCaption orderLabel (Select.value (selectState "sel-orders" model))
                     ]
                 ]
             )
@@ -1337,7 +1348,7 @@ serverSearch playground locale model =
                                     ]
                                 )
                             )
-                        , valueCaption orderOptions (Select.value server)
+                        , valueCaption orderLabel (Select.value server)
                         ]
                     , Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
                         [ multiView "multi-server"

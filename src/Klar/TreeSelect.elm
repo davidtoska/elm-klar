@@ -172,6 +172,7 @@ import Json.Decode as Decode
 import Klar.Button as Button
 import Klar.Checkbox as Checkbox
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
@@ -2075,7 +2076,7 @@ viewControl toMsg config field t env data =
 
               else
                 ""
-            , if field.error /= Nothing then
+            , if FieldConfig.error field /= Nothing then
                 "klar-input--invalid"
 
               else
@@ -2662,7 +2663,7 @@ viewTree toMsg config t env data cache highlighted _ =
                 [ Internal.cls [ "klar-select__list", "klar-tree-select__tree" ]
                 , Attr.attribute "role" "tree"
                 , Internal.attrIf data.multiple (Attr.attribute "aria-multiselectable" "true")
-                , Internal.attrMaybe (Attr.attribute "aria-label") config.field.label
+                , Internal.attrMaybe (Attr.attribute "aria-label") (FieldConfig.label config.field)
 
                 -- dragging the scrollbar must not take focus from the search box
                 , Internal.onMouseDownPrevent (toMsg NoOp)

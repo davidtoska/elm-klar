@@ -194,7 +194,7 @@ listsTests =
                     s =
                         Lists.buildSource ids [ Option.option 1 "First", Option.option 1 "Second", Option.option 2 "Other" ]
                 in
-                Expect.equal [ "First", "Other" ] (s.items |> Array.toList |> List.map (.option >> .label))
+                Expect.equal [ "First", "Other" ] (s.items |> Array.toList |> List.map (.option >> Option.label))
         , test "Available is the source without what is chosen, in the order of the source" <|
             \_ ->
                 Lists.availableRows source (Set.fromList [ "2", "5" ]) []
@@ -398,7 +398,7 @@ lazyInvariants =
 
                     -- an item chosen from the code (not moved) can be disabled
                     start =
-                        Array.toList s.items |> List.filter (\i -> i.option.disabled) |> List.map (\i -> { key = i.key, id = i.option.value, label = Nothing })
+                        Array.toList s.items |> List.filter (\i -> Option.isDisabled i.option) |> List.map (\i -> { key = i.key, id = Option.value i.option, label = Nothing })
 
                     chosen =
                         List.foldl (apply MovedOrder s) start ops
@@ -406,7 +406,7 @@ lazyInvariants =
                     ( kept, _ ) =
                         Lists.removeFrom s (Set.fromList (List.map .key chosen)) chosen
                 in
-                Expect.equal (List.length start) (List.length (List.filter (\c -> Dict.get c.key s.byKey |> Maybe.map (.option >> .disabled) |> Maybe.withDefault False) kept))
+                Expect.equal (List.length start) (List.length (List.filter (\c -> Dict.get c.key s.byKey |> Maybe.map (.option >> Option.isDisabled) |> Maybe.withDefault False) kept))
         , fuzz (Fuzz.listOfLengthBetween 0 20 (Fuzz.intRange 0 5)) "type-ahead only ever answers with a row that starts with the letters" <|
             \codes ->
                 let

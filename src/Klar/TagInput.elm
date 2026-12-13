@@ -133,6 +133,7 @@ import Html.Events as Events
 import Html.Keyed as Keyed
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.TextField as TextField
@@ -800,7 +801,7 @@ view toMsg attributes (State state) =
                             Just refusal_
 
                         Nothing ->
-                            config.field.error
+                            FieldConfig.error config.field
                     )
 
         inactive =
@@ -840,7 +841,7 @@ view toMsg attributes (State state) =
                     [ "klar-input"
                     , "klar-input--" ++ Internal.sizeSuffix config.size
                     , "klar-taginput"
-                    , if field.error /= Nothing then
+                    , if FieldConfig.error field /= Nothing then
                         "klar-input--invalid"
 
                       else
@@ -868,7 +869,7 @@ view toMsg attributes (State state) =
                   , Keyed.node "div"
                         [ Internal.cls [ "klar-taginput__tags" ]
                         , Attr.attribute "role" "list"
-                        , Internal.attrIf (field.label /= Nothing) (Attr.attribute "aria-labelledby" (Field.labelId field))
+                        , Internal.attrIf (FieldConfig.label field /= Nothing) (Attr.attribute "aria-labelledby" (Field.labelId field))
                         ]
                         chips
                   )

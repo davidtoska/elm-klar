@@ -33,7 +33,7 @@ searched again and again, do that once with `index` and ask the result with
 
 import Klar.Internal as Internal
 import Klar.Internal.Fuzzy as Fuzzy
-import Klar.Select.Option exposing (Option)
+import Klar.Select.Option as Option exposing (Option)
 
 
 
@@ -82,7 +82,7 @@ one go, which is much faster than normalizing thousands of short strings.
 
     Option.index suppliers
         |> Option.rank "berlin"
-        |> List.map (.option >> .label)
+        |> List.map (.option >> Option.label)
 
 -}
 index : List (Option id) -> Index id
@@ -92,7 +92,7 @@ index options =
             List.length options
 
         labels =
-            normalize (String.join separator (List.map .label options))
+            normalize (String.join separator (List.map Option.label options))
 
         extras =
             normalize (String.join separator (List.map extraText options))
@@ -154,7 +154,7 @@ prices in it would make a search for a word such as "stock" match every row.
 -}
 extraText : Option id -> String
 extraText opt =
-    case ( opt.description, opt.keywords ) of
+    case ( Option.description opt, Option.keywords opt ) of
         ( Nothing, [] ) ->
             ""
 
@@ -166,7 +166,7 @@ entry : Option id -> Entry id
 entry opt =
     let
         label =
-            normalize opt.label
+            normalize (Option.label opt)
 
         extra =
             normalize (extraText opt)
@@ -377,7 +377,7 @@ labelMatches : List Word -> Option id -> Bool
 labelMatches words opt =
     let
         label =
-            normalize opt.label
+            normalize (Option.label opt)
     in
     scoreText words label (wordForm label) /= Nothing
 
@@ -407,4 +407,4 @@ it to see whether the typed text is one of its suggestions.
 -}
 isExactMatch : String -> Option id -> Bool
 isExactMatch query opt =
-    normalize (String.trim opt.label) == normalize (String.trim query)
+    normalize (String.trim (Option.label opt)) == normalize (String.trim query)

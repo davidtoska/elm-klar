@@ -146,6 +146,7 @@ import Json.Decode as Decode
 import Klar.Button as Button
 import Klar.Checkbox as Checkbox
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
@@ -157,6 +158,7 @@ import Klar.Picking.View as View
 import Klar.Remote as Remote exposing (Remote(..))
 import Klar.Search as Search
 import Klar.Select exposing (Option)
+import Klar.Select.Option as Option
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Transfer.Lists as Lists exposing (Chosen, PaneRow, Source)
 import Klar.VirtualList as VirtualList
@@ -371,7 +373,7 @@ labelOf : String -> Data id -> Maybe String
 labelOf key data =
     data.cache
         |> Maybe.andThen (\cache -> Dict.get key cache.source.byKey)
-        |> Maybe.map (\item -> item.option.label)
+        |> Maybe.map (\item -> Option.label item.option)
 
 
 {-| Removes everything from "Chosen": `values` is empty again, without regard to
@@ -437,7 +439,7 @@ rebuild env data =
                 (\c ->
                     case Dict.get c.key source.byKey of
                         Just item ->
-                            { c | label = Just item.option.label }
+                            { c | label = Just (Option.label item.option) }
 
                         Nothing ->
                             c
@@ -652,7 +654,7 @@ advance msg data0 =
                         current
                         (Array.map
                             (\row ->
-                                if row.option.disabled then
+                                if Option.isDisabled row.option then
                                     ""
 
                                 else
@@ -771,7 +773,7 @@ rearrange placement env data =
                             what =
                                 case ( keys, Array.get i (rowsOf ChosenSide moved) ) of
                                     ( [ _ ], Just row ) ->
-                                        t.movedToPlace row.option.label (i + 1) count
+                                        t.movedToPlace (Option.label row.option) (i + 1) count
 
                                     _ ->
                                         t.movedManyToPlace (List.length keys) (i + 1) count
@@ -794,7 +796,7 @@ rearrange placement env data =
 
 rowIsEnabled : PaneRow id -> Bool
 rowIsEnabled row =
-    not row.option.disabled
+    not (Option.isDisabled row.option)
 
 
 {-| The keys of the rows of a list that can be marked and moved.
@@ -1163,7 +1165,7 @@ transfer env side keys data =
                         next =
                             Lists.moveIn env.order source items data.chosen
                     in
-                    ( next, List.filter (\item -> not item.option.disabled) items |> List.map .key |> Set.fromList |> Set.size )
+                    ( next, List.filter (\item -> not (Option.isDisabled item.option)) items |> List.map .key |> Set.fromList |> Set.size )
 
                 ChosenSide ->
                     let
@@ -1576,7 +1578,7 @@ view toMsg attributes (State data) =
     Field.viewGroup field
         (Html.fieldset
             (Field.describedByAttributes field
-                ++ [ Attr.id (field.id ++ "-group")
+                ++ [ Attr.id (FieldConfig.id field ++ "-group")
                    , Internal.cls
                         [ "klar-transfer"
                         , if config.disabled then
@@ -1584,14 +1586,14 @@ view toMsg attributes (State data) =
 
                           else
                             ""
-                        , if field.error /= Nothing then
+                        , if FieldConfig.error field /= Nothing then
                             "klar-transfer--invalid"
 
                           else
                             ""
                         ]
                    , Attr.attribute "role" "group"
-                   , Internal.attrIf (field.label /= Nothing) (Attr.attribute "aria-labelledby" (Field.labelId field))
+                   , Internal.attrIf (FieldConfig.label field /= Nothing) (Attr.attribute "aria-labelledby" (Field.labelId field))
                    ]
                 ++ (if fresh then
                         []
@@ -1644,13 +1646,13 @@ view toMsg attributes (State data) =
 
 viewLegend : Field.Config -> Html msg
 viewLegend field =
-    case field.label of
+    case FieldConfig.label field of
         Just text ->
             Html.legend
                 [ Internal.cls
                     [ "klar-field__label"
                     , "klar-transfer__legend"
-                    , if field.labelHidden then
+                    , if FieldConfig.isLabelHidden field then
                         "klar-sr-only"
 
                       else
@@ -1659,9 +1661,9 @@ viewLegend field =
                 , Attr.id (Field.labelId field)
                 ]
                 [ Html.text text
-                , Internal.viewIf field.required
+                , Internal.viewIf (FieldConfig.isRequired field)
                     (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
-                , case ( field.required, field.optionalText ) of
+                , case ( FieldConfig.isRequired field, FieldConfig.optionalText field ) of
                     ( False, Just optional ) ->
                         Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]
 
@@ -1996,13 +1998,13 @@ viewLoading t =
 
 unknownLabel : Config id msg -> Texts -> PaneRow id -> String
 unknownLabel config t row =
-    if row.option.label /= "" then
-        row.option.label
+    if Option.label row.option /= "" then
+        Option.label row.option
 
     else
         case config.valueText of
             Just toText ->
-                toText row.option.value
+                toText (Option.value row.option)
 
             Nothing ->
                 case config.items of
@@ -2029,7 +2031,7 @@ viewRow rc index row =
             rc.cursorKey == Just row.key
 
         disabledRow =
-            row.option.disabled
+            Option.isDisabled row.option
 
         query =
             pick rc.side rc.data.queries
@@ -2039,13 +2041,13 @@ viewRow rc index row =
 
         text =
             if row.known then
-                row.option.label
+                Option.label row.option
 
             else
                 unknownLabel rc.config rc.t row
 
         tooltip =
-            case row.option.description of
+            case Option.description row.option of
                 Just description ->
                     text ++ " – " ++ description
 
@@ -2111,7 +2113,7 @@ viewRow rc index row =
         )
         [ Html.span [ Internal.cls [ "klar-select__checkbox" ], Attr.attribute "aria-hidden" "true" ]
             [ Checkbox.view [ Checkbox.checked isMarked, Checkbox.disabled disabledRow ] ]
-        , Internal.viewMaybe (\icon -> Html.span [ Internal.cls [ "klar-select__option-icon" ] ] [ Icon.view icon ]) row.option.icon
+        , Internal.viewMaybe (\icon -> Html.span [ Internal.cls [ "klar-select__option-icon" ] ] [ Icon.view icon ]) (Option.icon row.option)
         , Html.span [ Internal.cls [ "klar-select__option-label" ] ]
             (if row.known then
                 Search.highlight query text
@@ -2121,7 +2123,7 @@ viewRow rc index row =
             )
         , Internal.viewMaybe
             (\description -> Html.span [ Internal.cls [ "klar-select__option-description" ] ] [ Html.text description ])
-            row.option.description
+            (Option.description row.option)
         ]
 
 

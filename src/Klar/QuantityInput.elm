@@ -80,6 +80,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
@@ -417,11 +418,11 @@ validate c catalogue (State state) =
         Err (pick "Finish entering the number" "Skriv ferdig tallet")
 
     else if text == "" then
-        if c.field.required then
+        if FieldConfig.isRequired c.field then
             Err (pick "Enter a quantity" "Oppgi en mengde")
 
         else
-            Maybe.map Err c.field.error |> Maybe.withDefault (Ok Nothing)
+            Maybe.map Err (FieldConfig.error c.field) |> Maybe.withDefault (Ok Nothing)
 
     else if String.endsWith "." text || String.endsWith "," text then
         Err (pick "Finish entering the number" "Skriv ferdig tallet")
@@ -452,7 +453,7 @@ validate c catalogue (State state) =
                                     Err message
 
                                 Nothing ->
-                                    case c.field.error of
+                                    case FieldConfig.error c.field of
                                         Just message ->
                                             Err message
 
@@ -482,16 +483,16 @@ view toMsg attributes catalogue state_ =
                         Just message
 
                     else
-                        c.field.error
+                        FieldConfig.error c.field
 
                 Ok _ ->
-                    c.field.error
+                    FieldConfig.error c.field
 
         baseField =
             c.field |> Field.setId state.id |> Field.setError problem
 
         field =
-            if baseField.label == Nothing then
+            if FieldConfig.label baseField == Nothing then
                 Field.setLabel (pick "Quantity" "Mengde") baseField
 
             else
@@ -501,14 +502,14 @@ view toMsg attributes catalogue state_ =
             List.any (\(Unit option) -> Just (Ids.toKey catalogue.ids option.id) == state.unit) catalogue.units
 
         unitName =
-            pick "Unit for " "Enhet for " ++ Maybe.withDefault (pick "quantity" "mengde") field.label
+            pick "Unit for " "Enhet for " ++ Maybe.withDefault (pick "quantity" "mengde") (FieldConfig.label field)
 
         select =
             Html.select
                 ([ Attr.id (state.id ++ "-unit"), Internal.cls [ "klar-quantity__unit" ], Attr.attribute "aria-label" unitName, Attr.disabled (c.disabled || c.readOnly), Attr.value (Maybe.map ((++) "unit:") state.unit |> Maybe.withDefault ""), Events.onInput (UnitPicked >> toMsg), Events.onBlur (toMsg Blurred), Internal.attrMaybe (Attr.name << (\text -> text ++ "-unit")) c.name ]
                     ++ Field.describedByAttributes field
                     ++ [ Internal.attrIf (problem /= Nothing) (Attr.attribute "aria-invalid" "true")
-                       , Internal.attrIf (field.required || String.trim state.raw /= "") (Attr.attribute "aria-required" "true")
+                       , Internal.attrIf (FieldConfig.isRequired field || String.trim state.raw /= "") (Attr.attribute "aria-required" "true")
                        ]
                 )
                 ((if state.unit /= Nothing && not known then

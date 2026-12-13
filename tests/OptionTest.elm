@@ -17,13 +17,15 @@ import Fuzz exposing (Fuzzer)
 import Html
 import Html.Attributes as Attr
 import Json.Encode as Encode
-import Klar.Icon as Icon
+import Klar.Color exposing (Color)
+import Klar.Icon as Icon exposing (Icon)
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Search as Search
 import Klar.Select as Select
 import Klar.Select.Match as Match
 import Klar.Select.Option as Option exposing (Option)
 import Klar.Select.Popup as Popup exposing (Move(..), Outcome(..), Row(..))
+import Klar.Theme exposing (Tone)
 import Test exposing (Test, describe, fuzz, fuzz2, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -117,7 +119,105 @@ suppliers =
 
 values : List (Option String) -> List String
 values =
-    List.map .value
+    List.map Option.value
+
+
+{-| Every field of an option, read through the accessors, to compare whole options.
+-}
+fields :
+    Option id
+    ->
+        { value : id
+        , label : String
+        , description : Maybe String
+        , group : Maybe String
+        , disabled : Bool
+        , icon : Maybe Icon
+        , tone : Maybe Tone
+        , color : Maybe Color
+        , keywords : List String
+        , meta : Maybe String
+        }
+fields opt =
+    { value = Option.value opt
+    , label = Option.label opt
+    , description = Option.description opt
+    , group = Option.group opt
+    , disabled = Option.isDisabled opt
+    , icon = Option.icon opt
+    , tone = Option.tone opt
+    , color = Option.color opt
+    , keywords = Option.keywords opt
+    , meta = Option.meta opt
+    }
+
+
+{-| Changes some fields of an option: reads them all, changes the record and builds the
+option again with the public builders.
+-}
+withFields :
+    ({ value : id
+     , label : String
+     , description : Maybe String
+     , group : Maybe String
+     , disabled : Bool
+     , icon : Maybe Icon
+     , tone : Maybe Tone
+     , color : Maybe Color
+     , keywords : List String
+     , meta : Maybe String
+     }
+     ->
+        { value : b
+        , label : String
+        , description : Maybe String
+        , group : Maybe String
+        , disabled : Bool
+        , icon : Maybe Icon
+        , tone : Maybe Tone
+        , color : Maybe Color
+        , keywords : List String
+        , meta : Maybe String
+        }
+    )
+    -> Option id
+    -> Option b
+withFields change opt =
+    let
+        f =
+            change (fields opt)
+
+        when maybe builder =
+            maybe |> Maybe.map builder |> Maybe.withDefault identity
+    in
+    Option.option f.value f.label
+        |> when f.description Option.withDescription
+        |> when f.group Option.withGroup
+        |> when f.icon Option.withIcon
+        |> when f.meta Option.withMeta
+        |> when f.tone Option.withTone
+        |> when f.color Option.withColor
+        |> Option.withKeywords f.keywords
+        |> (if f.disabled then
+                Option.disabledOption
+
+            else
+                identity
+           )
+
+
+{-| The option with the label "First".
+-}
+labelledFirst : Option id -> Option id
+labelledFirst =
+    withFields (\f -> { f | label = "First" })
+
+
+{-| The option without its group.
+-}
+noGroup : Option id -> Option id
+noGroup =
+    withFields (\f -> { f | group = Nothing })
 
 
 {-| An option that is only a label.
@@ -140,17 +240,52 @@ buildingTests =
     describe "building options"
         [ check "an option has a value and a label and nothing else"
             { value = "acme", label = "Acme Supplies", description = Nothing, group = Nothing, disabled = False, icon = Nothing, tone = Nothing, color = Nothing, keywords = [], meta = Nothing }
-            plain
-        , check "withDescription" { plain | description = Just "Berlin" } (Option.withDescription "Berlin" plain)
-        , check "a second description replaces the first" (Just "Hamburg") (plain |> Option.withDescription "Berlin" |> Option.withDescription "Hamburg" |> .description)
-        , check "withGroup" { plain | group = Just "Preferred" } (Option.withGroup "Preferred" plain)
-        , check "a second group replaces the first" (Just "Other") (plain |> Option.withGroup "Preferred" |> Option.withGroup "Other" |> .group)
-        , check "withIcon" { plain | icon = Just Icon.tag } (Option.withIcon Icon.tag plain)
-        , check "withKeywords" { plain | keywords = [ "acme corp", "ac" ] } (Option.withKeywords [ "acme corp", "ac" ] plain)
-        , check "calling withKeywords again adds to the keywords" [ "a", "b", "c" ] (plain |> Option.withKeywords [ "a" ] |> Option.withKeywords [ "b", "c" ] |> .keywords)
+            (fields plain)
+        , check "withDescription"
+            (let
+                f =
+                    fields plain
+             in
+             { f | description = Just "Berlin" }
+            )
+            (fields (Option.withDescription "Berlin" plain))
+        , check "a second description replaces the first" (Just "Hamburg") (plain |> Option.withDescription "Berlin" |> Option.withDescription "Hamburg" |> Option.description)
+        , check "withGroup"
+            (let
+                f =
+                    fields plain
+             in
+             { f | group = Just "Preferred" }
+            )
+            (fields (Option.withGroup "Preferred" plain))
+        , check "a second group replaces the first" (Just "Other") (plain |> Option.withGroup "Preferred" |> Option.withGroup "Other" |> Option.group)
+        , check "withIcon"
+            (let
+                f =
+                    fields plain
+             in
+             { f | icon = Just Icon.tag }
+            )
+            (fields (Option.withIcon Icon.tag plain))
+        , check "withKeywords"
+            (let
+                f =
+                    fields plain
+             in
+             { f | keywords = [ "acme corp", "ac" ] }
+            )
+            (fields (Option.withKeywords [ "acme corp", "ac" ] plain))
+        , check "calling withKeywords again adds to the keywords" [ "a", "b", "c" ] (plain |> Option.withKeywords [ "a" ] |> Option.withKeywords [ "b", "c" ] |> Option.keywords)
         , check "no keywords change nothing" plain (Option.withKeywords [] plain)
-        , check "disabledOption" { plain | disabled = True } (Option.disabledOption plain)
-        , check "disabling twice is disabling" True (plain |> Option.disabledOption |> Option.disabledOption |> .disabled)
+        , check "disabledOption"
+            (let
+                f =
+                    fields plain
+             in
+             { f | disabled = True }
+            )
+            (fields (Option.disabledOption plain))
+        , check "disabling twice is disabling" True (plain |> Option.disabledOption |> Option.disabledOption |> Option.isDisabled)
         , check "the value is not changed by any of them"
             "acme"
             (plain
@@ -159,9 +294,9 @@ buildingTests =
                 |> Option.withIcon Icon.tag
                 |> Option.withKeywords [ "k" ]
                 |> Option.disabledOption
-                |> .value
+                |> Option.value
             )
-        , check "all together" { value = "acme", label = "Acme Supplies", description = Just "Berlin", group = Just "Preferred", disabled = False, icon = Nothing, tone = Nothing, color = Nothing, keywords = [], meta = Nothing } acme
+        , check "all together" { value = "acme", label = "Acme Supplies", description = Just "Berlin", group = Just "Preferred", disabled = False, icon = Nothing, tone = Nothing, color = Nothing, keywords = [], meta = Nothing } (fields acme)
         , check "the order of the with functions does not matter"
             (plain |> Option.withDescription "d" |> Option.withGroup "g" |> Option.withKeywords [ "k" ] |> Option.disabledOption)
             (plain |> Option.disabledOption |> Option.withKeywords [ "k" ] |> Option.withGroup "g" |> Option.withDescription "d")
@@ -472,7 +607,7 @@ rankingTests =
             [ check "berlin finds Acme Supplies"
                 [ "Acme Supplies" ]
                 (Match.filter "berlin" [ Option.option "acme" "Acme Supplies" |> Option.withDescription "Berlin" |> Option.withGroup "Preferred", Option.option "globex" "Globex" |> Option.withKeywords [ "Globex Corporation" ], Option.option "initech" "Initech" |> Option.disabledOption ]
-                    |> List.map .label
+                    |> List.map Option.label
                 )
             ]
         , describe "the best match first"
@@ -525,7 +660,7 @@ rankingTests =
         , describe "rank gives the entries"
             [ check "the options of the entries"
                 [ "acme", "soylent" ]
-                (Match.index suppliers |> Match.rank "berlin" |> List.map (.option >> .value))
+                (Match.index suppliers |> Match.rank "berlin" |> List.map (.option >> Option.value))
             , check "an empty query keeps all the entries" 6 (Match.index suppliers |> Match.rank "" |> List.length)
             , check "a query of spaces too" 6 (Match.index suppliers |> Match.rank "   " |> List.length)
             , check "an empty index has no entries" 0 (Match.index [] |> Match.rank "acme" |> List.length)
@@ -570,7 +705,7 @@ indexTests =
         , check "an empty description is no extra text"
             ( "", "" )
             (Match.index [ Option.option "v" "x" |> Option.withDescription "" ] |> List.map (\e -> ( e.extra, e.extraWords )) |> List.head |> Maybe.withDefault ( "?", "?" ))
-        , check "the entries are in the order of the options" (values suppliers) (Match.index suppliers |> List.map (.option >> .value))
+        , check "the entries are in the order of the options" (values suppliers) (Match.index suppliers |> List.map (.option >> Option.value))
         , check "the options are the ones that were given" suppliers (Match.index suppliers |> List.map .option)
         , check "a label with the control character that joins the texts does not mix the entries up"
             (List.concatMap (\o -> Match.index [ o ]) mixed)
@@ -611,7 +746,16 @@ optionFuzzer : Fuzzer (Option String)
 optionFuzzer =
     Fuzz.map5
         (\label description group keywords disabled ->
-            { value = "", label = label, description = description, group = group, disabled = disabled, icon = Nothing, tone = Nothing, color = Nothing, keywords = keywords, meta = Nothing }
+            Option.option "" label
+                |> (description |> Maybe.map Option.withDescription |> Maybe.withDefault identity)
+                |> (group |> Maybe.map Option.withGroup |> Maybe.withDefault identity)
+                |> Option.withKeywords keywords
+                |> (if disabled then
+                        Option.disabledOption
+
+                    else
+                        identity
+                   )
         )
         textFuzzer
         (Fuzz.maybe textFuzzer)
@@ -623,7 +767,7 @@ optionFuzzer =
 optionsFuzzer : Fuzzer (List (Option String))
 optionsFuzzer =
     Fuzz.listOfLengthBetween 0 8 optionFuzzer
-        |> Fuzz.map (List.indexedMap (\i opt -> { opt | value = "v" ++ String.fromInt i }))
+        |> Fuzz.map (List.indexedMap (\i opt -> withFields (\f -> { f | value = "v" ++ String.fromInt i }) opt))
 
 
 queryFuzzer : Fuzzer String
@@ -722,14 +866,14 @@ matchingProperties =
             \opt ->
                 let
                     single =
-                        { opt | label = "Initech" }
+                        withFields (\f -> { f | label = "Initech" }) opt
                 in
                 Expect.equal (Just 0) (Match.score "initech" single)
         , fuzz2 queryFuzzer optionFuzzer "labelMatches means the score without the description is something" <|
             \query opt ->
                 let
                     plain =
-                        { opt | description = Nothing, keywords = [] }
+                        withFields (\f -> { f | description = Nothing, keywords = [] }) opt
                 in
                 Match.labelMatches (Match.prepare query) opt
                     |> Expect.equal (Match.score query plain /= Nothing)
@@ -740,11 +884,11 @@ uniqueValues : List (Option String) -> List String
 uniqueValues options =
     List.foldl
         (\opt seen ->
-            if List.member opt.value seen then
+            if List.member (Option.value opt) seen then
                 seen
 
             else
-                opt.value :: seen
+                Option.value opt :: seen
         )
         []
         options
@@ -808,7 +952,7 @@ groupTests =
             Option.option "n2" "N2"
 
         unnamed =
-            { n2 | group = Just "" }
+            withFields (\f -> { f | group = Just "" }) n2
     in
     describe "groups in the rows"
         [ check "options without groups are rows without headings" [ Item 1 n1, Item 2 n2 ] (rowList (rowsOf [ n1, n2 ] ""))
@@ -911,8 +1055,8 @@ rowTests =
                 )
             , check "a query that is spaces around words" (rowList (rowsOf suppliers "hool")) (rowList (rowsOf suppliers "  hool  "))
             , check "without groups the matches are in the order of the ranking"
-                [ Item 1 { umbrella | group = Nothing }, Item 2 { acme | group = Nothing } ]
-                (rowList (rowsOf [ { acme | group = Nothing }, { umbrella | group = Nothing } ] "u"))
+                [ Item 1 (noGroup umbrella), Item 2 (noGroup acme) ]
+                (rowList (rowsOf [ noGroup acme, noGroup umbrella ] "u"))
             , check "an index is built for a query, from all the options" (Just (Match.index suppliers)) (Popup.build Nothing { options = suppliers, filterLocally = True, creatable = False } "a").index
             , check "and an index that is given is kept, with or without a query"
                 (Just [])
@@ -974,7 +1118,7 @@ rowTests =
             ]
         , describe "finding rows"
             [ check "an option by value" (Just globex) (Popup.findByValue "globex" suppliers)
-            , check "the first of options with the same value" (Just { hooli | label = "First" }) (Popup.findByValue "hooli" [ { hooli | label = "First" }, hooli ])
+            , check "the first of options with the same value" (Just (labelledFirst hooli)) (Popup.findByValue "hooli" [ labelledFirst hooli, hooli ])
             , check "no such value" Nothing (Popup.findByValue "nobody" suppliers)
             , check "no options" Nothing (Popup.findByValue "globex" [])
             , check "the row of an option, headings and all" (Just 4) (Popup.indexOfValue "acme" (rowsOf suppliers ""))
@@ -1075,7 +1219,7 @@ rowProperties =
                     items =
                         rowList rows |> List.filterMap itemPair
                 in
-                Expect.equal ( List.range 1 rows.matchCount, values rows.matched ) ( List.map Tuple.first items, List.map (Tuple.second >> .value) items )
+                Expect.equal ( List.range 1 rows.matchCount, values rows.matched ) ( List.map Tuple.first items, List.map (Tuple.second >> Option.value) items )
         , fuzz2 queryFuzzer optionsFuzzer "a heading is followed by items of that group, and nothing without a group follows a heading" <|
             \query options ->
                 let
@@ -1085,7 +1229,7 @@ rowProperties =
                                 ( Just name, ok && current /= Just name )
 
                             Item _ opt ->
-                                ( current, ok && Maybe.withDefault "" opt.group == Maybe.withDefault "" current )
+                                ( current, ok && Maybe.withDefault "" (Option.group opt) == Maybe.withDefault "" current )
 
                             Create _ _ ->
                                 ( current, ok )
@@ -1283,7 +1427,7 @@ navigationProperties =
                     False
 
                 Just (Item _ opt) ->
-                    not opt.disabled
+                    not (Option.isDisabled opt)
 
                 Just (Create _ _) ->
                     True
@@ -1853,7 +1997,7 @@ viewRowTests =
                 \_ -> item { rowConfig | highlighted = Just 2 } acme |> rootLacks [ Selector.class "klar-select__option--highlighted" ]
             , test "is selected when the application says so" <|
                 \_ ->
-                    item { rowConfig | isSelected = \opt -> opt.value == "acme" } acme
+                    item { rowConfig | isSelected = \opt -> Option.value opt == "acme" } acme
                         |> Expect.all
                             [ root [ Selector.attribute (Attr.attribute "aria-selected" "true"), Selector.class "klar-select__option--selected" ]
                             , Query.find [ Selector.class "klar-select__check" ] >> Query.has [ Selector.class "klar-icon" ]

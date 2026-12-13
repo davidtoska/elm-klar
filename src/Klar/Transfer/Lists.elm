@@ -31,7 +31,7 @@ import Dict exposing (Dict)
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Picking as Picking
 import Klar.Search as Search
-import Klar.Select.Option exposing (Option)
+import Klar.Select.Option as Option exposing (Option)
 import Set exposing (Set)
 
 
@@ -63,7 +63,7 @@ buildSource ids options =
                 (\option ( items, dict, places ) ->
                     let
                         key =
-                            Ids.toKey ids option.value
+                            Ids.toKey ids (Option.value option)
                     in
                     if Dict.member key dict then
                         ( items, dict, places )
@@ -73,10 +73,10 @@ buildSource ids options =
                             item =
                                 { key = key
                                 , option = option
-                                , labelNorm = Search.normalize option.label
+                                , labelNorm = Search.normalize (Option.label option)
                                 , haystack =
                                     Search.normalize
-                                        (String.join " " (option.label :: Maybe.withDefault "" option.description :: option.keywords))
+                                        (String.join " " (Option.label option :: Maybe.withDefault "" (Option.description option) :: Option.keywords option))
                                 }
                         in
                         ( item :: items, Dict.insert key item dict, Dict.insert key (Dict.size places) places )
@@ -182,18 +182,8 @@ chosenRows source chosen words =
 
 
 unknownOption : id -> String -> Option id
-unknownOption id text =
-    { value = id
-    , label = text
-    , description = Nothing
-    , group = Nothing
-    , disabled = False
-    , icon = Nothing
-    , tone = Nothing
-    , color = Nothing
-    , keywords = []
-    , meta = Nothing
-    }
+unknownOption stored text =
+    Option.option stored text
 
 
 {-| Puts the chosen list in the order: the order of the source, with the ids the
@@ -238,11 +228,11 @@ moveIn order source items chosen =
         ( _, fresh ) =
             List.foldl
                 (\item ( seen, kept ) ->
-                    if item.option.disabled || Set.member item.key seen then
+                    if Option.isDisabled item.option || Set.member item.key seen then
                         ( seen, kept )
 
                     else
-                        ( Set.insert item.key seen, { key = item.key, id = item.option.value, label = Just item.option.label } :: kept )
+                        ( Set.insert item.key seen, { key = item.key, id = Option.value item.option, label = Just (Option.label item.option) } :: kept )
                 )
                 ( have, [] )
                 items
@@ -260,7 +250,7 @@ removeFrom source keys chosen =
         locked c =
             case Dict.get c.key source.byKey of
                 Just item ->
-                    item.option.disabled
+                    Option.isDisabled item.option
 
                 Nothing ->
                     False

@@ -37,6 +37,7 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
 import Klar.RuleBuilder as RuleBuilder
 import Klar.Select as Select
+import Klar.Select.Option as Option
 import Klar.Stepper as Stepper
 import Klar.Switch as Switch
 import Klar.TagInput as TagInput
@@ -3987,15 +3988,15 @@ radio ((View view) as bound) ((Field field) as handle) options attributes =
 
 radioOption : (Maybe id -> Raw) -> Select.Option id -> Radio.Option String
 radioOption toRaw choice_ =
-    Radio.option (keyOf toRaw (Just choice_.value)) choice_.label
-        |> (case choice_.description of
+    Radio.option (keyOf toRaw (Just (Option.value choice_))) (Option.label choice_)
+        |> (case Option.description choice_ of
                 Just text_ ->
                     Radio.withDescription text_
 
                 Nothing ->
                     identity
            )
-        |> (if choice_.disabled then
+        |> (if Option.isDisabled choice_ then
                 Radio.disabledOption
 
             else

@@ -89,6 +89,7 @@ import Html.Events as Events
 import Json.Decode as Decode
 import Klar.Button as Button
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Theme exposing (Size(..))
@@ -368,7 +369,7 @@ render attributes isOn messageFor options =
             configure attributes
 
         labelText =
-            Maybe.withDefault "" config.field.label
+            Maybe.withDefault "" (FieldConfig.label config.field)
 
         -- always a label (an empty one too), so the field keeps one shape
         field =
@@ -386,7 +387,7 @@ render attributes isOn messageFor options =
                 [ Html.span
                     [ Internal.cls
                         [ "klar-field__label"
-                        , if field.labelHidden then
+                        , if FieldConfig.isLabelHidden field then
                             "klar-sr-only"
 
                           else
@@ -395,9 +396,9 @@ render attributes isOn messageFor options =
                     , Attr.id labelId
                     ]
                     [ Html.text labelText
-                    , Internal.viewIf field.required
+                    , Internal.viewIf (FieldConfig.isRequired field)
                         (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
-                    , case ( field.required, field.optionalText ) of
+                    , case ( FieldConfig.isRequired field, FieldConfig.optionalText field ) of
                         ( False, Just optional ) ->
                             Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]
 
@@ -405,7 +406,7 @@ render attributes isOn messageFor options =
                             Html.text ""
                     ]
                 , Html.div
-                    (Attr.id field.id
+                    (Attr.id (FieldConfig.id field)
                         :: Field.describedByAttributes field
                         ++ [ Internal.cls
                                 [ "klar-btn-group"
@@ -415,7 +416,7 @@ render attributes isOn messageFor options =
 
                                   else
                                     ""
-                                , if field.error /= Nothing then
+                                , if FieldConfig.error field /= Nothing then
                                     "klar-toggle-group--invalid"
 
                                   else
@@ -469,7 +470,7 @@ the options (see `Klar.ToggleGroup.Ids`).
 -}
 ensureId : String -> List (Option id) -> Field.Config -> Field.Config
 ensureId labelText options field =
-    if field.id == "" then
+    if FieldConfig.id field == "" then
         Field.setId (Ids.groupId labelText (List.map (\(Option o) -> o.label) options)) field
 
     else

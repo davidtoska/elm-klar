@@ -82,6 +82,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.Checkbox as Checkbox
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Internal as Internal
 import Klar.Internal.Choice as Choice
 import Klar.Locale as Locale exposing (Locale)
@@ -414,23 +415,23 @@ view attributes =
             (Field.describedByAttributes field
                 ++ [ case mainIndex of
                         Just _ ->
-                            Attr.id (field.id ++ "-group")
+                            Attr.id (FieldConfig.id field ++ "-group")
 
                         Nothing ->
                             -- No checkbox can take the focus, so the group does,
                             -- when the error summary moves it here.
-                            Attr.id field.id
+                            Attr.id (FieldConfig.id field)
                    , Internal.attrIf (mainIndex == Nothing) (Attr.tabindex -1)
                    , Internal.cls
                         [ "klar-checkgroup"
-                        , if field.error /= Nothing then
+                        , if FieldConfig.error field /= Nothing then
                             "klar-checkgroup--invalid"
 
                           else
                             ""
                         ]
                    , Attr.attribute "role" "group"
-                   , Internal.attrIf (field.label /= Nothing) (Attr.attribute "aria-labelledby" (field.id ++ "-legend"))
+                   , Internal.attrIf (FieldConfig.label field /= Nothing) (Attr.attribute "aria-labelledby" (FieldConfig.id field ++ "-legend"))
                    ]
             )
             [ viewLegend field
@@ -479,24 +480,24 @@ view attributes =
 
 viewLegend : Field.Config -> Html msg
 viewLegend field =
-    case field.label of
+    case FieldConfig.label field of
         Just text ->
             Html.legend
                 [ Internal.cls
                     [ "klar-field__label"
                     , "klar-checkgroup__legend"
-                    , if field.labelHidden then
+                    , if FieldConfig.isLabelHidden field then
                         "klar-sr-only"
 
                       else
                         ""
                     ]
-                , Attr.id (field.id ++ "-legend")
+                , Attr.id (FieldConfig.id field ++ "-legend")
                 ]
                 [ Html.text text
-                , Internal.viewIf field.required
+                , Internal.viewIf (FieldConfig.isRequired field)
                     (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
-                , case ( field.required, field.optionalText ) of
+                , case ( FieldConfig.isRequired field, FieldConfig.optionalText field ) of
                     ( False, Just optional ) ->
                         Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]
 
@@ -516,10 +517,10 @@ viewOption config isReadOnly common optionValues field mainIndex index (Option o
          , Checkbox.disabled (config.disabled || o.disabled)
          , Checkbox.id
             (if Just index == mainIndex then
-                field.id
+                FieldConfig.id field
 
              else
-                field.id ++ "-" ++ String.fromInt index
+                FieldConfig.id field ++ "-" ++ String.fromInt index
             )
          ]
             ++ common
@@ -548,9 +549,9 @@ ids.
 -}
 ensureId : Config value msg -> Field.Config
 ensureId config =
-    if config.field.id == "" then
+    if FieldConfig.id config.field == "" then
         Field.setId
-            (Choice.groupId "checkgroup" config.field.label (List.map (\(Option o) -> o.label) config.options))
+            (Choice.groupId "checkgroup" (FieldConfig.label config.field) (List.map (\(Option o) -> o.label) config.options))
             config.field
 
     else

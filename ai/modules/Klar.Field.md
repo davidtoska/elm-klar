@@ -15,15 +15,7 @@ viewWithAside : Config -> Html msg -> Html msg -> Html msg
 viewGroup : Config -> Html msg -> Html msg
 
 -- Describing the field
-type alias Config =
-    { id : String
-    , label : Maybe String
-    , hint : Maybe String
-    , error : Maybe String
-    , required : Bool
-    , optionalText : Maybe String
-    , labelHidden : Bool
-    }
+type alias Config = Field.Config.Config
 empty : Config
 setId : String -> Config -> Config
 setLabel : String -> Config -> Config
@@ -198,15 +190,7 @@ and the focus stays on the button).
 ### `Config`
 
 ```elm
-type alias Config =
-    { id : String
-    , label : Maybe String
-    , hint : Maybe String
-    , error : Maybe String
-    , required : Bool
-    , optionalText : Maybe String
-    , labelHidden : Bool
-    }
+type alias Config = Field.Config.Config
 ```
 
 Everything a field knows about its control: the DOM `id`, the `label`, the

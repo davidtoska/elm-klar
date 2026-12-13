@@ -125,12 +125,14 @@ import Html.Keyed
 import Json.Decode as Decode
 import Klar.Button as Button
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote(..))
 import Klar.Select as Select exposing (Option)
+import Klar.Select.Option as Option
 import Klar.Select.Popup as Popup
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Tag as Tag
@@ -268,11 +270,11 @@ setOptions : List (Option id) -> State id -> State id
 setOptions opts (State state) =
     let
         unique =
-            dedupeBy .value opts
+            dedupeBy Option.value opts
     in
     State
         { state
-            | selected = List.map (\opt -> { value = opt.value, option = Just opt }) unique
+            | selected = List.map (\opt -> { value = Option.value opt, option = Just opt }) unique
             , allChosen = Nothing
         }
 
@@ -405,7 +407,7 @@ anyLeftToChoose : State id -> List (Option id) -> Bool
 anyLeftToChoose (State state) matched =
     let
         selectable =
-            List.filter (\opt -> not opt.disabled) matched
+            List.filter (\opt -> not (Option.isDisabled opt)) matched
 
         selectableCount =
             List.length selectable
@@ -419,7 +421,7 @@ anyLeftToChoose (State state) matched =
     else if chosenCount < selectableCount then
         True
 
-    else if state.allChosen == Just { query = state.query, matches = List.map .value selectable } then
+    else if state.allChosen == Just { query = state.query, matches = List.map Option.value selectable } then
         False
 
     else if inOrderAmong selectable state.selected then
@@ -429,7 +431,7 @@ anyLeftToChoose (State state) matched =
         True
 
     else
-        List.any (\opt -> not (isChosen opt.value state.selected)) selectable
+        List.any (\opt -> not (isChosen (Option.value opt) state.selected)) selectable
 
 
 {-| Whether the options come, in their order, among the chosen values (with
@@ -443,7 +445,7 @@ inOrderAmong opts selected =
             True
 
         opt :: rest ->
-            case chosenAfter opt.value selected of
+            case chosenAfter (Option.value opt) selected of
                 Just later ->
                     inOrderAmong rest later
 
@@ -477,23 +479,23 @@ unchosen : List (Option id) -> List (Selected id) -> List (Option id)
 unchosen matched selected =
     List.foldl
         (\opt ( next, left ) ->
-            if opt.disabled then
+            if Option.isDisabled opt then
                 ( next, left )
 
             else
                 case next of
                     sel :: rest ->
-                        if sel.value == opt.value then
+                        if sel.value == Option.value opt then
                             ( rest, left )
 
-                        else if isChosen opt.value selected then
+                        else if isChosen (Option.value opt) selected then
                             ( next, left )
 
                         else
                             ( next, opt :: left )
 
                     [] ->
-                        if isChosen opt.value selected then
+                        if isChosen (Option.value opt) selected then
                             ( next, left )
 
                         else
@@ -613,7 +615,7 @@ update msg ((State state) as current) =
                         update (Navigate (Popup.geometry rowsVisible rows) index) current
 
                     Just (Popup.Choose (Popup.Item _ opt)) ->
-                        if opt.disabled || (atMax && not (isChosen opt.value state.selected)) then
+                        if Option.isDisabled opt || (atMax && not (isChosen (Option.value opt) state.selected)) then
                             ( current, Cmd.none )
 
                         else
@@ -673,8 +675,8 @@ update msg ((State state) as current) =
             ( State { state | highlighted = Just index, list = list }, Cmd.map ListMsg scroll )
 
         Toggle opt ->
-            if isChosen opt.value state.selected then
-                ( remove opt.value current, Cmd.none )
+            if isChosen (Option.value opt) state.selected then
+                ( remove (Option.value opt) current, Cmd.none )
 
             else
                 ( add [ opt ] current, Cmd.none )
@@ -683,8 +685,8 @@ update msg ((State state) as current) =
             ( add [ opt ] current, Cmd.none )
 
         Remove opt ->
-            remove opt.value current
-                |> say (RemovedValue (Just opt.label))
+            remove (Option.value opt) current
+                |> say (RemovedValue (Just (Option.label opt)))
                 |> Tuple.mapSecond
                     (\announce ->
                         if state.open then
@@ -697,7 +699,7 @@ update msg ((State state) as current) =
         RemoveLast ->
             case List.reverse state.selected of
                 lastOne :: _ ->
-                    remove lastOne.value current |> say (RemovedValue (Maybe.map .label lastOne.option))
+                    remove lastOne.value current |> say (RemovedValue (Maybe.map Option.label lastOne.option))
 
                 [] ->
                     ( current, Cmd.none )
@@ -722,7 +724,7 @@ update msg ((State state) as current) =
 
                 done =
                     if List.length fresh == List.length left then
-                        Just { query = state.query, matches = List.map .value (List.filter (\opt -> not opt.disabled) rows.matched) }
+                        Just { query = state.query, matches = List.map Option.value (List.filter (\opt -> not (Option.isDisabled opt)) rows.matched) }
 
                     else
                         Nothing
@@ -801,7 +803,7 @@ settle env (State state) =
 
 add : List (Option id) -> State id -> State id
 add opts ((State state) as current) =
-    append (List.filter (\opt -> not (isChosen opt.value state.selected)) opts) current
+    append (List.filter (\opt -> not (isChosen (Option.value opt) state.selected)) opts) current
 
 
 {-| Adds options that are not chosen yet, in their order.
@@ -810,7 +812,7 @@ append : List (Option id) -> State id -> State id
 append fresh (State state) =
     State
         { state
-            | selected = state.selected ++ List.map (\opt -> { value = opt.value, option = Just opt }) (dedupeBy .value fresh)
+            | selected = state.selected ++ List.map (\opt -> { value = Option.value opt, option = Just opt }) (dedupeBy Option.value fresh)
         }
 
 
@@ -1318,7 +1320,7 @@ chipText : Popup.Texts -> Chip id -> String
 chipText t chip =
     case chip of
         Labelled opt ->
-            opt.label
+            Option.label opt
 
         Unresolved True ->
             t.loading
@@ -1341,7 +1343,7 @@ spokenNames t chips =
                 (\chip ->
                     case chip of
                         Labelled opt ->
-                            Just opt.label
+                            Just (Option.label opt)
 
                         Unresolved _ ->
                             Nothing
@@ -1501,7 +1503,7 @@ viewControl toMsg config field t env (State state) =
                 Internal.noAttr
 
         chipMark opt =
-            case ( opt.color, opt.tone ) of
+            case ( Option.color opt, Option.tone opt ) of
                 ( Just value, _ ) ->
                     [ Tag.color value ]
 
@@ -1525,7 +1527,7 @@ viewControl toMsg config field t env (State state) =
                                         []
                                    )
                             )
-                            opt.label
+                            (Option.label opt)
                         ]
 
                 Unresolved _ ->
@@ -1565,7 +1567,7 @@ viewControl toMsg config field t env (State state) =
             , "klar-input--" ++ Internal.sizeSuffix config.size
             , "klar-select__control"
             , "klar-select__control--multi"
-            , if field.error /= Nothing then
+            , if FieldConfig.error field /= Nothing then
                 "klar-input--invalid"
 
               else
@@ -1711,7 +1713,7 @@ viewPopup toMsg config t env (State state) =
         toggleRow index =
             case Popup.rowAt index rows of
                 Just (Popup.Item _ opt) ->
-                    if opt.disabled || (atMax && not (isChosen opt.value state.selected)) then
+                    if Option.isDisabled opt || (atMax && not (isChosen (Option.value opt) state.selected)) then
                         toMsg NoOp
 
                     else
@@ -1850,7 +1852,7 @@ viewPopup toMsg config t env (State state) =
             , highlighted = highlighted
             , setSize = rows.optionRows
             , indicator = Popup.CheckBox
-            , isSelected = \opt -> isChosen opt.value state.selected
+            , isSelected = \opt -> isChosen (Option.value opt) state.selected
             , isBlocked = \_ -> atMax
             , selectedFollowsHighlight = False
             , onPick = Toggle >> toMsg
@@ -1873,7 +1875,7 @@ viewPopup toMsg config t env (State state) =
                 [ Internal.cls [ "klar-select__list" ]
                 , Attr.attribute "role" "listbox"
                 , Attr.attribute "aria-multiselectable" "true"
-                , Internal.attrMaybe (Attr.attribute "aria-label") config.field.label
+                , Internal.attrMaybe (Attr.attribute "aria-label") (FieldConfig.label config.field)
 
                 -- dragging the scrollbar must not take focus from the search box
                 , Internal.onMouseDownPrevent (toMsg NoOp)

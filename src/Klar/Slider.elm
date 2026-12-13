@@ -105,6 +105,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Format as Format
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
@@ -528,8 +529,8 @@ view attributes =
                     [ Html.div [ Internal.cls [ "klar-range__fill" ] ] [] ]
                 , viewStaticThumb config
                     field
-                    { id = field.id
-                    , name = Internal.attrIf (field.label /= Nothing) (Attr.attribute "aria-labelledby" (Field.labelId field))
+                    { id = FieldConfig.id field
+                    , name = Internal.attrIf (FieldConfig.label field /= Nothing) (Attr.attribute "aria-labelledby" (Field.labelId field))
                     , at = fraction low high current
                     , now = current
                     , text = spoken
@@ -563,7 +564,7 @@ view attributes =
     in
     Field.viewGroup field
         (Html.div [ Internal.cls (fieldClasses config) ]
-            (viewHead config field (Just field.id) spoken
+            (viewHead config field (Just (FieldConfig.id field)) spoken
                 ++ [ Html.div
                         [ Internal.cls (sliderClasses config False)
                         , Internal.styleVars
@@ -600,7 +601,7 @@ viewHead config field labelFor valueText =
 
         labelClasses =
             [ "klar-field__label"
-            , if field.labelHidden then
+            , if FieldConfig.isLabelHidden field then
                 "klar-sr-only"
 
               else
@@ -609,9 +610,9 @@ viewHead config field labelFor valueText =
 
         labelBody text =
             [ Html.text text
-            , Internal.viewIf field.required
+            , Internal.viewIf (FieldConfig.isRequired field)
                 (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
-            , case ( field.required, field.optionalText ) of
+            , case ( FieldConfig.isRequired field, FieldConfig.optionalText field ) of
                 ( False, Just optional ) ->
                     Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]
 
@@ -620,7 +621,7 @@ viewHead config field labelFor valueText =
             ]
 
         labelNode =
-            case ( field.label, labelFor ) of
+            case ( FieldConfig.label field, labelFor ) of
                 ( Just text, Just inputId ) ->
                     Html.label
                         [ Internal.cls labelClasses
@@ -640,7 +641,7 @@ viewHead config field labelFor valueText =
                     Html.text ""
 
         visibleLabel =
-            field.label /= Nothing && not field.labelHidden
+            FieldConfig.label field /= Nothing && not (FieldConfig.isLabelHidden field)
 
         valueNode =
             if config.showValue then
@@ -660,7 +661,7 @@ viewHead config field labelFor valueText =
             else
                 Html.text ""
     in
-    if field.label == Nothing && not config.showValue then
+    if FieldConfig.label field == Nothing && not config.showValue then
         []
 
     else
@@ -779,7 +780,7 @@ viewRange attributes =
         -- "Order quantity, from": the thumbs are named after the label, so a
         -- list of the form controls tells them apart from other sliders.
         thumbName word =
-            case field.label of
+            case FieldConfig.label field of
                 Just text ->
                     text ++ ", " ++ String.toLower word
 
@@ -799,10 +800,10 @@ viewRange attributes =
             Locale.pick config.locale { nb = "Til", en = "To" }
 
         groupId =
-            field.id ++ "-group"
+            FieldConfig.id field ++ "-group"
 
         labelId =
-            field.id ++ "-label"
+            FieldConfig.id field ++ "-label"
 
         -- The wrapper has the role `group`, which cannot be invalid or required
         -- in ARIA. Each thumb (a slider) carries aria-invalid and is joined to
@@ -823,7 +824,7 @@ viewRange attributes =
             [ Attr.id groupId
             , Internal.cls (fieldClasses config)
             , Attr.attribute "role" "group"
-            , Internal.attrIf (field.label /= Nothing) (Attr.attribute "aria-labelledby" labelId)
+            , Internal.attrIf (FieldConfig.label field /= Nothing) (Attr.attribute "aria-labelledby" labelId)
             ]
             (viewHead config field Nothing both
                 ++ [ Html.div
@@ -842,7 +843,7 @@ viewRange attributes =
                                         -- the focus.
                                         [ viewStaticThumb config
                                             field
-                                            { id = field.id
+                                            { id = FieldConfig.id field
                                             , name = Attr.attribute "aria-label" (thumbName lowerLabel)
                                             , at = fraction low high lowerShown
                                             , now = lowerShown
@@ -850,7 +851,7 @@ viewRange attributes =
                                             }
                                         , viewStaticThumb config
                                             field
-                                            { id = field.id ++ "-upper"
+                                            { id = FieldConfig.id field ++ "-upper"
                                             , name = Attr.attribute "aria-label" (thumbName upperLabel)
                                             , at = fraction low high upperShown
                                             , now = upperShown
@@ -861,7 +862,7 @@ viewRange attributes =
                                     else
                                         [ Html.input
                                             (thumbAttributes
-                                                ++ [ Attr.id field.id
+                                                ++ [ Attr.id (FieldConfig.id field)
                                                    , Internal.cls
                                                         [ "klar-slider__input"
                                                         , "klar-range__input"
@@ -880,7 +881,7 @@ viewRange attributes =
                                             []
                                         , Html.input
                                             (thumbAttributes
-                                                ++ [ Attr.id (field.id ++ "-upper")
+                                                ++ [ Attr.id (FieldConfig.id field ++ "-upper")
                                                    , Internal.cls
                                                         [ "klar-slider__input"
                                                         , "klar-range__input"
@@ -984,14 +985,14 @@ viewStaticThumb config field thumb =
 -}
 sliderAttributes : Field.Config -> List (Html.Attribute msg)
 sliderAttributes field =
-    Attr.id field.id
+    Attr.id (FieldConfig.id field)
         :: Field.describedByAttributes field
         ++ [ invalidAttribute field ]
 
 
 invalidAttribute : Field.Config -> Html.Attribute msg
 invalidAttribute field =
-    Internal.attrIf (field.error /= Nothing) (Attr.attribute "aria-invalid" "true")
+    Internal.attrIf (FieldConfig.error field /= Nothing) (Attr.attribute "aria-invalid" "true")
 
 
 fieldClasses : Config msg -> List String
@@ -1023,7 +1024,7 @@ sliderClasses config isRange =
 
       else
         ""
-    , if config.field.error /= Nothing then
+    , if FieldConfig.error config.field /= Nothing then
         "klar-slider--invalid"
 
       else
@@ -1266,9 +1267,9 @@ decimalPlaces number =
 
 ensureId : String -> Config msg -> Field.Config
 ensureId kind config =
-    if config.field.id == "" then
+    if FieldConfig.id config.field == "" then
         Field.setId
-            ("klar-" ++ kind ++ "-" ++ Internal.sanitizeId (String.toLower (Maybe.withDefault kind config.field.label)))
+            ("klar-" ++ kind ++ "-" ++ Internal.sanitizeId (String.toLower (Maybe.withDefault kind (FieldConfig.label config.field))))
             config.field
 
     else

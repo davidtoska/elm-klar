@@ -156,6 +156,7 @@ import Json.Decode as Decode
 import Klar.Button as Button
 import Klar.Cascader.Columns as Columns exposing (Cell(..), Column)
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
@@ -1986,7 +1987,7 @@ viewControl toMsg config field t env data =
             [ "klar-input"
             , "klar-input--" ++ Internal.sizeSuffix config.size
             , "klar-select__control"
-            , if field.error /= Nothing then
+            , if FieldConfig.error field /= Nothing then
                 "klar-input--invalid"
 
               else
@@ -2490,7 +2491,7 @@ viewColumns toMsg config t env data cache cursor _ =
         [ Internal.cls [ "klar-cascader__columns" ]
         , Attr.id (treeId data.id)
         , Attr.attribute "role" "tree"
-        , Internal.attrMaybe (Attr.attribute "aria-label") config.field.label
+        , Internal.attrMaybe (Attr.attribute "aria-label") (FieldConfig.label config.field)
         ]
         (List.map columnView cache.columns)
 

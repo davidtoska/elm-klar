@@ -192,6 +192,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Internal as Internal
@@ -1079,7 +1080,7 @@ view toMsg attributes ((State state) as current) =
                             Just message
 
                         Nothing ->
-                            config.field.error
+                            FieldConfig.error config.field
                     )
 
         inactive =
@@ -1150,7 +1151,7 @@ view toMsg attributes ((State state) as current) =
                 [ "klar-input"
                 , "klar-input--" ++ Internal.sizeSuffix config.size
                 , "klar-number"
-                , if field.error /= Nothing then
+                , if FieldConfig.error field /= Nothing then
                     "klar-input--invalid"
 
                   else

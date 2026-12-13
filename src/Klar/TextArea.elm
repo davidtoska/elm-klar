@@ -110,6 +110,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Internal as Internal
 import Klar.Internal.TextField as TextField
 import Klar.Locale as Locale exposing (Locale)
@@ -480,11 +481,11 @@ view attributes =
                     False
 
         counterId =
-            if field.id == "" || config.maxLength == Nothing then
+            if FieldConfig.id field == "" || config.maxLength == Nothing then
                 ""
 
             else
-                field.id ++ "-counter"
+                FieldConfig.id field ++ "-counter"
 
         growVars =
             ( "--klar-rows-min", String.fromInt lowest )
@@ -512,7 +513,7 @@ view attributes =
 
                           else
                             ""
-                        , if field.error /= Nothing || over then
+                        , if FieldConfig.error field /= Nothing || over then
                             "klar-textarea--invalid"
 
                           else
@@ -586,10 +587,10 @@ ctrlEnterDecoder msg =
 
 ensureId : Config msg -> Field.Config
 ensureId config =
-    if config.field.id == "" then
+    if FieldConfig.id config.field == "" then
         Field.setId
             (TextField.generatedId "klar-textarea-"
-                [ config.field.label, Just config.placeholder, config.name, config.field.hint, config.field.error ]
+                [ FieldConfig.label config.field, Just config.placeholder, config.name, FieldConfig.hint config.field, FieldConfig.error config.field ]
             )
             config.field
 

@@ -208,6 +208,7 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.Rule.Vocabulary as Vocabulary exposing (FieldKind(..))
 import Klar.Search as Search
 import Klar.Select exposing (Option)
+import Klar.Select.Option as Option
 import Set exposing (Set)
 
 
@@ -429,7 +430,7 @@ choiceFieldOf : Ids id -> String -> String -> List (Option id) -> (row -> Maybe 
 choiceFieldOf ids id label options get =
     choiceField id
         label
-        (List.map (\option -> { value = Ids.toKey ids option.value, label = option.label }) options)
+        (List.map (\option -> { value = Ids.toKey ids (Option.value option), label = Option.label option }) options)
         (get >> Maybe.map (Ids.toKey ids) >> Maybe.withDefault "")
 
 

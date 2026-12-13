@@ -161,6 +161,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Internal as Internal
 import Klar.Internal.Composition as Composition
 import Klar.Locale as Locale exposing (Locale)
@@ -836,7 +837,7 @@ view toMsg attributes ((State state) as current) =
                             Just message
 
                         Nothing ->
-                            config.field.error
+                            FieldConfig.error config.field
                     )
 
         inactive =
@@ -848,8 +849,8 @@ view toMsg attributes ((State state) as current) =
         describedBy =
             currencyId
                 :: List.filterMap identity
-                    [ Maybe.map (\_ -> Field.hintId field) field.hint
-                    , Maybe.map (\_ -> state.id ++ "-error") field.error
+                    [ Maybe.map (\_ -> Field.hintId field) (FieldConfig.hint field)
+                    , Maybe.map (\_ -> state.id ++ "-error") (FieldConfig.error field)
                     ]
     in
     -- stable: the field makes messages of its own while the user types
@@ -859,7 +860,7 @@ view toMsg attributes ((State state) as current) =
                 [ "klar-input"
                 , "klar-input--" ++ Internal.sizeSuffix config.size
                 , "klar-money"
-                , if field.error /= Nothing then
+                , if FieldConfig.error field /= Nothing then
                     "klar-input--invalid"
 
                   else
@@ -879,8 +880,8 @@ view toMsg attributes ((State state) as current) =
             [ Html.input
                 [ Attr.id state.id
                 , Attr.attribute "aria-describedby" (String.join " " describedBy)
-                , Internal.attrIf (field.error /= Nothing) (Attr.attribute "aria-invalid" "true")
-                , Internal.attrIf field.required (Attr.attribute "aria-required" "true")
+                , Internal.attrIf (FieldConfig.error field /= Nothing) (Attr.attribute "aria-invalid" "true")
+                , Internal.attrIf (FieldConfig.isRequired field) (Attr.attribute "aria-required" "true")
                 , Internal.cls
                     [ "klar-input__control"
                     , "klar-money__control"

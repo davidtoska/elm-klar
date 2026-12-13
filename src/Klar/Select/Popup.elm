@@ -82,7 +82,7 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote
 import Klar.Search as Search
 import Klar.Select.Match as Match
-import Klar.Select.Option exposing (Option)
+import Klar.Select.Option as Option exposing (Option)
 import Klar.Settings exposing (Settings)
 import Klar.VirtualList as VirtualList
 
@@ -432,10 +432,10 @@ without a group first.
 -}
 groupSections : List (Option id) -> List ( Maybe String, List (Option id) )
 groupSections options =
-    if List.any (\opt -> opt.group /= Nothing) options then
+    if List.any (\opt -> Option.group opt /= Nothing) options then
         let
             keyOf opt =
-                Maybe.withDefault "" opt.group
+                Maybe.withDefault "" (Option.group opt)
 
             ( orderReversed, groups ) =
                 List.foldl
@@ -505,7 +505,7 @@ findByValue value options =
             Nothing
 
         opt :: rest ->
-            if opt.value == value then
+            if Option.value opt == value then
                 Just opt
 
             else
@@ -518,7 +518,7 @@ indexOfValue value rows =
         (\row ->
             case row of
                 Item _ opt ->
-                    opt.value == value
+                    Option.value opt == value
 
                 _ ->
                     False
@@ -552,7 +552,7 @@ selectable row =
             False
 
         Item _ opt ->
-            not opt.disabled
+            not (Option.isDisabled opt)
 
         Create _ _ ->
             True
@@ -584,7 +584,7 @@ initial rows =
             (\row ->
                 case row of
                     Item _ opt ->
-                        not opt.disabled
+                        not (Option.isDisabled opt)
 
                     _ ->
                         False
@@ -1168,7 +1168,7 @@ viewItem config index ordinal opt =
             not isSelected && config.isBlocked opt
 
         inactive =
-            opt.disabled || blocked
+            Option.isDisabled opt || blocked
 
         ariaSelected =
             if config.selectedFollowsHighlight then
@@ -1178,16 +1178,16 @@ viewItem config index ordinal opt =
                 isSelected
 
         tooltip =
-            case opt.description of
+            case Option.description opt of
                 Just description ->
-                    opt.label ++ " – " ++ description
+                    Option.label opt ++ " – " ++ description
 
                 Nothing ->
-                    opt.label
+                    Option.label opt
 
         -- the description is highlighted only when it is why the option matched
         descriptionQuery =
-            if opt.description == Nothing || Match.labelMatches (Match.prepare config.query) opt then
+            if Option.description opt == Nothing || Match.labelMatches (Match.prepare config.query) opt then
                 ""
 
             else
@@ -1241,21 +1241,21 @@ viewItem config index ordinal opt =
             Internal.onClickPrevent (config.onPick opt)
         ]
         [ viewIndicator config.indicator isSelected inactive
-        , Internal.markDot opt.tone opt.color
-        , Internal.viewMaybe (\icon -> Html.span [ Internal.cls [ "klar-select__option-icon" ] ] [ Icon.view icon ]) opt.icon
-        , Html.span [ Internal.cls [ "klar-select__option-label" ] ] (Search.highlight config.query opt.label)
+        , Internal.markDot (Option.tone opt) (Option.color opt)
+        , Internal.viewMaybe (\icon -> Html.span [ Internal.cls [ "klar-select__option-icon" ] ] [ Icon.view icon ]) (Option.icon opt)
+        , Html.span [ Internal.cls [ "klar-select__option-label" ] ] (Search.highlight config.query (Option.label opt))
         , Internal.viewMaybe
             (\description ->
                 Html.span [ Internal.cls [ "klar-select__option-description" ] ] (Search.highlight descriptionQuery description)
             )
-            opt.description
+            (Option.description opt)
         , Internal.viewMaybe
             (\meta -> Html.span [ Internal.cls [ "klar-select__option-meta", "klar-tabular" ] ] [ Html.text meta ])
-            opt.meta
+            (Option.meta opt)
 
         -- The heading rows are not part of the listbox (a virtual list cannot
         -- wrap its options in a role="group"), so each option says its group.
-        , Internal.viewMaybe (\group -> Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (", " ++ group) ]) opt.group
+        , Internal.viewMaybe (\group -> Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (", " ++ group) ]) (Option.group opt)
         ]
 
 

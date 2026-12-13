@@ -146,6 +146,7 @@ import Klar.CheckboxGroup as CheckboxGroup
 import Klar.Date as Date exposing (Date)
 import Klar.DatePicker as DatePicker
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Format as Format
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
@@ -1399,7 +1400,7 @@ view toMsg attributes (State s) =
             build s
 
         legendText =
-            case config.field.label of
+            case FieldConfig.label config.field of
                 Just given ->
                     given
 
@@ -1408,12 +1409,13 @@ view toMsg attributes (State s) =
 
         field =
             Field.setId s.id config.field
-                |> (\base ->
-                        { base
-                            | label = Just legendText
-                            , labelHidden = config.field.label == Nothing || config.field.labelHidden
-                            , error = shownError config s built
-                        }
+                |> Field.setLabel legendText
+                |> Field.setError (shownError config s built)
+                |> (if FieldConfig.label config.field == Nothing || FieldConfig.isLabelHidden config.field then
+                        Field.setLabelHidden
+
+                    else
+                        identity
                    )
     in
     Field.viewGroup field
@@ -1427,7 +1429,7 @@ view toMsg attributes (State s) =
 
                           else
                             ""
-                        , if field.error /= Nothing then
+                        , if FieldConfig.error field /= Nothing then
                             "klar-recurrence--invalid"
 
                           else
@@ -1461,10 +1463,10 @@ shownError config s built =
                 Just (problemText config.locale found)
 
             else
-                config.field.error
+                FieldConfig.error config.field
 
         _ ->
-            config.field.error
+            FieldConfig.error config.field
 
 
 visited : Inner -> Problem -> Bool
@@ -1492,7 +1494,7 @@ viewLegend field legendText =
         [ Internal.cls
             [ "klar-field__label"
             , "klar-recurrence__legend"
-            , if field.labelHidden then
+            , if FieldConfig.isLabelHidden field then
                 "klar-sr-only"
 
               else
@@ -1501,9 +1503,9 @@ viewLegend field legendText =
         , Attr.id (Field.labelId field)
         ]
         [ Html.text legendText
-        , Internal.viewIf field.required
+        , Internal.viewIf (FieldConfig.isRequired field)
             (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
-        , case ( field.required, field.optionalText ) of
+        , case ( FieldConfig.isRequired field, FieldConfig.optionalText field ) of
             ( False, Just optional ) ->
                 Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]
 

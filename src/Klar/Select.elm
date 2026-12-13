@@ -130,6 +130,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Klar.Color exposing (Color)
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
@@ -152,8 +153,8 @@ import Task
 {-| One choice in the list, the option type of the whole select family
 (`MultiSelect`, `Autocomplete`, `Transfer` and `Rule.choiceFieldOf` take the same
 values). Make options with `option` and the `with*` functions, also in a data module
-or a simulated backend that has no select of its own. Read the fields as you like
-(`.label`, `.value`), but do not write the record by hand: it may gain fields.
+or a simulated backend that has no select of its own. The type is opaque: you cannot
+write or read its fields, and keep the data you need in your own types. An option carries:
 
   - `value` is what the application stores: its own id type (a `CustomerId`, a code, an `Int`).
     Values are compared with `==`, so use data, not functions, and keep them unique within one
@@ -171,17 +172,7 @@ or a simulated backend that has no select of its own. Read the fields as you lik
 
 -}
 type alias Option id =
-    { value : id
-    , label : String
-    , description : Maybe String
-    , group : Maybe String
-    , disabled : Bool
-    , icon : Maybe Icon
-    , tone : Maybe Tone
-    , color : Maybe Color
-    , keywords : List String
-    , meta : Maybe String
-    }
+    Option.Option id
 
 
 {-| An option with a value (what the application stores) and a label (what the
@@ -297,7 +288,7 @@ mapOption =
 {-| The options matching a query, best first, exactly as the select filters
 them. Handy for a simulated backend or for showing a count elsewhere.
 
-    Select.filter "ger" countries |> List.map .label
+    Select.filter "ger" countries |> List.length
 
 -}
 filter : String -> List (Option id) -> List (Option id)
@@ -390,7 +381,7 @@ setValue newValue (State state) =
                     , picked =
                         case state.picked of
                             Just opt ->
-                                if opt.value == given then
+                                if Option.value opt == given then
                                     Just opt
 
                                 else
@@ -413,7 +404,7 @@ search, where the options are only the latest hits.
 -}
 setOption : Option id -> State id -> State id
 setOption opt (State state) =
-    State { state | value = Just opt.value, picked = Just opt }
+    State { state | value = Just (Option.value opt), picked = Just opt }
 
 
 {-| Removes the chosen value, so `value` is `Nothing` again. This is the way to
@@ -565,7 +556,7 @@ update msg ((State state) as current) =
                         update (Navigate (Popup.geometry rowsVisible rows) index) current
 
                     Just (Popup.Choose (Popup.Item _ opt)) ->
-                        if opt.disabled then
+                        if Option.isDisabled opt then
                             ( current, Cmd.none )
 
                         else
@@ -734,7 +725,7 @@ choose : Option id -> State id -> ( State id, Cmd (Msg id) )
 choose opt (State state) =
     ( State
         { state
-            | value = Just opt.value
+            | value = Just (Option.value opt)
             , picked = Just opt
             , open = False
             , query = ""
@@ -1151,7 +1142,7 @@ shownValue config (State state) list =
                 Nothing ->
                     case state.picked of
                         Just opt ->
-                            if opt.value == v then
+                            if Option.value opt == v then
                                 Chosen opt
 
                             else
@@ -1248,7 +1239,7 @@ viewControl toMsg config field t env ((State state) as current) =
             [ "klar-input"
             , "klar-input--" ++ Internal.sizeSuffix config.size
             , "klar-select__control"
-            , if field.error /= Nothing then
+            , if FieldConfig.error field /= Nothing then
                 "klar-input--invalid"
 
               else
@@ -1288,7 +1279,7 @@ viewControl toMsg config field t env ((State state) as current) =
                    , Internal.attrIf config.readOnly (Attr.attribute "aria-readonly" "true")
                    , case selected of
                         Chosen opt ->
-                            Attr.title opt.label
+                            Attr.title (Option.label opt)
 
                         _ ->
                             Internal.noAttr
@@ -1297,9 +1288,9 @@ viewControl toMsg config field t env ((State state) as current) =
             )
             (case selected of
                 Chosen opt ->
-                    [ Internal.markDot opt.tone opt.color
-                    , Internal.viewMaybe (\icon -> Html.span [ Internal.cls [ "klar-select__value-icon" ] ] [ Icon.view icon ]) opt.icon
-                    , Html.span [ Internal.cls [ "klar-select__value" ] ] [ Html.text opt.label ]
+                    [ Internal.markDot (Option.tone opt) (Option.color opt)
+                    , Internal.viewMaybe (\icon -> Html.span [ Internal.cls [ "klar-select__value-icon" ] ] [ Icon.view icon ]) (Option.icon opt)
+                    , Html.span [ Internal.cls [ "klar-select__value" ] ] [ Html.text (Option.label opt) ]
                     ]
 
                 NotLoadedYet ->
@@ -1369,7 +1360,7 @@ viewPopup toMsg config t env (State state) =
         pickRow index =
             case Popup.rowAt index rows of
                 Just (Popup.Item _ opt) ->
-                    if opt.disabled then
+                    if Option.isDisabled opt then
                         toMsg NoOp
 
                     else
@@ -1438,7 +1429,7 @@ viewPopup toMsg config t env (State state) =
             , highlighted = highlighted
             , setSize = rows.optionRows
             , indicator = Popup.CheckMark
-            , isSelected = \opt -> state.value == Just opt.value
+            , isSelected = \opt -> state.value == Just (Option.value opt)
             , isBlocked = always False
             , selectedFollowsHighlight = False
             , onPick = Pick >> toMsg
@@ -1454,7 +1445,7 @@ viewPopup toMsg config t env (State state) =
             , VirtualList.htmlAttrs
                 [ Internal.cls [ "klar-select__list" ]
                 , Attr.attribute "role" "listbox"
-                , Internal.attrMaybe (Attr.attribute "aria-label") config.field.label
+                , Internal.attrMaybe (Attr.attribute "aria-label") (FieldConfig.label config.field)
 
                 -- dragging the scrollbar must not take focus from the search box
                 , Internal.onMouseDownPrevent (toMsg NoOp)

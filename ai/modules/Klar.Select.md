@@ -27,18 +27,7 @@ open : State id -> ( State id, Cmd (Msg id) )
 close : State id -> ( State id, Cmd (Msg id) )
 
 -- Options
-type alias Option id =
-    { value : id
-    , label : String
-    , description : Maybe String
-    , group : Maybe String
-    , disabled : Bool
-    , icon : Maybe Icon.Icon
-    , tone : Maybe Theme.Tone
-    , color : Maybe Color.Color
-    , keywords : List String
-    , meta : Maybe String
-    }
+type alias Option id = Select.Option.Option id
 option : id -> String -> Option id
 withDescription : String -> Option id -> Option id
 withMeta : String -> Option id -> Option id
@@ -341,25 +330,14 @@ Options are plain records, shared with `MultiSelect`, `Autocomplete` and
 ### `Option`
 
 ```elm
-type alias Option id =
-    { value : id
-    , label : String
-    , description : Maybe String
-    , group : Maybe String
-    , disabled : Bool
-    , icon : Maybe Icon.Icon
-    , tone : Maybe Theme.Tone
-    , color : Maybe Color.Color
-    , keywords : List String
-    , meta : Maybe String
-    }
+type alias Option id = Select.Option.Option id
 ```
 
 One choice in the list, the option type of the whole select family
 (`MultiSelect`, `Autocomplete`, `Transfer` and `Rule.choiceFieldOf` take the same
 values). Make options with `option` and the `with*` functions, also in a data module
-or a simulated backend that has no select of its own. Read the fields as you like
-(`.label`, `.value`), but do not write the record by hand: it may gain fields.
+or a simulated backend that has no select of its own. The type is opaque: you cannot
+write or read its fields, and keep the data you need in your own types. An option carries:
 
   - `value` is what the application stores: its own id type (a `CustomerId`, a code, an `Int`).
     Values are compared with `==`, so use data, not functions, and keep them unique within one
@@ -497,7 +475,7 @@ filter : String -> List (Option id) -> List (Option id)
 The options matching a query, best first, exactly as the select filters
 them. Handy for a simulated backend or for showing a count elsewhere.
 
-    Select.filter "ger" countries |> List.map .label
+    Select.filter "ger" countries |> List.length
 
 ## Attributes
 

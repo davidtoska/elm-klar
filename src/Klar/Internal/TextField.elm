@@ -16,6 +16,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
 
@@ -191,27 +192,27 @@ controlAttributes : Field.Config -> { describedBy : List String, invalid : Bool 
 controlAttributes field extra =
     let
         own =
-            if field.id == "" then
+            if FieldConfig.id field == "" then
                 []
 
             else
                 List.filterMap identity
-                    [ Maybe.map (\_ -> Field.hintId field) field.hint
-                    , Maybe.map (\_ -> field.id ++ "-error") field.error
+                    [ Maybe.map (\_ -> Field.hintId field) (FieldConfig.hint field)
+                    , Maybe.map (\_ -> FieldConfig.id field ++ "-error") (FieldConfig.error field)
                     ]
 
         described =
             own ++ List.filter (\id -> id /= "") extra.describedBy
     in
-    [ Internal.attrIf (field.id /= "") (Attr.id field.id)
+    [ Internal.attrIf (FieldConfig.id field /= "") (Attr.id (FieldConfig.id field))
     , case described of
         [] ->
             Internal.noAttr
 
         ids ->
             Attr.attribute "aria-describedby" (String.join " " ids)
-    , Internal.attrIf (field.error /= Nothing || extra.invalid) (Attr.attribute "aria-invalid" "true")
-    , Internal.attrIf field.required (Attr.attribute "aria-required" "true")
+    , Internal.attrIf (FieldConfig.error field /= Nothing || extra.invalid) (Attr.attribute "aria-invalid" "true")
+    , Internal.attrIf (FieldConfig.isRequired field) (Attr.attribute "aria-required" "true")
     ]
 
 

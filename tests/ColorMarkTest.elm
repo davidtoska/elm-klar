@@ -77,9 +77,9 @@ optionTests =
         [ test "a tone and a color replace each other: the last one set wins" <|
             \_ ->
                 Expect.all
-                    [ \o -> o |> Option.withTone Danger |> .color |> Expect.equal Nothing
-                    , \o -> o |> Option.withColor (Color.rgb 1 2 3) |> .tone |> Expect.equal Nothing
-                    , \o -> o |> Option.withColor (Color.rgb 1 2 3) |> Option.withTone Success |> (\x -> ( x.tone, x.color )) |> Expect.equal ( Just Success, Nothing )
+                    [ \o -> o |> Option.withTone Danger |> Option.color |> Expect.equal Nothing
+                    , \o -> o |> Option.withColor (Color.rgb 1 2 3) |> Option.tone |> Expect.equal Nothing
+                    , \o -> o |> Option.withColor (Color.rgb 1 2 3) |> Option.withTone Success |> (\x -> ( Option.tone x, Option.color x )) |> Expect.equal ( Just Success, Nothing )
                     ]
                     (Option.option "a" "A")
         , test "mapOption keeps the tone and the color" <|
@@ -87,7 +87,7 @@ optionTests =
                 Option.option 1 "One"
                     |> Option.withColor (Color.rgb 9 9 9)
                     |> Option.mapOption String.fromInt
-                    |> .color
+                    |> Option.color
                     |> Expect.equal (Just (Color.rgb 9 9 9))
         ]
 

@@ -136,6 +136,7 @@ import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar.Button as Button
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Icon.Editor as EditorIcon
 import Klar.Internal as Internal
@@ -783,7 +784,7 @@ view toMsg attributes (State state) =
                     0
 
         builtInError =
-            over > 0 && config.field.error == Nothing
+            over > 0 && FieldConfig.error config.field == Nothing
 
         field =
             let
@@ -828,7 +829,7 @@ view toMsg attributes (State state) =
 
                       else
                         ""
-                    , if field.error /= Nothing then
+                    , if FieldConfig.error field /= Nothing then
                         "klar-mdeditor--invalid"
 
                       else

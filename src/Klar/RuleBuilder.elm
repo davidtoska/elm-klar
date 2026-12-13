@@ -194,6 +194,7 @@ import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Checkbox as Checkbox
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
@@ -1252,7 +1253,7 @@ view toMsg attributes (State s) =
             Field.setId s.id config.field
 
         name =
-            case field.label of
+            case FieldConfig.label field of
                 Just _ ->
                     Attr.attribute "aria-labelledby" (Field.labelId field)
 
@@ -1275,16 +1276,16 @@ view toMsg attributes (State s) =
     in
     -- the label stands above the builder, as it does above any other field
     Field.viewGroup field
-        (case field.label of
+        (case FieldConfig.label field of
             Just text ->
                 Html.div []
                     [ Html.div [ Internal.cls [ "klar-field__label" ], Attr.id (Field.labelId field) ]
                         [ Html.text text
-                        , if field.required then
+                        , if FieldConfig.isRequired field then
                             Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ]
 
                           else
-                            case field.optionalText of
+                            case FieldConfig.optionalText field of
                                 Just optional ->
                                     Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]
 

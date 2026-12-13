@@ -145,6 +145,7 @@ import Klar.Date as Date exposing (Date)
 import Klar.DatePicker as DatePicker
 import Klar.DatePicker.Setup as DatePickerSetup
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
@@ -913,12 +914,12 @@ view toMsg attributes (State s) =
             Field.setId s.id config.field
 
         labelNode =
-            case field.label of
+            case FieldConfig.label field of
                 Just labelText ->
                     [ Html.span
                         [ Internal.cls
                             [ "klar-field__label"
-                            , if field.labelHidden then
+                            , if FieldConfig.isLabelHidden field then
                                 "klar-sr-only"
 
                               else
@@ -927,9 +928,9 @@ view toMsg attributes (State s) =
                         , Attr.id (Field.labelId field)
                         ]
                         [ Html.text labelText
-                        , Internal.viewIf field.required
+                        , Internal.viewIf (FieldConfig.isRequired field)
                             (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
-                        , case ( field.required, field.optionalText ) of
+                        , case ( FieldConfig.isRequired field, FieldConfig.optionalText field ) of
                             ( False, Just optional ) ->
                                 Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]
 
@@ -948,7 +949,7 @@ view toMsg attributes (State s) =
                         ([ Internal.cls [ "klar-datetimepicker" ]
                          , Attr.attribute "role" "group"
                          ]
-                            ++ (case field.label of
+                            ++ (case FieldConfig.label field of
                                     Just _ ->
                                         [ Attr.attribute "aria-labelledby" (Field.labelId field) ]
 
@@ -984,7 +985,7 @@ apart; the part alone, capitalized, without a label.
 -}
 partLabel : Config -> String -> String
 partLabel config part =
-    case config.field.label of
+    case FieldConfig.label config.field of
         Just labelText ->
             labelText ++ ", " ++ part
 
@@ -1007,7 +1008,7 @@ dateAttributesOf config =
         , Just (DatePicker.disabled config.disabled)
         , Just (DatePicker.readOnly config.readOnly)
         , Just (DatePicker.disabledWhen config.disabledWhen)
-        , Just (DatePickerSetup.invalid (config.field.error /= Nothing))
+        , Just (DatePickerSetup.invalid (FieldConfig.error config.field /= Nothing))
         , Just (DatePicker.markers config.markers)
         , Just (DatePicker.settings config.settings)
         , Maybe.map DatePicker.min config.min
@@ -1028,7 +1029,7 @@ dateAttributesOf config =
 
           else
             Nothing
-        , if config.field.required then
+        , if FieldConfig.isRequired config.field then
             Just DatePicker.required
 
           else
@@ -1049,7 +1050,7 @@ timeAttributesOf config =
         , Just (TimePicker.disabled config.disabled)
         , Just (TimePicker.readOnly config.readOnly)
         , Just (TimePicker.step config.step)
-        , Just (TimePickerSetup.invalid (config.field.error /= Nothing))
+        , Just (TimePickerSetup.invalid (FieldConfig.error config.field /= Nothing))
         , Maybe.map TimePicker.min config.minTime
         , if config.alignEnd then
             Just TimePicker.alignEnd
@@ -1063,7 +1064,7 @@ timeAttributesOf config =
 
           else
             Nothing
-        , if config.field.required then
+        , if FieldConfig.isRequired config.field then
             Just TimePicker.required
 
           else

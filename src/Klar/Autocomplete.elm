@@ -108,6 +108,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
@@ -115,6 +116,7 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote(..))
 import Klar.Select exposing (Option)
 import Klar.Select.Match as Match
+import Klar.Select.Option as Option
 import Klar.Select.Popup as Popup
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Spinner as Spinner
@@ -223,7 +225,7 @@ value you keep, for example the customer of an order being edited.
 -}
 setOption : Option id -> State id -> State id
 setOption opt (State state) =
-    State { state | text = opt.label, searched = opt.label, picked = Just opt.value, open = False, highlighted = Nothing }
+    State { state | text = Option.label opt, searched = Option.label opt, picked = Just (Option.value opt), open = False, highlighted = Nothing }
 
 
 {-| Empties the field: no text, nothing `picked`, and the list closed. This is
@@ -435,9 +437,9 @@ exactMatch env typed =
 
     else
         env.options
-            |> List.filter (\opt -> not opt.disabled && Match.isExactMatch typed opt)
+            |> List.filter (\opt -> not (Option.isDisabled opt) && Match.isExactMatch typed opt)
             |> List.head
-            |> Maybe.map .value
+            |> Maybe.map Option.value
 
 
 
@@ -1040,7 +1042,7 @@ view toMsg attributes (State state) =
                 [ Internal.cls
                     [ "klar-input"
                     , "klar-input--" ++ Internal.sizeSuffix config.size
-                    , if field.error /= Nothing then
+                    , if FieldConfig.error field /= Nothing then
                         "klar-input--invalid"
 
                       else
@@ -1204,7 +1206,7 @@ viewPopup toMsg config t state highlighted retry content =
                     , VirtualList.htmlAttrs
                         [ Internal.cls [ "klar-select__list" ]
                         , Attr.attribute "role" "listbox"
-                        , Internal.attrMaybe (Attr.attribute "aria-label") config.field.label
+                        , Internal.attrMaybe (Attr.attribute "aria-label") (FieldConfig.label config.field)
                         ]
                     ]
             in

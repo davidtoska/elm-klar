@@ -162,6 +162,7 @@ import Klar.Calendar.Popup as Popup
 import Klar.Calendar.Util as Util
 import Klar.Date as Date exposing (Date)
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Internal as Internal
@@ -1517,8 +1518,8 @@ view toMsg attributes (State s) =
         toControlAttributes =
             Attr.id (toId s.id)
                 :: Field.describedByAttributes field
-                ++ [ Internal.attrIf (field.error /= Nothing) (Attr.attribute "aria-invalid" "true")
-                   , Internal.attrIf field.required (Attr.attribute "aria-required" "true")
+                ++ [ Internal.attrIf (FieldConfig.error field /= Nothing) (Attr.attribute "aria-invalid" "true")
+                   , Internal.attrIf (FieldConfig.isRequired field) (Attr.attribute "aria-required" "true")
                    ]
 
         inactive =
@@ -1528,7 +1529,7 @@ view toMsg attributes (State s) =
             config.clearable && (fromShown /= "" || toShown /= "") && not inactive
 
         groupLabel =
-            Maybe.withDefault words.dialog config.field.label
+            Maybe.withDefault words.dialog (FieldConfig.label config.field)
 
         input side shown extra =
             Html.input
@@ -1566,7 +1567,7 @@ view toMsg attributes (State s) =
                     [ "klar-input"
                     , "klar-input--" ++ Internal.sizeSuffix config.size
                     , "klar-daterange__box"
-                    , if field.error /= Nothing then
+                    , if FieldConfig.error field /= Nothing then
                         "klar-input--invalid"
 
                       else
@@ -1776,7 +1777,7 @@ viewPopup toMsg config words s =
     in
     Popup.dialog
         { prefix = s.id ++ "-popup"
-        , label = Popup.dialogLabel config.field.label words.dialog
+        , label = Popup.dialogLabel (FieldConfig.label config.field) words.dialog
         , describedBy = Just (s.id ++ "-popup-status")
         , classes = [ "klar-daterange__popup" ]
         , alignEnd = config.alignEnd

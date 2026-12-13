@@ -163,6 +163,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Internal as Internal
 import Klar.Internal.Composition as Composition
 import Klar.Locale as Locale exposing (Locale)
@@ -755,7 +756,7 @@ view toMsg attributes (State state) =
                             Just message
 
                         Nothing ->
-                            config.field.error
+                            FieldConfig.error config.field
                     )
 
         inactive =
@@ -784,7 +785,7 @@ view toMsg attributes (State state) =
                 [ "klar-input"
                 , "klar-input--" ++ Internal.sizeSuffix config.size
                 , "klar-masked"
-                , if field.error /= Nothing then
+                , if FieldConfig.error field /= Nothing then
                     "klar-input--invalid"
 
                   else

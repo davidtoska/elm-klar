@@ -152,6 +152,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Field as Field
+import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.TextField as TextField
@@ -538,7 +539,7 @@ view toMsg attributes (State state) =
                     False
 
         name_ =
-            case ( field.label, config.ariaLabel ) of
+            case ( FieldConfig.label field, config.ariaLabel ) of
                 ( Nothing, Just given ) ->
                     Just given
 
@@ -556,7 +557,7 @@ view toMsg attributes (State state) =
                 [ "klar-input"
                 , "klar-input--" ++ Internal.sizeSuffix config.size
                 , "klar-search"
-                , if field.error /= Nothing then
+                , if FieldConfig.error field /= Nothing then
                     "klar-input--invalid"
 
                   else

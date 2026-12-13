@@ -27,6 +27,7 @@ import Klar.Autocomplete as Autocomplete
 import Klar.MultiSelect as MultiSelect
 import Klar.Remote as Remote exposing (Remote(..))
 import Klar.Select as Select
+import Klar.Select.Option as Option
 import Klar.Theme as Theme
 import Klar.VirtualList as VirtualList
 import Test exposing (Test, describe, test)
@@ -579,7 +580,7 @@ selectAllTests =
             List.take 4 countries
 
         allChosen =
-            openMulti |> MultiSelect.setValues (List.map .value few)
+            openMulti |> MultiSelect.setValues (List.map Option.value few)
 
         clickSelectAll attributes state =
             multiView attributes state
@@ -632,7 +633,7 @@ selectAllTests =
                     many =
                         numbered 1000
                 in
-                multiView [ MultiSelect.options many ] (openMulti |> MultiSelect.setValues (List.map .value many))
+                multiView [ MultiSelect.options many ] (openMulti |> MultiSelect.setValues (List.map Option.value many))
                     |> selectAllButton
                     |> Query.has [ Selector.attribute (Attr.disabled True) ]
         , test "1000 options all chosen by Select all: the button is unavailable" <|
@@ -656,7 +657,7 @@ selectAllTests =
                         numbered 600
 
                     state =
-                        openMulti |> MultiSelect.setValues (List.reverse (List.map .value many))
+                        openMulti |> MultiSelect.setValues (List.reverse (List.map Option.value many))
                 in
                 case clickSelectAll [ MultiSelect.options many ] state of
                     Ok clicked ->
@@ -725,13 +726,13 @@ groupTests =
             \_ ->
                 [ Select.option "sku-1" "Pallet jack" |> Select.withMeta "12 in stock", Select.option "sku-2" "Forklift" |> Select.withMeta "3 in stock" ]
                     |> Select.filter "stock"
-                    |> List.map .value
+                    |> List.map Option.value
                     |> Expect.equal []
         , test "a code that should match goes in the keywords" <|
             \_ ->
                 [ Select.option "sku-1" "Pallet jack" |> Select.withMeta "PJ-2000" |> Select.withKeywords [ "PJ-2000" ], Select.option "sku-2" "Forklift" ]
                     |> Select.filter "pj-2000"
-                    |> List.map .value
+                    |> List.map Option.value
                     |> Expect.equal [ "sku-1" ]
         ]
 

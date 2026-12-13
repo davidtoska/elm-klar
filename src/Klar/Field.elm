@@ -135,6 +135,7 @@ still points at the hint.
 
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Klar.Field.Config as Config
 import Klar.Internal as Internal
 
 
@@ -145,14 +146,7 @@ whether the label is hidden (`labelHidden`). Start from `empty` and change it
 with the `set...` functions; a control keeps one in its own configuration.
 -}
 type alias Config =
-    { id : String
-    , label : Maybe String
-    , hint : Maybe String
-    , error : Maybe String
-    , required : Bool
-    , optionalText : Maybe String
-    , labelHidden : Bool
-    }
+    Config.Config
 
 
 {-| A field with nothing in it: no label, hint or error, not required, and an
@@ -161,14 +155,7 @@ the hint and the error message are joined to the control through that id.
 -}
 empty : Config
 empty =
-    { id = ""
-    , label = Nothing
-    , hint = Nothing
-    , error = Nothing
-    , required = False
-    , optionalText = Nothing
-    , labelHidden = False
-    }
+    Config.empty
 
 
 {-| The DOM id of the control, unique on the page. The label points at it, and
@@ -176,16 +163,16 @@ the ids of the label, the hint and the error message are made from it
 (`<id>-label`, `<id>-hint` and `<id>-error`).
 -}
 setId : String -> Config -> Config
-setId id config =
-    { config | id = id }
+setId =
+    Config.setId
 
 
 {-| The text of the label, drawn above the control and joined to it with `for`.
 Without a label the control needs another accessible name.
 -}
 setLabel : String -> Config -> Config
-setLabel label config =
-    { config | label = Just label }
+setLabel =
+    Config.setLabel
 
 
 {-| Hide the label visually but keep it for screen readers, for a control whose
@@ -193,8 +180,8 @@ purpose is clear from what surrounds it, such as a search box in a toolbar. The
 label itself still comes from `setLabel`.
 -}
 setLabelHidden : Config -> Config
-setLabelHidden config =
-    { config | labelHidden = True }
+setLabelHidden =
+    Config.setLabelHidden
 
 
 {-| A line of help under the control. It is joined to the control with
@@ -202,8 +189,8 @@ setLabelHidden config =
 blank text counts as no hint.
 -}
 setHint : String -> Config -> Config
-setHint hint config =
-    { config | hint = Just hint }
+setHint =
+    Config.setHint
 
 
 {-| `Just message` shows the message in red under the control, marks the
@@ -212,8 +199,8 @@ appears (`role="alert"`). `Nothing` clears the error, and so does a blank
 message (`Just ""`): a field is never marked invalid without a message to say why.
 -}
 setError : Maybe String -> Config -> Config
-setError error config =
-    { config | error = error }
+setError =
+    Config.setError
 
 
 {-| Marks the field as required: a `*` after the label and `aria-required` on
@@ -221,8 +208,8 @@ the control. It only marks the field and checks nothing. The default is
 `False`.
 -}
 setRequired : Bool -> Config -> Config
-setRequired required config =
-    { config | required = required }
+setRequired =
+    Config.setRequired
 
 
 {-| Text shown after the label of a field that is not required, such as
@@ -230,8 +217,8 @@ setRequired required config =
 no mark. A required field never shows it.
 -}
 setOptionalText : String -> Config -> Config
-setOptionalText text config =
-    { config | optionalText = Just text }
+setOptionalText =
+    Config.setOptionalText
 
 
 {-| The DOM id of the label element (`<id>-label`), for `aria-labelledby`. A
@@ -239,7 +226,7 @@ control that draws its own label (see `viewGroup`) gives its element this id.
 -}
 labelId : Config -> String
 labelId config =
-    config.id ++ "-label"
+    Config.id config ++ "-label"
 
 
 {-| The DOM id of the hint paragraph (`<id>-hint`); `aria-describedby` on the
@@ -248,12 +235,12 @@ this id.
 -}
 hintId : Config -> String
 hintId config =
-    config.id ++ "-hint"
+    Config.id config ++ "-hint"
 
 
 errorId : Config -> String
 errorId config =
-    config.id ++ "-error"
+    Config.id config ++ "-error"
 
 
 {-| A text that is there: blank text counts as none, so that no empty hint or
@@ -290,14 +277,14 @@ controlAttributes config =
         described =
             describedByIds config
     in
-    [ Attr.id config.id
+    [ Attr.id (Config.id config)
     , if List.isEmpty described then
         Internal.noAttr
 
       else
         Attr.attribute "aria-describedby" (String.join " " described)
-    , Internal.attrIf (present config.error /= Nothing) (Attr.attribute "aria-invalid" "true")
-    , Internal.attrIf config.required (Attr.attribute "aria-required" "true")
+    , Internal.attrIf (present (Config.error config) /= Nothing) (Attr.attribute "aria-invalid" "true")
+    , Internal.attrIf (Config.isRequired config) (Attr.attribute "aria-required" "true")
     ]
 
 
@@ -320,8 +307,8 @@ describedByAttributes config =
 describedByIds : Config -> List String
 describedByIds config =
     List.filterMap identity
-        [ Maybe.map (\_ -> hintId config) (present config.hint)
-        , Maybe.map (\_ -> errorId config) (present config.error)
+        [ Maybe.map (\_ -> hintId config) (present (Config.hint config))
+        , Maybe.map (\_ -> errorId config) (present (Config.error config))
         ]
 
 
@@ -333,7 +320,7 @@ keyboard focus.
 -}
 view : Config -> Html msg -> Html msg
 view config control =
-    viewWrapped config Nothing control
+    viewWrapped True config Nothing control
 
 
 {-| Like `view`, with something small at the end of the row under the control,
@@ -345,7 +332,7 @@ That extra element is the second argument, the control the third.
 -}
 viewWithAside : Config -> Html msg -> Html msg -> Html msg
 viewWithAside config aside control =
-    viewWrapped config (Just aside) control
+    viewWrapped True config (Just aside) control
 
 
 {-| For a control that draws its own label, like a group of radio buttons with
@@ -357,17 +344,17 @@ and the focus stays on the button).
 -}
 viewGroup : Config -> Html msg -> Html msg
 viewGroup config control =
-    viewWrapped { config | label = Nothing } Nothing control
+    viewWrapped False config Nothing control
 
 
-viewWrapped : Config -> Maybe (Html msg) -> Html msg -> Html msg
-viewWrapped config aside control =
+viewWrapped : Bool -> Config -> Maybe (Html msg) -> Html msg -> Html msg
+viewWrapped showLabel config aside control =
     let
         errorText =
-            present config.error
+            present (Config.error config)
 
         hint =
-            case present config.hint of
+            case present (Config.hint config) of
                 Just text ->
                     Html.p [ Internal.cls [ "klar-field__hint" ], Attr.id (hintId config) ] [ Html.text text ]
 
@@ -397,24 +384,30 @@ viewWrapped config aside control =
                 ""
             ]
         ]
-        ([ case config.label of
+        ([ case
+            if showLabel then
+                Config.label config
+
+            else
+                Nothing
+           of
             Just label ->
                 Html.label
                     [ Internal.cls
                         [ "klar-field__label"
-                        , if config.labelHidden then
+                        , if Config.isLabelHidden config then
                             "klar-sr-only"
 
                           else
                             ""
                         ]
                     , Attr.id (labelId config)
-                    , Attr.for config.id
+                    , Attr.for (Config.id config)
                     ]
                     [ Html.text label
-                    , Internal.viewIf config.required
+                    , Internal.viewIf (Config.isRequired config)
                         (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
-                    , case ( config.required, config.optionalText ) of
+                    , case ( Config.isRequired config, Config.optionalText config ) of
                         ( False, Just text ) ->
                             Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text text ]
 
