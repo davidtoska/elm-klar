@@ -56,12 +56,17 @@ viewWith extra state =
 {-| Pages of two rows: # Late, o4, # Open, o1 | # Open (again), o3, # Shipped, o2 (7 rows and the header).
 -}
 onPage : Int -> State String
-onPage n =
+onPage =
+    sizedPage 2
+
+
+sizedPage : Int -> Int -> State String
+sizedPage size n =
     let
         (State model) =
             start
     in
-    State { model | pageSize = 2, page = n }
+    State { model | pageSize = size, page = n }
 
 
 ctrlA : ( String, Encode.Value )
@@ -226,4 +231,22 @@ suite =
                     |> Event.toResult
                     |> Result.map (\msg -> (\(State model) -> model.selection) (Tuple.first (Update.update msg (onPage 1))))
                     |> Expect.equal (Ok (Picked (Set.fromList [ "o4", "o1" ])))
+        , test "the group row repeated at the top of a page says its own position" <|
+            \_ -> groupRows (onPage 2) |> Query.first |> Query.has [ S.attribute (Attr.attribute "aria-rowindex" "4") ]
+        , test "collapsing a group whose own row starts the page goes to the page before, with it" <|
+            \_ ->
+                -- one row a page: # Late, o4 | # Open, o1 | o3 | # Shipped, o2
+                pressOnFirstGroup "ArrowLeft" (sizedPage 1 2)
+                    |> Result.map
+                        (\(State model) ->
+                            Expect.all
+                                [ \_ -> Expect.equal ( 1, 2 ) ( model.page, model.activeRow )
+                                , \_ ->
+                                    groupRows (State model)
+                                        |> Query.index 1
+                                        |> Query.has [ S.text "Open", S.attribute (Attr.attribute "aria-expanded" "false"), S.attribute (Attr.tabindex 0) ]
+                                ]
+                                ()
+                        )
+                    |> Result.withDefault (Expect.fail "no message")
         ]

@@ -257,26 +257,30 @@ viewGroupRow ctx index group =
         domId =
             rowDomId ctx.model.id index
 
+        -- the place of the group row among all the rows (a repeated one: its own)
+        at =
+            Maybe.withDefault (ctx.data.visualOffset + index) group.repeatedFrom
+
         toggle =
-            case ( group.repeatedFrom, group.collapsed ) of
-                ( Just at, False ) ->
-                    -- drawn again at the top of a later page: once collapsed, the group
-                    -- row lives on the page of the rows before it, so go there with it
-                    let
-                        before =
-                            ctx.data.dataBefore at
+            let
+                -- once collapsed, a group row lives on the page of the data rows
+                -- before it; when that is an earlier page (the row is repeated, or
+                -- it starts this page), go there with it and keep it focused
+                before =
+                    ctx.data.dataBefore at
 
-                        targetPage =
-                            if before == 0 then
-                                1
+                targetPage =
+                    if before == 0 then
+                        1
 
-                            else
-                                (before - 1) // max 1 ctx.model.pageSize + 1
-                    in
-                    ctx.toMsg (GroupCollapsedAway { key = group.key, page = targetPage, row = at - ctx.data.pageStartOf targetPage })
+                    else
+                        (before - 1) // max 1 ctx.model.pageSize + 1
+            in
+            if not group.collapsed && ctx.config.paged && not ctx.config.virtual && targetPage < ctx.data.page then
+                ctx.toMsg (GroupCollapsedAway { key = group.key, page = targetPage, row = at - ctx.data.pageStartOf targetPage })
 
-                _ ->
-                    ctx.toMsg (GroupToggled group.key)
+            else
+                ctx.toMsg (GroupToggled group.key)
 
         title =
             if String.isEmpty (String.trim group.title) then
@@ -297,7 +301,7 @@ viewGroupRow ctx index group =
                 ""
             ]
         , Attr.id domId
-        , Attr.attribute "aria-rowindex" (String.fromInt (ctx.data.visualOffset + index + 2))
+        , Attr.attribute "aria-rowindex" (String.fromInt (at + 2))
         , gridPart ctx "row"
         , Attr.attribute "aria-level" "1"
         , Attr.attribute "aria-expanded"
