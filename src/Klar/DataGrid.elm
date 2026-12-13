@@ -31,6 +31,7 @@ module Klar.DataGrid exposing
     , text
     , update
     , view
+    , virtual
     , whole
     )
 
@@ -71,6 +72,7 @@ rows nor columns, as in `Klar.Table`.
 -}
 
 import Array exposing (Array)
+import Browser.Dom as Dom
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -83,12 +85,14 @@ import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Internal.Number as Number
+import Klar.Internal.Window as Window
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money exposing (Currency, Money)
 import Klar.Select as Select
 import Klar.Select.Option as Option
 import Klar.Settings as Settings exposing (Settings)
 import Set
+import Task
 
 
 
@@ -108,6 +112,9 @@ type alias StateData =
     , cell : Maybe Cell
     , typed : Dict String (Dict String String)
     , editing : Maybe Editing
+
+    -- the scroll offset of a `virtual` grid, in pixels
+    , scroll : Float
     }
 
 
@@ -135,7 +142,8 @@ type alias Editing =
 -}
 type Msg
     = Focused String String
-    | Moved String String String
+    | Moved Target
+    | Scrolled Float
     | Started Start { row : String, column : String, text : String, own : String }
     | Typed String
     | Committed (Maybe Target)
@@ -157,6 +165,10 @@ type alias Target =
     { row : String
     , column : String
     , domId : String
+
+    -- in a `virtual` grid: the row's index and the scroll offset that brings it into
+    -- view, worked out from the last scroll event (so the row is drawn at once)
+    , top : Maybe { index : Int, offset : Float }
     }
 
 
@@ -164,7 +176,7 @@ type alias Target =
 -}
 init : String -> State id
 init id =
-    State { id = id, cell = Nothing, typed = Dict.empty, editing = Nothing }
+    State { id = id, cell = Nothing, typed = Dict.empty, editing = Nothing, scroll = 0 }
 
 
 {-| Keep the focused cell and the typed text, and move the focus where a key asked.
@@ -186,8 +198,11 @@ update msg (State s) =
                 Nothing ->
                     ( State { s | cell = Just { row = row, column = column } }, Cmd.none )
 
-        Moved row column domId ->
-            ( State { s | cell = Just { row = row, column = column } }, Internal.focus domId NoOp )
+        Moved t ->
+            ( State { s | cell = Just { row = t.row, column = t.column }, scroll = Maybe.withDefault s.scroll (Maybe.map .offset t.top) }, moveFocus s.id t )
+
+        Scrolled top ->
+            ( State { s | scroll = max 0 top }, Cmd.none )
 
         Started how start ->
             let
@@ -227,8 +242,8 @@ update msg (State s) =
                     ( State s, Cmd.none )
 
                 ( Just e, Just t ) ->
-                    ( State { s | editing = Nothing, typed = settle e s.typed, cell = Just { row = t.row, column = t.column } }
-                    , Internal.focus t.domId NoOp
+                    ( State { s | editing = Nothing, typed = settle e s.typed, cell = Just { row = t.row, column = t.column }, scroll = Maybe.withDefault s.scroll (Maybe.map .offset t.top) }
+                    , moveFocus s.id t
                     )
 
                 ( Just e, Nothing ) ->
@@ -264,6 +279,34 @@ update msg (State s) =
 
         NoOp ->
             ( State s, Cmd.none )
+
+
+{-| Focus the cell a key moved to. In a `virtual` grid the rows are scrolled first, so
+the cell is drawn (the offset is in the state) and in view when it gets the focus;
+focus in a cell out of view would make the browser scroll a second time.
+-}
+moveFocus : String -> Target -> Cmd Msg
+moveFocus gridId t =
+    case t.top of
+        Just top ->
+            -- the offset again from the box as it is (its real height, a sideways
+            -- scroll bar, the size of the font), so the row is in view under the header
+            Dom.getViewportOf gridId
+                |> Task.andThen
+                    (\viewport ->
+                        Dom.setViewportOf gridId
+                            viewport.viewport.x
+                            (Window.scrollToRow
+                                { rowHeight = rowPx, viewport = round viewport.viewport.height - rowPx, count = top.index + 1 }
+                                viewport.viewport.y
+                                top.index
+                            )
+                    )
+                |> Task.andThen (\_ -> Dom.focus t.domId)
+                |> Task.attempt (\_ -> NoOp)
+
+        Nothing ->
+            Internal.focus t.domId NoOp
 
 
 beginEdit : String -> String -> String -> String -> StateData -> ( State id, Cmd Msg )
@@ -402,6 +445,7 @@ type alias Config id row =
     , ariaLabel : String
     , locale : Locale
     , today : Maybe Date
+    , virtual : Bool
     }
 
 
@@ -414,6 +458,7 @@ defaults =
     , ariaLabel = ""
     , locale = Settings.locale Settings.default
     , today = Nothing
+    , virtual = False
     }
 
 
@@ -465,6 +510,15 @@ columns list =
     Attribute (\config -> { config | columns = list })
 
 
+{-| Draw only the rows in view, for a long grid (thousands of rows): the grid scrolls
+in a box 30rem high with its header in view, and the rows are one line high. The keys
+scroll to the cell they move to, and PageUp and PageDown move a screenful.
+-}
+virtual : Attribute id row msg
+virtual =
+    Attribute (\config -> { config | virtual = True })
+
+
 {-| The accessible name of the grid, for a grid with no visible heading.
 -}
 ariaLabel : String -> Attribute id row msg
@@ -508,7 +562,7 @@ type Kind row
     | NumberKind { get : row -> Maybe Float, set : Maybe Float -> row -> row }
     | MoneyKind { currency : Currency, get : row -> Maybe Money, set : Maybe Money -> row -> row }
     | DateKind { get : row -> Maybe Date, set : Maybe Date -> row -> row }
-    | ChoiceKind { labels : List String, label : row -> String, pick : String -> Maybe (row -> row), clear : row -> row }
+    | ChoiceKind { labels : List String, label : row -> String, pick : String -> List (row -> row), clear : row -> row }
 
 
 plain : String -> String -> Kind row -> Column row
@@ -571,10 +625,12 @@ date id spec =
 
 {-| One of a few options (`Select.option value label`). The cell shows the label of
 the row's value; while editing, the text box suggests the labels, and a typed text
-must be one of them (upper or lower case alike). A disabled option is shown but not
-chosen. An empty cell is `Nothing`; add `required`. Values are compared with `==`.
+must be one of them (upper or lower case alike; a name two options share is refused).
+A disabled option is shown but not chosen. An empty cell is `Nothing`; add `required`.
+Values are compared by their key in `Ids`, as `Form.Spec.choice` does.
 
     Grid.choice "status"
+        statusIds
         { header = "Status"
         , options = [ Select.option Active "Active", Select.option Paused "Paused" ]
         , get = .status >> Just
@@ -582,8 +638,8 @@ chosen. An empty cell is `Nothing`; add `required`. Values are compared with `==
         }
 
 -}
-choice : String -> { header : String, options : List (Select.Option value), get : row -> Maybe value, set : Maybe value -> row -> row } -> Column row
-choice id spec =
+choice : String -> Ids value -> { header : String, options : List (Select.Option value), get : row -> Maybe value, set : Maybe value -> row -> row } -> Column row
+choice id ids spec =
     let
         key label =
             String.toLower (String.trim label)
@@ -599,7 +655,7 @@ choice id spec =
                 \row ->
                     case spec.get row of
                         Just value ->
-                            List.filter (\option -> Option.value option == value) spec.options
+                            List.filter (\option -> Ids.toKey ids (Option.value option) == Ids.toKey ids value) spec.options
                                 |> List.head
                                 |> Maybe.map Option.label
                                 |> Maybe.withDefault ""
@@ -609,8 +665,7 @@ choice id spec =
             , pick =
                 \typed ->
                     List.filter (\option -> key (Option.label option) == key typed) open
-                        |> List.head
-                        |> Maybe.map (\option -> spec.set (Just (Option.value option)))
+                        |> List.map (\option -> spec.set (Just (Option.value option)))
             , clear = spec.set Nothing
             }
         )
@@ -686,7 +741,17 @@ shownOf locale c row =
                     ""
 
         MoneyKind k ->
-            Maybe.map (Money.toAmountString locale) (k.get row) |> Maybe.withDefault ""
+            case k.get row of
+                Just amount ->
+                    if Money.currencyOf amount == k.currency then
+                        Money.toAmountString locale amount
+
+                    else
+                        -- an amount of another currency says so: an edit reads the column's
+                        Money.toString locale amount
+
+                Nothing ->
+                    ""
 
         DateKind k ->
             Maybe.map (Format.date locale) (k.get row) |> Maybe.withDefault ""
@@ -767,11 +832,15 @@ verdict reading c typed =
 
                 else
                     case k.pick typed of
-                        Just write ->
+                        [ write ] ->
                             Ok write
 
-                        Nothing ->
+                        [] ->
                             Err (Locale.pick locale { nb = "Velg et av valgene", en = "Choose one of the options" })
+
+                        _ ->
+                            -- never pick one of two options with the same name behind the user's back
+                            Err (Locale.pick locale { nb = "Flere valg har dette navnet", en = "Several options have this name" })
 
             NumberKind k ->
                 if blank then
@@ -1042,6 +1111,19 @@ pageSize =
     10
 
 
+{-| The height of a row of a `virtual` grid in pixels (`--klar-row`), and of its box
+(30rem, the header included).
+-}
+rowPx : Int
+rowPx =
+    36
+
+
+boxPx : Int
+boxPx =
+    480
+
+
 {-| The grid. Draw it with the rows and the columns as attributes:
 
     Grid.view GridMsg
@@ -1085,6 +1167,40 @@ view toMsg attributes (State s) =
                 Nothing ->
                     first keys columnIds
 
+        geometry =
+            if config.virtual then
+                Just { rowHeight = rowPx, viewport = boxPx - rowPx, count = rowCount }
+
+            else
+                Nothing
+
+        drawn =
+            case geometry of
+                Just g ->
+                    Window.window { overscan = 4, chunk = 16 } g s.scroll
+
+                Nothing ->
+                    { first = 0, end = rowCount, before = 0, after = 0 }
+
+        -- The row of the Tab stop (the focused cell, or the one being edited) is always
+        -- drawn, also when it is scrolled out of the window: its cell keeps the focus
+        -- and its text box, and Tab comes back to it.
+        pinned =
+            case ( stop, geometry ) of
+                ( Just ( key, _ ), Just _ ) ->
+                    let
+                        index =
+                            indexOf key keys
+                    in
+                    if index >= 0 && not (Window.isDrawn drawn index) then
+                        Just index
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
         env =
             { toMsg = toMsg
             , state = s
@@ -1094,6 +1210,8 @@ view toMsg attributes (State s) =
             , lastRow = rowCount - 1
             , lastCol = colCount - 1
             , stop = stop
+            , geometry = geometry
+            , pageRows = Maybe.map Window.rowsPerScreen geometry |> Maybe.withDefault pageSize
             , changedText = Locale.pick config.locale { en = "changed", nb = "endret" }
             , locale = config.locale
             , today = config.today
@@ -1103,7 +1221,7 @@ view toMsg attributes (State s) =
             List.foldl (\( key, row ) n -> n + List.length (List.filter (\e -> isErr e.verdict) (editedCells config s key row))) 0 (keyed config)
     in
     Html.div [ Internal.cls [ "klar-data-grid" ] ]
-        [ viewTable env config rowCount colCount
+        [ viewTable env config (drawnRanges drawn pinned) rowCount colCount
         , -- always drawn, so it speaks when the count changes (never per keystroke: the count
           -- changes when a cell becomes valid or invalid)
           Html.div [ Internal.cls [ "klar-data-grid__status" ], Attr.attribute "role" "status" ]
@@ -1145,15 +1263,23 @@ isErr result =
             False
 
 
-viewTable : Env msg -> Config id row -> Int -> Int -> Html msg
-viewTable env config rowCount colCount =
+viewTable : Env msg -> Config id row -> List ( Int, Int ) -> Int -> Int -> Html msg
+viewTable env config ranges rowCount colCount =
     let
         s =
             env.state
     in
     Html.div
-        [ Internal.cls [ "klar-data-grid__table" ]
+        [ Internal.cls
+            [ "klar-data-grid__table"
+            , if config.virtual then
+                "klar-data-grid__table--virtual"
+
+              else
+                ""
+            ]
         , Attr.id s.id
+        , Internal.attrIf config.virtual (Event.on "scroll" (Decode.map (env.toMsg << Scrolled) (Decode.at [ "target", "scrollTop" ] Decode.float)))
         , Attr.attribute "role" "grid"
         , Internal.attrIf (config.ariaLabel /= "") (Attr.attribute "aria-label" config.ariaLabel)
         , Attr.attribute "aria-rowcount" (String.fromInt (rowCount + 1))
@@ -1178,8 +1304,11 @@ viewTable env config rowCount colCount =
             ]
         , Keyed.node "div"
             [ Internal.cls [ "klar-data-grid__body" ], Attr.attribute "role" "rowgroup" ]
-            (List.indexedMap
-                (\ri ( key, row ) ->
+            (let
+                all =
+                    keyed config
+
+                viewRow ri ( key, row ) =
                     ( key
                     , Html.div
                         [ Internal.cls [ "klar-data-grid__row" ]
@@ -1188,10 +1317,71 @@ viewTable env config rowCount colCount =
                         ]
                         (List.indexedMap (viewCell env ri key row) config.columns)
                     )
-                )
-                (keyed config)
+
+                -- each range of drawn rows, with the room of the rows before it that are not
+                step ( from, to ) ( at, acc ) =
+                    ( to
+                    , acc
+                        ++ (spacer (String.fromInt from) ((from - at) * rowPx)
+                                :: List.indexedMap (\i pair -> viewRow (from + i) pair) (all |> List.drop from |> List.take (to - from))
+                           )
+                    )
+
+                ( last, drawnRows ) =
+                    List.foldl step ( 0, [] ) ranges
+             in
+             drawnRows ++ [ spacer "end" ((rowCount - last) * rowPx) ]
             )
         ]
+
+
+{-| The room of the rows that are not drawn, above or below the drawn ones.
+-}
+spacer : String -> Int -> ( String, Html msg )
+spacer name height =
+    ( "spacer-" ++ name
+    , if height > 0 then
+        Html.div [ Internal.cls [ "klar-data-grid__spacer" ], Attr.attribute "aria-hidden" "true", Attr.style "height" (String.fromInt height ++ "px") ] []
+
+      else
+        Html.text ""
+    )
+
+
+{-| The ranges of rows to draw, in order: the window, and the pinned row when it is
+outside it.
+-}
+drawnRanges : Window.Window -> Maybe Int -> List ( Int, Int )
+drawnRanges drawn pinned =
+    case pinned of
+        Just index ->
+            if index < drawn.first then
+                [ ( index, index + 1 ), ( drawn.first, drawn.end ) ]
+
+            else
+                [ ( drawn.first, drawn.end ), ( index, index + 1 ) ]
+
+        Nothing ->
+            [ ( drawn.first, drawn.end ) ]
+
+
+indexOf : String -> List String -> Int
+indexOf key list =
+    indexFrom 0 key list
+
+
+indexFrom : Int -> String -> List String -> Int
+indexFrom n key list =
+    case list of
+        [] ->
+            -1
+
+        k :: rest ->
+            if k == key then
+                n
+
+            else
+                indexFrom (n + 1) key rest
 
 
 type alias Env msg =
@@ -1203,6 +1393,8 @@ type alias Env msg =
     , lastRow : Int
     , lastCol : Int
     , stop : Maybe ( String, String )
+    , geometry : Maybe Window.Geometry
+    , pageRows : Int
     , changedText : String
     , locale : Locale
     , today : Maybe Date
@@ -1352,7 +1544,7 @@ viewCell env ri key row ci (Column c) =
                     ++ invalidAttributes
                     ++ (case choices of
                             Just _ ->
-                                [ Attr.list (inputDomId s.id key c.id ++ "_-_options"), Attr.autocomplete False ]
+                                [ Attr.list (inputDomId s.id key c.id ++ "_-_options") ]
 
                             Nothing ->
                                 []
@@ -1428,7 +1620,14 @@ keyName event =
 -}
 target : Env msg -> Int -> Int -> Maybe Target
 target env r c =
-    Maybe.map2 (\key column -> { row = key, column = column, domId = cellDomId env.state.id key column })
+    Maybe.map2
+        (\key column ->
+            { row = key
+            , column = column
+            , domId = cellDomId env.state.id key column
+            , top = Maybe.map (\g -> { index = r, offset = Window.scrollToRow g env.state.scroll r }) env.geometry
+            }
+        )
         (Array.get r env.keys)
         (Array.get c env.columnIds)
 
@@ -1458,7 +1657,7 @@ cellKey env ri ci key editable texts event =
                 Nothing
 
             else
-                target env r c |> Maybe.map (\t -> ( name, Moved t.row t.column t.domId ))
+                target env r c |> Maybe.map (\t -> ( name, Moved t ))
 
         start name value =
             if editable then
@@ -1477,8 +1676,8 @@ cellKey env ri ci key editable texts event =
                 , go "End" ri lastCol
                 , go "Mod+Home" 0 0
                 , go "Mod+End" lastRow lastCol
-                , go "PageUp" (max 0 (ri - pageSize)) ci
-                , go "PageDown" (min lastRow (ri + pageSize)) ci
+                , go "PageUp" (max 0 (ri - env.pageRows)) ci
+                , go "PageDown" (min lastRow (ri + env.pageRows)) ci
                 , go "Mod+ArrowUp" 0 ci
                 , go "Mod+ArrowDown" lastRow ci
                 , go "Mod+ArrowLeft" ri 0

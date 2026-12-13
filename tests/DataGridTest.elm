@@ -553,6 +553,47 @@ suite =
                         ]
                         ()
             ]
+        , describe "virtual"
+            [ test "10 000 rows: only the rows in view are drawn, the counts say all" <|
+                \_ ->
+                    Expect.all
+                        [ \_ -> bigHtml start |> Query.findAll [ S.class "klar-data-grid__body", S.containing [] ] |> Query.first |> Query.children [ S.attribute (Attr.attribute "role" "row") ] |> Query.count (Expect.lessThan 40)
+                        , \_ -> bigHtml start |> Query.find [ S.attribute (Attr.attribute "role" "grid") ] |> Query.has [ S.attribute (Attr.attribute "aria-rowcount" "10001") ]
+                        ]
+                        ()
+            , test "Mod+End scrolls to the last row, which is then drawn with the stop" <|
+                \_ ->
+                    bigApply (bigCell "p1" "name") (keyDown "End" True) start
+                        |> Result.map
+                            (\state ->
+                                Expect.all
+                                    [ \_ -> focusedOf state |> Expect.equal (Just ( "p10000", "unit" ))
+                                    , \_ -> bigHtml state |> Query.find [ S.id (bigCell "p10000" "unit") ] |> Query.has [ S.attribute (Attr.tabindex 0) ]
+                                    ]
+                                    ()
+                            )
+                        |> Result.withDefault (Expect.fail "no move")
+            , test "PageDown moves a screenful of rows" <|
+                \_ ->
+                    bigApply (bigCell "p1" "name") (keyDown "PageDown" False) start
+                        |> Result.map focusedOf
+                        |> Expect.equal (Ok (Just ( "p13", "name" )))
+            , test "the row of the focused cell stays drawn, with the Tab stop, when it is scrolled away" <|
+                \_ ->
+                    Ok start
+                        |> Result.andThen (bigApply (bigCell "p1" "name") Event.focus)
+                        |> Result.andThen (bigApply "prices" (Event.custom "scroll" (Encode.object [ ( "target", Encode.object [ ( "scrollTop", Encode.float 36000 ) ] ) ])))
+                        |> Result.map
+                            (\state ->
+                                Expect.all
+                                    [ \_ -> bigHtml state |> Query.find [ S.id (bigCell "p1" "name") ] |> Query.has [ S.attribute (Attr.tabindex 0) ]
+                                    , \_ -> bigHtml state |> Query.has [ S.id (bigCell "p1001" "name") ]
+                                    , \_ -> bigHtml state |> Query.hasNot [ S.id (bigCell "p500" "name") ]
+                                    ]
+                                    ()
+                            )
+                        |> Result.withDefault (Expect.fail "no scroll")
+            ]
         , describe "money, date and choice columns"
             [ test "money, dates and choices are shown in the language of settings" <|
                 \_ ->
@@ -595,6 +636,17 @@ suite =
                         , \_ -> orderEdit Locale.en "o1" "status" "" |> Result.map (orderStatuses Locale.en) |> Expect.equal (Ok [ Nothing ])
                         ]
                         ()
+            , test "an amount of another currency is shown with its code, and an edit is read in the column's" <|
+                \_ ->
+                    Grid.view identity (orderAttributesWith [ { id = "o1", total = Money.fromMinor Money.eur 500, due = Nothing, status = Nothing } ] Locale.en) (Grid.init "orders")
+                        |> Query.fromHtml
+                        |> Query.find [ S.id (orderCell "o1" "total") ]
+                        |> Query.has [ S.text "EUR" ]
+            , test "a name two options share is refused, not picked" <|
+                \_ ->
+                    orderEdit Locale.en "o1" "status" "open"
+                        |> Result.map (\state -> Grid.problems (twinAttributes Locale.en) state |> List.map .problem)
+                        |> Expect.equal (Ok [ "Several options have this name" ])
             , test "the text box of a choice suggests the labels that can be chosen" <|
                 \_ ->
                     orderApply Locale.en (orderCell "o1" "status") (keyDown "Enter" False) (Grid.init "orders")
@@ -609,6 +661,47 @@ suite =
                         |> Result.withDefault (Expect.fail "no edit")
             ]
         ]
+
+
+bigProducts : List Product
+bigProducts =
+    List.map (\i -> { sku = "p" ++ String.fromInt i, name = "Product " ++ String.fromInt i, unit = "box" }) (List.range 1 10000)
+
+
+bigHtml : Grid.State String -> Query.Single Grid.Msg
+bigHtml state =
+    Grid.view identity (Grid.virtual :: attributes bigProducts) state |> Query.fromHtml
+
+
+bigCell : String -> String -> String
+bigCell row column =
+    Grid.cellId Ids.string start row column
+
+
+bigApply : String -> ( String, Encode.Value ) -> Grid.State String -> Result String (Grid.State String)
+bigApply domId event state =
+    bigHtml state
+        |> Query.find [ S.id domId ]
+        |> Event.simulate event
+        |> Event.toResult
+        |> Result.map (\msg -> Tuple.first (Grid.update msg state))
+
+
+statusIds : Ids.Ids Status
+statusIds =
+    Ids.list
+        (\status ->
+            case status of
+                Open ->
+                    "open"
+
+                Shipped ->
+                    "shipped"
+
+                Archived ->
+                    "archived"
+        )
+        [ Open, Shipped, Archived ]
 
 
 type Status
@@ -627,14 +720,37 @@ orders =
 
 
 orderAttributes : Locale.Locale -> List (Grid.Attribute String Order Grid.Msg)
-orderAttributes locale =
+orderAttributes =
+    orderAttributesWith orders
+
+
+{-| The order grid with a second option named "Open" (in the status column).
+-}
+twinAttributes : Locale.Locale -> List (Grid.Attribute String Order Grid.Msg)
+twinAttributes locale =
+    orderAttributes locale
+        ++ [ Grid.columns
+                [ Grid.choice "status"
+                    statusIds
+                    { header = "Status"
+                    , options = [ Select.option Open "Open", Select.option Shipped "open" ]
+                    , get = .status
+                    , set = \v o -> { o | status = v }
+                    }
+                ]
+           ]
+
+
+orderAttributesWith : List Order -> Locale.Locale -> List (Grid.Attribute String Order Grid.Msg)
+orderAttributesWith list locale =
     [ Grid.settings (Settings.withLocale locale Settings.default)
     , Grid.rowId Ids.string .id
-    , Grid.rows orders
+    , Grid.rows list
     , Grid.columns
         [ Grid.money "total" { header = "Total", currency = Money.nok, get = .total, set = \v o -> { o | total = v } } |> Grid.required
         , Grid.date "due" { header = "Due", get = .due, set = \v o -> { o | due = v } }
         , Grid.choice "status"
+            statusIds
             { header = "Status"
             , options = [ Select.option Open "Open", Select.option Shipped "Shipped", Select.option Archived "Archived" |> Select.disabledOption ]
             , get = .status

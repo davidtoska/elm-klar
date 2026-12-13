@@ -155,6 +155,37 @@ css =
   font-size: var(--klar-text-sm);
 }
 
+/* A virtual grid (DataGrid.virtual) draws only the rows in view: Elm does the arithmetic
+   with rows of exactly --klar-row (36px, DataGrid.rowPx) in a box of 480px (boxPx, in pixels
+   and not rem, so the arithmetic holds at any font size), so the rows are one line high and
+   the header stays in view; the browser's own scrolling to a focused cell stops below it. */
+.klar-data-grid__table--virtual {
+  max-height: 480px;
+  align-content: start;
+  scroll-padding-block-start: var(--klar-row);
+}
+
+.klar-data-grid__table--virtual .klar-data-grid__row {
+  box-sizing: border-box;
+  height: var(--klar-row);
+}
+
+.klar-data-grid__table--virtual .klar-data-grid__cell,
+.klar-data-grid__table--virtual .klar-data-grid__input {
+  min-height: 0;
+}
+
+/* the header row, not its cells: a cell's sticky room would be its own row */
+.klar-data-grid__table--virtual .klar-data-grid__head .klar-data-grid__row {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: var(--klar-z-sticky);
+}
+
+.klar-data-grid__spacer {
+  pointer-events: none;
+}
+
 @media (forced-colors: active) {
   .klar-data-grid__cell--invalid {
     outline: 2px solid CanvasText;
