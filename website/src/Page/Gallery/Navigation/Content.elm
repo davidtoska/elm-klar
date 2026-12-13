@@ -189,7 +189,7 @@ accordionSection playground locale model =
             , code = Just accordionCode
             }
             (Accordion.view AccSingleMsg
-                (Options.klarAccordion playground (List.concat [ Config.keep playground "Accordion" "headingLevel" (Accordion.headingLevel 4) ]))
+                (Options.klarAccordion playground (List.concat [ Config.keep playground "Accordion" "headingLevel" (Accordion.headingLevel 4), Config.keep playground "Accordion" "settings" (Accordion.settings (Settings.withLocale locale Settings.default)) ]))
                 model.accSingle
                 [ Accordion.section customerSectionIds
                     Contact
@@ -231,7 +231,7 @@ accordionSection playground locale model =
                     , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "onClick" (Button.onClick CollapseAll) ])) "Collapse all"
                     , Text.caption (String.fromInt (List.length (Accordion.expandedIds model.accMultiple)) ++ " of " ++ String.fromInt (List.length (multipleSections playground)) ++ " sections open")
                     ]
-                , Accordion.view AccMultipleMsg (Options.klarAccordion playground (List.concat [ Config.keep playground "Accordion" "headingLevel" (Accordion.headingLevel 4) ])) model.accMultiple (multipleSections playground)
+                , Accordion.view AccMultipleMsg (Options.klarAccordion playground (List.concat [ Config.keep playground "Accordion" "headingLevel" (Accordion.headingLevel 4), Config.keep playground "Accordion" "settings" (Accordion.settings (Settings.withLocale locale Settings.default)) ])) model.accMultiple (multipleSections playground)
                 ]
             )
         , Doc.configuredExample playground
@@ -242,7 +242,7 @@ accordionSection playground locale model =
             }
             (Card.view (Options.klarCard playground (List.concat [ Config.keep playground "Card" "title" (Card.title "Settings") ]))
                 [ Accordion.view AccFlushMsg
-                    (Options.klarAccordion playground (List.concat [ Config.keep playground "Accordion" "headingLevel" (Accordion.headingLevel 4), Config.keep playground "Accordion" "flush" Accordion.flush, Config.keep playground "Accordion" "small" Accordion.small ]))
+                    (Options.klarAccordion playground (List.concat [ Config.keep playground "Accordion" "headingLevel" (Accordion.headingLevel 4), Config.keep playground "Accordion" "settings" (Accordion.settings (Settings.withLocale locale Settings.default)), Config.keep playground "Accordion" "flush" Accordion.flush, Config.keep playground "Accordion" "small" Accordion.small ]))
                     model.accFlush
                     [ Accordion.section Ids.string "general" "General" [ Text.paragraph "Language, time zone and date format." ]
                     , Accordion.section Ids.string "notifications" "Notifications" [ Text.paragraph "Which events you are told about." ]

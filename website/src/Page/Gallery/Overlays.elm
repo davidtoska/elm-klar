@@ -2471,7 +2471,17 @@ Overlay.host
     { attributes = []
     , page = [ viewPage model ]
     , overlays = [ sizeDialogView model ] -- Modal.view, Drawer.view, Toast.view ...
-    }"""
+    }
+
+-- outside AppShell, wrap the host in a tip area so that Escape hides tooltips
+-- (model: tipsHidden : Bool; TipsHidden hidden -> { model | tipsHidden = hidden })
+Overlay.tipArea { onChange = TipsHidden, hidden = model.tipsHidden }
+    [ Overlay.host
+        { attributes = []
+        , page = [ viewPage model ]
+        , overlays = [ sizeDialogView model ]
+        }
+    ]"""
 
 
 modalFormCode : String

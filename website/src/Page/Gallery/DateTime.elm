@@ -1082,7 +1082,7 @@ datePickers playground locale model =
     Doc.configuredSection playground
         [ "DatePicker", "Date" ]
         "Date field"
-        "Type the date or pick it in the calendar. The field reads 2026-10-20, 20.10.2026, 20102026, 20.10.26, 20.10 (this year), t or today, and +3 or -7 (days from today): a complete date as you type it, anything else when Enter is pressed or the field is left. Arrow down or Alt + arrow down opens the calendar, and so does Enter unless there is typed text to take. Escape closes the calendar and returns to the field (inside the month and year choosers it goes back one step first); Tab out of the calendar closes it."
+        "Type the date or pick it in the calendar. The field reads 2026-10-20, 20.10.2026, 20102026, 20.10.26, 20.10 (this year), t or today, and +3 or -7 (days from today): a complete date as you type it, anything else when Enter is pressed or the field is left. Arrow down or Alt + arrow down opens the calendar, and so does Enter unless there is typed text to take. Escape closes the calendar and returns to the field (inside the month and year choosers it goes back one step first); Tab out of the calendar closes it. In the field itself Escape undoes what you have typed and brings back the date from before."
         [ Doc.configuredExample playground
             [ "DatePicker", "Date" ]
             { title = "Default and states"
@@ -1260,7 +1260,7 @@ timePickers playground locale model =
     Doc.configuredSection playground
         [ "TimePicker" ]
         "Time field"
-        "Type 14:30, 14.30, 1430, 930 or 14, or choose from the list. The list has times in fixed steps (5, 15 or 30 minutes) on a 24-hour clock. Click in the field, arrow down or Alt + arrow down opens the list; the arrow keys and PageUp / PageDown move, Enter chooses, Escape or Alt + arrow up closes it. Focus stays in the field the whole time."
+        "Type 14:30, 14.30, 1430, 930 or 14, or choose from the list. The list has times in fixed steps (5, 15 or 30 minutes) on a 24-hour clock. Click in the field, arrow down or Alt + arrow down opens the list; the arrow keys and PageUp / PageDown move, Enter chooses, Escape or Alt + arrow up closes it, and Escape in the field with the list closed undoes the typing. Focus stays in the field the whole time."
         [ Doc.configuredExample playground
             [ "TimePicker" ]
             { title = "Steps"
