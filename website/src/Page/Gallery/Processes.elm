@@ -10,6 +10,7 @@ import Klar.Button as Button
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.StateMachine as Machine
 import Klar.Text as Text
@@ -23,10 +24,19 @@ import Showcase.Config exposing (Config)
 import Showcase.Doc as Doc
 import Showcase.ProcessOptions as Options
 import Showcase.Workflows as Samples
+import Time
 
 
 type alias Model =
-    { definition : Workflow.Definition String, selected : Maybe String, run : Maybe (Engine.Run String), machine : Machine.Machine String }
+    { definition : Workflow.Definition String, selected : Maybe String, run : Maybe (Engine.Run String), machine : Machine.Machine String, runData : RunData }
+
+
+type RunData
+    = Ready
+    | Loading
+    | Failure
+    | Refreshing
+    | Old
 
 
 type Msg
@@ -36,11 +46,13 @@ type Msg
     | Complete
     | Choose String
     | Event String
+    | Data RunData
+    | Retry
 
 
 init : ( Model, Cmd Msg )
 init =
-    ( { definition = Samples.membership, selected = Nothing, run = localRun Samples.membership, machine = Samples.lifecycle }, Cmd.none )
+    ( { definition = Samples.membership, selected = Nothing, run = localRun Samples.membership, machine = Samples.lifecycle, runData = Ready }, Cmd.none )
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -60,6 +72,12 @@ update msg model =
 
         Choose label ->
             { model | run = Maybe.map (Engine.choose label "Website visitor") model.run }
+
+        Data state ->
+            { model | runData = state }
+
+        Retry ->
+            { model | runData = Ready }
 
         Event event ->
             { model | machine = Machine.transition event model.machine |> Maybe.withDefault model.machine }
@@ -96,6 +114,17 @@ view config _ locale model =
                         ]
             ]
         , componentSection config
+            [ "WorkflowRun" ]
+            "Run from a server"
+            "A run that arrives from a server shows every state of a remote. Empty does not apply: a run is one value, so a missing run is the Loading or Failure state."
+            [ Layout.row [ Layout.gap 2, Layout.wrap ]
+                (List.map (\( label, state ) -> Button.view [ Button.small, Button.pressed (model.runData == state), Button.onClick (Data state) ] label)
+                    [ ( "Data", Ready ), ( "Loading", Loading ), ( "Failure", Failure ), ( "Refreshing", Refreshing ), ( "Old data", Old ) ]
+                )
+            , Text.secondary (runDataText model.runData)
+            , Runner.viewRemote [ Runner.id "process-remote-run", Runner.settings (Settings.withLocale locale Settings.default), Runner.onRetry Retry ] (runRemote model)
+            ]
+        , componentSection config
             [ "WorkflowNode" ]
             "Node vocabulary"
             "The standard workflow node kinds."
@@ -106,6 +135,49 @@ view config _ locale model =
             "Only valid events advance the state."
             [ Machine.view (Options.klarStateMachine config [ Machine.settings (Settings.withLocale locale Settings.default), Machine.onTransition Event ]) model.machine ]
         ]
+
+
+runRemote : Model -> Remote (Engine.Run String)
+runRemote model =
+    case model.run of
+        Nothing ->
+            Remote.Loading
+
+        Just run ->
+            case model.runData of
+                Ready ->
+                    Remote.Loaded run
+
+                Loading ->
+                    Remote.Loading
+
+                Failure ->
+                    Remote.Failed (Remote.problem Remote.network)
+
+                Refreshing ->
+                    Remote.refresh (Remote.Loaded run)
+
+                Old ->
+                    Remote.refreshWith (Remote.Loaded run) (Err (Remote.problem Remote.network)) (Time.millisToPosix 0)
+
+
+runDataText : RunData -> String
+runDataText state =
+    case state of
+        Ready ->
+            "Data: the run as the server delivered it."
+
+        Loading ->
+            "Loading: a skeleton while the run is on its way."
+
+        Failure ->
+            "Failure: the problem and Try again, which loads the run again."
+
+        Refreshing ->
+            "Refreshing: the nodes stay, dimmed and busy, while a new copy is on its way."
+
+        Old ->
+            "Old data: the refresh failed, so the nodes stay with their age and Try again."
 
 
 localRun : Workflow.Definition String -> Maybe (Engine.Run String)

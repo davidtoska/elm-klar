@@ -456,6 +456,7 @@ type alias Model =
     , failing : PermissionMatrix.State
     , refreshing : PermissionMatrix.State
     , stale : PermissionMatrix.State
+    , emptied : PermissionMatrix.State
     , retries : Int
     , big : PermissionMatrix.State
     , bigGrants : Set ( Int, Int )
@@ -479,6 +480,7 @@ type Msg
     | FailingMsg PermissionMatrix.Msg
     | RefreshingMsg PermissionMatrix.Msg
     | StaleMsg PermissionMatrix.Msg
+    | EmptyMsg PermissionMatrix.Msg
     | Retried
     | BigMsg PermissionMatrix.Msg
     | BigChanged (List (PermissionMatrix.Change Int Int))
@@ -504,6 +506,7 @@ init =
       , failing = PermissionMatrix.init "access-failing"
       , refreshing = PermissionMatrix.init "access-refreshing"
       , stale = PermissionMatrix.init "access-stale"
+      , emptied = PermissionMatrix.init "access-empty"
       , retries = 0
       , big = PermissionMatrix.init "access-big"
       , bigGrants = initialBig
@@ -589,6 +592,13 @@ update msg model =
                     PermissionMatrix.update inner model.stale
             in
             ( { model | stale = state }, Cmd.map StaleMsg cmd )
+
+        EmptyMsg inner ->
+            let
+                ( state, cmd ) =
+                    PermissionMatrix.update inner model.emptied
+            in
+            ( { model | emptied = state }, Cmd.map EmptyMsg cmd )
 
         Retried ->
             ( { model | retries = model.retries + 1 }, Cmd.none )
@@ -699,6 +709,19 @@ labelled name content =
 -- MATRIX
 
 
+{-| The server answered, but there is nothing to grant yet.
+-}
+emptyMatrix : Decisions -> PermissionMatrix.Matrix Role Permission
+emptyMatrix decisions =
+    PermissionMatrix.matrix
+        { roles = []
+        , roleKey = roleKey
+        , permissions = []
+        , permissionKey = permissionKey
+        , cell = cellOf decisions
+        }
+
+
 {-| Data that was loaded an hour ago, and whose refresh failed a minute ago.
 -}
 oldData : a -> Remote.Remote a
@@ -771,8 +794,8 @@ matrixSection playground settings locale model =
             )
         , Doc.configuredExample playground
             [ "PermissionMatrix" ]
-            { title = "Loading, failing, refreshing and old data"
-            , description = Just "A skeleton in the shape of a grid, and the problem with a Try again button when it is worth trying again. Data that is refreshed stays editable, dimmed and busy, and the focus stays on its cell; when the refresh failed, the grid says how old the data is, with Try again. The id of init is on the frame in every state, for Klar.focus after Try again."
+            { title = "Loading, failing, empty, refreshing and old data"
+            , description = Just "A skeleton in the shape of a grid, and the problem with a Try again button when it is worth trying again. An answer without roles or permissions is an empty grid, not an error. Data that is refreshed stays editable, dimmed and busy, and the focus stays on its cell; when the refresh failed, the grid says how old the data is, with Try again. The id of init is on the frame in every state, for Klar.focus after Try again."
             , code = Just remoteCode
             }
             (Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 360), Config.keep playground "Layout" "gap" (Layout.gap 4) ]))
@@ -783,6 +806,12 @@ matrixSection playground settings locale model =
                         (Options.klarPermissionMatrix playground (List.concat [ Config.keep playground "PermissionMatrix" "settings" (PermissionMatrix.settings (Settings.withLocale locale settings)), Config.keep playground "PermissionMatrix" "onRetry" (PermissionMatrix.onRetry Retried) ]))
                         model.failing
                         (Remote.Failed (Remote.problem Remote.network))
+                    )
+                , labelled "Empty: no roles and no permissions"
+                    (PermissionMatrix.viewRemote EmptyMsg
+                        (Options.klarPermissionMatrix playground (List.concat [ Config.keep playground "PermissionMatrix" "settings" (PermissionMatrix.settings (Settings.withLocale locale settings)) ]))
+                        model.emptied
+                        (Remote.Loaded (emptyMatrix model.saved))
                     )
                 , labelled "Refreshing"
                     (PermissionMatrix.viewRemote RefreshingMsg

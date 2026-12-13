@@ -53,6 +53,8 @@ type alias Model =
     , nextId : Int
     , responseId : Int
     , failGeneration : Bool
+    , history : String
+    , threadData : String
     }
 
 
@@ -71,6 +73,9 @@ type Msg
     | Chunk Int Int
     | Stop
     | RetryChat
+    | History String
+    | ThreadData String
+    | ReloadThread
     | FailGeneration
     | NoOp
 
@@ -95,6 +100,8 @@ init =
       , nextId = 2
       , responseId = 0
       , failGeneration = False
+      , history = "ready"
+      , threadData = "ready"
       }
     , Cmd.none
     )
@@ -319,8 +326,20 @@ update msg model =
         Stop ->
             ( { model | run = model.run + 1, status = Chat.Interrupted }, Cmd.none )
 
+        History key ->
+            ( { model | history = key }, Cmd.none )
+
+        ThreadData key ->
+            ( { model | threadData = key }, Cmd.none )
+
+        ReloadThread ->
+            ( { model | threadData = "ready" }, Klar.focus "ai-discussion-states" NoOp )
+
         RetryChat ->
-            if model.status == Chat.Generating then
+            if model.history == "failed" || model.history == "stale" then
+                ( { model | history = "ready" }, Klar.focus "ai-conversation" NoOp )
+
+            else if model.status == Chat.Generating then
                 ( model, Cmd.none )
 
             else
@@ -331,6 +350,60 @@ update msg model =
 
         NoOp ->
             ( model, Cmd.none )
+
+
+stateButtons : Config.Config -> String -> (String -> Msg) -> Html Msg
+stateButtons playground current toMsg =
+    Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2), Config.keep playground "Layout" "wrap" Layout.wrap ]))
+        (List.map (\( key, label ) -> Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "pressed" (Button.pressed (key == current)), Config.keep playground "Button" "onClick" (Button.onClick (toMsg key)) ])) label)
+            [ ( "ready", "Data" ), ( "loading", "Loading" ), ( "failed", "Failure" ), ( "empty", "Empty" ), ( "refreshing", "Refreshing" ), ( "stale", "Old data" ) ]
+        )
+
+
+{-| One line per state, saying what the component shows.
+-}
+stateText : String -> String -> String
+stateText key what =
+    case key of
+        "loading" ->
+            "Loading: a skeleton while the " ++ what ++ " is on its way."
+
+        "failed" ->
+            "Failure: the problem and Try again, which loads the " ++ what ++ " again."
+
+        "empty" ->
+            "Empty: the server answered with nothing."
+
+        "refreshing" ->
+            "Refreshing: the " ++ what ++ " stays, dimmed and busy, while a new copy is on its way."
+
+        "stale" ->
+            "Old data: the refresh failed, so the " ++ what ++ " stays with its age and Try again."
+
+        _ ->
+            "Data: the " ++ what ++ " as the server delivered it."
+
+
+historyRemote : String -> List a -> Remote (List a)
+historyRemote key items =
+    case key of
+        "loading" ->
+            Remote.Loading
+
+        "failed" ->
+            Remote.Failed (Remote.problem Remote.network)
+
+        "empty" ->
+            Remote.Loaded []
+
+        "refreshing" ->
+            Remote.refresh (Remote.Loaded items)
+
+        "stale" ->
+            Remote.refreshWith (Remote.Loaded items) (Err (Remote.problem Remote.network)) (Time.millisToPosix 0)
+
+        _ ->
+            Remote.Loaded items
 
 
 startGeneration : Model -> ( Model, Cmd Msg )
@@ -411,7 +484,9 @@ view playground settings locale model =
             [ "AiChat" ]
             "AiChat · server conversation"
             "Send a message to stream a simulated answer. Stop preserves partial output and invalidates late chunks. Write a new draft during generation; the composer stays available."
-            [ Options.buttonView playground
+            [ stateButtons playground model.history History
+            , Text.secondary (stateText model.history "conversation history")
+            , Options.buttonView playground
                 (Options.klarButton playground (List.concat [ Config.keep playground "Button" "onClick" (Button.onClick FailGeneration), Config.keep playground "Button" "disabled" (Button.disabled (model.status == Chat.Generating)) ]))
                 (if model.failGeneration then
                     "Next response will fail"
@@ -421,8 +496,23 @@ view playground settings locale model =
                 )
             , Chat.view ChatMsg
                 (Options.klarAiChat playground (List.concat [ Config.keep playground "AiChat" "settings" (Chat.settings settings), Config.keep playground "AiChat" "onSend" (Chat.onSend Send), Config.keep playground "AiChat" "onStop" (Chat.onStop Stop), Config.keep playground "AiChat" "onRetry" (Chat.onRetry RetryChat) ]))
-                { label = "Operations AI chat", ids = Ids.int, messages = Remote.Loaded (List.map Chat.message model.turns), status = model.status }
+                { label = "Operations AI chat", ids = Ids.int, messages = historyRemote model.history (List.map Chat.message model.turns), status = model.status }
                 model.chat
+            ]
+        , Doc.configuredSection playground
+            [ "CommentThread" ]
+            "CommentThread · server snapshot"
+            "The comments of one statement as the server delivers them. Posting is local to this page."
+            [ stateButtons playground model.threadData ThreadData
+            , Text.secondary (stateText model.threadData "discussion")
+            , let
+                thread =
+                    threadFor "states" model
+              in
+              Thread.view (ThreadMsg "states")
+                (Options.klarCommentThread playground (List.concat [ Config.keep playground "CommentThread" "settings" (Thread.settings settings), Config.keep playground "CommentThread" "onSubmit" (Thread.onSubmit (Post "states")), Config.keep playground "CommentThread" "onRetry" (Thread.onRetry ReloadThread) ]))
+                { label = "Discussion · states", ids = Ids.int, comments = historyRemote model.threadData thread.comments }
+                thread.state
             ]
         , Doc.configuredSection playground
             [ "AiReview", "AiChat" ]
