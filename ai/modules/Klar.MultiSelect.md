@@ -116,8 +116,14 @@ search is active) and "Clear all", and a status line such as "12 of 40 matches �
 3 selected". `maxSelected` limits how many values can be chosen.
 
 Keyboard: on the closed field Enter, Space, ArrowDown, ArrowUp, Alt+ArrowDown or a
-printable character open the list, and Backspace removes the last chip; the × of every chip
-is a button. In the open list ArrowUp and ArrowDown, and PageUp and PageDown move
+printable character open the list, and Backspace removes the last chip. The field is
+one Tab stop, also with many chips: the × of the chips are not in the Tab order.
+ArrowLeft on the closed field moves the focus to the last ×, and there ArrowLeft and
+ArrowRight go to the chip before and after (past the last one back to the field),
+Home goes to the first chip, End and Escape back to the field, Delete removes the
+chip and moves the focus to the one that takes its place, Backspace removes it and
+moves the focus to the one before (both on a fresh press only), and Enter or Space
+works like Delete. In the open list ArrowUp and ArrowDown, and PageUp and PageDown move
 the highlight; Home and End go to the first and the last option while the search
 box is empty (with text in it they move the caret), and Ctrl+Home and Ctrl+End
 always do. Enter checks or unchecks the highlighted option, Backspace in an empty

@@ -13,7 +13,7 @@ Types: `Attribute`
 view : List (Attribute msg) -> String -> Html msg
 
 -- Attributes
-type Attribute msg  -- opaque: no constructors are exposed
+type alias Attribute msg = Tag.Setup.Attribute msg
 tone : Theme.Tone -> Attribute msg
 color : Color.Color -> Attribute msg
 outline : Attribute msg
@@ -73,7 +73,7 @@ A tag with the given label. Add `onRemove` to make it removable.
 ### `Attribute`
 
 ```elm
-type Attribute msg  -- opaque: no constructors are exposed
+type alias Attribute msg = Tag.Setup.Attribute msg
 ```
 
 A setting of a tag. Make them with the functions below and pass a list to

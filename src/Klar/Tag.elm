@@ -57,43 +57,15 @@ import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
+import Klar.Tag.Setup as Setup
 import Klar.Theme as Theme exposing (Size(..), Tone(..))
 
 
 {-| A setting of a tag. Make them with the functions below and pass a list to
 `view`; later attributes win over earlier ones.
 -}
-type Attribute msg
-    = Attribute (Config msg -> Config msg)
-
-
-type alias Config msg =
-    { tone : Tone
-    , icon : Maybe Icon
-    , color : Maybe Color
-    , onRemove : Maybe msg
-    , removeId : Maybe String
-    , removeLabel : Maybe String
-    , outline : Bool
-    , size : Size
-    , locale : Locale
-    }
-
-
-configure : List (Attribute msg) -> Config msg
-configure attributes =
-    List.foldl (\(Attribute change) config -> change config)
-        { tone = Neutral
-        , icon = Nothing
-        , color = Nothing
-        , onRemove = Nothing
-        , removeId = Nothing
-        , removeLabel = Nothing
-        , outline = False
-        , size = Medium
-        , locale = Locale.default
-        }
-        attributes
+type alias Attribute msg =
+    Setup.Attribute msg
 
 
 {-| The color of the tag: `Neutral` (gray, the default), `Primary` or `Info`
@@ -101,7 +73,7 @@ configure attributes =
 -}
 tone : Tone -> Attribute msg
 tone value =
-    Attribute (\config -> { config | tone = value })
+    Setup.Attribute (\config -> { config | tone = value })
 
 
 {-| A small dot in a color from your data before the label, for a tag that stands
@@ -110,14 +82,14 @@ say what the color says.
 -}
 color : Color -> Attribute msg
 color value =
-    Attribute (\config -> { config | color = Just value })
+    Setup.Attribute (\config -> { config | color = Just value })
 
 
 {-| A small icon before the label.
 -}
 icon : Icon -> Attribute msg
 icon value =
-    Attribute (\config -> { config | icon = Just value })
+    Setup.Attribute (\config -> { config | icon = Just value })
 
 
 {-| Shows a small × button after the label that sends this message when it is
@@ -129,7 +101,7 @@ itself: take the value out of your model when the message arrives.
 -}
 onRemove : msg -> Attribute msg
 onRemove msg =
-    Attribute (\config -> { config | onRemove = Just msg })
+    Setup.Attribute (\config -> { config | onRemove = Just msg })
 
 
 {-| The DOM id of the remove button, for moving the focus to it from your
@@ -138,7 +110,7 @@ removed, so that keyboard users do not lose their place (see `nextFocus`).
 -}
 removeId : String -> Attribute msg
 removeId id =
-    Attribute (\config -> { config | removeId = Just id })
+    Setup.Attribute (\config -> { config | removeId = Just id })
 
 
 {-| The accessible name and the tooltip of the remove button, instead of
@@ -154,7 +126,7 @@ goes away, such as a filter chip whose label is a value:
 -}
 removeLabel : String -> Attribute msg
 removeLabel text =
-    Attribute (\config -> { config | removeLabel = Just text })
+    Setup.Attribute (\config -> { config | removeLabel = Just text })
 
 
 {-| The id to focus after a tag was removed with its button, so that keyboard
@@ -230,7 +202,7 @@ background.
 -}
 outline : Attribute msg
 outline =
-    Attribute (\config -> { config | outline = True })
+    Setup.Attribute (\config -> { config | outline = True })
 
 
 {-| The size of the tag: `Small` (18px high), `Medium` (22px, the default) or
@@ -238,7 +210,7 @@ outline =
 -}
 size : Size -> Attribute msg
 size value =
-    Attribute (\config -> { config | size = value })
+    Setup.Attribute (\config -> { config | size = value })
 
 
 {-| The settings of the application (`Klar.Settings`), which give the language of the built-in text, which is the accessible name and the
@@ -246,7 +218,7 @@ tooltip of the remove button ("Remove Warehouse A" in English). English by defau
 -}
 settings : Settings -> Attribute msg
 settings given =
-    Attribute (\config -> { config | locale = Settings.locale given })
+    Setup.Attribute (\config -> { config | locale = Settings.locale given })
 
 
 {-| A tag with the given label. Add `onRemove` to make it removable.
@@ -258,7 +230,7 @@ view : List (Attribute msg) -> String -> Html msg
 view attributes label =
     let
         config =
-            configure attributes
+            Setup.configure attributes
 
         buttonLabel =
             case config.removeLabel of
@@ -286,14 +258,19 @@ view attributes label =
         , case config.onRemove of
             Just msg ->
                 Html.button
-                    [ Internal.cls [ "klar-tag__remove" ]
-                    , Attr.type_ "button"
-                    , Internal.attrMaybe Attr.id config.removeId
-                    , Attr.attribute "aria-label" buttonLabel
-                    , Attr.title buttonLabel
-                    , Events.onClick msg
-                    , onRemoveKeys msg
-                    ]
+                    ([ Internal.cls [ "klar-tag__remove" ]
+                     , Attr.type_ "button"
+                     , Internal.attrMaybe Attr.id config.removeId
+                     , Attr.attribute "aria-label" buttonLabel
+                     , Attr.title buttonLabel
+                     ]
+                        ++ (if List.isEmpty config.removeAttrs then
+                                [ Events.onClick msg, onRemoveKeys msg ]
+
+                            else
+                                config.removeAttrs
+                           )
+                    )
                     [ Icon.sized Icon.ExtraSmall Icon.close ]
 
             Nothing ->

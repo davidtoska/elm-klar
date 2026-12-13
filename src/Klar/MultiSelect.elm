@@ -62,8 +62,14 @@ search is active) and "Clear all", and a status line such as "12 of 40 matches �
 3 selected". `maxSelected` limits how many values can be chosen.
 
 Keyboard: on the closed field Enter, Space, ArrowDown, ArrowUp, Alt+ArrowDown or a
-printable character open the list, and Backspace removes the last chip; the × of every chip
-is a button. In the open list ArrowUp and ArrowDown, and PageUp and PageDown move
+printable character open the list, and Backspace removes the last chip. The field is
+one Tab stop, also with many chips: the × of the chips are not in the Tab order.
+ArrowLeft on the closed field moves the focus to the last ×, and there ArrowLeft and
+ArrowRight go to the chip before and after (past the last one back to the field),
+Home goes to the first chip, End and Escape back to the field, Delete removes the
+chip and moves the focus to the one that takes its place, Backspace removes it and
+moves the focus to the one before (both on a fresh press only), and Enter or Space
+works like Delete. In the open list ArrowUp and ArrowDown, and PageUp and PageDown move
 the highlight; Home and End go to the first and the last option while the search
 box is empty (with text in it they move the caret), and Ctrl+Home and Ctrl+End
 always do. Enter checks or unchecks the highlighted option, Backspace in an empty
@@ -137,6 +143,7 @@ import Klar.Select.Option as Option
 import Klar.Select.Popup as Popup
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Tag as Tag
+import Klar.Tag.Setup as TagSetup
 import Klar.Theme as Theme exposing (Size(..))
 import Klar.VirtualList as VirtualList
 import Process
@@ -341,6 +348,11 @@ listboxId id =
     id ++ "-listbox"
 
 
+chipId : String -> Int -> String
+chipId id index =
+    id ++ "-chip-" ++ String.fromInt index
+
+
 searchId : String -> String
 searchId id =
     id ++ "-search"
@@ -536,6 +548,9 @@ type Msg id
     | CreateValue (Option id)
     | Remove (Option id)
     | RemoveLast
+    | RemoveFocused (Option id) (Maybe Int)
+    | FocusChip Int
+    | FocusField
     | SelectAllMatched (Popup.Env id) (Maybe Int)
     | ClearAll
     | FocusSearch
@@ -696,6 +711,29 @@ update msg ((State state) as current) =
                         else
                             Cmd.batch [ announce, Internal.focus state.id NoOp ]
                     )
+
+        RemoveFocused opt target ->
+            -- the × of a chip with the focus on it, by the keyboard: the focus
+            -- goes on to another chip, or back to the field
+            remove (Option.value opt) current
+                |> say (RemovedValue (Just (Option.label opt)))
+                |> Tuple.mapSecond
+                    (\announce ->
+                        if state.open then
+                            announce
+
+                        else
+                            Cmd.batch
+                                [ announce
+                                , Internal.focus (Maybe.withDefault state.id (Maybe.map (chipId state.id) target)) NoOp
+                                ]
+                    )
+
+        FocusChip index ->
+            ( current, Internal.focus (chipId state.id index) NoOp )
+
+        FocusField ->
+            ( current, Internal.focus state.id NoOp )
 
         RemoveLast ->
             case List.reverse state.selected of
@@ -1381,6 +1419,140 @@ hiddenPreview =
     20
 
 
+isLabelled : Chip id -> Bool
+isLabelled item =
+    case item of
+        Labelled _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| Every chip with its place among the chips that have a ×, which is the number
+in the id of the ×. A chip without one has none.
+-}
+numbered : List (Chip id) -> List ( Int, Chip id )
+numbered items =
+    List.foldl
+        (\item ( done, next ) ->
+            ( ( next, item ) :: done
+            , if isLabelled item then
+                next + 1
+
+              else
+                next
+            )
+        )
+        ( [], 0 )
+        items
+        |> Tuple.first
+        |> List.reverse
+
+
+{-| A click on a ×: with the mouse (`detail` 1 or more) it removes the value and
+the focus goes to the field; from Enter or Space (`detail` 0) it works as Delete,
+so the focus stays on the chips.
+-}
+removeClick : (Msg id -> msg) -> Option id -> Int -> Int -> Decode.Decoder msg
+removeClick toMsg opt position count =
+    Decode.oneOf [ Decode.field "detail" Decode.int, Decode.succeed 0 ]
+        |> Decode.map
+            (\clicks ->
+                if clicks > 0 then
+                    toMsg (Remove opt)
+
+                else
+                    toMsg (RemoveFocused opt (forwardTarget position count))
+            )
+
+
+{-| Where the focus goes when the chip at `position` is removed: the chip that
+takes its place, or the field when it was the last one.
+-}
+forwardTarget : Int -> Int -> Maybe Int
+forwardTarget position count =
+    if position < count - 1 then
+        Just position
+
+    else
+        Nothing
+
+
+{-| Where the focus goes when the chip at `position` is removed with Backspace:
+the chip before it, else the new first chip, else the field.
+-}
+backTarget : Int -> Int -> Maybe Int
+backTarget position count =
+    if position > 0 then
+        Just (position - 1)
+
+    else if count > 1 then
+        Just 0
+
+    else
+        Nothing
+
+
+{-| The keys of a ×: the arrows, Home and End move the focus between the chips
+(past the last one, and with End and Escape, back to the field); Delete and
+Backspace remove the value, on a fresh press only (a held key would go on
+removing the chips the focus moves to).
+-}
+removeKey : (Msg id -> msg) -> Option id -> Int -> Int -> Decode.Decoder { message : msg, stopPropagation : Bool, preventDefault : Bool }
+removeKey toMsg opt position count =
+    Decode.map2 Tuple.pair
+        Internal.keyEvent
+        (Decode.oneOf [ Decode.field "repeat" Decode.bool, Decode.succeed False ])
+        |> Decode.andThen
+            (\( event, repeated ) ->
+                let
+                    handled message =
+                        Decode.succeed { message = toMsg message, stopPropagation = True, preventDefault = True }
+                in
+                if event.ctrl || event.meta || event.alt || event.shift then
+                    Decode.fail "modifier"
+
+                else
+                    case event.key of
+                        "ArrowLeft" ->
+                            handled (FocusChip (Basics.max 0 (position - 1)))
+
+                        "ArrowRight" ->
+                            if position + 1 < count then
+                                handled (FocusChip (position + 1))
+
+                            else
+                                handled FocusField
+
+                        "Home" ->
+                            handled (FocusChip 0)
+
+                        "End" ->
+                            handled FocusField
+
+                        "Escape" ->
+                            handled FocusField
+
+                        "Backspace" ->
+                            if repeated then
+                                Decode.fail "a held key"
+
+                            else
+                                handled (RemoveFocused opt (backTarget position count))
+
+                        "Delete" ->
+                            if repeated then
+                                Decode.fail "a held key"
+
+                            else
+                                handled (RemoveFocused opt (forwardTarget position count))
+
+                        _ ->
+                            Decode.fail "unhandled key"
+            )
+
+
 {-| A click that started on a chip's remove button must not open the list.
 -}
 fromRemoveButton : Decode.Decoder Bool
@@ -1475,6 +1647,12 @@ viewControl toMsg config field t env (State state) =
                             else
                                 []
                            )
+                        ++ (if removableCount > 0 then
+                                [ ( "ArrowLeft", toMsg (FocusChip (removableCount - 1)) ) ]
+
+                            else
+                                []
+                           )
                     )
                     typed
 
@@ -1504,7 +1682,16 @@ viewControl toMsg config field t env (State state) =
                 ( Nothing, Nothing ) ->
                     []
 
-        chip item =
+        -- The chips with a × are numbered in the order they are drawn: the ×
+        -- are not Tab stops (`tabindex` -1), the arrow keys go between them.
+        removableCount =
+            if interactive then
+                List.length (List.filter isLabelled visibleChips)
+
+            else
+                0
+
+        chip ( position, item ) =
             case item of
                 Labelled opt ->
                     Html.span [ Internal.cls [ "klar-select__chip" ] ]
@@ -1512,7 +1699,14 @@ viewControl toMsg config field t env (State state) =
                             ([ Tag.size tagSize, Tag.settings config.settings ]
                                 ++ chipMark opt
                                 ++ (if interactive then
-                                        [ Tag.onRemove (toMsg (Remove opt)) ]
+                                        [ Tag.onRemove (toMsg (Remove opt))
+                                        , TagSetup.removeAttrs
+                                            [ Attr.id (chipId state.id position)
+                                            , Attr.tabindex -1
+                                            , Event.on "click" (removeClick toMsg opt position removableCount)
+                                            , Event.custom "keydown" (removeKey toMsg opt position removableCount)
+                                            ]
+                                        ]
 
                                     else
                                         []
@@ -1617,7 +1811,7 @@ viewControl toMsg config field t env (State state) =
                 ]
 
              else
-                List.map chip visibleChips ++ [ more ]
+                List.map chip (numbered visibleChips) ++ [ more ]
             )
         , if config.clearable && interactive && count > 0 then
             Popup.viewClearButton t.clearAll (toMsg ClearAll)
