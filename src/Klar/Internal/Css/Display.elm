@@ -1964,6 +1964,12 @@ css =
 
 .klar-tree__scroll { overflow: auto; }
 
+/* Tree.virtual: every row has the height the tree is given, and the spacers that
+   stand for the rows not drawn are not list items. */
+.klar-tree__scroll--virtual .klar-tree__item,
+.klar-tree__scroll--virtual .klar-tree__status { box-sizing: border-box; overflow: hidden; }
+.klar-tree__scroll--virtual li[role="presentation"] { list-style: none; }
+
 .klar-tree,
 .klar-tree__group {
   margin: 0;

@@ -80,6 +80,7 @@ onOpen : (id -> msg) -> Attribute id msg
 compact : Attribute id msg
 maxHeight : Int -> Attribute id msg
 maxChildren : Int -> Attribute id msg
+virtual : { rowHeight : Int, height : Int } -> Attribute id msg
 emptyState : List (EmptyState.Attribute msg) -> Attribute id msg
 settings : Settings.Settings -> Attribute id msg
 ```
@@ -215,7 +216,8 @@ the whole top level comes from the backend, give it to `viewRemote`.
 Large trees: only open branches are rendered (with keyed nodes), and a branch
 with more than `maxChildren` children (default 300) shows the first ones and a
 "Show 300 more" row. Every row on the screen is drawn again after each message, so
-keep the number of open rows in the hundreds; when the nodes of a big tree are kept
+keep the number of open rows in the hundreds, or add `virtual` and draw only the
+rows in view (thousands of open rows); when the nodes of a big tree are kept
 in your model, draw it with `Html.Lazy.lazy2` on the state and the nodes: a message
 that changes nothing gives back the very same state, so the tree is then not drawn
 again for it.
@@ -868,6 +870,33 @@ maxChildren : Int -> Attribute id msg
 How many children of one node are rendered before a "Show N more" row. The
 default is 300; the value is kept between 10 and 10000. Each press on the row
 shows up to that many more and moves the keyboard focus to the first new row.
+
+### `virtual`
+
+```elm
+virtual : { rowHeight : Int, height : Int } -> Attribute id msg
+```
+
+Draws only the rows that are in view, so a tree with tens of thousands of open
+rows stays as quick as one with a few hundred. Give it the height of one row and of
+the whole tree, both in pixels: the tree then scrolls inside a box of that height
+(`maxHeight` is not used), with empty room above and below for the rows that are not
+drawn.
+
+    Tree.virtual { rowHeight = 32, height = 480 }
+
+Use it when more than about a thousand rows can be open at once; for fewer, the
+tree without it is simpler and lets every row grow to its content.
+
+What changes: every row is exactly `rowHeight` pixels high (a long label is cut off,
+so take the height of a normal row, 32 or 28 when `compact`); the rows are one flat
+list, each with `aria-level`, `aria-setsize` and `aria-posinset`, not nested groups;
+a status row (loading, failed, empty branch, old data) is a row like the others;
+`maxChildren` is ignored, as there is no "Show more" row, because the window already
+limits what is drawn; the keyboard (arrows, Home, End, PageUp, PageDown, type-ahead)
+moves the focus to a row outside the window by scrolling it into the window in the
+same update; a new filter text scrolls back to the top. The scroll position is kept
+in the `State`.
 
 ### `emptyState`
 

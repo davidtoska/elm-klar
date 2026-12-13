@@ -6,7 +6,7 @@ module Klar.Tree exposing
     , selectedIds, selectedId, select, setSelectedIds, checkedIds, setCheckedIds, clearChecked
     , focused, focusNode, query, setQuery
     , loadRequests, onRetry, onRetryChildren
-    , Attribute, ariaLabel, multiSelect, allowEmptySelection, checkboxes, filterBox, filterPlaceholder, onOpen, compact, maxHeight, maxChildren, emptyState, settings
+    , Attribute, ariaLabel, multiSelect, allowEmptySelection, checkboxes, filterBox, filterPlaceholder, onOpen, compact, maxHeight, maxChildren, virtual, emptyState, settings
     )
 
 {-| A tree view for hierarchies: regions and warehouses, folders, product
@@ -138,7 +138,8 @@ the whole top level comes from the backend, give it to `viewRemote`.
 Large trees: only open branches are rendered (with keyed nodes), and a branch
 with more than `maxChildren` children (default 300) shows the first ones and a
 "Show 300 more" row. Every row on the screen is drawn again after each message, so
-keep the number of open rows in the hundreds; when the nodes of a big tree are kept
+keep the number of open rows in the hundreds, or add `virtual` and draw only the
+rows in view (thousands of open rows); when the nodes of a big tree are kept
 in your model, draw it with `Html.Lazy.lazy2` on the state and the nodes: a message
 that changes nothing gives back the very same state, so the tree is then not drawn
 again for it.
@@ -198,10 +199,11 @@ of the lists you get. The lists are ordered by key, as text.
 
 # Attributes
 
-@docs Attribute, ariaLabel, multiSelect, allowEmptySelection, checkboxes, filterBox, filterPlaceholder, onOpen, compact, maxHeight, maxChildren, emptyState, settings
+@docs Attribute, ariaLabel, multiSelect, allowEmptySelection, checkboxes, filterBox, filterPlaceholder, onOpen, compact, maxHeight, maxChildren, virtual, emptyState, settings
 
 -}
 
+import Browser.Dom as Dom
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -220,6 +222,7 @@ import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
+import Klar.Internal.Window as Window
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.Search as Search
@@ -516,6 +519,7 @@ type alias StateData =
     , typeahead : String
     , typeaheadSeq : Int
     , requests : List String
+    , scrollTop : Float
     }
 
 
@@ -548,6 +552,7 @@ init id =
         , typeahead = ""
         , typeaheadSeq = 0
         , requests = []
+        , scrollTop = 0
         }
 
 
@@ -763,7 +768,7 @@ whole tree again.
 -}
 setQuery : String -> State id -> State id
 setQuery text (State s) =
-    State { s | query = text, searched = text, flips = Set.empty, extra = Dict.empty }
+    State { s | query = text, searched = text, flips = Set.empty, extra = Dict.empty, scrollTop = 0 }
 
 
 
@@ -809,6 +814,8 @@ type Msg
     | ClearTypeahead Int
     | RequestChildren String
     | SelectAll (List String)
+    | Scrolled Float
+    | Follow Int Int (List String) Msg
     | Noop
 
 
@@ -888,6 +895,43 @@ update msg ((State before) as original) =
         SelectAll ids ->
             ( State { s | selected = Set.fromList ids }, Cmd.none )
 
+        Scrolled top ->
+            if top == s.scrollTop then
+                ( same, Cmd.none )
+
+            else
+                ( State { s | scrollTop = top }, Cmd.none )
+
+        -- A key that moves the focus in a `virtual` tree: the row it moves to
+        -- may be outside the window, so the offset that brings it into the
+        -- window is set in the same update that sets the focus.
+        Follow rowHeight viewport keys inner ->
+            let
+                ( moved, command ) =
+                    update inner same
+            in
+            case moved of
+                State after ->
+                    case after.focused |> Maybe.andThen (\id -> indexOf ("n:" ++ id) keys) of
+                        Just row ->
+                            let
+                                top =
+                                    Window.scrollToRow
+                                        { rowHeight = rowHeight, viewport = viewport, count = List.length keys }
+                                        after.scrollTop
+                                        row
+                            in
+                            if top == after.scrollTop then
+                                ( moved, command )
+
+                            else
+                                ( State { after | scrollTop = top }
+                                , Cmd.batch [ command, scrollTo after.id top ]
+                                )
+
+                        Nothing ->
+                            ( moved, command )
+
         Refocus domId ->
             ( same, Internal.focus domId Noop )
 
@@ -964,8 +1008,11 @@ update msg ((State before) as original) =
                     ( same, Cmd.none )
 
         QueryChanged text ->
-            ( State { s | query = text, flips = Set.empty, extra = Dict.empty, wait = s.wait + 1 }
-            , Process.sleep 300 |> Task.perform (\_ -> SettleQuery (s.wait + 1))
+            ( State { s | query = text, flips = Set.empty, extra = Dict.empty, wait = s.wait + 1, scrollTop = 0 }
+            , Cmd.batch
+                [ Process.sleep 300 |> Task.perform (\_ -> SettleQuery (s.wait + 1))
+                , scrollBack s
+                ]
             )
 
         SettleQuery ticket ->
@@ -976,7 +1023,7 @@ update msg ((State before) as original) =
                 ( same, Cmd.none )
 
         ClearQuery ->
-            ( State { s | query = "", searched = "", flips = Set.empty, extra = Dict.empty }, Cmd.none )
+            ( State { s | query = "", searched = "", flips = Set.empty, extra = Dict.empty, scrollTop = 0 }, scrollBack s )
 
         ShowMore key count firstNew ->
             -- The button that was pressed moves down (or goes away): keyboard
@@ -1039,6 +1086,28 @@ update msg ((State before) as original) =
 
         Noop ->
             ( same, Cmd.none )
+
+
+scrollDomId : String -> String
+scrollDomId treeId =
+    treeId ++ "-scroll"
+
+
+scrollTo : String -> Float -> Cmd Msg
+scrollTo treeId top =
+    Dom.setViewportOf (scrollDomId treeId) 0 top |> Task.attempt (\_ -> Noop)
+
+
+{-| A new filter text starts at the top of the rows. Nothing to do (and no
+command) for a tree that is not scrolled, which is every tree that is not `virtual`.
+-}
+scrollBack : StateData -> Cmd Msg
+scrollBack s =
+    if s.scrollTop == 0 then
+        Cmd.none
+
+    else
+        scrollTo s.id 0
 
 
 {-| Move the keyboard focus to a row from the program. The model says at once
@@ -1208,6 +1277,7 @@ type alias Config id msg =
     , compact : Bool
     , maxHeight : Maybe Int
     , maxChildren : Int
+    , virtual : Maybe { rowHeight : Int, height : Int }
     , emptyState : List (EmptyState.Attribute msg)
     , locale : Locale
     , settings : Settings
@@ -1229,6 +1299,7 @@ configure attributes =
         , compact = False
         , maxHeight = Nothing
         , maxChildren = 300
+        , virtual = Nothing
         , emptyState = []
         , locale = Locale.default
         , settings = Settings.default
@@ -1371,6 +1442,33 @@ shows up to that many more and moves the keyboard focus to the first new row.
 maxChildren : Int -> Attribute id msg
 maxChildren n =
     Attribute (\config -> { config | maxChildren = clamp 10 10000 n })
+
+
+{-| Draws only the rows that are in view, so a tree with tens of thousands of open
+rows stays as quick as one with a few hundred. Give it the height of one row and of
+the whole tree, both in pixels: the tree then scrolls inside a box of that height
+(`maxHeight` is not used), with empty room above and below for the rows that are not
+drawn.
+
+    Tree.virtual { rowHeight = 32, height = 480 }
+
+Use it when more than about a thousand rows can be open at once; for fewer, the
+tree without it is simpler and lets every row grow to its content.
+
+What changes: every row is exactly `rowHeight` pixels high (a long label is cut off,
+so take the height of a normal row, 32 or 28 when `compact`); the rows are one flat
+list, each with `aria-level`, `aria-setsize` and `aria-posinset`, not nested groups;
+a status row (loading, failed, empty branch, old data) is a row like the others;
+`maxChildren` is ignored, as there is no "Show more" row, because the window already
+limits what is drawn; the keyboard (arrows, Home, End, PageUp, PageDown, type-ahead)
+moves the focus to a row outside the window by scrolling it into the window in the
+same update; a new filter text scrolls back to the top. The scroll position is kept
+in the `State`.
+
+-}
+virtual : { rowHeight : Int, height : Int } -> Attribute id msg
+virtual { rowHeight, height } =
+    Attribute (\config -> { config | virtual = Just { rowHeight = max 1 rowHeight, height = max 1 height } })
 
 
 {-| Changes the empty state shown when there are no nodes at all (titled "No
@@ -1571,7 +1669,103 @@ type alias Row id =
     , failure : Maybe String
     , forced : Bool
     , disabled : Bool
+
+    -- Where the row stands among its siblings, as `aria-level`, `aria-setsize`
+    -- and `aria-posinset` say it. The nested view and a flat window draw the
+    -- same values.
+    , level : Int
+    , setsize : Int
+    , posinset : Int
+
+    -- For the flat window: the node to draw, and how many status rows follow
+    -- the row (an open lazy node that loads, failed, is empty or is old)
+    , node : Node id
+    , statuses : Int
     }
+
+
+{-| A row of the flat list of a `virtual` tree: a node (`status` is `Nothing`) or
+the status row with this number below an open lazy node.
+-}
+type alias Entry id =
+    { row : Row id
+    , status : Maybe Int
+    }
+
+
+entryKey : Entry id -> String
+entryKey entry =
+    case entry.status of
+        Nothing ->
+            "n:" ++ entry.row.id
+
+        Just number ->
+            "s:" ++ entry.row.id ++ ":" ++ String.fromInt number
+
+
+{-| The node rows, each followed by its status rows, which is the order of the
+nested view.
+-}
+flatEntries : List (Row id) -> List (Entry id)
+flatEntries rows =
+    List.concatMap
+        (\row ->
+            { row = row, status = Nothing }
+                :: List.map (\number -> { row = row, status = Just number }) (List.range 0 (row.statuses - 1))
+        )
+        rows
+
+
+{-| The window of a `virtual` tree: the geometry, the rows to draw, and whether
+the row with the tab stop is outside it.
+-}
+type alias Flat =
+    { rowHeight : Int
+    , height : Int
+    , window : Window.Window
+    , stopHidden : Bool
+    }
+
+
+flatOf : Config id msg -> StateData -> List String -> Maybe String -> Maybe Flat
+flatOf config s keys tabStop =
+    config.virtual
+        |> Maybe.map
+            (\v ->
+                let
+                    drawn =
+                        Window.window { overscan = 4, chunk = 16 }
+                            { rowHeight = v.rowHeight, viewport = v.height, count = List.length keys }
+                            s.scrollTop
+                in
+                { rowHeight = v.rowHeight
+                , height = v.height
+                , window = drawn
+                , stopHidden =
+                    case tabStop |> Maybe.andThen (\id -> indexOf ("n:" ++ id) keys) of
+                        Just row ->
+                            not (Window.isDrawn drawn row)
+
+                        Nothing ->
+                            False
+                }
+            )
+
+
+{-| The three numbers that put a node in the tree for a screen reader. `index`
+counts from 0 among `total` siblings (all of them, also the ones a "Show more"
+row keeps back), `depth` from 0.
+-}
+type alias Place =
+    { level : Int
+    , setsize : Int
+    , posinset : Int
+    }
+
+
+placeOf : Int -> Int -> Int -> Place
+placeOf depth index total =
+    { level = depth + 1, setsize = total, posinset = index + 1 }
 
 
 type alias Env id msg =
@@ -1586,6 +1780,12 @@ type alias Env id msg =
     , selectableIds : List String
     , tabStop : Maybe String
     , rows : List (Row id)
+
+    -- Only with `virtual`: the rows of the flat list (nodes and status rows),
+    -- their keys, and the window that is drawn.
+    , entries : List (Entry id)
+    , entryKeys : List String
+    , flat : Maybe Flat
 
     -- The whole tree, not only what the filter keeps: a checkbox stands for
     -- every leaf below its node.
@@ -1694,11 +1894,25 @@ visibleRows s config filtering forcedIds nodes =
 
 walk : StateData -> Config id msg -> Bool -> Set String -> Int -> Maybe String -> List (Node id) -> List (Row id)
 walk s config filtering forcedIds depth parent nodes =
+    let
+        total =
+            List.length nodes
+    in
     nodes
-        |> List.take (limitFor s config.maxChildren (Maybe.withDefault "" parent))
+        |> List.indexedMap Tuple.pair
+        |> List.take
+            (if config.virtual == Nothing then
+                limitFor s config.maxChildren (Maybe.withDefault "" parent)
+
+             else
+                total
+            )
         |> List.concatMap
-            (\(Node n) ->
+            (\( index, (Node n) as node ) ->
                 let
+                    place =
+                        placeOf depth index total
+
                     expandable =
                         isExpandable n.children
 
@@ -1745,6 +1959,16 @@ walk s config filtering forcedIds depth parent nodes =
                                     Nothing
                         , forced = forced
                         , disabled = n.disabled
+                        , level = place.level
+                        , setsize = place.setsize
+                        , posinset = place.posinset
+                        , node = node
+                        , statuses =
+                            if open then
+                                statusCount n.children
+
+                            else
+                                0
                         }
                 in
                 row
@@ -1907,8 +2131,24 @@ render toMsg config s data =
                 Nothing ->
                     fallbackStop s visibleIds
 
+        entries =
+            if config.virtual == Nothing then
+                []
+
+            else
+                flatEntries rows
+
+        entryKeys =
+            List.map entryKey entries
+
+        flat =
+            flatOf config s entryKeys tabStop
+
         env =
             { toMsg = toMsg
+            , entries = entries
+            , entryKeys = entryKeys
+            , flat = flat
             , config = config
             , t = t
             , state = s
@@ -2045,7 +2285,12 @@ render toMsg config s data =
             case settled of
                 Remote.Loaded _ ->
                     if not (List.isEmpty filtered.nodes) then
-                        viewGroup env { root = True, depth = 0, parent = Nothing, leading = [], busy = False } filtered.nodes
+                        case flat of
+                            Just window ->
+                                viewFlat env window
+
+                            Nothing ->
+                                viewGroup env { root = True, depth = 0, parent = Nothing, leading = [], busy = False } filtered.nodes
 
                     else if filtering then
                         EmptyState.view [ EmptyState.compact, EmptyState.icon Icon.search, EmptyState.title t.noMatches ]
@@ -2072,6 +2317,28 @@ render toMsg config s data =
                 _ ->
                     viewSkeleton
 
+        scrollAttributes =
+            case flat of
+                Just window ->
+                    [ Attr.id (scrollDomId s.id)
+                    , Event.on "scroll" (Decode.map (Scrolled >> toMsg) (Decode.at [ "target", "scrollTop" ] Decode.float))
+                    ]
+                        ++ (case ( window.stopHidden, tabStop ) of
+                                -- The row with the tab stop is not on the page:
+                                -- the box takes the tab stop and brings that row
+                                -- back when it is focused.
+                                ( True, Just stop ) ->
+                                    [ Attr.tabindex 0
+                                    , Event.on "focus" (Decode.succeed (toMsg (followMsg env (MoveFocus stop))))
+                                    ]
+
+                                _ ->
+                                    []
+                           )
+
+                Nothing ->
+                    []
+
         -- The element with the id of the tree: `Klar.focus` with that id and
         -- "Try again" send the focus here, and it hands it on to the node with
         -- the tab stop (or keeps it while there is none). It lies over the
@@ -2085,7 +2352,7 @@ render toMsg config s data =
                 , Attr.tabindex -1
                 , case tabStop of
                     Just stop ->
-                        Event.on "focus" (Decode.succeed (toMsg (MoveFocus stop)))
+                        Event.on "focus" (Decode.succeed (toMsg (followMsg env (MoveFocus stop))))
 
                     Nothing ->
                         Internal.noAttr
@@ -2107,15 +2374,28 @@ render toMsg config s data =
         , live
         , notice
         , Html.div
-            [ Internal.cls [ "klar-tree__scroll", Freshness.className freshness ]
-            , Freshness.busyAttr freshness
-            , case config.maxHeight of
-                Just pixels ->
+            ([ Internal.cls
+                [ "klar-tree__scroll"
+                , Freshness.className freshness
+                , if flat == Nothing then
+                    ""
+
+                  else
+                    "klar-tree__scroll--virtual"
+                ]
+             , Freshness.busyAttr freshness
+             , case ( flat, config.maxHeight ) of
+                ( Just window, _ ) ->
+                    Internal.styleVars [ ( "height", Internal.px window.height ) ]
+
+                ( Nothing, Just pixels ) ->
                     Internal.styleVars [ ( "max-height", Internal.px pixels ) ]
 
-                Nothing ->
+                ( Nothing, Nothing ) ->
                     Internal.noAttr
-            ]
+             ]
+                ++ scrollAttributes
+            )
             [ content ]
         ]
 
@@ -2191,7 +2471,7 @@ viewGroup env place nodes =
         items =
             List.indexedMap
                 (\index ((Node n) as node) ->
-                    ( "n:" ++ n.id, viewNode env place.depth place.parent index total node )
+                    ( "n:" ++ n.id, viewNode env place.depth place.parent (placeOf place.depth index total) Nothing node )
                 )
                 shown
 
@@ -2238,10 +2518,7 @@ viewGroup env place nodes =
             )
          ]
             ++ (if place.root then
-                    [ Internal.attrMaybe (Attr.attribute "aria-label") env.config.label
-                    , Internal.attrMaybe (\stop -> keyHandler env stop (keyBindings env stop)) env.tabStop
-                    , Internal.attrIf env.config.multiSelect (Attr.attribute "aria-multiselectable" "true")
-                    ]
+                    rootAttributes env
 
                 else
                     []
@@ -2250,8 +2527,93 @@ viewGroup env place nodes =
         (place.leading ++ items ++ moreRow)
 
 
-viewNode : Env id msg -> Int -> Maybe String -> Int -> Int -> Node id -> Html msg
-viewNode env depth parent index total ((Node n) as node) =
+rootAttributes : Env id msg -> List (Html.Attribute msg)
+rootAttributes env =
+    [ Internal.attrMaybe (Attr.attribute "aria-label") env.config.label
+    , Internal.attrMaybe (\stop -> keyHandler env stop (keyBindings env stop)) env.tabStop
+    , Internal.attrIf env.config.multiSelect (Attr.attribute "aria-multiselectable" "true")
+    ]
+
+
+{-| The same message, wrapped so that `update` also scrolls the row the focus
+moves to into the window of a `virtual` tree. Unchanged in a tree that is not.
+-}
+followMsg : Env id msg -> Msg -> Msg
+followMsg env msg =
+    case env.config.virtual of
+        Just v ->
+            Follow v.rowHeight v.height env.entryKeys msg
+
+        Nothing ->
+            msg
+
+
+{-| The rows of a `virtual` tree that are in the window, between an empty row for
+the room of the rows above and one for those below. The list is flat, so every
+node says its own level, size of its set and place in it (see `Row`).
+-}
+viewFlat : Env id msg -> Flat -> Html msg
+viewFlat env flat =
+    let
+        drawn =
+            flat.window
+
+        shown =
+            env.entries
+                |> List.drop drawn.first
+                |> List.take (drawn.end - drawn.first)
+
+        spacer key height =
+            if height > 0 then
+                [ ( key
+                  , Html.li
+                        [ Attr.attribute "role" "presentation"
+                        , Attr.attribute "aria-hidden" "true"
+                        , Internal.styleVars [ ( "height", Internal.px height ) ]
+                        ]
+                        []
+                  )
+                ]
+
+            else
+                []
+
+        draw entry =
+            case entry.status of
+                Nothing ->
+                    ( entryKey entry
+                    , viewNode env
+                        (entry.row.level - 1)
+                        entry.row.parent
+                        { level = entry.row.level, setsize = entry.row.setsize, posinset = entry.row.posinset }
+                        (Just flat.rowHeight)
+                        entry.row.node
+                    )
+
+                Just number ->
+                    let
+                        (Node n) =
+                            entry.row.node
+                    in
+                    ( entryKey entry
+                    , (childParts env (entry.row.level - 1) entry.row.id n.value n.children).leading
+                        |> List.drop number
+                        |> List.head
+                        |> Maybe.map Tuple.second
+                        |> Maybe.withDefault (Html.text "")
+                    )
+    in
+    Keyed.ul
+        ([ Internal.cls [ "klar-tree" ]
+         , Attr.attribute "role" "tree"
+         ]
+            ++ rootAttributes env
+        )
+        (spacer "z:before" drawn.before ++ List.map draw shown ++ spacer "z:after" drawn.after)
+
+
+viewNode : Env id msg -> Int -> Maybe String -> Place -> Maybe Int -> Node id -> Html msg
+viewNode env depth parent place flatHeight ((Node n) as node) =
     let
         s =
             env.state
@@ -2482,7 +2844,7 @@ viewNode env depth parent index total ((Node n) as node) =
                 )
 
         childGroup =
-            if open then
+            if open && flatHeight == Nothing then
                 [ viewChildren env depth n.id n.value n.children ]
 
             else
@@ -2503,11 +2865,18 @@ viewNode env depth parent index total ((Node n) as node) =
              else
                 -1
             )
-         , Attr.attribute "aria-level" (String.fromInt (depth + 1))
-         , Attr.attribute "aria-setsize" (String.fromInt total)
-         , Attr.attribute "aria-posinset" (String.fromInt (index + 1))
+         , Attr.attribute "aria-level" (String.fromInt place.level)
+         , Attr.attribute "aria-setsize" (String.fromInt place.setsize)
+         , Attr.attribute "aria-posinset" (String.fromInt place.posinset)
          , Event.on "focus" (Decode.succeed (env.toMsg (Focused n.id)))
          ]
+            ++ (case flatHeight of
+                    Just height ->
+                        [ Internal.styleVars [ ( "height", Internal.px height ) ] ]
+
+                    Nothing ->
+                        []
+               )
             ++ (if expandable then
                     [ Attr.attribute "aria-expanded"
                         (if open then
@@ -2567,8 +2936,59 @@ empty, old data).
 viewChildren : Env id msg -> Int -> String -> id -> Children id -> Html msg
 viewChildren env depth parentId parentValue children =
     let
+        parts =
+            childParts env depth parentId parentValue children
+    in
+    viewGroup env
+        { root = False, depth = depth + 1, parent = Just parentId, leading = parts.leading, busy = parts.busy }
+        parts.nodes
+
+
+{-| How many status rows an open node has in front of its children: see
+`childParts`, which draws them.
+-}
+statusCount : Children id -> Int
+statusCount children =
+    case children of
+        Lazy (Remote.Loaded []) ->
+            1
+
+        Lazy Remote.Loading ->
+            1
+
+        Lazy Remote.NotAsked ->
+            1
+
+        Lazy (Remote.Failed _) ->
+            1
+
+        LazyKept freshness nodes ->
+            (case freshness of
+                Freshness.Stale _ ->
+                    1
+
+                _ ->
+                    0
+            )
+                + (if List.isEmpty nodes then
+                    1
+
+                   else
+                    0
+                  )
+
+        _ ->
+            0
+
+
+{-| What an open node shows below it: the status rows (keyed), whether the group is
+busy, and the child nodes.
+-}
+childParts : Env id msg -> Int -> String -> id -> Children id -> { leading : List ( String, Html msg ), busy : Bool, nodes : List (Node id) }
+childParts env depth parentId parentValue children =
+    let
         group leading busy nodes =
-            viewGroup env { root = False, depth = depth + 1, parent = Just parentId, leading = leading, busy = busy } nodes
+            { leading = leading, busy = busy, nodes = nodes }
 
         -- A click in a status row (on its "Try again", which is about to go
         -- away) puts the focus back on the node.
@@ -2577,7 +2997,16 @@ viewChildren env depth parentId parentValue children =
             , Html.li
                 [ Internal.cls [ "klar-tree__status" ]
                 , Attr.attribute "role" "none"
-                , Internal.styleVars [ ( "--klar-level", String.fromInt (depth + 1) ) ]
+                , Internal.styleVars
+                    (( "--klar-level", String.fromInt (depth + 1) )
+                        :: (case env.flat of
+                                Just flat ->
+                                    [ ( "height", Internal.px flat.rowHeight ) ]
+
+                                Nothing ->
+                                    []
+                           )
+                    )
                 , Events.onClick (env.toMsg (MoveFocus parentId))
                 ]
                 content
@@ -2783,7 +3212,7 @@ keyHandler env nodeId bindings =
 
                                         Nothing ->
                                             if String.length event.key == 1 && event.key /= " " && not event.ctrl && not event.meta && not event.alt then
-                                                Decode.succeed ( env.toMsg (TypeAhead event.key visible), True )
+                                                Decode.succeed ( env.toMsg (followMsg env (TypeAhead event.key visible)), True )
 
                                             else
                                                 Decode.fail "unhandled key"
@@ -2847,7 +3276,7 @@ keyBindings env nodeId =
             at position
 
         move target =
-            env.toMsg (MoveFocus target.id)
+            env.toMsg (followMsg env (MoveFocus target.id))
 
         -- For the keys that act on this very row.
         held msg =
@@ -2952,8 +3381,8 @@ keyBindings env nodeId =
                     selectKey plainSelect
     in
     List.filterMap identity
-        [ Just ( "ArrowDown", env.toMsg (Step 1 env.visibleIds) )
-        , Just ( "ArrowUp", env.toMsg (Step -1 env.visibleIds) )
+        [ Just ( "ArrowDown", env.toMsg (followMsg env (Step 1 env.visibleIds)) )
+        , Just ( "ArrowUp", env.toMsg (followMsg env (Step -1 env.visibleIds)) )
         , Maybe.map (\row -> ( "Home", move row )) first
         , Maybe.map (\row -> ( "End", move row )) last
         , node
@@ -2965,7 +3394,7 @@ keyBindings env nodeId =
                     else
                         case firstChild row of
                             Just child ->
-                                ( "ArrowRight", held (MoveFocus child.id) )
+                                ( "ArrowRight", env.toMsg (followMsg env (Guard nodeId (MoveFocus child.id))) )
 
                             Nothing ->
                                 -- An end node, or an open node without child
@@ -2981,7 +3410,7 @@ keyBindings env nodeId =
                     else
                         case parentRow row of
                             Just parent ->
-                                ( "ArrowLeft", held (MoveFocus parent.id) )
+                                ( "ArrowLeft", env.toMsg (followMsg env (Guard nodeId (MoveFocus parent.id))) )
 
                             Nothing ->
                                 ( "ArrowLeft", env.toMsg Noop )
@@ -3007,13 +3436,13 @@ keyBindings env nodeId =
                     plainSelect
                 )
             )
-        , Just ( "PageDown", env.toMsg (Step pageSize env.visibleIds) )
-        , Just ( "PageUp", env.toMsg (Step (negate pageSize) env.visibleIds) )
+        , Just ( "PageDown", env.toMsg (followMsg env (Step pageSize env.visibleIds)) )
+        , Just ( "PageUp", env.toMsg (followMsg env (Step (negate pageSize) env.visibleIds)) )
         ]
         ++ (if env.config.multiSelect && not env.config.checkboxes then
                 let
                     range delta =
-                        env.toMsg (StepRange delta env.visibleIds env.selectableIds)
+                        env.toMsg (followMsg env (StepRange delta env.visibleIds env.selectableIds))
 
                     everything =
                         List.length rows
