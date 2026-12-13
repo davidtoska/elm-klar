@@ -74,6 +74,10 @@ its icon while it has the mouse or the keyboard focus. With
 [Klar.AppShell](Klar-AppShell)'s state the shell keeps this flag itself (its toggle flips it);
 on narrow screens the sidebar is a drawer and always shows labels.
 
+Touch and pen: a device without hover has no mouse to open the flyout, so a
+tap on the icon of a group opens it and it stays open until the group is tapped
+again (the same open state as the arrow keys use).
+
 Keyboard: Tab moves between links as usual. Arrow Up and Down also move to the
 previous and next visible entry, Home and End to the first and last. Arrow Right opens
 a closed group and then moves to its first entry; Arrow Left closes an open group, and

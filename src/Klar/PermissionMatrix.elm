@@ -10,6 +10,11 @@ module Klar.PermissionMatrix exposing
 {-| A grid of roles and permissions that says what each role may do, and lets an
 administrator change it: the classic screen of an application with users.
 
+Touch and pen: the small "inherit again" mark of a cell with its own access shows
+only on hover with a mouse; on a device without hover it is always shown, and with
+a coarse pointer it is 24px, so a finger can reach it. The keyboard reaches it
+with the focus on the cell.
+
 Use when: an administrator sets which roles may do what, in a grid of roles and permissions.
 Do not use when: only a list of options is chosen for one user, use `Klar.CheckboxGroup`.
 Quick path: `init`, `update`, `matrix`, `onChange`, `saved`, `unsavedChanges`, `viewRemote`

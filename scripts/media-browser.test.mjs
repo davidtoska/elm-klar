@@ -190,3 +190,23 @@ test('touch: a long press opens the context menu when the finger lifts, a tap or
   assert.equal(await b.evaluate(menuOpen), true, 'lifting the finger opens the menu, and no click closes it');
   assert.deepEqual(b.errors, []);
 });
+
+// Controls that a mouse reveals on hover must be there without hover (hover: none, coarse pointer).
+test('touch device: the inline-edit pencil is visible without hover', { timeout: 60000 }, async t => {
+  const server = await serve();
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const b = await browser();
+  t.after(() => b.close());
+  await b.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await media(b, [{ name: 'hover', value: 'none' }, { name: 'pointer', value: 'coarse' }, { name: 'any-hover', value: 'none' }, { name: 'any-pointer', value: 'coarse' }]);
+
+  await open(b, base, 'forms', '!!document.querySelector(".klar-inline-edit__pencil")');
+  const seen = await b.evaluate(`(() => { const e = document.querySelector(".klar-inline-edit__pencil"); const s = getComputedStyle(e);
+    return { opacity: s.opacity, visibility: s.visibility, display: s.display, hover: matchMedia("(hover: none)").matches }; })()`);
+  assert.equal(seen.hover, true, 'the page sees a device without hover');
+  assert.equal(seen.opacity, '1', 'the pencil is opaque without hover');
+  assert.equal(seen.visibility, 'visible');
+  assert.notEqual(seen.display, 'none');
+  assert.deepEqual(b.errors, []);
+});

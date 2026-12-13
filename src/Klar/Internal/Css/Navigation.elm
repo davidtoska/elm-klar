@@ -679,6 +679,12 @@ css =
   & .klar-side-nav__group:hover > .klar-side-nav__children,
   & .klar-side-nav__group:focus-within > .klar-side-nav__children { display: flex; }
 
+  /* No hover on touch screens: a tap opens the group (iOS does not focus a tapped button),
+     and the flyout stays until it is tapped again. */
+  @media (hover: none) {
+    & .klar-side-nav__group--open > .klar-side-nav__children { display: flex; }
+  }
+
   & .klar-side-nav__flyout-title {
     display: block;
     padding: 6px 8px 4px;
@@ -786,6 +792,10 @@ css =
 
     & .klar-side-nav__group:hover > .klar-side-nav__children,
     & .klar-side-nav__group:focus-within > .klar-side-nav__children { display: flex; }
+
+    @media (hover: none) {
+      & .klar-side-nav__group--open > .klar-side-nav__children { display: flex; }
+    }
 
     & .klar-side-nav__flyout-title {
       display: block;

@@ -30,6 +30,9 @@ takes the focus with it, and the focus is lost. Give every button an id with
 container is cut with an ellipsis; a label longer than 12 characters carries the
 whole text as a tooltip.
 
+Touch and pen: the remove button is always visible (never revealed by hover),
+and its 24px target is the same for a finger and a mouse.
+
 
 # View
 

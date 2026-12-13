@@ -12,6 +12,9 @@ module Klar.InlineEdit exposing
 {-| Click-to-edit text. In reading mode it looks like text (with a pencil on
 hover); a click turns it into an input.
 
+Touch and pen: a device without hover shows the pencil all the time, and a tap
+on the text opens the editor; the keyboard reaches the pencil with focus.
+
 Use when: a single text that is edited in place and saved at once, such as a customer name on a detail page.
 Do not use when: the text is one field of a form that is saved with a button; use `Klar.TextInput`.
 Quick path: `init`, `update`, `view`, `pending`, `saved`, `failed`
