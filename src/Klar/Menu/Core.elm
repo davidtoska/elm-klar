@@ -1,4 +1,4 @@
-module Klar.Menu.Core exposing (Highlight(..), MenuMsg(..), MenuState(..), openWith, popupId, triggerIdOf)
+module Klar.Menu.Core exposing (Highlight(..), MenuMsg(..), MenuState(..), Pointed(..), openWith, popupId, triggerIdOf)
 
 {-| The state and the messages of `Klar.Menu`, kept here so that
 `Klar.ContextMenu` can open a menu with nothing highlighted after a right-click
@@ -27,6 +27,10 @@ type MenuState
         -- the submenus that are open, from the top: the index of each one's item in
         -- its level; the highlight is in the deepest of them
         , path : List Int
+
+        -- the number of the last pointer move; a move that waits (see `Pointed`)
+        -- is carried out only if no other move or key came after it
+        , pointerAt : Int
         }
 
 
@@ -48,7 +52,8 @@ type MenuMsg
     | OpenWith Highlight
     | Close
     | CloseQuiet
-    | Hover (List Int) Int
+    | Hover Pointed
+    | HoverSettled Int Pointed
     | Descend (List Int) Highlight
     | Ascend (List Int)
     | Step Int (List Int)
@@ -58,11 +63,22 @@ type MenuMsg
     | Noop
 
 
+{-| What the pointer rests on: an item (the path of its level and its index) or
+the row of a submenu (the path to that submenu). On its way from the row of an
+open submenu to that submenu, the pointer often crosses other rows of the same
+menu; a move onto one of them that would close the open submenu waits a moment
+(`HoverSettled`), and is dropped when the pointer reaches the submenu first.
+-}
+type Pointed
+    = OnItem (List Int) Int
+    | OnSubmenu (List Int)
+
+
 {-| Opens the menu with this highlight and moves keyboard focus into it.
 -}
 openWith : Highlight -> MenuState -> ( MenuState, Cmd MenuMsg )
 openWith target (MenuState state) =
-    ( MenuState { state | open = True, highlight = target, typed = "", path = [] }
+    ( MenuState { state | open = True, highlight = target, typed = "", path = [], pointerAt = state.pointerAt + 1 }
     , Cmd.batch
         [ Internal.focus (popupId state.id) Noop
 

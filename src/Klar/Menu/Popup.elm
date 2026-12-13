@@ -34,7 +34,7 @@ import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Kbd as Kbd
 import Klar.Kbd.Aria as Aria
-import Klar.Menu.Core exposing (Highlight(..), MenuMsg(..), MenuState(..), openWith, popupId, triggerIdOf)
+import Klar.Menu.Core exposing (Highlight(..), MenuMsg(..), MenuState(..), Pointed(..), openWith, popupId, triggerIdOf)
 import Klar.Menu.Scroll as Scroll
 import Klar.Menu.TypeAhead as TypeAhead
 import Klar.Settings as Settings exposing (Settings)
@@ -66,28 +66,38 @@ update msg ((MenuState state) as current) =
         CloseQuiet ->
             ( MenuState { state | open = False, highlight = NoItem, typed = "", path = [] }, Cmd.none )
 
-        -- The pointer is over the item: it can be seen, so the list stays put. The
-        -- submenus below its level close.
-        Hover level index ->
-            ( MenuState { state | highlight = Index index, path = level, typed = "" }, Cmd.none )
+        -- The pointer rests on an item or on the row of a submenu: it can be seen,
+        -- so the list stays put. A move that would close an open submenu waits
+        -- (see `pointTo`).
+        Hover pointed ->
+            pointTo pointed current
 
-        -- A submenu opens (the arrow key, Enter or Space on its item, or the pointer):
-        -- the path to it, and what to highlight in it.
-        -- The pointer coming back to the item of the submenu that is open already
-        -- keeps the highlight in it.
-        Descend path target ->
-            if path == state.path && target == NoItem then
-                ( current, Cmd.none )
+        -- The pointer stayed where it was: the move it waited for happens, unless
+        -- the pointer moved on, a key was pressed or the menu closed meanwhile.
+        HoverSettled counter pointed ->
+            if state.open && counter == state.pointerAt then
+                ( settle pointed current, Cmd.none )
 
             else
-                ( MenuState { state | path = path, highlight = target, typed = "" }, Cmd.none )
+                ( current, Cmd.none )
+
+        -- A submenu opens (the arrow key, Enter or Space on its item, or a click):
+        -- the path to it, and what to highlight in it.
+        -- A click on the item of the submenu that is open already keeps the
+        -- highlight in it.
+        Descend path target ->
+            if path == state.path && target == NoItem then
+                ( cancelPointer current, Cmd.none )
+
+            else
+                ( MenuState { state | path = path, highlight = target, typed = "", pointerAt = state.pointerAt + 1 }, Cmd.none )
 
         -- Back to the item of the deepest open submenu, which closes. The path is
         -- the one drawn, which the items may have cut short since the state was made.
         Ascend drawn ->
             case List.reverse drawn of
                 last :: above ->
-                    ( MenuState { state | path = List.reverse above, highlight = Index last, typed = "" }, Cmd.none )
+                    ( MenuState { state | path = List.reverse above, highlight = Index last, typed = "", pointerAt = state.pointerAt + 1 }, Cmd.none )
 
                 [] ->
                     ( current, Cmd.none )
@@ -97,14 +107,14 @@ update msg ((MenuState state) as current) =
         Step direction enabledIndices ->
             case neighbour direction enabledIndices (resolve enabledIndices state.highlight |> Maybe.withDefault -1) of
                 Just index ->
-                    ( MenuState { state | highlight = Index index, typed = "" }, bringIntoView state.id state.path enabledIndices index )
+                    ( MenuState { state | highlight = Index index, typed = "", pointerAt = state.pointerAt + 1 }, bringIntoView state.id state.path enabledIndices index )
 
                 Nothing ->
                     ( current, Cmd.none )
 
         -- `Home` and `End`: the first or the last item that can be picked.
         Jump index enabledIndices ->
-            ( MenuState { state | highlight = Index index, typed = "" }, bringIntoView state.id state.path enabledIndices index )
+            ( MenuState { state | highlight = Index index, typed = "", pointerAt = state.pointerAt + 1 }, bringIntoView state.id state.path enabledIndices index )
 
         -- A printable key: the typed letters so far, and the items that can be
         -- picked with their labels. The letters are forgotten after a pause.
@@ -124,7 +134,7 @@ update msg ((MenuState state) as current) =
             in
             case TypeAhead.find { typed = typed, from = from } labelled of
                 Just index ->
-                    ( MenuState { state | highlight = Index index, typed = typed, typedAt = counter }
+                    ( MenuState { state | highlight = Index index, typed = typed, typedAt = counter, pointerAt = state.pointerAt + 1 }
                     , Cmd.batch [ bringIntoView state.id state.path (List.map Tuple.first labelled) index, forget ]
                     )
 
@@ -140,6 +150,72 @@ update msg ((MenuState state) as current) =
 
         Noop ->
             ( current, Cmd.none )
+
+
+{-| How long a pointer move that would close an open submenu waits, in
+milliseconds: about the time the pointer takes to cross a row or two on its way
+to the submenu (Windows waits 400 ms before it switches submenus).
+-}
+submenuGrace : Float
+submenuGrace =
+    300
+
+
+{-| A pointer move. One that stays inside the open submenus (an item of the
+deepest open level, the row of an open submenu, a row that opens one more level)
+happens at once. One that would close an open submenu (an item or a submenu row
+of a level above it) waits `submenuGrace`, so that the pointer can cross other
+rows on its way into the submenu without closing it: reaching the submenu, or any
+key, drops the move that waits. This is the effect of the "safe triangle" of
+Radix and React Aria without measuring the page.
+-}
+pointTo : Pointed -> MenuState -> ( MenuState, Cmd MenuMsg )
+pointTo pointed (MenuState state) =
+    let
+        counter =
+            state.pointerAt + 1
+
+        counted =
+            MenuState { state | pointerAt = counter }
+
+        target =
+            case pointed of
+                OnItem level _ ->
+                    level
+
+                OnSubmenu path ->
+                    path
+    in
+    if List.take (List.length state.path) target == state.path then
+        ( settle pointed counted, Cmd.none )
+
+    else
+        ( counted
+        , Process.sleep submenuGrace |> Task.perform (\_ -> HoverSettled counter pointed)
+        )
+
+
+{-| Carries out a pointer move: the item is highlighted and the submenus below
+its level close, or the submenu opens with nothing in it highlighted (the
+pointer back on the row of the submenu that is open keeps the highlight in it).
+-}
+settle : Pointed -> MenuState -> MenuState
+settle pointed ((MenuState state) as current) =
+    case pointed of
+        OnItem level index ->
+            MenuState { state | highlight = Index index, path = level, typed = "" }
+
+        OnSubmenu path ->
+            if path == state.path then
+                current
+
+            else
+                MenuState { state | path = path, highlight = NoItem, typed = "" }
+
+
+cancelPointer : MenuState -> MenuState
+cancelPointer (MenuState state) =
+    MenuState { state | pointerAt = state.pointerAt + 1 }
 
 
 {-| Closes the menu and gives focus back to its button. The menu closes by itself
@@ -313,7 +389,8 @@ radioItem text chosen msg =
 {-| An item that opens a menu of its own beside it: "Export", "Move to". The arrow
 to the right (or `Enter` or `Space`) opens it at its first item, the arrow to the
 left or `Escape` closes it and goes back to its item, and the pointer opens it by
-resting on its item. Picking an item in it sends that item's message and closes
+resting on its item (and leaves it open for 300 ms while it crosses other rows on
+its way into it). Picking an item in it sends that item's message and closes
 the whole menu. Its items can be anything a menu holds, submenus too, but keep to
 one level where you can: every level is a step more for the keyboard. A submenu
 with nothing to pick in it is drawn disabled. The open submenus are remembered by
@@ -943,7 +1020,7 @@ viewEntry context ( index, entry ) =
                     Internal.noAttr
 
                   else
-                    Events.onMouseEnter (context.toMsg (Hover context.level index))
+                    Events.onMouseEnter (context.toMsg (Hover (OnItem context.level index)))
                 ]
                 [ Html.span [ Internal.cls [ "klar-menu__icon" ] ]
                     [ case action.mark of
@@ -1067,7 +1144,7 @@ viewSubmenu context index sub =
                 Internal.noAttr
 
               else
-                Events.onMouseEnter (context.toMsg (Descend path NoItem))
+                Events.onMouseEnter (context.toMsg (Hover (OnSubmenu path)))
             ]
             [ Html.span [ Internal.cls [ "klar-menu__icon" ] ] [ Internal.viewMaybe Icon.view sub.icon ]
             , Html.span [ Internal.cls [ "klar-menu__label" ], Internal.attrIf (String.length sub.label > 28) (Attr.title sub.label) ] [ Html.text sub.label ]

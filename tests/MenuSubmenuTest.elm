@@ -9,6 +9,7 @@ import Html.Attributes as Attr
 import Json.Encode as Encode
 import Klar.Icon as Icon
 import Klar.Menu as Menu
+import Klar.Menu.Core as Core
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -94,6 +95,43 @@ keys names state =
 attribute : String -> String -> Selector
 attribute name value =
     Selector.attribute (Attr.attribute name value)
+
+
+{-| The number of the last pointer move of the state.
+-}
+pointerAt : Menu.State -> Int
+pointerAt (Core.MenuState state) =
+    state.pointerAt
+
+
+{-| The pointer move that waited, after its pause.
+-}
+settleWith : Int -> Core.Pointed -> Menu.State -> Menu.State
+settleWith counter pointed state =
+    Tuple.first (Menu.update (Core.HoverSettled counter pointed) state)
+
+
+{-| The pause of the last pointer move, which is still the last: the move it
+waited for (the item 3 of the top menu, or the row of the second submenu).
+-}
+settled : Menu.State -> Menu.State
+settled ((Core.MenuState s) as state) =
+    let
+        pointed =
+            if s.path == [ 0 ] then
+                Core.OnSubmenu [ 1 ]
+
+            else
+                Core.OnItem [] 3
+    in
+    settleWith s.pointerAt pointed state
+
+
+twoSubmenus : List (Menu.Item Msg)
+twoSubmenus =
+    [ Menu.submenu "Export" [ Menu.item "CSV" (Picked "csv") ]
+    , Menu.submenu "Move to" [ Menu.item "Warehouse A" (Picked "a") ]
+    ]
 
 
 activeIs : String -> Menu.State -> Expect.Expectation
@@ -260,13 +298,85 @@ suite =
                     , \s -> sent (Selector.id "m-item-1-0") Event.click s |> Expect.equal (Ok (Picked "csv"))
                     ]
                     state
-        , test "the pointer on an item of the top menu closes the open submenu" <|
+        , test "the pointer on an item of the top menu closes the open submenu once it rests there" <|
+            \_ ->
+                on (Selector.id "m-item-1") Event.mouseEnter opened
+                    |> on (Selector.id "m-item-3") Event.mouseEnter
+                    |> settled
+                    |> Expect.all
+                        [ \s -> view s |> Query.findAll [ Selector.id "m-popup-1" ] |> Query.count (Expect.equal 0)
+                        , activeIs "m-item-3"
+                        ]
+        , test "the pointer crossing another row on its way to the submenu leaves the submenu open" <|
             \_ ->
                 on (Selector.id "m-item-1") Event.mouseEnter opened
                     |> on (Selector.id "m-item-3") Event.mouseEnter
                     |> view
                     |> Query.findAll [ Selector.id "m-popup-1" ]
-                    |> Query.count (Expect.equal 0)
+                    |> Query.count (Expect.equal 1)
+        , test "reaching the submenu drops the move that waited" <|
+            \_ ->
+                let
+                    crossed =
+                        on (Selector.id "m-item-1") Event.mouseEnter opened
+                            |> on (Selector.id "m-item-3") Event.mouseEnter
+                in
+                crossed
+                    |> on (Selector.id "m-item-1-0") Event.mouseEnter
+                    |> settleWith (pointerAt crossed) (Core.OnItem [] 3)
+                    |> Expect.all
+                        [ \s -> view s |> Query.findAll [ Selector.id "m-popup-1" ] |> Query.count (Expect.equal 1)
+                        , activeIs "m-item-1-0"
+                        ]
+        , test "a key drops the move that waited" <|
+            \_ ->
+                let
+                    crossed =
+                        on (Selector.id "m-item-1") Event.mouseEnter opened
+                            |> on (Selector.id "m-item-3") Event.mouseEnter
+                in
+                crossed
+                    |> press "ArrowDown"
+                    |> settleWith (pointerAt crossed) (Core.OnItem [] 3)
+                    |> view
+                    |> Query.findAll [ Selector.id "m-popup-1" ]
+                    |> Query.count (Expect.equal 1)
+        , test "the pointer on another submenu's row waits too, then opens that one" <|
+            \_ ->
+                let
+                    menu s =
+                        Menu.view MenuMsg [ Menu.label "Actions", Menu.items twoSubmenus ] s |> Query.fromHtml
+
+                    hover id s =
+                        case menu s |> Query.find [ Selector.id id ] |> Event.simulate Event.mouseEnter |> Event.toResult of
+                            Ok (MenuMsg msg) ->
+                                Tuple.first (Menu.update msg s)
+
+                            _ ->
+                                s
+
+                    crossed =
+                        opened |> hover "m-item-0" |> hover "m-item-1"
+                in
+                Expect.all
+                    [ \s -> menu s |> Query.findAll [ Selector.id "m-popup-0" ] |> Query.count (Expect.equal 1)
+                    , \s -> menu (settled s) |> Query.findAll [ Selector.id "m-popup-0" ] |> Query.count (Expect.equal 0)
+                    , \s -> menu (settled s) |> Query.findAll [ Selector.id "m-popup-1" ] |> Query.count (Expect.equal 1)
+                    ]
+                    crossed
+        , test "a move that waited is dropped when the menu closed meanwhile" <|
+            \_ ->
+                let
+                    crossed =
+                        on (Selector.id "m-item-1") Event.mouseEnter opened
+                            |> on (Selector.id "m-item-3") Event.mouseEnter
+                in
+                crossed
+                    |> Menu.close
+                    |> Tuple.first
+                    |> settleWith (pointerAt crossed) (Core.OnItem [] 3)
+                    |> Menu.isOpen
+                    |> Expect.equal False
         , test "a menu opened again starts with every submenu closed" <|
             \_ ->
                 keys [ "ArrowDown", "ArrowRight" ] opened

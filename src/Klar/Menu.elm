@@ -62,7 +62,9 @@ pointer does not: an item under it can be seen).
 **Submenus.** A `submenu` opens beside its item with the arrow to the right,
 `Enter` or `Space` (at its first item) or the pointer resting on it (with nothing
 highlighted); the arrow to the left or `Escape` closes it and highlights its item
-again, and only the submenu closes. The keys and type-ahead act on the deepest open
+again, and only the submenu closes. On its way into an open submenu the pointer
+may cross other rows of the menu: the submenu stays open for 300 ms while it does,
+and closes only if the pointer stays outside it. The keys and type-ahead act on the deepest open
 submenu. Focus stays on the menu itself, which names the highlighted item, in
 whatever submenu, with `aria-activedescendant`.
 
@@ -134,7 +136,7 @@ popup and the items start with it (the button's is `triggerId`).
 -}
 init : String -> State
 init id =
-    MenuState { id = id, open = False, highlight = NoItem, typed = "", typedAt = 0, path = [] }
+    MenuState { id = id, open = False, highlight = NoItem, typed = "", typedAt = 0, path = [], pointerAt = 0 }
 
 
 {-| Is the menu open?
@@ -252,7 +254,8 @@ radioItem =
 {-| An item that opens a menu of its own beside it: "Export", "Move to". The arrow
 to the right (or `Enter` or `Space`) opens it at its first item, the arrow to the
 left or `Escape` closes it and goes back to its item, and the pointer opens it by
-resting on its item. Picking an item in it sends that item's message and closes
+resting on its item (and leaves it open for 300 ms while it crosses other rows on
+its way into it). Picking an item in it sends that item's message and closes
 the whole menu. Its items can be anything a menu holds, submenus too, but keep to
 one level where you can: every level is a step more for the keyboard. A submenu
 with nothing to pick in it is drawn disabled. The open submenus are remembered by
