@@ -41,6 +41,9 @@ composition as a supported recipe, including error timing, focus IDs, submission
 locking, hydration when editing an existing record, and stale-response rejection.
 Do not add an unrelated rich-text framework for this case.
 
+Resolved: `Form.markdownEditor` binds the editor to a declared `text` field; the
+app now uses it and keeps no editor state or touched flag of its own.
+
 ## RW02 — CommentThread is a discussion thread rather than a flat article list
 
 **Scope mismatch; low priority.** Its public API supports reply context, plain

@@ -56,8 +56,6 @@ type alias Model =
     , tags : Remote (List String)
     , identities : Remote (List Api.Profile)
     , editor : Form.State ()
-    , markdown : MarkdownEditor.State
-    , bodyTouched : Bool
     , account : Form.State ()
     , composer : Form.State ()
     , registration : Form.State ()
@@ -102,8 +100,6 @@ type Msg
     | Follow Api.Profile
     | Followed Int (Result Api.Error Api.Profile)
     | EditorMsg Form.Msg
-    | MarkdownMsg MarkdownEditor.Msg
-    | BodyBlurred
     | SaveArticle
     | ArticleSaved Int Submission.Ticket (Result Api.Error Api.Article)
     | AccountMsg Form.Msg
@@ -151,8 +147,6 @@ init _ url key =
       , tags = Remote.NotAsked
       , identities = Remote.NotAsked
       , editor = Form.init Forms.article
-      , markdown = MarkdownEditor.init (Form.domId Forms.articleFields.body)
-      , bodyTouched = False
       , account = Form.init Forms.profile
       , composer = Form.init Forms.comment
       , registration = Form.init Forms.registration
@@ -198,8 +192,6 @@ enter route model =
             , comments = Remote.NotAsked
             , identities = Remote.NotAsked
             , editor = Form.init Forms.article
-            , markdown = MarkdownEditor.init (Form.domId Forms.articleFields.body)
-            , bodyTouched = False
             , account = currentUser model |> Maybe.map Forms.profileState |> Maybe.withDefault (Form.init Forms.profile)
             , composer = Form.init Forms.comment
             , registration = Form.init Forms.registration
@@ -515,7 +507,7 @@ update msg model =
                 in
                 case ( model.route, result ) of
                     ( Editor _, Ok article ) ->
-                        ( { next | editor = Forms.articleState article, markdown = MarkdownEditor.setValue article.body model.markdown }, Cmd.none )
+                        ( { next | editor = Forms.articleState article }, Cmd.none )
 
                     _ ->
                         ( next, Cmd.none )
@@ -665,23 +657,6 @@ update msg model =
             in
             ( { model | editor = state, guard = LeaveGuard.setDirty "draft" (Form.isDirty state) model.guard }, Cmd.map EditorMsg command )
 
-        MarkdownMsg inner ->
-            if saving model.editor then
-                ( model, Cmd.none )
-
-            else
-                let
-                    ( markdown, command ) =
-                        MarkdownEditor.update inner model.markdown
-
-                    state =
-                        Form.set Forms.articleFields.body (MarkdownEditor.value markdown) model.editor
-                in
-                ( { model | markdown = markdown, editor = state, guard = LeaveGuard.setDirty "draft" (Form.isDirty state) model.guard }, Cmd.map MarkdownMsg command )
-
-        BodyBlurred ->
-            ( { model | bodyTouched = True }, Cmd.none )
-
         SaveArticle ->
             let
                 attempt =
@@ -698,7 +673,7 @@ update msg model =
                 command =
                     attempt.request |> Maybe.map (\request -> Api.request method path (Just (Forms.encodeArticle request.values)) (D.field "article" Api.article) (ArticleSaved model.epoch request.ticket)) |> Maybe.withDefault Cmd.none
             in
-            ( { model | editor = attempt.state, bodyTouched = True }, Cmd.batch [ Cmd.map EditorMsg attempt.cmd, command ] )
+            ( { model | editor = attempt.state }, Cmd.batch [ Cmd.map EditorMsg attempt.cmd, command ] )
 
         ArticleSaved epoch ticket result ->
             if epoch /= model.epoch then
@@ -1303,35 +1278,13 @@ viewEditor model =
 
         fields =
             Forms.articleFields
-
-        bodyError =
-            Form.problems Locale.default Forms.article model.editor |> List.filter (\p -> p.field == Form.domId fields.body) |> List.head |> Maybe.map .message
     in
     Card.view []
         [ FormLayout.view [ FormLayout.id "article-form", FormLayout.onSubmit SaveArticle, FormLayout.saving (saving model.editor) ]
             [ Form.summary bound
             , Form.textInput bound fields.title [ TextInput.placeholder "Give your idea a clear title" ]
             , Form.textInput bound fields.description []
-
-            -- KLAR GAP: Form has no MarkdownEditor binding. Keep its documented
-            -- state synchronized with a declared text field, using the field's DOM id.
-            , MarkdownEditor.view MarkdownMsg
-                [ MarkdownEditor.label "Article body"
-                , MarkdownEditor.required
-                , MarkdownEditor.rows 14
-                , MarkdownEditor.maxLength 100000
-                , MarkdownEditor.errorMaybe
-                    (if model.bodyTouched then
-                        bodyError
-
-                     else
-                        Nothing
-                    )
-                , MarkdownEditor.onBlur BodyBlurred
-                , MarkdownEditor.readOnly (saving model.editor)
-                , MarkdownEditor.syntaxHelp
-                ]
-                model.markdown
+            , Form.markdownEditor bound fields.body [ MarkdownEditor.rows 14, MarkdownEditor.maxLength 100000, MarkdownEditor.syntaxHelp ]
             , Form.tagInput bound fields.tags []
             , FormLayout.unsavedFlag [] (Form.isDirty model.editor)
             , FormLayout.actions
