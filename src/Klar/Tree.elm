@@ -556,6 +556,22 @@ isExpandable children =
             True
 
 
+{-| A lazy node whose children are being loaded or not asked for yet. A pattern,
+not `==`, which would compare the children deeply on every drawn row.
+-}
+lazyLoading : Children id -> Bool
+lazyLoading children =
+    case children of
+        Lazy Remote.Loading ->
+            True
+
+        Lazy Remote.NotAsked ->
+            True
+
+        _ ->
+            False
+
+
 lazyBusy : Children id -> Bool
 lazyBusy children =
     case children of
@@ -1660,11 +1676,6 @@ type alias Filtered id =
     }
 
 
-emptyFiltered : Filtered id
-emptyFiltered =
-    { nodes = [], forced = Set.empty, matched = 0 }
-
-
 {-| Keep the nodes that match and the ancestors of the nodes that match.
 `forced` are the ancestors (opened by the filter), `matched` counts the matches
 (a set of 100 000 ids would cost more than the rest of the filter; a drawn row
@@ -1689,72 +1700,95 @@ queryWords text =
 
 matchesWords : List String -> NodeData id -> Bool
 matchesWords words n =
-    List.all (\word -> String.contains word n.haystack) words
+    containsAll words n.haystack
+
+
+{-| `List.all` written out: it runs for every node of the tree on every view
+while the filter has text, and a lambda per node costs a closure call each.
+-}
+containsAll : List String -> String -> Bool
+containsAll words haystack =
+    case words of
+        [] ->
+            True
+
+        word :: rest ->
+            String.contains word haystack && containsAll rest haystack
 
 
 filterWith : List String -> List (Node id) -> Filtered id
 filterWith words nodes =
-    filterInto words nodes emptyFiltered
+    filterInto words nodes Set.empty 0
 
 
-{-| Filter the nodes into the sets that come in: the sets are carried from
+{-| Filter the nodes, carrying the sets that come in: the sets are carried from
 node to node (one insert per hit), never merged, which is what keeps a broad
-filter over a large tree linear.
+filter over a large tree linear. Every result is a new record of three fields,
+never a record update (`{ r | nodes = [] }` copies the record field by field,
+and this runs once per node: a third of the filter of 100 000 nodes was that).
 -}
-filterInto : List String -> List (Node id) -> Filtered id -> Filtered id
-filterInto words nodes sets =
-    List.foldr (filterNode words) { sets | nodes = [] } nodes
+filterInto : List String -> List (Node id) -> Set String -> Int -> Filtered id
+filterInto words nodes forced matched =
+    List.foldr (filterNode words) { nodes = [], forced = forced, matched = matched } nodes
 
 
 filterNode : List String -> Node id -> Filtered id -> Filtered id
 filterNode words ((Node n) as node) acc =
-    let
-        selfMatch =
-            matchesWords words n
-
-        inner =
-            filterInto words (childNodes n.children) acc
-
-        belowMatches =
-            not (List.isEmpty inner.nodes)
-
-        kept =
-            if belowMatches then
-                case n.children of
-                    Branch _ ->
-                        Node { n | children = Branch inner.nodes }
-
-                    Lazy (Remote.Loaded _) ->
-                        Node { n | children = Lazy (Remote.Loaded inner.nodes) }
-
-                    LazyKept freshness _ ->
-                        Node { n | children = LazyKept freshness inner.nodes }
-
-                    _ ->
-                        node
+    case childNodes n.children of
+        [] ->
+            -- A leaf (or a lazy node without children yet): no level below
+            -- to filter.
+            if matchesWords words n then
+                { nodes = node :: acc.nodes, forced = acc.forced, matched = acc.matched + 1 }
 
             else
-                node
-    in
-    if selfMatch || belowMatches then
-        { nodes = kept :: acc.nodes
-        , forced =
-            if belowMatches then
-                Set.insert n.id inner.forced
+                acc
 
-            else
-                inner.forced
-        , matched =
-            if selfMatch then
-                inner.matched + 1
+        children ->
+            let
+                selfMatch =
+                    matchesWords words n
 
-            else
-                inner.matched
-        }
+                inner =
+                    filterInto words children acc.forced acc.matched
+            in
+            case inner.nodes of
+                [] ->
+                    if selfMatch then
+                        { nodes = node :: acc.nodes, forced = acc.forced, matched = acc.matched + 1 }
 
-    else
-        -- Nothing matched below, so the sets came back as they went in.
-        acc
+                    else
+                        -- Nothing matched below, so the sets came back as they went in.
+                        acc
+
+                kept ->
+                    { nodes = Node { n | children = keepChildren kept n.children } :: acc.nodes
+                    , forced = Set.insert n.id inner.forced
+                    , matched =
+                        if selfMatch then
+                            inner.matched + 1
+
+                        else
+                            inner.matched
+                    }
+
+
+{-| The same kind of children, holding only the ones the filter keeps.
+-}
+keepChildren : List (Node id) -> Children id -> Children id
+keepChildren kept children =
+    case children of
+        Branch _ ->
+            Branch kept
+
+        Lazy (Remote.Loaded _) ->
+            Lazy (Remote.Loaded kept)
+
+        LazyKept freshness _ ->
+            LazyKept freshness kept
+
+        _ ->
+            children
 
 
 
@@ -1848,17 +1882,37 @@ entriesOf row first end offset span acc =
         (List.range 0 (span - 1))
 
 
-placesOf : Env id msg -> List (Row id) -> List String -> Places
-placesOf env rows ids =
-    { ids = ids
-    , count =
-        case env.flat of
-            Just flat ->
-                flat.count
+{-| The ids of the rows on screen, in order, the open nodes that have status rows
+below them, and how many places the flat list has: what `Step` and `Follow`
+carry. Two walks that make no `Row` record (`foldVisible`).
+-}
+placesOf : Walk id msg -> List (Node id) -> Places
+placesOf w nodes =
+    let
+        ids =
+            List.reverse (foldVisible w (\n _ acc -> n.id :: acc) [] nodes)
 
-            Nothing ->
-                entryCount rows
-    , statuses = statusRowsOf rows []
+        statuses =
+            List.reverse
+                (foldVisible w
+                    (\n open acc ->
+                        let
+                            count =
+                                statusesOf n.children open
+                        in
+                        if count > 0 then
+                            ( n.id, count ) :: acc
+
+                        else
+                            acc
+                    )
+                    []
+                    nodes
+                )
+    in
+    { ids = ids
+    , count = List.foldl (\( _, count ) sum -> sum + count) (List.length ids) statuses
+    , statuses = statuses
     }
 
 
@@ -1949,10 +2003,18 @@ type alias Env id msg =
     , words : List String
     , tabStop : Maybe String
 
-    -- Every row on screen, made only when an event needs them (a key, a
-    -- click, a focus that follows), never for a view: with 100 000 open rows
-    -- that is a record each. An event makes them once (`withRows`).
+    -- Every row on screen, made only for the one key that needs them all
+    -- (`*`), never for a view: with 100 000 open rows that is a record each.
     , rows : () -> List (Row id)
+
+    -- Lighter than `rows`, for the keys that are pressed most: the ids of the
+    -- rows and the status rows (`Step`, `Follow`), the ids with their text
+    -- (type-ahead), and the row of one id (a walk that stops at it). None of
+    -- them makes a `Row` record per open row.
+    , places : () -> Places
+    , pairs : () -> List ( String, String )
+    , selectable : () -> List String
+    , findRow : String -> Maybe (Row id)
 
     -- Only with `virtual`: the window that is drawn.
     , flat : Maybe (Flat id)
@@ -1965,18 +2027,6 @@ type alias Env id msg =
     -- of the window (`checkOf` works out any other when an event asks).
     , checks : Dict String CheckCount
     }
-
-
-{-| The same environment with the rows made once, for one event: everything the
-event asks of `env.rows` then shares the same list.
--}
-withRows : Env id msg -> Env id msg
-withRows env =
-    let
-        rows =
-            env.rows ()
-    in
-    { env | rows = \() -> rows }
 
 
 {-| The counts of every node of the whole tree, in one pass.
@@ -2116,7 +2166,12 @@ leavesUnder env id =
 isOpenIn : StateData -> Bool -> Set String -> String -> Bool -> Bool
 isOpenIn s filtering forcedIds id _ =
     if filtering then
-        Set.member id forcedIds /= Set.member id s.flips
+        -- Not `/=`: on two Bools that is Elm's deep equality, once per open row.
+        if Set.member id s.flips then
+            not (Set.member id forcedIds)
+
+        else
+            Set.member id forcedIds
 
     else
         Set.member id s.expanded
@@ -2140,9 +2195,8 @@ type alias Walk id msg =
 
 {-| The rows that are on screen, in order: open branches only, and only the
 first children of long branches, in one pass that copies no list (a tree can
-have 100 000 open rows). Made for an event that needs them (a key, a range
-click, a focus that follows; see `Env.rows`) and for the live region while a
-branch loads or failed, not for every view: a view counts the rows
+have 100 000 open rows). Made only for `*` (see `Env.rows`); the other keys
+walk the same rows with `foldVisible` or `findRow`, a view counts them
 (`scanRows`) and a `virtual` one makes only its window (`windowEntries`).
 -}
 visibleRows : Walk id msg -> List (Node id) -> List (Row id)
@@ -2192,6 +2246,109 @@ walkLevel w depth parent total limit index nodes acc =
 
                 else
                     walkLevel w depth parent total limit (index + 1) rest (row :: acc)
+
+
+{-| A fold over the nodes of the rows on screen, in the order of `walk` (the
+same rows: open branches only, and only the first children of a long branch
+without `virtual`), giving `step` each node and whether it is open. It makes
+nothing per row itself, so a key that only needs the ids costs a list of ids,
+not a `Row` record for each of 100 000 open rows.
+-}
+foldVisible : Walk id msg -> (NodeData id -> Bool -> a -> a) -> a -> List (Node id) -> a
+foldVisible w step acc nodes =
+    foldLevel w step Nothing nodes acc
+
+
+foldLevel : Walk id msg -> (NodeData id -> Bool -> a -> a) -> Maybe String -> List (Node id) -> a -> a
+foldLevel w step parent nodes acc =
+    foldStep w step (levelLimit w parent) 0 nodes acc
+
+
+{-| How many children of `parent` are on screen; -1 for all of them (a
+`virtual` tree shows every child).
+-}
+levelLimit : Walk id msg -> Maybe String -> Int
+levelLimit w parent =
+    case w.config.virtual of
+        Nothing ->
+            limitFor w.state w.config.maxChildren (Maybe.withDefault "" parent)
+
+        Just _ ->
+            -1
+
+
+foldStep : Walk id msg -> (NodeData id -> Bool -> a -> a) -> Int -> Int -> List (Node id) -> a -> a
+foldStep w step limit index nodes acc =
+    case nodes of
+        [] ->
+            acc
+
+        (Node n) :: rest ->
+            if limit >= 0 && index >= limit then
+                acc
+
+            else if isExpandable n.children && isOpenIn w.state w.filtering w.forced n.id False then
+                foldStep w step limit (index + 1) rest (foldLevel w step (Just n.id) (childNodes n.children) (step n True acc))
+
+            else
+                foldStep w step limit (index + 1) rest (step n False acc)
+
+
+{-| The row on screen with this id (the first one, as `rowIndex` finds it), made
+by a walk that stops there: the keys that act on one row need no other.
+-}
+findRow : Walk id msg -> String -> List (Node id) -> Maybe (Row id)
+findRow w id nodes =
+    findLevel w id 0 Nothing nodes
+
+
+findLevel : Walk id msg -> String -> Int -> Maybe String -> List (Node id) -> Maybe (Row id)
+findLevel w id depth parent nodes =
+    let
+        total =
+            List.length nodes
+
+        given =
+            levelLimit w parent
+
+        limit =
+            if given < 0 then
+                total
+
+            else
+                given
+    in
+    findStep w id { depth = depth, parent = parent, total = total, limit = limit } 0 nodes
+
+
+findStep : Walk id msg -> String -> { depth : Int, parent : Maybe String, total : Int, limit : Int } -> Int -> List (Node id) -> Maybe (Row id)
+findStep w id level index nodes =
+    case nodes of
+        [] ->
+            Nothing
+
+        ((Node n) as node) :: rest ->
+            if index >= level.limit then
+                Nothing
+
+            else
+                let
+                    open =
+                        isExpandable n.children && isOpenIn w.state w.filtering w.forced n.id False
+                in
+                if sameKey n.id id then
+                    Just (rowOf w level.depth level.parent index level.total node open)
+
+                else if open then
+                    case findLevel w id (level.depth + 1) (Just n.id) (childNodes n.children) of
+                        Just found ->
+                            Just found
+
+                        Nothing ->
+                            findStep w id level (index + 1) rest
+
+                else
+                    findStep w id level (index + 1) rest
 
 
 {-| The row of a node on screen: its depth, its parent, its place among its
@@ -2261,23 +2418,6 @@ statusesOf children open =
 
     else
         0
-
-
-{-| How many places the flat list has: a node row and its status rows each.
--}
-entryCount : List (Row id) -> Int
-entryCount rows =
-    entryCountFrom 0 rows
-
-
-entryCountFrom : Int -> List (Row id) -> Int
-entryCountFrom total rows =
-    case rows of
-        [] ->
-            total
-
-        row :: rest ->
-            entryCountFrom (total + 1 + row.statuses) rest
 
 
 {-| What a view needs to know of all the rows on screen: how many places the flat
@@ -2424,20 +2564,43 @@ hasLoadNews children =
             False
 
 
-{-| The open nodes that have status rows below them, with how many.
+{-| The labels of the open nodes on screen that load their children (`waiting`
+of their rows), and the failures of the ones that failed to (`failure`), in the
+order of the rows, from a walk that keeps only those.
 -}
-statusRowsOf : List (Row id) -> List ( String, Int ) -> List ( String, Int )
-statusRowsOf rows acc =
-    case rows of
-        [] ->
-            List.reverse acc
+loadNewsOf : Walk id msg -> List (Node id) -> { waiting : List String, failures : List String }
+loadNewsOf w nodes =
+    let
+        found =
+            foldVisible w
+                (\n open acc ->
+                    if open && hasLoadNews n.children then
+                        let
+                            row =
+                                rowOf w 0 Nothing 0 0 (Node n) open
+                        in
+                        { waiting =
+                            if row.waiting then
+                                row.waitingLabel :: acc.waiting
 
-        row :: rest ->
-            if row.statuses > 0 then
-                statusRowsOf rest (( row.id, row.statuses ) :: acc)
+                            else
+                                acc.waiting
+                        , failures =
+                            case row.failure of
+                                Just failure ->
+                                    failure :: acc.failures
 
-            else
-                statusRowsOf rest acc
+                                Nothing ->
+                                    acc.failures
+                        }
+
+                    else
+                        acc
+                )
+                { waiting = [], failures = [] }
+                nodes
+    in
+    { waiting = List.reverse found.waiting, failures = List.reverse found.failures }
 
 
 {-| The entries from place `first` up to (not including) `end` of the flat list
@@ -2629,8 +2792,8 @@ render toMsg config s data =
 
         -- One walk over the open rows per view, which only counts them and
         -- notes a few of them (`scanRows`). No record is made for each open
-        -- row: a `virtual` tree makes the ones of its window, and the keys and
-        -- a click make all of them when they happen (`env.rows`). A scroll
+        -- row: a `virtual` tree makes the ones of its window, and a key or a
+        -- click walks them when it happens (`env.places`, `env.findRow`). A scroll
         -- event, which runs this view again, so costs a count of the open
         -- rows and the rows drawn.
         scan =
@@ -2663,12 +2826,14 @@ render toMsg config s data =
         lazyNews =
             scan.news
 
-        rows =
+        -- The open nodes that load or failed, in the order of the rows, for
+        -- the live region below: a walk that keeps only them.
+        news =
             if lazyNews then
-                visibleRows walker filtered.nodes
+                loadNewsOf walker filtered.nodes
 
             else
-                []
+                { waiting = [], failures = [] }
 
         env =
             { toMsg = toMsg
@@ -2680,12 +2845,24 @@ render toMsg config s data =
             , forced = filtered.forced
             , words = queryWords s.query
             , tabStop = tabStop
-            , rows =
-                if lazyNews then
-                    \() -> rows
+            , rows = \() -> visibleRows walker filtered.nodes
+            , places = \() -> placesOf walker filtered.nodes
+            , pairs = \() -> List.reverse (foldVisible walker (\n _ acc -> ( n.id, n.haystack ) :: acc) [] filtered.nodes)
+            , selectable =
+                \() ->
+                    List.reverse
+                        (foldVisible walker
+                            (\n _ acc ->
+                                if n.disabled then
+                                    acc
 
-                else
-                    \() -> visibleRows walker filtered.nodes
+                                else
+                                    n.id :: acc
+                            )
+                            []
+                            filtered.nodes
+                        )
+            , findRow = \id -> findRow walker id filtered.nodes
             , allNodes = nodes
             , checks =
                 case ( config.checkboxes, flat ) of
@@ -2787,15 +2964,15 @@ render toMsg config s data =
                     (if Freshness.waiting settled || treeRefreshing then
                         t.loading
 
-                     else if lazyNews && List.any .waiting rows then
+                     else if not (List.isEmpty news.waiting) then
                         -- Named by the node, so that the branch that loads is told.
-                        rows |> List.filter .waiting |> List.map (\row -> t.loadingNode row.waitingLabel) |> String.join ". "
+                        news.waiting |> List.map t.loadingNode |> String.join ". "
 
                      else if treeFailure /= "" then
                         treeFailure
 
-                     else if lazyNews && List.any (\row -> row.failure /= Nothing) rows then
-                        rows |> List.filterMap .failure |> String.join ". "
+                     else if not (List.isEmpty news.failures) then
+                        String.join ". " news.failures
 
                      else if not filtering then
                         ""
@@ -2935,35 +3112,11 @@ render toMsg config s data =
         ]
 
 
-{-| The ids of the rows, in order: made when a key is pressed or a row is
-clicked, never for each view.
--}
-rowIds : List (Row id) -> List String
-rowIds rows =
-    List.map .id rows
-
-
-{-| The ids of the rows a range selection takes: not the ones that cannot be
-selected.
--}
-selectableIdsOf : List (Row id) -> List String
-selectableIdsOf rows =
-    List.filterMap
-        (\row ->
-            if row.disabled then
-                Nothing
-
-            else
-                Just row.id
-        )
-        rows
-
-
 clickRows : Env id msg -> ClickMode -> List String
 clickRows env mode =
     case mode of
         Range ->
-            selectableIdsOf (env.rows ())
+            env.selectable ()
 
         _ ->
             -- Only a range needs the rows.
@@ -3123,24 +3276,20 @@ followMsg : Env id msg -> Msg -> Msg
 followMsg env msg =
     case env.config.virtual of
         Just v ->
-            let
-                rows =
-                    env.rows ()
-            in
-            Follow v.rowHeight v.height (placesOf env rows (rowIds rows)) msg
+            Follow v.rowHeight v.height (env.places ()) msg
 
         Nothing ->
             msg
 
 
-{-| `followMsg` with the row ids the key has made already (`Step` carries the
-same list).
+{-| `followMsg` with the places the key has made already (`Step` carries the
+same ids).
 -}
-followWith : Env id msg -> List String -> Msg -> Msg
-followWith env ids msg =
+followWith : Env id msg -> Places -> Msg -> Msg
+followWith env places msg =
     case env.config.virtual of
         Just v ->
-            Follow v.rowHeight v.height (placesOf env (env.rows ()) ids) msg
+            Follow v.rowHeight v.height places msg
 
         Nothing ->
             msg
@@ -3240,7 +3389,12 @@ viewNode env depth parent place flatHeight ((Node n) as node) =
             Set.member n.id s.selected
 
         isTabStop =
-            env.tabStop == Just n.id
+            case env.tabStop of
+                Just stop ->
+                    sameKey stop n.id
+
+                Nothing ->
+                    False
 
         -- What the checkbox of the node stands for: the leaves below it in the
         -- whole tree, also the ones a filter hides.
@@ -3516,7 +3670,7 @@ viewNode env depth parent place flatHeight ((Node n) as node) =
                 else
                     []
                )
-            ++ (if open && (n.children == Lazy Remote.Loading || n.children == Lazy Remote.NotAsked || lazyBusy n.children) then
+            ++ (if open && (lazyLoading n.children || lazyBusy n.children) then
                     [ Attr.attribute "aria-busy" "true" ]
 
                 else
@@ -3809,43 +3963,27 @@ keyHandler env nodeId =
                                         Decode.fail "unhandled key"
 
                                     else
-                                        let
-                                            -- The rows, made once for this key press (a
-                                            -- view does not make them), and only the
-                                            -- message of the key pressed is made: with
-                                            -- 100 000 open rows each one walks the rows.
-                                            keyEnv =
-                                                withRows env
-                                        in
+                                        -- Only the message of the key pressed is made,
+                                        -- and it walks only what it needs (a view
+                                        -- makes none of it): with 100 000 open rows
+                                        -- each walk is a pass over them.
                                         case
-                                            List.filter (\( key, _ ) -> key == name) (keyBindings keyEnv nodeId)
+                                            List.filter (\( key, _ ) -> key == name) (keyBindings env nodeId)
                                                 |> List.head
-                                                |> Maybe.andThen (\( _, toMsg ) -> toMsg keyEnv.rows)
+                                                |> Maybe.andThen (\( _, toMsg ) -> toMsg env.rows)
                                         of
                                             Just msg ->
                                                 Decode.succeed ( msg, True )
 
                                             Nothing ->
                                                 if typeAhead then
-                                                    Decode.succeed ( env.toMsg (followMsg keyEnv (TypeAhead event.key (List.map typeAheadText (keyEnv.rows ())))), True )
+                                                    Decode.succeed ( env.toMsg (followMsg env (TypeAhead event.key (env.pairs ()))), True )
 
                                                 else
                                                     Decode.fail "unhandled key"
                                 )
                 )
         )
-
-
-{-| A row for type-ahead: its id and the node's text prepared for the filter
-(see `TypeAhead` in `update`).
--}
-typeAheadText : Row id -> ( String, String )
-typeAheadText row =
-    let
-        (Node n) =
-            row.node
-    in
-    ( row.id, n.haystack )
 
 
 {-| Is this DOM id the id of a node (and not of something inside it)? Only the
@@ -3905,16 +4043,49 @@ keyBindings env nodeId =
         current rows =
             at rows (position rows)
 
-        move target =
-            env.toMsg (followMsg env (MoveFocus target.id))
+        -- The row of this node, from a walk that stops at it; the first row
+        -- when it is not on screen (as `position` falls back to 0).
+        here () =
+            case env.findRow nodeId of
+                Just row ->
+                    Just row
+
+                Nothing ->
+                    (env.places ()).ids |> List.head |> Maybe.andThen env.findRow
+
+        moveIn places id =
+            env.toMsg (followWith env places (MoveFocus id))
 
         -- Only the ids: the rows themselves are not made for a step.
         step delta _ =
             let
-                ids =
-                    rowIds (env.rows ())
+                places =
+                    env.places ()
             in
-            Just (env.toMsg (followWith env ids (Step delta ids)))
+            Just (env.toMsg (followWith env places (Step delta places.ids)))
+
+        -- The first child of an open node, when it has a row on screen right
+        -- below it (a lazy node can show a status row instead, which is not a
+        -- node).
+        firstChild row =
+            if row.open then
+                case childNodes (rowNode row).children of
+                    (Node child) :: _ ->
+                        env.findRow child.id
+                            |> Maybe.andThen
+                                (\next ->
+                                    if next.parent == Just row.id then
+                                        Just next
+
+                                    else
+                                        Nothing
+                                )
+
+                    [] ->
+                        Nothing
+
+            else
+                Nothing
 
         -- For the keys that act on this very row.
         held msg =
@@ -3927,9 +4098,6 @@ keyBindings env nodeId =
             , load = isUnloaded (rowNode row).children
             , focus = False
             }
-
-        parentRow rows row =
-            row.parent |> Maybe.andThen (\pid -> rows |> List.filter (\r -> r.id == pid) |> List.head)
 
         siblings rows row =
             rows |> List.filter (\r -> r.parent == row.parent && r.expandable && not r.open)
@@ -3980,46 +4148,31 @@ keyBindings env nodeId =
         -- The row right after this one is its first child only when the node
         -- has child rows on the screen (a lazy node can show a status row
         -- instead, which is not a node).
-        firstChild rows place row =
-            at rows (place + 1)
-                |> Maybe.andThen
-                    (\next ->
-                        if next.parent == Just row.id then
-                            Just next
-
-                        else
-                            Nothing
-                    )
-
         -- Enter: open the record, or select. A node that cannot be selected
         -- is only opened or closed.
-        enterMsg rows =
-            let
-                here =
-                    current rows
-            in
-            case ( activate here, here ) of
+        enterMsg row =
+            case ( activate row, row ) of
                 ( Just msg, _ ) ->
                     msg
 
-                ( Nothing, Just row ) ->
-                    if row.disabled then
-                        if row.expandable then
-                            held (SetOpen (request row (not row.open)))
+                ( Nothing, Just this ) ->
+                    if this.disabled then
+                        if this.expandable then
+                            held (SetOpen (request this (not this.open)))
 
                         else
                             env.toMsg Noop
 
                     else
-                        selectKey here plainSelect
+                        selectKey row plainSelect
 
                 ( Nothing, Nothing ) ->
-                    selectKey here plainSelect
+                    selectKey row plainSelect
 
         -- Space selects (toggles in a `multiSelect` tree, checks with checkboxes).
-        spaceKey rows =
+        spaceKey _ =
             Just
-                (selectKey (current (rows ()))
+                (selectKey (here ())
                     (if env.config.multiSelect then
                         Toggle
 
@@ -4027,36 +4180,35 @@ keyBindings env nodeId =
                         plainSelect
                     )
                 )
-
-        -- A key that acts on the row itself: nothing to do without one.
-        onRow toMsg makeRows =
-            let
-                rows =
-                    makeRows ()
-            in
-            current rows |> Maybe.andThen (toMsg rows)
     in
     [ ( "ArrowDown", step 1 )
     , ( "ArrowUp", step -1 )
-    , ( "Home", \rows -> List.head (rows ()) |> Maybe.map move )
-    , ( "End", \rows -> lastOf (rows ()) |> Maybe.map move )
-    , ( "ArrowRight"
-      , \makeRows ->
+    , ( "Home"
+      , \_ ->
             let
-                rows =
-                    makeRows ()
-
-                place =
-                    position rows
+                places =
+                    env.places ()
             in
-            at rows place
+            List.head places.ids |> Maybe.map (moveIn places)
+      )
+    , ( "End"
+      , \_ ->
+            let
+                places =
+                    env.places ()
+            in
+            lastOf places.ids |> Maybe.map (moveIn places)
+      )
+    , ( "ArrowRight"
+      , \_ ->
+            here ()
                 |> Maybe.map
                     (\row ->
                         if row.expandable && not row.open then
                             held (SetOpen (request row True))
 
                         else
-                            case firstChild rows place row of
+                            case firstChild row of
                                 Just child ->
                                     env.toMsg (followMsg env (Guard nodeId (MoveFocus child.id)))
 
@@ -4067,66 +4219,65 @@ keyBindings env nodeId =
                     )
       )
     , ( "ArrowLeft"
-      , onRow
-            (\rows row ->
-                if row.open then
-                    Just (held (SetOpen (request row False)))
+      , \_ ->
+            here ()
+                |> Maybe.map
+                    (\row ->
+                        if row.open then
+                            held (SetOpen (request row False))
 
-                else
-                    case parentRow rows row of
-                        Just parent ->
-                            Just (env.toMsg (followMsg env (Guard nodeId (MoveFocus parent.id))))
+                        else
+                            case row.parent |> Maybe.andThen env.findRow of
+                                Just parent ->
+                                    env.toMsg (followMsg env (Guard nodeId (MoveFocus parent.id)))
 
-                        Nothing ->
-                            Just (env.toMsg Noop)
-            )
+                                Nothing ->
+                                    env.toMsg Noop
+                    )
       )
     , ( "*"
-      , onRow
-            (\rows row ->
-                case siblings rows row of
-                    [] ->
-                        Nothing
+      , \makeRows ->
+            -- The only key that needs every row (the closed siblings).
+            let
+                rows =
+                    makeRows ()
+            in
+            current rows
+                |> Maybe.andThen
+                    (\row ->
+                        case siblings rows row of
+                            [] ->
+                                Nothing
 
-                    closed ->
-                        Just (held (OpenMany (List.map (\r -> request r True) closed)))
-            )
+                            closed ->
+                                Just (held (OpenMany (List.map (\r -> request r True) closed)))
+                    )
       )
-    , ( "Enter", \rows -> Just (enterMsg (rows ())) )
+    , ( "Enter", \_ -> Just (enterMsg (here ())) )
     , ( " ", spaceKey )
     , ( "PageDown", step pageSize )
     , ( "PageUp", step (negate pageSize) )
     ]
         ++ (if env.config.multiSelect && not env.config.checkboxes then
                 let
-                    range toDelta makeRows =
+                    range toDelta _ =
                         let
-                            rows =
-                                makeRows ()
-
-                            ids =
-                                rowIds rows
+                            places =
+                                env.places ()
                         in
-                        Just (env.toMsg (followWith env ids (StepRange (toDelta (List.length rows)) ids (selectableIdsOf rows))))
+                        Just (env.toMsg (followWith env places (StepRange (toDelta (List.length places.ids)) places.ids (env.selectable ()))))
 
-                    selectAll makeRows =
-                        Just (env.toMsg (SelectAll (selectableIdsOf (makeRows ()))))
+                    selectAll _ =
+                        Just (env.toMsg (SelectAll (env.selectable ())))
 
                     -- Shift+Space: from the start of the range to this node, as
                     -- a Shift+click (WAI-ARIA tree view, multi-select).
-                    rangeHere makeRows =
-                        let
-                            rows =
-                                makeRows ()
-
-                            here =
-                                current rows
-                        in
-                        if isDisabled here then
+                    rangeHere _ =
+                        if isDisabled (here ()) then
                             Just (env.toMsg Noop)
 
                         else
-                            Just (held (Click nodeId Range (selectableIdsOf rows)))
+                            Just (held (Click nodeId Range (env.selectable ())))
                 in
                 [ ( "Shift+ ", rangeHere )
 
