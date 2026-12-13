@@ -318,12 +318,15 @@ Move items do); the button keeps the focus and the live region says where the
 column is now. The rows are one tab stop, not fifty: when
 rows are clickable, selectable, expandable or have a menu, Tab reaches the row
 that last had focus, and from it that row's checkbox and menu button. ArrowUp,
-ArrowDown, PageUp, PageDown, Home and End move to other rows (which then get the
+ArrowDown, PageUp, PageDown, Home and End (also with Ctrl or Cmd, as in a grid) move
+to other rows (which then get the
 tab stops of their own controls), also from the row's checkbox and menu button (where
 ArrowDown opens the menu), Enter opens the row (or its menu, when the row
 does nothing else), Space selects it (Shift+Space, or Shift and a click on a
-checkbox, the rows from the one picked last; Ctrl+A or Cmd+A every row of the
-page), ArrowRight and ArrowLeft expand and collapse it, and Shift+F10 or the menu key opens its menu; a `rowDisabled` row
+checkbox, the rows from the one picked last; Shift+ArrowUp and Shift+ArrowDown move
+and take the next row into the selection, from the row picked last when the row with
+the focus is selected, and a step back shrinks the range; Ctrl+A or Cmd+A every row
+of the page), ArrowRight and ArrowLeft expand and collapse it, and Shift+F10 or the menu key opens its menu; a `rowDisabled` row
 only takes part in the movement. Controls you put in an `actions` column stay tab
 stops in every row. Filter popovers and menus close with Escape, and Escape in
 the search box clears it. Both use the key up (its default is prevented), so a
@@ -334,7 +337,8 @@ table focus again with `focus`.
 
 **Accessibility.** Sortable headers carry `aria-sort`, the table has
 `aria-rowcount`, `aria-colcount` and, while it loads, `aria-busy`, and a polite
-live region announces loading, refreshing, the range shown and the sort order.
+live region announces loading, refreshing, the range shown and the sort order (every
+column of a `multiSort`: "Sorted by City, ascending, then by Total, descending.").
 A table stays a plain `table`, also when its rows take focus, so that a screen
 reader can read it cell by cell; a selectable row says `aria-selected`, and its
 checkbox whether it is checked. With `expandedRow` the table is a `treegrid` (focus
@@ -1173,6 +1177,7 @@ type Msg
     | RowSelected String Bool
     | RowsSelected (List String) Bool
     | RangeSelected (List String) Bool String
+    | SelectionExtended { select : List String, deselect : List String, anchor : String } Msg
     | MatchingSelected (List String)
     | AllMatchingPicked
     | SelectionCleared String
@@ -2743,6 +2748,9 @@ unwrapMsg msg =
         RangeSelected arg1 arg2 arg3 ->
             Types.RangeSelected arg1 arg2 arg3
 
+        SelectionExtended arg1 arg2 ->
+            Types.SelectionExtended arg1 (unwrapMsg arg2)
+
         MatchingSelected arg1 ->
             Types.MatchingSelected arg1
 
@@ -2911,6 +2919,9 @@ fromCoreMsg msg =
 
         Types.RangeSelected arg1 arg2 arg3 ->
             RangeSelected arg1 arg2 arg3
+
+        Types.SelectionExtended arg1 arg2 ->
+            SelectionExtended arg1 (fromCoreMsg arg2)
 
         Types.MatchingSelected arg1 ->
             MatchingSelected arg1

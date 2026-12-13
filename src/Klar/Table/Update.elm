@@ -310,6 +310,13 @@ step msg model =
             -- Shift: the rows from the anchor to this one get the state of this one
             ( { model | selection = pick keys checked model.selection, anchor = Just target }, Cmd.none )
 
+        SelectionExtended extension focusMsg ->
+            step focusMsg
+                { model
+                    | selection = pick extension.select True (pick extension.deselect False model.selection)
+                    , anchor = Just extension.anchor
+                }
+
         RowsSelected keys checked ->
             ( { model | selection = pick keys checked model.selection }, Cmd.none )
 

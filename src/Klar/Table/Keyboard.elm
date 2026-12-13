@@ -9,7 +9,7 @@ import Klar.Internal.Composition as Composition
 import Klar.Internal.Window as Window
 import Klar.Table.DomIds exposing (rowDomId)
 import Klar.Table.Identity exposing (isJust, keysBetween)
-import Klar.Table.Selection exposing (isLongClientTable, openKeys, selectAllMsg, selectableKeys)
+import Klar.Table.Selection exposing (isLongClientTable, openKeys, rowIsDisabled, selectAllMsg, selectableKeys)
 import Klar.Table.Types exposing (Ctx, Msg(..), RowInfo, VisualRow(..))
 
 
@@ -77,7 +77,13 @@ rowKeysUnguarded ctx info =
                     -- On the row's checkbox or menu button the keys that move to other
                     -- rows still work, unless the control used the key itself (the
                     -- menu button opens its menu with ArrowDown).
-                    if List.member event.key [ "ArrowDown", "ArrowUp", "Home", "End", "PageDown", "PageUp" ] && not event.command && not event.alt then
+                    if
+                        not event.alt
+                            && (List.member event.key [ "ArrowDown", "ArrowUp", "Home", "End", "PageDown", "PageUp" ]
+                                    && not event.command
+                                    || isFirstOrLast event
+                               )
+                    then
                         Decode.map2 Tuple.pair
                             (Decode.oneOf [ Decode.at [ "target", "type" ] Decode.string, Decode.succeed "" ])
                             (Decode.oneOf [ Decode.field "defaultPrevented" Decode.bool, Decode.succeed False ])
@@ -101,6 +107,15 @@ rowKeysUnguarded ctx info =
                 else if event.command && not event.alt && String.toLower event.key == "a" && ctx.hasSelect then
                     -- Ctrl+A (Cmd+A): every row of the page, or every matching row of a table that scrolls
                     Decode.succeed ( selectAllMsg ctx (allKeys ctx), True )
+
+                else if isFirstOrLast event then
+                    -- Ctrl+Home and Ctrl+End (the grid pattern's first and last row): as Home and End
+                    case rowKeyMsg ctx info event.key False of
+                        Just msg ->
+                            Decode.succeed ( msg, True )
+
+                        Nothing ->
+                            Decode.fail "unhandled key"
 
                 else if event.command || event.alt then
                     Decode.fail "a key with Ctrl, Cmd or Alt"
@@ -134,19 +149,43 @@ rowContextMenu info =
             )
 
 
+{-| Ctrl+Home or Ctrl+End (Cmd on a Mac), with no Alt.
+-}
+isFirstOrLast : { a | key : String, command : Bool, alt : Bool } -> Bool
+isFirstOrLast event =
+    event.command && not event.alt && (event.key == "Home" || event.key == "End")
+
+
 rowKeyMsg : Ctx row msg -> RowInfo msg -> String -> Bool -> Maybe msg
 rowKeyMsg ctx info key shift =
     let
-        focusRow target =
+        focusMsg target =
             if target >= 0 && target < ctx.rowCount && target /= info.index then
                 if ctx.config.virtual then
-                    Just (ctx.toMsg (FocusVirtualRow target (rowDomId ctx.model.id target) ctx.geometry))
+                    Just (FocusVirtualRow target (rowDomId ctx.model.id target) ctx.geometry)
 
                 else
-                    Just (ctx.toMsg (FocusRow target (rowDomId ctx.model.id target)))
+                    Just (FocusRow target (rowDomId ctx.model.id target))
 
             else
-                Just (ctx.toMsg NoOp)
+                Nothing
+
+        focusRow target =
+            Just (ctx.toMsg (Maybe.withDefault NoOp (focusMsg target)))
+
+        -- Shift+ArrowUp and Shift+ArrowDown in a selectable table: move and take the
+        -- row moved to into the selection (see extendSelection)
+        moveOrExtend target =
+            if shift && ctx.hasSelect then
+                case ( focusMsg target, extendSelection ctx info target ) of
+                    ( Just move, Just extension ) ->
+                        Just (ctx.toMsg (SelectionExtended extension move))
+
+                    _ ->
+                        focusRow target
+
+            else
+                focusRow target
 
         -- ten rows at a time, or a screenful when the table scrolls; otherwise the
         -- page scrolls away from the focused row
@@ -159,10 +198,10 @@ rowKeyMsg ctx info key shift =
     in
     case key of
         "ArrowDown" ->
-            focusRow (info.index + 1)
+            moveOrExtend (info.index + 1)
 
         "ArrowUp" ->
-            focusRow (info.index - 1)
+            moveOrExtend (info.index - 1)
 
         "Home" ->
             focusRow 0
@@ -241,6 +280,73 @@ rowKeyMsg ctx info key shift =
 
         _ ->
             Nothing
+
+
+{-| What Shift+ArrowUp or Shift+ArrowDown from this row to the row at `target`
+does to the selection, as in a file manager. When the row with the focus is
+selected and the anchor (the row picked last) is on the page, the rows from the
+anchor to the target are selected, and a step back towards the anchor deselects
+the row it leaves, so the range shrinks. Otherwise the range starts here: this
+row and the target are selected and this row becomes the anchor. `Nothing` (the
+focus only moves) for a target that cannot be selected, and in a grouped table or
+one over server blocks, whose rows are not all at hand.
+-}
+extendSelection : Ctx row msg -> RowInfo msg -> Int -> Maybe { select : List String, deselect : List String, anchor : String }
+extendSelection ctx info target =
+    if ctx.grouped || isJust ctx.data.blockSlot || info.disabled then
+        Nothing
+
+    else
+        rowKeyAt ctx target
+            |> Maybe.map
+                (\targetKey ->
+                    let
+                        fromAnchor =
+                            if info.selected then
+                                ctx.model.anchor
+                                    |> Maybe.andThen
+                                        (\anchorKey ->
+                                            keysBetween anchorKey targetKey (rangeKeys ctx)
+                                                |> Maybe.map (\range -> ( anchorKey, range ))
+                                        )
+
+                            else
+                                Nothing
+                    in
+                    case fromAnchor of
+                        Just ( anchorKey, range ) ->
+                            if anchorKey == info.key || List.member info.key range then
+                                { select = range, deselect = [], anchor = anchorKey }
+
+                            else
+                                -- back towards the anchor: the row left goes out of the range
+                                { select = range, deselect = [ info.key ], anchor = anchorKey }
+
+                        Nothing ->
+                            { select = [ info.key, targetKey ], deselect = [], anchor = info.key }
+                )
+
+
+{-| The key of the data row at this index among the rows drawn (the page, or the
+window of a table that scrolls), when it can be selected.
+-}
+rowKeyAt : Ctx row msg -> Int -> Maybe String
+rowKeyAt ctx index =
+    if index < ctx.data.first then
+        Nothing
+
+    else
+        ctx.data.pageRows
+            |> List.drop (index - ctx.data.first)
+            |> List.head
+            |> Maybe.andThen
+                (\row ->
+                    if rowIsDisabled ctx.config row then
+                        Nothing
+
+                    else
+                        Just (ctx.keyOf (ctx.data.keyPosition (ctx.data.visualOffset + index)) row)
+                )
 
 
 {-| The index of the group row above a data row. On a page it is drawn (a page

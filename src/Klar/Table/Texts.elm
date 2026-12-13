@@ -97,7 +97,7 @@ type alias Texts =
     , summaryMoreThan : Int -> Int -> String
     , blockFailed : Int -> Int -> String
     , tryAgain : String
-    , sortedBy : String -> Bool -> String
+    , sortedBy : List ( String, Bool ) -> String
     , resizeColumn : String -> String
     , columnMenu : String -> String
     , sortAscending : String
@@ -236,7 +236,7 @@ texts loc =
             , showDetails = \name -> "Vis detaljer for " ++ name
             , groupRows =
                 \count ->
-                    String.fromInt count
+                    n count
                         ++ (if count == 1 then
                                 " rad"
 
@@ -283,15 +283,22 @@ texts loc =
             , blockFailed = \first last -> "Radene " ++ n first ++ "–" ++ n last ++ " kunne ikke lastes."
             , tryAgain = "Prøv igjen"
             , sortedBy =
-                \title descending ->
-                    "Sortert etter "
-                        ++ title
-                        ++ (if descending then
-                                ", synkende."
+                \keys ->
+                    let
+                        one ( title, descending ) =
+                            title
+                                ++ (if descending then
+                                        ", synkende"
 
-                            else
-                                ", stigende."
-                           )
+                                    else
+                                        ", stigende"
+                                   )
+                    in
+                    if List.isEmpty keys then
+                        ""
+
+                    else
+                        "Sortert etter " ++ String.join ", deretter etter " (List.map one keys) ++ "."
             }
         , en =
             { searchLabel = "Search the table"
@@ -410,7 +417,7 @@ texts loc =
             , showDetails = \name -> "Show details for " ++ name
             , groupRows =
                 \count ->
-                    String.fromInt count
+                    n count
                         ++ (if count == 1 then
                                 " row"
 
@@ -457,14 +464,21 @@ texts loc =
             , blockFailed = \first last -> "Rows " ++ n first ++ "–" ++ n last ++ " could not be loaded."
             , tryAgain = "Try again"
             , sortedBy =
-                \title descending ->
-                    "Sorted by "
-                        ++ title
-                        ++ (if descending then
-                                ", descending."
+                \keys ->
+                    let
+                        one ( title, descending ) =
+                            title
+                                ++ (if descending then
+                                        ", descending"
 
-                            else
-                                ", ascending."
-                           )
+                                    else
+                                        ", ascending"
+                                   )
+                    in
+                    if List.isEmpty keys then
+                        ""
+
+                    else
+                        "Sorted by " ++ String.join ", then by " (List.map one keys) ++ "."
             }
         }

@@ -202,6 +202,9 @@ type Msg
     | RowSelected String Bool
     | RowsSelected (List String) Bool
     | RangeSelected (List String) Bool String
+      -- Shift+ArrowUp/Down: select these rows, deselect those (the range shrinks),
+      -- keep this anchor, then move the focus (a FocusRow or FocusVirtualRow)
+    | SelectionExtended { select : List String, deselect : List String, anchor : String } Msg
     | MatchingSelected (List String)
     | AllMatchingPicked
     | SelectionCleared String

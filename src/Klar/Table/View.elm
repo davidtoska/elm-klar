@@ -343,18 +343,21 @@ liveSummary ctx =
                         else
                             ctx.t.summary first last ctx.data.pagedTotal
 
+                    -- every sort key, in order: "Sorted by City, ascending, then by Total, descending."
                     sorted =
-                        case ctx.model.sort of
-                            ( colId, direction ) :: _ ->
-                                case findColumn colId ctx.allColumns of
-                                    Just col ->
-                                        " " ++ ctx.t.sortedBy col.title (direction == Descending)
-
-                                    Nothing ->
-                                        ""
-
+                        case
+                            List.filterMap
+                                (\( colId, direction ) ->
+                                    findColumn colId ctx.allColumns
+                                        |> Maybe.map (\col -> ( col.title, direction == Descending ))
+                                )
+                                ctx.model.sort
+                        of
                             [] ->
                                 ""
+
+                            keys ->
+                                " " ++ ctx.t.sortedBy keys
                 in
                 counted ++ sorted
 
