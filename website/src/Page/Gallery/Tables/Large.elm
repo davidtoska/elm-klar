@@ -21,6 +21,8 @@ import Klar.Switch as Switch
 import Klar.Table as Table
 import Klar.Text as Text
 import Klar.VirtualList as VirtualList
+import Page.Gallery.DataDisplay.Pretend as Pretend
+import Page.Gallery.Tables.States as States
 import Showcase.Config as Config
 import Showcase.Doc as Doc
 import Showcase.Options as Options
@@ -126,6 +128,8 @@ type alias Model =
     , results : Array Item
     , picked : Maybe Int
     , listState : VirtualList.State
+    , states : Table.State Int
+    , demo : States.Demo
     }
 
 
@@ -141,11 +145,17 @@ init =
     , results = Array.empty
     , picked = Nothing
     , listState = VirtualList.init "large-list"
+    , states = Table.init "large-states" |> Table.setPageSize 10
+    , demo = States.init
     }
 
 
 type Msg
-    = Load Locale
+    = StatesMsg Table.Msg
+    | StateChosen String
+    | Retry
+    | RetryDone
+    | Load Locale
     | PreparedToggled Bool
     | PagedMsg Table.Msg
     | ScrollingMsg Table.Msg
@@ -157,6 +167,19 @@ type Msg
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
+        StatesMsg inner ->
+            Table.update inner model.states
+                |> Tuple.mapBoth (\table -> { model | states = table }) (Cmd.map StatesMsg)
+
+        StateChosen value ->
+            ( { model | demo = States.choose value model.demo }, Cmd.none )
+
+        Retry ->
+            ( { model | demo = States.retrying model.demo }, Pretend.later RetryDone )
+
+        RetryDone ->
+            ( { model | demo = States.retryDone model.demo }, Cmd.none )
+
         Load locale ->
             let
                 generated =
@@ -348,6 +371,30 @@ view playground locale model =
                 model.scrolling
             )
         , Doc.configuredExample playground
+            [ "Table" ]
+            { title = "Prepared rows, in every state"
+            , description = Just ("Table.remotePrepared with a Remote in each of its six states, over 40 prepared rows (the 50 000 above are loaded by the button, and are NotAsked until then). " ++ States.describe model.demo.mode)
+            , code = Just statesCode
+            }
+            (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
+                [ States.picker StateChosen model.demo.mode
+                , Table.view StatesMsg
+                    (Options.klarTable playground
+                        (List.concat
+                            [ Config.keep playground "Table" "columns" (Table.columns columns)
+                            , [ Table.remotePrepared (States.remote locale model.demo (Table.prepareRows locale columns Array.empty) (Table.prepareRows locale columns (Array.fromList (generate 40)))) ]
+                            , Config.keep playground "Table" "rowId" (Table.rowId itemIds .id)
+                            , Config.keep playground "Table" "onRetry" (Table.onRetry Retry)
+                            , Config.keep playground "Table" "onRefresh" (Table.onRefresh Retry)
+                            , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Items, in every state")
+                            , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale Settings.default))
+                            ]
+                        )
+                    )
+                    model.states
+                ]
+            )
+        , Doc.configuredExample playground
             [ "VirtualList" ]
             { title = "List"
             , description = Just "A plain list of equal rows that people scan and pick from. The list makes its own rows, so it needs no height and no style, and it is one tab stop: ArrowDown, ArrowUp, Home, End, PageDown and PageUp move through the rows, Enter picks one."
@@ -415,6 +462,17 @@ loadCode =
 
 -- view
 Table.remotePrepared model.items"""
+
+
+statesCode : String
+statesCode =
+    """Table.view TableMsg
+    [ Table.columns columns
+    , Table.remotePrepared model.items -- Loading, Failed, Loaded (prepareRows ..),
+                                       -- Remote.refresh, or Remote.refreshWith kept (Err problem) time
+    , Table.onRetry Retry
+    ]
+    model.table"""
 
 
 scrollingCode : String

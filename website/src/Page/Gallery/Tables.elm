@@ -33,6 +33,7 @@ import Klar.Switch as Switch
 import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme exposing (Tone(..))
+import Page.Gallery.DataDisplay.Pretend as Pretend
 import Page.Gallery.Tables.Budgets as Budgets
 import Page.Gallery.Tables.Grouped as Grouped
 import Page.Gallery.Tables.Large as Large
@@ -120,6 +121,9 @@ type alias States =
     , noMatch : Table.State OrderId
     , loading : Table.State OrderId
     , failed : Table.State OrderId
+    , refreshing : Table.State OrderId
+    , old : Table.State OrderId
+    , oldRetrying : Bool
     , lifecycle : Lifecycle
     , lastEvent : String
     }
@@ -195,6 +199,10 @@ type Msg
     | NoMatchTable Table.Msg
     | LoadingTable Table.Msg
     | FailedTable Table.Msg
+    | RefreshingTable Table.Msg
+    | OldTable Table.Msg
+    | OldRetry
+    | OldRetryDone
     | FailedRetry
     | FailedAnswered Int
     | ServiceBackToggled Bool
@@ -261,6 +269,9 @@ init =
             , noMatch = Table.init "no-match-orders" |> Table.setSearch "Zyxwv"
             , loading = Table.init "loading-orders" |> Table.setPageSize 5
             , failed = Table.init "failed-orders"
+            , refreshing = Table.init "refreshing-orders" |> Table.setPageSize 5
+            , old = Table.init "old-orders" |> Table.setPageSize 5
+            , oldRetrying = False
             , lifecycle =
                 { rows = Remote.Failed (failedProblem Remote.network)
                 , kind = Remote.network
@@ -588,6 +599,20 @@ update msg model =
         FailedTable inner ->
             Table.update inner model.states.failed
                 |> tableStep (\table -> withStates (\s -> { s | failed = table }) model) FailedTable
+
+        RefreshingTable inner ->
+            Table.update inner model.states.refreshing
+                |> tableStep (\table -> withStates (\s -> { s | refreshing = table }) model) RefreshingTable
+
+        OldTable inner ->
+            Table.update inner model.states.old
+                |> tableStep (\table -> withStates (\s -> { s | old = table }) model) OldTable
+
+        OldRetry ->
+            ( withStates (\s -> { s | oldRetrying = True }) model, Pretend.later OldRetryDone )
+
+        OldRetryDone ->
+            ( withStates (\s -> { s | oldRetrying = False }) model, Cmd.none )
 
         FailedRetry ->
             let
@@ -2508,7 +2533,70 @@ statesSection playground locale states =
                     states.failed
                 ]
             )
+        , Doc.configuredExample playground
+            [ "Table" ]
+            { title = "Refreshing"
+            , description = Just "Remote.refresh keeps the rows on screen, dimmed, while a new copy is on its way; the table is busy, the rows are still readable."
+            , code = Just refreshingCode
+            }
+            (Table.view RefreshingTable
+                (Options.klarTable playground
+                    (List.concat
+                        [ Config.keep playground "Table" "columns" (Table.columns smallColumns)
+                        , Config.keep playground "Table" "remote" (Table.remote (Config.remote playground "Table" "remote" (Pretend.refreshing (List.take 8 mixedOrders))))
+                        , Config.keep playground "Table" "rowId" (Table.rowId orderRows .id)
+                        , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Orders that are refreshing")
+                        , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale Settings.default))
+                        ]
+                    )
+                )
+                states.refreshing
+            )
+        , Doc.configuredExample playground
+            [ "Table" ]
+            { title = "Old data"
+            , description = Just "The last refresh failed, so the rows stay with the time they were loaded and “Try again” (Remote.refreshWith kept (Err problem) time). Try again shows the rows refreshing for a moment, and the failure comes back: the service is down on purpose."
+            , code = Just oldCode
+            }
+            (Table.view OldTable
+                (Options.klarTable playground
+                    (List.concat
+                        [ Config.keep playground "Table" "columns" (Table.columns smallColumns)
+                        , Config.keep playground "Table" "remote" (Table.remote (Config.remote playground "Table" "remote" (Pretend.old states.oldRetrying (List.take 8 mixedOrders))))
+                        , Config.keep playground "Table" "rowId" (Table.rowId orderRows .id)
+                        , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Orders, old data")
+                        , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale Settings.default))
+                        , Config.keep playground "Table" "onRetry" (Table.onRetry OldRetry)
+                        , Config.keep playground "Table" "onRefresh" (Table.onRefresh OldRetry)
+                        ]
+                    )
+                )
+                states.old
+            )
         ]
+
+
+refreshingCode : String
+refreshingCode =
+    """Table.view TableMsg
+    [ Table.columns columns
+    , Table.remote (Remote.refresh (Remote.Loaded orders))
+    ]
+    model.table"""
+
+
+oldCode : String
+oldCode =
+    """-- the refresh failed: keep the rows, say when they were loaded
+GotOrders (Err problem) ->
+    ( { model | orders = Remote.refreshWith model.orders (Err problem) now }, Cmd.none )
+
+Table.view TableMsg
+    [ Table.columns columns
+    , Table.remote model.orders
+    , Table.onRetry Retry
+    ]
+    model.table"""
 
 
 emptyCode : String
@@ -2642,7 +2730,7 @@ resizableSection playground locale table =
     Doc.configuredSection playground
         [ "Table" ]
         "Resizable and pinned columns"
-        "Table.resizable puts a handle at the right edge of every header. Drag it with the mouse, a finger or a pen; or Tab to it and use Left and Right (16 px, Shift 64 px), Home and End (narrowest and widest), and Enter or a double click for the declared width. Escape during a drag puts the width back. The widths live in the table state. Table.pinned keeps the leading columns at the start and Table.pinnedEnd the trailing ones at the end while the rest scrolls sideways; a pinned column that is resized moves its neighbours along. Table.columnMenu gives every header a menu to sort the column, move it left or right, or hide it; Table.layout keeps all of it (encodeLayout, layoutDecoder)."
+        "Table.resizable puts a handle at the right edge of every header. Drag it with the mouse, a finger or a pen; or Tab to it and use Left and Right (16 px, Shift 64 px), Home and End (narrowest and widest), and Enter or a double click for the declared width. Escape during a drag puts the width back. The widths live in the table state. Table.pinned keeps the leading columns at the start and Table.pinnedEnd the trailing ones at the end while the rest scrolls sideways; a pinned column that is resized moves its neighbours along. Table.columnMenu gives every header a menu to sort the column, move it left or right, pin or hide it; Alt+Shift+ArrowLeft and Alt+Shift+ArrowRight on a header move its column too, and the focus stays on it; Table.layout keeps all of it (encodeLayout, layoutDecoder)."
         [ Doc.configuredExample playground
             [ "Table" ]
             { title = "Order and Customer stay at the start, Status and Total at the end: drag the edge of a header, or use the keys on the handle"

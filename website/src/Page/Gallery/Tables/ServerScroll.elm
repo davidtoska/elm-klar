@@ -206,6 +206,7 @@ type alias Model =
     , blocks : Table.Blocks Event
     , serverCounts : Bool
     , failed : Set Int
+    , down : Bool
     }
 
 
@@ -216,6 +217,7 @@ init =
         , blocks = Table.emptyBlocks { blockSize = blockSize }
         , serverCounts = True
         , failed = Set.empty
+        , down = False
         }
 
 
@@ -225,6 +227,7 @@ type Msg
     | Retry
     | Reload
     | ServerCountsToggled Bool
+    | DownToggled Bool
 
 
 {-| Ask for the blocks the table wants, at the start and after every change.
@@ -257,7 +260,10 @@ update msg model =
             ( next, Cmd.batch [ Cmd.map TableMsg tableCmd, requests ] )
 
         Answer request ->
-            if failsFirstTime request.offset && not (Set.member request.offset model.failed) then
+            if model.down then
+                ask { model | blocks = Table.gotBlock request (Err (Remote.problem Remote.server |> Remote.withCode "HTTP 503")) model.blocks }
+
+            else if failsFirstTime request.offset && not (Set.member request.offset model.failed) then
                 ask
                     { model
                         | failed = Set.insert request.offset model.failed
@@ -295,6 +301,9 @@ update msg model =
         ServerCountsToggled value ->
             ( { model | serverCounts = value }, Cmd.none )
 
+        DownToggled value ->
+            ( { model | down = value }, Cmd.none )
+
 
 
 -- VIEW
@@ -325,7 +334,7 @@ view playground locale model =
         [ Doc.configuredExample playground
             [ "Table" ]
             { title = "Audit events"
-            , description = Just "1,000,000 events. Drag the scroll bar far down, search for “denied export” or sort by time. Reload asks for every block again."
+            , description = Just "1,000,000 events. Drag the scroll bar far down, search for “denied export” or sort by time. Reload asks for every block again. The states, per block: loading is the skeleton rows until the block arrives (Reload, or scroll far); failed is a row with Try again (every seventh block once, or all of them with “The server is down”); empty is a search with no match (try “zzzz”); data is the rows. There is no refreshing or old state: Table.Blocks has no Remote, and Reload drops the rows to skeleton rows."
             , code = Just serverScrollCode
             }
             (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
@@ -337,6 +346,16 @@ view playground locale model =
                                 , Config.keep playground "Switch" "hint" (Switch.hint "Applies to the next answers: press Reload.")
                                 , Config.keep playground "Switch" "checked" (Switch.checked model.serverCounts)
                                 , Config.keep playground "Switch" "onCheck" (Switch.onCheck ServerCountsToggled)
+                                ]
+                            )
+                        )
+                    , Switch.view
+                        (Options.klarSwitch playground
+                            (List.concat
+                                [ Config.keep playground "Switch" "label" (Switch.label "The server is down")
+                                , Config.keep playground "Switch" "hint" (Switch.hint "Every block fails, and Try again fails too, until you turn this off.")
+                                , Config.keep playground "Switch" "checked" (Switch.checked model.down)
+                                , Config.keep playground "Switch" "onCheck" (Switch.onCheck DownToggled)
                                 ]
                             )
                         )
