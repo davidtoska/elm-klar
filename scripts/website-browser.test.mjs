@@ -13,7 +13,7 @@ test('website and independent Go consumers start, link correctly and shut down t
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'klar-website-test-'));
   const child = spawn(process.execPath, ['scripts/serve-website.mjs', '0', '--no-build'], {
     cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-    env: { ...process.env, KLAR_CALENDAR_SHOWCASE_DB: path.join(directory, 'calendar.sqlite'), KLAR_CALENDAR_LEGACY_JSON: '', KLAR_KITCHEN_SINK_DB: path.join(directory, 'consumer.sqlite'), KLAR_REALWORLD_DB: path.join(directory, 'realworld.sqlite') },
+    env: { ...process.env, KLAR_CALENDAR_SHOWCASE_DB: path.join(directory, 'calendar.sqlite'), KLAR_CALENDAR_LEGACY_JSON: '', KLAR_KITCHEN_SINK_DB: path.join(directory, 'consumer.sqlite'), KLAR_REALWORLD_DB: path.join(directory, 'realworld.sqlite'), KLAR_HARBOR_DB: path.join(directory, 'harbor.sqlite') },
   });
   let output = '';
   child.stdout.on('data', data => { output += data; });
