@@ -27,6 +27,7 @@ suite =
         [ windowTests
         , ariaTests
         , keyboardTests
+        , largeKeyTests
         , filterTests
         ]
 
@@ -301,6 +302,87 @@ keyboardTests =
                             render [ window ] state big
                                 |> Query.find [ Selector.id (itemId "r0") ]
                                 |> Query.has [ Selector.attribute (Attr.attribute "aria-posinset" "1") ]
+                        )
+                    |> resultToExpectation
+        ]
+
+
+{-| 50 branches of 100 leaves, all open: 5 050 rows. The last branch is "Zulu".
+-}
+large : List (Tree.Node String)
+large =
+    List.range 0 49
+        |> List.map
+            (\r ->
+                let
+                    label =
+                        if r == 49 then
+                            "Zulu"
+
+                        else
+                            "R" ++ String.fromInt r
+                in
+                Tree.branch Ids.string
+                    ("r" ++ String.fromInt r)
+                    label
+                    (List.range 0 99
+                        |> List.map
+                            (\c ->
+                                Tree.leaf Ids.string
+                                    ("c" ++ String.fromInt r ++ "-" ++ String.fromInt c)
+                                    (label ++ " item " ++ String.fromInt c)
+                            )
+                    )
+            )
+
+
+largeOpen : Tree.State String
+largeOpen =
+    Tree.expandAll large start
+
+
+pressLarge : Tree.State String -> String -> String -> Result String (Tree.State String)
+pressLarge state nodeId key =
+    press state large nodeId key
+
+
+largeKeyTests : Test
+largeKeyTests =
+    describe "the keys in a large open tree (5 050 rows)"
+        [ test "ArrowDown moves one row down" <|
+            \_ ->
+                clickRow largeOpen large "R0 item 5"
+                    |> Result.andThen (\state -> pressLarge state "c0-5" "ArrowDown")
+                    |> Result.map (\state -> Expect.equal (Just "c0-6") (Tree.focused Ids.string state))
+                    |> resultToExpectation
+        , test "End lands on the last row and Home on the first" <|
+            \_ ->
+                clickRow largeOpen large "R0 item 3"
+                    |> Result.andThen (\state -> pressLarge state "c0-3" "End")
+                    |> Result.andThen
+                        (\state ->
+                            if Tree.focused Ids.string state == Just "c49-99" then
+                                pressLarge state "c49-99" "Home"
+
+                            else
+                                Err "End did not land on the last row"
+                        )
+                    |> Result.map (\state -> Expect.equal (Just "r0") (Tree.focused Ids.string state))
+                    |> resultToExpectation
+        , test "type-ahead jumps to the row whose label starts with the letter" <|
+            \_ ->
+                clickRow largeOpen large "R0 item 3"
+                    |> Result.andThen (\state -> pressLarge state "c0-3" "z")
+                    |> Result.map
+                        (\state ->
+                            Expect.all
+                                [ \_ -> Expect.equal (Just "r49") (Tree.focused Ids.string state)
+                                , \_ ->
+                                    render [ window ] state large
+                                        |> Query.find [ Selector.id (itemId "r49") ]
+                                        |> Query.has [ Selector.attribute (Attr.attribute "aria-posinset" "50") ]
+                                ]
+                                ()
                         )
                     |> resultToExpectation
         ]

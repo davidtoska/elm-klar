@@ -1325,11 +1325,21 @@ stepTarget s delta visible =
 
 indexOf : a -> List a -> Maybe Int
 indexOf target items =
-    items
-        |> List.indexedMap Tuple.pair
-        |> List.filter (\( _, item ) -> item == target)
-        |> List.head
-        |> Maybe.map Tuple.first
+    indexOfFrom target 0 items
+
+
+indexOfFrom : a -> Int -> List a -> Maybe Int
+indexOfFrom target index items =
+    case items of
+        [] ->
+            Nothing
+
+        item :: rest ->
+            if item == target then
+                Just index
+
+            else
+                indexOfFrom target (index + 1) rest
 
 
 
@@ -1778,17 +1788,93 @@ entryKey entry =
             "s:" ++ entry.row.id ++ ":" ++ String.fromInt number
 
 
-{-| The node rows, each followed by its status rows, which is the order of the
-nested view.
+{-| The entries from place `first` up to (not including) `end` of the flat list
+(the node rows, each followed by its status rows, which is the order of the
+nested view). Only the window is built; the rows above it are skipped by their
+size.
 -}
-flatEntries : List (Row id) -> List (Entry id)
-flatEntries rows =
-    List.concatMap
-        (\row ->
-            { row = row, status = Nothing }
-                :: List.map (\number -> { row = row, status = Just number }) (List.range 0 (row.statuses - 1))
-        )
-        rows
+windowEntries : Int -> Int -> List (Row id) -> List (Entry id)
+windowEntries first end rows =
+    windowEntriesFrom first end 0 rows []
+
+
+windowEntriesFrom : Int -> Int -> Int -> List (Row id) -> List (Entry id) -> List (Entry id)
+windowEntriesFrom first end offset rows acc =
+    case rows of
+        [] ->
+            List.reverse acc
+
+        row :: rest ->
+            if offset >= end then
+                List.reverse acc
+
+            else
+                let
+                    span =
+                        1 + row.statuses
+
+                    kept =
+                        if offset + span <= first then
+                            acc
+
+                        else
+                            List.foldl
+                                (\place list ->
+                                    if offset + place >= first && offset + place < end then
+                                        { row = row
+                                        , status =
+                                            if place == 0 then
+                                                Nothing
+
+                                            else
+                                                Just (place - 1)
+                                        }
+                                            :: list
+
+                                    else
+                                        list
+                                )
+                                acc
+                                (List.range 0 (span - 1))
+                in
+                windowEntriesFrom first end (offset + span) rest kept
+
+
+{-| How many places the flat list has: a node row and its status rows each.
+-}
+entryCount : List (Row id) -> Int
+entryCount rows =
+    List.foldl (\row total -> total + 1 + row.statuses) 0 rows
+
+
+{-| The place of the node row with this id in the flat list.
+-}
+entryIndex : String -> List (Row id) -> Maybe Int
+entryIndex id rows =
+    entryIndexFrom id 0 rows
+
+
+entryIndexFrom : String -> Int -> List (Row id) -> Maybe Int
+entryIndexFrom id offset rows =
+    case rows of
+        [] ->
+            Nothing
+
+        row :: rest ->
+            if row.id == id then
+                Just offset
+
+            else
+                entryIndexFrom id (offset + 1 + row.statuses) rest
+
+
+{-| The keys of every entry of the flat list, for `Follow`: made only when a key
+is pressed or the focus arrives (in the decoder), never for each view. A Msg
+holds no function, so it is plain data.
+-}
+flatKeys : List (Row id) -> List String
+flatKeys rows =
+    List.map entryKey (windowEntries 0 (entryCount rows) rows)
 
 
 {-| The window of a `virtual` tree: the geometry, the rows to draw, and whether
@@ -1802,22 +1888,22 @@ type alias Flat =
     }
 
 
-flatOf : Config id msg -> StateData -> List String -> Maybe String -> Maybe Flat
-flatOf config s keys tabStop =
+flatOf : Config id msg -> StateData -> List (Row id) -> Maybe String -> Maybe Flat
+flatOf config s rows tabStop =
     config.virtual
         |> Maybe.map
             (\v ->
                 let
                     drawn =
                         Window.window { overscan = 4, chunk = 16 }
-                            { rowHeight = v.rowHeight, viewport = v.height, count = List.length keys }
+                            { rowHeight = v.rowHeight, viewport = v.height, count = entryCount rows }
                             s.scrollTop
                 in
                 { rowHeight = v.rowHeight
                 , height = v.height
                 , window = drawn
                 , stopHidden =
-                    case tabStop |> Maybe.andThen (\id -> indexOf ("n:" ++ id) keys) of
+                    case tabStop |> Maybe.andThen (\id -> entryIndex id rows) of
                         Just row ->
                             not (Window.isDrawn drawn row)
 
@@ -1856,10 +1942,7 @@ type alias Env id msg =
     , tabStop : Maybe String
     , rows : List (Row id)
 
-    -- Only with `virtual`: the rows of the flat list (nodes and status rows),
-    -- their keys, and the window that is drawn.
-    , entries : List (Entry id)
-    , entryKeys : List String
+    -- Only with `virtual`: the window that is drawn.
     , flat : Maybe Flat
 
     -- The whole tree, not only what the filter keeps: a checkbox stands for
@@ -2206,23 +2289,11 @@ render toMsg config s data =
                 Nothing ->
                     fallbackStop s visibleIds
 
-        entries =
-            if config.virtual == Nothing then
-                []
-
-            else
-                flatEntries rows
-
-        entryKeys =
-            List.map entryKey entries
-
         flat =
-            flatOf config s entryKeys tabStop
+            flatOf config s rows tabStop
 
         env =
             { toMsg = toMsg
-            , entries = entries
-            , entryKeys = entryKeys
             , flat = flat
             , config = config
             , t = t
@@ -2404,7 +2475,7 @@ render toMsg config s data =
                                 -- back when it is focused.
                                 ( True, Just stop ) ->
                                     [ Attr.tabindex 0
-                                    , Event.on "focus" (Decode.succeed (toMsg (followMsg env (MoveFocus stop))))
+                                    , Event.on "focus" (Decode.map (\_ -> toMsg (followMsg env (MoveFocus stop))) (Decode.succeed ()))
                                     ]
 
                                 _ ->
@@ -2427,7 +2498,7 @@ render toMsg config s data =
                 , Attr.tabindex -1
                 , case tabStop of
                     Just stop ->
-                        Event.on "focus" (Decode.succeed (toMsg (followMsg env (MoveFocus stop))))
+                        Event.on "focus" (Decode.map (\_ -> toMsg (followMsg env (MoveFocus stop))) (Decode.succeed ()))
 
                     Nothing ->
                         Internal.noAttr
@@ -2605,7 +2676,7 @@ viewGroup env place nodes =
 rootAttributes : Env id msg -> List (Html.Attribute msg)
 rootAttributes env =
     [ Internal.attrMaybe (Attr.attribute "aria-label") env.config.label
-    , Internal.attrMaybe (\stop -> keyHandler env stop (keyBindings env stop)) env.tabStop
+    , Internal.attrMaybe (\stop -> keyHandler env stop) env.tabStop
     , Internal.attrIf env.config.multiSelect (Attr.attribute "aria-multiselectable" "true")
     ]
 
@@ -2617,7 +2688,7 @@ followMsg : Env id msg -> Msg -> Msg
 followMsg env msg =
     case env.config.virtual of
         Just v ->
-            Follow v.rowHeight v.height env.entryKeys msg
+            Follow v.rowHeight v.height (flatKeys env.rows) msg
 
         Nothing ->
             msg
@@ -2634,9 +2705,7 @@ viewFlat env flat =
             flat.window
 
         shown =
-            env.entries
-                |> List.drop drawn.first
-                |> List.take (drawn.end - drawn.first)
+            windowEntries drawn.first drawn.end env.rows
 
         spacer key height =
             if height > 0 then
@@ -3260,12 +3329,8 @@ and a key pressed in between would otherwise land on a row without a handler and
 be lost. It ignores keys that come from controls inside a row (buttons, the
 checkbox).
 -}
-keyHandler : Env id msg -> String -> List ( String, msg ) -> Html.Attribute msg
-keyHandler env nodeId bindings =
-    let
-        visible =
-            List.map (\row -> ( row.id, row.label )) env.rows
-    in
+keyHandler : Env id msg -> String -> Html.Attribute msg
+keyHandler env nodeId =
     Event.preventDefaultOn "keydown"
         (Decode.at [ "target", "id" ] Decode.string
             |> Decode.andThen
@@ -3281,13 +3346,14 @@ keyHandler env nodeId bindings =
                                         name =
                                             keyName event
                                     in
-                                    case List.filter (\( key, _ ) -> key == name) bindings |> List.head of
+                                    -- Built per key press, not per view.
+                                    case List.filter (\( key, _ ) -> key == name) (keyBindings env nodeId) |> List.head of
                                         Just ( _, msg ) ->
                                             Decode.succeed ( msg, True )
 
                                         Nothing ->
                                             if String.length event.key == 1 && event.key /= " " && not event.ctrl && not event.meta && not event.alt then
-                                                Decode.succeed ( env.toMsg (followMsg env (TypeAhead event.key visible)), True )
+                                                Decode.succeed ( env.toMsg (followMsg env (TypeAhead event.key (List.map (\row -> ( row.id, row.label )) env.rows))), True )
 
                                             else
                                                 Decode.fail "unhandled key"
