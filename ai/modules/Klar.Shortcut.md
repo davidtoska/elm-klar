@@ -273,7 +273,7 @@ that begins with the keys of another shortcut (`g` alone hides `g o`). An empty
 list means that every shortcut can fire, which a test of the application can
 check when it puts lists together:
 
-    Shortcut.conflicts (History.shortcuts Locale.en historyMessages ++ shortcuts) == []
+    Shortcut.conflicts (History.shortcuts [ History.locale Locale.en ] historyMessages ++ shortcuts) == []
 
 ## Keys
 

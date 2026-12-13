@@ -179,7 +179,8 @@ import Klar.Theme as Theme
 view (`Browser.document` and `Browser.application` put it in the body). It is a
 constant, so Elm skips it when it compares two renderings of the view.
 
-    Browser.document
+    view : Model -> Browser.Document Msg
+    view model =
         { title = "Orders"
         , body = [ Klar.stylesheet, viewPage model ]
         }

@@ -6,7 +6,9 @@
 //   node scripts/check-doc-examples.mjs --list     also name the examples that were compiled or need context
 //
 // Every indented code block in the documentation of an exposed module (the module comment and the
-// comment of each name) is sorted into one of four kinds:
+// comment of each name) is either complete (below) or is cut into chunks at blank lines; a chunk is
+// compiled as an expression, a case branch or a declaration, with stand-ins for the names of the
+// application (see lib/doc-fragments.mjs, "fragments" in this file). Complete blocks are sorted into:
 //
 //   compiled   a complete set of top-level declarations (a type annotation followed by its
 //              definition, or a type declaration, optionally after `module` / `import` lines),
@@ -17,7 +19,8 @@
 //              the application. These are mistakes in the documentation.
 //   context    complete, but it uses names of the application (`Model`, `Msg`, `Order` ...) that
 //              the example does not define, or a package the scratch project does not have.
-//   fragment   not a set of declarations (an expression, a case branch, a comment): skipped.
+//   (skipped)  chunks that are prose, pseudo-code, elided with `...`, or that the compiler cannot parse
+//              are counted by reason in the summary; nothing is skipped without a count.
 //
 // The scratch project lives in the OS temp directory; nothing in the repository changes except
 // the report. Run `npm run gen:ai-docs` is unrelated; this script reads `elm make --docs` itself.
@@ -27,6 +30,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { codeBlocks, loadDocs, moduleGroups, root } from './lib/klar-docs.mjs';
+import { applyFix, asConstructorDeclaration, isSyntaxProblem, splitExpressions, chunkKind, renderModule, resolveProblem, splitChunks, syntaxFilter, wrapForSyntax } from './lib/doc-fragments.mjs';
 
 const strict = process.argv.includes('--strict');
 
@@ -127,7 +131,7 @@ function withImports(code, table, moduleName) {
   const already = new Set();
   for (const l of imports) {
     const m = /^import\s+([\w.]+)(?:\s+as\s+(\w+))?/.exec(l);
-    if (m) already.add(m[2] || m[1].split('.').pop()), already.add(m[1]);
+    if (m) already.add(m[2] || m[1]);
   }
   const text = body.join('\n').replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/--[^\n]*/g, '');
   const added = [];
@@ -139,6 +143,9 @@ function withImports(code, table, moduleName) {
       added.push(alias === 'Fm' ? `import ${full} as Fm` : `import ${full} as ${alias}`);
     } else if (CORE_ALIASES[alias]) added.push(CORE_ALIASES[alias]);
     already.add(alias);
+  }
+  for (const m of text.matchAll(/(?<![\w.])((?:Html\.Attributes|Html\.Events|Html\.Keyed|Html\.Lazy|Browser\.Dom|Browser\.Events|Browser\.Navigation|Json\.Decode|Json\.Encode))\.[a-z]/g)) {
+    if (!imports.some((l) => l.startsWith(`import ${m[1]}`)) && !added.includes(`import ${m[1]}`)) added.push(`import ${m[1]}`);
   }
   if (/(?<![\w.])Html\b(?!\.)/.test(text) && !imports.some((l) => /Html\s+exposing/.test(l))) added.push('import Html exposing (Html)');
   if (/\b(NotAsked|Loading|Loaded|Failed)\b/.test(text) && !imports.some((l) => /Remote/.test(l) && /exposing/.test(l))) {
@@ -160,9 +167,10 @@ function compileAll(entries, workspace) {
   fs.rmSync(src, { recursive: true, force: true });
   fs.mkdirSync(src, { recursive: true });
   for (const e of entries) fs.writeFileSync(path.join(src, `${e.module}.elm`), e.source);
-  const files = entries.map((e) => `"src/${e.module}.elm"`).join(' ');
+  // One entry module that imports them all keeps the command line short.
+  fs.writeFileSync(path.join(src, 'ZAll.elm'), ['module ZAll exposing (..)', '', ...entries.map((e) => `import ${e.module}`), '', 'zall_ : Int', 'zall_ =', '    0', ''].join('\n'));
   const out = path.join(workspace, 'out.js');
-  const run = spawnSync(`elm make ${files} --report=json --output=/dev/null`, { cwd: workspace, encoding: 'utf8', shell: true, maxBuffer: 256 * 1024 * 1024 });
+  const run = spawnSync(`elm make src/ZAll.elm --report=json --output=/dev/null`, { cwd: workspace, encoding: 'utf8', shell: true, maxBuffer: 256 * 1024 * 1024 });
   const text = (run.stderr || '') + (run.stdout || '');
   if (run.status === 0) return result;
   const jsonStart = text.indexOf('{"type"');
@@ -179,7 +187,11 @@ function compileAll(entries, workspace) {
   }
   for (const err of report.errors) {
     const name = path.basename(err.path, '.elm');
-    result.set(name, err.problems.map((p) => ({ title: p.title, text: messageText(p) })));
+    if (!entries.some((e) => e.module === name)) {
+      console.error(`elm make rejected the scratch project itself (${name}):\n` + err.problems.map(messageText).join('\n').slice(0, 3000));
+      process.exit(1);
+    }
+    result.set(name, err.problems.map((p) => ({ title: p.title, text: messageText(p), line: p.region ? p.region.start.line : 0 })));
   }
   return result;
 }
@@ -255,6 +267,140 @@ for (const b of complete) {
   }
 }
 
+// ------------------------------------------------------------------- fragments
+//
+// A block that is not a complete set of declarations is cut into chunks (see lib/doc-fragments.mjs);
+// each chunk is wrapped in a module with the imports of its doc and stand-ins for the names of
+// the application, and all modules are compiled in one `elm make` per round.
+
+const ALLOWED_IMPORTS = /^(Klar(\.|$)|Array|Basics|Bitwise|Browser|Char|Dict|File|Html|Json|List|Maybe|Platform|Process|Result|Set|String|Task|Time|Tuple|Url)/;
+const skipped = new Map(); // reason -> count of chunks
+const skip = (reason, n = 1) => skipped.set(reason, (skipped.get(reason) || 0) + n);
+const fragChunks = { compiled: [], failed: [], context: [] };
+
+function runFragments(fragmentBlocks) {
+  const importsOfDoc = new Map(); // doc module -> import lines of all its blocks
+  for (const b of blocks) {
+    const set = importsOfDoc.get(b.module) || new Set();
+    for (const l of b.code.split('\n')) if (/^import\s/.test(l) && ALLOWED_IMPORTS.test(l.replace(/^import\s+/, ''))) set.add(l.trim());
+    importsOfDoc.set(b.module, set);
+  }
+  const blockMods = [];
+  let serialCtor = 0;
+  const pending = []; // chunks that still need the syntax check
+  fragmentBlocks.forEach((b, bi) => {
+    const mod = { name: `F${String(bi).padStart(4, '0')}`, block: b, imports: [], types: new Map(), stubs: new Map(), replace: [], chunks: [] };
+    for (const lines0 of splitChunks(b.code)) {
+      const lines1 = lines0.filter((l) => !/^import\s/.test(l));
+      if (chunkKind(lines1) === 'expr' && splitExpressions(lines1).length > 1) {
+        for (const part of splitExpressions(lines1)) addChunk(part);
+      } else addChunk(lines1);
+    }
+    function addChunk(lines) {
+      const listed = asConstructorDeclaration(lines, serialCtor++);
+      const kind = listed ? 'decl' : chunkKind(lines);
+      if (listed) lines = listed;
+      if (lines.every((l) => l.trim() === '')) return;
+      if (kind === 'comment') {
+        skip('comment only');
+        return;
+      }
+      if (lines.some((l) => /^\s*\.\.\.\s*$/.test(l) || /\{\s*\.\.\s*\}/.test(l) || /\[\s*\.\.\.\s*\]/.test(l))) {
+        skip('elided on purpose (...)');
+        return;
+      }
+      const chunk = { kind, lines, owner: b.owner, original: lines.join('\n') };
+      mod.chunks.push(chunk);
+      pending.push({ key: `c${pending.length}`, chunk, mod });
+    }
+    if (mod.chunks.length > 0) {
+      mod.blockIndex = bi;
+      blockMods.push(mod);
+    }
+  });
+  // The syntax check, all chunks at once.
+  const bad = syntaxFilter(pending.map((p) => ({ key: p.key, source: wrapForSyntax(p.chunk.kind, p.chunk.lines) })), workspace);
+  for (const p of pending) {
+    if (bad === null) break;
+    if (bad.has(p.key)) {
+      p.chunk.status = 'skipped';
+      skip(p.chunk.kind === 'decl' ? 'not valid Elm (partial declaration, prose or pseudo-code)' : 'not valid Elm (prose, pseudo-code or a partial expression)');
+    }
+  }
+  // One module per example; the declarations of its block (types, helpers) go into each.
+  const mods = [];
+  let serial = 0;
+  for (const bm of blockMods) {
+    const live = bm.chunks.filter((c) => !c.status);
+    const decls = live.filter((c) => c.kind === 'decl');
+    const make = (chunks) => ({ name: `F${String(serial++).padStart(5, '0')}`, block: bm.block, imports: [], types: new Map(), stubs: new Map(), replace: [], chunks });
+    if (decls.length > 0) mods.push(make(decls));
+    for (const c of live.filter((x) => x.kind !== 'decl')) {
+      mods.push(make([...decls.map((d) => ({ ...d, lines: [...d.lines], copy: true })), c]));
+    }
+  }
+  // The imports of a module: those of its doc, plus those the names it uses need.
+  for (const mod of mods) {
+    const doc = [...(importsOfDoc.get(mod.block.module) || [])];
+    const body = mod.chunks.filter((c) => !c.status).map((c) => c.lines.join('\n')).join('\n\n');
+    const text = withImports(doc.join('\n') + '\n\n' + body, table, mod.name);
+    mod.imports = text.split('\n').filter((l) => /^import\s/.test(l));
+    mod.imports = [...new Set(mod.imports)];
+  }
+  const aliasSet = new Set([...table.keys(), ...Object.keys(CORE_ALIASES), ...CORE_MODULES]);
+  let active = mods.filter((m) => m.chunks.some((c) => !c.status));
+  for (let round = 0; round < 60 && active.length > 0; round++) {
+    for (const m of active) renderModule(m);
+    const found = compileAll(active.map((m) => ({ module: m.name, source: m.source })), workspace);
+    const next = [];
+    for (const m of active) {
+      const problems = found.get(m.name);
+      const live = m.chunks.filter((c) => !c.status);
+      if (!problems) {
+        for (const c of live) c.status = 'compiled';
+        continue;
+      }
+      let changed = false;
+      const hadStubs = new Set(m.stubs.keys());
+      const hadTypes = new Map(m.types);
+      for (const p of problems) {
+        const chunk = live.find((c) => c.from <= p.line && p.line <= c.to);
+        const targets = chunk ? [chunk] : live;
+        if (isSyntaxProblem(p)) {
+          for (const c of targets) if (!c.status) Object.assign(c, { status: 'skipped' });
+          skip(p.title === 'NAME CLASH' ? 'defines a name that another example of the same block defines' : 'not valid Elm (the compiler cannot parse it)', targets.filter((c) => c.status === 'skipped' && !c.counted && (c.counted = true)).length);
+          continue;
+        }
+        const fix = resolveProblem(m, p, aliasSet);
+        const fresh = fix && ((fix.stub && !hadStubs.has(fix.stub)) || (fix.type && (!hadTypes.has(fix.type) || fix.grow && hadTypes.get(fix.type) !== (fix.arity || 0))));
+        if (fresh) {
+          if (fix.type ? !m.types.has(fix.type) || m.types.get(fix.type) !== (fix.arity || 0) : !m.stubs.has(fix.stub)) applyFix(m, fix);
+          changed = true;
+        } else if (fix) {
+          for (const c of targets) if (!c.status) Object.assign(c, { status: 'context', problems: [p] });
+        } else {
+          for (const c of targets) if (!c.status) Object.assign(c, { status: 'failed', problems: [p] });
+        }
+      }
+      if (m.chunks.some((c) => !c.status)) next.push(m);
+      void changed;
+    }
+    active = next;
+  }
+  for (const m of active) for (const c of m.chunks) if (!c.status) Object.assign(c, { status: 'context', problems: [{ title: 'UNRESOLVED', text: 'Stand-ins did not settle in 60 rounds.' }] });
+  for (const m of mods) {
+    for (const c of m.chunks) {
+      if (c.copy) continue;
+      const entry = { owner: c.owner, code: c.original, problems: c.problems };
+      if (c.status === 'compiled') fragChunks.compiled.push(entry);
+      else if (c.status === 'failed') fragChunks.failed.push(entry);
+      else if (c.status === 'context') fragChunks.context.push(entry);
+    }
+  }
+}
+
+runFragments(kinds.fragment);
+
 // ----------------------------------------------------------------------- report
 
 function tidy(text) {
@@ -266,26 +412,30 @@ function tidy(text) {
 }
 
 const total = blocks.length;
+const skippedTotal = [...skipped.values()].reduce((a, b) => a + b, 0);
+const compiledAll = kinds.compiled.length + fragChunks.compiled.length;
+const failedAll = [...kinds.failed, ...fragChunks.failed];
+const contextAll = kinds.context.length + fragChunks.context.length;
 const summary = [
-  `${total} code blocks in the documentation of ${exposed.length} modules.`,
-  `- compiled: ${kinds.compiled.length}`,
-  `- failed: ${kinds.failed.length} (complete examples that the compiler rejects)`,
-  `- needs context: ${kinds.context.length} (complete, but they use names of the application or a package that is not here)`,
-  `- fragments, skipped: ${kinds.fragment.length}`,
+  `${total} code blocks in the documentation of ${exposed.length} modules: ${complete.length} complete, ${kinds.fragment.length} cut into chunks.`,
+  `- compiled: ${compiledAll} (${kinds.compiled.length} complete blocks, ${fragChunks.compiled.length} fragment chunks with stand-ins for the application's names)`,
+  `- failed: ${failedAll.length} (the compiler rejects them: mistakes in the documentation)`,
+  `- needs context: ${contextAll} (${kinds.context.length} complete blocks, ${fragChunks.context.length} chunks: a type or pattern of the application, a package that is not here)`,
+  `- skipped: ${skippedTotal}${[...skipped].map(([r, n]) => `\n    ${n} ${r}`).join('')}`,
 ];
 
 console.log('Doc examples:\n' + summary.map((l) => '  ' + l).join('\n'));
 if (process.argv.includes('--list')) {
-  for (const kind of ['compiled', 'context']) {
+  for (const [kind, extra] of [['compiled', fragChunks.compiled], ['context', fragChunks.context]]) {
     console.log(`\n${kind}:`);
-    for (const b of kinds[kind]) console.log(`  - ${b.owner}${b.problems ? ': ' + b.problems[0].title : ''}`);
+    for (const b of [...kinds[kind], ...extra]) console.log(`  - ${b.owner}${b.problems ? ': ' + b.problems[0].title : ''}`);
   }
 }
-if (kinds.failed.length > 0) {
+if (failedAll.length > 0) {
   console.log('\nFailed examples:');
-  for (const b of kinds.failed) {
+  for (const b of failedAll) {
     console.log(`\n  - ${b.owner}: ${b.problems[0].title}\n${b.code}\n${tidy(b.problems[0].text).split('\n').slice(0, 14).join('\n')}`);
   }
 }
 void groups;
-process.exit(strict && kinds.failed.length > 0 ? 1 : 0);
+process.exit(strict && failedAll.length > 0 ? 1 : 0);

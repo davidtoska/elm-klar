@@ -178,7 +178,8 @@ The stylesheet of the package as an element: render it once, anywhere in your
 view (`Browser.document` and `Browser.application` put it in the body). It is a
 constant, so Elm skips it when it compares two renderings of the view.
 
-    Browser.document
+    view : Model -> Browser.Document Msg
+    view model =
         { title = "Orders"
         , body = [ Klar.stylesheet, viewPage model ]
         }
