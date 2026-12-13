@@ -37,6 +37,7 @@ type alias Model =
     , categories : Tree.State String
     , permissions : Tree.State String
     , orders : Tree.State String
+    , windowed : Tree.State String
     , failedTree : Tree.State String
     , retrying : Bool
     }
@@ -47,6 +48,7 @@ type Msg
     | CategoriesMsg Tree.Msg
     | PermissionsMsg Tree.Msg
     | OrdersMsg Tree.Msg
+    | WindowedMsg Tree.Msg
     | StateMsg Tree.Msg
     | FailedTreeMsg Tree.Msg
     | ExpandAll
@@ -72,6 +74,7 @@ init =
             |> Tree.setExpandedIds Ids.string [ "orders", "admin" ]
             |> Tree.setCheckedIds Ids.string [ "orders-read", "orders-create", "products-read" ]
     , orders = Tree.init "order-tree"
+    , windowed = Tree.init "window-tree" |> Tree.expandAll windowedNodes
     , failedTree = Tree.init "tree-failed"
     , retrying = False
     }
@@ -115,6 +118,13 @@ update failing msg model =
                     Tree.update inner model.orders
             in
             ( { model | orders = tree }, Cmd.map OrdersMsg cmd )
+
+        WindowedMsg inner ->
+            let
+                ( tree, cmd ) =
+                    Tree.update inner model.windowed
+            in
+            ( { model | windowed = tree }, Cmd.map WindowedMsg cmd )
 
         StateMsg _ ->
             ( model, Cmd.none )
@@ -179,6 +189,7 @@ view playground locale model =
         , categoriesExample playground locale model
         , permissionsExample playground locale model
         , ordersExample playground locale model
+        , windowedExample playground locale model
         , statesExample playground locale model
         ]
 
@@ -354,6 +365,61 @@ orderTree playground locale state =
         )
         state
         orderNodes
+
+
+windowedExample : Config.Config -> Locale -> Model -> Html Msg
+windowedExample playground locale model =
+    Doc.configuredExample playground
+        [ "Tree" ]
+        { title = "A large tree drawn in a window"
+        , description = Just "Two hundred regions with fifty warehouses each, all open: more than ten thousand rows. Only the rows in view (about ten) are drawn, so scrolling, the arrow keys, Home, End and the filter stay quick. Every row is exactly 32 pixels high, and a long label is cut off. Try the filter (“Region 120”, “warehouse 7”)."
+        , code = Just """Tree.view WindowedMsg [ Tree.virtual { rowHeight = 32, height = 320 }, Tree.filterBox, Tree.ariaLabel "Regions and warehouses" ] model.tree nodes
+
+-- open everything once, when the model is made
+Tree.init "window-tree" |> Tree.expandAll nodes"""
+        }
+        (Html.Lazy.lazy2 (windowedTree playground) locale model.windowed)
+
+
+windowedTree : Config.Config -> Locale -> Tree.State String -> Html Msg
+windowedTree playground locale state =
+    Tree.view WindowedMsg
+        (Options.klarTree playground
+            (List.concat
+                [ Config.keep playground "Tree" "virtual" (Tree.virtual { rowHeight = 32, height = 320 })
+                , Config.keep playground "Tree" "filterBox" Tree.filterBox
+                , Config.keep playground "Tree" "ariaLabel" (Tree.ariaLabel "Regions and warehouses")
+                , Config.keep playground "Tree" "settings" (Tree.settings (Settings.withLocale locale Settings.default))
+                ]
+            )
+        )
+        state
+        windowedNodes
+
+
+{-| Two hundred regions with fifty warehouses each, made from numbers.
+-}
+windowedNodes : List (Tree.Node String)
+windowedNodes =
+    List.range 1 200
+        |> List.map
+            (\region ->
+                let
+                    regionId =
+                        "region-" ++ String.fromInt region
+                in
+                Tree.branch Ids.string
+                    regionId
+                    ("Region " ++ String.fromInt region)
+                    (List.range 1 50
+                        |> List.map
+                            (\n ->
+                                Tree.leaf Ids.string (regionId ++ "/w" ++ String.fromInt n) ("Warehouse " ++ String.fromInt region ++ "-" ++ String.fromInt n)
+                            )
+                    )
+                    |> Tree.withIcon Icon.mapPin
+                    |> Tree.withCount 50
+            )
 
 
 statesExample : Config.Config -> Locale -> Model -> Html Msg
