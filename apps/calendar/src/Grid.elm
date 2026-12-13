@@ -6,6 +6,7 @@ module Grid exposing
     , hourHeight
     , month
     , monthName
+    , openerId
     , textColorOn
     , timeRange
     , week
@@ -466,6 +467,7 @@ block config p =
     in
     Html.button
         (Events.onClick (config.onOpen occ)
+            :: Attr.id (openerId occ)
             :: Attr.attribute "aria-label" (ariaLabel occ)
             :: styles
                 ([ ( "position", "absolute" )
@@ -504,6 +506,14 @@ block config p =
         )
 
 
+{-| The DOM id of the button that opens an occurrence, so the details dialog can
+give the focus back to it when it closes.
+-}
+openerId : Occurrence -> String
+openerId occ =
+    "occurrence-" ++ String.replace " " "-" occ.key
+
+
 {-| A one-line event: filled for all-day events, a colored dot for timed ones.
 -}
 chip : Config msg -> Bool -> Occurrence -> Html msg
@@ -517,6 +527,7 @@ chip config filled occ =
     in
     Html.button
         (Events.onClick (config.onOpen occ)
+            :: Attr.id (openerId occ)
             :: Attr.attribute "aria-label" (ariaLabel occ)
             :: styles
                 ([ ( "display", "flex" )
@@ -747,6 +758,7 @@ agenda config from days occurrences =
                                                         )
                                                     , ListItem.meta (timeRange o)
                                                     , ListItem.onClick (config.onOpen o)
+                                                    , ListItem.id (openerId o)
                                                     ]
                                                     (title o)
                                             )
