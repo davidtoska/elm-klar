@@ -356,6 +356,11 @@ legendOf entries =
                               else
                                 "klar-chart__swatch--line"
                             , e.series.cls
+                            , if e.role.bars then
+                                ""
+
+                              else
+                                e.series.shape
                             , if e.series.dashed && not e.role.bars then
                                 "klar-chart__swatch--dashed"
 
@@ -439,6 +444,7 @@ comboPlot config keys n entries leftAxis axisOf tipOf =
                             [ Internal.cls
                                 [ "klar-chart__point"
                                 , e.series.cls
+                                , e.series.shape
                                 , if showPoints && not e.series.dashed then
                                     ""
 

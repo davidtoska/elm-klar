@@ -11,7 +11,8 @@ css =
 /* ==========================================================================
    Scatter chart: a dot is an absolutely positioned span (a button with
    onSelect) at left/top in percent. --klar-dot is its diameter in pixels
-   (8px without a size). The color comes from the series class (--_c).
+   (8px without a size). The color comes from the series class (--_c), the
+   marker shape from its shape class (--_shape, in Display).
    ========================================================================== */
 
 .klar-chart__dot {
@@ -24,10 +25,20 @@ css =
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: var(--_c);
-  box-shadow: 0 0 0 1px var(--klar-surface);
+  background: transparent;
   opacity: 0.7;
   font: inherit;
+}
+
+/* The mark: the series' shape (--_shape from .klar-chart__shape--*, a circle without
+   one) in its color. The dot box stays unclipped, so its ::after tooltip and its
+   round focus outline are where they were. */
+.klar-chart__dot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--_c);
+  clip-path: var(--_shape, circle(50%));
 }
 
 .klar-chart__dot--button {
@@ -123,6 +134,9 @@ css =
 }
 
 @media (forced-colors: active) {
+  /* keep the series color and shape of the mark (the shape is the cue there) */
+  .klar-chart__dot::before { forced-color-adjust: none; }
+
   .klar-chart__key:focus-visible + .klar-chart__dot { outline: 2px solid Highlight; }
 
   .klar-chart__key:focus-visible + .klar-chart__dot::after {
@@ -135,7 +149,7 @@ css =
 .klar-chart__swatch--dot {
   width: var(--klar-space-2);
   height: var(--klar-space-2);
-  border-radius: 50%;
+  clip-path: var(--_shape, circle(50%));
 }
 
 .klar-chart__axis-title {

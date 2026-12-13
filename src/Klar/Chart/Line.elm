@@ -198,6 +198,21 @@ linePlot config keys axis prepared placed showPoints =
                         [ maskLayer [ "klar-chart__line", "klar-chart__line--gap", s.cls ] (maskUrl 0 (String.concat bridgeShapes)) ]
                    )
 
+        order =
+            case placed of
+                Just p ->
+                    p.order
+
+                Nothing ->
+                    List.range 0 (n - 1)
+
+        -- The last measured point of each series (rightmost in place order) always
+        -- shows its marker, even when the others wait for hover (many categories,
+        -- `pointsOnHover`, a dashed series): every line then carries its shape, the
+        -- second cue beside its color, and matches its legend swatch.
+        ends =
+            List.map (\s -> lastMeasured order s) prepared.series
+
         slot i =
             categoryElementAt config
                 keys
@@ -218,9 +233,9 @@ linePlot config keys axis prepared placed showPoints =
                     Nothing ->
                         []
                 )
-                (prepared.series
+                (List.map2 Tuple.pair prepared.series ends
                     |> List.filterMap
-                        (\s ->
+                        (\( s, end ) ->
                             valueAt i s
                                 |> Maybe.map
                                     (\v ->
@@ -228,7 +243,8 @@ linePlot config keys axis prepared placed showPoints =
                                             [ Internal.cls
                                                 [ "klar-chart__point"
                                                 , s.cls
-                                                , if showPoints && not s.dashed then
+                                                , s.shape
+                                                , if (showPoints && not s.dashed) || end == Just i then
                                                     ""
 
                                                   else
@@ -258,14 +274,23 @@ linePlot config keys axis prepared placed showPoints =
                     [ Internal.cls [ "klar-chart__slots" ]
                     , Internal.styleVars [ ( "--klar-n", String.fromInt n ) ]
                     ]
-                    (List.map slot
-                        (case placed of
-                            Just p ->
-                                p.order
-
-                            Nothing ->
-                                List.range 0 (n - 1)
-                        )
-                    )
+                    (List.map slot order)
                ]
         )
+
+
+{-| The index of the last category, in the order the slots are placed, where the
+series has a value.
+-}
+lastMeasured : List Int -> PSeries -> Maybe Int
+lastMeasured order s =
+    List.foldl
+        (\i found ->
+            if valueAt i s /= Nothing then
+                Just i
+
+            else
+                found
+        )
+        Nothing
+        order

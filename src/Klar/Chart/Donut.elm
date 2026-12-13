@@ -150,6 +150,7 @@ donutBody config slices total =
                 (\cls s ->
                     { label = s.label
                     , cls = cls
+                    , shape = ""
                     , detail = formatValue config s.value ++ "  ·  " ++ shareText s
                     , dashed = False
                     , select = sliceMsg s

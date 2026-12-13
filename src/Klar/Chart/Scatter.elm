@@ -5,7 +5,9 @@ module Klar.Chart.Scatter exposing (diameter, scatter, scatterBody)
 Both axes come from `Axis.axisFor` over the drawable points. A point is an
 absolutely positioned span (a button with `onSelect`) at its x and y in percent.
 Without sizes every point is an 8 pixel dot; with sizes the diameter follows the
-square root of the size, from 6 to 28 pixels.
+square root of the size, from 6 to 28 pixels. The dot itself is an unclipped box (its
+`::after` is the tooltip, its outline the focus ring); its `::before` paints the
+series' marker shape (`Colors.shapeClass`), the same shape as its legend swatch.
 
 -}
 
@@ -13,7 +15,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
 import Klar.Chart.Axis exposing (axisFor, verticalTicks, xPos, yPos)
-import Klar.Chart.Colors exposing (colorClass)
+import Klar.Chart.Colors exposing (colorClass, shapeClass)
 import Klar.Chart.Config exposing (configure, heightOf, showLegend)
 import Klar.Chart.Data exposing (drawablePoints)
 import Klar.Chart.Keys as Keys
@@ -116,6 +118,15 @@ scatterBody config seriesList =
                 Nothing ->
                     colorClass config.tone seriesIndex Nothing Nothing
 
+        -- the marker shape of the series: the second cue beside its color
+        shapeOf seriesIndex =
+            case List.drop seriesIndex seriesList |> List.head of
+                Just (PointSeries s) ->
+                    shapeClass seriesIndex s.color
+
+                Nothing ->
+                    shapeClass seriesIndex Nothing
+
         -- the arrow keys walk the points in the order they are given, series by series
         keys =
             Keys.keys config "scatter" (List.length drawn) (\() -> List.map tipOf drawn)
@@ -181,6 +192,7 @@ scatterBody config seriesList =
                                 [ "klar-chart__dot"
                                 , "klar-chart__dot--button"
                                 , classOf n.seriesIndex
+                                , shapeOf n.seriesIndex
                                 , align
                                 ]
                              , Events.onClick (toMsg n.index)
@@ -195,7 +207,7 @@ scatterBody config seriesList =
                     Nothing ->
                         if keys.on then
                             Html.span
-                                ([ Internal.cls [ "klar-chart__dot", classOf n.seriesIndex, align ]
+                                ([ Internal.cls [ "klar-chart__dot", classOf n.seriesIndex, shapeOf n.seriesIndex, align ]
                                  , Attr.title tip
                                  , Attr.attribute "data-keytip" tip
                                  , Attr.attribute "aria-hidden" "true"
@@ -206,7 +218,7 @@ scatterBody config seriesList =
 
                         else
                             Html.span
-                                ([ Internal.cls [ "klar-chart__dot", classOf n.seriesIndex ]
+                                ([ Internal.cls [ "klar-chart__dot", classOf n.seriesIndex, shapeOf n.seriesIndex ]
                                  , Attr.title tip
                                  ]
                                     ++ shared
@@ -245,7 +257,7 @@ scatterBody config seriesList =
                     (seriesList
                         |> List.indexedMap
                             (\i (PointSeries s) ->
-                                { label = s.name, cls = classOf i, detail = "", dashed = False, select = Nothing }
+                                { label = s.name, cls = classOf i, shape = shapeOf i, detail = "", dashed = False, select = Nothing }
                             )
                     )
 

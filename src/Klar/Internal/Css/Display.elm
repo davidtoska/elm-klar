@@ -22,8 +22,10 @@ css =
    Slots 1-5 are in the lightness band with real chroma, and the adjacent pairs
    clear the normal-vision floor (dE >= 15) and the color-blind floor (dE >= 8);
    checked with the dataviz palette validator. Slot 4 (amber) is below 3:1
-   against white: it is legal because every chart also has a legend, native
-   tooltips and a data table for screen readers. Slots 6-8 are the neutral
+   against white: color is never the only cue, since every slot also has its own
+   marker shape on line and scatter points and in the legend (.klar-chart__shape--*),
+   and every chart has a legend with names, tooltips and a data table for screen
+   readers. Slots 6-8 are the neutral
    "rest" colors (charcoal, pale blue, gray). Status colors are reserved for
    series that MEAN good/bad: use a tone for those, not slot 2 or 5.
    ------------------------------------------------------------------------ */
@@ -573,15 +575,47 @@ css =
 
 .klar-chart__slots:not(.klar-chart__bars) .klar-chart__slot:hover::before { opacity: 1; }
 
+/* A point is an unclipped 8px box: ::before is a 2px surface halo and ::after the
+   marker, both clipped to the series' shape (--_shape, a circle without one). */
 .klar-chart__point {
   position: absolute;
   left: 50%;
   width: 8px;
   height: 8px;
   margin: calc(var(--klar-space-1) * -1) 0 0 calc(var(--klar-space-1) * -1);
-  border-radius: 50%;
-  background: var(--_c);
-  box-shadow: 0 0 0 2px var(--klar-surface);
+}
+
+.klar-chart__point::before,
+.klar-chart__point::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  clip-path: var(--_shape, circle(50%));
+}
+
+.klar-chart__point::before {
+  inset: -2px;
+  background: var(--klar-surface);
+}
+
+.klar-chart__point::after { background: var(--_c); }
+
+/* Marker shapes by palette slot (Klar.Chart.Colors.shapeClass): the second cue beside
+   the color, so series are told apart without color (WCAG 1.4.11) and in forced
+   colors. The same shape is on the line's points, the scatter dots and the legend. */
+.klar-chart__shape--circle { --_shape: circle(50%); }
+.klar-chart__shape--square { --_shape: inset(9%); }
+.klar-chart__shape--triangle { --_shape: polygon(50% 0%, 100% 92%, 0% 92%); }
+.klar-chart__shape--diamond { --_shape: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%); }
+.klar-chart__shape--triangle-down { --_shape: polygon(0% 8%, 100% 8%, 50% 100%); }
+.klar-chart__shape--plus {
+  --_shape: polygon(32% 0%, 68% 0%, 68% 32%, 100% 32%, 100% 68%, 68% 68%, 68% 100%, 32% 100%, 32% 68%, 0% 68%, 0% 32%, 32% 32%);
+}
+.klar-chart__shape--cross {
+  --_shape: polygon(0% 22%, 22% 0%, 50% 28%, 78% 0%, 100% 22%, 72% 50%, 100% 78%, 78% 100%, 50% 72%, 22% 100%, 0% 78%, 28% 50%);
+}
+.klar-chart__shape--star {
+  --_shape: polygon(50% 0%, 63% 35%, 100% 36%, 71% 59%, 82% 96%, 50% 75%, 18% 96%, 29% 59%, 0% 36%, 37% 35%);
 }
 
 .klar-chart__point--quiet { opacity: 0; }
@@ -710,9 +744,23 @@ css =
 }
 
 .klar-chart__swatch--line {
-  width: 14px;
+  position: relative;
+  width: 18px;
   height: 2px;
   border-radius: 1px;
+}
+
+/* The series' marker shape on the middle of its line swatch, as on its points. */
+.klar-chart__swatch--line::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  margin: calc(var(--klar-space-1) * -1) 0 0 calc(var(--klar-space-1) * -1);
+  background: var(--_c);
+  clip-path: var(--_shape, circle(50%));
 }
 
 .klar-chart__swatch--dashed {
@@ -2306,6 +2354,9 @@ css =
   .klar-timeline__marker {
     forced-color-adjust: none;
   }
+
+  /* the halo that parts a marker from its line takes the high contrast canvas */
+  .klar-chart__point::before { background: Canvas; }
 
   .klar-list-item--selected {
     outline: 2px solid Highlight;

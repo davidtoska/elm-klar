@@ -169,6 +169,9 @@ type alias PSeries =
     { name : String
     , values : Array (Maybe Float)
     , cls : String
+
+    -- the marker shape class of the series (Colors.shapeClass), its second cue beside the color
+    , shape : String
     , dashed : Bool
     }
 
@@ -192,6 +195,9 @@ type alias Axis =
 type alias LegendItem msg =
     { label : String
     , cls : String
+
+    -- the marker shape class drawn in the swatch, "" for none (bars, slices)
+    , shape : String
     , detail : String
     , dashed : Bool
     , select : Maybe msg

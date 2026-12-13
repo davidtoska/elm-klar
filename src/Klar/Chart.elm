@@ -118,7 +118,13 @@ Series get the colors of an eight-color palette in the order you give them, and
 the palette starts over after eight. Use `withSlot` to pin a series to a slot,
 so that its color does not change when other series come and go. A series that
 means good or bad should say so with `withTone`: the status colors are reserved
-for that.
+for that. Color is never the only cue: each slot also has a marker shape (circle,
+square, triangle, diamond, triangle pointing down, plus, cross, star, in that
+order), drawn on the points of a line or combo chart, on the points of a scatter
+chart and in their legend swatches, so series stay apart for a reader who cannot
+tell the colors apart and in Windows high contrast. A series pinned with `withSlot`
+or `pointSlot` takes the shape of its slot; one with a tone, the shape of its place
+in the list. The last point of every line always shows its marker.
 
 Data from the backend goes to the sister of the chart that takes a `Remote`
 (`lineRemote`, `barRemote`, `donutRemote`, `sparklineRemote`, `gaugeRemote`,
@@ -301,7 +307,7 @@ withTone arg1 arg2 =
 
 {-| Draws the series as a dashed line: for forecasts, targets, last year. It is
 meant for line charts, where a dashed series also shows its markers only while
-the pointer is over a category.
+the pointer is over a category (and on its last point).
 -}
 dashed : Series -> Series
 dashed arg1 =
@@ -449,6 +455,8 @@ area =
 see the module's **Keyboard** note) is on a category, for a calm line through many points. By
 default every point has a marker for up to 40 categories, and beyond that markers
 are shown on hover only. The markers of a `dashed` series are always on hover only.
+The last measured point of each series keeps its marker in every case, so each
+line shows its shape (the cue beside its color that matches the legend).
 -}
 pointsOnHover : Attribute msg
 pointsOnHover =
@@ -1138,7 +1146,7 @@ pointLabel arg1 arg2 =
     fromCorePoint (Data.pointLabel arg1 (unwrapPoint arg2))
 
 
-{-| A named list of points: one color, one entry in the legend. Points that are not
+{-| A named list of points: one color and marker shape, one entry in the legend. Points that are not
 finite numbers are not drawn, but they keep their place in the index of `onSelect`.
 
     Chart.pointSeries "Warehouses" [ Chart.point 12.5 340, Chart.point 20 410 ]

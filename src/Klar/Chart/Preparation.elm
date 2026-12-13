@@ -4,7 +4,7 @@ module Klar.Chart.Preparation exposing (..)
 -}
 
 import Array exposing (Array)
-import Klar.Chart.Colors exposing (colorClass, toneClass, toneClassFor)
+import Klar.Chart.Colors exposing (colorClass, shapeClass, toneClass, toneClassFor)
 import Klar.Chart.Data exposing (byCategory, byDate, dashed, noData, segment, segmentSlot, segmentTone, series, seriesMaybe, withSlot, withTone)
 import Klar.Chart.Numbers exposing (compact, dropTrailingZeros, firstJust, formatLabel, formatTick, formatValue, isWhole, missingOr, num, pct, percentText, roundTo, sanitize, smartFormat, stepDecimals, tickGutter, trimFraction)
 import Klar.Chart.Texts exposing (summaryLine, texts, trendSentence, valueIn)
@@ -50,6 +50,7 @@ prepare config list =
             { name = s.name
             , values = Array.fromList s.values
             , cls = colorClass config.tone index s.color s.tone
+            , shape = shapeClass index s.color
             , dashed = s.dashed
             }
     in

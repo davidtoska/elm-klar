@@ -289,6 +289,7 @@ legendView id shape items =
                                 [ "klar-chart__swatch"
                                 , "klar-chart__swatch--" ++ shape
                                 , item.cls
+                                , item.shape
                                 , if item.dashed then
                                     "klar-chart__swatch--dashed"
 
@@ -481,10 +482,21 @@ xTick center text =
         [ Html.text text ]
 
 
+{-| The legend of a line or bar chart. A line swatch carries the marker shape of its
+series (the same shape as the points), so the legend matches without color.
+-}
 legendIfWanted : Config msg -> String -> Prepared -> Html msg
 legendIfWanted config shape prepared =
+    let
+        markOf s =
+            if shape == "line" then
+                s.shape
+
+            else
+                ""
+    in
     if showLegend config (List.length prepared.series) then
-        legendView config.id shape (List.map (\s -> { label = s.name, cls = s.cls, detail = "", dashed = s.dashed, select = Nothing }) prepared.series)
+        legendView config.id shape (List.map (\s -> { label = s.name, cls = s.cls, shape = markOf s, detail = "", dashed = s.dashed, select = Nothing }) prepared.series)
 
     else
         Html.text ""
