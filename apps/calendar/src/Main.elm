@@ -83,7 +83,7 @@ main =
             \model ->
                 Sub.batch
                     [ Time.every 30000 Tick
-                    , if isSignedIn model then
+                    , if working model then
                         Sub.map (ConnectionsMsg model.workSession) (Connections.subscriptions model.connections)
 
                       else
@@ -230,10 +230,10 @@ init _ url key =
       , page = page
       , key = key
       , settings = Settings.default
-      , workplace = Workplace.init
-      , connections = Connections.init
+      , workplace = Workplace.init 0
+      , connections = Connections.init 0
       , workSession = 0
-      , writeKey = WriteKey.init
+      , writeKey = WriteKey.init "calendar"
       , zone = Time.utc
       , zoneName = "UTC"
       , now = Time.millisToPosix 0
@@ -588,7 +588,7 @@ update msg model =
             ( model, Cmd.none )
 
         WorkplaceMsg session inner ->
-            if session /= model.workSession || not (isSignedIn model) then
+            if session /= model.workSession || not (working model) then
                 ( model, Cmd.none )
 
             else
@@ -599,13 +599,13 @@ update msg model =
                 ( { model | workplace = workplace }, Cmd.map (WorkplaceMsg session) cmd )
 
         ConnectionsMsg session inner ->
-            if session /= model.workSession || not (isSignedIn model) then
+            if session /= model.workSession || not (working model) then
                 ( model, Cmd.none )
 
             else
                 let
                     ( connections, cmd ) =
-                        Connections.update inner model.connections
+                        Connections.update inner (Connections.withClock (Time.posixToMillis model.now) model.connections)
                 in
                 ( { model | connections = connections }, Cmd.map (ConnectionsMsg session) cmd )
 
@@ -651,10 +651,11 @@ update msg model =
             ( { model | authBusy = False, authProblem = Just (Api.message problem) }, Cmd.none )
 
         SignOut ->
-            ( model, Api.logout SignedOutDone )
+            -- Busy until signed out: the workplace and connections send nothing more (see `working`).
+            ( { model | authBusy = True }, Api.logout SignedOutDone )
 
         SignedOutDone _ ->
-            ( { model | auth = SignedOut, calendars = Loading, events = Dict.empty, invites = Loading, people = [], workplace = Workplace.init, connections = Connections.init, workSession = model.workSession + 1 }, Cmd.none )
+            ( { model | auth = SignedOut, authBusy = False, calendars = Loading, events = Dict.empty, invites = Loading, people = [], workplace = Workplace.init (model.workSession + 1), connections = Connections.init (model.workSession + 1), workSession = model.workSession + 1 }, Cmd.none )
 
         GotCalendars result ->
             let
@@ -1250,12 +1251,15 @@ update msg model =
             in
             case ( form.entry, Select.value form.shareWith ) of
                 ( Just entry, Just email ) ->
-                    ( { model | calendarForm = { form | busy = True } }
-                    , Api.connection "POST"
-                        "collaboration/share"
-                        (Just (Encode.object [ ( "calendarId", Encode.string entry.id ), ( "email", Encode.string email ), ( "role", Encode.string form.shareRole ) ]))
-                        (Decode.succeed ())
-                        GotAclChange
+                    let
+                        body =
+                            Encode.object [ ( "calendarId", Encode.string entry.id ), ( "email", Encode.string email ), ( "role", Encode.string form.shareRole ) ]
+
+                        ( writeKey, key ) =
+                            WriteKey.for "collaboration/share" body model.writeKey
+                    in
+                    ( { model | calendarForm = { form | busy = True }, writeKey = writeKey }
+                    , Api.connectionWrite key "collaboration/share" body (Decode.succeed ()) GotAclChange
                     )
 
                 _ ->
@@ -1280,7 +1284,7 @@ update msg model =
         GotAclChange (Ok ()) ->
             case model.calendarForm.entry of
                 Just entry ->
-                    updateCalendarForm (\f -> { f | busy = False, shareWith = Select.clear f.shareWith }) model
+                    updateCalendarForm (\f -> { f | busy = False, shareWith = Select.clear f.shareWith }) { model | writeKey = WriteKey.confirm model.writeKey }
                         |> andThen (\m -> ( m, Api.aclList entry.id GotAcl ))
 
                 Nothing ->
@@ -1487,17 +1491,25 @@ isSignedIn model =
             False
 
 
+{-| Signed in and not signing out: a request sent while the sign-out is on its way
+would be refused (401).
+-}
+working : Model -> Bool
+working model =
+    isSignedIn model && not model.authBusy
+
+
 signedIn : User -> Model -> ( Model, Cmd Msg )
 signedIn user model =
     let
-        ( workplace, cmd ) =
-            Workplace.load Workplace.init
-
         session =
             model.workSession + 1
 
+        ( workplace, cmd ) =
+            Workplace.load (Workplace.init session)
+
         ( connections, connectionCmd ) =
-            Connections.load Connections.init
+            Connections.load (Connections.init session)
     in
     ( { model | auth = SignedIn user, calendars = Loading, workplace = workplace, connections = connections, workSession = session }
     , Cmd.batch [ Api.calendarList GotCalendars, Api.people GotPeople, loadInvites model, scrollToMorning, Cmd.map (WorkplaceMsg session) cmd, Cmd.map (ConnectionsMsg session) connectionCmd ]

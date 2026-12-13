@@ -135,8 +135,10 @@ type alias Model =
     }
 
 
-init : Model
-init =
+{-| The page of one sign-in, by its number (the keys of its writes need it).
+-}
+init : Int -> Model
+init session =
     { data = Remote.NotAsked
     , tabs = Tabs.init "workplace-sections" Overview
     , query = ""
@@ -156,7 +158,7 @@ init =
     , calendar = Select.init "work-calendar"
     , submission = Submission.init "work-save"
     , lastWrite = Nothing
-    , writeKey = WriteKey.init
+    , writeKey = WriteKey.init ("workplace" ++ String.fromInt session)
     , editing = Nothing
     , table = Table.init "work-tasks" |> Table.setPageSize 25
     , employeeTable = Table.init "work-employees"

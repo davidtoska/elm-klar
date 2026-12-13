@@ -68,3 +68,29 @@ func TestWorkplaceIdempotentCreateReturnsFirstResult(t *testing.T) {
 	h.keyed("/api/workplace/tasks", bob, "work-2", workBody(), 200)
 	check(t, total() == before+2, "a new key creates")
 }
+
+func TestConnectionsIdempotentWriteReturnsFirstResult(t *testing.T) {
+	h := host(t, filepath.Join(t.TempDir(), "conn-idem.sqlite"), "", true, "")
+	ada := h.login("ada@example.com")
+	cal, _ := h.call("POST", "/calendar/v3/calendars", ada, object{"summary": "Keyed sharing"}, 200)
+	body := object{"calendarId": str(cal["id"]), "email": "bob@example.com", "role": "writer"}
+	shares := func() int {
+		var n int
+		if err := h.app.store.db.QueryRow("SELECT COUNT(*) FROM calendar_shares").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	first, _ := h.keyed("/api/collaboration/share", ada, "share-1", body, 200)
+	// The same key with a changed role would change the pending invitation if it ran again.
+	body["role"] = "reader"
+	second, again := h.keyed("/api/collaboration/share", ada, "share-1", body, 200)
+	check(t, str(first["id"]) != "" && str(first["id"]) == str(second["id"]), "a repeat returns the first share")
+	check(t, again.Header.Get("Idempotent-Replay") == "true", "a repeat is marked as a replay")
+	var role string
+	if err := h.app.store.db.QueryRow("SELECT role FROM calendar_shares WHERE id=?", str(first["id"])).Scan(&role); err != nil {
+		t.Fatal(err)
+	}
+	check(t, role == "writer" && shares() == 1, "a repeat does not run the write again")
+	h.keyed("/api/collaboration/read", ada, "share-1", object{}, 422)
+}
