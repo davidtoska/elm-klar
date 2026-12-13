@@ -5,7 +5,7 @@ module Klar.Form exposing
     , submit, finish, submission
     , problems, hasProblems, outside, problem, problemInRow, rejected, reveal, focus, domId, goToProblem
     , currentStep, attempted, advance, back, goTo
-    , bind, textInput, textArea, numberInput, select, multiSelect, radio, switch, checkbox, datePicker, dateRangePicker, moneyInput, maskedInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, stepper, stepBody, summary
+    , bind, textInput, textArea, markdownEditor, numberInput, select, multiSelect, radio, switch, checkbox, datePicker, dateRangePicker, moneyInput, maskedInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, stepper, stepBody, summary
     )
 
 {-| A form as one value: the text and choices of every field, which fields the
@@ -194,7 +194,7 @@ types, so nothing is parsed twice:
 
 | Kind (`Klar.Form.Spec`) | Value | Drawn with |
 |---|---|---|
-| `text` | `String` | `textInput`, `textArea` |
+| `text` | `String` | `textInput`, `textArea`, `markdownEditor` |
 | `number` | `Float` | `numberInput` |
 | `choice` | your id type | `select`, `radio` |
 | `choices` | a list of your ids | `multiSelect` |
@@ -280,7 +280,7 @@ at `RuleBuilder.focusId`), and they are then in the summary, the stepper marks a
 
 # Drawing the form
 
-@docs bind, textInput, textArea, numberInput, select, multiSelect, radio, switch, checkbox, datePicker, dateRangePicker, moneyInput, maskedInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, stepper, stepBody, summary
+@docs bind, textInput, textArea, markdownEditor, numberInput, select, multiSelect, radio, switch, checkbox, datePicker, dateRangePicker, moneyInput, maskedInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, stepper, stepBody, summary
 
 -}
 
@@ -295,6 +295,7 @@ import Klar.FileDrop as FileDrop
 import Klar.Form.Core as Core
 import Klar.Form.Submission as Submission
 import Klar.Locale exposing (Locale)
+import Klar.MarkdownEditor as MarkdownEditor
 import Klar.MaskedInput as MaskedInput
 import Klar.Money exposing (Money)
 import Klar.MoneyInput as MoneyInput
@@ -891,6 +892,22 @@ attributes (`TextArea.rows`, `TextArea.maxLength`).
 textArea : View msg -> Field String -> List (TextArea.Attribute msg) -> Html msg
 textArea =
     Core.textArea
+
+
+{-| A [Klar.MarkdownEditor](Klar-MarkdownEditor) for a `text` field: the body of an
+article, a description with headings and lists. The form keeps the editor's state
+(its undo history, the preview tab), so there is no second state to keep in step:
+the value, the dirty test, the required rule, server problems, `revert` and the
+lock while saving are the field's, as for `textArea`. The id, label, hint, required
+mark, error, language and blur are set by the form; the others (`MarkdownEditor.rows`,
+`maxLength`, `sideBySide`, `preview`) are the application's.
+
+    Form.markdownEditor view fields.body [ MarkdownEditor.rows 12, MarkdownEditor.maxLength 20000 ]
+
+-}
+markdownEditor : View msg -> Field String -> List (MarkdownEditor.Attribute msg) -> Html msg
+markdownEditor =
+    Core.markdownEditor
 
 
 {-| A number input for a `number` field. The limits of `range` and the decimals

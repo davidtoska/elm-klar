@@ -89,6 +89,7 @@ goTo : Form step fields values -> step -> State step -> ( State step, Cmd Msg )
 bind : Locale.Locale -> (Msg -> msg) -> Form step fields values -> State step -> View msg
 textInput : View msg -> Field String -> List (TextInput.Attribute msg) -> Html msg
 textArea : View msg -> Field String -> List (TextArea.Attribute msg) -> Html msg
+markdownEditor : View msg -> Field String -> List (MarkdownEditor.Attribute msg) -> Html msg
 numberInput : View msg -> Field (Maybe Float) -> List (NumberInput.Attribute msg) -> Html msg
 select :
     View msg
@@ -319,7 +320,7 @@ types, so nothing is parsed twice:
 
 | Kind (`Klar.Form.Spec`) | Value | Drawn with |
 |---|---|---|
-| `text` | `String` | `textInput`, `textArea` |
+| `text` | `String` | `textInput`, `textArea`, `markdownEditor` |
 | `number` | `Float` | `numberInput` |
 | `choice` | your id type | `select`, `radio` |
 | `choices` | a list of your ids | `multiSelect` |
@@ -997,6 +998,22 @@ textArea : View msg -> Field String -> List (TextArea.Attribute msg) -> Html msg
 A multi-line text area for a `text` field: the same field as `textInput`,
 drawn for a long note. Give the number of rows and the maximum length as
 attributes (`TextArea.rows`, `TextArea.maxLength`).
+
+### `markdownEditor`
+
+```elm
+markdownEditor : View msg -> Field String -> List (MarkdownEditor.Attribute msg) -> Html msg
+```
+
+A [Klar.MarkdownEditor](Klar.MarkdownEditor.md) for a `text` field: the body of an
+article, a description with headings and lists. The form keeps the editor's state
+(its undo history, the preview tab), so there is no second state to keep in step:
+the value, the dirty test, the required rule, server problems, `revert` and the
+lock while saving are the field's, as for `textArea`. The id, label, hint, required
+mark, error, language and blur are set by the form; the others (`MarkdownEditor.rows`,
+`maxLength`, `sideBySide`, `preview`) are the application's.
+
+    Form.markdownEditor view fields.body [ MarkdownEditor.rows 12, MarkdownEditor.maxLength 20000 ]
 
 ### `numberInput`
 

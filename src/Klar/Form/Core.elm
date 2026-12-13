@@ -26,6 +26,7 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
+import Klar.MarkdownEditor as MarkdownEditor
 import Klar.MaskedInput as MaskedInput
 import Klar.Money as Money exposing (Currency, Money)
 import Klar.MoneyInput as MoneyInput
@@ -120,6 +121,7 @@ type Msg
     | PeriodMsg String DateRangePicker.Msg
     | MoneyMsg String MoneyInput.Msg
     | MaskedMsg String MaskedInput.Msg
+    | MarkdownMsg String MarkdownEditor.Msg
     | Picked String String
     | Toggled String Bool
     | AddRow String
@@ -277,6 +279,7 @@ type Slot
     | SPeriod DateRangePicker.State
     | SMoney MoneyInput.State
     | SMasked MaskedInput.State
+    | SMarkdown MarkdownEditor.State
 
 
 {-| What the form knows about one field without knowing its types.
@@ -1729,6 +1732,9 @@ rawOf slot =
         SText value ->
             RText value
 
+        SMarkdown state ->
+            RText (MarkdownEditor.value state)
+
         SSelect state ->
             RKey (Select.value state)
 
@@ -1793,6 +1799,9 @@ putRaw raw slot =
     case ( raw, slot ) of
         ( RText value, SText _ ) ->
             SText value
+
+        ( RText value, SMarkdown state ) ->
+            SMarkdown (MarkdownEditor.setValue value state)
 
         ( RKey key, SSelect state ) ->
             SSelect (Select.setValue key state)
@@ -2175,6 +2184,30 @@ updateReady declared msg ((State data) as current) =
                 Just ((SText _) as old) ->
                     ( moved key old (SText value) current, Cmd.none )
 
+                Just ((SMarkdown editor) as old) ->
+                    ( moved key old (SMarkdown (MarkdownEditor.setValue value editor)) current, Cmd.none )
+
+                _ ->
+                    ( current, Cmd.none )
+
+        MarkdownMsg key inner ->
+            -- A text field is drawn by a Markdown editor once it sends a message: from
+            -- then on the slot keeps the editor (its undo history, tab and selection).
+            let
+                edit old before =
+                    let
+                        ( after, cmd ) =
+                            MarkdownEditor.update inner before
+                    in
+                    ( moved key old (SMarkdown after) current, Cmd.map (MarkdownMsg key) cmd )
+            in
+            case Dict.get key data.slots of
+                Just ((SText value) as old) ->
+                    edit old (markdownFrom key value)
+
+                Just ((SMarkdown before) as old) ->
+                    edit old before
+
                 _ ->
                     ( current, Cmd.none )
 
@@ -2386,6 +2419,9 @@ touchedBy slot key touched =
             touched
 
         SText _ ->
+            touched
+
+        SMarkdown _ ->
             touched
 
         SNumber _ ->
@@ -3598,8 +3634,8 @@ mismatchText (View view) (Field field) wanted =
 
 textInput : View msg -> Field String -> List (TextInput.Attribute msg) -> Html msg
 textInput ((View view) as bound) field attributes =
-    case fieldDef bound field of
-        Just ( def, SText value ) ->
+    case textDef bound field of
+        Just ( def, value ) ->
             TextInput.view
                 (attributes
                     ++ declaredAttributes def TextInput.hint TextInput.required
@@ -3620,8 +3656,8 @@ textInput ((View view) as bound) field attributes =
 
 textArea : View msg -> Field String -> List (TextArea.Attribute msg) -> Html msg
 textArea ((View view) as bound) field attributes =
-    case fieldDef bound field of
-        Just ( def, SText value ) ->
+    case textDef bound field of
+        Just ( def, value ) ->
             TextArea.view
                 (attributes
                     ++ declaredAttributes def TextArea.hint TextArea.required
@@ -3726,6 +3762,53 @@ keyOf toRaw value =
 
         _ ->
             ""
+
+
+{-| The definition and the text of a text field, whichever control drew it last.
+-}
+textDef : View msg -> Field String -> Maybe ( Def, String )
+textDef bound field =
+    case fieldDef bound field of
+        Just ( def, SText value ) ->
+            Just ( def, value )
+
+        Just ( def, SMarkdown editor ) ->
+            Just ( def, MarkdownEditor.value editor )
+
+        _ ->
+            Nothing
+
+
+markdownFrom : String -> String -> MarkdownEditor.State
+markdownFrom key value =
+    MarkdownEditor.setValue value (MarkdownEditor.init key)
+
+
+markdownEditor : View msg -> Field String -> List (MarkdownEditor.Attribute msg) -> Html msg
+markdownEditor ((View view) as bound) field attributes =
+    let
+        draw def editor =
+            MarkdownEditor.view (\inner -> view.toMsg (MarkdownMsg def.key inner))
+                (attributes
+                    ++ declaredAttributes def MarkdownEditor.hint MarkdownEditor.required
+                    ++ locking bound MarkdownEditor.readOnly
+                    ++ [ MarkdownEditor.locale view.locale
+                       , MarkdownEditor.label def.label
+                       , MarkdownEditor.errorMaybe (problemOf bound def)
+                       , MarkdownEditor.onBlur (view.toMsg (Left def.key))
+                       ]
+                )
+                editor
+    in
+    case fieldDef bound field of
+        Just ( def, SText value ) ->
+            draw def (markdownFrom def.key value)
+
+        Just ( def, SMarkdown editor ) ->
+            draw def editor
+
+        _ ->
+            mismatch bound field "text"
 
 
 tagInput : View msg -> Field (List String) -> List (TagInput.Attribute msg) -> Html msg

@@ -983,6 +983,7 @@
         "Klar.Form.Spec",
         "Klar.Form.Submission",
         "Klar.InlineEdit",
+        "Klar.MarkdownEditor",
         "Klar.Money",
         "Klar.Rule"
       ],
