@@ -824,6 +824,9 @@ searches playground lang model =
     let
         slow =
             searchOf "search-slow" model
+
+        answer =
+            answerRemote model.answerState
     in
     Doc.configuredSection playground
         [ "SearchInput", "Search" ]
@@ -836,7 +839,7 @@ searches playground lang model =
             , code = Just """SearchInput.view SearchMsg
     [ SearchInput.placeholder "Search orders ..."
     , SearchInput.shortcut (Shortcut.char '/')
-    , SearchInput.remote model.orders
+    , SearchInput.busy (Remote.isLoading model.orders || Remote.isRefreshing model.orders)
     ]
     model.search
 
@@ -850,21 +853,7 @@ searchChanged =
                         (List.concat
                             [ Config.keep playground "SearchInput" "placeholder" (SearchInput.placeholder "Search orders ...")
                             , Config.keep playground "SearchInput" "shortcut" (SearchInput.shortcut (Shortcut.char '/'))
-                            , Config.keep playground
-                                "SearchInput"
-                                "remote"
-                                (SearchInput.remote
-                                    (Config.remote playground
-                                        "SearchInput"
-                                        "remote"
-                                        (if model.searching then
-                                            Remote.Loading
-
-                                         else
-                                            Remote.NotAsked
-                                        )
-                                    )
-                                )
+                            , Config.keep playground "SearchInput" "busy" (SearchInput.busy model.searching)
                             , Config.keep playground "SearchInput" "settings" (SearchInput.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
@@ -930,7 +919,7 @@ searchChanged =
                     (Options.klarSearchInput playground
                         (List.concat
                             [ Config.keep playground "SearchInput" "placeholder" (SearchInput.placeholder "Loading ...")
-                            , Config.keep playground "SearchInput" "remote" (SearchInput.remote (Config.remote playground "SearchInput" "remote" Remote.Loading))
+                            , Config.keep playground "SearchInput" "busy" (SearchInput.busy True)
                             , Config.keep playground "SearchInput" "settings" (SearchInput.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
@@ -973,11 +962,13 @@ SearchInput.isPending model.search -- True until the pause is over"""
             { title = "Every state of the answer"
             , description =
                 Just
-                    ("The field only shows that a search is running (a spinner while the answer is loading or being refreshed); the answer itself is drawn under it, here with RemoteView. Showing "
+                    ("The field is a field: it only shows that a search is on its way (busy: a spinner, and \"Searching ...\" for screen readers). Every state of the answer is drawn once, by the component that shows the hits and takes the same Remote, here RemoteView (a Table or a ListItem list does the same): the failure with “Try again”, no hits, and old hits. Showing "
                         ++ answerDescription model.answerState
-                        ++ " “Try again” fetches the answer again."
+                        ++ " “Try again” sends the same search again."
                     )
-            , code = Just """SearchInput.view SearchMsg [ SearchInput.remote model.orders ] model.search
+            , code = Just """SearchInput.view SearchMsg
+    [ SearchInput.busy (Remote.isLoading model.orders || Remote.isRefreshing model.orders) ]
+    model.search
 
 RemoteView.view [ RemoteView.onRetry SearchAgain ] model.orders viewHits
 
@@ -1006,7 +997,7 @@ RemoteView.view [ RemoteView.onRetry SearchAgain ] model.orders viewHits
                         (List.concat
                             [ Config.keep playground "SearchInput" "ariaLabel" (SearchInput.ariaLabel "Search the customers")
                             , Config.keep playground "SearchInput" "placeholder" (SearchInput.placeholder "Search the customers ...")
-                            , Config.keep playground "SearchInput" "remote" (SearchInput.remote (Config.remote playground "SearchInput" "remote" (answerRemote model.answerState)))
+                            , Config.keep playground "SearchInput" "busy" (SearchInput.busy (Remote.isLoading answer || Remote.isRefreshing answer))
                             , Config.keep playground "SearchInput" "settings" (SearchInput.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
@@ -1018,7 +1009,7 @@ RemoteView.view [ RemoteView.onRetry SearchAgain ] model.orders viewHits
                         , RemoteView.id "search-answer-hits"
                         , RemoteView.settings (Settings.withLocale lang Settings.default)
                         ]
-                        (answerRemote model.answerState)
+                        answer
                         (\hits -> List.map (\name -> Text.paragraph name) hits)
                     )
                 ]

@@ -677,16 +677,16 @@ searchInputTests =
                     |> Result.andThen (searchStep [] (key [] "Enter"))
                     |> Result.map SearchInput.committed
                     |> Expect.equal (Ok "fjord")
-        , test "while the remote loads or refreshes there is a spinner, and the status says so" <|
+        , test "while busy there is a spinner, and the status says so" <|
             \_ ->
                 Expect.all
-                    [ \_ -> has [ attr "role" "status" ] [ Selector.text "Searching ..." ] (SearchInput.view Search [ SearchInput.remote Remote.Loading ] searchField)
-                    , \_ -> has [ Selector.class "klar-search" ] [ Selector.containing [ Selector.class "klar-search__spinner" ] ] (SearchInput.view Search [ SearchInput.remote Remote.Loading ] searchField)
-                    , \_ -> none [ Selector.class "klar-search__spinner" ] (SearchInput.view Search [ SearchInput.remote (Remote.Loaded [ 1 ]) ] searchField)
+                    [ \_ -> has [ attr "role" "status" ] [ Selector.text "Searching ..." ] (SearchInput.view Search [ SearchInput.busy True ] searchField)
+                    , \_ -> has [ Selector.class "klar-search" ] [ Selector.containing [ Selector.class "klar-search__spinner" ] ] (SearchInput.view Search [ SearchInput.busy True ] searchField)
+                    , \_ -> none [ Selector.class "klar-search__spinner" ] (SearchInput.view Search [ SearchInput.busy False ] searchField)
                     ]
                     ()
         , test "the status is there before anything is loading, so that its first text is read" <|
-            \_ -> count 1 [ attr "role" "status" ] (SearchInput.view Search [ SearchInput.remote Remote.NotAsked ] searchField)
+            \_ -> count 1 [ attr "role" "status" ] (SearchInput.view Search [ SearchInput.busy False ] searchField)
         , test "the shortcut is drawn from the keys the application binds" <|
             \_ ->
                 SearchInput.view Search [ SearchInput.shortcut (Shortcut.mod (Shortcut.char 'k')) ] searchField
