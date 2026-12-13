@@ -52,7 +52,7 @@ func openStore(filename string) (*store, error) {
 			return nil, err
 		}
 	}
-	db, err := sql.Open("sqlite", filename+"?_txlock=immediate&_busy_timeout=5000")
+	db, err := sql.Open("sqlite", filename+"?_txlock=immediate&_pragma=busy_timeout(5000)")
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +65,8 @@ CREATE TABLE IF NOT EXISTS users (email TEXT PRIMARY KEY, record TEXT NOT NULL C
 CREATE TABLE IF NOT EXISTS calendars (id TEXT PRIMARY KEY, record TEXT NOT NULL CHECK(json_valid(record)));
 CREATE TABLE IF NOT EXISTS events (calendar_id TEXT NOT NULL, id TEXT NOT NULL, record TEXT NOT NULL CHECK(json_valid(record)), PRIMARY KEY(calendar_id,id));
 CREATE TABLE IF NOT EXISTS preferences (email TEXT NOT NULL, calendar_id TEXT NOT NULL, record TEXT NOT NULL CHECK(json_valid(record)), PRIMARY KEY(email,calendar_id));
-CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, email TEXT NOT NULL);`)
+CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, email TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS idempotency (key TEXT PRIMARY KEY, scope TEXT NOT NULL, status INTEGER NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL);`)
 	if err != nil {
 		db.Close()
 		return nil, err

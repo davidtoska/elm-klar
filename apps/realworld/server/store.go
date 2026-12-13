@@ -11,7 +11,7 @@ import (
 )
 
 func openStore(path string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", path)
+	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)")
 	if err != nil {
 		return nil, err
 	}
@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS favorites(user_id INTEGER NOT NULL REFERENCES users(i
 CREATE TABLE IF NOT EXISTS follows(follower_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY(follower_id,author_id), CHECK(follower_id<>author_id));
 CREATE TABLE IF NOT EXISTS comments(id INTEGER PRIMARY KEY, article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE, author_id INTEGER NOT NULL REFERENCES users(id), body TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS articles_recent ON articles(created DESC, id DESC);
+CREATE TABLE IF NOT EXISTS idempotency(key TEXT PRIMARY KEY, scope TEXT NOT NULL, status INTEGER NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS tags_name ON tags(tag);
 CREATE INDEX IF NOT EXISTS comments_article ON comments(article_id);`)
 	if err != nil {

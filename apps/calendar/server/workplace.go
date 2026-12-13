@@ -101,7 +101,7 @@ CREATE TABLE IF NOT EXISTS work_audit(id INTEGER PRIMARY KEY,actor TEXT NOT NULL
 	if demo {
 		for _, person := range []struct{ name, email string }{{"Dana Solberg", "dana@example.com"}, {"Evan Lund", "evan@example.com"}, {"Frida Nilsen", "frida@example.com"}} {
 			if d.findUser(person.email) == nil {
-				if _, err = d.createUser(person.name, person.email, "calendar123", "Europe/Oslo"); err != nil {
+				if _, err = d.createUser(person.name, person.email, demoPassword(), "Europe/Oslo"); err != nil {
 					return err
 				}
 			}

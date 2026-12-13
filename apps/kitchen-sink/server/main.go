@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -32,7 +33,7 @@ func openDB(path string) (*sql.DB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", path)
+	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
 	if err != nil {
 		return nil, err
 	}
@@ -42,6 +43,7 @@ func openDB(path string) (*sql.DB, error) {
 	CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, body TEXT NOT NULL, updated_at TEXT NOT NULL);
 	CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, action TEXT NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL);
 	CREATE TABLE IF NOT EXISTS uploads (id INTEGER PRIMARY KEY, name TEXT NOT NULL, mime TEXT NOT NULL, content BLOB NOT NULL);
+	CREATE TABLE IF NOT EXISTS idempotency (key TEXT PRIMARY KEY, route TEXT NOT NULL, status INTEGER NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL);
 	CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, role TEXT NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL);`)
 	if err != nil {
 		db.Close()
@@ -109,11 +111,11 @@ func (a app) routes(public string) http.Handler {
 	mux.HandleFunc("POST /api/orders/query", a.queryOrders)
 	mux.HandleFunc("GET /api/documents/{id}", a.getDocument)
 	mux.HandleFunc("PUT /api/documents/{id}", a.putDocument)
-	mux.HandleFunc("POST /api/customers", a.saveCustomer)
+	mux.HandleFunc("POST /api/customers", a.idempotent(a.saveCustomer))
 	mux.HandleFunc("GET /api/events", a.events)
-	mux.HandleFunc("POST /api/events", a.addEvent)
+	mux.HandleFunc("POST /api/events", a.idempotent(a.addEvent))
 	mux.HandleFunc("GET /api/comments", a.comments)
-	mux.HandleFunc("POST /api/uploads", a.upload)
+	mux.HandleFunc("POST /api/uploads", a.idempotent(a.upload))
 	mux.HandleFunc("GET /api/uploads/{id}", a.download)
 	mux.HandleFunc("GET /api/chat", a.chatHistory)
 	mux.HandleFunc("POST /api/chat", a.chat)
@@ -457,7 +459,7 @@ func main() {
 	}
 	defer db.Close()
 	server := &http.Server{Addr: *addr, Handler: app{db}.routes(*public), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() {
 		<-ctx.Done()

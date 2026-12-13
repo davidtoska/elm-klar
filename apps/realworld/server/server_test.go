@@ -300,3 +300,35 @@ func TestMalformedAndCrossOriginRequests(t *testing.T) {
 		t.Fatal("cross-origin request accepted")
 	}
 }
+
+func (f *fixture) keyedPost(path, token, key string, body any, status int) *httptest.ResponseRecorder {
+	f.t.Helper()
+	r := httptest.NewRequest("POST", path, bytes.NewReader(jsonBytes(body)))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Authorization", "Token "+token)
+	r.Header.Set("Idempotency-Key", key)
+	w := httptest.NewRecorder()
+	f.handler.ServeHTTP(w, r)
+	if w.Code != status {
+		f.t.Fatalf("POST %s: want %d got %d: %s", path, status, w.Code, w.Body.String())
+	}
+	return w
+}
+func TestIdempotentCreateReturnsFirstResult(t *testing.T) {
+	f := setup(t)
+	token := f.login("alex")
+	first := f.keyedPost("/api/articles", token, "k-1", payload("Retried"), 201)
+	second := f.keyedPost("/api/articles", token, "k-1", payload("Retried"), 201)
+	if first.Body.String() != second.Body.String() || second.Header().Get("Idempotent-Replay") != "true" {
+		t.Fatal("repeat must return the first result", first.Body.String(), second.Body.String())
+	}
+	var count int
+	if err := f.db.QueryRow("SELECT count(*) FROM articles WHERE title='Retried'").Scan(&count); err != nil || count != 1 {
+		t.Fatal("articles written", count, err)
+	}
+	f.keyedPost("/api/articles", token, "k-2", payload("Retried"), 201)
+	if err := f.db.QueryRow("SELECT count(*) FROM articles WHERE title='Retried'").Scan(&count); err != nil || count != 2 {
+		t.Fatal("a new key must write", count, err)
+	}
+	f.keyedPost("/api/articles", f.login("alex"), "k-1", payload("Other"), 422)
+}

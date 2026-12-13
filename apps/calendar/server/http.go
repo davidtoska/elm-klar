@@ -132,9 +132,29 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		sendError(w, apiError(401, "authError", "Sign in first."))
 		return
 	}
+	scope := idempotencyScope(q)
+	key := r.Header.Get(idempotencyHeader)
+	if scope != "" {
+		rp, e := findReplay(tx, key, scope)
+		if e != nil {
+			sendError(w, e)
+			return
+		}
+		if rp != nil {
+			writeReplay(w, rp)
+			return
+		}
+	}
 	result, err := a.route(q)
 	if err == nil && q.changed {
 		err = saveState(tx, d)
+	}
+	var encoded []byte
+	status := 0
+	if err == nil && scope != "" {
+		if encoded, status = encodeResult(result); status != 0 {
+			err = storeReplay(tx, key, scope, status, encoded)
+		}
 	}
 	if err == nil {
 		err = tx.Commit()

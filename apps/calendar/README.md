@@ -27,7 +27,7 @@ npm run calendar -- --demo
 ```
 
 Open `http://localhost:8080`. Without `--demo`, register the first account.
-Demo mode offers six one-click sign-ins (password `calendar123`):
+Demo mode offers six one-click sign-ins. The demo password is read from `CALENDAR_DEMO_PASSWORD`; when it is unset the local-demo-only fallback `calendar123` is used (never logged). Set the variable before the first `--demo` start, because the accounts are seeded once:
 
 | Persona | Organization permission | Useful scenario |
 | --- | --- | --- |

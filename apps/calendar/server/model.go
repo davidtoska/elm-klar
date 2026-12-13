@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -491,15 +492,15 @@ func (d *state) importGoogle(c *calendar, u *user, items []object) (int, int) {
 
 func seedDemo(d *state) error {
 	zone := "Europe/Oslo"
-	ada, err := d.createUser("Ada Lovelace", "ada@example.com", "calendar123", zone)
+	ada, err := d.createUser("Ada Lovelace", "ada@example.com", demoPassword(), zone)
 	if err != nil {
 		return err
 	}
-	bob, err := d.createUser("Bob Hansen", "bob@example.com", "calendar123", zone)
+	bob, err := d.createUser("Bob Hansen", "bob@example.com", demoPassword(), zone)
 	if err != nil {
 		return err
 	}
-	if _, err = d.createUser("Cleo Berg", "cleo@example.com", "calendar123", zone); err != nil {
+	if _, err = d.createUser("Cleo Berg", "cleo@example.com", demoPassword(), zone); err != nil {
 		return err
 	}
 	today := time.Now().In(location(zone))
@@ -529,4 +530,16 @@ func seedDemo(d *state) error {
 	add(b, bob, object{"summary": "Dentist", "start": at(2, "08:00"), "end": at(2, "09:00")})
 	b.ACL = append(b.ACL, object{"id": "user:" + ada.Email, "role": "freeBusyReader", "scope": object{"type": "user", "value": ada.Email}})
 	return nil
+}
+
+// demoPasswordFallback is the password of the seeded demo identities when
+// CALENDAR_DEMO_PASSWORD is not set. It is for local demo use only and is
+// never logged; set the variable to use another one.
+const demoPasswordFallback = "calendar123"
+
+func demoPassword() string {
+	if p := os.Getenv("CALENDAR_DEMO_PASSWORD"); p != "" {
+		return p
+	}
+	return demoPasswordFallback
 }

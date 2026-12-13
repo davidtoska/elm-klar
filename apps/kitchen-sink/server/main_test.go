@@ -238,3 +238,43 @@ func TestMissingOptionalDocument(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }
+
+func keyed(a app, method, path, body, key string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Idempotency-Key", key)
+	w := httptest.NewRecorder()
+	a.routes("../public").ServeHTTP(w, r)
+	return w
+}
+func TestIdempotentCreateReplaysFirstResult(t *testing.T) {
+	a, _ := testApp(t)
+	first := keyed(a, "POST", "/api/events", `{"action":"Created"}`, "req-1")
+	second := keyed(a, "POST", "/api/events", `{"action":"Created"}`, "req-1")
+	if first.Code != 201 || second.Code != 201 || first.Body.String() != second.Body.String() {
+		t.Fatal(first.Code, first.Body.String(), second.Code, second.Body.String())
+	}
+	if second.Header().Get("Idempotent-Replay") != "true" {
+		t.Fatal("repeat was not marked as a replay")
+	}
+	var count int
+	if err := a.db.QueryRow("SELECT count(*) FROM events").Scan(&count); err != nil || count != 1 {
+		t.Fatal("events written", count, err)
+	}
+	keyed(a, "POST", "/api/events", `{"action":"Other"}`, "req-2")
+	if err := a.db.QueryRow("SELECT count(*) FROM events").Scan(&count); err != nil || count != 2 {
+		t.Fatal("a new key must write", count, err)
+	}
+	if w := keyed(a, "POST", "/api/customers", `{"name":"A","email":"a@b.c"}`, "req-1"); w.Code != 422 {
+		t.Fatal("key reused on another route", w.Code)
+	}
+}
+func TestIdempotentServerErrorCanBeRetried(t *testing.T) {
+	a, _ := testApp(t)
+	if w := keyed(a, "POST", "/api/customers", `{"name":"Crash","email":"a@b.c"}`, "req-9"); w.Code != 503 {
+		t.Fatal(w.Code)
+	}
+	if w := keyed(a, "POST", "/api/customers", `{"name":"Fine","email":"a@b.c"}`, "req-9"); w.Code != 200 {
+		t.Fatal("a failed attempt must not be stored", w.Code)
+	}
+}

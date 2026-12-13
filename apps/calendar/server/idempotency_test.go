@@ -1,0 +1,50 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"path/filepath"
+	"testing"
+)
+
+func (h *testHost) keyed(path, cookie, key string, body any, status int) (object, *http.Response) {
+	h.t.Helper()
+	raw, _ := json.Marshal(body)
+	req, err := http.NewRequest("POST", h.server.URL+h.prefix+path, bytes.NewReader(raw))
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	req.Header.Set("Cookie", cookie)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Idempotency-Key", key)
+	response, err := http.DefaultClient.Do(req)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != status {
+		h.t.Fatalf("POST %s: got %d, want %d", path, response.StatusCode, status)
+	}
+	result := object{}
+	_ = json.NewDecoder(response.Body).Decode(&result)
+	return result, response
+}
+
+func TestIdempotentCreateReturnsFirstResult(t *testing.T) {
+	h := host(t, filepath.Join(t.TempDir(), "idem.sqlite"), "", true, "")
+	ada, bob := h.login("ada@example.com"), h.login("bob@example.com")
+	count := func() int {
+		list, _ := h.call("GET", primaryEvents()+"?maxResults=2500", ada, nil, 200)
+		return len(objects(list["items"]))
+	}
+	before := count()
+	first, _ := h.keyed(primaryEvents(), ada, "req-1", eventBody("Retried event"), 200)
+	second, again := h.keyed(primaryEvents(), ada, "req-1", eventBody("Retried event"), 200)
+	check(t, str(first["id"]) != "" && str(first["id"]) == str(second["id"]), "a repeat returns the first result")
+	check(t, again.Header.Get("Idempotent-Replay") == "true", "a repeat is marked as a replay")
+	check(t, count() == before+1, "a repeat does not write again")
+	h.keyed(primaryEvents(), ada, "req-2", eventBody("Retried event"), 200)
+	check(t, count() == before+2, "a new key writes")
+	h.keyed(primaryEvents(), bob, "req-1", eventBody("Other user"), 422)
+}

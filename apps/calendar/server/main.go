@@ -2,14 +2,18 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 )
 
 func main() {
@@ -62,7 +66,9 @@ func main() {
 			log.Fatal(err)
 		}
 	}
-	go a.pollGoogle(context.Background())
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go a.pollGoogle(ctx)
 	listen := *addr
 	if listen == "" {
 		listen = net.JoinHostPort("127.0.0.1", *port)
@@ -72,8 +78,17 @@ func main() {
 		log.Fatal(err)
 	}
 	fmt.Printf("Calendar on http://%s%s/\n", listener.Addr().String(), a.prefix)
-	if err = http.Serve(listener, a); err != nil {
-		log.Fatal(err)
+	server := &http.Server{Handler: a, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = server.Shutdown(shutdown)
+	}()
+	// Serve returns ErrServerClosed after a shutdown; the deferred db.Close then runs.
+	if err = server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Print(err)
+		return
 	}
 }
 
