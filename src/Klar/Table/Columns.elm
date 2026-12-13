@@ -32,6 +32,7 @@ baseColumn colId title value =
     , width = Nothing
     , minWidth = 120
     , pinned = False
+    , pinnedEnd = False
     , hiddenByDefault = False
     , hideable = True
     , wrap = False
@@ -296,7 +297,12 @@ alignCenter =
 
 pinned : ColumnAttribute row msg
 pinned =
-    ColumnAttribute (\config -> { config | pinned = True })
+    ColumnAttribute (\config -> { config | pinned = True, pinnedEnd = False })
+
+
+pinnedEnd : ColumnAttribute row msg
+pinnedEnd =
+    ColumnAttribute (\config -> { config | pinnedEnd = True, pinned = False })
 
 
 hiddenByDefault : ColumnAttribute row msg

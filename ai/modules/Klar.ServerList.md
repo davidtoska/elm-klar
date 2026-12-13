@@ -311,8 +311,8 @@ a retry when it failed); give it `FilterBar.fields` and the rest.
 viewSavedViews : (Msg row -> msg) -> List (SavedViews.Attribute msg) -> State id row -> Html msg
 ```
 
-The saved views button. It gets the current rule and query, which is what "Save
-current view ..." saves and what a view is compared with.
+The saved views button. It gets the current rule, query and table layout, which is
+what "Save current view ..." saves; a view is compared with the rule and the query.
 
 ## The request
 

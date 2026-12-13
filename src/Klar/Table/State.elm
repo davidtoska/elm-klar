@@ -7,6 +7,7 @@ import Dict exposing (Dict)
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Table.Filter exposing (toDraft)
 import Klar.Table.Identity exposing (idsOf, keysOf, toggled)
+import Klar.Table.Order as Order
 import Klar.Table.Resize as Resize
 import Klar.Table.Selection exposing (dropAllMatchingOf, selection)
 import Klar.Table.Types exposing (ColumnId(..), Direction(..), Filter(..), Model, Picked(..), Popup(..), Query, State(..))
@@ -39,6 +40,7 @@ init tableId =
         , selection = Picked Set.empty
         , expanded = Set.empty
         , visibility = Dict.empty
+        , order = []
         , density = Normal
         , popup = NoPopup
         , optionQuery = ""
@@ -211,6 +213,16 @@ isColumnVisible (ColumnId colId) (State model) =
 setColumnVisible : ColumnId -> Bool -> State id -> State id
 setColumnVisible (ColumnId colId) value (State model) =
     State { model | visibility = Dict.insert colId value model.visibility }
+
+
+columnOrder : State id -> List ColumnId
+columnOrder (State model) =
+    List.map ColumnId model.order
+
+
+setColumnOrder : List ColumnId -> State id -> State id
+setColumnOrder ids (State model) =
+    State { model | order = Order.clean (List.map (\(ColumnId colId) -> colId) ids) }
 
 
 columnWidth : ColumnId -> State id -> Maybe Int

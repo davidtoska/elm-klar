@@ -191,6 +191,28 @@ pendingTests =
                     |> ServerList.activeView
                     |> Maybe.map .name
                     |> Expect.equal (Just "Packed")
+        , test "a view that holds a table layout puts it into the table; one without leaves it" <|
+            \_ ->
+                let
+                    wide =
+                        Table.init "x" |> Table.setColumnWidth (Table.columnId "customer") (Just 300) |> Table.layout
+
+                    withLayout =
+                        [ SavedViews.savedView "Open" open |> SavedViews.asDefault
+                        , SavedViews.savedView "Wide" packed |> SavedViews.withLayout wide
+                        ]
+
+                    applied =
+                        ServerList.setViews withLayout (ServerList.applyView "Wide" bare).state |> .state
+
+                    back =
+                        ServerList.setViews withLayout (ServerList.applyView "Open" applied).state |> .state
+                in
+                Expect.equal
+                    ( Table.columnWidth (Table.columnId "customer") (ServerList.table applied)
+                    , Table.columnWidth (Table.columnId "customer") (ServerList.table back)
+                    )
+                    ( Just 300, Just 300 )
         , test "a named view that is not among the views leaves the default view to apply" <|
             \_ ->
                 ServerList.setViews views (ServerList.applyView "Gone" bare).state

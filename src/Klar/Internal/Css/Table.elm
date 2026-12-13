@@ -216,8 +216,8 @@ css =
 
 /* Scroll padding keeps a control that gets focus (Tab, Shift+Tab) clear of the
    sticky parts: the header on top, the totals row below, the pinned columns on
-   the left (--_pin-w) and the row menu on the right (--_menu-w); the table
-   sets the two widths. Without it the browser counts a control hidden under a
+   the left (--_pin-w) and the end-pinned columns with the row menu on the
+   right (--_pin-end-w, else --_menu-w); the table sets the widths. Without it the browser counts a control hidden under a
    sticky cell as visible and does not scroll. */
 .klar-table__scroll {
   overflow: auto;
@@ -225,7 +225,7 @@ css =
   scroll-padding-top: var(--_head-h);
   scroll-padding-bottom: var(--_row-h);
   scroll-padding-inline-start: var(--_pin-w, 0px);
-  scroll-padding-inline-end: var(--_menu-w, 0px);
+  scroll-padding-inline-end: var(--_pin-end-w, var(--_menu-w, 0px));
   scroll-timeline: --klar-table-x x, --klar-table-y y;
 }
 
@@ -246,6 +246,7 @@ css =
 .klar-table__edge--start { left: 0; background: linear-gradient(to right, var(--_shadow), transparent); }
 .klar-table__edge--end { right: 0; background: linear-gradient(to left, var(--_shadow), transparent); }
 .klar-table--pinned .klar-table__edge--start { display: none; }
+.klar-table--pinned-end .klar-table__edge--end { display: none; }
 
 @keyframes klar-table-show {
   from { opacity: 0; }
@@ -281,6 +282,12 @@ css =
     animation: klar-table-show linear both;
     animation-timeline: --klar-table-x;
     animation-range: 0px 24px;
+  }
+
+  .klar-table__cell--pin-edge-end::after {
+    animation: klar-table-hide linear both;
+    animation-timeline: --klar-table-x;
+    animation-range: calc(100% - 24px) 100%;
   }
 
   .klar-table__th {
@@ -340,7 +347,8 @@ css =
 /* A header with an open popup is lifted above everything, so its popup and
    click-away layer are not trapped under other sticky cells. */
 .klar-table__th--open,
-.klar-table__cell--pinned:has(.klar-layer) {
+.klar-table__cell--pinned:has(.klar-layer),
+.klar-table__cell--pinned-end:has(.klar-layer) {
   z-index: var(--klar-z-popup);
 }
 
@@ -580,15 +588,41 @@ css =
   }
 }
 
-/* ---- Pinned first column ------------------------------------------------ */
+/* ---- Pinned columns ----------------------------------------------------- */
 
+/* Each pinned cell gets its offset from its edge (--_pin-left, --_pin-right):
+   the system columns and the pinned columns between it and the edge. The
+   innermost pinned cell of each side carries the shadow (pin-edge). */
 .klar-table__cell--pinned {
   position: sticky;
   left: var(--_pin-left, 0px);
   z-index: var(--klar-z-sticky);
 }
 
-.klar-table__th.klar-table__cell--pinned { z-index: calc(var(--klar-z-sticky) + 3); }
+.klar-table__cell--pinned-end {
+  position: sticky;
+  right: var(--_pin-right, 0px);
+  z-index: var(--klar-z-sticky);
+}
+
+.klar-table__th.klar-table__cell--pinned,
+.klar-table__th.klar-table__cell--pinned-end { z-index: calc(var(--klar-z-sticky) + 3); }
+
+.klar-table__cell--pin-edge-end::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: -1px;
+  left: -12px;
+  width: 12px;
+  pointer-events: none;
+  background: linear-gradient(to left, var(--_shadow), transparent);
+  opacity: 0;
+}
+
+/* The end-pinned columns carry the shadow for the row menu after them. */
+.klar-table--pinned-end .klar-table__td--menu::after,
+.klar-table--pinned-end .klar-table__th--menu::after { display: none; }
 
 .klar-table__cell--pin-edge::after {
   content: "";
@@ -607,9 +641,17 @@ css =
    columns could not be seen at all: there it scrolls with the rest. */
 @container klar-table (max-width: 480px) {
   .klar-table__cell--pinned { left: auto; }
-  .klar-table__cell--pin-edge::after { display: none; }
+  .klar-table__cell--pinned-end { right: auto; }
+  .klar-table__cell--pin-edge::after,
+  .klar-table__cell--pin-edge-end::after { display: none; }
   .klar-table--pinned .klar-table__edge--start { display: block; }
-  .klar-table__scroll { scroll-padding-inline-start: 0px; }
+  .klar-table--pinned-end .klar-table__edge--end { display: block; }
+  .klar-table--pinned-end .klar-table__td--menu::after,
+  .klar-table--pinned-end .klar-table__th--menu::after { display: block; }
+  .klar-table__scroll {
+    scroll-padding-inline-start: 0px;
+    scroll-padding-inline-end: var(--_menu-w, 0px);
+  }
 }
 
 /* ---- System columns: select, expand, row menu --------------------------- */
@@ -1285,6 +1327,10 @@ css =
   user-select: none;
 }
 
+/* A column pinned at the end keeps its right edge where it is, so its handle
+   is on its left edge and moving left widens it. */
+.klar-table__resize--start { right: auto; left: 0; }
+
 .klar-table__resize::before {
   content: "";
   position: absolute;
@@ -1295,6 +1341,8 @@ css =
   background: transparent;
   transition: background var(--klar-dur-fast) var(--klar-ease), width var(--klar-dur-fast) var(--klar-ease);
 }
+
+.klar-table__resize--start::before { right: auto; left: 0; }
 
 .klar-table__resize:hover::before,
 .klar-table__resize:focus-visible::before,

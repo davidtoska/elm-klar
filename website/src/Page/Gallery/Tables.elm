@@ -2598,11 +2598,11 @@ narrowCode =
 resizableColumns : List (Table.Column Order Msg)
 resizableColumns =
     [ Table.text columnIds.id "Order" (.id >> orderIdText) [ Table.pinned, Table.width 112 ]
-    , Table.text columnIds.customer "Customer" .customer [ Table.width 220, Table.filterText ]
+    , Table.text columnIds.customer "Customer" .customer [ Table.pinned, Table.width 200, Table.filterText ]
     , Table.text columnIds.email "Email" .email [ Table.width 240 ]
     , Table.text columnIds.city "City" .city [ Table.minWidth 140 ]
-    , Table.status columnIds.status "Status" statusEntry [ Table.width 120 ]
-    , Table.float columnIds.total "Total" 2 .total [ Table.width 120 ]
+    , Table.status columnIds.status "Status" statusEntry [ Table.pinnedEnd, Table.width 120 ]
+    , Table.float columnIds.total "Total" 2 .total [ Table.pinnedEnd, Table.width 120 ]
     ]
 
 
@@ -2622,11 +2622,11 @@ resizableSection playground locale table =
     in
     Doc.configuredSection playground
         [ "Table" ]
-        "Resizable columns"
-        "Table.resizable puts a handle at the right edge of every header. Drag it with the mouse, a finger or a pen; or Tab to it and use Left and Right (16 px, Shift 64 px), Home and End (narrowest and widest), and Enter or a double click for the declared width. Escape during a drag puts the width back. The widths live in the table state."
+        "Resizable and pinned columns"
+        "Table.resizable puts a handle at the right edge of every header. Drag it with the mouse, a finger or a pen; or Tab to it and use Left and Right (16 px, Shift 64 px), Home and End (narrowest and widest), and Enter or a double click for the declared width. Escape during a drag puts the width back. The widths live in the table state. Table.pinned keeps the leading columns at the start and Table.pinnedEnd the trailing ones at the end while the rest scrolls sideways; a pinned column that is resized moves its neighbours along."
         [ Doc.configuredExample playground
             [ "Table" ]
-            { title = "Drag the edge of a header, or use the keys on the handle"
+            { title = "Order and Customer stay at the start, Status and Total at the end: drag the edge of a header, or use the keys on the handle"
             , description = Just (String.join "; " [ widthOf "Customer" columnIds.customer, widthOf "Email" columnIds.email, widthOf "City" columnIds.city ] ++ ". Table.columnWidth reads them and Table.setColumnWidth sets them, for example to remember them.")
             , code = Just resizableCode
             }
@@ -2654,7 +2654,14 @@ resizableSection playground locale table =
 resizableCode : String
 resizableCode =
     """Table.view TableMsg
-    [ Table.columns columns
+    [ Table.columns
+        [ Table.text order "Order" .id [ Table.pinned, Table.width 112 ]
+        , Table.text customer "Customer" .customer [ Table.pinned, Table.width 200 ]
+        , Table.text email "Email" .email [ Table.width 240 ]
+        , Table.text city "City" .city [ Table.minWidth 140 ]
+        , Table.status status "Status" statusEntry [ Table.pinnedEnd, Table.width 120 ]
+        , Table.float total "Total" 2 .total [ Table.pinnedEnd, Table.width 120 ]
+        ]
     , Table.remote model.orders
     , Table.resizable
     ]

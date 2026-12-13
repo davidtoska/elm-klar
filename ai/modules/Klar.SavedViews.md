@@ -28,6 +28,7 @@ type alias SavedView =
     , query : Maybe Table.Query
     , key : Maybe String
     , isLocked : Bool
+    , layout : Maybe Table.Layout
     }
 savedView : String -> Rule.Rule -> SavedView
 withNote : String -> SavedView -> SavedView
@@ -35,6 +36,7 @@ asDefault : SavedView -> SavedView
 asShared : SavedView -> SavedView
 asLocked : SavedView -> SavedView
 withQuery : Table.Query -> SavedView -> SavedView
+withLayout : Table.Layout -> SavedView -> SavedView
 withKey : String -> SavedView -> SavedView
 
 -- A backend that keeps each view
@@ -60,6 +62,7 @@ startSave : State -> ( State, Cmd Msg )
 type Attribute msg  -- opaque: no constructors are exposed
 currentRule : Rule.Rule -> Attribute msg
 currentQuery : Table.Query -> Attribute msg
+currentLayout : Table.Layout -> Attribute msg
 remote : Remote.Remote a -> Attribute msg
 onRetry : msg -> Attribute msg
 label : String -> Attribute msg
@@ -150,6 +153,13 @@ only the rule, and a view that holds no query leaves the table as it is.
 
         Nothing ->
             next
+
+**The columns too**: give `currentLayout (Table.layout model.table)` as well, and a
+saved view also holds which columns are shown, their widths and the density (a
+[Table.Layout](Klar.Table.md#layout)), in `.layout`; apply it with `Table.setLayout`.
+A layout never marks a view "modified" (dragging a column a little wider is not a
+change of what the view shows), and a view that holds no layout leaves the columns
+as they are.
 
 **Open the save form from a command or a shortcut**: `startSave` opens the list
 with the "Save current view" form open and focus in its name field, so that a
@@ -268,6 +278,7 @@ type alias SavedView =
     , query : Maybe Table.Query
     , key : Maybe String
     , isLocked : Bool
+    , layout : Maybe Table.Layout
     }
 ```
 
@@ -275,7 +286,8 @@ A named rule. The `name` identifies the view and must be unique, ignoring
 case. The `note` is a short description shown under the name. `isDefault` marks
 the view that "Reset" returns to; at most one view is the default. `isShared`
 is set by the application, and the list shows a badge for it. `query` is the search,
-sort, filters and page size of the table, when the view holds them. `key` is the id your
+sort, filters and page size of the table, when the view holds them, and `layout` its
+columns and density. `key` is the id your
 backend gave the view (`withKey`), `Nothing` until it is stored; a rename keeps it, so
 `changes` can tell a rename from a new view.
 
@@ -341,6 +353,16 @@ Gives the view a table query: search text, sort, column filters and page size
 (the page is not kept). Use it for views you make yourself; the ones the user saves
 get it from `currentQuery`.
 
+### `withLayout`
+
+```elm
+withLayout : Table.Layout -> SavedView -> SavedView
+```
+
+Gives the view a table layout: which columns are shown, their widths and the
+density. Use it for views you make yourself; the ones the user saves get it from
+`currentLayout`.
+
 ### `withKey`
 
 ```elm
@@ -364,7 +386,7 @@ What to send to a backend that keeps each view by its key:
 
   - `Created view`: a view the user saved. It has no key yet: store it, and give the
     list back to `setViews` with the key the backend gave it (`withKey`).
-  - `Updated view`: a view whose name, note, rule, query or default changed (a rename
+  - `Updated view`: a view whose name, note, rule, query, layout or default changed (a rename
     keeps the key, so it is an update, not a new view). A view that has no key yet is
     followed by its name, so a new view made the default before the backend answered
     is an update of that name, not a second view.
@@ -412,7 +434,8 @@ encode : SavedView -> Json.Encode.Value
 ```
 
 One view as JSON: the name, the rule (`Rule.encode`), the note, the two flags, the
-table query (`Table.encodeQuery`) when it has one, and the key when it has one. It carries
+table query (`Table.encodeQuery`) and layout (`Table.encodeLayout`) when it has them, and
+the key when it has one. It carries
 a version, `"v": 1`.
 
 ### `decoder`
@@ -425,8 +448,9 @@ Reads what `encode` wrote. The name (not empty) and the rule are required; the n
 the flags and the query may be missing, a field it does not know is ignored, and a version
 newer than 1 is refused. A query that is there but cannot be read (see
 `Table.queryDecoder`) fails the view: silently dropping it would apply the rule alone
-and show another table than the one that was saved. The rule is read as `Rule.decoder`
-reads it.
+and show another table than the one that was saved. A layout that cannot be read is
+left out (`Nothing`): the view still shows the same rows. The rule is read as
+`Rule.decoder` reads it.
 
     Decode.decodeString SavedViews.decoder text
 
@@ -556,6 +580,16 @@ currentQuery : Table.Query -> Attribute msg
 The query of the table next to the filters, `Table.query model.table`. A view
 that is saved holds it with the rule (the page is left out), and the active view is
 "modified" when its query differs from it. Without it views hold only the rule.
+
+### `currentLayout`
+
+```elm
+currentLayout : Table.Layout -> Attribute msg
+```
+
+The layout of the table next to the filters, `Table.layout model.table`. A view
+that is saved holds it, and "Update view" replaces it; it never marks the active view
+"modified". Without it views leave the columns alone.
 
 ### `remote`
 

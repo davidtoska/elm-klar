@@ -31,7 +31,7 @@ prepareRows loc givenColumns array =
         { array = array
         , locale = loc
         , columnIds = List.map .id allColumns
-        , searchIds = List.map .id searched
+        , searchIds = List.sort (List.map .id searched)
         , index =
             Index.build array
                 { search =

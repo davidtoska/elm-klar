@@ -1,11 +1,11 @@
 module Klar.SavedViews exposing
     ( view
     , State, init, Msg, update
-    , SavedView, savedView, withNote, asDefault, asShared, asLocked, withQuery, withKey
+    , SavedView, savedView, withNote, asDefault, asShared, asLocked, withQuery, withLayout, withKey
     , Change(..), changes
     , encode, decoder
     , views, active, defaultView, revision, isOpen, setViews, setActive, apply, startSave
-    , Attribute, currentRule, currentQuery, remote, onRetry, label, locale, size, alignEnd
+    , Attribute, currentRule, currentQuery, currentLayout, remote, onRetry, label, locale, size, alignEnd
     )
 
 {-| Named, saved filters ("views"): a dropdown button that lists the saved
@@ -89,6 +89,13 @@ only the rule, and a view that holds no query leaves the table as it is.
         Nothing ->
             next
 
+**The columns too**: give `currentLayout (Table.layout model.table)` as well, and a
+saved view also holds which columns are shown, their widths and the density (a
+[Table.Layout](Klar-Table#Layout)), in `.layout`; apply it with `Table.setLayout`.
+A layout never marks a view "modified" (dragging a column a little wider is not a
+change of what the view shows), and a view that holds no layout leaves the columns
+as they are.
+
 **Open the save form from a command or a shortcut**: `startSave` opens the list
 with the "Save current view" form open and focus in its name field, so that a
 command palette entry or a shortcut needs no dialog of your own. The form saves
@@ -146,7 +153,7 @@ text follows `locale`, which is English by default.
 
 # Defining views
 
-@docs SavedView, savedView, withNote, asDefault, asShared, asLocked, withQuery, withKey
+@docs SavedView, savedView, withNote, asDefault, asShared, asLocked, withQuery, withLayout, withKey
 
 
 ## A backend that keeps each view
@@ -178,7 +185,7 @@ address, a cookie that it sets through a port of its own.
 
 # Attributes
 
-@docs Attribute, currentRule, currentQuery, remote, onRetry, label, locale, size, alignEnd
+@docs Attribute, currentRule, currentQuery, currentLayout, remote, onRetry, label, locale, size, alignEnd
 
 -}
 
@@ -211,7 +218,8 @@ import Klar.Theme exposing (Size(..), Tone(..))
 case. The `note` is a short description shown under the name. `isDefault` marks
 the view that "Reset" returns to; at most one view is the default. `isShared`
 is set by the application, and the list shows a badge for it. `query` is the search,
-sort, filters and page size of the table, when the view holds them. `key` is the id your
+sort, filters and page size of the table, when the view holds them, and `layout` its
+columns and density. `key` is the id your
 backend gave the view (`withKey`), `Nothing` until it is stored; a rename keeps it, so
 `changes` can tell a rename from a new view.
 
@@ -228,11 +236,13 @@ type alias SavedView =
     , query : Maybe Table.Query
     , key : Maybe String
     , isLocked : Bool
+    , layout : Maybe Table.Layout
     }
 
 
 {-| One view as JSON: the name, the rule (`Rule.encode`), the note, the two flags, the
-table query (`Table.encodeQuery`) when it has one, and the key when it has one. It carries
+table query (`Table.encodeQuery`) and layout (`Table.encodeLayout`) when it has them, and
+the key when it has one. It carries
 a version, `"v": 1`.
 -}
 encode : SavedView -> Encode.Value
@@ -247,6 +257,7 @@ encode saved =
         , ( "query", Maybe.map Table.encodeQuery saved.query |> Maybe.withDefault Encode.null )
         , ( "key", Maybe.map Encode.string saved.key |> Maybe.withDefault Encode.null )
         , ( "locked", Encode.bool saved.isLocked )
+        , ( "layout", Maybe.map Table.encodeLayout saved.layout |> Maybe.withDefault Encode.null )
         ]
 
 
@@ -254,8 +265,9 @@ encode saved =
 the flags and the query may be missing, a field it does not know is ignored, and a version
 newer than 1 is refused. A query that is there but cannot be read (see
 `Table.queryDecoder`) fails the view: silently dropping it would apply the rule alone
-and show another table than the one that was saved. The rule is read as `Rule.decoder`
-reads it.
+and show another table than the one that was saved. A layout that cannot be read is
+left out (`Nothing`): the view still shows the same rows. The rule is read as
+`Rule.decoder` reads it.
 
     Decode.decodeString SavedViews.decoder text
 
@@ -269,34 +281,37 @@ decoder =
                     Decode.fail ("This view was written by a newer version (v" ++ String.fromInt version ++ ")")
 
                 else
-                    Decode.map8 SavedView
-                        (Decode.field "name" Decode.string
-                            |> Decode.andThen
-                                (\name ->
-                                    if String.isEmpty (String.trim name) then
-                                        Decode.fail "A view needs a name"
+                    Decode.map2 (<|)
+                        (Decode.map8 SavedView
+                            (Decode.field "name" Decode.string
+                                |> Decode.andThen
+                                    (\name ->
+                                        if String.isEmpty (String.trim name) then
+                                            Decode.fail "A view needs a name"
 
-                                    else
-                                        Decode.succeed name
-                                )
-                        )
-                        (Decode.field "rule" Rule.decoder)
-                        (Decode.oneOf [ Decode.field "note" (Decode.nullable Decode.string), Decode.succeed Nothing ])
-                        (Decode.oneOf [ Decode.field "default" Decode.bool, Decode.succeed False ])
-                        (Decode.oneOf [ Decode.field "shared" Decode.bool, Decode.succeed False ])
-                        (Decode.maybe (Decode.field "query" Decode.value)
-                            |> Decode.andThen
-                                (\present ->
-                                    case present of
-                                        Nothing ->
-                                            Decode.succeed Nothing
+                                        else
+                                            Decode.succeed name
+                                    )
+                            )
+                            (Decode.field "rule" Rule.decoder)
+                            (Decode.oneOf [ Decode.field "note" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                            (Decode.oneOf [ Decode.field "default" Decode.bool, Decode.succeed False ])
+                            (Decode.oneOf [ Decode.field "shared" Decode.bool, Decode.succeed False ])
+                            (Decode.maybe (Decode.field "query" Decode.value)
+                                |> Decode.andThen
+                                    (\present ->
+                                        case present of
+                                            Nothing ->
+                                                Decode.succeed Nothing
 
-                                        Just _ ->
-                                            Decode.field "query" (Decode.nullable Table.queryDecoder)
-                                )
+                                            Just _ ->
+                                                Decode.field "query" (Decode.nullable Table.queryDecoder)
+                                    )
+                            )
+                            (Decode.oneOf [ Decode.field "key" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                            (Decode.oneOf [ Decode.field "locked" Decode.bool, Decode.succeed False ])
                         )
-                        (Decode.oneOf [ Decode.field "key" (Decode.nullable Decode.string), Decode.succeed Nothing ])
-                        (Decode.oneOf [ Decode.field "locked" Decode.bool, Decode.succeed False ])
+                        (Decode.oneOf [ Decode.field "layout" (Decode.nullable Table.layoutDecoder), Decode.succeed Nothing ])
             )
 
 
@@ -307,7 +322,7 @@ decoder =
 -}
 savedView : String -> Rule -> SavedView
 savedView name rule =
-    { name = name, rule = rule, note = Nothing, isDefault = False, isShared = False, query = Nothing, key = Nothing, isLocked = False }
+    { name = name, rule = rule, note = Nothing, isDefault = False, isShared = False, query = Nothing, key = Nothing, isLocked = False, layout = Nothing }
 
 
 {-| Adds a short description, shown under the name in the list.
@@ -355,6 +370,15 @@ withQuery q saved =
     { saved | query = Just (firstPage q) }
 
 
+{-| Gives the view a table layout: which columns are shown, their widths and the
+density. Use it for views you make yourself; the ones the user saves get it from
+`currentLayout`.
+-}
+withLayout : Table.Layout -> SavedView -> SavedView
+withLayout saved view_ =
+    { view_ | layout = Just saved }
+
+
 firstPage : Table.Query -> Table.Query
 firstPage q =
     { q | page = 1 }
@@ -375,7 +399,7 @@ withKey key saved =
 
   - `Created view`: a view the user saved. It has no key yet: store it, and give the
     list back to `setViews` with the key the backend gave it (`withKey`).
-  - `Updated view`: a view whose name, note, rule, query or default changed (a rename
+  - `Updated view`: a view whose name, note, rule, query, layout or default changed (a rename
     keeps the key, so it is an update, not a new view). A view that has no key yet is
     followed by its name, so a new view made the default before the backend answered
     is an update of that name, not a second view.
@@ -698,13 +722,13 @@ type Msg
     | SaveStarted
     | NameTyped String
     | NoteTyped String
-    | SaveConfirmed Rule (Maybe Table.Query)
+    | SaveConfirmed Rule (Maybe Table.Query) (Maybe Table.Layout)
     | RenameStarted String
     | RenameConfirmed
     | DeleteAsked String
     | DeleteConfirmed String
     | DefaultToggled String
-    | ActiveUpdated Rule (Maybe Table.Query)
+    | ActiveUpdated Rule (Maybe Table.Query) (Maybe Table.Layout)
     | ModeCancelled
     | FocusItem Int
     | RetryClicked
@@ -766,7 +790,7 @@ update msg (State s) =
         NoteTyped text ->
             ( State { s | mode = mapForm (\form -> { form | note = text }) s.mode }, Cmd.none )
 
-        SaveConfirmed rule query ->
+        SaveConfirmed rule query layout ->
             case s.mode of
                 Saving form ->
                     case checkName s.views Nothing form.name of
@@ -789,7 +813,7 @@ update msg (State s) =
                             in
                             ( State
                                 { s
-                                    | views = s.views ++ [ { name = name, rule = rule, note = note, isDefault = False, isShared = False, query = query, key = Nothing, isLocked = False } ]
+                                    | views = s.views ++ [ { name = name, rule = rule, note = note, isDefault = False, isShared = False, query = query, key = Nothing, isLocked = False, layout = layout } ]
                                     , active = Just name
                                     , open = False
                                     , mode = Browsing
@@ -919,14 +943,14 @@ update msg (State s) =
             , Cmd.none
             )
 
-        ActiveUpdated rule query ->
+        ActiveUpdated rule query layout ->
             ( State
                 { s
                     | views =
                         List.map
                             (\saved ->
                                 if Just saved.name == s.active then
-                                    { saved | rule = rule, query = orElse saved.query query }
+                                    { saved | rule = rule, query = orElse saved.query query, layout = orElse saved.layout layout }
 
                                 else
                                     saved
@@ -1108,6 +1132,7 @@ type Attribute msg
 type alias Config msg =
     { current : Maybe Rule
     , currentQuery : Maybe Table.Query
+    , currentLayout : Maybe Table.Layout
     , locale : Locale
     , label : Maybe String
     , alignEnd : Bool
@@ -1130,6 +1155,7 @@ configure attributes =
     List.foldl (\(Attribute change) config -> change config)
         { current = Nothing
         , currentQuery = Nothing
+        , currentLayout = Nothing
         , locale = Locale.default
         , label = Nothing
         , alignEnd = False
@@ -1213,6 +1239,15 @@ that is saved holds it with the rule (the page is left out), and the active view
 currentQuery : Table.Query -> Attribute msg
 currentQuery q =
     Attribute (\config -> { config | currentQuery = Just (firstPage q) })
+
+
+{-| The layout of the table next to the filters, `Table.layout model.table`. A view
+that is saved holds it, and "Update view" replaces it; it never marks the active view
+"modified". Without it views leave the columns alone.
+-}
+currentLayout : Table.Layout -> Attribute msg
+currentLayout layout =
+    Attribute (\config -> { config | currentLayout = Just layout })
 
 
 {-| The language of the component's own text: the button, the list and its
@@ -1701,7 +1736,7 @@ viewSaveArea ctx activeView =
                     , nameLabel = t.name
                     , form = form
                     , withNote = True
-                    , confirm = ctx.toMsg (SaveConfirmed rule ctx.config.currentQuery)
+                    , confirm = ctx.toMsg (SaveConfirmed rule ctx.config.currentQuery ctx.config.currentLayout)
                     , confirmLabel = t.save
                     }
                 ]
@@ -1723,7 +1758,7 @@ viewSaveArea ctx activeView =
                                 , icon = Icon.refresh
                                 , label = t.updateView saved.name
                                 , hint = Nothing
-                                , msg = ctx.toMsg (ActiveUpdated rule ctx.config.currentQuery)
+                                , msg = ctx.toMsg (ActiveUpdated rule ctx.config.currentQuery ctx.config.currentLayout)
                                 }
 
                         else

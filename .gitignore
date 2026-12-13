@@ -21,3 +21,6 @@ Thumbs.db
 
 # Legacy calendar JSON backups; the application now lives in apps/calendar.
 /calendar/
+
+# Large-data timing builds (npm run perf:large)
+/perf/build/

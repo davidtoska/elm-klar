@@ -399,6 +399,41 @@ pointer =
 
                     Err problem ->
                         Expect.fail problem
+        , test "a column pinned at the end has its handle on its start edge, and moving left widens it" <|
+            \_ ->
+                let
+                    endAttributes =
+                        [ Table.columns
+                            [ Table.text (Table.columnId "number") "Order" .number []
+                            , Table.text (Table.columnId "city") "City" .city []
+                            , Table.text customer "Customer" .customer [ Table.width 200, Table.pinnedEnd ]
+                            ]
+                        , Table.resizable
+                        ]
+
+                    onEndTable event state =
+                        Html.div [] [ Orders.render endAttributes state ]
+                            |> Query.fromHtml
+                            |> Query.find [ Selector.id "orders" ]
+                            |> Event.simulate event
+                            |> Event.toResult
+                            |> Result.map (\msg -> Orders.applyMsg msg state)
+                in
+                Expect.all
+                    [ \_ ->
+                        view endAttributes start
+                            |> Query.find (handle "Customer")
+                            |> Query.has [ Selector.class "klar-table__resize--start" ]
+                    , \_ ->
+                        Orders.press endAttributes (handle "Customer") (pointerDown 300) start
+                            |> Result.andThen (onEndTable (pageX "mousemove" 260))
+                            |> expectWidth (Just 240)
+                    , \_ ->
+                        view attributes start
+                            |> Query.find (handle "Customer")
+                            |> Query.hasNot [ Selector.class "klar-table__resize--start" ]
+                    ]
+                    ()
         , test "Escape during a drag puts the width back" <|
             \_ ->
                 onHandle (pointerDown 100) start

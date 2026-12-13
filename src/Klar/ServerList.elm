@@ -588,9 +588,9 @@ whileWaiting before step =
 
 
 {-| The user applied a view (or "Reset", or a link named one): its rule goes into the
-filter bar, and the query it holds into the table. A view without a query, and "Reset"
-to no view, take away the search and the column filters; the sort and the page size
-stay.
+filter bar, and the query and the layout it holds into the table. A view without a
+query, and "Reset" to no view, take away the search and the column filters; the sort
+and the page size stay. A view without a layout leaves the columns as they are.
 -}
 loadActiveView : Inner id row -> Inner id row
 loadActiveView inner =
@@ -604,12 +604,20 @@ loadActiveView inner =
     { inner
         | filterBar = FilterBar.setRule newRule inner.filterBar
         , table =
-            case active |> Maybe.andThen .query of
+            (case active |> Maybe.andThen .query of
                 Just q ->
                     Table.setQuery q inner.table
 
                 Nothing ->
                     Table.clearFilters inner.table
+            )
+                |> (case active |> Maybe.andThen .layout of
+                        Just layout ->
+                            Table.setLayout layout
+
+                        Nothing ->
+                            identity
+                   )
     }
 
 
@@ -1248,14 +1256,15 @@ viewFilterBar toMsg attributes (State inner) =
         inner.filterBar
 
 
-{-| The saved views button. It gets the current rule and query, which is what "Save
-current view ..." saves and what a view is compared with.
+{-| The saved views button. It gets the current rule, query and table layout, which is
+what "Save current view ..." saves; a view is compared with the rule and the query.
 -}
 viewSavedViews : (Msg row -> msg) -> List (SavedViews.Attribute msg) -> State id row -> Html msg
 viewSavedViews toMsg attributes (State inner) =
     SavedViews.view (ViewsMsg >> toMsg)
         ([ SavedViews.currentRule (FilterBar.rule inner.filterBar)
          , SavedViews.currentQuery (Table.query inner.table)
+         , SavedViews.currentLayout (Table.layout inner.table)
          ]
             ++ attributes
         )

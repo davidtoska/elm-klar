@@ -131,7 +131,7 @@ processClient config model allColumns visible source =
         indexedSearch =
             case prepared of
                 Just (Rows prep) ->
-                    prep.searchIds == List.map .id searched
+                    prep.searchIds == List.sort (List.map .id searched)
 
                 Nothing ->
                     False

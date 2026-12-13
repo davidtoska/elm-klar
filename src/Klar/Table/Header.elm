@@ -14,7 +14,7 @@ import Klar.Table.ColumnLogic exposing (isSortable)
 import Klar.Table.DomIds exposing (resizeDomId)
 import Klar.Table.HeaderFilters exposing (viewFilterButton)
 import Klar.Table.Identity exposing (lookup)
-import Klar.Table.Layout exposing (alignClass, currentWidth, gridPart, pinLeft, resizeFloor, selectWidth, systemPinStyle, usableFilter)
+import Klar.Table.Layout exposing (PinSide(..), alignClass, currentWidth, gridPart, pinClasses, pinSide, pinStyle, resizeFloor, selectWidth, systemPinStyle, usableFilter)
 import Klar.Table.Resize as Resize
 import Klar.Table.Selection exposing (isLongClientTable, isPicked, matchingSelectionState, selectableKeys)
 import Klar.Table.Types exposing (Align(..), ColumnConfig, Ctx, DataStatus(..), Direction(..), Msg(..), Popup(..))
@@ -27,7 +27,7 @@ viewHead ctx =
             ctx.t
 
         pinClass =
-            if ctx.pinnedFirst then
+            if ctx.pinStart > 0 then
                 "klar-table__cell--pinned"
 
             else
@@ -137,9 +137,6 @@ viewHeaderCell ctx index col =
         sortable =
             isSortable col
 
-        pinnedHere =
-            index == 0 && ctx.pinnedFirst
-
         filterOpen =
             model.popup == FilterPopup col.id
 
@@ -235,11 +232,7 @@ viewHeaderCell ctx index col =
         [ Internal.cls
             [ "klar-table__th"
             , alignClass "klar-table__th" col.align
-            , if pinnedHere then
-                "klar-table__cell--pinned klar-table__cell--pin-edge"
-
-              else
-                ""
+            , pinClasses ctx index
             , if filterOpen then
                 "klar-table__th--open"
 
@@ -248,11 +241,7 @@ viewHeaderCell ctx index col =
             ]
         , Attr.scope "col"
         , gridPart ctx "columnheader"
-        , if pinnedHere then
-            Internal.styleVars [ ( "--_pin-left", Internal.px (pinLeft ctx) ) ]
-
-          else
-            Internal.noAttr
+        , pinStyle ctx index
         , case ( direction, isPrimary ) of
             ( Just Ascending, True ) ->
                 Attr.attribute "aria-sort" "ascending"
@@ -270,7 +259,7 @@ viewHeaderCell ctx index col =
              else
                 [ heading, filterControl ]
             )
-        , Internal.viewIf ctx.config.resizable (viewResizeHandle ctx col)
+        , Internal.viewIf ctx.config.resizable (viewResizeHandle ctx index col)
         ]
 
 
@@ -279,8 +268,8 @@ the pointer drags and that takes keys. It is in the header cell but not in the s
 button, so a drag does not sort. It is the same element whatever the width, so it
 keeps the focus while the keys resize.
 -}
-viewResizeHandle : Ctx row msg -> ColumnConfig row msg -> Html msg
-viewResizeHandle ctx col =
+viewResizeHandle : Ctx row msg -> Int -> ColumnConfig row msg -> Html msg
+viewResizeHandle ctx index col =
     let
         current =
             currentWidth ctx col
@@ -288,6 +277,10 @@ viewResizeHandle ctx col =
         -- the width the browser gave the cell, which a column that shares the space has no other way to tell
         measured =
             Decode.oneOf [ Decode.at [ "target", "parentElement", "offsetWidth" ] Decode.int, Decode.succeed current ]
+
+        -- a column pinned at the end grows to the left: its right edge stays put
+        fromStart =
+            pinSide ctx index == Just PinEnd
 
         dragging =
             case ctx.model.resizing of
@@ -300,6 +293,11 @@ viewResizeHandle ctx col =
     Html.div
         [ Internal.cls
             [ "klar-table__resize"
+            , if fromStart then
+                "klar-table__resize--start"
+
+              else
+                ""
             , if dragging then
                 "klar-table__resize--active"
 
@@ -317,7 +315,7 @@ viewResizeHandle ctx col =
         -- range still holds the value, so a screen reader never hears it outside.
         , Attr.attribute "aria-valuemin" (String.fromInt (min current (Resize.minimum (resizeFloor col))))
         , Attr.attribute "aria-valuemax" (String.fromInt Resize.maximum)
-        , Events.stopPropagationOn "pointerdown" (resizePointerDown ctx col measured)
+        , Events.stopPropagationOn "pointerdown" (resizePointerDown ctx col fromStart measured)
         , Events.preventDefaultOn "mousedown" (resizeMouseDown ctx)
         , Events.stopPropagationOn "click" (Decode.succeed ( ctx.toMsg NoOp, True ))
         , Events.on "dblclick" (Decode.succeed (ctx.toMsg (ColumnResized col.id Nothing)))
@@ -328,12 +326,12 @@ viewResizeHandle ctx col =
 
 {-| A press of the main button, or of a finger or pen.
 -}
-resizePointerDown : Ctx row msg -> ColumnConfig row msg -> Decoder Int -> Decoder ( msg, Bool )
-resizePointerDown ctx col measured =
+resizePointerDown : Ctx row msg -> ColumnConfig row msg -> Bool -> Decoder Int -> Decoder ( msg, Bool )
+resizePointerDown ctx col fromStart measured =
     Decode.map5
         (\kind button primary x width ->
             if button == 0 && primary then
-                Decode.succeed ( ctx.toMsg (ResizeStarted col.id (resizeFloor col) (kind /= "mouse") x width), True )
+                Decode.succeed ( ctx.toMsg (ResizeStarted col.id (resizeFloor col) (kind /= "mouse") fromStart x width), True )
 
             else
                 Decode.fail "not the main button"

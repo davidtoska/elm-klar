@@ -251,7 +251,7 @@ step msg model =
         ColumnsReset ->
             ( { model | visibility = Dict.empty }, Cmd.none )
 
-        ResizeStarted colId minWidth touch x width ->
+        ResizeStarted colId minWidth touch fromStart x width ->
             ( { model
                 | resizing =
                     Just
@@ -260,6 +260,7 @@ step msg model =
                         , startWidth = width
                         , minWidth = minWidth
                         , touch = touch
+                        , fromStart = fromStart
                         , moved = False
                         , before = Dict.get colId model.widths
                         }
@@ -271,7 +272,18 @@ step msg model =
             case model.resizing of
                 Just drag ->
                     ( { model
-                        | widths = Dict.insert drag.column (Resize.dragged drag.minWidth drag.startWidth (x - drag.startX)) model.widths
+                        | widths =
+                            Dict.insert drag.column
+                                (Resize.dragged drag.minWidth
+                                    drag.startWidth
+                                    (if drag.fromStart then
+                                        drag.startX - x
+
+                                     else
+                                        x - drag.startX
+                                    )
+                                )
+                                model.widths
                         , resizing = Just { drag | moved = True }
                       }
                     , Cmd.none

@@ -4,7 +4,7 @@ A data table for records: search, column filters, sorting, selection with bulk a
 
 Import: `import Klar.Table as Table` | Group: Tables and lists
 
-Types: `Msg`, `Rows`, `State`, `Column`, `Filter`, `ColumnId`, `Attribute`, `Direction`, `Selection`, `ColumnAttribute`, `Query`
+Types: `Msg`, `Rows`, `State`, `Column`, `Filter`, `Layout`, `ColumnId`, `Attribute`, `Direction`, `Selection`, `ColumnAttribute`, `Query`
 
 ## Signatures
 
@@ -70,10 +70,19 @@ setExpandedIds : Ids.Ids id -> List id -> State id -> State id
 collapseAll : State id -> State id
 isColumnVisible : ColumnId -> State id -> Maybe Bool
 setColumnVisible : ColumnId -> Bool -> State id -> State id
+columnOrder : State id -> List ColumnId
+setColumnOrder : List ColumnId -> State id -> State id
 columnWidth : ColumnId -> State id -> Maybe Int
 setColumnWidth : ColumnId -> Maybe Int -> State id -> State id
 density : State id -> Theme.Density
 setDensity : Theme.Density -> State id -> State id
+
+-- Keeping the layout
+type Layout  -- opaque: no constructors are exposed
+layout : State id -> Layout
+setLayout : Layout -> State id -> State id
+encodeLayout : Layout -> Json.Encode.Value
+layoutDecoder : Json.Decode.Decoder Layout
 
 -- Basic attributes
 type Attribute id row msg  -- opaque: no constructors are exposed
@@ -185,6 +194,7 @@ minWidth : Int -> ColumnAttribute row msg
 alignRight : ColumnAttribute row msg
 alignCenter : ColumnAttribute row msg
 pinned : ColumnAttribute row msg
+pinnedEnd : ColumnAttribute row msg
 hiddenByDefault : ColumnAttribute row msg
 alwaysVisible : ColumnAttribute row msg
 wrap : ColumnAttribute row msg
@@ -494,8 +504,8 @@ the alphabetical order of text columns and the default CSV separator. Titles and
 everything else you pass in are your own text.
 
 **Layout.** The header and the totals row stay in view while the rows scroll
-(`maxHeight`, `fillHeight`), the first column can be `pinned` while the rest
-scrolls sideways, and columns keep their widths while the user pages (the layout
+(`maxHeight`, `fillHeight`), the leading columns can be `pinned` and the trailing
+ones `pinnedEnd` while the rest scrolls sideways, and columns keep their widths while the user pages (the layout
 is fixed: `width` sets a column's width and the other columns share the rest).
 Rows are single-line: long values are cut with an ellipsis and a tooltip, unless
 the column is set to `wrap`.
@@ -563,7 +573,7 @@ row is the height of the density, and the header and the totals stay in view. Do
 use `unpaged` for many rows: it turns every row into HTML.
 
 **Narrow places.** A table in a narrow card scrolls sideways, and a shadow at the
-edge shows that columns are cut off. Put the columns that matter first (the first can
+edge shows that columns are cut off. Put the columns that matter first (they can
 be `pinned`), give the others a `minWidth`, and leave out what people rarely need
 with `hiddenByDefault`; with `columnChooser` they can add it.
 
@@ -1110,6 +1120,31 @@ as if the user had ticked it in the column chooser. Columns that are
 `alwaysVisible` ignore it, and the table always keeps at least one column on
 screen.
 
+### `columnOrder`
+
+```elm
+columnOrder : State id -> List ColumnId
+```
+
+The order of the columns that was set with `setColumnOrder` (or came with a
+`Layout`), by id; empty while the columns are in the order they are declared.
+
+### `setColumnOrder`
+
+```elm
+setColumnOrder : List ColumnId -> State id -> State id
+```
+
+Puts the columns in this order. The columns it names come first, in its order,
+and the ones it does not name follow in the order they are declared (so a column
+added later shows up at the end); ids the table does not have are ignored, and an
+empty list goes back to the declared order. The column chooser and the CSV export
+follow the same order. Pinned columns stay pinned only while they lead (or trail)
+in it.
+
+    model.table
+        |> Table.setColumnOrder [ Table.columnId "total", Table.columnId "customer" ]
+
 ### `columnWidth`
 
 ```elm
@@ -1150,6 +1185,71 @@ setDensity : Theme.Density -> State id -> State id
 
 Sets the row density, for example from a saved preference. It works whether
 or not `densityToggle` is shown.
+
+## Keeping the layout
+
+What the user made of the columns (which are shown, in what order, their widths) and the
+density, as one value to keep between visits or in a saved view. The query (sort,
+search, filters, page) is kept apart, with `query`.
+
+### `Layout`
+
+```elm
+type Layout  -- opaque: no constructors are exposed
+```
+
+The layout of a table: which columns the user showed or hid, their order, the
+widths they gave them, and the density. Opaque; keep it with `encodeLayout`, put it back with
+`setLayout`.
+
+### `layout`
+
+```elm
+layout : State id -> Layout
+```
+
+The layout the table has now.
+
+### `setLayout`
+
+```elm
+setLayout : Layout -> State id -> State id
+```
+
+Puts a kept layout back. It replaces the one the table has: a column the
+layout does not mention (one added since it was kept) is shown or hidden as
+declared (`hiddenByDefault`), comes after the ordered ones and has its declared
+width, and a column the layout
+mentions but the table no longer has is ignored. The query, the selection and
+the page are left alone.
+
+    Table.setLayout saved model.table
+
+### `encodeLayout`
+
+```elm
+encodeLayout : Layout -> Json.Encode.Value
+```
+
+A layout as JSON, to keep where the application keeps its things. The object
+has a version, `"v": 1`, and the columns are written by their name
+(`columnName`):
+
+    {"v":1,"visibility":{"email":false},"order":["customer","id"],"widths":{"customer":260},"density":"compact"}
+
+### `layoutDecoder`
+
+```elm
+layoutDecoder : Json.Decode.Decoder Layout
+```
+
+Reads what `encodeLayout` wrote. Like `queryDecoder` it is made for text kept a
+long time: a missing field takes the table's default (every column as declared,
+normal density), a field it does not know is ignored, an entry of the wrong type is
+left out, a width is kept between 24 and 960 pixels, and a version newer than 1 is
+refused.
+
+    Decode.decodeString Table.layoutDecoder text
 
 ## Basic attributes
 
@@ -1993,9 +2093,39 @@ centered.
 pinned : ColumnAttribute row msg
 ```
 
-Keeps the column in view while the table scrolls sideways. Only the first
-visible column can be pinned (on any other column this does nothing); the
-selection and expand columns, if there are any, stay with it.
+Keeps the column at the start while the table scrolls sideways. The
+leading visible columns that are `pinned` stay, and the selection and expand
+columns, if there are any, stay with them; a pinned column after one that
+scrolls scrolls too. When more than one column is pinned, every one but the
+last keeps its `width` (or its minimum) instead of sharing the free space,
+so that they sit exactly side by side. At least one column is always left to
+scroll: if every visible column is pinned, the last one scrolls.
+
+In a narrow table (a phone, a side panel) pinned columns scroll with the rest,
+or there would be no room left for the others.
+
+### `pinnedEnd`
+
+```elm
+pinnedEnd : ColumnAttribute row msg
+```
+
+Keeps the column at the end while the table scrolls sideways, next to the
+row menu if there is one: a status or a total people need beside every row.
+The trailing visible columns that are `pinnedEnd` stay, as with [`pinned`](#pinned)
+at the start (every one but the first keeps its width), and at least one column is
+always left to scroll between the two: if the run would take every column that is
+not pinned at the start, its first column scrolls.
+A column is either `pinned` or `pinnedEnd`: the last one given wins.
+
+    Table.view TableMsg
+        [ Table.columns
+            [ Table.text customer "Customer" .customer [ Table.pinned ]
+            , Table.text city "City" .city []
+            , Table.money total "Total" .total [ Table.pinnedEnd ]
+            ]
+        ]
+        model.table
 
 ### `hiddenByDefault`
 

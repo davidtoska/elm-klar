@@ -85,6 +85,32 @@ suite =
                         |> Decode.decodeString SavedViews.decoder
                         |> Result.map (\back -> { back | query = Maybe.map (\q -> { q | page = 1 }) back.query })
                         |> Expect.equal (Ok { saved | query = Just { fullQuery | page = 1 } })
+            , test "a view with a table layout comes back with it" <|
+                \_ ->
+                    let
+                        layout =
+                            Table.init "orders"
+                                |> Table.setColumnVisible (Table.columnId "city") False
+                                |> Table.setColumnWidth (Table.columnId "customer") (Just 260)
+                                |> Table.layout
+
+                        saved =
+                            SavedViews.savedView "Wide" Rule.emptyGroup |> SavedViews.withLayout layout
+                    in
+                    Encode.encode 0 (SavedViews.encode saved)
+                        |> Decode.decodeString SavedViews.decoder
+                        |> Result.map (.layout >> Maybe.map (\back -> Table.setLayout back (Table.init "orders")) >> Maybe.map (Table.columnWidth (Table.columnId "customer")))
+                        |> Expect.equal (Ok (Just (Just 260)))
+            , test "a view kept before layouts existed has none" <|
+                \_ ->
+                    Decode.decodeString SavedViews.decoder ("{\"v\":1,\"name\":\"Old\",\"rule\":" ++ Encode.encode 0 (Rule.encode Rule.emptyGroup) ++ "}")
+                        |> Result.map (.layout >> (==) Nothing)
+                        |> Expect.equal (Ok True)
+            , test "a layout that cannot be read is left out, the view stays" <|
+                \_ ->
+                    Decode.decodeString SavedViews.decoder ("{\"v\":1,\"name\":\"Odd\",\"layout\":{\"v\":9},\"rule\":" ++ Encode.encode 0 (Rule.encode Rule.emptyGroup) ++ "}")
+                        |> Result.map (\back -> ( back.name, back.layout == Nothing ))
+                        |> Expect.equal (Ok ( "Odd", True ))
             , test "a query keeps its page and size when it is encoded on its own" <|
                 \_ ->
                     Encode.encode 0 (Table.encodeQuery fullQuery)

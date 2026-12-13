@@ -3,6 +3,7 @@ module Klar.Table.View exposing (view)
 {-| Composition of the table toolbar, frame, rows and footer behind Klar.Table.
 -}
 
+import Array exposing (Array)
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
@@ -18,7 +19,8 @@ import Klar.Table.DomIds exposing (scrollDomId)
 import Klar.Table.Footer exposing (viewFoot, viewFooter)
 import Klar.Table.Header exposing (viewHead)
 import Klar.Table.Identity exposing (isJust)
-import Klar.Table.Layout exposing (activeRowHidden, activeRowRequested, fixedWidth, hasFocusableContent, isTreegrid, scrollVars, tableMinWidth, viewColgroup)
+import Klar.Table.Layout exposing (activeRowHidden, activeRowRequested, fixedWidth, hasFocusableContent, isTreegrid, pinCounts, pinOffsets, scrollVars, tableMinWidth, viewColgroup)
+import Klar.Table.Order as Order
 import Klar.Table.Processing exposing (process)
 import Klar.Table.Selection exposing (selectionTotal)
 import Klar.Table.State exposing (page, pageSize)
@@ -36,9 +38,13 @@ view toMsg attributes (State model) =
 
         allColumns =
             List.map (\(Column col) -> col) config.columns
+                |> Order.arrange model.order
 
         visible =
             visibleColumns model allColumns
+
+        pins =
+            pinCounts visible
 
         data =
             process config model allColumns visible
@@ -98,6 +104,9 @@ view toMsg attributes (State model) =
                 |> List.map Tuple.first
 
         ctx =
+            { unpinned | pinOffsets = pinOffsets unpinned }
+
+        unpinned =
             { toMsg = toMsg
             , config = config
             , model = model
@@ -122,13 +131,10 @@ view toMsg attributes (State model) =
             , hasSelect = hasSelect
             , hasExpand = hasExpand
             , hasMenu = hasMenu
-            , pinnedFirst =
-                case visible of
-                    first :: _ ->
-                        first.pinned
-
-                    [] ->
-                        False
+            , pinStart = pins.start
+            , pinEnd = pins.end
+            , pinEndFrom = List.length visible - pins.end
+            , pinOffsets = Array.empty
             , colCount =
                 List.length visible
                     + (if hasSelect then
@@ -180,8 +186,13 @@ view toMsg attributes (State model) =
 
               else
                 ""
-            , if ctx.pinnedFirst then
+            , if ctx.pinStart > 0 then
                 "klar-table--pinned"
+
+              else
+                ""
+            , if ctx.pinEnd > 0 then
+                "klar-table--pinned-end"
 
               else
                 ""
@@ -220,6 +231,7 @@ view toMsg attributes (State model) =
 
         -- "3 selected" when the selection changes; always there, so that the first
         -- selection is announced too, and empty when nothing is selected
+        -- klar-live: verified hasSelect is set by the table configuration and does not change while the table is on screen
         , Internal.viewIf hasSelect
             (Html.div [ Internal.cls [ "klar-sr-only" ], Attr.attribute "aria-live" "polite", Attr.id (model.id ++ "-selection-status") ]
                 [ Html.text

@@ -390,7 +390,7 @@ viewRow ctx index row key expanded =
             }
 
         pinClass =
-            if ctx.pinnedFirst then
+            if ctx.pinStart > 0 then
                 "klar-table__cell--pinned"
 
             else

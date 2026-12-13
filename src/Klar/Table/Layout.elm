@@ -3,6 +3,7 @@ module Klar.Table.Layout exposing (..)
 {-| Shared table geometry, column sizing, pinned cells and accessibility attributes.
 -}
 
+import Array exposing (Array)
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -117,26 +118,41 @@ flexibleShare ctx =
 
 
 {-| What the sticky columns cover of the scroll area at the table's narrowest:
-the pinned first column with the select and expand columns before it, and the
-row menu at the other edge. Given to the scroll area as scroll padding, so
+the pinned columns at the start with the select and expand columns before them,
+and the columns pinned at the end with the row menu after them. Given to the scroll area as scroll padding, so
 that the browser moves a control that got focus (Tab, Shift+Tab) clear of
 them instead of leaving it underneath.
 -}
 scrollVars : Ctx row msg -> List ( String, String )
 scrollVars ctx =
     let
-        coveredLeft =
-            case ctx.visible of
-                first :: _ ->
-                    if ctx.pinnedFirst then
-                        pinLeft ctx
-                            + (case fixedWidth ctx first of
-                                Just px ->
-                                    px
+        coveredWidth index col =
+            pinOffset ctx index
+                + (case fixedWidth ctx col of
+                    Just px ->
+                        px
 
-                                Nothing ->
-                                    flexibleShare ctx
-                              )
+                    Nothing ->
+                        flexibleShare ctx
+                  )
+
+        coveredLeft =
+            case List.drop (ctx.pinStart - 1) ctx.visible of
+                inner :: _ ->
+                    if ctx.pinStart > 0 then
+                        coveredWidth (ctx.pinStart - 1) inner
+
+                    else
+                        0
+
+                [] ->
+                    0
+
+        coveredRight =
+            case List.drop ctx.pinEndFrom ctx.visible of
+                inner :: _ ->
+                    if ctx.pinEnd > 0 then
+                        coveredWidth ctx.pinEndFrom inner
 
                     else
                         0
@@ -162,6 +178,11 @@ scrollVars ctx =
             []
         , if ctx.hasMenu then
             [ ( "--_menu-w", Internal.px menuWidth ) ]
+
+          else
+            []
+        , if coveredRight > 0 then
+            [ ( "--_pin-end-w", Internal.px coveredRight ) ]
 
           else
             []
@@ -213,7 +234,17 @@ fixedWidth : Ctx row msg -> ColumnConfig row msg -> Maybe Int
 fixedWidth ctx col =
     Resize.drawn (resizeFloor col)
         (Dict.get col.id ctx.model.widths)
-        (Maybe.map (max (headerWidth col)) col.width)
+        (case col.width of
+            Just declared ->
+                Just (max (headerWidth col) declared)
+
+            Nothing ->
+                if holdsWidth ctx col then
+                    Just (flexibleMinWidth col)
+
+                else
+                    Nothing
+        )
 
 
 {-| The width a column has now, as far as the table knows: a column that shares
@@ -307,7 +338,7 @@ pinLeft ctx =
 
 systemPinStyle : Ctx row msg -> Int -> Html.Attribute msg
 systemPinStyle ctx left =
-    if ctx.pinnedFirst then
+    if ctx.pinStart > 0 then
         Internal.styleVars [ ( "--_pin-left", Internal.px left ) ]
 
     else
@@ -344,7 +375,7 @@ systemCells : Ctx row msg -> (String -> List (Html msg)) -> List (Html msg)
 systemCells ctx content =
     let
         pinClass =
-            if ctx.pinnedFirst then
+            if ctx.pinStart > 0 then
                 "klar-table__cell--pinned"
 
             else
@@ -395,11 +426,7 @@ dataCellClasses ctx index col =
 
       else
         ""
-    , if index == 0 && ctx.pinnedFirst then
-        "klar-table__cell--pinned klar-table__cell--pin-edge"
-
-      else
-        ""
+    , pinClasses ctx index
     ]
 
 
@@ -427,10 +454,159 @@ isTreegrid ctx =
     ctx.interactiveRows && ctx.hasExpand
 
 
-pinStyle : Ctx row msg -> Int -> Html.Attribute msg
-pinStyle ctx index =
-    if index == 0 && ctx.pinnedFirst then
-        Internal.styleVars [ ( "--_pin-left", Internal.px (pinLeft ctx) ) ]
+{-| Where a data column is pinned, by its index among the visible columns.
+-}
+pinSide : Ctx row msg -> Int -> Maybe PinSide
+pinSide ctx index =
+    if index < ctx.pinStart then
+        Just PinStart
+
+    else if index >= ctx.pinEndFrom then
+        Just PinEnd
 
     else
-        Internal.noAttr
+        Nothing
+
+
+type PinSide
+    = PinStart
+    | PinEnd
+
+
+{-| How many leading visible columns stay at the start (`pinned`) and how many
+trailing ones at the end (`pinnedEnd`). Only an unbroken run counts: a pinned
+column after one that scrolls scrolls too. At least one column is left to
+scroll: the innermost column of a run that would take them all scrolls.
+-}
+pinCounts : List (ColumnConfig row msg) -> { start : Int, end : Int }
+pinCounts visible =
+    let
+        count =
+            List.length visible
+
+        start =
+            if count > 1 then
+                min (count - 1) (leadingCount .pinned visible)
+
+            else
+                leadingCount .pinned visible
+
+        rest =
+            List.drop start visible
+
+        end =
+            leadingCount .pinnedEnd (List.reverse rest)
+    in
+    { start = start
+    , end = max 0 (min end (List.length rest - 1))
+    }
+
+
+leadingCount : (a -> Bool) -> List a -> Int
+leadingCount test items =
+    case items of
+        first :: others ->
+            if test first then
+                1 + leadingCount test others
+
+            else
+                0
+
+        [] ->
+            0
+
+
+{-| A pinned column that has another pinned column on its inner side must keep
+one width, so that the offset of the next one is exact: the width it is given,
+else its minimum. The innermost pinned column of each side may share the free
+space as before, since no offset depends on it.
+-}
+holdsWidth : Ctx row msg -> ColumnConfig row msg -> Bool
+holdsWidth ctx col =
+    let
+        count =
+            List.length ctx.visible
+
+        outerStart =
+            List.take (ctx.pinStart - 1) ctx.visible
+
+        outerEnd =
+            if ctx.pinEnd > 1 then
+                List.drop (count - ctx.pinEnd + 1) ctx.visible
+
+            else
+                []
+    in
+    List.any (\other -> other.id == col.id) (outerStart ++ outerEnd)
+
+
+{-| The offset of a pinned cell from its edge: the system columns and the pinned
+columns between it and the edge. Worked out once per view (`pinOffsets`), not for
+every cell.
+-}
+pinOffset : Ctx row msg -> Int -> Int
+pinOffset ctx index =
+    Array.get index ctx.pinOffsets |> Maybe.withDefault 0
+
+
+{-| The offset of every visible column from its edge, 0 for those that scroll.
+-}
+pinOffsets : Ctx row msg -> Array Int
+pinOffsets ctx =
+    let
+        widths =
+            List.map (currentWidth ctx) ctx.visible
+
+        fromStart =
+            List.take ctx.pinStart widths
+                |> List.foldl (\px ( offset, acc ) -> ( offset + px, offset :: acc )) ( pinLeft ctx, [] )
+                |> Tuple.second
+                |> List.reverse
+
+        menu =
+            if ctx.hasMenu then
+                menuWidth
+
+            else
+                0
+
+        fromEnd =
+            List.drop ctx.pinEndFrom widths
+                |> List.foldr (\px ( offset, acc ) -> ( offset + px, offset :: acc )) ( menu, [] )
+                |> Tuple.second
+    in
+    Array.fromList (fromStart ++ List.repeat (ctx.pinEndFrom - ctx.pinStart) 0 ++ fromEnd)
+
+
+pinClasses : Ctx row msg -> Int -> String
+pinClasses ctx index =
+    case pinSide ctx index of
+        Just PinStart ->
+            if index == ctx.pinStart - 1 then
+                "klar-table__cell--pinned klar-table__cell--pin-edge"
+
+            else
+                "klar-table__cell--pinned"
+
+        Just PinEnd ->
+            if index == ctx.pinEndFrom then
+                "klar-table__cell--pinned-end klar-table__cell--pin-edge-end"
+
+            else
+                "klar-table__cell--pinned-end"
+
+        Nothing ->
+            ""
+
+
+pinStyle : Ctx row msg -> Int -> Html.Attribute msg
+pinStyle ctx index =
+    case pinSide ctx index of
+        Just PinStart ->
+            Internal.styleVars [ ( "--_pin-left", Internal.px (pinOffset ctx index) ) ]
+
+        Just PinEnd ->
+            Internal.styleVars [ ( "--_pin-right", Internal.px (pinOffset ctx index) ) ]
+
+        Nothing ->
+            Internal.noAttr

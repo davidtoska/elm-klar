@@ -4,7 +4,8 @@ module Klar.Table exposing
     , ColumnId, columnId, columnName
     , Query, Direction(..), Filter(..), query, setQuery, encodeQuery, queryDecoder, sort, setSort, page, setPage, pageSize, setPageSize, search, setSearch, filters, setFilter, clearFilters
     , Selection(..), selection, selectedIds, selectedCount, isSelected, select, deselect, setSelectedIds, clearSelection, dropAllMatching
-    , expandedIds, isExpanded, expand, collapse, toggle, setExpandedIds, collapseAll, isColumnVisible, setColumnVisible, columnWidth, setColumnWidth, density, setDensity
+    , expandedIds, isExpanded, expand, collapse, toggle, setExpandedIds, collapseAll, isColumnVisible, setColumnVisible, columnOrder, setColumnOrder, columnWidth, setColumnWidth, density, setDensity
+    , Layout, layout, setLayout, encodeLayout, layoutDecoder
     , Attribute, columns, remote, rowId, rowLabel, server, ariaLabel, locale, settings
     , searchable, searchPlaceholder, searchDebounce, rowFilter, activeExternalFilters, onResetFilters, multiSort
     , selectable, bulkActions, rowActions, onRowClick, currentRow, expandedRow, rowTone, rowDisabled
@@ -13,7 +14,7 @@ module Klar.Table exposing
     , pageSizes, rangeText, unpaged, virtual, resizable, zebra, maxHeight, fillHeight
     , Rows, prepareRows, rowsArray, remotePrepared
     , Column, text, int, float, money, date, maybeDate, badge, status, bool, custom, actions
-    , ColumnAttribute, width, minWidth, alignRight, alignCenter, pinned, hiddenByDefault, alwaysVisible, wrap, noTooltip, cell, hint
+    , ColumnAttribute, width, minWidth, alignRight, alignCenter, pinned, pinnedEnd, hiddenByDefault, alwaysVisible, wrap, noTooltip, cell, hint
     , sortText, sortNumber, sortMaybeNumber, sortDate, sortWith, unsortable
     , notSearchable, includeInSearch, exportAs, notExported
     , filterText, filterSelect, filterOptions, filterValue, filterRange
@@ -293,8 +294,8 @@ the alphabetical order of text columns and the default CSV separator. Titles and
 everything else you pass in are your own text.
 
 **Layout.** The header and the totals row stay in view while the rows scroll
-(`maxHeight`, `fillHeight`), the first column can be `pinned` while the rest
-scrolls sideways, and columns keep their widths while the user pages (the layout
+(`maxHeight`, `fillHeight`), the leading columns can be `pinned` and the trailing
+ones `pinnedEnd` while the rest scrolls sideways, and columns keep their widths while the user pages (the layout
 is fixed: `width` sets a column's width and the other columns share the rest).
 Rows are single-line: long values are cut with an ellipsis and a tooltip, unless
 the column is set to `wrap`.
@@ -362,7 +363,7 @@ row is the height of the density, and the header and the totals stay in view. Do
 use `unpaged` for many rows: it turns every row into HTML.
 
 **Narrow places.** A table in a narrow card scrolls sideways, and a shadow at the
-edge shows that columns are cut off. Put the columns that matter first (the first can
+edge shows that columns are cut off. Put the columns that matter first (they can
 be `pinned`), give the others a `minWidth`, and leave out what people rarely need
 with `hiddenByDefault`; with `columnChooser` they can add it.
 
@@ -420,7 +421,16 @@ a saved view.
 
 # Expanded rows, columns and density
 
-@docs expandedIds, isExpanded, expand, collapse, toggle, setExpandedIds, collapseAll, isColumnVisible, setColumnVisible, columnWidth, setColumnWidth, density, setDensity
+@docs expandedIds, isExpanded, expand, collapse, toggle, setExpandedIds, collapseAll, isColumnVisible, setColumnVisible, columnOrder, setColumnOrder, columnWidth, setColumnWidth, density, setDensity
+
+
+# Keeping the layout
+
+What the user made of the columns (which are shown, in what order, their widths) and the
+density, as one value to keep between visits or in a saved view. The query (sort,
+search, filters, page) is kept apart, with `query`.
+
+@docs Layout, layout, setLayout, encodeLayout, layoutDecoder
 
 
 # Basic attributes
@@ -468,7 +478,7 @@ rows" at the top).
 
 # Column layout and content
 
-@docs ColumnAttribute, width, minWidth, alignRight, alignCenter, pinned, hiddenByDefault, alwaysVisible, wrap, noTooltip, cell, hint
+@docs ColumnAttribute, width, minWidth, alignRight, alignCenter, pinned, pinnedEnd, hiddenByDefault, alwaysVisible, wrap, noTooltip, cell, hint
 
 
 # Column sorting
@@ -511,6 +521,7 @@ import Klar.Table.Config as Config
 import Klar.Table.Index as Index exposing (Index)
 import Klar.Table.Query as Query
 import Klar.Table.Rows as Rows
+import Klar.Table.Saved as Saved
 import Klar.Table.Selection as Selection
 import Klar.Table.State as State
 import Klar.Table.Types as Types
@@ -791,6 +802,62 @@ setDensity arg1 arg2 =
     fromCoreState (State.setDensity arg1 (unwrapState arg2))
 
 
+{-| The layout of a table: which columns the user showed or hid, their order, the
+widths they gave them, and the density. Opaque; keep it with `encodeLayout`, put it back with
+`setLayout`.
+-}
+type Layout
+    = Layout Saved.Layout
+
+
+{-| The layout the table has now.
+-}
+layout : State id -> Layout
+layout (State model) =
+    Layout (Saved.fromModel model)
+
+
+{-| Puts a kept layout back. It replaces the one the table has: a column the
+layout does not mention (one added since it was kept) is shown or hidden as
+declared (`hiddenByDefault`), comes after the ordered ones and has its declared
+width, and a column the layout
+mentions but the table no longer has is ignored. The query, the selection and
+the page are left alone.
+
+    Table.setLayout saved model.table
+
+-}
+setLayout : Layout -> State id -> State id
+setLayout (Layout saved) (State model) =
+    State (Saved.apply saved model)
+
+
+{-| A layout as JSON, to keep where the application keeps its things. The object
+has a version, `"v": 1`, and the columns are written by their name
+(`columnName`):
+
+    {"v":1,"visibility":{"email":false},"order":["customer","id"],"widths":{"customer":260},"density":"compact"}
+
+-}
+encodeLayout : Layout -> Encode.Value
+encodeLayout (Layout saved) =
+    Saved.encode saved
+
+
+{-| Reads what `encodeLayout` wrote. Like `queryDecoder` it is made for text kept a
+long time: a missing field takes the table's default (every column as declared,
+normal density), a field it does not know is ignored, an entry of the wrong type is
+left out, a width is kept between 24 and 960 pixels, and a version newer than 1 is
+refused.
+
+    Decode.decodeString Table.layoutDecoder text
+
+-}
+layoutDecoder : Decoder Layout
+layoutDecoder =
+    Decode.map Layout Saved.decoder
+
+
 {-| What is selected, as a `Selection`. In client mode `selectedIds` is enough; in
 server mode check this one for `AllMatching`.
 -}
@@ -969,6 +1036,30 @@ setColumnVisible arg1 arg2 arg3 =
     fromCoreState (State.setColumnVisible (unwrapColumnId arg1) arg2 (unwrapState arg3))
 
 
+{-| The order of the columns that was set with `setColumnOrder` (or came with a
+`Layout`), by id; empty while the columns are in the order they are declared.
+-}
+columnOrder : State id -> List ColumnId
+columnOrder arg1 =
+    List.map fromCoreColumnId (State.columnOrder (unwrapState arg1))
+
+
+{-| Puts the columns in this order. The columns it names come first, in its order,
+and the ones it does not name follow in the order they are declared (so a column
+added later shows up at the end); ids the table does not have are ignored, and an
+empty list goes back to the declared order. The column chooser and the CSV export
+follow the same order. Pinned columns stay pinned only while they lead (or trail)
+in it.
+
+    model.table
+        |> Table.setColumnOrder [ Table.columnId "total", Table.columnId "customer" ]
+
+-}
+setColumnOrder : List ColumnId -> State id -> State id
+setColumnOrder arg1 arg2 =
+    fromCoreState (State.setColumnOrder (List.map unwrapColumnId arg1) (unwrapState arg2))
+
+
 {-| The width in pixels that the user gave the column with this id by resizing it
 (see `resizable`), or `Nothing` when it has its declared width. Keep it with
 `setColumnWidth` to remember the user's column widths.
@@ -1022,7 +1113,7 @@ type Msg
     | DensityChanged Density
     | ColumnToggled String Bool
     | ColumnsReset
-    | ResizeStarted String Int Bool Float Int
+    | ResizeStarted String Int Bool Bool Float Int
     | ResizeMoved Float
     | ResizeEnded
     | ResizeCancelled
@@ -1254,13 +1345,44 @@ alignCenter =
     fromCoreColumnAttribute Columns.alignCenter
 
 
-{-| Keeps the column in view while the table scrolls sideways. Only the first
-visible column can be pinned (on any other column this does nothing); the
-selection and expand columns, if there are any, stay with it.
+{-| Keeps the column at the start while the table scrolls sideways. The
+leading visible columns that are `pinned` stay, and the selection and expand
+columns, if there are any, stay with them; a pinned column after one that
+scrolls scrolls too. When more than one column is pinned, every one but the
+last keeps its `width` (or its minimum) instead of sharing the free space,
+so that they sit exactly side by side. At least one column is always left to
+scroll: if every visible column is pinned, the last one scrolls.
+
+In a narrow table (a phone, a side panel) pinned columns scroll with the rest,
+or there would be no room left for the others.
+
 -}
 pinned : ColumnAttribute row msg
 pinned =
     fromCoreColumnAttribute Columns.pinned
+
+
+{-| Keeps the column at the end while the table scrolls sideways, next to the
+row menu if there is one: a status or a total people need beside every row.
+The trailing visible columns that are `pinnedEnd` stay, as with [`pinned`](#pinned)
+at the start (every one but the first keeps its width), and at least one column is
+always left to scroll between the two: if the run would take every column that is
+not pinned at the start, its first column scrolls.
+A column is either `pinned` or `pinnedEnd`: the last one given wins.
+
+    Table.view TableMsg
+        [ Table.columns
+            [ Table.text customer "Customer" .customer [ Table.pinned ]
+            , Table.text city "City" .city []
+            , Table.money total "Total" .total [ Table.pinnedEnd ]
+            ]
+        ]
+        model.table
+
+-}
+pinnedEnd : ColumnAttribute row msg
+pinnedEnd =
+    fromCoreColumnAttribute Columns.pinnedEnd
 
 
 {-| The column starts hidden. The user can show it in the column chooser (see
@@ -2281,8 +2403,8 @@ unwrapMsg msg =
         ColumnsReset ->
             Types.ColumnsReset
 
-        ResizeStarted arg1 arg2 arg3 arg4 arg5 ->
-            Types.ResizeStarted arg1 arg2 arg3 arg4 arg5
+        ResizeStarted arg1 arg2 arg3 arg4 arg5 arg6 ->
+            Types.ResizeStarted arg1 arg2 arg3 arg4 arg5 arg6
 
         ResizeMoved arg1 ->
             Types.ResizeMoved arg1
@@ -2408,8 +2530,8 @@ fromCoreMsg msg =
         Types.ColumnsReset ->
             ColumnsReset
 
-        Types.ResizeStarted arg1 arg2 arg3 arg4 arg5 ->
-            ResizeStarted arg1 arg2 arg3 arg4 arg5
+        Types.ResizeStarted arg1 arg2 arg3 arg4 arg5 arg6 ->
+            ResizeStarted arg1 arg2 arg3 arg4 arg5 arg6
 
         Types.ResizeMoved arg1 ->
             ResizeMoved arg1

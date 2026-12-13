@@ -66,6 +66,7 @@ type alias Model =
     , selection : Picked
     , expanded : Set String
     , visibility : Dict String Bool
+    , order : List String
     , density : Density
     , popup : Popup
     , optionQuery : String
@@ -115,6 +116,9 @@ type alias Resizing =
     , startWidth : Int
     , minWidth : Int
     , touch : Bool
+
+    -- the handle is on the start edge (a column pinned at the end): moving left widens
+    , fromStart : Bool
     , moved : Bool
     , before : Maybe Int
     }
@@ -159,7 +163,7 @@ type Msg
     | DensityChanged Density
     | ColumnToggled String Bool
     | ColumnsReset
-    | ResizeStarted String Int Bool Float Int
+    | ResizeStarted String Int Bool Bool Float Int
     | ResizeMoved Float
     | ResizeEnded
     | ResizeCancelled
@@ -194,6 +198,7 @@ type alias ColumnConfig row msg =
     , width : Maybe Int
     , minWidth : Int
     , pinned : Bool
+    , pinnedEnd : Bool
     , hiddenByDefault : Bool
     , hideable : Bool
     , wrap : Bool
@@ -360,7 +365,10 @@ type alias Ctx row msg =
     , hasSelect : Bool
     , hasExpand : Bool
     , hasMenu : Bool
-    , pinnedFirst : Bool
+    , pinStart : Int
+    , pinEnd : Int
+    , pinEndFrom : Int
+    , pinOffsets : Array Int
     , colCount : Int
     , interactiveRows : Bool
     , activeRow : Int
