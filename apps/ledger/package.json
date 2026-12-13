@@ -1,0 +1,10 @@
+{
+  "name": "ledger",
+  "private": true,
+  "scripts": {
+    "build": "elm make src/Main.elm --optimize --output=public/main.js",
+    "start": "npm run build && node scripts/run.mjs",
+    "test": "node scripts/run.mjs --test",
+    "verify": "npm run build && npm test"
+  }
+}

@@ -1,0 +1,162 @@
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"net/url"
+	"path/filepath"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+// querier is what both *sql.DB and *sql.Tx offer; handlers read through it.
+type querier interface {
+	Exec(query string, args ...any) (sql.Result, error)
+	Query(query string, args ...any) (*sql.Rows, error)
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+type Store struct {
+	db *sql.DB
+}
+
+// migrations are applied in order, once each, and recorded in schema_migrations.
+var migrations = []struct {
+	version int
+	name    string
+	sql     string
+}{
+	{1, "core", `
+CREATE TABLE users(
+  id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, role TEXT NOT NULL,
+  salt BLOB NOT NULL, hash BLOB NOT NULL, driver_id INTEGER, created_at TEXT NOT NULL);
+CREATE TABLE sessions(
+  token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL, expires_at TEXT NOT NULL);
+CREATE TABLE depots(
+  id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, city TEXT NOT NULL);
+CREATE TABLE vehicles(
+  id INTEGER PRIMARY KEY, plate TEXT NOT NULL UNIQUE, depot_id INTEGER NOT NULL REFERENCES depots(id),
+  kind TEXT NOT NULL, capacity_kg INTEGER NOT NULL, status TEXT NOT NULL,
+  odometer_km INTEGER NOT NULL, next_service_on TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX vehicles_depot ON vehicles(depot_id);
+CREATE INDEX vehicles_status ON vehicles(status);
+CREATE TABLE maintenance(
+  id INTEGER PRIMARY KEY, vehicle_id INTEGER NOT NULL REFERENCES vehicles(id),
+  kind TEXT NOT NULL, due_on TEXT NOT NULL, done_on TEXT, note TEXT NOT NULL DEFAULT '');
+CREATE INDEX maintenance_vehicle ON maintenance(vehicle_id);
+CREATE TABLE drivers(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, licence TEXT NOT NULL, phone TEXT NOT NULL,
+  depot_id INTEGER NOT NULL REFERENCES depots(id), active INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX drivers_depot ON drivers(depot_id);
+CREATE TABLE routes(
+  id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, depot_id INTEGER NOT NULL REFERENCES depots(id),
+  driver_id INTEGER NOT NULL REFERENCES drivers(id), vehicle_id INTEGER NOT NULL REFERENCES vehicles(id),
+  planned_on TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE INDEX routes_day ON routes(planned_on, depot_id);
+CREATE INDEX routes_driver ON routes(driver_id, planned_on);
+CREATE INDEX routes_vehicle ON routes(vehicle_id, planned_on);
+CREATE TABLE shifts(
+  id INTEGER PRIMARY KEY, driver_id INTEGER NOT NULL REFERENCES drivers(id),
+  vehicle_id INTEGER NOT NULL REFERENCES vehicles(id), route_id INTEGER REFERENCES routes(id),
+  starts_at TEXT NOT NULL, ends_at TEXT NOT NULL);
+CREATE INDEX shifts_start ON shifts(starts_at);
+CREATE TABLE orders(
+  id INTEGER PRIMARY KEY, number TEXT NOT NULL UNIQUE, customer TEXT NOT NULL, address TEXT NOT NULL,
+  city TEXT NOT NULL, depot_id INTEGER NOT NULL REFERENCES depots(id), status TEXT NOT NULL,
+  window_start TEXT NOT NULL, window_end TEXT NOT NULL, weight_kg INTEGER NOT NULL,
+  priority TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX orders_status ON orders(status);
+CREATE INDEX orders_depot ON orders(depot_id);
+CREATE INDEX orders_window ON orders(window_start);
+CREATE INDEX orders_customer ON orders(customer);
+CREATE TABLE stops(
+  id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL UNIQUE REFERENCES orders(id),
+  route_id INTEGER NOT NULL REFERENCES routes(id), seq INTEGER NOT NULL, status TEXT NOT NULL,
+  completed_at TEXT, on_time INTEGER, note TEXT NOT NULL DEFAULT '');
+CREATE INDEX stops_route ON stops(route_id, seq);
+CREATE INDEX stops_done ON stops(completed_at);
+CREATE TABLE exceptions(
+  id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id),
+  stop_id INTEGER REFERENCES stops(id), kind TEXT NOT NULL, status TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '', resolution TEXT NOT NULL DEFAULT '', reported_by TEXT NOT NULL,
+  created_at TEXT NOT NULL, resolved_at TEXT);
+CREATE INDEX exceptions_status ON exceptions(status, kind);
+CREATE INDEX exceptions_order ON exceptions(order_id);
+CREATE TABLE pod_files(
+  id INTEGER PRIMARY KEY, stop_id INTEGER NOT NULL REFERENCES stops(id), filename TEXT NOT NULL,
+  content_type TEXT NOT NULL, size INTEGER NOT NULL, path TEXT NOT NULL, uploaded_by TEXT NOT NULL,
+  created_at TEXT NOT NULL);
+CREATE INDEX pod_stop ON pod_files(stop_id);
+CREATE TABLE audit_log(
+  id INTEGER PRIMARY KEY, at TEXT NOT NULL, user_id INTEGER, user_name TEXT NOT NULL, role TEXT NOT NULL,
+  action TEXT NOT NULL, entity TEXT NOT NULL, entity_id INTEGER, detail TEXT NOT NULL DEFAULT '');
+CREATE INDEX audit_at ON audit_log(at);
+CREATE INDEX audit_entity ON audit_log(entity, entity_id);
+CREATE TABLE idempotency(
+  key TEXT PRIMARY KEY, scope TEXT NOT NULL, status INTEGER NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL);
+CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+`},
+}
+
+func openStore(path string) (*Store, error) {
+	if path != ":memory:" {
+		path = filepath.ToSlash(path)
+	}
+	query := url.Values{}
+	query.Add("_pragma", "busy_timeout(10000)")
+	query.Add("_pragma", "foreign_keys(1)")
+	query.Add("_pragma", "journal_mode(WAL)")
+	query.Add("_pragma", "synchronous(NORMAL)")
+	query.Set("_txlock", "immediate")
+	dsn := "file:" + path + "?" + query.Encode()
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(8)
+	s := &Store{db: db}
+	if err := s.migrate(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Store) migrate() error {
+	if _, err := s.db.Exec("CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)"); err != nil {
+		return err
+	}
+	for _, m := range migrations {
+		var found int
+		if err := s.db.QueryRow("SELECT COUNT(*) FROM schema_migrations WHERE version=?", m.version).Scan(&found); err != nil {
+			return err
+		}
+		if found > 0 {
+			continue
+		}
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(m.sql); err == nil {
+			_, err = tx.Exec("INSERT INTO schema_migrations(version,name,applied_at) VALUES(?,?,?)", m.version, m.name, time.Now().UTC().Format(time.RFC3339))
+		}
+		if err != nil {
+			tx.Rollback()
+			return fmt.Errorf("migration %d (%s): %w", m.version, m.name, err)
+		}
+		if err = tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) count(table string) int {
+	var n int
+	_ = s.db.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&n)
+	return n
+}

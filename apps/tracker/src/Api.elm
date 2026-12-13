@@ -1,0 +1,306 @@
+module Api exposing
+    ( Activity
+    , Comment
+    , Failure
+    , Issue
+    , IssueDetail
+    , Page
+    , Preferences
+    , Project
+    , Session
+    , Status
+    , User
+    , activityPageDecoder
+    , commentDecoder
+    , commentPageDecoder
+    , failureProblem
+    , get
+    , issueDetailDecoder
+    , issuePageDecoder
+    , projectsDecoder
+    , send
+    , sessionDecoder
+    , usersDecoder
+    )
+
+{-| The HTTP boundary: JSON decoders for the Go API and the one place where transport
+failures become `Remote.Problem`s. Writes carry an `Idempotency-Key`.
+-}
+
+import Dict exposing (Dict)
+import Http
+import Json.Decode as D exposing (Decoder)
+import Json.Encode as E
+import Klar.Remote as Remote
+
+
+type alias User =
+    { id : Int, name : String, email : String, role : String }
+
+
+type alias Preferences =
+    { locale : String, theme : String, density : String }
+
+
+type alias Session =
+    { user : User, preferences : Preferences }
+
+
+type alias Status =
+    { key : String, name : String, category : String }
+
+
+type alias Issue =
+    { id : Int
+    , key : String
+    , projectId : Int
+    , projectKey : String
+    , issueType : String
+    , title : String
+    , status : String
+    , statusName : String
+    , statusCategory : String
+    , priority : String
+    , estimate : Int
+    , assigneeName : String
+    , sprintName : String
+    , parentKey : String
+    , labels : List String
+    , dueDate : String
+    , version : Int
+    , updatedAt : String
+    }
+
+
+type alias IssueDetail =
+    { issue : Issue
+    , description : String
+    , reporterName : String
+    , createdAt : String
+    , startDate : String
+    , children : List Issue
+    , commentCount : Int
+    , workflow : List Status
+    }
+
+
+type alias Comment =
+    { id : Int, authorName : String, body : String, createdAt : String }
+
+
+type alias Activity =
+    { id : Int, actorName : String, kind : String, field : String, oldValue : String, newValue : String, at : String }
+
+
+type alias Project =
+    { id : Int, key : String, name : String, openCount : Int }
+
+
+type alias Page a =
+    { items : List a, total : Int, page : Int, pageSize : Int }
+
+
+type alias Failure =
+    { status : Int, code : String, message : String, fields : Dict String String }
+
+
+userDecoder : Decoder User
+userDecoder =
+    D.map4 User (D.field "id" D.int) (D.field "name" D.string) (D.field "email" D.string) (D.field "role" D.string)
+
+
+sessionDecoder : Decoder Session
+sessionDecoder =
+    D.map2 Session
+        (D.field "user" userDecoder)
+        (D.field "preferences" (D.map3 Preferences (D.field "locale" D.string) (D.field "theme" D.string) (D.field "density" D.string)))
+
+
+statusDecoder : Decoder Status
+statusDecoder =
+    D.map3 Status (D.field "key" D.string) (D.field "name" D.string) (D.field "category" D.string)
+
+
+issueDecoder : Decoder Issue
+issueDecoder =
+    D.succeed Issue
+        |> andMap (D.field "id" D.int)
+        |> andMap (D.field "key" D.string)
+        |> andMap (D.field "projectId" D.int)
+        |> andMap (D.field "projectKey" D.string)
+        |> andMap (D.field "type" D.string)
+        |> andMap (D.field "title" D.string)
+        |> andMap (D.field "status" D.string)
+        |> andMap (D.field "statusName" D.string)
+        |> andMap (D.field "statusCategory" D.string)
+        |> andMap (D.field "priority" D.string)
+        |> andMap (D.field "estimate" D.int)
+        |> andMap (D.field "assigneeName" D.string)
+        |> andMap (D.field "sprintName" D.string)
+        |> andMap (D.field "parentKey" D.string)
+        |> andMap (D.field "labels" (D.list D.string))
+        |> andMap (D.field "dueDate" D.string)
+        |> andMap (D.field "version" D.int)
+        |> andMap (D.field "updatedAt" D.string)
+
+
+andMap : Decoder a -> Decoder (a -> b) -> Decoder b
+andMap =
+    D.map2 (|>)
+
+
+pageDecoder : Decoder a -> Decoder (Page a)
+pageDecoder item =
+    D.map4 Page
+        (D.field "items" (D.list item))
+        (D.field "total" D.int)
+        (D.field "page" D.int)
+        (D.field "pageSize" D.int)
+
+
+issuePageDecoder : Decoder (Page Issue)
+issuePageDecoder =
+    pageDecoder issueDecoder
+
+
+issueDetailDecoder : Decoder IssueDetail
+issueDetailDecoder =
+    D.map8 IssueDetail
+        issueDecoder
+        (D.field "description" D.string)
+        (D.field "reporterName" D.string)
+        (D.field "createdAt" D.string)
+        (D.field "startDate" D.string)
+        (D.field "children" (D.list issueDecoder))
+        (D.field "commentCount" D.int)
+        (D.field "workflow" (D.list statusDecoder))
+
+
+commentDecoder : Decoder Comment
+commentDecoder =
+    D.map4 Comment (D.field "id" D.int) (D.field "authorName" D.string) (D.field "body" D.string) (D.field "createdAt" D.string)
+
+
+commentPageDecoder : Decoder (Page Comment)
+commentPageDecoder =
+    pageDecoder commentDecoder
+
+
+activityPageDecoder : Decoder (Page Activity)
+activityPageDecoder =
+    pageDecoder
+        (D.map7 Activity
+            (D.field "id" D.int)
+            (D.field "actorName" D.string)
+            (D.field "kind" D.string)
+            (D.field "field" D.string)
+            (D.field "oldValue" D.string)
+            (D.field "newValue" D.string)
+            (D.field "at" D.string)
+        )
+
+
+projectsDecoder : Decoder (List Project)
+projectsDecoder =
+    D.field "items"
+        (D.list
+            (D.map4 Project (D.field "id" D.int) (D.field "key" D.string) (D.field "name" D.string) (D.field "openCount" D.int))
+        )
+
+
+usersDecoder : Decoder (List User)
+usersDecoder =
+    D.field "items" (D.list userDecoder)
+
+
+get : String -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+get path decoder toMsg =
+    send { method = "GET", path = path, body = Nothing, key = Nothing } decoder toMsg
+
+
+{-| One request. `key` is the Idempotency-Key of a write; the same key repeats the same write.
+-}
+send : { method : String, path : String, body : Maybe E.Value, key : Maybe String } -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+send request decoder toMsg =
+    Http.request
+        { method = request.method
+        , headers =
+            Http.header "X-Tracker-Request" "1"
+                :: (case request.key of
+                        Just key ->
+                            [ Http.header "Idempotency-Key" key ]
+
+                        Nothing ->
+                            []
+                   )
+        , url = "/api/v1/" ++ request.path
+        , body = Maybe.map Http.jsonBody request.body |> Maybe.withDefault Http.emptyBody
+        , expect =
+            Http.expectStringResponse toMsg
+                (\response ->
+                    case response of
+                        Http.GoodStatus_ _ raw ->
+                            D.decodeString decoder raw
+                                |> Result.mapError (\_ -> Failure 0 "decode" "The reply could not be read." Dict.empty)
+
+                        Http.BadStatus_ metadata raw ->
+                            D.decodeString failureDecoder raw
+                                |> Result.withDefault (Failure metadata.statusCode "server" "The server could not complete this request." Dict.empty)
+                                |> (\failure -> Err { failure | status = metadata.statusCode })
+
+                        Http.Timeout_ ->
+                            Err (Failure 0 "timeout" "The reply timed out." Dict.empty)
+
+                        Http.NetworkError_ ->
+                            Err (Failure 0 "network" "The connection was interrupted." Dict.empty)
+
+                        Http.BadUrl_ _ ->
+                            Err (Failure 0 "url" "The request address was invalid." Dict.empty)
+                )
+        , timeout = Just 30000
+        , tracker = Nothing
+        }
+
+
+failureDecoder : Decoder Failure
+failureDecoder =
+    D.map3 (Failure 0)
+        (D.field "code" D.string)
+        (D.field "message" D.string)
+        (D.oneOf [ D.field "fields" (D.dict D.string), D.succeed Dict.empty ])
+
+
+failureProblem : Failure -> Remote.Problem
+failureProblem failure =
+    Remote.problem
+        (case failure.status of
+            401 ->
+                Remote.unauthorized
+
+            403 ->
+                Remote.forbidden
+
+            404 ->
+                Remote.notFound
+
+            409 ->
+                Remote.conflict
+
+            422 ->
+                Remote.validation
+
+            429 ->
+                Remote.tooManyRequests
+
+            0 ->
+                if failure.code == "timeout" then
+                    Remote.timeout
+
+                else
+                    Remote.network
+
+            _ ->
+                Remote.server
+        )
+        |> Remote.withCode failure.code
+        |> Remote.withDetail failure.message

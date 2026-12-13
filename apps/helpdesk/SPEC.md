@@ -1,0 +1,96 @@
+# Helpdesk: specification
+
+A customer support desk: tickets arrive in queues, agents work them against SLA timers, and
+team leads steer the work. The application is a Klar consumer (Elm client on the public
+modules only), a Go `net/http` server and SQLite. All data is synthetic.
+
+## Users and roles
+
+| Role | May |
+| --- | --- |
+| agent | Read everything. Create tickets, reply, add internal notes, apply macros, change status, priority and queue, take an unassigned ticket or release their own, rate a solved ticket, keep personal saved views. |
+| lead (team lead) | Everything an agent may, plus reassign any ticket, reopen closed tickets, edit macros and SLA policies, create tags, share saved views, read the audit log. |
+| admin | Everything a lead may, plus manage staff (create, change role, deactivate). Cannot demote or deactivate themselves. |
+
+Customers do not sign in. A customer's messages are recorded by staff (mail, chat, phone
+intake), and customer satisfaction (CSAT) is entered on the ticket after it is solved.
+
+## Screens (14)
+
+1. **Sign in**: email and password, demo shortcuts, server errors per field. (built)
+2. **Dashboard**: open, breached, at-risk and unassigned counts, first-response and
+   resolution compliance, CSAT, backlog and created/solved per day, load per queue and
+   per agent. (counts and queues built; charts next)
+3. **Ticket list**: server paging, sorting, filtering by status, priority, SLA, queue,
+   assignee, tag and text; the filters live in the address. (built)
+4. **Ticket detail**: conversation (Markdown), internal notes, reply form, quick actions,
+   macros, customer card, related tickets, history. (built; edit form and CSAT next)
+5. **New ticket**: create form with server field errors and an Idempotency-Key. (next)
+6. **My queue** (work queue): my tickets ordered by next SLA due, keyboard triage
+   (j/k, Enter, r, a, s). (next)
+7. **Saved views**: stored filters, personal and shared. (API done; client next)
+8. **Customers**: paged list with ticket counts. (API done)
+9. **Customer detail** with its tickets. (API done)
+10. **Organisations**: list and detail with plan and customers. (API done)
+11. **Macros**: list, edit, create, delete (lead). (API done)
+12. **SLA policies**: first-response and resolution targets per priority (lead). (API done)
+13. **Audit log**: who did what, when, filterable (lead). (API done)
+14. **Staff** (admin) and **Settings** (language, light/dark; built).
+
+Also: a search and command palette (`Ctrl+K`, API `/api/search`), and the Norwegian and
+English copy for every text.
+
+## Data model (SQLite)
+
+- `users` (role, hash, language, theme, active), `sessions` (token, expiry)
+- `queues`, `tags`, `organisations`, `customers`
+- `tickets`: subject, status (`new open pending solved closed`), priority
+  (`low normal high urgent`), queue, assignee (nullable), customer, channel, created and
+  updated times, `first_response_due`, `resolution_due`, `first_responded_at`,
+  `resolved_at`, `revision` (optimistic locking), `csat` and its comment
+- `ticket_tags`, `messages` (author kind customer/agent/system, `internal`, Markdown body)
+- `macros` (reply body with `{{customer.name}}`, `{{agent.name}}`, `{{ticket.id}}` and
+  actions: status, priority, tag, assign to me, internal)
+- `saved_views` (owner, name, filter query, shared)
+- `sla_policies` (per priority: minutes to first response, minutes to resolution)
+- `audit` (time, actor, action, entity, detail) and `idempotency` (key, scope, reply)
+- `schema_migrations` (versioned, applied in order at start)
+
+The seed is deterministic for a given time and size: 24 staff, 160 organisations, 2 400
+customers, 10 500 tickets and about 25 000 messages.
+
+## SLA rules
+
+Due times are fixed when a ticket is created and when its priority changes (created time
+plus the policy). A change to a policy applies to tickets created or re-prioritised
+afterwards. An active ticket (`new`, `open`, `pending`) is **breached** when the first
+response is overdue and unanswered, or the resolution is overdue; **at risk** when the first
+response falls due within the hour or the resolution within two hours. A solved or closed
+ticket is **met** or **missed**. The clock keeps running while a ticket is pending: pausing
+it is a later decision. A public agent reply stops the first-response clock; an internal
+note does not.
+
+## API conventions
+
+- JSON under `/api`; session cookie `hd_session` (HttpOnly, SameSite=Lax).
+- Lists answer `{ items, total, page, size }` with `page`, `size`, `sort`, `dir` and
+  per-list filters; an unknown sort or filter value is a 422 with a field message.
+- Every POST, PUT and DELETE carries an `Idempotency-Key`; sign-in is the one exception. A
+  repeat answers the first reply (`Idempotent-Replay: true`) and writes nothing; the same key
+  for another user or path is a 422; a failed request stores nothing.
+- Errors are `{ code, message, fields }`; `fields` is keyed by the JSON field name. A stale
+  `revision` is a 409 `conflict` with the current ticket.
+- Every write writes its audit row in the same transaction as the change.
+
+## Main journeys
+
+1. **Triage**: sign in as an agent, open the unassigned `new` tickets sorted by due time,
+   take one, reply, mark it pending or solved.
+2. **Breach hunting** (lead): open the "Breached SLA" view, reassign tickets to agents with
+   a light load, check the dashboard.
+3. **Macro**: apply "Refund issued" to a ticket: the reply is rendered with the customer's
+   name, the ticket is solved and tagged.
+4. **Conflict**: two agents edit one ticket; the second gets a 409 and sees the current
+   version.
+5. **Administer**: an admin adds an agent, a lead changes an SLA target, the audit log shows
+   both.

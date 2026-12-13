@@ -1,0 +1,1451 @@
+module Main exposing (main)
+
+{-| Helpdesk: customer support tickets with Klar, Elm, Go and SQLite.
+
+This slice: sign-in, the shell, the dashboard counts, the ticket list (server paging,
+sorting and filtering through `ServerList`), the ticket detail with its conversation, and
+the settings. The other screens are listed in SPEC.md.
+
+-}
+
+import Api
+import Browser
+import Browser.Navigation as Nav
+import Copy
+import Dict exposing (Dict)
+import Fmt
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Json.Decode as D
+import Json.Encode as E
+import Klar
+import Klar.Alert as Alert
+import Klar.AppShell as AppShell
+import Klar.Badge as Badge
+import Klar.Button as Button
+import Klar.Card as Card
+import Klar.Checkbox as Checkbox
+import Klar.DescriptionList as DescriptionList
+import Klar.EmptyState as EmptyState
+import Klar.FilterBar as FilterBar
+import Klar.Format as Format
+import Klar.Icon as Icon
+import Klar.Ids as Ids exposing (Ids)
+import Klar.Layout as Layout
+import Klar.Locale as Locale exposing (Locale)
+import Klar.Markdown as Markdown
+import Klar.Menu as Menu
+import Klar.PageHeader as PageHeader
+import Klar.PasswordInput as PasswordInput
+import Klar.Remote as Remote exposing (Remote)
+import Klar.RemoteView as RemoteView
+import Klar.Rule as Rule
+import Klar.SegmentedControl as SegmentedControl
+import Klar.ServerList as ServerList
+import Klar.Settings as Settings exposing (Settings)
+import Klar.SideNav as SideNav
+import Klar.Stat as Stat
+import Klar.Table as Table
+import Klar.Text as Text
+import Klar.TextArea as TextArea
+import Klar.TextInput as TextInput
+import Klar.Theme as Theme
+import Route exposing (Route(..))
+import Task
+import Time
+import Url exposing (Url)
+import Url.Builder as Builder
+
+
+
+-- MODEL
+
+
+type Session
+    = Booting
+    | SignedOut (Maybe String)
+    | SignedIn Api.User
+
+
+type alias SignInForm =
+    { email : String
+    , password : PasswordInput.State
+    , errors : Dict String String
+    , message : Maybe String
+    , pending : Bool
+    }
+
+
+type alias Reply =
+    { body : String
+    , internal : Bool
+    , key : Maybe String
+    , errors : Dict String String
+    , pending : Bool
+    }
+
+
+type alias Model =
+    { key : Nav.Key
+    , route : Route
+    , shell : AppShell.State Route
+    , settings : Settings
+    , session : Session
+    , signIn : SignInForm
+    , userMenu : Menu.State
+    , macroMenu : Menu.State
+    , tickets : ServerList.State Int Api.Ticket
+    , queues : Remote (List Api.QueueInfo)
+    , dashboard : Remote Api.Dashboard
+    , detailId : Int
+    , detail : Remote Api.Detail
+    , macros : Remote (List Api.Macro)
+    , reply : Reply
+    , notice : Maybe ( Theme.Tone, String )
+    , started : Int
+    , writes : Int
+    }
+
+
+type Msg
+    = ShellMsg AppShell.Msg
+    | Clock Time.Zone Time.Posix
+    | Tick Time.Posix
+    | GotSession (Result Api.Error Api.User)
+    | EmailInput String
+    | PasswordMsg PasswordInput.Msg
+    | SubmitSignIn
+    | DemoSignIn String String
+    | SignedInAs (Result Api.Error Api.User)
+    | SignOut
+    | SignedOutDone (Result Api.Error ())
+    | UserMenuMsg Menu.Msg
+    | MacroMenuMsg Menu.Msg
+    | TicketsMsg (ServerList.Msg Api.Ticket)
+    | GotQueues (Result Api.Error (List Api.QueueInfo))
+    | GotDashboard (Result Api.Error Api.Dashboard)
+    | RetryDashboard
+    | GotDetail Int (Result Api.Error Api.Detail)
+    | GotMacros (Result Api.Error (List Api.Macro))
+    | RetryDetail
+    | ReplyInput String
+    | ReplyInternal Bool
+    | SendReply
+    | Replied Int (Result Api.Error Api.Detail)
+    | AssignToMe
+    | SetStatus String
+    | ApplyMacro Int
+    | Changed Int (Result Api.Error Api.Detail)
+    | SetLanguage String
+    | SetMode String
+    | SettingsSaved (Result Api.Error Api.User)
+    | DismissNotice
+    | Go Route
+    | NoOp
+
+
+main : Program () Model Msg
+main =
+    Browser.application
+        { init = init
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Time.every 60000 Tick
+        , onUrlRequest = AppShell.onUrlRequest ShellMsg
+        , onUrlChange = AppShell.onUrlChange ShellMsg
+        }
+
+
+init : () -> Url -> Nav.Key -> ( Model, Cmd Msg )
+init _ url key =
+    let
+        route =
+            Route.fromUrl url
+
+        settings =
+            Settings.default |> Settings.withTheme Theme.indigo |> Settings.withMode Theme.System
+    in
+    ( { key = key
+      , route = route
+      , shell = AppShell.init { id = "helpdesk-shell", key = key, url = url } |> AppShell.setPage (navigation settings) (Route.key route)
+      , settings = settings
+      , session = Booting
+      , signIn = emptySignIn
+      , userMenu = Menu.init "user-menu"
+      , macroMenu = Menu.init "macro-menu"
+      , tickets = (ServerList.init "tickets" []).state
+      , queues = Remote.NotAsked
+      , dashboard = Remote.NotAsked
+      , detailId = 0
+      , detail = Remote.NotAsked
+      , macros = Remote.NotAsked
+      , reply = emptyReply
+      , notice = Nothing
+      , started = 0
+      , writes = 0
+      }
+    , Cmd.batch
+        [ Api.get "/api/session" Api.session GotSession
+        , Task.map2 Clock Time.here Time.now |> Task.perform identity
+        ]
+    )
+
+
+emptySignIn : SignInForm
+emptySignIn =
+    { email = "", password = PasswordInput.init "sign-in-password", errors = Dict.empty, message = Nothing, pending = False }
+
+
+emptyReply : Reply
+emptyReply =
+    { body = "", internal = False, key = Nothing, errors = Dict.empty, pending = False }
+
+
+locale : Model -> Locale
+locale model =
+    Settings.locale model.settings
+
+
+currentUser : Model -> Maybe Api.User
+currentUser model =
+    case model.session of
+        SignedIn user ->
+            Just user
+
+        _ ->
+            Nothing
+
+
+{-| The key of a write that may be sent again. A fresh one per attempt.
+-}
+freshKey : Model -> ( String, Model )
+freshKey model =
+    ( "hd-" ++ String.fromInt model.started ++ "-" ++ String.fromInt (model.writes + 1), { model | writes = model.writes + 1 } )
+
+
+{-| Take the language and the look from the signed-in user.
+-}
+withUser : Api.User -> Settings -> Settings
+withUser user settings =
+    settings
+        |> Settings.withLocale (Locale.fromCode user.language |> Maybe.withDefault Locale.en)
+        |> Settings.withMode (modeFromKey user.theme)
+
+
+modeFromKey : String -> Theme.Mode
+modeFromKey key =
+    Theme.modeFromKey key |> Maybe.withDefault Theme.System
+
+
+
+-- ROUTES AND LOADING
+
+
+navigation : Settings -> List (SideNav.Entry Route msg)
+navigation settings =
+    let
+        l =
+            Settings.locale settings
+    in
+    [ SideNav.section "Helpdesk"
+        [ SideNav.item routeIds { key = Dashboard, label = Copy.dashboardTitle l, href = Route.href Dashboard }
+            |> SideNav.withIcon Icon.barChart
+        , SideNav.item routeIds { key = Tickets "", label = Copy.ticketsTitle l, href = Route.href (Tickets "") }
+            |> SideNav.withIcon Icon.inbox
+        , SideNav.item routeIds { key = Customers, label = Locale.pick l { nb = "Kunder", en = "Customers" }, href = Route.href Customers }
+            |> SideNav.withIcon Icon.users
+        , SideNav.item routeIds { key = Settings, label = Copy.settingsTitle l, href = Route.href Settings }
+            |> SideNav.withIcon Icon.settings
+        ]
+    ]
+
+
+routeIds : Ids Route
+routeIds =
+    Ids.list Route.href [ Dashboard, Tickets "", Customers, Settings ]
+
+
+enter : Route -> Model -> ( Model, Cmd Msg )
+enter route model0 =
+    let
+        model =
+            { model0
+                | route = route
+                , shell = AppShell.setPage (navigation model0.settings) (Route.key route) model0.shell
+                , notice = Nothing
+            }
+    in
+    case model.session of
+        SignedIn _ ->
+            loadPage model
+
+        _ ->
+            ( model, Cmd.none )
+
+
+loadPage : Model -> ( Model, Cmd Msg )
+loadPage model =
+    case model.route of
+        Dashboard ->
+            ( { model | dashboard = Remote.refresh model.dashboard }, Api.get "/api/dashboard" Api.dashboard GotDashboard )
+
+        Tickets query ->
+            let
+                plan =
+                    if ServerList.toQueryString model.tickets == query && not (Remote.isFailed (ServerList.rows model.tickets)) && Remote.toMaybe (ServerList.rows model.tickets) /= Nothing then
+                        ServerList.refresh model.tickets
+
+                    else
+                        let
+                            fromAddress =
+                                ServerList.fromQueryString query model.tickets
+                        in
+                        if List.isEmpty fromAddress.requests then
+                            ServerList.refresh fromAddress.state
+
+                        else
+                            fromAddress
+
+                ( withList, listCmd ) =
+                    followTickets plan model
+            in
+            ( { withList | queues = Remote.refresh model.queues }
+            , Cmd.batch [ listCmd, Api.get "/api/queues" Api.queue GotQueues ]
+            )
+
+        Ticket id ->
+            ( { model | detailId = id, detail = Remote.Loading, macros = Remote.refresh model.macros, reply = emptyReply }
+            , Cmd.batch
+                [ Api.get ("/api/tickets/" ++ String.fromInt id) Api.detail (GotDetail id)
+                , Api.get "/api/macros" Api.macro GotMacros
+                ]
+            )
+
+        _ ->
+            ( model, Cmd.none )
+
+
+{-| The one place that turns what the ticket list asks for into commands and the address.
+-}
+followTickets : ServerList.Step Int Api.Ticket -> Model -> ( Model, Cmd Msg )
+followTickets plan model =
+    let
+        query =
+            ServerList.toQueryString plan.state
+
+        address =
+            case model.route of
+                Tickets current ->
+                    if current /= query then
+                        Nav.replaceUrl model.key (Route.href (Tickets query))
+
+                    else
+                        Cmd.none
+
+                _ ->
+                    Cmd.none
+    in
+    ( { model | tickets = plan.state }
+    , Cmd.batch (Cmd.map TicketsMsg plan.cmd :: address :: List.map fetchTickets plan.requests)
+    )
+
+
+fetchTickets : ServerList.Request -> Cmd Msg
+fetchTickets request =
+    Api.get (ticketsUrl request)
+        (D.map2 ServerList.Answer (D.field "items" (D.list Api.ticket)) (D.map Just (D.field "total" D.int)))
+        (\result -> TicketsMsg (ServerList.got request (Result.mapError .problem result)))
+
+
+{-| The list's query and rule in the server's own parameters.
+-}
+ticketsUrl : ServerList.Request -> String
+ticketsUrl request =
+    let
+        query =
+            request.query
+
+        search =
+            if String.isEmpty (String.trim query.search) then
+                []
+
+            else
+                [ Builder.string "q" (String.trim query.search) ]
+
+        sort =
+            case query.sort of
+                ( column, direction ) :: _ ->
+                    [ Builder.string "sort" (Table.columnName column)
+                    , Builder.string "dir"
+                        (if direction == Table.Ascending then
+                            "asc"
+
+                         else
+                            "desc"
+                        )
+                    ]
+
+                [] ->
+                    []
+
+        filter name =
+            case ruleValues name request.rule of
+                [] ->
+                    []
+
+                values ->
+                    [ Builder.string name (String.join "," values) ]
+    in
+    Builder.absolute [ "api", "tickets" ]
+        (Builder.int "page" query.page
+            :: Builder.int "size" query.pageSize
+            :: search
+            ++ sort
+            ++ List.concatMap filter [ "status", "priority", "sla", "queue", "assignee" ]
+        )
+
+
+{-| The values the filter bar holds for one field ("is" and "is any of" conditions).
+-}
+ruleValues : String -> Rule.Rule -> List String
+ruleValues name rule =
+    case rule of
+        Rule.ConditionRule condition ->
+            if condition.field == name && (condition.operator == Rule.Is || condition.operator == Rule.IsAnyOf) then
+                condition.values
+
+            else
+                []
+
+        Rule.GroupRule group ->
+            List.concatMap (ruleValues name) group.children
+
+
+
+-- UPDATE
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case ( errorOf msg, model.session ) of
+        ( Just error, SignedIn _ ) ->
+            if error.status == 401 then
+                expire model
+
+            else
+                handle msg model
+
+        _ ->
+            handle msg model
+
+
+{-| A reply that says the session is gone sends the user to the sign-in screen.
+-}
+expire : Model -> ( Model, Cmd Msg )
+expire model =
+    ( resetSession (Just (Copy.signedOutNotice (locale model))) model, Cmd.none )
+
+
+resetSession : Maybe String -> Model -> Model
+resetSession notice model =
+    { model
+        | session = SignedOut notice
+        , signIn = emptySignIn
+        , tickets = (ServerList.init "tickets" []).state
+        , queues = Remote.NotAsked
+        , dashboard = Remote.NotAsked
+        , detail = Remote.NotAsked
+        , macros = Remote.NotAsked
+        , reply = emptyReply
+    }
+
+
+errorOf : Msg -> Maybe Api.Error
+errorOf msg =
+    let
+        from result =
+            case result of
+                Err error ->
+                    Just error
+
+                Ok _ ->
+                    Nothing
+    in
+    case msg of
+        GotDashboard result ->
+            from result
+
+        GotDetail _ result ->
+            from result
+
+        Replied _ result ->
+            from result
+
+        Changed _ result ->
+            from result
+
+        GotQueues result ->
+            from result
+
+        GotMacros result ->
+            from result
+
+        SettingsSaved result ->
+            from result
+
+        _ ->
+            Nothing
+
+
+handle : Msg -> Model -> ( Model, Cmd Msg )
+handle msg model =
+    case msg of
+        NoOp ->
+            ( model, Cmd.none )
+
+        Go route ->
+            ( model, Nav.pushUrl model.key (Route.href route) )
+
+        ShellMsg inner ->
+            let
+                ( shell, cmd, address ) =
+                    AppShell.update inner model.shell
+
+                next =
+                    { model | shell = shell }
+            in
+            case address of
+                Just url ->
+                    let
+                        ( entered, more ) =
+                            enter (Route.fromUrl url) next
+                    in
+                    ( entered, Cmd.batch [ Cmd.map ShellMsg cmd, more ] )
+
+                Nothing ->
+                    ( next, Cmd.map ShellMsg cmd )
+
+        Clock zone now ->
+            ( { model | settings = model.settings |> Settings.withZone zone |> Settings.withNow now, started = Time.posixToMillis now }, Cmd.none )
+
+        Tick now ->
+            ( { model | settings = Settings.withNow now model.settings }, Cmd.none )
+
+        GotSession (Ok user) ->
+            let
+                signedIn =
+                    { model | session = SignedIn user, settings = withUser user model.settings }
+            in
+            if model.route == SignIn then
+                ( signedIn, Nav.replaceUrl model.key (Route.href Dashboard) )
+
+            else
+                enter model.route signedIn
+
+        GotSession (Err _) ->
+            ( { model | session = SignedOut Nothing }, Cmd.none )
+
+        EmailInput value ->
+            ( updateSignIn (\form -> { form | email = value, errors = Dict.remove "email" form.errors }) model, Cmd.none )
+
+        PasswordMsg inner ->
+            let
+                ( password, cmd ) =
+                    PasswordInput.update inner model.signIn.password
+            in
+            ( updateSignIn (\form -> { form | password = password }) model, Cmd.map PasswordMsg cmd )
+
+        SubmitSignIn ->
+            if model.signIn.pending then
+                ( model, Cmd.none )
+
+            else
+                ( updateSignIn (\form -> { form | pending = True, errors = Dict.empty, message = Nothing }) model
+                , Api.write "POST" "" "/api/session" (E.object [ ( "email", E.string model.signIn.email ), ( "password", E.string (PasswordInput.value model.signIn.password) ) ]) Api.session SignedInAs
+                )
+
+        DemoSignIn address password ->
+            ( updateSignIn (\form -> { form | email = address, pending = True, errors = Dict.empty, message = Nothing }) model
+            , Api.write "POST" "" "/api/session" (E.object [ ( "email", E.string address ), ( "password", E.string password ) ]) Api.session SignedInAs
+            )
+
+        SignedInAs (Ok user) ->
+            let
+                signedIn =
+                    { model | session = SignedIn user, settings = withUser user model.settings, signIn = emptySignIn }
+            in
+            if model.route == SignIn then
+                ( signedIn, Nav.pushUrl model.key (Route.href Dashboard) )
+
+            else
+                enter model.route signedIn
+
+        SignedInAs (Err error) ->
+            ( updateSignIn (\form -> { form | pending = False, errors = error.fields, message = Just error.message }) model, Cmd.none )
+
+        SignOut ->
+            ( model, Api.write "DELETE" "" "/api/session" E.null Api.empty SignedOutDone )
+
+        SignedOutDone _ ->
+            ( resetSession Nothing model, Nav.replaceUrl model.key (Route.href Dashboard) )
+
+        UserMenuMsg inner ->
+            let
+                ( menu, cmd ) =
+                    Menu.update inner model.userMenu
+            in
+            ( { model | userMenu = menu }, Cmd.map UserMenuMsg cmd )
+
+        MacroMenuMsg inner ->
+            let
+                ( menu, cmd ) =
+                    Menu.update inner model.macroMenu
+            in
+            ( { model | macroMenu = menu }, Cmd.map MacroMenuMsg cmd )
+
+        TicketsMsg inner ->
+            followTickets (ServerList.update inner model.tickets) model
+
+        GotQueues result ->
+            ( { model | queues = Remote.settle model.queues (Result.mapError .problem result) }, Cmd.none )
+
+        GotDashboard result ->
+            ( { model | dashboard = Remote.settle model.dashboard (Result.mapError .problem result) }, Cmd.none )
+
+        RetryDashboard ->
+            loadPage model
+
+        GotDetail id result ->
+            if id == model.detailId then
+                ( { model | detail = Remote.settle model.detail (Result.mapError .problem result) }, Cmd.none )
+
+            else
+                ( model, Cmd.none )
+
+        GotMacros result ->
+            ( { model | macros = Remote.settle model.macros (Result.mapError .problem result) }, Cmd.none )
+
+        RetryDetail ->
+            loadPage model
+
+        ReplyInput value ->
+            ( updateReply (\reply -> { reply | body = value, key = Nothing, errors = Dict.remove "body" reply.errors }) model, Cmd.none )
+
+        ReplyInternal value ->
+            ( updateReply (\reply -> { reply | internal = value, key = Nothing }) model, Cmd.none )
+
+        SendReply ->
+            case Remote.toMaybe model.detail of
+                Just detail ->
+                    if model.reply.pending then
+                        ( model, Cmd.none )
+
+                    else
+                        let
+                            ( key, keyed ) =
+                                case model.reply.key of
+                                    Just existing ->
+                                        ( existing, model )
+
+                                    Nothing ->
+                                        freshKey model
+
+                            body =
+                                E.object
+                                    [ ( "body", E.string model.reply.body )
+                                    , ( "internal", E.bool model.reply.internal )
+                                    , ( "revision", E.int detail.ticket.revision )
+                                    ]
+                        in
+                        ( updateReply (\reply -> { reply | pending = True, key = Just key, errors = Dict.empty }) keyed
+                        , Api.write "POST" key ("/api/tickets/" ++ String.fromInt detail.ticket.id ++ "/messages") body Api.detail (Replied detail.ticket.id)
+                        )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        Replied id (Ok detail) ->
+            if id == model.detailId then
+                ( { model | detail = Remote.Loaded detail, reply = emptyReply, notice = Nothing }, Cmd.none )
+
+            else
+                ( model, Cmd.none )
+
+        Replied id (Err error) ->
+            if id == model.detailId then
+                if error.status == 409 && error.code == "conflict" then
+                    ( { model | notice = Just ( Theme.Warning, Copy.conflict (locale model) ), reply = replyAfterFailure model.reply error }
+                    , Api.get ("/api/tickets/" ++ String.fromInt id) Api.detail (GotDetail id)
+                    )
+
+                else
+                    ( { model | reply = replyAfterFailure model.reply error }, Cmd.none )
+
+            else
+                ( model, Cmd.none )
+
+        AssignToMe ->
+            case ( currentUser model, Remote.toMaybe model.detail ) of
+                ( Just user, Just detail ) ->
+                    changeTicket model detail.ticket { assignee = Just user.id, status = nextStatus detail.ticket }
+
+                _ ->
+                    ( model, Cmd.none )
+
+        SetStatus status ->
+            case Remote.toMaybe model.detail of
+                Just detail ->
+                    changeTicket model detail.ticket { assignee = detail.ticket.assigneeId, status = status }
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        ApplyMacro macroId ->
+            case Remote.toMaybe model.detail of
+                Just detail ->
+                    let
+                        ( key, keyed ) =
+                            freshKey model
+                    in
+                    ( keyed
+                    , Api.write "POST" key ("/api/tickets/" ++ String.fromInt detail.ticket.id ++ "/macros/" ++ String.fromInt macroId) E.null Api.detail (Changed detail.ticket.id)
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        Changed id (Ok detail) ->
+            if id == model.detailId then
+                ( { model | detail = Remote.Loaded detail, notice = Nothing }, Cmd.none )
+
+            else
+                ( model, Cmd.none )
+
+        Changed id (Err error) ->
+            if error.status == 409 && error.code == "conflict" then
+                ( { model | notice = Just ( Theme.Warning, Copy.conflict (locale model) ) }
+                , Api.get ("/api/tickets/" ++ String.fromInt id) Api.detail (GotDetail id)
+                )
+
+            else
+                ( { model | notice = Just ( Theme.Danger, error.message ) }, Cmd.none )
+
+        SetLanguage code ->
+            saveSettings { model | settings = Settings.withLocale (Locale.fromCode code |> Maybe.withDefault Locale.en) model.settings }
+
+        SetMode key ->
+            saveSettings { model | settings = Settings.withMode (modeFromKey key) model.settings }
+
+        SettingsSaved (Ok user) ->
+            ( { model | session = SignedIn user }, Cmd.none )
+
+        SettingsSaved (Err error) ->
+            ( { model | notice = Just ( Theme.Danger, error.message ) }, Cmd.none )
+
+        DismissNotice ->
+            ( { model | notice = Nothing }, Cmd.none )
+
+
+updateSignIn : (SignInForm -> SignInForm) -> Model -> Model
+updateSignIn change model =
+    { model | signIn = change model.signIn }
+
+
+updateReply : (Reply -> Reply) -> Model -> Model
+updateReply change model =
+    { model | reply = change model.reply }
+
+
+replyAfterFailure : Reply -> Api.Error -> Reply
+replyAfterFailure reply error =
+    { reply | pending = False, errors = Dict.insert "body" (Maybe.withDefault error.message (Dict.get "body" error.fields)) Dict.empty }
+
+
+nextStatus : Api.Ticket -> String
+nextStatus ticket =
+    if ticket.status == "new" then
+        "open"
+
+    else
+        ticket.status
+
+
+changeTicket : Model -> Api.Ticket -> { assignee : Maybe Int, status : String } -> ( Model, Cmd Msg )
+changeTicket model ticket change =
+    let
+        ( key, keyed ) =
+            freshKey model
+
+        body =
+            E.object
+                [ ( "subject", E.string ticket.subject )
+                , ( "status", E.string change.status )
+                , ( "priority", E.string ticket.priority )
+                , ( "queueId", E.int ticket.queueId )
+                , ( "assigneeId", Maybe.map E.int change.assignee |> Maybe.withDefault E.null )
+                , ( "tags", E.list (.id >> E.int) ticket.tags )
+                , ( "revision", E.int ticket.revision )
+                ]
+    in
+    ( keyed, Api.write "PUT" key ("/api/tickets/" ++ String.fromInt ticket.id) body Api.detail (Changed ticket.id) )
+
+
+saveSettings : Model -> ( Model, Cmd Msg )
+saveSettings model =
+    case currentUser model of
+        Just user ->
+            let
+                ( key, keyed ) =
+                    freshKey model
+
+                body =
+                    E.object
+                        [ ( "name", E.string user.name )
+                        , ( "language", E.string (Locale.toCode (locale model)) )
+                        , ( "theme", E.string (Theme.modeKey (Settings.mode model.settings)) )
+                        ]
+            in
+            ( keyed, Api.write "PUT" key "/api/me" body (D.field "user" Api.user) SettingsSaved )
+
+        Nothing ->
+            ( model, Cmd.none )
+
+
+
+-- VIEW
+
+
+view : Model -> Browser.Document Msg
+view model =
+    let
+        l =
+            locale model
+    in
+    case model.session of
+        SignedIn user ->
+            { title = Route.title l model.route ++ " · " ++ Copy.appName
+            , body = [ Klar.stylesheetFor model.settings, shellView model user ]
+            }
+
+        SignedOut notice ->
+            { title = Copy.signIn l ++ " · " ++ Copy.appName
+            , body = [ Klar.stylesheetFor model.settings, signInPage model notice ]
+            }
+
+        Booting ->
+            { title = Copy.appName
+            , body = [ Klar.stylesheetFor model.settings, Layout.container [ Layout.padding 32 ] [ Text.paragraph "Helpdesk ..." ] ]
+            }
+
+
+signInPage : Model -> Maybe String -> Html Msg
+signInPage model notice =
+    let
+        l =
+            locale model
+
+        form =
+            model.signIn
+
+        demo role address password =
+            Button.view [ Button.secondary, Button.small, Button.id ("demo-" ++ role), Button.onClick (DemoSignIn address password), Button.disabled form.pending, Button.settings model.settings ]
+                (Copy.signInAs l role)
+    in
+    Layout.container [ Layout.maxWidth 440, Layout.padding 32 ]
+        [ Layout.stack [ Layout.gap 16 ]
+            [ Text.title Copy.appName
+            , Text.secondary (Copy.signInLead l)
+            , notice |> Maybe.map (Alert.view [ Alert.tone Theme.Info, Alert.settings model.settings ]) |> Maybe.withDefault (Html.text "")
+            , form.message |> Maybe.map (Alert.view [ Alert.tone Theme.Danger, Alert.title (Copy.signInFailed l), Alert.settings model.settings ]) |> Maybe.withDefault (Html.text "")
+            , Card.view [ Card.title (Copy.signIn l) ]
+                [ Html.form [ Attr.novalidate True ]
+                    [ Layout.stack [ Layout.gap 12 ]
+                        [ TextInput.view
+                            [ TextInput.id "sign-in-email"
+                            , TextInput.label (Copy.email l)
+                            , TextInput.email
+                            , TextInput.autocomplete "username"
+                            , TextInput.value form.email
+                            , TextInput.onInput EmailInput
+                            , TextInput.onEnter SubmitSignIn
+                            , TextInput.errorMaybe (Dict.get "email" form.errors)
+                            , TextInput.autofocus
+                            , TextInput.settings model.settings
+                            ]
+                        , PasswordInput.view PasswordMsg
+                            [ PasswordInput.label (Copy.password l)
+                            , PasswordInput.onEnter SubmitSignIn
+                            ]
+                            form.password
+                        , Button.view
+                            [ Button.primary, Button.id "sign-in-submit", Button.onClick SubmitSignIn, Button.loading form.pending, Button.settings model.settings ]
+                            (if form.pending then
+                                Copy.signingIn l
+
+                             else
+                                Copy.signIn l
+                            )
+                        ]
+                    ]
+                ]
+            , Card.view [ Card.title (Copy.demoHint l), Card.headingLevel 2 ]
+                [ Layout.stack [ Layout.gap 8 ]
+                    [ demo "agent" "agent@helpdesk.test" "agent-demo-1"
+                    , demo "lead" "lead@helpdesk.test" "lead-demo-1"
+                    , demo "admin" "admin@helpdesk.test" "admin-demo-1"
+                    ]
+                ]
+            ]
+        ]
+
+
+shellView : Model -> Api.User -> Html Msg
+shellView model user =
+    let
+        l =
+            locale model
+    in
+    AppShell.view
+        [ AppShell.state ShellMsg model.shell
+        , AppShell.settings model.settings
+        , AppShell.brand
+            (AppShell.brandLink { name = Copy.appName, href = Route.href Dashboard, logo = Just (Icon.sized Icon.Large Icon.inbox) })
+        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation model.settings) ] model.shell)
+        , AppShell.searchPlaceholder (Copy.searchTickets l)
+        , AppShell.userName user.name
+        , AppShell.userRole (Copy.roleName l user.role)
+        , AppShell.userMenu
+            (Menu.view UserMenuMsg
+                [ Menu.kebab (Locale.pick l { nb = "Brukermeny", en = "User menu" })
+                , Menu.alignEnd
+                , Menu.items
+                    [ Menu.item (Copy.settingsTitle l) (Go Settings)
+                    , Menu.item (Copy.signOut l) SignOut |> Menu.withIcon Icon.logOut
+                    ]
+                , Menu.settings model.settings
+                ]
+                model.userMenu
+            )
+        , AppShell.pageTitle (Route.title l model.route)
+        , AppShell.contentMaxWidth 1400
+        ]
+        [ page model user ]
+
+
+page : Model -> Api.User -> Html Msg
+page model user =
+    let
+        l =
+            locale model
+    in
+    case model.route of
+        Dashboard ->
+            dashboardPage model user
+
+        Tickets _ ->
+            ticketsPage model
+
+        Ticket _ ->
+            ticketPage model
+
+        Settings ->
+            settingsPage model
+
+        SignIn ->
+            dashboardPage model user
+
+        NewTicket ->
+            plannedPage model
+
+        Customers ->
+            plannedPage model
+
+        NotFound ->
+            Layout.stack [ Layout.gap 16 ]
+                [ PageHeader.view [ PageHeader.title (Route.title l NotFound) ]
+                , EmptyState.view [ EmptyState.title (Route.title l NotFound), EmptyState.settings model.settings ]
+                ]
+
+
+plannedPage : Model -> Html Msg
+plannedPage model =
+    let
+        l =
+            locale model
+    in
+    Layout.stack [ Layout.gap 16 ]
+        [ PageHeader.view [ PageHeader.title (Route.title l model.route), PageHeader.badges [ Badge.status Theme.Neutral (Copy.planned l) ] ]
+        , EmptyState.view [ EmptyState.title (Copy.notBuilt l), EmptyState.description (Copy.notBuiltBody l), EmptyState.settings model.settings ]
+        ]
+
+
+
+-- Dashboard
+
+
+dashboardPage : Model -> Api.User -> Html Msg
+dashboardPage model user =
+    let
+        l =
+            locale model
+    in
+    Layout.stack [ Layout.gap 16 ]
+        [ PageHeader.view [ PageHeader.title (Copy.dashboardTitle l), PageHeader.subtitle (Copy.welcome l user.name) ]
+        , Layout.stack [ Layout.gap 16, Layout.id "dashboard-body" ]
+            (RemoteView.view
+                [ RemoteView.onRetry RetryDashboard, RemoteView.id "dashboard-region", RemoteView.loadingLabel (Locale.pick l { nb = "Laster oversikt", en = "Loading dashboard" }), RemoteView.settings model.settings ]
+                model.dashboard
+                (dashboardBody model)
+            )
+        ]
+
+
+dashboardBody : Model -> Api.Dashboard -> List (Html Msg)
+dashboardBody model d =
+    let
+        l =
+            locale model
+
+        percent value =
+            String.fromInt (round value) ++ " %"
+    in
+    [ Layout.grid [ Layout.minColumn 200, Layout.gap 16 ]
+        [ Stat.view [ Stat.label (Copy.openTickets l), Stat.int d.open ]
+        , Stat.view [ Stat.label (Copy.breachedTickets l), Stat.int d.breached ]
+        , Stat.view [ Stat.label (Copy.atRiskTickets l), Stat.int d.atRisk ]
+        , Stat.view [ Stat.label (Copy.unassignedTickets l), Stat.int d.unassigned ]
+        , Stat.view [ Stat.label (Copy.firstResponseRate l), Stat.value (percent d.firstResponseCompliance) ]
+        , Stat.view [ Stat.label (Copy.resolutionRate l), Stat.value (percent d.resolutionCompliance) ]
+        ]
+    , Card.view [ Card.title (Copy.queuesTitle l) ]
+        [ DescriptionList.view [ DescriptionList.settings model.settings, DescriptionList.bordered ]
+            (List.map
+                (\q ->
+                    DescriptionList.html q.name
+                        (Layout.row [ Layout.gap 8 ]
+                            [ Text.text (String.fromInt q.open ++ " " ++ String.toLower (Copy.openTickets l))
+                            , if q.breached > 0 then
+                                Badge.status Theme.Danger (String.fromInt q.breached ++ " " ++ String.toLower (Copy.breachedTickets l))
+
+                              else
+                                Html.text ""
+                            ]
+                        )
+                )
+                d.queues
+            )
+        ]
+    ]
+
+
+
+-- Ticket list
+
+
+ticketsPage : Model -> Html Msg
+ticketsPage model =
+    let
+        l =
+            locale model
+
+        queues =
+            Remote.withDefault [] model.queues
+    in
+    Layout.stack [ Layout.gap 16 ]
+        [ PageHeader.view
+            [ PageHeader.title (Copy.ticketsTitle l)
+            , PageHeader.badges
+                (ServerList.total model.tickets
+                    |> Maybe.map (\total -> [ Badge.status Theme.Neutral (Format.int l total) ])
+                    |> Maybe.withDefault []
+                )
+            ]
+        , ServerList.viewFilterBar TicketsMsg
+            [ FilterBar.fields (ticketFields l queues), FilterBar.settings model.settings, FilterBar.ariaLabel (Copy.ticketList l) ]
+            model.tickets
+        , ServerList.viewTable TicketsMsg
+            [ Table.columns (ticketColumns model.settings)
+            , Table.rowId Ids.int .id
+            , Table.rowLabel (\t -> "#" ++ String.fromInt t.id ++ " " ++ t.subject)
+            , Table.searchable
+            , Table.searchPlaceholder (Copy.searchTickets l)
+            , Table.ariaLabel (Copy.ticketList l)
+            , Table.pageSizes [ 25, 50, 100 ]
+            , Table.settings model.settings
+            , Table.emptyState [ EmptyState.title (Locale.pick l { nb = "Ingen saker passer", en = "No tickets match" }), EmptyState.settings model.settings ]
+            ]
+            model.tickets
+        ]
+
+
+choices : List ( String, String ) -> List Rule.Choice
+choices =
+    List.map (\( value, label ) -> { value = value, label = label })
+
+
+ticketFields : Locale -> List Api.QueueInfo -> List (Rule.Field Api.Ticket)
+ticketFields l queues =
+    let
+        pick label options accessor id =
+            Rule.choiceField id label (choices options) accessor
+                |> Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]
+    in
+    [ pick (Copy.filterStatus l) (List.map (\s -> ( s, Copy.statusName l s )) [ "new", "open", "pending", "solved", "closed" ]) .status "status"
+    , pick (Copy.filterPriority l) (List.map (\s -> ( s, Copy.priorityName l s )) [ "urgent", "high", "normal", "low" ]) .priority "priority"
+    , pick (Copy.filterSla l) (List.map (\s -> ( s, Copy.slaName l s )) [ "breached", "atRisk", "ok" ]) .sla "sla"
+    , pick (Copy.filterQueue l) (List.map (\q -> ( String.fromInt q.id, q.name )) queues) (.queueId >> String.fromInt) "queue"
+    , pick (Copy.filterAssignee l) [ ( "me", Copy.mine l ), ( "none", Copy.unassigned l ) ] (\_ -> "") "assignee"
+    ]
+
+
+ticketColumns : Settings -> List (Table.Column Api.Ticket Msg)
+ticketColumns settings =
+    let
+        l =
+            Settings.locale settings
+
+        id name =
+            Table.columnId name
+    in
+    [ Table.custom (id "id")
+        "#"
+        (\t -> Html.a [ Attr.href (Route.href (Ticket t.id)) ] [ Html.text ("#" ++ String.fromInt t.id) ])
+        [ Table.width 90, Table.sortNumber (.id >> toFloat) ]
+    , Table.text (id "subject") (Locale.pick l { nb = "Emne", en = "Subject" }) .subject [ Table.minWidth 260 ]
+    , Table.status (id "status") (Copy.filterStatus l) (\t -> ( Fmt.statusTone t.status, Copy.statusName l t.status )) [ Table.width 140 ]
+    , Table.badge (id "priority") (Copy.priority l) (\t -> ( Fmt.priorityTone t.priority, Copy.priorityName l t.priority )) [ Table.width 110 ]
+    , Table.badge (id "sla") (Copy.filterSla l) (\t -> ( Fmt.slaTone t.sla, Copy.slaName l t.sla )) [ Table.width 130, Table.unsortable ]
+    , Table.text (id "due") (Locale.pick l { nb = "Frist", en = "Due" }) (dueText settings) [ Table.width 130 ]
+    , Table.text (id "queue") (Copy.queue l) .queue [ Table.width 120 ]
+    , Table.text (id "assignee") (Copy.filterAssignee l) (\t -> Maybe.withDefault "—" t.assignee) [ Table.width 150 ]
+    , Table.text (id "customer") (Copy.customer l) .customer [ Table.width 170 ]
+    , Table.text (id "created") (Copy.created l) (.createdAt >> Fmt.dateTime settings) [ Table.width 160 ]
+    ]
+
+
+{-| The next time that counts for the ticket: the first response while it is
+unanswered, then the resolution. A solved ticket has none.
+-}
+dueText : Settings -> Api.Ticket -> String
+dueText settings ticket =
+    if ticket.status == "solved" || ticket.status == "closed" then
+        "—"
+
+    else
+        case ticket.firstRespondedAt of
+            Nothing ->
+                Fmt.due settings (min ticket.firstResponseDue ticket.resolutionDue)
+
+            Just _ ->
+                Fmt.due settings ticket.resolutionDue
+
+
+
+-- Ticket detail
+
+
+ticketPage : Model -> Html Msg
+ticketPage model =
+    let
+        l =
+            locale model
+
+        title =
+            case Remote.toMaybe model.detail of
+                Just detail ->
+                    "#" ++ String.fromInt detail.ticket.id ++ " " ++ detail.ticket.subject
+
+                Nothing ->
+                    Route.title l model.route
+    in
+    Layout.stack [ Layout.gap 16 ]
+        [ PageHeader.view
+            ([ PageHeader.title title
+             , PageHeader.backLink { href = Route.href (Tickets (ServerList.toQueryString model.tickets)), label = Copy.back l }
+             ]
+                ++ (case Remote.toMaybe model.detail of
+                        Just detail ->
+                            [ PageHeader.badges (ticketBadges l detail.ticket), PageHeader.actions (ticketActions model detail) ]
+
+                        Nothing ->
+                            []
+                   )
+            )
+        , model.notice
+            |> Maybe.map (\( tone, text ) -> Alert.view [ Alert.tone tone, Alert.onDismiss DismissNotice, Alert.settings model.settings ] text)
+            |> Maybe.withDefault (Html.text "")
+        , Layout.stack [ Layout.gap 16, Layout.id "ticket-body" ]
+            (RemoteView.view
+                [ RemoteView.onRetry RetryDetail, RemoteView.id "ticket-region", RemoteView.loadingLabel (Copy.loadingTicket l), RemoteView.settings model.settings ]
+                model.detail
+                (ticketBody model)
+            )
+        ]
+
+
+ticketBadges : Locale -> Api.Ticket -> List (Html Msg)
+ticketBadges l ticket =
+    [ Badge.status (Fmt.statusTone ticket.status) (Copy.statusName l ticket.status)
+    , Badge.status (Fmt.priorityTone ticket.priority) (Copy.priorityName l ticket.priority)
+    , Badge.status (Fmt.slaTone ticket.sla) ("SLA: " ++ Copy.slaName l ticket.sla)
+    ]
+
+
+ticketActions : Model -> Api.Detail -> List (Html Msg)
+ticketActions model detail =
+    let
+        l =
+            locale model
+
+        ticket =
+            detail.ticket
+
+        mine =
+            Maybe.map .id (currentUser model) == ticket.assigneeId
+
+        finished =
+            ticket.status == "solved" || ticket.status == "closed"
+    in
+    [ if mine || finished then
+        Html.text ""
+
+      else
+        Button.view [ Button.secondary, Button.id "assign-me", Button.icon Icon.users, Button.onClick AssignToMe, Button.settings model.settings ] (Copy.assignToMe l)
+    , if finished then
+        Button.view [ Button.secondary, Button.id "reopen", Button.onClick (SetStatus "open"), Button.settings model.settings ] (Copy.reopen l)
+
+      else
+        Button.view [ Button.primary, Button.id "solve", Button.icon Icon.shieldCheck, Button.onClick (SetStatus "solved"), Button.settings model.settings ] (Copy.solve l)
+    , case model.macros of
+        Remote.Loaded macros ->
+            if List.isEmpty macros || ticket.status == "closed" then
+                Html.text ""
+
+            else
+                Menu.view MacroMenuMsg
+                    [ Menu.label (Copy.macroMenu l)
+                    , Menu.items (List.map (\m -> Menu.item m.name (ApplyMacro m.id)) macros)
+                    , Menu.settings model.settings
+                    ]
+                    model.macroMenu
+
+        _ ->
+            Html.text ""
+    ]
+
+
+ticketBody : Model -> Api.Detail -> List (Html Msg)
+ticketBody model detail =
+    let
+        l =
+            locale model
+    in
+    [ Layout.row [ Layout.gap 24, Layout.alignStart, Layout.wrap ]
+        [ Layout.stack [ Layout.gap 16, Layout.grow, Layout.maxWidth 860 ]
+            (Text.headingAt 2 (Copy.thread l)
+                :: (if List.isEmpty detail.messages then
+                        [ Text.muted (Copy.noMessages l) ]
+
+                    else
+                        List.map (messageCard model) detail.messages
+                   )
+                ++ [ replyForm model detail ]
+            )
+        , Layout.stack [ Layout.gap 16, Layout.width 340 ] (sidebar model detail)
+        ]
+    ]
+
+
+messageCard : Model -> Api.Message -> Html Msg
+messageCard model message =
+    let
+        l =
+            locale model
+
+        who =
+            message.authorName
+                ++ (if message.authorKind == "customer" then
+                        " (" ++ String.toLower (Copy.customer l) ++ ")"
+
+                    else
+                        ""
+                   )
+    in
+    Card.view
+        ([ Card.title who, Card.headingLevel 3, Card.subtitle (Fmt.dateTime model.settings message.createdAt) ]
+            ++ (if message.internal then
+                    [ Card.accent Theme.Warning, Card.actions [ Badge.status Theme.Warning (Copy.internalNote l) ] ]
+
+                else
+                    []
+               )
+        )
+        [ Markdown.view [ Markdown.settings model.settings, Markdown.headingOffset 3, Markdown.idPrefix ("message-" ++ String.fromInt message.id) ] message.body ]
+
+
+replyForm : Model -> Api.Detail -> Html Msg
+replyForm model detail =
+    let
+        l =
+            locale model
+
+        closed =
+            detail.ticket.status == "closed"
+    in
+    Card.view [ Card.title (Copy.reply l), Card.headingLevel 3 ]
+        [ Layout.stack [ Layout.gap 12 ]
+            [ TextArea.view
+                [ TextArea.id "reply-body"
+                , TextArea.label (Copy.replyLabel l)
+                , TextArea.hint (Copy.replyHint l)
+                , TextArea.placeholder (Copy.replyPlaceholder l)
+                , TextArea.value model.reply.body
+                , TextArea.onInput ReplyInput
+                , TextArea.onCtrlEnter SendReply
+                , TextArea.minRows 4
+                , TextArea.disabled closed
+                , TextArea.errorMaybe (Dict.get "body" model.reply.errors)
+                , TextArea.settings model.settings
+                ]
+            , Checkbox.view [ Checkbox.label (Copy.addNote l), Checkbox.checked model.reply.internal, Checkbox.onCheck ReplyInternal, Checkbox.id "reply-internal" ]
+            , Layout.row [ Layout.gap 8 ]
+                [ Button.view
+                    [ Button.primary, Button.id "send-reply", Button.icon Icon.messageSquare, Button.onClick SendReply, Button.loading model.reply.pending, Button.disabled closed, Button.settings model.settings ]
+                    (if model.reply.pending then
+                        Copy.sending l
+
+                     else if model.reply.internal then
+                        Copy.addNote l |> String.split " (" |> List.head |> Maybe.withDefault (Copy.send l)
+
+                     else
+                        Copy.send l
+                    )
+                ]
+            ]
+        ]
+
+
+sidebar : Model -> Api.Detail -> List (Html Msg)
+sidebar model detail =
+    let
+        l =
+            locale model
+
+        ticket =
+            detail.ticket
+
+        customer =
+            detail.customer
+    in
+    [ Card.view [ Card.title (Copy.details l), Card.headingLevel 2 ]
+        [ DescriptionList.view [ DescriptionList.settings model.settings ]
+            [ DescriptionList.text (Copy.queue l) ticket.queue
+            , DescriptionList.maybe (Copy.filterAssignee l) ticket.assignee
+            , DescriptionList.text (Copy.channel l) ticket.channel
+            , DescriptionList.text (Copy.firstResponse l)
+                (case ticket.firstRespondedAt of
+                    Just at ->
+                        Fmt.dateTime model.settings at
+
+                    Nothing ->
+                        Fmt.due model.settings ticket.firstResponseDue
+                )
+            , DescriptionList.text (Copy.resolution l) (Fmt.dateTime model.settings ticket.resolutionDue)
+            , DescriptionList.text (Copy.createdAt l) (Fmt.dateTime model.settings ticket.createdAt)
+            , DescriptionList.text (Copy.updatedAt l) (Fmt.dateTime model.settings ticket.updatedAt)
+            , DescriptionList.values (Copy.tags l) (List.map (\tag -> Badge.view [ Badge.settings model.settings ] tag.name) ticket.tags)
+            ]
+        ]
+    , Card.view [ Card.title (Copy.customer l), Card.headingLevel 2, Card.subtitle (Copy.customerTickets l customer.tickets customer.open) ]
+        [ DescriptionList.view [ DescriptionList.settings model.settings ]
+            [ DescriptionList.text (Locale.pick l { nb = "Navn", en = "Name" }) customer.name
+            , DescriptionList.text (Copy.email l) customer.email
+            , DescriptionList.text (Copy.phone l) customer.phone
+            , DescriptionList.text (Copy.org l) customer.org
+            ]
+        ]
+    , Card.view [ Card.title (Copy.related l), Card.headingLevel 2 ]
+        (if List.isEmpty detail.related then
+            [ Text.muted (Copy.noRelated l) ]
+
+         else
+            [ Layout.stack [ Layout.gap 8 ]
+                (List.map
+                    (\b ->
+                        Layout.row [ Layout.gap 8, Layout.alignBaseline ]
+                            [ Html.a [ Attr.href (Route.href (Ticket b.id)) ] [ Html.text ("#" ++ String.fromInt b.id ++ " " ++ b.subject) ]
+                            , Badge.status (Fmt.statusTone b.status) (Copy.statusName l b.status)
+                            ]
+                    )
+                    detail.related
+                )
+            ]
+        )
+    , Card.view [ Card.title (Copy.history l), Card.headingLevel 2 ]
+        (if List.isEmpty detail.history then
+            [ Text.muted "—" ]
+
+         else
+            [ Layout.stack [ Layout.gap 8 ]
+                (List.map
+                    (\h ->
+                        Layout.stack [ Layout.gap 0 ]
+                            [ Text.strong (h.actor ++ " · " ++ h.action)
+                            , Text.caption
+                                (Fmt.dateTime model.settings h.at
+                                    ++ (if String.isEmpty h.detail then
+                                            ""
+
+                                        else
+                                            " · " ++ h.detail
+                                       )
+                                )
+                            ]
+                    )
+                    detail.history
+                )
+            ]
+        )
+    ]
+
+
+
+-- Settings
+
+
+settingsPage : Model -> Html Msg
+settingsPage model =
+    let
+        l =
+            locale model
+    in
+    Layout.stack [ Layout.gap 16 ]
+        [ PageHeader.view [ PageHeader.title (Copy.settingsTitle l) ]
+        , model.notice
+            |> Maybe.map (\( tone, text ) -> Alert.view [ Alert.tone tone, Alert.onDismiss DismissNotice, Alert.settings model.settings ] text)
+            |> Maybe.withDefault (Html.text "")
+        , Card.view [ Card.title (Copy.language l) ]
+            [ SegmentedControl.view
+                [ SegmentedControl.id "setting-language"
+                , SegmentedControl.label (Copy.language l)
+                , SegmentedControl.labelHidden
+                , SegmentedControl.options [ SegmentedControl.option "en" "English", SegmentedControl.option "nb" "Norsk bokmål" ]
+                , SegmentedControl.selected (Locale.toCode l)
+                , SegmentedControl.onChange SetLanguage
+                ]
+            ]
+        , Card.view [ Card.title (Copy.theme l) ]
+            [ SegmentedControl.view
+                [ SegmentedControl.id "setting-mode"
+                , SegmentedControl.label (Copy.theme l)
+                , SegmentedControl.labelHidden
+                , SegmentedControl.options
+                    [ SegmentedControl.option "system" (Copy.system l)
+                    , SegmentedControl.option "light" (Copy.light l)
+                    , SegmentedControl.option "dark" (Copy.dark l)
+                    ]
+                , SegmentedControl.selected (Theme.modeKey (Settings.mode model.settings))
+                , SegmentedControl.onChange SetMode
+                ]
+            ]
+        ]

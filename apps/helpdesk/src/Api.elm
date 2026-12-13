@@ -1,0 +1,398 @@
+module Api exposing
+    ( Dashboard
+    , DayCount
+    , Detail
+    , Error
+    , History
+    , Macro
+    , Message
+    , Page
+    , QueueInfo
+    , QueueLoad
+    , Tag
+    , Ticket
+    , User
+    , dashboard
+    , detail
+    , empty
+    , error
+    , get
+    , macro
+    , page
+    , queue
+    , session
+    , ticket
+    , user
+    , users
+    , write
+    )
+
+{-| The HTTP boundary: JSON decoders and the requests to the Go server.
+Every failure becomes one `Error`; a write always carries an `Idempotency-Key`.
+-}
+
+import Dict exposing (Dict)
+import Http
+import Json.Decode as D exposing (Decoder)
+import Json.Encode as E
+import Klar.Remote as Remote
+
+
+type alias User =
+    { id : Int, email : String, name : String, role : String, language : String, theme : String }
+
+
+type alias Tag =
+    { id : Int, name : String, color : String }
+
+
+type alias Ticket =
+    { id : Int
+    , subject : String
+    , status : String
+    , priority : String
+    , queueId : Int
+    , queue : String
+    , assigneeId : Maybe Int
+    , assignee : Maybe String
+    , customerId : Int
+    , customer : String
+    , orgId : Int
+    , org : String
+    , channel : String
+    , tags : List Tag
+    , createdAt : String
+    , updatedAt : String
+    , firstResponseDue : String
+    , resolutionDue : String
+    , firstRespondedAt : Maybe String
+    , resolvedAt : Maybe String
+    , revision : Int
+    , csat : Maybe Int
+    , sla : String
+    }
+
+
+type alias Message =
+    { id : Int, authorKind : String, authorName : String, internal : Bool, body : String, createdAt : String }
+
+
+type alias Customer =
+    { id : Int, orgId : Int, org : String, name : String, email : String, phone : String, language : String, tickets : Int, open : Int }
+
+
+type alias Brief =
+    { id : Int, subject : String, status : String, createdAt : String }
+
+
+type alias History =
+    { at : String, actor : String, action : String, detail : String }
+
+
+type alias Detail =
+    { ticket : Ticket
+    , messages : List Message
+    , customer : Customer
+    , related : List Brief
+    , history : List History
+    }
+
+
+type alias Page a =
+    { items : List a, total : Int, page : Int, size : Int }
+
+
+type alias Macro =
+    { id : Int, name : String, body : String, setStatus : String, setPriority : String }
+
+
+type alias QueueInfo =
+    { id : Int, name : String, open : Int }
+
+
+type alias QueueLoad =
+    { id : Int, name : String, open : Int, breached : Int }
+
+
+type alias DayCount =
+    { day : String, created : Int, solved : Int }
+
+
+type alias Dashboard =
+    { open : Int
+    , unassigned : Int
+    , breached : Int
+    , atRisk : Int
+    , queues : List QueueLoad
+    , daily : List DayCount
+    , csatAverage : Float
+    , csatCount : Int
+    , firstResponseCompliance : Float
+    , resolutionCompliance : Float
+    }
+
+
+{-| What a failed request tells: the status, the stable code, a message and the
+messages of fields, keyed by the JSON field name.
+-}
+type alias Error =
+    { status : Int
+    , code : String
+    , message : String
+    , fields : Dict String String
+    , problem : Remote.Problem
+    }
+
+
+
+-- DECODERS
+
+
+field : String -> Decoder a -> Decoder (a -> b) -> Decoder b
+field name decoder =
+    D.map2 (|>) (D.field name decoder)
+
+
+user : Decoder User
+user =
+    D.succeed User
+        |> field "id" D.int
+        |> field "email" D.string
+        |> field "name" D.string
+        |> field "role" D.string
+        |> field "language" D.string
+        |> field "theme" D.string
+
+
+users : Decoder (List User)
+users =
+    D.field "items" (D.list user)
+
+
+session : Decoder User
+session =
+    D.field "user" user
+
+
+tag : Decoder Tag
+tag =
+    D.map3 Tag (D.field "id" D.int) (D.field "name" D.string) (D.field "color" D.string)
+
+
+ticket : Decoder Ticket
+ticket =
+    D.succeed Ticket
+        |> field "id" D.int
+        |> field "subject" D.string
+        |> field "status" D.string
+        |> field "priority" D.string
+        |> field "queueId" D.int
+        |> field "queue" D.string
+        |> field "assigneeId" (D.nullable D.int)
+        |> field "assignee" (D.nullable D.string)
+        |> field "customerId" D.int
+        |> field "customer" D.string
+        |> field "orgId" D.int
+        |> field "org" D.string
+        |> field "channel" D.string
+        |> field "tags" (D.list tag)
+        |> field "createdAt" D.string
+        |> field "updatedAt" D.string
+        |> field "firstResponseDue" D.string
+        |> field "resolutionDue" D.string
+        |> field "firstRespondedAt" (D.nullable D.string)
+        |> field "resolvedAt" (D.nullable D.string)
+        |> field "revision" D.int
+        |> field "csat" (D.nullable D.int)
+        |> field "sla" D.string
+
+
+message : Decoder Message
+message =
+    D.succeed Message
+        |> field "id" D.int
+        |> field "authorKind" D.string
+        |> field "authorName" D.string
+        |> field "internal" D.bool
+        |> field "body" D.string
+        |> field "createdAt" D.string
+
+
+customer : Decoder Customer
+customer =
+    D.succeed Customer
+        |> field "id" D.int
+        |> field "orgId" D.int
+        |> field "org" D.string
+        |> field "name" D.string
+        |> field "email" D.string
+        |> field "phone" D.string
+        |> field "language" D.string
+        |> field "tickets" D.int
+        |> field "open" D.int
+
+
+detail : Decoder Detail
+detail =
+    D.map5 Detail
+        (D.field "ticket" ticket)
+        (D.field "messages" (D.list message))
+        (D.field "customer" customer)
+        (D.field "related" (D.list (D.map4 Brief (D.field "id" D.int) (D.field "subject" D.string) (D.field "status" D.string) (D.field "createdAt" D.string))))
+        (D.field "history" (D.list (D.map4 History (D.field "at" D.string) (D.field "actor" D.string) (D.field "action" D.string) (D.field "detail" D.string))))
+
+
+page : Decoder a -> Decoder (Page a)
+page item =
+    D.map4 Page (D.field "items" (D.list item)) (D.field "total" D.int) (D.field "page" D.int) (D.field "size" D.int)
+
+
+macro : Decoder (List Macro)
+macro =
+    D.field "items"
+        (D.list
+            (D.map5 Macro (D.field "id" D.int) (D.field "name" D.string) (D.field "body" D.string) (D.field "setStatus" D.string) (D.field "setPriority" D.string))
+        )
+
+
+queue : Decoder (List QueueInfo)
+queue =
+    D.field "items" (D.list (D.map3 QueueInfo (D.field "id" D.int) (D.field "name" D.string) (D.field "open" D.int)))
+
+
+dashboard : Decoder Dashboard
+dashboard =
+    D.succeed Dashboard
+        |> field "open" D.int
+        |> field "unassigned" D.int
+        |> field "breached" D.int
+        |> field "atRisk" D.int
+        |> field "queues" (D.list (D.map4 QueueLoad (D.field "id" D.int) (D.field "name" D.string) (D.field "open" D.int) (D.field "breached" D.int)))
+        |> field "daily" (D.list (D.map3 DayCount (D.field "day" D.string) (D.field "created" D.int) (D.field "solved" D.int)))
+        |> field "csatAverage" D.float
+        |> field "csatCount" D.int
+        |> field "firstResponseCompliance" D.float
+        |> field "resolutionCompliance" D.float
+
+
+empty : Decoder ()
+empty =
+    D.succeed ()
+
+
+
+-- REQUESTS
+
+
+get : String -> Decoder a -> (Result Error a -> msg) -> Cmd msg
+get path decoder receive =
+    send "GET" [] path Http.emptyBody decoder receive
+
+
+{-| A write (POST, PUT, DELETE). The key lets the server answer a repeat with the first
+reply. Sign-in passes an empty key: it is the one write the server takes without one.
+-}
+write : String -> String -> String -> E.Value -> Decoder a -> (Result Error a -> msg) -> Cmd msg
+write method key path body decoder receive =
+    send method
+        (if key == "" then
+            []
+
+         else
+            [ Http.header "Idempotency-Key" key ]
+        )
+        path
+        (Http.jsonBody body)
+        decoder
+        receive
+
+
+send : String -> List Http.Header -> String -> Http.Body -> Decoder a -> (Result Error a -> msg) -> Cmd msg
+send method headers path body decoder receive =
+    Http.request
+        { method = method
+        , headers = headers
+        , url = path
+        , body = body
+        , expect = Http.expectStringResponse receive (resolve decoder)
+        , timeout = Just 15000
+        , tracker = Nothing
+        }
+
+
+failure : Remote.Kind -> Int -> String -> String -> Dict String String -> Error
+failure kind status code text fields =
+    { status = status
+    , code = code
+    , message = text
+    , fields = fields
+    , problem = Remote.problem kind |> Remote.withDetail text |> Remote.withCode code
+    }
+
+
+error : Remote.Kind -> String -> Error
+error kind text =
+    failure kind 0 "client" text Dict.empty
+
+
+resolve : Decoder a -> Http.Response String -> Result Error a
+resolve decoder response =
+    case response of
+        Http.BadUrl_ _ ->
+            Err (failure Remote.unknown 0 "badUrl" "The request address is invalid." Dict.empty)
+
+        Http.Timeout_ ->
+            Err (failure Remote.timeout 0 "timeout" "The server took too long to answer." Dict.empty)
+
+        Http.NetworkError_ ->
+            Err (failure Remote.network 0 "network" "Could not reach the Helpdesk server." Dict.empty)
+
+        Http.BadStatus_ metadata body ->
+            let
+                parsed =
+                    D.decodeString
+                        (D.map3 (\a b c -> ( a, b, c ))
+                            (D.field "code" D.string)
+                            (D.field "message" D.string)
+                            (D.oneOf [ D.field "fields" (D.dict D.string), D.succeed Dict.empty ])
+                        )
+                        body
+                        |> Result.withDefault ( "unknown", "The server could not do that.", Dict.empty )
+
+                ( code, text, fields ) =
+                    parsed
+
+                kind =
+                    case metadata.statusCode of
+                        401 ->
+                            Remote.unauthorized
+
+                        403 ->
+                            Remote.forbidden
+
+                        404 ->
+                            Remote.notFound
+
+                        409 ->
+                            Remote.conflict
+
+                        422 ->
+                            Remote.validation
+
+                        429 ->
+                            Remote.tooManyRequests
+
+                        _ ->
+                            Remote.server
+            in
+            Err (failure kind metadata.statusCode code text fields)
+
+        Http.GoodStatus_ metadata body ->
+            D.decodeString decoder
+                (if metadata.statusCode == 204 then
+                    "null"
+
+                 else
+                    body
+                )
+                |> Result.mapError (\_ -> failure Remote.unknown 0 "badReply" "The server sent an unexpected reply." Dict.empty)

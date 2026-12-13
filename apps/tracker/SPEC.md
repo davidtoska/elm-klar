@@ -1,0 +1,76 @@
+# Tracker: specification
+
+Tracker is a project and issue tracker for a software company ("Northwind Labs"). It is a
+demo application that exercises Klar on data-dense, keyboard-heavy screens. Elm client,
+Go `net/http` server, SQLite (`modernc.org/sqlite`). All text is available in English and
+Norwegian; the interface has a light and a dark theme.
+
+## Users and roles
+
+| Role      | Can do |
+|-----------|--------|
+| `viewer`  | Read everything in the workspace; save personal views and preferences. |
+| `member`  | Viewer plus create and edit issues, comment, bulk edit, move cards on the board. |
+| `admin`   | Member plus delete issues; manage projects, sprints (create, start, close), workflow, labels and members; read the audit log. ("Project admin" is a workspace role in this version.) |
+
+Demo sign-in: three personas per role family, see README. Other seeded users cannot sign in.
+
+## Screens (target: 14)
+
+1. Sign in
+2. Dashboard: counts by status, type and priority; created versus closed per week; sprint
+   burn-down; workload by assignee (charts)
+3. Backlog: server-paged table of issues with sort, filter, saved views, bulk edit
+   (later: group by status or sprint, footers with estimate sums)
+4. Issue detail: fields, parent epic and children, comments, activity history
+5. Create issue / edit issue (forms with server errors per field, optimistic version check)
+6. Board: Kanban by status for one project (sprint filter)
+7. Sprints: planned, active and closed with capacity versus planned points; start and close
+8. Roadmap: timeline of epics with progress
+9. Projects: list and project settings (workflow statuses, members, labels)
+10. Saved views
+11. Search and command palette (search issues and projects, run commands)
+12. Activity feed (workspace-wide history)
+13. Audit log (admin)
+14. Settings: language, theme, density, profile
+
+## Data model
+
+- `workspaces`, `users` (role, password hash), `sessions`, `preferences`
+- `projects` (key such as `WEB`, lead, counter for issue numbers)
+- `workflow_statuses` per project (key, name, category todo/doing/done, position)
+- `sprints` (project, state planned/active/closed, start, end, capacity in points)
+- `labels` and `issue_labels`
+- `issues` (project, number, type epic/story/task/bug, title, description, status,
+  priority low/medium/high/urgent, estimate points, assignee, reporter, sprint, parent epic,
+  start and due date, version)
+- `comments`, `activity` (field-level history of each issue, the largest table with issues)
+- `saved_views` (a name and a stored filter, personal or shared)
+- `audit` (every write: who, what, when, request path, idempotency key)
+- `idempotency` (stored responses by key)
+
+Domain rules: an issue number is unique per project; a parent must be an epic of the same
+project; an epic has no parent and cannot be closed while a child is open; a sprint must be
+planned or active and belong to the issue's project; only one sprint per project is active;
+estimate is 0 to 100 points; status must exist in the project's workflow.
+
+## API conventions
+
+JSON under `/api/v1`. Cookie session (`tracker_session`, HttpOnly) plus the header
+`X-Tracker-Request: 1` on writes. Every POST, PUT and DELETE (except sign-in and
+sign-out) needs `Idempotency-Key`; a repeat returns the stored response with
+`Idempotent-Replay: true`, the same key with another body is a 422. Lists take `page`,
+`pageSize`, `sort`, `dir` and filters, and answer `{items, total, page, pageSize}`.
+Errors are `{code, message, fields}` with a message per field name (422 validation, 409
+version conflict with the current record, 403 role, 404).
+
+## Main journeys
+
+1. A member signs in, opens the backlog, filters on "my open bugs", sorts by priority,
+   opens an issue, changes status and comments.
+2. A member creates an issue with a missing title and sees the server's field error, fixes
+   it and saves; a retry with the same key creates only one issue.
+3. A member selects 30 issues and moves them to a sprint in one bulk edit.
+4. An admin plans a sprint, starts it, watches the board and closes it.
+5. A viewer reads the dashboard and the roadmap, and cannot change anything.
+6. Anyone presses Ctrl+K, types an issue key and jumps to it, all without the mouse.

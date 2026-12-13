@@ -1,0 +1,60 @@
+# Ledger
+
+A demo application for a small company's accounting and invoicing, built with Elm, Klar,
+Go (`net/http`) and SQLite (`modernc.org/sqlite`). It is a consumer of Klar: the Elm
+client imports only public `Klar.*` modules. The product description is in
+[SPEC.md](SPEC.md); friction found in Klar is in [FINDINGS.md](FINDINGS.md).
+
+Status: the server (all of the API in SPEC.md, with tests) and the first client slice
+(sign-in, shell, chart of accounts, journal, settings) exist. The other screens in SPEC.md
+are placeholders in the navigation; their APIs are ready.
+
+## Run
+
+From `apps/ledger` (Go 1.26+ or the repository's bundled Go, see `../../scripts/lib/go.mjs`):
+
+```sh
+npm run build          # elm make --optimize into public/main.js
+node scripts/run.mjs   # go run ./server --demo, on http://127.0.0.1:8801
+node scripts/run.mjs --port 0   # a free port; the address is printed on startup
+```
+
+Flags of the server (`go run ./server`): `--port` (default 8801, 0 picks one), `--host`
+(loopback only), `--db` (default `data/ledger.sqlite`, never reset by startup), `--public`
+(the compiled client), `--demo` (seed the demo company when the database has no users).
+
+## Test
+
+```sh
+npm test               # go test ./server (temporary databases; the full seed test takes a few seconds)
+npm run verify         # build + test
+```
+
+## Demo users
+
+Authentication is a demo facility: PBKDF2-SHA256 hashes, an HttpOnly SameSite=Strict cookie,
+no production identity. The passwords below are synthetic.
+
+| Email | Role | Password |
+| --- | --- | --- |
+| anna.accountant@ledger.example | accountant | `ledger-accountant-1` |
+| ola.accountant@ledger.example | accountant | `ledger-accountant-2` |
+| kari.controller@ledger.example | controller | `ledger-controller-1` |
+| vera.viewer@ledger.example | viewer | `ledger-viewer-1` |
+
+## Demo data
+
+`--demo` seeds an empty database deterministically (relative to the day it is run): 42
+accounts in a tree, 27 monthly periods (old ones closed, one waiting for approval), 150
+customers in six currencies, about 2 600 invoices with payments, credit notes and drafts,
+about 9 500 journal entries (over 20 000 lines), and bank transactions, some of them not yet
+matched. Delete `data/ledger.sqlite*` to start over.
+
+## API shape
+
+JSON under `/api`. Lists answer `{items, total, page, pageSize}` and accept `page`,
+`pageSize` (at most 200), `sort`, `dir`, `q` and per-list filters (see `server/*.go`).
+Every POST, PUT and DELETE (except sign-in) needs `Content-Type: application/json` and an
+`Idempotency-Key`; a repeat with the same key and body returns the stored answer and writes
+nothing. Every change writes an `audit_log` row in the same transaction.
+Errors are `{code, message, fields}` with a message per field name on 422.

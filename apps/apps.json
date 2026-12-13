@@ -12,9 +12,17 @@
   "apps": [
     {
       "name": "calendar",
-      "elm": { "entry": "src/Main.elm", "output": "main.js" },
-      "format": ["src", "tests"],
-      "lint": ["src"],
+      "elm": {
+        "entry": "src/Main.elm",
+        "output": "main.js"
+      },
+      "format": [
+        "src",
+        "tests"
+      ],
+      "lint": [
+        "src"
+      ],
       "browserTests": [
         "scripts/calendar-browser.test.mjs",
         "scripts/workplace-browser.test.mjs",
@@ -23,25 +31,116 @@
     },
     {
       "name": "kitchen-sink",
-      "elm": { "entry": "src/Main.elm", "output": "public/main.js" },
-      "format": ["src"],
-      "lint": ["src"],
+      "elm": {
+        "entry": "src/Main.elm",
+        "output": "public/main.js"
+      },
+      "format": [
+        "src"
+      ],
+      "lint": [
+        "src"
+      ],
       "verify": "verify",
       "npmCi": true
     },
     {
       "name": "realworld",
-      "elm": { "entry": "src/Main.elm", "output": "public/main.js" },
-      "format": ["src"],
-      "lint": ["src"],
+      "elm": {
+        "entry": "src/Main.elm",
+        "output": "public/main.js"
+      },
+      "format": [
+        "src"
+      ],
+      "lint": [
+        "src"
+      ],
       "verify": "verify",
       "npmCi": true
     },
     {
       "name": "harbor",
-      "elm": { "entry": "src/Main.elm", "output": "public/main.js" },
-      "format": ["src"],
-      "lint": ["src"],
+      "elm": {
+        "entry": "src/Main.elm",
+        "output": "public/main.js"
+      },
+      "format": [
+        "src"
+      ],
+      "lint": [
+        "src"
+      ],
+      "verify": "verify"
+    },
+    {
+      "name": "fleet",
+      "elm": {
+        "entry": "src/Main.elm",
+        "output": "public/main.js"
+      },
+      "format": [
+        "src"
+      ],
+      "lint": [
+        "src"
+      ],
+      "verify": "verify"
+    },
+    {
+      "name": "people",
+      "elm": {
+        "entry": "src/Main.elm",
+        "output": "public/main.js"
+      },
+      "format": [
+        "src"
+      ],
+      "lint": [
+        "src"
+      ],
+      "verify": "verify"
+    },
+    {
+      "name": "tracker",
+      "elm": {
+        "entry": "src/Main.elm",
+        "output": "public/main.js"
+      },
+      "format": [
+        "src"
+      ],
+      "lint": [
+        "src"
+      ],
+      "verify": "verify"
+    },
+    {
+      "name": "ledger",
+      "elm": {
+        "entry": "src/Main.elm",
+        "output": "public/main.js"
+      },
+      "format": [
+        "src"
+      ],
+      "lint": [
+        "src"
+      ],
+      "verify": "verify"
+    },
+    {
+      "name": "helpdesk",
+      "elm": {
+        "entry": "src/Main.elm",
+        "output": "public/main.js"
+      },
+      "format": [
+        "src"
+      ],
+      "lint": [
+        "src"
+      ],
       "verify": "verify"
     }
   ]
