@@ -438,4 +438,12 @@ if (failedAll.length > 0) {
   }
 }
 void groups;
-process.exit(strict && failedAll.length > 0 ? 1 : 0);
+// Examples the check cannot judge must not grow unnoticed: a mistake classified as
+// "needs context" passes. Lower this when the count falls; raise it only after reading
+// the new ones (`--list`).
+const CONTEXT_CEILING = 73;
+const tooMuchContext = contextAll > CONTEXT_CEILING;
+if (tooMuchContext) {
+  console.log(`\n${contextAll} examples need context, more than the ${CONTEXT_CEILING} accepted: read them with --list and fix them, or raise CONTEXT_CEILING in scripts/check-doc-examples.mjs.`);
+}
+process.exit(strict && (failedAll.length > 0 || tooMuchContext) ? 1 : 0);

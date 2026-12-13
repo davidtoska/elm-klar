@@ -12,20 +12,10 @@ against the current code before fixing them; a roadmap item is not a confirmed t
 
 ### 1. Input, remote state and API consistency
 
-- Resolve inconsistent number parsing: `NumberInput` accepts Norwegian `10.000`
-  as 10000 while `Money` refuses the ambiguity; `Rule.parseNumber` has no locale
-  and reads English `1,234` as 1.234. Define one explicit rule and refusal text.
-- Decide the retry lifecycle of `Remote.Failed`: refreshing it becomes `Loading`
-  and removes the initial retry control. Resolve `StatusPage.retrying` alongside
-  the design of freshness on loaded data, keeping stable retry focus targets.
-- Make `Settings` the shared source of language, today, now and keyboard platform.
-  Audit `X.settings` and remove redundant per-component platform configuration.
-- Use shared keyboard helpers throughout; add IME guards to remaining direct key
-  decoders. Resolve function-bearing `State`/`Msg` and freshness warnings before
-  making `check:rules` strict.
+- Make `Settings` the source of the language too: components with built-in text
+  take `settings` instead of their own `locale` attribute.
 - Audit growing exposed records/unions (`Select.Option`, `Field.Config`, table
-  filters). Move composition-only `DatePicker.invalid` and `TimePicker.invalid`
-  behind the public boundary. Finish naming consistency (`onSelect`/`onActivate`,
+  filters). Finish naming consistency (`onSelect`/`onActivate`,
   tree/picking node vocabulary) before the API is published.
 - Finish the form audit of control-specific refusal texts in error summaries,
   including repeating rows and custom controls. Application record/session

@@ -237,14 +237,28 @@ export function isSyntaxProblem(p) {
   return !SEMANTIC.test(p.title);
 }
 
+// The text of a problem without the source lines it quotes and their `^^^` marks.
+export function proseOf(text) {
+  return text
+    .split('\n')
+    .filter((line) => !/^\s*\d+\|/.test(line) && !/^\s*\^+\s*$/.test(line))
+    .join('\n');
+}
+
 export function resolveProblem(mod, p, knownAliases) {
   if (p.title === 'UNKNOWN IMPORT' || p.title === 'MODULE NOT FOUND') return { context: true };
   const arity = /The `([\w']+)` type needs (\d+) arguments?, but I see (\d+) instead/.exec(p.text);
   if (arity && mod.types.has(arity[1])) return { type: arity[1], arity: Number(arity[3]), grow: true };
+  // Judge by the compiler's words, not by the code it quotes (`12| Table.text ... "Order"`
+  // and the `^^^` under it): an example about orders would otherwise hide any mistake.
+  const prose = proseOf(p.text);
+  // A stand-in for one chunk's free name (`model`) is shadowed by another chunk's argument.
+  const shadowed = /The name `([\w']+)` is first defined here/.exec(prose);
+  if (p.title === 'SHADOWING' && shadowed && mod.stubs.has(shadowed[1])) return { context: true };
   // The application's `Order` is the type of Basics.Order to the compiler: not a stand-in it can replace.
-  if (/\bOrder\b/.test(p.text) && !/\b(LT|EQ|GT|compare)\b/.test(p.text)) return { context: true };
+  if (p.title === 'TYPE MISMATCH' && /\bOrder\b/.test(prose) && !/\b(LT|EQ|GT|compare)\b/.test(prose)) return { context: true };
   const standIns = ['stub_', ...mod.types.keys()].map((n) => (n === 'stub_' ? 'stub_' : '\\b' + n + '\\b'));
-  if (mod.types.size + mod.stubs.size > 0 && new RegExp(standIns.join('|')).test(p.text) && p.title !== 'NAMING ERROR' && p.title !== 'MISSING IMPORT') return { context: true };
+  if (mod.types.size + mod.stubs.size > 0 && new RegExp(standIns.join('|')).test(prose) && p.title !== 'NAMING ERROR' && p.title !== 'MISSING IMPORT') return { context: true };
   if (p.title !== 'NAMING ERROR' && p.title !== 'MISSING IMPORT') return null;
   const m = NAMING.exec(p.text);
   if (!m) return null;
