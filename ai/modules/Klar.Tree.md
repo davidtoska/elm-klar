@@ -276,7 +276,9 @@ type Node id  -- opaque: no constructors are exposed
 One node of the tree. Build it with `leaf`, `branch`, `lazy` or `unloaded`,
 and add an icon, a count, a badge, a description or search keywords with the
 `with...` functions. Nodes are plain data: build them from your own data on every
-render.
+render. For a large tree (tens of thousands of nodes) build them once, when the data
+arrives, and keep them in the model: a node prepares its text for the filter when it
+is built, so a kept tree filters without preparing it again on every keystroke.
 
 ### `leaf`
 

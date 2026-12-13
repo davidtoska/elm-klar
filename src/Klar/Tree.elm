@@ -262,7 +262,9 @@ keysOf i =
 {-| One node of the tree. Build it with `leaf`, `branch`, `lazy` or `unloaded`,
 and add an icon, a count, a badge, a description or search keywords with the
 `with...` functions. Nodes are plain data: build them from your own data on every
-render.
+render. For a large tree (tens of thousands of nodes) build them once, when the data
+arrives, and keep them in the model: a node prepares its text for the filter when it
+is built, so a kept tree filters without preparing it again on every keystroke.
 -}
 type Node id
     = Node (NodeData id)
@@ -279,7 +281,17 @@ type alias NodeData id =
     , badge : Maybe ( Tone, String )
     , disabled : Bool
     , children : Children id
+
+    -- The label, description and keywords normalized for the filter, made
+    -- when the node is built: a tree kept in the model normalizes each node
+    -- once, not once per keystroke.
+    , haystack : String
     }
+
+
+haystackOf : NodeData id -> String
+haystackOf n =
+    Search.normalize (String.join " " (n.label :: Maybe.withDefault "" n.description :: n.keywords))
 
 
 type Children id
@@ -302,6 +314,7 @@ make ids id label children =
         , badge = Nothing
         , disabled = False
         , children = children
+        , haystack = Search.normalize label
         }
 
 
@@ -417,7 +430,11 @@ On a row it comes before the count and the badge.
 -}
 withDescription : String -> Node id -> Node id
 withDescription text (Node data) =
-    Node { data | description = Just text }
+    let
+        described =
+            { data | description = Just text }
+    in
+    Node { described | haystack = haystackOf described }
 
 
 {-| Extra words that also find the node in the filter box: synonyms, codes, old
@@ -428,7 +445,11 @@ names. They are searched but never shown. Calling it again adds to the words.
 -}
 withKeywords : List String -> Node id -> Node id
 withKeywords words (Node data) =
-    Node { data | keywords = data.keywords ++ words }
+    let
+        worded =
+            { data | keywords = data.keywords ++ words }
+    in
+    Node { worded | haystack = haystackOf worded }
 
 
 {-| A node that is shown but cannot be selected, checked or activated: a click,
@@ -1543,17 +1564,19 @@ texts loc =
 type alias Filtered id =
     { nodes : List (Node id)
     , forced : Set String
-    , matched : Set String
+    , matched : Int
     }
 
 
 emptyFiltered : Filtered id
 emptyFiltered =
-    { nodes = [], forced = Set.empty, matched = Set.empty }
+    { nodes = [], forced = Set.empty, matched = 0 }
 
 
 {-| Keep the nodes that match and the ancestors of the nodes that match.
-`forced` are the ancestors (opened by the filter), `matched` the matches.
+`forced` are the ancestors (opened by the filter), `matched` counts the matches
+(a set of 100 000 ids would cost more than the rest of the filter; a drawn row
+asks `matchesWords` again).
 -}
 filterNodes : String -> List (Node id) -> Filtered id
 filterNodes text nodes =
@@ -1574,62 +1597,55 @@ queryWords text =
 
 matchesWords : List String -> NodeData id -> Bool
 matchesWords words n =
-    let
-        haystack =
-            Search.normalize (String.join " " (n.label :: Maybe.withDefault "" n.description :: n.keywords))
-    in
-    List.all (\word -> String.contains word haystack) words
+    List.all (\word -> String.contains word n.haystack) words
 
 
 filterWith : List String -> List (Node id) -> Filtered id
 filterWith words nodes =
-    List.foldr
-        (\node acc ->
-            let
-                one =
-                    filterNode words node
-            in
-            { nodes = one.nodes ++ acc.nodes
-            , forced = Set.union one.forced acc.forced
-            , matched = Set.union one.matched acc.matched
-            }
-        )
-        emptyFiltered
-        nodes
+    filterInto words nodes emptyFiltered
 
 
-filterNode : List String -> Node id -> Filtered id
-filterNode words (Node n) =
+{-| Filter the nodes into the sets that come in: the sets are carried from
+node to node (one insert per hit), never merged, which is what keeps a broad
+filter over a large tree linear.
+-}
+filterInto : List String -> List (Node id) -> Filtered id -> Filtered id
+filterInto words nodes sets =
+    List.foldr (filterNode words) { sets | nodes = [] } nodes
+
+
+filterNode : List String -> Node id -> Filtered id -> Filtered id
+filterNode words ((Node n) as node) acc =
     let
         selfMatch =
             matchesWords words n
 
         inner =
-            filterWith words (childNodes n.children)
+            filterInto words (childNodes n.children) acc
 
         belowMatches =
             not (List.isEmpty inner.nodes)
 
-        children =
+        kept =
             if belowMatches then
                 case n.children of
                     Branch _ ->
-                        Branch inner.nodes
+                        Node { n | children = Branch inner.nodes }
 
                     Lazy (Remote.Loaded _) ->
-                        Lazy (Remote.Loaded inner.nodes)
+                        Node { n | children = Lazy (Remote.Loaded inner.nodes) }
 
                     LazyKept freshness _ ->
-                        LazyKept freshness inner.nodes
+                        Node { n | children = LazyKept freshness inner.nodes }
 
-                    other ->
-                        other
+                    _ ->
+                        node
 
             else
-                n.children
+                node
     in
     if selfMatch || belowMatches then
-        { nodes = [ Node { n | children = children } ]
+        { nodes = kept :: acc.nodes
         , forced =
             if belowMatches then
                 Set.insert n.id inner.forced
@@ -1638,14 +1654,15 @@ filterNode words (Node n) =
                 inner.forced
         , matched =
             if selfMatch then
-                Set.insert n.id inner.matched
+                inner.matched + 1
 
             else
                 inner.matched
         }
 
     else
-        emptyFiltered
+        -- Nothing matched below, so the sets came back as they went in.
+        acc
 
 
 
@@ -1775,7 +1792,7 @@ type alias Env id msg =
     , state : StateData
     , filtering : Bool
     , forced : Set String
-    , matched : Set String
+    , words : List String
     , visibleIds : List String
     , selectableIds : List String
     , tabStop : Maybe String
@@ -2107,7 +2124,7 @@ render toMsg config s data =
                 filterNodes s.query nodes
 
             else
-                { nodes = nodes, forced = Set.empty, matched = Set.empty }
+                { nodes = nodes, forced = Set.empty, matched = 0 }
 
         rows =
             visibleRows s config filtering filtered.forced filtered.nodes
@@ -2154,7 +2171,7 @@ render toMsg config s data =
             , state = s
             , filtering = filtering
             , forced = filtered.forced
-            , matched = filtered.matched
+            , words = queryWords s.query
             , visibleIds = visibleIds
             , selectableIds = selectableIds
             , tabStop = tabStop
@@ -2265,11 +2282,11 @@ render toMsg config s data =
                      else if not filtering then
                         ""
 
-                     else if Set.isEmpty filtered.matched then
+                     else if filtered.matched == 0 then
                         t.noMatches
 
                      else
-                        t.matches (Set.size filtered.matched)
+                        t.matches filtered.matched
                     )
                 ]
 
@@ -2742,7 +2759,7 @@ viewNode env depth parent place flatHeight ((Node n) as node) =
                         Nothing
 
         matched =
-            env.filtering && Set.member n.id env.matched
+            env.filtering && matchesWords env.words n
 
         marked text =
             if matched then
