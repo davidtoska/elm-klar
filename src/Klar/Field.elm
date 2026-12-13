@@ -1,7 +1,7 @@
 module Klar.Field exposing
     ( view, viewWithAside, viewGroup
     , Config, empty, setId, setLabel, setLabelHidden, setHint, setError, setRequired, setOptionalText
-    , controlAttributes, describedByAttributes, labelId, hintId
+    , controlAttributes, describedByAttributes, describedByIds, labelId, hintId
     )
 
 {-| The wrapper around a form control: a label, a required or optional mark, a
@@ -131,7 +131,7 @@ still points at the hint.
 
 # Wiring the control
 
-@docs controlAttributes, describedByAttributes, labelId, hintId
+@docs controlAttributes, describedByAttributes, describedByIds, labelId, hintId
 
 -}
 
@@ -308,6 +308,11 @@ describedByAttributes config =
             [ Attr.attribute "aria-describedby" (String.join " " ids) ]
 
 
+{-| The ids that `aria-describedby` names for this field, in order: the hint,
+then the error message, each only while it is drawn. For a control that has ids
+of its own to put first (a currency selector, for example) and builds the
+attribute itself.
+-}
 describedByIds : Config -> List String
 describedByIds config =
     List.filterMap identity

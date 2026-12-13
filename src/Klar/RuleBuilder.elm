@@ -1681,7 +1681,9 @@ viewCondition ctx position condition =
             ]
         , case issue of
             Just message ->
-                Html.p [ Internal.cls [ "klar-rules__issue" ], Attr.id (base ++ "-issue") ]
+                -- the pickers carry the same text for screen readers (aria-describedby);
+                -- this visible line stays out of the accessibility tree
+                Html.p [ Internal.cls [ "klar-rules__issue" ], Attr.attribute "aria-hidden" "true" ]
                     [ Icon.sized Icon.Small Icon.errorCircle
                     , Html.span [] [ Html.text message ]
                     ]
@@ -1960,7 +1962,7 @@ viewImport ctx =
             []
         , case s.importProblem of
             Just problem ->
-                Html.p [ Internal.cls [ "klar-rules__issue" ], Attr.id problemId, Attr.attribute "role" "alert" ]
+                Html.p [ Internal.cls [ "klar-rules__issue" ], Attr.id problemId ]
                     [ Icon.sized Icon.Small Icon.errorCircle
                     , Html.span []
                         [ Html.text

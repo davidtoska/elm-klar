@@ -91,6 +91,23 @@ builderTests =
                     |> Query.fromHtml
                     |> Query.findAll [ Selector.class "klar-rules__issue" ]
                     |> Query.count (Expect.equal 2)
+        , test "a node issue is no alert; the picker names its own error text and is invalid" <|
+            \_ ->
+                let
+                    html =
+                        builder [] (builderState (rootOf [ cond 1 "quantity" StartsWith [ "x" ] ]) |> RuleBuilder.showIssues)
+                            |> Query.fromHtml
+                in
+                Expect.all
+                    [ \h -> h |> Query.findAll [ Selector.attribute (Attr.attribute "role" "alert") ] |> Query.count (Expect.equal 0)
+                    , \h -> h |> Query.find [ Selector.class "klar-rules__issue" ] |> Query.has [ Selector.attribute (Attr.attribute "aria-hidden" "true") ]
+                    , \h ->
+                        h
+                            |> Query.findAll [ Selector.attribute (Attr.attribute "aria-invalid" "true"), Selector.attribute (Attr.attribute "aria-describedby" "pr-n1-op-error") ]
+                            |> Query.count (Expect.atLeast 1)
+                    , \h -> h |> Query.has [ Selector.id "pr-n1-op-error" ]
+                    ]
+                    html
         , test "ariaLabel names the builder for screen readers" <|
             \_ ->
                 builder [ RuleBuilder.ariaLabel "Price rule" ] (RuleBuilder.init "pr")
@@ -389,6 +406,33 @@ barTests =
                             )
                         )
                     |> Expect.equal (Ok ( False, True ))
+        , test "a refused apply shows the issue without role alert; the value control is invalid" <|
+            \_ ->
+                press [ Selector.id "bar-chip-2" ] Event.click (barState paidAndLarge)
+                    |> Result.andThen
+                        (\opened ->
+                            bar [] opened
+                                |> Query.fromHtml
+                                |> Query.find [ Selector.id "bar-popup" ]
+                                |> Query.find [ Selector.tag "input", Selector.attribute (Attr.value "10") ]
+                                |> Event.simulate (Event.input "many")
+                                |> Event.toResult
+                                |> Result.map (\msg -> FilterBar.update msg opened |> Tuple.first)
+                        )
+                    |> Result.andThen (press [ Selector.id "bar-popup" ] ctrlEnter)
+                    |> Result.map
+                        (\refused ->
+                            bar [] refused
+                                |> Query.fromHtml
+                                |> Query.find [ Selector.id "bar-popup" ]
+                                |> Expect.all
+                                    [ Query.findAll [ Selector.attribute (Attr.attribute "role" "alert") ] >> Query.count (Expect.equal 0)
+                                    , Query.find [ Selector.class "klar-filterbar__issue" ] >> Query.has [ Selector.attribute (Attr.attribute "aria-hidden" "true") ]
+                                    , Query.find [ Selector.tag "input", Selector.attribute (Attr.attribute "aria-invalid" "true") ]
+                                        >> Query.has [ Selector.attribute (Attr.attribute "aria-invalid" "true") ]
+                                    ]
+                        )
+                    |> Result.withDefault (Expect.fail "the apply was not refused")
         , test "the chips are one tab stop: the first, and no remove button" <|
             \_ ->
                 bar [] (barState threeChips)

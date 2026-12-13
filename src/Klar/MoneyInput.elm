@@ -847,11 +847,7 @@ view toMsg attributes ((State state) as current) =
             state.id ++ "-currency"
 
         describedBy =
-            currencyId
-                :: List.filterMap identity
-                    [ Maybe.map (\_ -> Field.hintId field) (FieldConfig.hint field)
-                    , Maybe.map (\_ -> state.id ++ "-error") (FieldConfig.error field)
-                    ]
+            currencyId :: Field.describedByIds field
     in
     -- stable: the field makes messages of its own while the user types
     Field.view field

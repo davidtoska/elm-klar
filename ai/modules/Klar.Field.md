@@ -28,6 +28,7 @@ setOptionalText : String -> Config -> Config
 -- Wiring the control
 controlAttributes : Config -> List (Html.Attribute msg)
 describedByAttributes : Config -> List (Html.Attribute msg)
+describedByIds : Config -> List String
 labelId : Config -> String
 hintId : Config -> String
 ```
@@ -312,6 +313,17 @@ hint and the error message that the field has, and the list is empty when it has
 neither. Use it for an element whose role does not allow `aria-invalid` or
 `aria-required`, such as the wrapper of a group of checkboxes (`role="group"`),
 and give the attributes that the role does allow yourself.
+
+### `describedByIds`
+
+```elm
+describedByIds : Config -> List String
+```
+
+The ids that `aria-describedby` names for this field, in order: the hint,
+then the error message, each only while it is drawn. For a control that has ids
+of its own to put first (a currency selector, for example) and builds the
+attribute itself.
 
 ### `labelId`
 

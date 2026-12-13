@@ -1319,7 +1319,9 @@ viewPopup ctx editing =
                 Html.text ""
             , case issue of
                 Just message ->
-                    Html.p [ Internal.cls [ "klar-filterbar__issue" ], Attr.attribute "role" "alert" ]
+                    -- the offending control names its own error text with aria-describedby;
+                    -- this line repeats it for sighted users, so it stays out of the tree
+                    Html.p [ Internal.cls [ "klar-filterbar__issue" ], Attr.attribute "aria-hidden" "true" ]
                         [ Icon.sized Icon.Small Icon.errorCircle
                         , Html.span [] [ Html.text message ]
                         ]
