@@ -260,7 +260,9 @@ import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Internal.Window as Window
 import Klar.Locale as Locale exposing (Locale)
+import Klar.PermissionMatrix.Codes exposing (..)
 import Klar.PermissionMatrix.Grid as Grid exposing (ColumnKey(..), RowKey(..))
+import Klar.PermissionMatrix.Keys exposing (..)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Skeleton as Skeleton
@@ -1912,31 +1914,6 @@ fingerprintNow env =
             env.roles
 
 
-hashPrime : Int
-hashPrime =
-    1000000007
-
-
-{-| The weight of a place in the fingerprint: never 0, and small enough that three times it
-plus a fingerprint is exact. It is not linear in the place (a square term), so two changes
-of different size at different places do not cancel out, as they would with weights c, 2c, 3c.
--}
-hashWeight : Int -> Int -> Int
-hashWeight permissionIndex roleIndex =
-    let
-        place =
-            permissionIndex * 7919 + roleIndex + 1
-
-        weight =
-            modBy hashPrime (modBy hashPrime (place * place) * 48271 + place)
-    in
-    if weight == 0 then
-        1
-
-    else
-        weight
-
-
 accessCode : Maybe Access -> Int
 accessCode access =
     case access of
@@ -2823,59 +2800,6 @@ drawPermissionRow t codedRoles prefix label rowNumber rowFlags stopColumn codedC
         (header :: List.indexedMap drawOne (List.map2 Tuple.pair (decodeRoles codedRoles) (String.split separator codedCells)))
 
 
-rowIndented : Int
-rowIndented =
-    1
-
-
-rowHasCheckbox : Int
-rowHasCheckbox =
-    2
-
-
-rowAllGranted : Int
-rowAllGranted =
-    4
-
-
-rowSomeGranted : Int
-rowSomeGranted =
-    8
-
-
-bitOf : Bool -> Int
-bitOf yes =
-    if yes then
-        1
-
-    else
-        0
-
-
-{-| What separates the parts of `rolesCode` and `cellsCode`. A name that holds it has it
-replaced (by U+FFFD, as an HTML parser does), so the parts can be split apart again.
--}
-separator : String
-separator =
-    "\u{0000}"
-
-
-escapeCode : String -> String
-escapeCode text =
-    if String.contains separator text then
-        String.replace separator (String.fromChar (Char.fromCode 0xFFFD)) text
-
-    else
-        text
-
-
-{-| The first character of a cell in `cellsCode` is its flags plus this.
--}
-codeBase : Int
-codeBase =
-    48
-
-
 {-| The roles as one string, which the lazy rows take and compare by value: for each role its
 name, its column token and the id of the reason it is locked ("" when it is not).
 -}
@@ -2884,24 +2808,6 @@ rolesCodeOf roles =
     roles
         |> List.map (\r -> escapeCode r.label ++ separator ++ Grid.columnToken (RoleKey r.key) ++ separator ++ escapeCode r.reasonId)
         |> String.join separator
-
-
-type alias CodedRole =
-    { label : String, token : String, reasonId : String }
-
-
-decodeRoles : String -> List CodedRole
-decodeRoles code =
-    let
-        go parts found =
-            case parts of
-                label :: token :: reasonId :: rest ->
-                    go rest ({ label = label, token = token, reasonId = reasonId } :: found)
-
-                _ ->
-                    List.reverse found
-    in
-    go (String.split separator code) []
 
 
 {-| The cells of a permission row as one string, which the lazy row takes and compares by
@@ -3018,51 +2924,6 @@ stopAttrsAt prefix token row column stopColumn =
                     -1
                 )
            ]
-
-
-flagGranted : Int
-flagGranted =
-    1
-
-
-flagInheriting : Int
-flagInheriting =
-    2
-
-
-flagOverriding : Int
-flagOverriding =
-    4
-
-
-flagInheritedGranted : Int
-flagInheritedGranted =
-    8
-
-
-flagLocked : Int
-flagLocked =
-    16
-
-
-flagChanged : Int
-flagChanged =
-    32
-
-
-flagEditable : Int
-flagEditable =
-    64
-
-
-flagStop : Int
-flagStop =
-    128
-
-
-hasFlag : Int -> Int -> Bool
-hasFlag flag flags =
-    modBy (flag * 2) flags >= flag
 
 
 {-| One cell, from its plain values: the texts, its DOM id, its place, "Role, Permission",
@@ -3392,108 +3253,7 @@ announcement env subject =
 
 
 -- EVENTS: CAUGHT ONCE ON THE GRID
--- Every stop of the grid carries its place (data-r, data-c). A handler on the grid reads
--- the place of the element an event started on, so no cell needs a handler of its own.
-
-
-type alias Target =
-    { row : Int
-    , column : Int
-
-    -- the event started on the element that has the place, not on something inside it (a checkbox)
-    , own : Bool
-
-    -- the element is the "inherit again" mark of a cell
-    , reset : Bool
-    }
-
-
-targetDecoder : Decoder Target
-targetDecoder =
-    Decode.field "target" (findTarget 0)
-
-
-findTarget : Int -> Decoder Target
-findTarget depth =
-    Decode.oneOf
-        [ Decode.map3 (\r c reset -> { row = r, column = c, own = depth == 0, reset = reset })
-            (Decode.at [ "dataset", "r" ] intText)
-            (Decode.at [ "dataset", "c" ] intText)
-            (Decode.oneOf
-                [ Decode.at [ "dataset", "reset" ] Decode.string |> Decode.map (\text -> text == "1")
-                , Decode.succeed False
-                ]
-            )
-        , if depth < 4 then
-            Decode.field "parentElement" (Decode.lazy (\_ -> findTarget (depth + 1)))
-
-          else
-            Decode.fail "not inside the grid"
-        ]
-
-
-intText : Decoder Int
-intText =
-    Decode.string
-        |> Decode.andThen
-            (\text ->
-                case String.toInt text of
-                    Just n ->
-                        Decode.succeed n
-
-                    Nothing ->
-                        Decode.fail "not a number"
-            )
-
-
-{-| A key press, with whether it is the browser repeating a key that is held down.
-`Internal.KeyEvent` does not carry that, and holding Space on a cell must not flip it
-again and again.
--}
-type alias KeyPress =
-    { key : String
-    , ctrl : Bool
-    , meta : Bool
-    , shift : Bool
-    , alt : Bool
-    , repeat : Bool
-    }
-
-
-keyPress : Decoder KeyPress
-keyPress =
-    Decode.map2 (\event repeat -> { event | repeat = repeat })
-        (Internal.keyEvent
-            |> Decode.map (\event -> { key = event.key, ctrl = event.ctrl, meta = event.meta, shift = event.shift, alt = event.alt, repeat = False })
-        )
-        (Decode.oneOf [ Decode.field "repeat" Decode.bool, Decode.succeed False ])
-
-
-plainKey : KeyPress -> Bool
-plainKey press =
-    not press.ctrl && not press.meta && not press.alt && not press.shift
-
-
-{-| What a key does to the cell it is on.
--}
-type Intent
-    = Toggle
-    | InheritAgain
-
-
-cellIntent : KeyPress -> Maybe Intent
-cellIntent press =
-    if not (plainKey press) then
-        Nothing
-
-    else if press.key == " " || press.key == "Enter" then
-        Just Toggle
-
-    else if press.key == "Delete" || press.key == "Backspace" then
-        Just InheritAgain
-
-    else
-        Nothing
+-- The place an event started on and the key decoders are in Klar.PermissionMatrix.Keys.
 
 
 rowKeyAt : Env role permission msg -> Int -> Maybe RowKey
@@ -3733,47 +3493,6 @@ changeDecoder env =
                         _ ->
                             Decode.fail "not a header checkbox"
             )
-
-
-navigationKey : KeyPress -> Maybe Grid.Key
-navigationKey press =
-    if press.alt || press.meta || press.shift then
-        Nothing
-
-    else
-        case ( press.key, press.ctrl ) of
-            ( "ArrowUp", False ) ->
-                Just Grid.Up
-
-            ( "ArrowDown", False ) ->
-                Just Grid.Down
-
-            ( "ArrowLeft", False ) ->
-                Just Grid.Left
-
-            ( "ArrowRight", False ) ->
-                Just Grid.Right
-
-            ( "Home", False ) ->
-                Just Grid.Home
-
-            ( "End", False ) ->
-                Just Grid.End
-
-            ( "Home", True ) ->
-                Just Grid.CtrlHome
-
-            ( "End", True ) ->
-                Just Grid.CtrlEnd
-
-            ( "PageUp", False ) ->
-                Just Grid.PageUp
-
-            ( "PageDown", False ) ->
-                Just Grid.PageDown
-
-            _ ->
-                Nothing
 
 
 {-| Where the row a key moves to is, in a `virtual` matrix, so that `update` scrolls it
