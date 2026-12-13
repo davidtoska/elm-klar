@@ -36,8 +36,10 @@ import Klar.Radio as Radio
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
 import Klar.RuleBuilder as RuleBuilder
+import Klar.SegmentedControl as SegmentedControl
 import Klar.Select as Select
 import Klar.Select.Option as Option
+import Klar.Slider as Slider
 import Klar.Stepper as Stepper
 import Klar.Switch as Switch
 import Klar.TagInput as TagInput
@@ -125,6 +127,7 @@ type Msg
     | MaskedMsg String MaskedInput.Msg
     | MarkdownMsg String MarkdownEditor.Msg
     | Picked String String
+    | Slid String Float
     | Toggled String Bool
     | AddRow String
     | RemoveRow String Int
@@ -2406,6 +2409,15 @@ updateReady declared msg ((State data) as current) =
                 _ ->
                     ( current, Cmd.none )
 
+        Slid key value ->
+            case Dict.get key data.slots of
+                Just ((SNumber before) as old) ->
+                    -- A slider is a whole answer: its problem shows at once.
+                    ( moved key old (SNumber (NumberInput.setValue (Just value) before)) current |> touch key, Cmd.none )
+
+                _ ->
+                    ( current, Cmd.none )
+
         AddRow key ->
             addRowTo declared key current
 
@@ -4017,6 +4029,66 @@ radio ((View view) as bound) ((Field field) as handle) options attributes =
 
         _ ->
             mismatch bound handle "a choice"
+
+
+segmented : View msg -> Field (Maybe id) -> List (Select.Option id) -> List (SegmentedControl.Attribute String msg) -> Html msg
+segmented ((View view) as bound) ((Field field) as handle) options attributes =
+    case fieldDef bound handle of
+        Just ( def, SSelect state ) ->
+            SegmentedControl.view
+                (attributes
+                    ++ declaredAttributes def SegmentedControl.hint SegmentedControl.required
+                    ++ locking bound SegmentedControl.readOnly
+                    ++ [ SegmentedControl.id def.key
+                       , SegmentedControl.label def.label
+                       , SegmentedControl.errorMaybe (problemOf bound def)
+                       , SegmentedControl.options (List.map (segmentOption field.toRaw) options)
+
+                       -- No segment has the empty key: nothing is chosen yet.
+                       , SegmentedControl.selected (Select.value state |> Maybe.withDefault "")
+                       , SegmentedControl.onChange (\key -> view.toMsg (Picked def.key key))
+                       ]
+                )
+
+        _ ->
+            mismatch bound handle "a choice"
+
+
+segmentOption : (Maybe id -> Raw) -> Select.Option id -> SegmentedControl.Option String
+segmentOption toRaw choice_ =
+    SegmentedControl.option (keyOf toRaw (Just (Option.value choice_))) (Option.label choice_)
+        |> (if Option.isDisabled choice_ then
+                SegmentedControl.disabledOption
+
+            else
+                identity
+           )
+
+
+slider : View msg -> Field (Maybe Float) -> List (Slider.Attribute msg) -> Html msg
+slider ((View view) as bound) field attributes =
+    case fieldDef bound field of
+        Just ( def, SNumber state ) ->
+            Slider.view
+                (attributes
+                    ++ declaredAttributes def Slider.hint Slider.required
+                    ++ locking bound Slider.readOnly
+                    ++ [ Slider.id def.key
+                       , Slider.locale view.locale
+                       , Slider.label def.label
+                       , Slider.errorMaybe (problemOf bound def)
+                       , Slider.onInput (\value -> view.toMsg (Slid def.key value))
+                       ]
+                    ++ List.filterMap identity
+                        [ Maybe.map Slider.min def.limits.min
+                        , Maybe.map Slider.max def.limits.max
+                        , Maybe.map (\places -> Slider.step (1 / toFloat (10 ^ places))) def.limits.decimals
+                        , Maybe.map Slider.value (NumberInput.value state)
+                        ]
+                )
+
+        _ ->
+            mismatch bound field "a number"
 
 
 radioOption : (Maybe id -> Raw) -> Select.Option id -> Radio.Option String

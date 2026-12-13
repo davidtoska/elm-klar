@@ -6,7 +6,7 @@ module Klar.Form exposing
     , problems, hasProblems, outside, problem, problemInRow, rejected, reveal, focus, domId, goToProblem
     , currentStep, attempted, advance, back, goTo
     , edit, left, problemText
-    , bind, textInput, textArea, markdownEditor, numberInput, select, multiSelect, radio, switch, checkbox, datePicker, dateRangePicker, moneyInput, maskedInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, stepper, stepBody, summary
+    , bind, textInput, textArea, markdownEditor, numberInput, select, multiSelect, radio, segmented, slider, switch, checkbox, datePicker, dateRangePicker, moneyInput, maskedInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, stepper, stepBody, summary
     )
 
 {-| A form as one value: the text and choices of every field, which fields the
@@ -286,7 +286,7 @@ at `RuleBuilder.focusId`), and they are then in the summary, the stepper marks a
 
 # Drawing the form
 
-@docs bind, textInput, textArea, markdownEditor, numberInput, select, multiSelect, radio, switch, checkbox, datePicker, dateRangePicker, moneyInput, maskedInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, stepper, stepBody, summary
+@docs bind, textInput, textArea, markdownEditor, numberInput, select, multiSelect, radio, segmented, slider, switch, checkbox, datePicker, dateRangePicker, moneyInput, maskedInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, stepper, stepBody, summary
 
 -}
 
@@ -311,7 +311,9 @@ import Klar.Radio as Radio
 import Klar.Remote exposing (Remote)
 import Klar.Rule as Rule
 import Klar.RuleBuilder as RuleBuilder
+import Klar.SegmentedControl as SegmentedControl
 import Klar.Select as Select
+import Klar.Slider as Slider
 import Klar.Stepper as Stepper
 import Klar.Switch as Switch
 import Klar.TagInput as TagInput
@@ -1019,6 +1021,41 @@ radio =
     Core.radio
 
 
+{-| A segmented control for a `choice` field: two to five short options in a
+joined row, such as "Normal / Urgent". The options are the same `Select.Option`
+values `select` and `radio` take (an option's description is not shown). Nothing
+is chosen until the user picks a segment, so a required choice shows "Required"
+on submit; `Form.set` gives it a starting value.
+
+    Form.segmented v
+        fields.priority
+        [ Select.option Normal "Normal"
+        , Select.option Urgent "Urgent"
+        ]
+        []
+
+-}
+segmented : View msg -> Field (Maybe id) -> List (Select.Option id) -> List (SegmentedControl.Attribute String msg) -> Html msg
+segmented =
+    Core.segmented
+
+
+{-| A slider for a `number` field, for a value in a known range that is dragged
+rather than typed (a discount, a priority from 1 to 5). The limits of
+`Spec.range` are the slider's ends and `Spec.whole` makes its step 1;
+without a range give `Slider.min` and `Slider.max` yourself. A moved slider is a
+whole answer, so its problems show at once. An empty field draws the thumb at
+the lowest end and stays empty (and "Required" when it is required) until the
+user moves it: give it a value with `Form.set` when there is a sensible one.
+
+    Form.slider v fields.discount [ Slider.unit "%" ]
+
+-}
+slider : View msg -> Field (Maybe Float) -> List (Slider.Attribute msg) -> Html msg
+slider =
+    Core.slider
+
+
 {-| A date picker for a `date` field. The limits of `Spec.minDate` and
 `Spec.maxDate` are given to the calendar for you. The `settings` of the
 application (`DatePicker.settings`: the marker, the "Today" button and short forms
@@ -1155,16 +1192,17 @@ of this.
 Draw the control with the field's `domId` as its id, so that `focus` and the
 lines of the summary find it, and its problem from `problemText`:
 
-    SegmentedControl.view
-        [ SegmentedControl.label "Priority"
-        , SegmentedControl.id (Form.domId f.priority)
-        , SegmentedControl.options
-            [ SegmentedControl.option Normal "Normal"
-            , SegmentedControl.option Urgent "Urgent"
-            ]
-        , SegmentedControl.selected (Form.get f.priority model.form |> Maybe.withDefault Normal)
-        , SegmentedControl.onChange (\priority -> FormMsg (Form.edit f.priority (Just priority)))
-        , SegmentedControl.errorMaybe (Form.problemText v f.priority)
+    ToggleGroup.multiple
+        [ ToggleGroup.label "Delivery days"
+        , ToggleGroup.id (Form.domId f.days)
+        , ToggleGroup.errorMaybe (Form.problemText v f.days)
+        ]
+        { selected = Form.get f.days model.form
+        , onChange = \days -> FormMsg (Form.edit f.days days)
+        }
+        [ ToggleGroup.option Mon "Mon"
+        , ToggleGroup.option Tue "Tue"
+        , ToggleGroup.option Wed "Wed"
         ]
 
 -}
