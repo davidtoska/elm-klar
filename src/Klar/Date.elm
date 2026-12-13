@@ -1,6 +1,7 @@
 module Klar.Date exposing
     ( Date, fromParts, year, month, day
     , fromIso, toIso, fromPosix, toPosix
+    , posixFromIso, posixToIso
     , compare, diffDays, weekday, isLeapYear, daysInMonth
     , addDays, addMonths, startOfMonth, endOfMonth
     , addYears, startOfWeek, endOfWeek, isoWeek, isoWeekYear
@@ -68,6 +69,15 @@ use this type, and so does `Klar.Format` when it writes dates.
 # Reading and writing text
 
 @docs fromIso, toIso, fromPosix, toPosix
+
+
+# Timestamps
+
+A server timestamp (when an order was placed, an entry in an audit log) is a
+moment, not a date: read it with `posixFromIso` into a `Time.Posix`, and write
+one back with `posixToIso`. Show it with `Klar.Format` in the zone of the user.
+
+@docs posixFromIso, posixToIso
 
 
 # Comparing and counting
@@ -651,6 +661,240 @@ toPosix zone date =
         |> List.minimum
         |> Maybe.withDefault second
         |> Time.millisToPosix
+
+
+{-| Reads an ISO 8601 timestamp with its offset from UTC, the text servers and
+APIs send for a moment, into a `Time.Posix`:
+
+  - `YYYY-MM-DD`, then `T` (or a lower-case `t` or a space, as backends often
+    send, the same as `DateTimePicker.fromIso`), then `HH:MM`, then optionally
+    `:SS`, and after the seconds optionally `.` and one or more digits of a
+    fraction of a second;
+  - then `Z` (or `z`) for UTC, or an offset `+HH:MM`, `-HH:MM`, `+HH` or `-HH`
+    from `-12:00` to `+14:00`.
+
+The date follows `fromIso` (only days that exist), the hours go from 00 to 23
+and the minutes and seconds from 00 to 59, and the moment itself must fall in
+the years 1 to 9999 in UTC, the moments `posixToIso` writes. Digits of the
+fraction after the third are dropped (the moment is cut to the millisecond,
+never rounded up). Surrounding spaces are ignored. Everything else is
+`Nothing`: a time without an offset (a local time is not a moment), `24:00`, a
+leap second `:60`, a comma before the fraction (`14:05:00,5Z`), an offset
+without its colon (`+0200`), and an offset outside the range.
+
+This reads the timestamps of JavaScript (`toISOString`), Go (`RFC3339Nano`),
+Java (`Instant`), .NET (`"o"`), Python (`isoformat` and `str` of an aware
+`datetime`) and PostgreSQL (`2026-10-20 14:05:00.123456+02`).
+
+    Date.posixFromIso "2026-10-20T14:05:00Z" -- Just (Time.millisToPosix 1792505100000)
+
+    Date.posixFromIso "2026-10-20T16:05:00.250+02:00" -- Just (Time.millisToPosix 1792505100250)
+
+    Date.posixFromIso "2026-10-20T14:05:00" -- Nothing, no offset
+
+A JSON field with a timestamp:
+
+    import Json.Decode as Decode
+
+    timestamp : Decode.Decoder Time.Posix
+    timestamp =
+        Decode.string
+            |> Decode.andThen
+                (\text ->
+                    case Date.posixFromIso text of
+                        Just posix ->
+                            Decode.succeed posix
+
+                        Nothing ->
+                            Decode.fail ("Not an ISO 8601 timestamp: " ++ text)
+                )
+
+A field that holds only a day (`2026-10-20`) is a `Date`: read it with `fromIso`.
+
+-}
+posixFromIso : String -> Maybe Time.Posix
+posixFromIso text =
+    let
+        trimmed =
+            String.trim text
+
+        moment date ( clock, offset ) =
+            Maybe.map (\millis -> toEpochDay date * 86400000 + millis - offset * 60000) (isoClock clock)
+
+        inYears millis =
+            if millis >= firstEpochDay * 86400000 && millis < (lastEpochDay + 1) * 86400000 then
+                Just (Time.millisToPosix millis)
+
+            else
+                Nothing
+    in
+    if List.member (String.slice 10 11 trimmed) [ "T", "t", " " ] then
+        Maybe.map2 moment (fromIso (String.left 10 trimmed)) (splitOffset (String.dropLeft 11 trimmed))
+            |> Maybe.andThen identity
+            |> Maybe.andThen inYears
+
+    else
+        Nothing
+
+
+{-| The day number of 31 December 9999, the last day `fromIso` reads.
+-}
+lastEpochDay : Int
+lastEpochDay =
+    2932896
+
+
+{-| Splits the time of a timestamp into the time of day and the offset from UTC
+in minutes: `Z` or `z`, or `+HH:MM`, `-HH:MM`, `+HH`, `-HH` from -12:00 to +14:00.
+-}
+splitOffset : String -> Maybe ( String, Int )
+splitOffset rest =
+    let
+        length =
+            String.length rest
+
+        at index =
+            String.slice index (index + 1) rest
+
+        sign index =
+            case at index of
+                "+" ->
+                    Just 1
+
+                "-" ->
+                    Just -1
+
+                _ ->
+                    Nothing
+
+        twoDigits index =
+            let
+                part =
+                    String.slice index (index + 2) rest
+            in
+            if isDigits 2 part then
+                String.toInt part
+
+            else
+                Nothing
+
+        offset s h m =
+            if m < 60 && s * (h * 60 + m) >= -720 && s * (h * 60 + m) <= 840 then
+                Just (s * (h * 60 + m))
+
+            else
+                Nothing
+
+        withOffset clockLength maybeOffset =
+            Maybe.map (\minutes -> ( String.left clockLength rest, minutes )) maybeOffset
+    in
+    if List.member (at (length - 1)) [ "Z", "z" ] then
+        Just ( String.dropRight 1 rest, 0 )
+
+    else if at (length - 3) == ":" then
+        Maybe.map3 offset (sign (length - 6)) (twoDigits (length - 5)) (twoDigits (length - 2))
+            |> Maybe.andThen identity
+            |> withOffset (length - 6)
+
+    else
+        Maybe.map2 (\s h -> offset s h 0) (sign (length - 3)) (twoDigits (length - 2))
+            |> Maybe.andThen identity
+            |> withOffset (length - 3)
+
+
+{-| The milliseconds since midnight of `HH:MM[:SS[.f...]]`.
+-}
+isoClock : String -> Maybe Int
+isoClock clock =
+    let
+        ( hms, fraction ) =
+            case String.split "." clock of
+                [ whole ] ->
+                    ( whole, Just 0 )
+
+                [ whole, digits ] ->
+                    if String.length digits >= 1 && String.all Char.isDigit digits then
+                        ( whole, String.toInt (String.left 3 (digits ++ "00")) )
+
+                    else
+                        ( whole, Nothing )
+
+                _ ->
+                    ( clock, Nothing )
+
+        twoDigits limit part =
+            if isDigits 2 part then
+                String.toInt part |> Maybe.andThen (atMost limit)
+
+            else
+                Nothing
+
+        atMost limit n =
+            if n <= limit then
+                Just n
+
+            else
+                Nothing
+
+        fromParts_ h m s millis =
+            ((h * 60 + m) * 60 + s) * 1000 + millis
+    in
+    case String.split ":" hms of
+        [ h, m ] ->
+            if hms == clock then
+                Maybe.map4 fromParts_ (twoDigits 23 h) (twoDigits 59 m) (Just 0) fraction
+
+            else
+                -- a fraction belongs to the seconds, never to the minutes
+                Nothing
+
+        [ h, m, s ] ->
+            Maybe.map4 fromParts_ (twoDigits 23 h) (twoDigits 59 m) (twoDigits 59 s) fraction
+
+        _ ->
+            Nothing
+
+
+{-| Writes a moment as an ISO 8601 timestamp in UTC, always to the millisecond:
+`YYYY-MM-DDTHH:MM:SS.sssZ`, the same text as `toISOString` in JavaScript.
+`posixFromIso` reads it back to the same moment. The fixed width means that
+timestamps of the years 1 to 9999 sort as text in the order of time.
+
+    Date.posixToIso (Time.millisToPosix 0) -- "1970-01-01T00:00:00.000Z"
+
+    Date.posixToIso (Time.millisToPosix -1) -- "1969-12-31T23:59:59.999Z"
+
+Use it to store and send a moment. `posixFromIso` reads the moments of the years
+1 to 9999; a moment before year 1 is written as the first moment of year 1, and
+a year after 9999 with all its digits. For a person, write the moment in their zone with
+`Format.dateTime` from [Klar.Format](Klar-Format).
+
+-}
+posixToIso : Time.Posix -> String
+posixToIso posix =
+    let
+        millis =
+            max (firstEpochDay * 86400000) (Time.posixToMillis posix)
+
+        days =
+            floorDiv millis 86400000
+
+        ofDay =
+            millis - days * 86400000
+
+        pad n value =
+            String.padLeft n '0' (String.fromInt value)
+    in
+    toIso (fromEpochDay days)
+        ++ "T"
+        ++ pad 2 (ofDay // 3600000)
+        ++ ":"
+        ++ pad 2 (modBy 60 (ofDay // 60000))
+        ++ ":"
+        ++ pad 2 (modBy 60 (ofDay // 1000))
+        ++ "."
+        ++ pad 3 (modBy 1000 ofDay)
+        ++ "Z"
 
 
 localMillis : Time.Zone -> Time.Posix -> Int

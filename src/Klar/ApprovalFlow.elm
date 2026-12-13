@@ -1499,7 +1499,7 @@ timeElement env time =
     in
     Html.time
         ([ Internal.cls [ "klar-approval__time", "klar-tabular" ]
-         , Attr.attribute "datetime" (isoTime time)
+         , Attr.attribute "datetime" (Date.posixToIso time)
          ]
             ++ (case Settings.now config.settings of
                     Just current ->
@@ -1510,22 +1510,6 @@ timeElement env time =
                )
         )
         [ Html.text (Settings.dateTime (Settings.withLocale config.locale config.settings) time) ]
-
-
-isoTime : Time.Posix -> String
-isoTime posix =
-    let
-        pad2 n =
-            String.padLeft 2 '0' (String.fromInt n)
-    in
-    Date.toIso (Date.fromPosix Time.utc posix)
-        ++ "T"
-        ++ pad2 (Time.toHour Time.utc posix)
-        ++ ":"
-        ++ pad2 (Time.toMinute Time.utc posix)
-        ++ ":"
-        ++ pad2 (Time.toSecond Time.utc posix)
-        ++ "Z"
 
 
 {-| One approver. No decision yet is "Pending" only on the step being decided: on a step

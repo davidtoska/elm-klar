@@ -890,7 +890,7 @@ viewEvent config (Event data) =
                 At moment ->
                     Html.time
                         [ Internal.cls [ className, "klar-tabular" ]
-                        , Attr.attribute "datetime" (isoTime moment)
+                        , Attr.attribute "datetime" (Date.posixToIso moment)
                         , Attr.title
                             (Settings.dateTime (Settings.withLocale config.locale config.settings) moment
                                 ++ (case Settings.now config.settings of
@@ -992,25 +992,6 @@ viewEvent config (Event data) =
                 ]
             ]
         )
-
-
-isoTime : Time.Posix -> String
-isoTime posix =
-    let
-        pad2 n =
-            String.padLeft 2 '0' (String.fromInt n)
-
-        day =
-            Date.fromPosix Time.utc posix
-    in
-    Date.toIso day
-        ++ "T"
-        ++ pad2 (Time.toHour Time.utc posix)
-        ++ ":"
-        ++ pad2 (Time.toMinute Time.utc posix)
-        ++ ":"
-        ++ pad2 (Time.toSecond Time.utc posix)
-        ++ "Z"
 
 
 

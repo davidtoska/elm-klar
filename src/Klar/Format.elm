@@ -1,14 +1,14 @@
 module Klar.Format exposing
     ( int, decimal, decimalUpTo, percent, abbreviated, signed, currency, plural
     , bytes, duration
-    , date, dateShort, dateLong, time, dateTime, iso8601, relative
+    , date, dateShort, dateLong, time, dateTime, relative
     )
 
 {-| Formatting numbers, sizes, dates and times for people, in the conventions of
 a `Locale`.
 
 Use when: the application shows numbers, sizes, dates or times to people.
-Do not use when: the text is a machine format (use `iso8601` for a date in data, or the plain value).
+Do not use when: the text is a machine format (use `Date.posixToIso` for a moment in data, `Date.toIso` for a day, or the plain value).
 
     import Klar.Format as Format
     import Klar.Locale as Locale
@@ -61,7 +61,7 @@ until more languages are added.
 
 # Dates and times
 
-@docs date, dateShort, dateLong, time, dateTime, iso8601, relative
+@docs date, dateShort, dateLong, time, dateTime, relative
 
 -}
 
@@ -617,7 +617,8 @@ bytes locale n =
 
 
 {-| A length of time in milliseconds, written with the two largest units that
-matter.
+matter. The `Int` is milliseconds, not seconds: the time between two moments is
+`Time.posixToMillis later - Time.posixToMillis earlier`.
 
     Format.duration Locale.en 340 -- "340 ms"
 
@@ -784,25 +785,6 @@ Norwegian. With a [Klar.Settings](Klar-Settings), use `Settings.dateTime` (see `
 dateTime : Locale -> Time.Zone -> Time.Posix -> String
 dateTime locale zone posix =
     date locale (Date.fromPosix zone posix) ++ " " ++ time zone posix
-
-
-{-| A moment as the text that APIs and logs use: ISO 8601 in UTC, to the second,
-`2026-10-22T14:05:00Z`. It does not depend on a locale or a time zone. Milliseconds
-are left out.
-
-    Format.iso8601 (Time.millisToPosix 0) -- "1970-01-01T00:00:00Z"
-
--}
-iso8601 : Time.Posix -> String
-iso8601 posix =
-    Date.toIso (Date.fromPosix Time.utc posix)
-        ++ "T"
-        ++ pad2 (Time.toHour Time.utc posix)
-        ++ ":"
-        ++ pad2 (Time.toMinute Time.utc posix)
-        ++ ":"
-        ++ pad2 (Time.toSecond Time.utc posix)
-        ++ "Z"
 
 
 {-| How long ago something happened, or how long until it does, relative to

@@ -1108,7 +1108,7 @@ detailTests =
         , test "a time is a time element with the moment as machine readable text" <|
             \_ ->
                 viewIt [] creditNote
-                    |> H.has [ Selector.tag "time", H.attr "datetime" "2024-03-12T14:05:00Z" ]
+                    |> H.has [ Selector.tag "time", H.attr "datetime" "2024-03-12T14:05:00.000Z" ]
         , test "with a clock, the times carry a tooltip of how long ago they were" <|
             \_ ->
                 viewIt [ ApprovalFlow.settings (atTime march20) ] creditNote
