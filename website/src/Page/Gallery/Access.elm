@@ -22,7 +22,7 @@ import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.PermissionMatrix as PermissionMatrix
 import Klar.Remote as Remote
-import Klar.Settings exposing (Settings)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
@@ -860,8 +860,7 @@ flowAttributes playground settings locale model =
             , Config.keep playground "ApprovalFlow" "onApprove" (ApprovalFlow.onApprove ApproveClicked)
             , Config.keep playground "ApprovalFlow" "onReject" (ApprovalFlow.onReject RejectClicked)
             , Config.keep playground "ApprovalFlow" "deciding" (ApprovalFlow.deciding model.deciding)
-            , Config.keep playground "ApprovalFlow" "now" (ApprovalFlow.now Sample.now)
-            , Config.keep playground "ApprovalFlow" "settings" (ApprovalFlow.settings settings)
+            , Config.keep playground "ApprovalFlow" "settings" (ApprovalFlow.settings (Settings.withNow Sample.now settings))
             , Config.keep playground "ApprovalFlow" "locale" (ApprovalFlow.locale locale)
             , Config.keep playground "ApprovalFlow" "ariaLabel" (ApprovalFlow.ariaLabel "Approval of credit note 2024-117")
             , Config.keep playground "ApprovalFlow" "id" (ApprovalFlow.id creditNoteId)
@@ -878,8 +877,7 @@ staticAttributes : Config.Config -> Settings -> Locale -> List (ApprovalFlow.Att
 staticAttributes playground settings locale =
     Options.klarApprovalFlow playground
         (List.concat
-            [ Config.keep playground "ApprovalFlow" "now" (ApprovalFlow.now Sample.now)
-            , Config.keep playground "ApprovalFlow" "settings" (ApprovalFlow.settings settings)
+            [ Config.keep playground "ApprovalFlow" "settings" (ApprovalFlow.settings (Settings.withNow Sample.now settings))
             , Config.keep playground "ApprovalFlow" "locale" (ApprovalFlow.locale locale)
             ]
         )
@@ -1073,7 +1071,6 @@ flowCode =
     , ApprovalFlow.onApprove Approve
     , ApprovalFlow.onReject AskWhy        -- your own dialog; send the reason with the decision
     , ApprovalFlow.deciding model.deciding  -- True while the request is on its way
-    , ApprovalFlow.now model.now
     , ApprovalFlow.settings settings
     , ApprovalFlow.id "credit-note-flow"
     ]

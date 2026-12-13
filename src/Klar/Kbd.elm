@@ -1,7 +1,6 @@
 module Klar.Kbd exposing
     ( view, key, toString
-    , Attribute, platform, locale, small, inline
-    , Platform, mac, pc, platformFromUserAgent
+    , Attribute, settings, locale, small, inline
     )
 
 {-| Keyboard keys as key caps, for hints and documentation: "Ctrl K",
@@ -25,10 +24,10 @@ Do not use when: you need to listen to the shortcut (as `Klar.Shortcut`) or list
 The keys are the typed [Klar.Shortcut](Klar-Shortcut) `Keys`, so the hint that
 the application shows and the shortcut that it listens to are one value, and a
 key is never written as a string. `Shortcut.mod` is Ctrl on most keyboards and
-Cmd on a Mac. Plain Elm cannot tell which keyboard the user has, so it is
-`platform`: `pc` by default (Ctrl, Alt, Shift) or `mac` (the symbols for Cmd,
-Option and Shift, in the order a Mac writes them). The application can read
-`navigator.userAgent` in its flags and give it to `platformFromUserAgent`.
+Cmd on a Mac. Plain Elm cannot tell which keyboard the user has, so it comes from
+`settings`: a PC by default (Ctrl, Alt, Shift) or a Mac (the symbols for Cmd,
+Option and Shift, in the order a Mac writes them), as the application said with
+`Settings.withPlatform (Settings.platformFromUserAgent flags.userAgent)`.
 
 **Screen readers** do not read the key caps, which are decoration. They get one
 phrase instead, in the language of `locale`: "Control plus K", "Shift plus
@@ -41,7 +40,7 @@ Use `view` next to a label ("Search Ctrl K"), in the text of a help page
 them with this module. `toString` writes the keys as a `String`, for a text of
 your own.
 
-    Html.text ("Duplicate (" ++ Kbd.toString [ Kbd.platform model.platform ] duplicateKeys ++ ")")
+    Html.text ("Duplicate (" ++ Kbd.toString [ Kbd.settings model.settings ] duplicateKeys ++ ")")
 
 This module only shows keys. The shortcut itself is made and listened to with
 [Klar.Shortcut](Klar-Shortcut), and [Klar.ShortcutHelp](Klar-ShortcutHelp) lists
@@ -49,7 +48,7 @@ all of them.
 
 A key that [Klar.Shortcut](Klar-Shortcut) has no value for (`Fn`, `Insert`, a
 mouse "Click") is a plain text with `key`. It is shown and read exactly as it is
-written, never translated, and `platform` does not change it.
+written, never translated, and the keyboard of the settings does not change it.
 
 
 # Keys
@@ -59,12 +58,7 @@ written, never translated, and `platform` does not change it.
 
 # Attributes
 
-@docs Attribute, platform, locale, small, inline
-
-
-# Platform
-
-@docs Platform, mac, pc, platformFromUserAgent
+@docs Attribute, settings, locale, small, inline
 
 -}
 
@@ -73,6 +67,7 @@ import Html.Attributes as Attr
 import Klar.Internal as Internal
 import Klar.Internal.Keys as Notation
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut exposing (Keys)
 
 
@@ -108,63 +103,32 @@ configure attributes =
         attributes
 
 
-{-| Which keyboard to write the keys for: `pc` (the default) or `mac`. Make one
-with `pc`, `mac` or `platformFromUserAgent`.
+{-| The keyboard to write the keys for, from the settings of the application
+(`Settings.withPlatform`): a PC (Ctrl, Alt, Shift) by default, or a Mac (⌘, ⌥, ⇧,
+and Enter, Tab, Backspace and Delete as their symbols). The other settings are not
+used here; the language is `locale`.
+
+    Kbd.view [ Kbd.settings model.settings ] (Shortcut.mod (Shortcut.char 'k'))
+
 -}
+settings : Settings -> Attribute
+settings given =
+    Attribute
+        (\config ->
+            { config
+                | platform =
+                    if Settings.platform given == Settings.mac then
+                        Mac
+
+                    else
+                        Pc
+            }
+        )
+
+
 type Platform
     = Pc
     | Mac
-
-
-{-| Windows, Linux and everything that is not a Mac: Ctrl, Alt and Shift are
-written as words. This is the default.
--}
-pc : Platform
-pc =
-    Pc
-
-
-{-| A Mac (and an iPhone or iPad with a keyboard): the `mod` key is Cmd and is
-shown as ⌘, Alt is Option (⌥) and Shift is ⇧. Enter, Tab, Backspace and Delete
-are shown as their symbols as well, and the modifiers come before the key in the
-order a Mac writes them (⌥ ⇧ ⌘).
--}
-mac : Platform
-mac =
-    Mac
-
-
-{-| Reads the platform from the text of `navigator.userAgent` or
-`navigator.platform`, which the application passes in as a flag: anything that
-names a Mac, an iPhone, an iPad or an iPod is `mac`, everything else (also an
-empty text) is `pc`. The text is only a guess about the keyboard, and a user can
-change it, so use it for hints and nothing else.
-
-    -- index.html:  Elm.Main.init({ flags: { userAgent: navigator.userAgent } })
-    Kbd.platformFromUserAgent flags.userAgent
-
--}
-platformFromUserAgent : String -> Platform
-platformFromUserAgent text =
-    let
-        lower =
-            String.toLower text
-    in
-    if List.any (\word -> String.contains word lower) [ "mac", "iphone", "ipad", "ipod" ] then
-        Mac
-
-    else
-        Pc
-
-
-{-| The keyboard to write the keys for. The default is `pc`.
-
-    Kbd.view [ Kbd.platform Kbd.mac ] (Shortcut.mod (Shortcut.char 'k'))
-
--}
-platform : Platform -> Attribute
-platform value =
-    Attribute (\config -> { config | platform = value })
 
 
 {-| The language of the text that screen readers get and of the word between the
@@ -203,7 +167,7 @@ Keys with no steps (an empty `sequence`) draw nothing.
 
     Kbd.view [] (Shortcut.shift Shortcut.enter) -- Shift Enter
 
-    Kbd.view [ Kbd.platform Kbd.mac ] (Shortcut.mod (Shortcut.shift (Shortcut.char 'n'))) -- ⇧ ⌘ N
+    Kbd.view [ Kbd.settings (Settings.withPlatform Settings.mac Settings.default) ] (Shortcut.mod (Shortcut.shift (Shortcut.char 'n'))) -- ⇧ ⌘ N
 
 -}
 view : List Attribute -> Keys -> Html msg
@@ -261,7 +225,7 @@ A menu item and a tooltip take the `Shortcut.Keys` themselves
 
     Kbd.toString [] (Shortcut.mod (Shortcut.char 'k')) -- "Ctrl+K"
 
-    Kbd.toString [ Kbd.platform Kbd.mac ] (Shortcut.mod (Shortcut.char 'k')) -- "⌘ K"
+    Kbd.toString [ Kbd.settings (Settings.withPlatform Settings.mac Settings.default) ] (Shortcut.mod (Shortcut.char 'k')) -- "⌘ K"
 
 -}
 toString : List Attribute -> Keys -> String

@@ -46,9 +46,9 @@ open : List (Attribute msg) -> State -> ( State, Cmd Msg )
 close : State -> ( State, Cmd Msg )
 visibleMonth : State -> { year : Int, month : Int }
 
--- Date limits and today
+-- Date limits and settings
 type Attribute msg  -- opaque: no constructors are exposed
-today : Date.Date -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 min : Date.Date -> Attribute msg
 max : Date.Date -> Attribute msg
 disabledWhen : (Date.Date -> Bool) -> Attribute msg
@@ -89,6 +89,7 @@ Do not use when: you need a date alone (as `Klar.DatePicker`) or a time alone (a
 Quick path: `init`, `update`, `view`, `value`
 
     import Klar.DateTimePicker as DateTimePicker
+    import Klar.Settings as Settings exposing (Settings)
 
     -- model
     { pickup : DateTimePicker.State }   -- DateTimePicker.init "pickup"
@@ -107,8 +108,7 @@ Quick path: `init`, `update`, `view`, `value`
     -- view
     DateTimePicker.view PickupMsg
         [ DateTimePicker.label "Pick-up time"
-        , DateTimePicker.today model.today
-        , DateTimePicker.min model.today
+        , DateTimePicker.settings model.settings
         , DateTimePicker.step 15
         ]
         model.pickup
@@ -119,7 +119,7 @@ Quick path: `init`, `update`, `view`, `value`
     -- store or send it as local text, with the zone name your backend knows
     Maybe.map DateTimePicker.toIso (DateTimePicker.value model.pickup)   -- Just "2026-10-20T14:30"
 
-Here `model.today` is a [Klar.Date](Klar.Date.md) value that the application keeps;
+Here `model.settings` is the [Klar.Settings](Klar.Settings.md) of the application;
 the library never reads the clock.
 
 The state holds both parts, and there are no out-messages: compare `value`
@@ -169,7 +169,7 @@ first argument wraps the picker's messages in one of yours.
 
     DateTimePicker.view PickupMsg
         [ DateTimePicker.label "Pick-up time"
-        , DateTimePicker.today model.today
+        , DateTimePicker.settings model.settings
         ]
         model.pickup
 
@@ -311,7 +311,7 @@ user had left them: pending text that can be read becomes the date or the time
 and is shown formatted, and text that cannot sets the problem that `isValid`
 reports. A part that was accepted before and that the limits no longer allow
 keeps its text, with the message; it is never moved into the limits. Pass the
-same attributes as to `view`, because `today`, the limits and the locale decide
+same attributes as to `view`, because the `settings`, the limits and the locale decide
 what is valid.
 
 Use it when a form is submitted, since the user may never have left the inputs,
@@ -477,7 +477,7 @@ The first month the calendar of the date part shows, as `{ year, month }`
 it before and after `update` and fetch when it changes; see
 [DatePicker.visibleMonth](Klar.DatePicker.md#visiblemonth).
 
-## Date limits and today
+## Date limits and settings
 
 ### `Attribute`
 
@@ -488,19 +488,22 @@ type Attribute msg  -- opaque: no constructors are exposed
 A setting of a date and time control. Make them with the functions below and
 pass a list to `view`; later attributes win over earlier ones.
 
-### `today`
+### `settings`
 
 ```elm
-today : Date.Date -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-Today, supplied by the application (the library never reads the clock). It
-marks the day in the calendar, powers the "Today" button, and completes the short
-forms `20.10`, `t`, `+3` and `-7` in the date field.
+The settings of the application (`Klar.Settings`): the picker marks the day today
+from them (`Settings.today`, the day of `Settings.withNow` in `Settings.withZone`),
+powers the "Today" button, and completes the short forms `20.10`, `t`, `+3` and `-7` in
+the date field. Until the application has given the time, no day is marked as today.
 
-Without it there is no "Today" button, the short forms are not understood, and an
+Without a known today there is no "Today" button, the short forms are not understood, and an
 empty date field opens its calendar on January 2000 (or on the nearest month
 inside `min` and `max`).
+
+    DateTimePicker.settings model.settings
 
 ### `min`
 

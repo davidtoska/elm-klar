@@ -55,7 +55,7 @@ This module is internal to the rules group. Applications use
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes as Attr
-import Klar.Date as Date exposing (Date)
+import Klar.Date as Date
 import Klar.DatePicker as DatePicker
 import Klar.Format as Format
 import Klar.Internal as Internal
@@ -65,6 +65,7 @@ import Klar.Rule as Rule exposing (Condition, Field, FieldKind, Operands(..), Op
 import Klar.Rule.Vocabulary as Vocabulary exposing (FieldKind(..))
 import Klar.RuleBuilder.Support as Support exposing (Info, findCondition, replaceCondition, stub)
 import Klar.Select as Select
+import Klar.Settings as AppSettings
 import Klar.TextInput as TextInput
 import Set exposing (Set)
 
@@ -519,7 +520,7 @@ type alias Settings row msg =
     , controls : Controls
     , issue : Maybe String
     , layout : Layout
-    , today : Maybe Date
+    , appSettings : AppSettings.Settings
     , onEnter : Maybe msg
     }
 
@@ -807,7 +808,7 @@ viewDate settings condition index label value =
                 , Just DatePicker.labelHidden
                 , Just (DatePicker.locale settings.locale)
                 , Just (DatePicker.errorMaybe (issueFor BlameValues settings condition))
-                , Maybe.map DatePicker.today settings.today
+                , Just (DatePicker.settings settings.appSettings)
                 , if index == 1 then
                     Just DatePicker.alignEnd
 

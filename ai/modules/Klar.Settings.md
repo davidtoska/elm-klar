@@ -1,10 +1,10 @@
 # Klar.Settings
 
-What the application says once: the language of the built-in text, the time zone of the times people read, the time now (and so the day today), how tightly things are packed (the density), and the ...
+What the application says once: the language of the built-in text, the time zone of the times people read, the time now (and so the day today), the keyboard (for the keys written in hints), how ...
 
 Import: `import Klar.Settings as Settings` | Group: Foundations
 
-Types: `Settings`
+Types: `Platform`, `Settings`
 
 ## Signatures
 
@@ -15,6 +15,7 @@ default : Settings
 withLocale : Locale.Locale -> Settings -> Settings
 withZone : Time.Zone -> Settings -> Settings
 withNow : Time.Posix -> Settings -> Settings
+withPlatform : Platform -> Settings -> Settings
 withDensity : Theme.Density -> Settings -> Settings
 withTheme : Theme.Theme -> Settings -> Settings
 withMode : Theme.Mode -> Settings -> Settings
@@ -22,9 +23,16 @@ locale : Settings -> Locale.Locale
 zone : Settings -> Time.Zone
 now : Settings -> Maybe Time.Posix
 today : Settings -> Maybe Date.Date
+platform : Settings -> Platform
 density : Settings -> Theme.Density
 theme : Settings -> Theme.Theme
 mode : Settings -> Theme.Mode
+
+-- The keyboard
+type Platform  -- opaque: no constructors are exposed
+pc : Platform
+mac : Platform
+platformFromUserAgent : String -> Platform
 
 -- Where the density applies
 scope : Settings -> List (Html msg) -> Html msg
@@ -37,14 +45,14 @@ toDate : Settings -> Time.Posix -> Date.Date
 
 ## Documentation
 
-What the application says once: the language of the built-in text, the time zone
-of the times people read, the time now (and so the day today), how tightly things are
-packed (the density), and the theme and mode (light or dark) of the look. Keep one
-`Settings` in the model and draw the page from it.
+What the application says once: the language of the built-in text, the time zone of
+the times people read, the time now (and so the day today), the keyboard (for the keys
+written in hints), how tightly things are packed (the density), and the theme and mode
+(light or dark) of the look. Keep one `Settings` in the model and draw the page from it.
 
 Use when: the application has a language, a clock or a density of its own, which is every application: keep one `Settings` in the model and draw the page from it.
 Do not use when: you want colors of your own; the application picks one of the ten themes of `Klar.Theme`, and nothing else.
-Quick path: `default`, `withLocale`, `withZone`, `withNow`, `withDensity`, `withTheme`, `withMode`, `AppShell.settings`, `Klar.stylesheetFor`
+Quick path: `default`, `withLocale`, `withZone`, `withNow`, `withPlatform`, `withDensity`, `withTheme`, `withMode`, `AppShell.settings`, `Klar.stylesheetFor`
 
     import Klar
     import Klar.AppShell as AppShell
@@ -93,9 +101,14 @@ inside a view, so each value goes where it is used:
     language on the page.
   - The zone goes to the components that write a time, with their `settings` attribute
     (below).
-  - The day today goes to the components that mark it or count from it, with their
-    `today` attribute (`DatePicker.today`, `FilterBar.today`, `RuleBuilder.today`; see
-    `today`). The time now goes to `Timeline.now` and `ApprovalFlow.now`.
+  - The day today and the time now go with the same `settings` attribute to the
+    components that mark today or count from it (`DatePicker`, `DateRangePicker`,
+    `DateTimePicker`, `RecurrencePicker`, `FilterBar`, `RuleBuilder`) and to those that
+    write "2 hours ago" (`Timeline`, `ApprovalFlow`). Until `withNow`, no day is today.
+    `Calendar` is the exception: its month grid keeps today in its state, so set it
+    with `Calendar.setToday` when the settings learn the day.
+  - The keyboard (`withPlatform`) goes with the `settings` attribute to the components
+    that write keys: `Kbd`, `Tooltip`, `Menu`, `CommandPalette` and `ShortcutHelp`.
 
 **The time zone** has to reach the components that write a time (`Table`, `Stat`,
 `Chart`, `Tree`, `ListItem`, `Select`, `MultiSelect`, `Autocomplete`,
@@ -133,7 +146,8 @@ default : Settings
 ```
 
 English, a time zone and a time that are not known yet (times are written in UTC
-and say so, and there is no day today), `Normal` density, the `klar` theme in `Light`.
+and say so, and there is no day today), a PC keyboard (`pc`), `Normal` density, the
+`klar` theme in `Light`.
 
 ### `withLocale`
 
@@ -178,6 +192,22 @@ the day of it in the zone of the settings, so it changes at midnight on the user
 
     GotNow posix ->
         ( { model | settings = Settings.withNow posix model.settings }, Cmd.none )
+
+### `withPlatform`
+
+```elm
+withPlatform : Platform -> Settings -> Settings
+```
+
+The keyboard the person has, for the components that write keys (`Kbd`,
+`Tooltip`, `Menu`, `CommandPalette`, `ShortcutHelp`): `pc` (the default) or `mac`. Plain
+Elm cannot tell, so read it once from the user agent in the flags:
+
+    -- index.html:  Elm.Main.init({ flags: { userAgent: navigator.userAgent } })
+    Settings.withPlatform (Settings.platformFromUserAgent flags.userAgent) Settings.default
+
+It changes only how keys are written and read out; `Klar.Shortcut` reads the keyboard
+from each key press itself, so `Shortcut.mod` is Cmd on a Mac whatever this says.
 
 ### `withDensity`
 
@@ -250,17 +280,26 @@ today : Settings -> Maybe Date.Date
 ```
 
 The day today: the day of `now` in the zone of the settings, `Nothing` until
-`withNow` was called. Give it to the components that mark today or count from it
-(`DatePicker.today`, `FilterBar.today`, `RuleBuilder.today`), once it is known:
+`withNow` was called. The components that mark today or count from it read it from
+the settings themselves (`DatePicker.settings model.settings`); use this for a day you
+compare or write yourself:
 
-    dueAttributes : Model -> List (DatePicker.Attribute msg)
-    dueAttributes model =
+    isOverdue : Model -> Order -> Bool
+    isOverdue model order =
         case Settings.today model.settings of
             Just day ->
-                [ DatePicker.label "Due date", DatePicker.today day ]
+                Date.compare order.due day == LT
 
             Nothing ->
-                [ DatePicker.label "Due date" ]
+                False
+
+### `platform`
+
+```elm
+platform : Settings -> Platform
+```
+
+The keyboard in the settings: `pc` until `withPlatform`.
 
 ### `density`
 
@@ -285,6 +324,50 @@ mode : Settings -> Theme.Mode
 ```
 
 The mode in the settings.
+
+## The keyboard
+
+### `Platform`
+
+```elm
+type Platform  -- opaque: no constructors are exposed
+```
+
+Which keyboard to write keys for: `pc` or `mac`. Compare with `==`.
+
+### `pc`
+
+```elm
+pc : Platform
+```
+
+Windows, Linux and everything that is not a Mac: Ctrl, Alt and Shift are
+written as words. This is the default.
+
+### `mac`
+
+```elm
+mac : Platform
+```
+
+A Mac (and an iPhone or iPad with a keyboard): the `mod` key is Cmd and is
+shown as ⌘, Alt is Option (⌥) and Shift is ⇧. Enter, Tab, Backspace and Delete
+are shown as their symbols as well, and the modifiers come before the key in the
+order a Mac writes them (⌥ ⇧ ⌘).
+
+### `platformFromUserAgent`
+
+```elm
+platformFromUserAgent : String -> Platform
+```
+
+Reads the platform from the text of `navigator.userAgent` or
+`navigator.platform`, which the application passes in as a flag: anything that
+names a Mac, an iPhone, an iPad or an iPod is `mac`, everything else (also an
+empty text) is `pc`. The text is only a guess about the keyboard, and a user can
+change it, so use it for hints and nothing else.
+
+    Settings.platformFromUserAgent flags.userAgent
 
 ## Where the density applies
 

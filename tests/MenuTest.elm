@@ -8,6 +8,7 @@ import Klar.Button as Button
 import Klar.Kbd as Kbd
 import Klar.Menu as Menu
 import Klar.Menu.TypeAhead as TypeAhead
+import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
@@ -329,7 +330,7 @@ shortcutTests =
     let
         withKeys platform =
             Menu.view MenuMsg
-                [ Menu.platform platform
+                [ Menu.settings (Settings.withPlatform platform Settings.default)
                 , Menu.items [ Menu.item "Duplicate" (Picked "duplicate") |> Menu.withShortcut (Shortcut.mod (Shortcut.char 'd')) ]
                 ]
                 (Tuple.first (Menu.open closed))
@@ -338,15 +339,15 @@ shortcutTests =
         [ test "is announced as aria-keyshortcuts, in the names ARIA uses" <|
             \_ ->
                 Expect.all
-                    [ \_ -> withKeys Kbd.pc |> Query.fromHtml |> Query.find [ role "menuitem" ] |> Query.has [ attr "aria-keyshortcuts" "Control+D" ]
-                    , \_ -> withKeys Kbd.mac |> Query.fromHtml |> Query.find [ role "menuitem" ] |> Query.has [ attr "aria-keyshortcuts" "Meta+D" ]
+                    [ \_ -> withKeys Settings.pc |> Query.fromHtml |> Query.find [ role "menuitem" ] |> Query.has [ attr "aria-keyshortcuts" "Control+D" ]
+                    , \_ -> withKeys Settings.mac |> Query.fromHtml |> Query.find [ role "menuitem" ] |> Query.has [ attr "aria-keyshortcuts" "Meta+D" ]
                     ]
                     ()
         , test "is drawn as key caps for the platform, hidden from screen readers" <|
             \_ ->
                 Expect.all
-                    [ \_ -> withKeys Kbd.pc |> Query.fromHtml |> Query.find [ Selector.class "klar-menu__keys" ] |> Query.has [ attr "aria-hidden" "true", Selector.text "Ctrl" ]
-                    , \_ -> withKeys Kbd.mac |> Query.fromHtml |> Query.find [ Selector.class "klar-menu__keys" ] |> Query.has [ Selector.text "⌘" ]
+                    [ \_ -> withKeys Settings.pc |> Query.fromHtml |> Query.find [ Selector.class "klar-menu__keys" ] |> Query.has [ attr "aria-hidden" "true", Selector.text "Ctrl" ]
+                    , \_ -> withKeys Settings.mac |> Query.fromHtml |> Query.find [ Selector.class "klar-menu__keys" ] |> Query.has [ Selector.text "⌘" ]
                     ]
                     ()
         , test "a sequence has caps but no aria-keyshortcuts, which cannot say it" <|

@@ -2,7 +2,7 @@ module Klar.ShortcutHelp exposing
     ( view
     , State, init, Msg, update
     , open, close, isOpen
-    , Attribute, title, platform, extra, locale
+    , Attribute, title, settings, extra, locale
     )
 
 {-| The cheat sheet of keyboard shortcuts: a dialog that lists every shortcut of
@@ -52,7 +52,7 @@ jump between the groups), in the order in which the groups first appear, each
 with its label and its keys drawn by [Klar.Kbd](Klar-Kbd): key caps for the eye
 (a sequence such as `g o` reads "G then O") and one spoken phrase for a screen
 reader ("Control plus K", "question mark"). The keys are written for the
-`platform`: `Kbd.pc` (Ctrl, the default) or `Kbd.mac` (⌘). The filter box
+keyboard of `settings`: Ctrl on a PC (the default) or ⌘ on a Mac. The filter box
 matches the label, the group and the keys, also by their other names ("cmd",
 "control", "escape", "pgup"), and a polite status says how many shortcuts match.
 A shortcut that also works while the user types in a field (`inInputs`) is marked
@@ -79,7 +79,7 @@ labels come from your shortcuts.
 
 # Attributes
 
-@docs Attribute, title, platform, extra, locale
+@docs Attribute, title, settings, extra, locale
 
 -}
 
@@ -95,6 +95,7 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
 import Klar.Search as Search
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut exposing (Shortcut)
 import Klar.Text as Text
 import Klar.TextInput as TextInput
@@ -211,7 +212,7 @@ type Attribute msg
 
 type alias Config =
     { title : Maybe String
-    , platform : Kbd.Platform
+    , settings : Settings
     , extra : List { group : String, label : String, keys : Shortcut.Keys }
     , locale : Locale
     }
@@ -220,7 +221,7 @@ type alias Config =
 configure : List (Attribute msg) -> Config
 configure attributes =
     List.foldl (\(Attribute change) config -> change config)
-        { title = Nothing, platform = Kbd.pc, extra = [], locale = Locale.default }
+        { title = Nothing, settings = Settings.default, extra = [], locale = Locale.default }
         attributes
 
 
@@ -232,18 +233,18 @@ title value =
     Attribute (\config -> { config | title = Just value })
 
 
-{-| The keyboard to write the keys for, as in [Klar.Kbd](Klar-Kbd): `Kbd.pc` (the
-default: Ctrl, Alt, Shift) or `Kbd.mac` (⌘, ⌥, ⇧ in the order a Mac writes them).
-Read it once from the user agent with `Kbd.platformFromUserAgent`.
-[Klar.Shortcut](Klar-Shortcut) finds a Mac by itself, a view cannot: without
-this a Mac user reads "Ctrl K" for a shortcut that fires on ⌘ K.
+{-| The settings of the application (`Klar.Settings`): the keyboard to write the keys
+for (`Settings.withPlatform`): a PC by default (Ctrl, Alt, Shift) or a Mac (⌘, ⌥, ⇧
+in the order a Mac writes them). [Klar.Shortcut](Klar-Shortcut) finds a Mac by
+itself, a view cannot: without this a Mac user reads "Ctrl K" for a shortcut that
+fires on ⌘ K.
 
-    ShortcutHelp.platform (Kbd.platformFromUserAgent flags.userAgent)
+    ShortcutHelp.settings model.settings
 
 -}
-platform : Kbd.Platform -> Attribute msg
-platform value =
-    Attribute (\config -> { config | platform = value })
+settings : Settings -> Attribute msg
+settings value =
+    Attribute (\config -> { config | settings = value })
 
 
 {-| Keys worth knowing that are not shortcuts of the application: the keys of
@@ -262,9 +263,9 @@ extra value =
     Attribute (\config -> { config | extra = value })
 
 
-{-| The language of the built-in texts: the heading, the filter box, the notes,
-the spoken names of the keys and the Close button. The default is `Locale.default`, which is `Locale.en`. The groups and
-labels of the shortcuts come from the application.
+{-| The language of the built-in texts: the heading, the filter box, the notes, the
+spoken names of the keys and the Close button. The default is `Locale.default`, which is
+`Locale.en`. The groups and labels of the shortcuts come from the application.
 -}
 locale : Locale -> Attribute msg
 locale value =
@@ -277,8 +278,8 @@ locale value =
 
 {-| The sheet for these shortcuts: give it the same list as `Shortcut.listen`.
 Renders nothing while closed. The first argument turns the sheet's messages into
-yours. A `mod` in the keys of a shortcut is written as Ctrl, or as ⌘ with
-`platform Kbd.mac`.
+yours. A `mod` in the keys of a shortcut is written as Ctrl, or as ⌘ when the
+`settings` say the keyboard is a Mac's.
 
     ShortcutHelp.view HelpMsg [ ShortcutHelp.title "Keys" ] shortcuts model.help
 
@@ -422,7 +423,7 @@ viewShortcut config language entry =
                 (Html.span [ Internal.cls [ "klar-shortcuts__note" ] ] [ Html.text language.inFields ])
             ]
         , Html.span [ Internal.cls [ "klar-shortcuts__keys" ] ]
-            [ Kbd.view [ Kbd.platform config.platform, Kbd.locale config.locale ] entry.keys ]
+            [ Kbd.view [ Kbd.settings config.settings, Kbd.locale config.locale ] entry.keys ]
         ]
 
 

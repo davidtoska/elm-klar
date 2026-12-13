@@ -996,7 +996,7 @@ overdueTests =
     describe "overdue"
         [ test "the current step past its due time says so, next to the time" <|
             \_ ->
-                viewIt [ ApprovalFlow.now march20 ] creditNote
+                viewIt [ ApprovalFlow.settings (atTime march20) ] creditNote
                     |> Query.fromHtml
                     |> Expect.all
                         [ Query.has [ Selector.class "klar-approval__step--overdue" ]
@@ -1006,7 +1006,7 @@ overdueTests =
         , test "before the due time, or without a clock, nothing is overdue" <|
             \_ ->
                 Expect.all
-                    [ \_ -> viewIt [ ApprovalFlow.now march12 ] creditNote |> H.none [ Selector.class "klar-approval__step--overdue" ]
+                    [ \_ -> viewIt [ ApprovalFlow.settings (atTime march12) ] creditNote |> H.none [ Selector.class "klar-approval__step--overdue" ]
                     , \_ -> viewIt [] creditNote |> H.none [ Selector.class "klar-approval__step--overdue" ]
                     , \_ -> viewIt [] creditNote |> H.none overdue
                     ]
@@ -1021,7 +1021,7 @@ overdueTests =
                                 |> ApprovalFlow.withDue march14
                             ]
                 in
-                viewIt [ ApprovalFlow.now march20 ] waiting
+                viewIt [ ApprovalFlow.settings (atTime march20) ] waiting
                     |> Query.fromHtml
                     |> Expect.all
                         [ Query.hasNot [ Selector.class "klar-approval__step--overdue" ]
@@ -1036,7 +1036,7 @@ overdueTests =
                                 |> ApprovalFlow.withDue march14
                             ]
                 in
-                viewIt [ ApprovalFlow.now march20 ] done
+                viewIt [ ApprovalFlow.settings (atTime march20) ] done
                     |> Expect.all
                         [ H.none [ Selector.class "klar-approval__step--overdue" ]
                         , H.none overdue
@@ -1049,7 +1049,7 @@ localeTests =
     describe "Norwegian"
         [ test "statuses, rules, buttons and the overdue marker in Norwegian" <|
             \_ ->
-                viewIt [ ApprovalFlow.locale Locale.nb, ApprovalFlow.now march20, ApprovalFlow.viewer (Just 2), ApprovalFlow.onApprove Approve, ApprovalFlow.onReject Reject ] creditNote
+                viewIt [ ApprovalFlow.locale Locale.nb, ApprovalFlow.settings (atTime march20), ApprovalFlow.viewer (Just 2), ApprovalFlow.onApprove Approve, ApprovalFlow.onReject Reject ] creditNote
                     |> Query.fromHtml
                     |> Expect.all
                         [ Query.has [ H.attr "aria-label" "Godkjenningssteg" ]
@@ -1104,7 +1104,7 @@ detailTests =
                     |> H.has [ Selector.tag "time", H.attr "datetime" "2024-03-12T14:05:00Z" ]
         , test "with a clock, the times carry a tooltip of how long ago they were" <|
             \_ ->
-                viewIt [ ApprovalFlow.now march20 ] creditNote
+                viewIt [ ApprovalFlow.settings (atTime march20) ] creditNote
                     |> H.has [ Selector.tag "time", H.attr "title" "7 days ago" ]
         , test "the time zone moves the time shown" <|
             \_ ->
@@ -1247,3 +1247,8 @@ oldFlow =
 deciderAttributes : Int -> List (ApprovalFlow.Attribute Int Msg)
 deciderAttributes who =
     [ ApprovalFlow.viewer (Just who), ApprovalFlow.onApprove Approve, ApprovalFlow.onReject Reject ]
+
+
+atTime : Time.Posix -> Settings.Settings
+atTime time =
+    Settings.default |> Settings.withNow time

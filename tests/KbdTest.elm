@@ -6,6 +6,7 @@ import Html
 import Html.Attributes as Attr
 import Klar.Kbd as Kbd
 import Klar.Locale as Locale
+import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut exposing (Keys)
 import Support.ActionsQuery as ActionsQuery
 import Test exposing (Test, describe, fuzz, fuzz2, test)
@@ -46,7 +47,7 @@ goToOrders =
 
 mac : List Kbd.Attribute
 mac =
-    [ Kbd.platform Kbd.mac ]
+    [ Kbd.settings (Settings.withPlatform Settings.mac Settings.default) ]
 
 
 
@@ -76,7 +77,7 @@ toStringTests =
         , test "the PC is the default" <|
             \_ ->
                 Kbd.toString [] openPalette
-                    |> Expect.equal (Kbd.toString [ Kbd.platform Kbd.pc ] openPalette)
+                    |> Expect.equal (Kbd.toString [ Kbd.settings (Settings.withPlatform Settings.pc Settings.default) ] openPalette)
         , test "a sequence joins its steps with 'then', in the language asked for" <|
             \_ ->
                 Expect.all
@@ -168,7 +169,7 @@ spokenTests =
             \_ ->
                 Expect.all
                     [ \_ -> says "Kontroll pluss K" [ Kbd.locale Locale.nb ] openPalette
-                    , \_ -> says "Kommando pluss K" [ Kbd.locale Locale.nb, Kbd.platform Kbd.mac ] openPalette
+                    , \_ -> says "Kommando pluss K" [ Kbd.locale Locale.nb, Kbd.settings (Settings.withPlatform Settings.mac Settings.default) ] openPalette
                     , \_ -> says "G deretter O" [ Kbd.locale Locale.nb ] goToOrders
                     , \_ -> says "Skift pluss Pil opp" [ Kbd.locale Locale.nb ] (Shortcut.shift Shortcut.up)
                     , \_ -> says "Control plus Page Down" [] (Shortcut.mod Shortcut.pageDown)
@@ -325,13 +326,13 @@ platformTests =
 
 isMac : String -> Expect.Expectation
 isMac text =
-    Kbd.toString [ Kbd.platform (Kbd.platformFromUserAgent text) ] openPalette
+    Kbd.toString [ Kbd.settings (Settings.withPlatform (Settings.platformFromUserAgent text) Settings.default) ] openPalette
         |> Expect.equal "⌘ K"
 
 
 isPc : String -> Expect.Expectation
 isPc text =
-    Kbd.toString [ Kbd.platform (Kbd.platformFromUserAgent text) ] openPalette
+    Kbd.toString [ Kbd.settings (Settings.withPlatform (Settings.platformFromUserAgent text) Settings.default) ] openPalette
         |> Expect.equal "Ctrl+K"
 
 
@@ -397,13 +398,15 @@ propertyTests =
             \keys useMac ->
                 let
                     platformAttribute =
-                        [ Kbd.platform
-                            (if useMac then
-                                Kbd.mac
+                        [ Kbd.settings <|
+                            Settings.withPlatform
+                                (if useMac then
+                                    Settings.mac
 
-                             else
-                                Kbd.pc
-                            )
+                                 else
+                                    Settings.pc
+                                )
+                                Settings.default
                         ]
                 in
                 capCount (Kbd.locale Locale.nb :: platformAttribute) keys

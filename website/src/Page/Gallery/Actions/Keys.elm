@@ -19,6 +19,7 @@ import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.SegmentedControl as SegmentedControl
+import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut exposing (Keys)
 import Klar.Text as Text
 import Klar.Tooltip as Tooltip
@@ -107,15 +108,18 @@ duplicate =
 section : Config.Config -> Locale -> Model -> Html Msg
 section playground locale model =
     let
-        platform =
-            if model.mac then
-                Kbd.mac
+        keyboard =
+            Settings.withPlatform
+                (if model.mac then
+                    Settings.mac
 
-            else
-                Kbd.pc
+                 else
+                    Settings.pc
+                )
+                Settings.default
 
         basics =
-            Options.klarKbd playground (List.concat [ Config.keep playground "Kbd" "platform" (Kbd.platform platform), Config.keep playground "Kbd" "locale" (Kbd.locale locale) ])
+            Options.klarKbd playground (List.concat [ Config.keep playground "Kbd" "settings" (Kbd.settings keyboard), Config.keep playground "Kbd" "locale" (Kbd.locale locale) ])
 
         text keys =
             Kbd.toString basics keys
@@ -134,7 +138,7 @@ section playground locale model =
     Doc.configuredSection playground
         [ "Kbd", "Shortcut" ]
         "Keyboard keys"
-        "Key caps for hints and documentation, made from the same typed Keys that Klar.Shortcut listens to, so a key is never written as a string and the hint cannot disagree with the shortcut. Plain Elm cannot tell which keyboard the user has: the platform is an attribute (pc by default), and Kbd.platformFromUserAgent reads it from navigator.userAgent that the application gets in its flags. Screen readers skip the caps and read one phrase instead, such as Control plus K."
+        "Key caps for hints and documentation, made from the same typed Keys that Klar.Shortcut listens to, so a key is never written as a string and the hint cannot disagree with the shortcut. Plain Elm cannot tell which keyboard the user has: it is part of the application's Settings (a PC by default), and Settings.platformFromUserAgent reads it from navigator.userAgent that the application gets in its flags. Screen readers skip the caps and read one phrase instead, such as Control plus K."
         [ Doc.configuredExample playground
             [ "Kbd", "Shortcut" ]
             { title = "Keys, for a PC or a Mac"
@@ -198,18 +202,18 @@ section playground locale model =
         , Doc.configuredExample playground
             [ "Kbd", "Shortcut" ]
             { title = "In context: a tooltip, a menu and a button"
-            , description = Just ("A menu item takes the same Keys (Menu.withShortcut) and draws them as small caps for the platform of the menu, with aria-keyshortcuts for screen readers. Kbd.toString writes the keys as text for the places that take a String, such as the shortcut of a tooltip. " ++ lastText model.last)
+            , description = Just ("A menu item takes the same Keys (Menu.withShortcut) and draws them as small caps for the keyboard of its settings, with aria-keyshortcuts for screen readers. Kbd.toString writes the keys as text for the places that take a String, such as the shortcut of a tooltip. " ++ lastText model.last)
             , code = Just contextCode
             }
             (Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 5), Config.keep playground "Layout" "alignCenter" Layout.alignCenter, Config.keep playground "Layout" "wrap" Layout.wrap ]))
-                [ Tooltip.wrap [ Tooltip.shortcut openPalette, Tooltip.platform platform, Tooltip.id "actions-keys-tip" ]
+                [ Tooltip.wrap [ Tooltip.shortcut openPalette, Tooltip.settings keyboard, Tooltip.id "actions-keys-tip" ]
                     "Open the command palette"
                     (\tip -> Button.iconOnly (Options.klarButton playground (List.concat [ Config.keep playground "Button" "onClick" (Button.onClick (Did "Palette")), Config.keep playground "Button" "htmlAttrs" (Button.htmlAttrs tip) ])) Icon.search "Search")
                 , Menu.view MenuMsg
                     (Options.klarMenu playground
                         (List.concat
                             [ Config.keep playground "Menu" "label" (Menu.label "Order")
-                            , Config.keep playground "Menu" "platform" (Menu.platform platform)
+                            , Config.keep playground "Menu" "settings" (Menu.settings keyboard)
                             , Config.keep playground
                                 "Menu"
                                 "items"
@@ -281,11 +285,11 @@ openPalette =
     Shortcut.mod (Shortcut.char 'k')
 
 Kbd.view [] openPalette                                    -- Ctrl K
-Kbd.view [ Kbd.platform Kbd.mac ] openPalette              -- ⌘ K
+Kbd.view [ Kbd.settings model.settings ] openPalette      -- ⌘ K on a Mac
 Kbd.view [] (Shortcut.sequence [ Shortcut.char 'g', Shortcut.char 'o' ])   -- G then O
 
--- the platform from the flags: Elm.Main.init({ flags: { userAgent: navigator.userAgent } })
-Kbd.platform (Kbd.platformFromUserAgent flags.userAgent)
+-- the keyboard from the flags: Elm.Main.init({ flags: { userAgent: navigator.userAgent } })
+Settings.withPlatform (Settings.platformFromUserAgent flags.userAgent) Settings.default
 """
 
 
@@ -305,13 +309,13 @@ Text.paragraphWith
 contextCode : String
 contextCode =
     """-- a tooltip, with the shortcut as key caps
-Tooltip.wrap [ Tooltip.shortcut openPalette, Tooltip.platform platform ]
+Tooltip.wrap [ Tooltip.shortcut openPalette, Tooltip.settings model.settings ]
     "Open the command palette"
     (\\tip -> Button.iconOnly [ Button.htmlAttrs tip ] Icon.search "Search")
 
--- a menu item: the same Keys, drawn for the platform of the menu
+-- a menu item: the same Keys, drawn for the keyboard of the settings
 Menu.view MenuMsg
-    [ Menu.platform platform
+    [ Menu.settings model.settings
     , Menu.items [ Menu.item "Save" Save |> Menu.withShortcut saveOrder ]
     ]
     model.menu

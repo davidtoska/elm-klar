@@ -412,7 +412,7 @@ demoDates playground =
             { key = key, fixed = Just Locale.nb, attributes = attributes, prepare = DatePicker.setValue (Just day) }
 
         base =
-            Options.klarDatePicker playground (List.concat [ Config.keep playground "DatePicker" "today" (DatePicker.today today) ])
+            Options.klarDatePicker playground (List.concat [ Config.keep playground "DatePicker" "settings" (DatePicker.settings Sample.settings) ])
 
         bounded =
             Options.klarDatePicker playground (List.concat [ Config.keep playground "DatePicker" "min" (DatePicker.min (Date.addDays -14 today)), Config.keep playground "DatePicker" "max" (DatePicker.max (Date.addDays 30 today)) ])
@@ -443,7 +443,7 @@ demoDates playground =
     , plain "date-markers"
         (DatePicker.label "Dock booking" :: DatePicker.markers bookingDots :: DatePicker.weekNumbers :: base)
     , norwegian "date-norwegian"
-        (Options.klarDatePicker playground (List.concat [ Config.keep playground "DatePicker" "label" (DatePicker.label "Norwegian locale"), Config.keep playground "DatePicker" "today" (DatePicker.today today), Config.keep playground "DatePicker" "clearable" DatePicker.clearable ]))
+        (Options.klarDatePicker playground (List.concat [ Config.keep playground "DatePicker" "label" (DatePicker.label "Norwegian locale"), Config.keep playground "DatePicker" "settings" (DatePicker.settings Sample.settings), Config.keep playground "DatePicker" "clearable" DatePicker.clearable ]))
         (Date.addDays 3 today)
     , plain "date-bottom" (DatePicker.label "Due date" :: DatePicker.markers bookingDots :: base)
     , plain "date-scroll" (DatePicker.label "Due date" :: DatePicker.markers bookingDots :: base)
@@ -484,7 +484,7 @@ demoRanges playground =
             { key = key, fixed = Just Locale.nb, attributes = attributes, prepare = DateRangePicker.setValue (Just ( start, finish )) }
 
         base =
-            Options.klarDateRangePicker playground (List.concat [ Config.keep playground "DateRangePicker" "today" (DateRangePicker.today today) ])
+            Options.klarDateRangePicker playground (List.concat [ Config.keep playground "DateRangePicker" "settings" (DateRangePicker.settings Sample.settings) ])
 
         nextMonth =
             Date.addMonths 1 today
@@ -539,7 +539,7 @@ demoRanges playground =
         )
     , plain "range-none" (DateRangePicker.label "No quick choices" :: DateRangePicker.noPresets :: base)
     , norwegian "range-norwegian"
-        (Options.klarDateRangePicker playground (List.concat [ Config.keep playground "DateRangePicker" "label" (DateRangePicker.label "Norwegian locale"), Config.keep playground "DateRangePicker" "today" (DateRangePicker.today today), Config.keep playground "DateRangePicker" "clearable" DateRangePicker.clearable ]))
+        (Options.klarDateRangePicker playground (List.concat [ Config.keep playground "DateRangePicker" "label" (DateRangePicker.label "Norwegian locale"), Config.keep playground "DateRangePicker" "settings" (DateRangePicker.settings Sample.settings), Config.keep playground "DateRangePicker" "clearable" DateRangePicker.clearable ]))
         (Date.addDays -6 today)
         today
     , plain "range-bottom" (DateRangePicker.label "Period" :: base)
@@ -639,7 +639,7 @@ demoDateTimes playground =
             }
 
         base =
-            Options.klarDateTimePicker playground (List.concat [ Config.keep playground "DateTimePicker" "today" (DateTimePicker.today today) ])
+            Options.klarDateTimePicker playground (List.concat [ Config.keep playground "DateTimePicker" "settings" (DateTimePicker.settings Sample.settings) ])
     in
     [ plain "datetime-default"
         (DateTimePicker.label "Delivery slot"
@@ -667,7 +667,7 @@ demoDateTimes playground =
         9
         0
     , norwegian "datetime-norwegian"
-        (Options.klarDateTimePicker playground (List.concat [ Config.keep playground "DateTimePicker" "label" (DateTimePicker.label "Norwegian locale"), Config.keep playground "DateTimePicker" "today" (DateTimePicker.today today), Config.keep playground "DateTimePicker" "step" (DateTimePicker.step 30) ]))
+        (Options.klarDateTimePicker playground (List.concat [ Config.keep playground "DateTimePicker" "label" (DateTimePicker.label "Norwegian locale"), Config.keep playground "DateTimePicker" "settings" (DateTimePicker.settings Sample.settings), Config.keep playground "DateTimePicker" "step" (DateTimePicker.step 30) ]))
         (Date.addDays 1 today)
         9
         30
@@ -1093,7 +1093,7 @@ rangePickers playground locale model =
         [ Doc.configuredExample playground
             [ "DateRangePicker" ]
             { title = "Default with quick choices"
-            , description = Just "The quick choices are computed from the “today” the application supplies, and cut to the limits."
+            , description = Just "The quick choices are computed from the day today of the settings the application supplies, and cut to the limits."
             , code = Just rangeDefaultCode
             }
             (Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 320), Config.keep playground "Layout" "gap" (Layout.gap 6) ]))
@@ -1120,7 +1120,7 @@ rangePickers playground locale model =
         , Doc.configuredExample playground
             [ "DateRangePicker" ]
             { title = "Own quick choices, no quick choices and the Norwegian locale"
-            , description = Just "Own quick choices are shown even when the field has no today. The Norwegian locale translates the quick choices, the line below the calendar, the placeholders and the messages."
+            , description = Just "Own quick choices are shown even when the settings know no day today. The Norwegian locale translates the quick choices, the line below the calendar, the placeholders and the messages."
             , code = Just rangePresetsCode
             }
             (Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 320), Config.keep playground "Layout" "gap" (Layout.gap 6) ]))
@@ -1472,7 +1472,7 @@ DueDateMsg inner ->
 -- view
 DatePicker.view DueDateMsg
     [ DatePicker.label "Due date"
-    , DatePicker.today model.today
+    , DatePicker.settings model.settings
     , DatePicker.clearable
     ]
     model.dueDate
@@ -1490,7 +1490,7 @@ datePastCode : String
 datePastCode =
     """DatePicker.view FoundedMsg
     [ DatePicker.label "Supplier founded on"
-    , DatePicker.today model.today
+    , DatePicker.settings model.settings
     , DatePicker.max model.today
     , DatePicker.clearable
     ]
@@ -1499,22 +1499,22 @@ datePastCode =
 
 dateInvalidCode : String
 dateInvalidCode =
-    """deliveryDate : Date -> List (DatePicker.Attribute msg)
-deliveryDate today =
+    """deliveryDate : Settings -> Date -> List (DatePicker.Attribute msg)
+deliveryDate settings today =
     [ DatePicker.label "Delivery date"
-    , DatePicker.today today
+    , DatePicker.settings settings
     , DatePicker.min (Date.addDays -14 today)
     , DatePicker.max (Date.addDays 30 today)
     ]
 
-DatePicker.view DateMsg (deliveryDate model.today) model.date
+DatePicker.view DateMsg (deliveryDate model.settings model.today) model.date
 
 -- on submit: read the text the user has not left yet, then ask
-DatePicker.setLimits (deliveryDate model.today) model.date |> DatePicker.isValid   -- Bool
+DatePicker.setLimits (deliveryDate model.settings model.today) model.date |> DatePicker.isValid   -- Bool
 
 -- a missing date is an error of the application
 DatePicker.view DateMsg
-    (DatePicker.required :: DatePicker.error "Choose a delivery date" :: deliveryDate model.today)
+    (DatePicker.required :: DatePicker.error "Choose a delivery date" :: deliveryDate model.settings model.today)
     model.date"""
 
 
@@ -1557,7 +1557,7 @@ PeriodMsg inner ->
 -- view
 DateRangePicker.view PeriodMsg
     [ DateRangePicker.label "Report period"
-    , DateRangePicker.today model.today
+    , DateRangePicker.settings model.settings
     , DateRangePicker.clearable
     ]
     model.period
@@ -1570,14 +1570,14 @@ rangeLimitsCode : String
 rangeLimitsCode =
     """DateRangePicker.view PeriodMsg
     [ DateRangePicker.label "At most 14 days"
-    , DateRangePicker.today model.today
+    , DateRangePicker.settings model.settings
     , DateRangePicker.maxRangeDays 14
     ]
     model.period
 
 DateRangePicker.view PeriodMsg
     [ DateRangePicker.label "From 30 days ago to today"
-    , DateRangePicker.today model.today
+    , DateRangePicker.settings model.settings
     , DateRangePicker.min (Date.addDays -30 model.today)
     , DateRangePicker.max model.today
     , DateRangePicker.markers bookingDots
@@ -1588,18 +1588,18 @@ DateRangePicker.view PeriodMsg
 
 rangeInvalidCode : String
 rangeInvalidCode =
-    """reportPeriod : Date -> List (DateRangePicker.Attribute msg)
-reportPeriod today =
-    [ DateRangePicker.label "Report period", DateRangePicker.today today ]
+    """reportPeriod : Settings -> List (DateRangePicker.Attribute msg)
+reportPeriod settings =
+    [ DateRangePicker.label "Report period", DateRangePicker.settings settings ]
 
-DateRangePicker.view PeriodMsg (reportPeriod model.today) model.period
+DateRangePicker.view PeriodMsg (reportPeriod model.settings) model.period
 
 -- on submit: read the text the user has not left yet, then ask
-DateRangePicker.setLimits (reportPeriod model.today) model.period |> DateRangePicker.isValid   -- Bool
+DateRangePicker.setLimits (reportPeriod model.settings) model.period |> DateRangePicker.isValid   -- Bool
 
 -- a missing period is an error of the application
 DateRangePicker.view PeriodMsg
-    (DateRangePicker.required :: DateRangePicker.error "Choose a report period" :: reportPeriod model.today)
+    (DateRangePicker.required :: DateRangePicker.error "Choose a report period" :: reportPeriod model.settings)
     model.period"""
 
 
@@ -1691,7 +1691,7 @@ SlotMsg inner ->
 -- view
 DateTimePicker.view SlotMsg
     [ DateTimePicker.label "Delivery slot"
-    , DateTimePicker.today model.today
+    , DateTimePicker.settings model.settings
     , DateTimePicker.min model.today
     , DateTimePicker.minTime { hour = 8, minute = 0 }
     , DateTimePicker.maxTime { hour = 16, minute = 0 }

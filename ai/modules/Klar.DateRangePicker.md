@@ -43,7 +43,7 @@ noPresets : Attribute msg
 
 -- Limits and today
 type Attribute msg  -- opaque: no constructors are exposed
-today : Date.Date -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 min : Date.Date -> Attribute msg
 max : Date.Date -> Attribute msg
 maxRangeDays : Int -> Attribute msg
@@ -85,6 +85,7 @@ Quick path: `init`, `update`, `view`, `value`
 For a single date see [Klar.DatePicker](Klar.DatePicker.md).
 
     import Klar.DateRangePicker as DateRangePicker
+    import Klar.Settings as Settings exposing (Settings)
 
     -- model
     { period : DateRangePicker.State }   -- DateRangePicker.init "report-period"
@@ -93,9 +94,13 @@ For a single date see [Klar.DatePicker](Klar.DatePicker.md).
     PeriodMsg DateRangePicker.Msg
 
     -- the limits of the field, in one place: view and setLimits use the same list
-    periodLimits : Date -> List (DateRangePicker.Attribute msg)
-    periodLimits today =
-        [ DateRangePicker.today today, DateRangePicker.max today, DateRangePicker.maxRangeDays 90 ]
+    periodLimits : Settings -> List (DateRangePicker.Attribute msg)
+    periodLimits settings =
+        List.filterMap identity
+            [ Just (DateRangePicker.settings settings)
+            , Maybe.map DateRangePicker.max (Settings.today settings)
+            , Just (DateRangePicker.maxRangeDays 90)
+            ]
 
     -- update
     PeriodMsg m ->
@@ -106,17 +111,17 @@ For a single date see [Klar.DatePicker](Klar.DatePicker.md).
         ( { model | period = period }, Cmd.map PeriodMsg cmd )
 
     -- on submit: read the text the user has not left yet, then ask
-    DateRangePicker.setLimits (periodLimits model.today) model.period   -- then isValid and value
+    DateRangePicker.setLimits (periodLimits model.settings) model.period   -- then isValid and value
 
     -- view
     DateRangePicker.view PeriodMsg
-        (DateRangePicker.label "Report period" :: periodLimits model.today)
+        (DateRangePicker.label "Report period" :: periodLimits model.settings)
         model.period
 
     -- read
     DateRangePicker.value model.period   -- Maybe ( Date, Date )
 
-Here `model.today` is a [Klar.Date](Klar.Date.md) value that the application keeps;
+Here `model.settings` is the [Klar.Settings](Klar.Settings.md) of the application;
 the library never reads the clock. The state holds the period, and there are no
 out-messages: compare `value` before and after `update` to react to a change.
 
@@ -126,16 +131,16 @@ day to the one under the mouse (or the keyboard focus) are highlighted, the
 first field shows the first day, and the second field is empty. `Escape` closes
 the popup and throws away a half-made choice.
 
-The quick choices ("Today", "Last 7 days", "Last 30 days", "This week", "This
-month", "Last month", "This quarter", "Last quarter" and "This year" in English;
-weeks start on the first day of the week of `locale`) are computed from the
-`today` the application supplies. Each one gives the part of its period that the user could choose by
-hand: it is cut to `min` and `max`, and then inward past the days that
-`disabledWhen` excludes, so it starts and ends on a day that is allowed (days in
-between may be disabled, as in the calendar). A quick choice is disabled when
-nothing is left of it, or when what is left is longer than `maxRangeDays`; its
-tooltip then gives the reason. Without `today` the list is empty. Give your own
-with `presets`, or turn them off with `noPresets`.
+The quick choices ("Today", "Last 7 days", "Last 30 days", "This week", "This month",
+"Last month", "This quarter", "Last quarter" and "This year" in English; weeks start on
+the first day of the week of `locale`) are computed from the day today of the `settings`
+the application supplies. Each one gives the part of its period that the user could
+choose by hand: it is cut to `min` and `max`, and then inward past the days that
+`disabledWhen` excludes, so it starts and ends on a day that is allowed (days in between
+may be disabled, as in the calendar). A quick choice is disabled when nothing is left of
+it, or when what is left is longer than `maxRangeDays`; its tooltip then gives the
+reason. Until the settings know the day, the list is empty. Give your own with
+`presets`, or turn them off with `noPresets`.
 
 The two fields take typed dates like [Klar.DatePicker](Klar.DatePicker.md); the
 forms it understands are listed there. `value` is `Just` only when both dates
@@ -177,7 +182,7 @@ argument wraps the picker's messages in one of yours.
 
     DateRangePicker.view PeriodMsg
         [ DateRangePicker.label "Report period"
-        , DateRangePicker.today model.today
+        , DateRangePicker.settings model.settings
         ]
         model.period
 
@@ -342,7 +347,7 @@ had left them: pending text that can be read becomes the date and is shown
 formatted, and text that cannot sets the problem that `isValid` reports. A date
 that was accepted before (or set with `setValue`) and that the limits no longer
 allow keeps its text in its input, with the message; it is never moved into the
-limits. Pass the same attributes as to `view`, because `today`, the limits,
+limits. Pass the same attributes as to `view`, because the `settings`, the limits,
 `maxRangeDays` and the locale decide what is valid.
 
 Use it when a form is submitted, since the user may never have left the fields,
@@ -368,7 +373,7 @@ open : List (Attribute msg) -> State -> ( State, Cmd Msg )
 ```
 
 Opens the calendar and moves the focus into it, after reading any pending
-text. It opens on the from date, or else on the day given with `today`, kept
+text. It opens on the from date, or else on the day today of the `settings`, kept
 inside `min` and `max`. Pass the same attributes as to `view`: the limits come
 from them. A field that is `disabled` or `readOnly` stays closed.
 
@@ -425,7 +430,7 @@ presets : List Preset -> Attribute msg
 ```
 
 Your own quick choices instead of the standard ones. They are shown even
-when the field has no `today`, and follow the same rules as the standard ones
+when the settings know no day today, and follow the same rules as the standard ones
 (cut to the limits, disabled when nothing is left).
 
     DateRangePicker.presets
@@ -452,20 +457,24 @@ type Attribute msg  -- opaque: no constructors are exposed
 A setting of a period field. Make them with the functions below and pass a
 list to `view`, `setLimits` or `open`; later attributes win over earlier ones.
 
-### `today`
+### `settings`
 
 ```elm
-today : Date.Date -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-Today, supplied by the application (the library never reads the clock). It
-marks the day in the calendar, builds the standard quick choices, completes the
-short forms `20.10`, `t`, `+3` and `-7` in the text fields, and decides how a
-two-digit year is read.
+The settings of the application (`Klar.Settings`): the picker marks the day today
+from them (`Settings.today`, the day of `Settings.withNow` in `Settings.withZone`),
+builds the standard quick choices from it (the relative ranges start there), completes
+the short forms `20.10`, `t`, `+3` and `-7` in the text fields, and decides how a
+two-digit year is read. Until the application has given the time, no day is marked as
+today.
 
-Without it there are no standard quick choices, the short forms are not
+Without a known today there are no standard quick choices, the short forms are not
 understood, and an empty field opens its calendar on January 2000 (or on the
 nearest month inside `min` and `max`).
+
+    DateRangePicker.settings model.settings
 
 ### `min`
 

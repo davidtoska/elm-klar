@@ -100,7 +100,7 @@ suite =
                     |> Event.expect More
         , test "a day after now is Tomorrow" <|
             \_ ->
-                Timeline.view [ Timeline.now (Time.millisToPosix 1000) ] [ Timeline.event "a" (Time.millisToPosix (86400000 + 1000)) "Delivery" ]
+                Timeline.view [ Timeline.settings (atTime (Time.millisToPosix 1000)) ] [ Timeline.event "a" (Time.millisToPosix (86400000 + 1000)) "Delivery" ]
                     |> Query.fromHtml
                     |> Query.has [ Selector.text "Tomorrow" ]
         , test "until the zone is known the time column is wide enough for UTC" <|
@@ -170,3 +170,8 @@ suite =
                     )
                     ()
         ]
+
+
+atTime : Time.Posix -> Settings.Settings
+atTime time =
+    Settings.default |> Settings.withNow time

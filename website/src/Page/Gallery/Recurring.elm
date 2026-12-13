@@ -224,7 +224,7 @@ fieldSection playground locale model =
                     (Options.klarDatePicker playground
                         (List.concat
                             [ Config.keep playground "DatePicker" "label" (DatePicker.label "Start date")
-                            , Config.keep playground "DatePicker" "today" (DatePicker.today today)
+                            , Config.keep playground "DatePicker" "settings" (DatePicker.settings Sample.settings)
                             , Config.keep playground "DatePicker" "locale" (DatePicker.locale locale)
                             , Config.keep playground "DatePicker" "hint" (DatePicker.hint "The first delivery. The monthly choices follow this date.")
                             ]
@@ -235,7 +235,7 @@ fieldSection playground locale model =
                     (Options.klarRecurrencePicker playground
                         (List.concat
                             [ Config.keep playground "RecurrencePicker" "label" (RecurrencePicker.label "Repeat")
-                            , Config.keep playground "RecurrencePicker" "today" (RecurrencePicker.today today)
+                            , Config.keep playground "RecurrencePicker" "settings" (RecurrencePicker.settings Sample.settings)
                             , Config.keep playground "RecurrencePicker" "locale" (RecurrencePicker.locale locale)
                             ]
                         )
@@ -254,7 +254,7 @@ fieldSection playground locale model =
                 (Options.klarRecurrencePicker playground
                     (List.concat
                         [ Config.keep playground "RecurrencePicker" "label" (RecurrencePicker.label "Gjenta")
-                        , Config.keep playground "RecurrencePicker" "today" (RecurrencePicker.today today)
+                        , Config.keep playground "RecurrencePicker" "settings" (RecurrencePicker.settings Sample.settings)
                         , Config.keep playground "RecurrencePicker" "locale" (RecurrencePicker.locale Locale.nb)
                         ]
                     )
@@ -271,7 +271,7 @@ fieldSection playground locale model =
                 (Options.klarRecurrencePicker playground
                     (List.concat
                         [ Config.keep playground "RecurrencePicker" "label" (RecurrencePicker.label "Repeat")
-                        , Config.keep playground "RecurrencePicker" "today" (RecurrencePicker.today today)
+                        , Config.keep playground "RecurrencePicker" "settings" (RecurrencePicker.settings Sample.settings)
                         , Config.keep playground "RecurrencePicker" "locale" (RecurrencePicker.locale locale)
                         ]
                     )
@@ -351,7 +351,7 @@ DeliveryDateChanged date ->
 -- view
 RecurrencePicker.view RepeatMsg
     [ RecurrencePicker.label "Repeat"
-    , RecurrencePicker.today model.today
+    , RecurrencePicker.settings model.settings
     ]
     model.repeat
 

@@ -34,7 +34,7 @@ focusIssue : List (Rule.Field row) -> State -> Cmd Msg
 -- Attributes
 type Attribute row msg  -- opaque: no constructors are exposed
 fields : List (Rule.Field row) -> Attribute row msg
-today : Date.Date -> Attribute row msg
+settings : Settings.Settings -> Attribute row msg
 maxDepth : Int -> Attribute row msg
 ariaLabel : String -> Attribute row msg
 locale : Locale.Locale -> Attribute row msg
@@ -95,12 +95,12 @@ of" and "any of" groups. For a row of filter chips above a table,
     RuleBuilder.view RulesMsg
         [ RuleBuilder.fields orderFields
         , RuleBuilder.matchCount (Remote.Loaded (List.length matching))
-        , RuleBuilder.today today
+        , RuleBuilder.settings model.settings
         , RuleBuilder.json
         ]
         model.rules
 
-    -- the orders that match the rule
+    -- the orders that match the rule (today : Date, from Settings.today model.settings)
     matching =
         List.filter (Rule.matches today orderFields (RuleBuilder.rule model.rules)) model.orders
 
@@ -382,15 +382,19 @@ field is the one a new condition starts with. The default is no fields.
         , Rule.numberField "total" "Total" (.total >> Just)
         ]
 
-### `today`
+### `settings`
 
 ```elm
-today : Date.Date -> Attribute row msg
+settings : Settings.Settings -> Attribute row msg
 ```
 
-Today's date, for the date pickers of date fields: it marks the day, powers
-their "Today" button and completes short input. It does not change what a rule
-matches; give the same date to `Rule.matches`.
+The settings of the application (`Klar.Settings`): the date pickers of date fields
+mark the day today from them (`Settings.today`, the day of `Settings.withNow` in
+`Settings.withZone`), power their "Today" button and complete short input. Until the
+application has given the time, no day is marked as today. It does not change what a
+rule matches; give `Rule.matches` the same day, `Settings.today`.
+
+    RuleBuilder.settings model.settings
 
 ### `maxDepth`
 

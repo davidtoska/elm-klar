@@ -5,7 +5,7 @@ module Klar.ApprovalFlow exposing
     , Status, status, isInProgress, isApproved, isRejected
     , StepStatus, stepStatuses, stepIsWaiting, stepIsInProgress, stepIsApproved, stepIsRejected, stepIsSkipped
     , currentStep, pendingApprovers
-    , Attribute, viewer, onApprove, onReject, deciding, now, settings, horizontal, headingLevel, ariaLabel, onRetry, locale, id
+    , Attribute, viewer, onApprove, onReject, deciding, settings, horizontal, headingLevel, ariaLabel, onRetry, locale, id
     )
 
 {-| The approval process of one item: an ordered list of steps, each with one or
@@ -58,7 +58,6 @@ Do not use when: only a history of what happened is shown, use `Klar.Timeline`, 
         , ApprovalFlow.onReject AskWhyRejected
         , ApprovalFlow.deciding model.deciding
         , ApprovalFlow.onRetry ReloadApproval
-        , ApprovalFlow.now model.now
         , ApprovalFlow.settings model.settings
         ]
         (Remote.map (creditNoteFlow model.deadline) model.approval)
@@ -151,10 +150,10 @@ announced. The layout is vertical, or `horizontal` for a wide, short strip, whic
 scrolled with the keyboard. A person listed twice in a step counts once: the first entry
 is kept.
 
-**Overdue.** Give the step a due time (`withDue`) and the flow the current time
-(`now`), and an unfinished current step past its due time says "Overdue". The
-component never reads the clock itself: keep `Time.Posix` in your model and update
-it, for example with `Time.every`.
+**Overdue.** Give the step a due time (`withDue`) and the flow the `settings` with
+the time now (`Settings.withNow`), and an unfinished current step past its due time says
+"Overdue". The component never reads the clock itself: keep the settings in your model
+and update the time, for example with `Time.every`.
 
 **Deciding.** When `viewer` is one of the approvers who still has to decide on the
 current step, the step shows "Approve" and "Reject" buttons, as far as you gave
@@ -207,7 +206,7 @@ buttons) is English unless you set `locale`. Names and comments come from you.
 
 # Attributes
 
-@docs Attribute, viewer, onApprove, onReject, deciding, now, settings, horizontal, headingLevel, ariaLabel, onRetry, locale, id
+@docs Attribute, viewer, onApprove, onReject, deciding, settings, horizontal, headingLevel, ariaLabel, onRetry, locale, id
 
 -}
 
@@ -363,8 +362,8 @@ settle quorum total =
 
 
 {-| The time by which the step should be decided. It is shown on a step that is
-in progress or waiting, and marks the current step "Overdue" once the `now` of
-the viewer is later. Without it a step has no deadline.
+in progress or waiting, and marks the current step "Overdue" once the time now of
+the `settings` (`Settings.now`) is later. Without it a step has no deadline.
 -}
 withDue : Time.Posix -> Step approver -> Step approver
 withDue time (Step data) =
@@ -772,7 +771,6 @@ type Attribute approver msg
 type alias Config approver msg =
     { locale : Locale
     , settings : Settings
-    , now : Maybe Time.Posix
     , horizontal : Bool
     , label : Maybe String
     , viewer : Maybe approver
@@ -790,7 +788,6 @@ configure attributes =
     List.foldl (\(Attribute change) config -> change config)
         { locale = Locale.default
         , settings = Settings.default
-        , now = Nothing
         , horizontal = False
         , label = Nothing
         , viewer = Nothing
@@ -858,18 +855,12 @@ headingLevel level =
     Attribute (\config -> { config | headingLevel = clamp 1 6 level })
 
 
-{-| The current time. It decides whether a step is overdue and lets the times
-carry a tooltip such as "3 days ago". Without it nothing is marked overdue. The
-viewer does not read the clock: keep the value in your model and update it.
--}
-now : Time.Posix -> Attribute approver msg
-now time =
-    Attribute (\config -> { config | now = Just time })
-
-
-{-| The settings of the application (`Klar.Settings`): the time zone of the times
-of decisions and deadlines. Without it the times are written in UTC and end in
-"UTC".
+{-| The settings of the application (`Klar.Settings`): the time zone of the times of
+decisions and deadlines, and the time now (`Settings.now`, set with `Settings.withNow`),
+which decides whether a step is overdue and lets the times carry a tooltip such as "3
+days ago". Until the application has given the zone the times are written in UTC and end
+in "UTC"; until it has given the time nothing is marked overdue. The viewer does not
+read the clock: keep the settings in your model and update them.
 
     ApprovalFlow.settings model.settings
 
@@ -1353,7 +1344,7 @@ viewStep env index (Step data) state =
             countWhere isApproval data
 
         isOverdue =
-            case ( data.due, env.config.now ) of
+            case ( data.due, Settings.now env.config.settings ) of
                 ( Just due, Just current ) ->
                     state == StepInProgress && Time.posixToMillis current > Time.posixToMillis due
 
@@ -1504,7 +1495,7 @@ timeElement env time =
         ([ Internal.cls [ "klar-approval__time", "klar-tabular" ]
          , Attr.attribute "datetime" (isoTime time)
          ]
-            ++ (case config.now of
+            ++ (case Settings.now config.settings of
                     Just current ->
                         [ Attr.title (Format.relative config.locale current time) ]
 

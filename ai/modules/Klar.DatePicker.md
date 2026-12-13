@@ -35,7 +35,7 @@ visibleMonth : State -> { year : Int, month : Int }
 
 -- Limits and today
 type Attribute msg  -- opaque: no constructors are exposed
-today : Date.Date -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 min : Date.Date -> Attribute msg
 max : Date.Date -> Attribute msg
 disabledWhen : (Date.Date -> Bool) -> Attribute msg
@@ -77,6 +77,7 @@ See also [Klar.DateRangePicker](Klar.DateRangePicker.md),
 [Klar.DateTimePicker](Klar.DateTimePicker.md) and [Klar.Calendar](Klar.Calendar.md).
 
     import Klar.DatePicker as DatePicker
+    import Klar.Settings as Settings exposing (Settings)
 
     -- model
     { dueDate : DatePicker.State }   -- DatePicker.init "due-date"
@@ -85,9 +86,12 @@ See also [Klar.DateRangePicker](Klar.DateRangePicker.md),
     DueDateMsg DatePicker.Msg
 
     -- the limits of the field, in one place: view and setLimits use the same list
-    dueDateLimits : Date -> List (DatePicker.Attribute msg)
-    dueDateLimits today =
-        [ DatePicker.today today, DatePicker.min today ]
+    dueDateLimits : Settings -> List (DatePicker.Attribute msg)
+    dueDateLimits settings =
+        List.filterMap identity
+            [ Just (DatePicker.settings settings)
+            , Maybe.map DatePicker.min (Settings.today settings)
+            ]
 
     -- update
     DueDateMsg m ->
@@ -100,7 +104,7 @@ See also [Klar.DateRangePicker](Klar.DateRangePicker.md),
     Submitted ->
         let
             dueDate =
-                DatePicker.setLimits (dueDateLimits model.today) model.dueDate
+                DatePicker.setLimits (dueDateLimits model.settings) model.dueDate
         in
         if DatePicker.isValid dueDate then
             save (DatePicker.value dueDate) { model | dueDate = dueDate }
@@ -110,7 +114,7 @@ See also [Klar.DateRangePicker](Klar.DateRangePicker.md),
 
     -- view
     DatePicker.view DueDateMsg
-        (dueDateLimits model.today
+        (dueDateLimits model.settings
             ++ [ DatePicker.label "Due date", DatePicker.clearable ]
         )
         model.dueDate
@@ -118,10 +122,11 @@ See also [Klar.DateRangePicker](Klar.DateRangePicker.md),
     -- read
     DatePicker.value model.dueDate   -- Maybe Date
 
-Here `model.today` is a [Klar.Date](Klar.Date.md) value that the application keeps.
-The library never reads the clock: get the time with `Time.now` and turn it into
-a date with `Date.fromPosix`. Every real field needs `today`: without it the
-"Today" button and the short forms (`t`, `+3`, `20.10`) are missing.
+Here `model.settings` is the [Klar.Settings](Klar.Settings.md) of the application.
+The library never reads the clock: the application reads the time with `Time.now`
+and gives it to the settings with `Settings.withNow` (and the zone with
+`Settings.withZone`). Every real field needs `settings`: until the settings know
+the day, the "Today" button and the short forms (`t`, `+3`, `20.10`) are missing.
 
 The state holds the chosen date, and there are no out-messages: compare
 `DatePicker.value` before and after `update` to react to a change. The date is
@@ -144,7 +149,7 @@ the current year and as 19xx beyond that, unless only the other century fits
 `min` and `max`: in a field with `max` set to today, a year that would lie in the
 future counts as 19xx, so `01.01.30` is 1930 in 2026.
 
-The application gives the field `today` (for the marker in the calendar, the
+The application gives the field `settings` (for the marker in the calendar, the
 "Today" button and the short forms above) and, when needed, `min`, `max` and
 `disabledWhen`.
 
@@ -177,7 +182,7 @@ The field: a text input with a calendar button, and the calendar popup while
 it is open. The first argument wraps the picker's messages in one of yours.
 
     DatePicker.view DueDateMsg
-        [ DatePicker.label "Due date", DatePicker.today model.today ]
+        [ DatePicker.label "Due date", DatePicker.settings model.settings ]
         model.dueDate
 
 ## State
@@ -318,12 +323,12 @@ formatted, and text that cannot sets the problem that `isValid` reports. A date
 that was accepted before (or set with `setValue`) and that the limits no longer
 allow keeps its text in the field, with the message, and `value` becomes
 `Nothing`; it is never moved into the limits. Pass the same attributes as to
-`view`, because `today`, the limits and the locale decide what is valid.
+`view`, because the `settings`, the limits and the locale decide what is valid.
 
 Use it when a form is submitted, since the user may never have left the field,
 and after the limits change (a `min` that follows another field).
 
-    DatePicker.setLimits (dueDateLimits model.today) model.dueDate
+    DatePicker.setLimits (dueDateLimits model.settings) model.dueDate
 
 ## The calendar popup
 
@@ -343,7 +348,7 @@ open : List (Attribute msg) -> State -> ( State, Cmd Msg )
 ```
 
 Opens the calendar and moves the focus into it, after reading any pending
-text. It opens on the chosen date, or else on the day given with `today`, kept
+text. It opens on the chosen date, or else on the day today of the `settings`, kept
 inside `min` and `max`. Pass the same attributes as to `view`: the limits come
 from them. A field that is `disabled` or `readOnly` stays closed.
 
@@ -378,20 +383,23 @@ type Attribute msg  -- opaque: no constructors are exposed
 A setting of a date field. Make them with the functions below and pass a
 list to `view`, `setLimits` or `open`; later attributes win over earlier ones.
 
-### `today`
+### `settings`
 
 ```elm
-today : Date.Date -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-Today, supplied by the application (the library never reads the clock). It
-marks the day in the calendar, powers the "Today" button (which picks today and
-closes the calendar), completes the short forms `20.10`, `t`, `+3` and `-7`, and
-decides how a two-digit year is read.
+The settings of the application (`Klar.Settings`): the picker marks the day today
+from them (`Settings.today`, the day of `Settings.withNow` in `Settings.withZone`),
+powers the "Today" button (which picks today and closes the calendar), completes the
+short forms `20.10`, `t`, `+3` and `-7`, and decides how a two-digit year is read. Until
+the application has given the time, no day is marked as today.
 
-Without it there is no "Today" button, the short forms are not understood, and an
+Without a known today there is no "Today" button, the short forms are not understood, and an
 empty field opens its calendar on January 2000 (or on the nearest month inside
 `min` and `max`).
+
+    DatePicker.settings model.settings
 
 ### `min`
 

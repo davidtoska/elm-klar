@@ -11,7 +11,7 @@ import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
-import Klar.Settings exposing (Settings)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Klar.Theme exposing (Tone(..))
 import Klar.Timeline as Timeline
@@ -91,7 +91,7 @@ view : Config.Config -> Settings -> Locale -> Model -> Html Msg
 view playground settings locale model =
     let
         common =
-            Options.klarTimeline playground (List.concat [ Config.keep playground "Timeline" "locale" (Timeline.locale locale), Config.keep playground "Timeline" "settings" (Timeline.settings settings), Config.keep playground "Timeline" "now" (Timeline.now Sample.now) ])
+            Options.klarTimeline playground (List.concat [ Config.keep playground "Timeline" "locale" (Timeline.locale locale), Config.keep playground "Timeline" "settings" (Timeline.settings (Settings.withNow Sample.now settings)) ])
     in
     Doc.configuredSection playground
         [ "Timeline" ]
@@ -102,7 +102,7 @@ view playground settings locale model =
             { title = "Order log with “Load more”"
             , description = Just "“Load more” fetches eight more events; the footer counts them against the total. The request for the next page is a Remote Bool (True: there is more). With “Simulate failures” a short message appears at the bottom, the button turns into “Try again”, and the events that are already loaded stay. After the last page the button stays, dimmed, so the keyboard focus on it is kept."
             , code = Just """Timeline.view
-    [ Timeline.now model.now
+    [ Timeline.settings model.settings
     , Timeline.loadMore LoadMore model.morePages
     , Timeline.total 40
     ]
@@ -143,7 +143,7 @@ GotPage (Err problem) ->
             [ "Timeline" ]
             { title = "Compact"
             , description = Just "A dot as the marker, one line per event and the time on the right. Here in a scrolling box (Timeline.maxHeight)."
-            , code = Just "Timeline.view [ Timeline.compact, Timeline.maxHeight 230, Timeline.now model.now ] events"
+            , code = Just "Timeline.view [ Timeline.compact, Timeline.maxHeight 230, Timeline.settings model.settings ] events"
             }
             (Timeline.view
                 (Timeline.compact :: Timeline.maxHeight 230 :: Timeline.ariaLabel "Order log, compact" :: common)

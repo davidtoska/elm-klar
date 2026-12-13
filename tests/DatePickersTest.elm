@@ -23,6 +23,7 @@ import Klar.Date as Date exposing (Date)
 import Klar.DatePicker as DatePicker
 import Klar.DateRangePicker as DateRangePicker
 import Klar.DateTimePicker as DateTimePicker
+import Klar.Settings as Settings
 import Klar.TimePicker as TimePicker
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
@@ -131,7 +132,7 @@ expectPlainData count messagesWith =
 
 dueAttributes : List (DatePicker.Attribute DatePicker.Msg)
 dueAttributes =
-    [ DatePicker.today today, DatePicker.min today, DatePicker.disabledWhen isWeekend ]
+    [ DatePicker.settings (onDay today), DatePicker.min today, DatePicker.disabledWhen isWeekend ]
 
 
 dueSend : String -> ( String, Encode.Value ) -> DatePicker.State -> Result String DatePicker.Msg
@@ -169,7 +170,7 @@ plainMessages =
                         DatePicker.open dueAttributes (DatePicker.init "due") |> Tuple.first
 
                     sendWith disabled id event drawn =
-                        DatePicker.view identity [ DatePicker.today today, DatePicker.min today, DatePicker.disabledWhen disabled ] drawn
+                        DatePicker.view identity [ DatePicker.settings (onDay today), DatePicker.min today, DatePicker.disabledWhen disabled ] drawn
                             |> Query.fromHtml
                             |> Query.find [ Selector.id id ]
                             |> Event.simulate event
@@ -190,7 +191,7 @@ plainMessages =
                 let
                     send disabled id event =
                         DateRangePicker.view identity
-                            [ DateRangePicker.today today, DateRangePicker.disabledWhen disabled, DateRangePicker.maxRangeDays 30 ]
+                            [ DateRangePicker.settings (onDay today), DateRangePicker.disabledWhen disabled, DateRangePicker.maxRangeDays 30 ]
                             (DateRangePicker.init "period")
                             |> Query.fromHtml
                             |> Query.find [ Selector.id id ]
@@ -212,7 +213,7 @@ plainMessages =
             \_ ->
                 let
                     send disabled id event =
-                        DateTimePicker.view identity [ DateTimePicker.today today, DateTimePicker.disabledWhen disabled ] (DateTimePicker.init "pickup")
+                        DateTimePicker.view identity [ DateTimePicker.settings (onDay today), DateTimePicker.disabledWhen disabled ] (DateTimePicker.init "pickup")
                             |> Query.fromHtml
                             |> Query.find [ Selector.id id ]
                             |> Event.simulate event
@@ -821,7 +822,7 @@ rangeTyping : Test
 rangeTyping =
     let
         attributes =
-            [ DateRangePicker.today today, DateRangePicker.maxRangeDays 7 ]
+            [ DateRangePicker.settings (onDay today), DateRangePicker.maxRangeDays 7 ]
 
         typeInto id text state =
             DateRangePicker.view identity attributes state
@@ -886,10 +887,10 @@ presetAtTheEnd : Test
 presetAtTheEnd =
     let
         dimmed start finish =
-            DateRangePicker.open [ DateRangePicker.today today ] (DateRangePicker.init "period")
+            DateRangePicker.open [ DateRangePicker.settings (onDay today) ] (DateRangePicker.init "period")
                 |> Tuple.first
                 |> DateRangePicker.view identity
-                    [ DateRangePicker.today today
+                    [ DateRangePicker.settings (onDay today)
                     , DateRangePicker.disabledWhen (\_ -> True)
                     , DateRangePicker.presets [ DateRangePicker.preset "Until further notice" start finish ]
                     ]
@@ -909,7 +910,7 @@ presetKeyboard : Test
 presetKeyboard =
     let
         attributes =
-            [ DateRangePicker.today (date 2026 11 4) ]
+            [ DateRangePicker.settings (onDay (date 2026 11 4)) ]
 
         opened =
             DateRangePicker.open attributes (DateRangePicker.init "period") |> Tuple.first
@@ -1029,3 +1030,8 @@ rangeName =
                 [ html |> Query.find [ Selector.id "report-from" ] |> Query.has [ Selector.attribute (Attr.name "period-from") ]
                 , html |> Query.find [ Selector.id "report-to" ] |> Query.has [ Selector.attribute (Attr.name "period-to") ]
                 ]
+
+
+onDay : Date -> Settings.Settings
+onDay day =
+    Settings.default |> Settings.withZone Time.utc |> Settings.withNow (Date.toPosix Time.utc day)

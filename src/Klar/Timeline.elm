@@ -1,7 +1,7 @@
 module Klar.Timeline exposing
     ( view, viewRemote
     , Event, event, dayEvent, withDescription, withTone, withIcon, withAuthor, withAuthorImage, withDetails, withHref, withOnClick
-    , Attribute, settings, now, compact, ungrouped, ariaLabel, maxHeight, headingLevel, id, locale
+    , Attribute, settings, compact, ungrouped, ariaLabel, maxHeight, headingLevel, id, locale
     , loadMore, total
     , onRetry, skeletonRows, emptyTitle, emptyDescription
     )
@@ -19,9 +19,7 @@ Quick path: `viewRemote` with `Remote.map (List.map toEvent) model.history`, `on
     import Klar.Timeline as Timeline
 
     Timeline.view
-        [ Timeline.settings model.settings
-        , Timeline.now model.now
-        ]
+        [ Timeline.settings model.settings ]
         [ Timeline.event "e2" delayedAt "Status changed to Delayed"
             |> Timeline.withTone Warning
             |> Timeline.withDetails (Text.paragraph "From In transit to Delayed. Reason: customs inspection.")
@@ -31,8 +29,8 @@ Quick path: `viewRemote` with `Remote.map (List.map toEvent) model.history`, `on
             |> Timeline.withDescription "Parcel handed to the carrier at warehouse B."
         ]
 
-Here `model.settings` is the `Klar.Settings` of the application, and `model.now`,
-`shippedAt` and `delayedAt` are `Time.Posix` values.
+Here `model.settings` is the `Klar.Settings` of the application (with the time now
+given by `Settings.withNow`), and `shippedAt` and `delayedAt` are `Time.Posix` values.
 
 From the backend, page by page: `model.history` is a `Remote (List Change)` and
 `model.morePages` the `Remote Bool` of the request for the next page (`True`:
@@ -64,15 +62,15 @@ there is more after what is shown).
 The clock times and the day an event belongs to are those of the zone in the
 settings (UTC, with "UTC" after the time, until the application has given it).
 
-Events are shown in the order you give them (newest first is usual), and grouped
-under a heading per calendar day: events that follow each other on the same day
-share a heading, so give them sorted by time. The headings are `h3` elements: under a
-page title with no heading in between, say `headingLevel 2`.
-Something that happened on a day, with no time of day (a delivery date, a
-deadline), is a `dayEvent`: it sits under its day and draws no clock time. Give the
-timeline `now` and the headings say "Today", "Yesterday" and "Tomorrow". A thin gray line connects the markers of a day; a marker is an icon
-in the tone of the event, or a dot. The marker is decoration only (hidden from
-screen readers), so the title of an event must say what its color means.
+Events are shown in the order you give them (newest first is usual), and grouped under a
+heading per calendar day: events that follow each other on the same day share a heading,
+so give them sorted by time. The headings are `h3` elements: under a page title with no
+heading in between, say `headingLevel 2`. Something that happened on a day, with no time
+of day (a delivery date, a deadline), is a `dayEvent`: it sits under its day and draws
+no clock time. Once the settings have the time now (`Settings.withNow`) the headings say
+"Today", "Yesterday" and "Tomorrow". A thin gray line connects the markers of a day; a
+marker is an icon in the tone of the event, or a dot. The marker is decoration only
+(hidden from screen readers), so the title of an event must say what its color means.
 
 Details are folded away in a native `details` element, so they work with the
 keyboard and need no state. The footer loads more: a button and a status text
@@ -100,7 +98,7 @@ text is English unless you set `locale`.
 
 # Look and time
 
-@docs Attribute, settings, now, compact, ungrouped, ariaLabel, maxHeight, headingLevel, id, locale
+@docs Attribute, settings, compact, ungrouped, ariaLabel, maxHeight, headingLevel, id, locale
 
 
 # Loading more
@@ -344,7 +342,6 @@ type State
 type alias Config msg =
     { locale : Locale
     , settings : Settings
-    , now : Maybe Time.Posix
     , compact : Bool
     , grouped : Bool
     , label : Maybe String
@@ -368,7 +365,6 @@ configure attributes =
     List.foldl (\(Attribute change) config -> change config)
         { locale = Locale.default
         , settings = Settings.default
-        , now = Nothing
         , compact = False
         , grouped = True
         , label = Nothing
@@ -388,9 +384,14 @@ configure attributes =
         attributes
 
 
-{-| The settings of the application (`Klar.Settings`): the time zone of the clock
-times and of the day an event belongs to, and of "Old data from 14:05". Without it
-the times are written in UTC and end in "UTC".
+{-| The settings of the application (`Klar.Settings`): the time zone of the clock times
+and of the day an event belongs to, and of "Old data from 14:05", and the time now
+(`Settings.now`, set with `Settings.withNow`): with it the day headings say "Today",
+"Yesterday" and "Tomorrow" and the tooltip of each time adds how long ago it was ("3
+hours ago"). Until the application has given the zone the times are written in UTC and
+end in "UTC"; until it has given the time the headings always show the full date. The
+timeline does not read the clock itself: keep the settings in your model and update
+them, for example with `Time.every`.
 
     Timeline.settings model.settings
 
@@ -407,16 +408,6 @@ settings given =
 locale : Locale -> Attribute msg
 locale value =
     Attribute (\config -> { config | locale = value })
-
-
-{-| The current time. It lets the day headings say "Today", "Yesterday" and "Tomorrow" and
-the tooltip of each time add how long ago it was ("3 hours ago"). Without it the
-headings always show the full date. The timeline does not read the clock itself:
-keep the value in your model and update it, for example with `Time.every`.
--}
-now : Time.Posix -> Attribute msg
-now value =
-    Attribute (\config -> { config | now = Just value })
 
 
 {-| Less space: a dot as the marker, one line per event with the description
@@ -845,7 +836,7 @@ viewDay config ( day, events ) =
             Locale.weekdayLong config.locale (Date.weekday day) ++ " " ++ Format.dateLong config.locale day
 
         relativeName =
-            case config.now of
+            case Settings.now config.settings of
                 Just current ->
                     let
                         daysAgo =
@@ -906,7 +897,7 @@ viewEvent config (Event data) =
                         , Attr.attribute "datetime" (isoTime moment)
                         , Attr.title
                             (Settings.dateTime (Settings.withLocale config.locale config.settings) moment
-                                ++ (case config.now of
+                                ++ (case Settings.now config.settings of
                                         Just current ->
                                             "  ·  " ++ Format.relative config.locale current moment
 

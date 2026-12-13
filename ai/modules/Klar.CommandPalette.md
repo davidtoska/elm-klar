@@ -54,7 +54,6 @@ recent : List (Item msg) -> Attribute msg
 placeholder : String -> Attribute msg
 ariaLabel : String -> Attribute msg
 emptyText : String -> Attribute msg
-platform : Kbd.Platform -> Attribute msg
 locale : Locale.Locale -> Attribute msg
 settings : Settings.Settings -> Attribute msg
 ```
@@ -143,7 +142,7 @@ Quick path: `init`, `open`, `update`, `view`, `close`, `isOpen`
                 |> CommandPalette.onRetry RetryCustomers
             ]
         , CommandPalette.recent model.recentItems
-        , CommandPalette.platform model.platform -- Kbd.pc or Kbd.mac, for the key caps
+        , CommandPalette.settings model.settings -- the keyboard for the key caps, the zone
         ]
         model.palette
 
@@ -166,7 +165,7 @@ Focus cannot leave the palette: `Tab` only moves between the search box and the
 "Try again" button of a failed section. `Escape` gives focus back to the element
 that had it before the palette opened (if it has an id), or to the `opener`
 given to `open`. The shortcut of an item is drawn by [Klar.Kbd](Klar.Kbd.md) for the
-`platform` (Ctrl on a PC, ⌘ on a Mac) and read out as a phrase ("Control plus
+keyboard of `settings` (Ctrl on a PC, ⌘ on a Mac) and read out as a phrase ("Control plus
 K").
 
 **Text**: the built-in text (placeholder, headings, hints, the announcement of
@@ -360,7 +359,7 @@ withShortcut : Shortcut.Keys -> Item msg -> Item msg
 ```
 
 The shortcut of the command, shown as key caps at the right (drawn by
-[Klar.Kbd](Klar.Kbd.md) for the `platform`). Write it in the keys of
+[Klar.Kbd](Klar.Kbd.md) for the keyboard of `settings`). Write it in the keys of
 [Klar.Shortcut](Klar.Shortcut.md): `mod (char 'k')`, `char '?'`. It is only a
 hint: the palette does not listen for the keys, a `Shortcut` in your list does.
 
@@ -587,20 +586,6 @@ emptyText : String -> Attribute msg
 The text shown when nothing matches at all, and what an empty remote section
 says unless it has a `withEmptyText` of its own. The default is "No results".
 
-### `platform`
-
-```elm
-platform : Kbd.Platform -> Attribute msg
-```
-
-The keyboard to write the shortcuts of the items for, as in
-[Klar.Kbd](Klar.Kbd.md): `Kbd.pc` (the default: Ctrl, Alt, Shift) or `Kbd.mac`
-(⌘, ⌥, ⇧). Read it once from the user agent with `Kbd.platformFromUserAgent`.
-[Klar.Shortcut](Klar.Shortcut.md) finds a Mac by itself, a view cannot: without
-this a Mac user reads "Ctrl K" for a shortcut that fires on ⌘ K.
-
-    CommandPalette.platform (Kbd.platformFromUserAgent flags.userAgent)
-
 ### `locale`
 
 ```elm
@@ -617,7 +602,10 @@ number of results. The default is `Locale.default`, which is `Locale.en`.
 settings : Settings.Settings -> Attribute msg
 ```
 
-The settings of the application (`Klar.Settings`): the time zone of the time in
-"Old data from 14:05". Without it the time is written in UTC and ends in "UTC".
+The settings of the application (`Klar.Settings`): the keyboard the shortcuts of
+the items are written for (`Settings.withPlatform`: Ctrl on a PC, the default, or ⌘ on
+a Mac; [Klar.Shortcut](Klar.Shortcut.md) finds a Mac by itself, a view cannot, so without
+it a Mac user reads "Ctrl K" for a shortcut that fires on ⌘ K) and the time zone of
+the time in "Old data from 14:05" (UTC, ending in "UTC", until it is given).
 
     CommandPalette.settings model.settings

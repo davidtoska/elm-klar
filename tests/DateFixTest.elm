@@ -24,11 +24,13 @@ import Klar.DatePicker as DatePicker
 import Klar.DateRangePicker as DateRangePicker
 import Klar.DateTimePicker as DateTimePicker
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings
 import Klar.TimePicker as TimePicker
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector exposing (Selector)
+import Time
 
 
 suite : Test
@@ -225,7 +227,7 @@ sunday =
 
 weekdaysOnly : List (DateRangePicker.Attribute msg)
 weekdaysOnly =
-    [ DateRangePicker.today wednesday, DateRangePicker.disabledWhen isWeekend ]
+    [ DateRangePicker.settings (onDay wednesday), DateRangePicker.disabledWhen isWeekend ]
 
 
 quickChoices : Test
@@ -244,7 +246,7 @@ withoutDisabledDays : Test
 withoutDisabledDays =
     let
         attributes =
-            [ DateRangePicker.today wednesday ]
+            [ DateRangePicker.settings (onDay wednesday) ]
     in
     describe "without disabled days (unchanged)"
         [ test "Today" <|
@@ -266,11 +268,11 @@ withoutDisabledDays =
         , test "Last quarter" <|
             \_ -> Expect.equal (Ok "2026-07-01 .. 2026-09-30") (pick "Last quarter" attributes)
         , test "Last quarter in the first quarter is the last quarter of the year before" <|
-            \_ -> Expect.equal (Ok "2025-10-01 .. 2025-12-31") (pick "Last quarter" [ DateRangePicker.today (date 2026 2 10) ])
+            \_ -> Expect.equal (Ok "2025-10-01 .. 2025-12-31") (pick "Last quarter" [ DateRangePicker.settings (onDay (date 2026 2 10)) ])
         , test "the Norwegian names" <|
             \_ ->
                 Expect.equal (Ok "2026-11-02 .. 2026-11-08")
-                    (pick "Denne uken" [ DateRangePicker.today wednesday, DateRangePicker.locale Locale.nb ])
+                    (pick "Denne uken" [ DateRangePicker.settings (onDay wednesday), DateRangePicker.locale Locale.nb ])
         , test "none of the nine is dimmed" <|
             \_ -> allOf (List.map (\label -> notDimmed label attributes) standardChoices)
         ]
@@ -293,7 +295,7 @@ cutInward =
         , test "on a Sunday Last 7 days ends on the Friday before" <|
             \_ ->
                 Expect.equal (Ok "2026-11-02 .. 2026-11-06")
-                    (pick "Last 7 days" [ DateRangePicker.today sunday, DateRangePicker.disabledWhen isWeekend ])
+                    (pick "Last 7 days" [ DateRangePicker.settings (onDay sunday), DateRangePicker.disabledWhen isWeekend ])
         , test "the end days of every standard choice are days that typed input accepts" <|
             \_ ->
                 let
@@ -350,7 +352,7 @@ cutToLimits =
             \_ ->
                 dimmedWith "I dag"
                     "Datoen er ikke tilgjengelig"
-                    [ DateRangePicker.locale Locale.nb, DateRangePicker.today sunday, DateRangePicker.disabledWhen isWeekend ]
+                    [ DateRangePicker.locale Locale.nb, DateRangePicker.settings (onDay sunday), DateRangePicker.disabledWhen isWeekend ]
         ]
 
 
@@ -361,23 +363,23 @@ dimmedChoices =
             \_ ->
                 dimmedWith "Today"
                     "The date is not available"
-                    [ DateRangePicker.today sunday, DateRangePicker.disabledWhen isWeekend ]
+                    [ DateRangePicker.settings (onDay sunday), DateRangePicker.disabledWhen isWeekend ]
         , test "every day disabled: all nine are dimmed" <|
             \_ ->
                 let
                     attributes =
-                        [ DateRangePicker.today wednesday, DateRangePicker.disabledWhen (always True) ]
+                        [ DateRangePicker.settings (onDay wednesday), DateRangePicker.disabledWhen (always True) ]
                 in
                 allOf (List.map (\label -> dimmedWith label "The date is not available" attributes) standardChoices)
         , test "longer than maxRangeDays: dimmed, with the limit as the reason" <|
             \_ ->
                 dimmedWith "Last 30 days"
                     "The period cannot be longer than 20 days"
-                    [ DateRangePicker.today wednesday, DateRangePicker.maxRangeDays 20 ]
+                    [ DateRangePicker.settings (onDay wednesday), DateRangePicker.maxRangeDays 20 ]
         , test "short enough for maxRangeDays: usable" <|
             \_ ->
                 Expect.equal (Ok "2026-10-29 .. 2026-11-04")
-                    (pick "Last 7 days" [ DateRangePicker.today wednesday, DateRangePicker.maxRangeDays 20 ])
+                    (pick "Last 7 days" [ DateRangePicker.settings (onDay wednesday), DateRangePicker.maxRangeDays 20 ])
         , test "the length counts after the cut inward" <|
             \_ ->
                 -- 1 to 9 November is nine days; from Monday the 2nd it is eight.
@@ -430,7 +432,7 @@ customChoices =
             \_ ->
                 let
                     attributes =
-                        [ DateRangePicker.today wednesday, DateRangePicker.noPresets ]
+                        [ DateRangePicker.settings (onDay wednesday), DateRangePicker.noPresets ]
                 in
                 periodView attributes (openPeriod attributes)
                     |> Query.fromHtml
@@ -611,7 +613,7 @@ dateTimeText =
             date 2026 10 20
 
         attributes =
-            [ DateTimePicker.today today
+            [ DateTimePicker.settings (onDay today)
             , DateTimePicker.minTime { hour = 8, minute = 0 }
             , DateTimePicker.maxTime { hour = 16, minute = 0 }
             ]
@@ -736,7 +738,7 @@ dateTimeText =
                 in
                 Expect.equal [ True, False ]
                     [ (not << DateTimePicker.isValid) (DateTimePicker.setLimits [] state)
-                    , (not << DateTimePicker.isValid) (DateTimePicker.setLimits [ DateTimePicker.today today ] state)
+                    , (not << DateTimePicker.isValid) (DateTimePicker.setLimits [ DateTimePicker.settings (onDay today) ] state)
                     ]
         , test "a part without pending text is left as it is" <|
             \_ ->
@@ -1043,12 +1045,12 @@ norwegianShortcuts =
             \_ ->
                 Expect.equal
                     [ Just today, Just today, Just today, Just today ]
-                    (List.map (readDate [ DatePicker.today today ]) [ "i dag", "idag", "I dag", "today" ])
+                    (List.map (readDate [ DatePicker.settings (onDay today) ]) [ "i dag", "idag", "I dag", "today" ])
         , test "today and t mean today in a Norwegian field, and so do the Norwegian words" <|
             \_ ->
                 Expect.equal
                     [ Just today, Just today, Just today, Just today ]
-                    (List.map (readDate [ DatePicker.today today, DatePicker.locale Locale.nb ]) [ "today", "t", "i dag", "idag" ])
+                    (List.map (readDate [ DatePicker.settings (onDay today), DatePicker.locale Locale.nb ]) [ "today", "t", "i dag", "idag" ])
         , test "they need today, like t" <|
             \_ ->
                 Expect.equal [ Nothing, Nothing, Nothing ]
@@ -1072,3 +1074,8 @@ norwegianShortcuts =
                     , readDate [ DatePicker.locale Locale.en ] "20/10/2026"
                     ]
         ]
+
+
+onDay : Date -> Settings.Settings
+onDay day =
+    Settings.default |> Settings.withZone Time.utc |> Settings.withNow (Date.toPosix Time.utc day)

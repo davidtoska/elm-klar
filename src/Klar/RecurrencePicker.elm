@@ -4,7 +4,7 @@ module Klar.RecurrencePicker exposing
     , value, setValue, isValid, problem, Problem, problemText
     , start, setStart
     , Attribute, label, labelHidden, hint, error, errorMaybe, required, optionalText
-    , today, size, locale, disabled, readOnly
+    , settings, size, locale, disabled, readOnly
     )
 
 {-| A form field that builds a repeating [Klar.Recurrence](Klar-Recurrence) rule:
@@ -21,6 +21,7 @@ See also [Klar.DatePicker](Klar-DatePicker) and [Klar.Recurrence](Klar-Recurrenc
     import Klar.Date exposing (Date)
     import Klar.Recurrence exposing (Rule)
     import Klar.RecurrencePicker as RecurrencePicker
+    import Klar.Settings exposing (Settings)
 
     -- model: the picker needs the date the series starts on
     { repeat : RecurrencePicker.State }   -- RecurrencePicker.init "standing-order-repeat" firstDelivery
@@ -43,7 +44,7 @@ See also [Klar.DatePicker](Klar-DatePicker) and [Klar.Recurrence](Klar-Recurrenc
     -- view
     RecurrencePicker.view RepeatMsg
         [ RecurrencePicker.label "Repeat"
-        , RecurrencePicker.today model.today
+        , RecurrencePicker.settings model.settings
         ]
         model.repeat
 
@@ -133,7 +134,7 @@ zone are not part of it; your application adds them to each date.
 
 # Look and behavior
 
-@docs today, size, locale, disabled, readOnly
+@docs settings, size, locale, disabled, readOnly
 
 -}
 
@@ -155,6 +156,7 @@ import Klar.Recurrence.RRule as RRule
 import Klar.Recurrence.Spec as Spec
 import Klar.Recurrence.Words as Words
 import Klar.SegmentedControl as SegmentedControl
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Tag as Tag
 import Klar.Theme exposing (Size(..))
 import Time
@@ -996,7 +998,7 @@ type alias Config =
     { field : Field.Config
     , size : Size
     , locale : Locale
-    , today : Maybe Date
+    , settings : Settings
     , disabled : Bool
     , readOnly : Bool
     }
@@ -1008,7 +1010,7 @@ configure attributes =
         { field = Field.empty
         , size = Medium
         , locale = Locale.default
-        , today = Nothing
+        , settings = Settings.default
         , disabled = False
         , readOnly = False
         }
@@ -1076,14 +1078,18 @@ optionalText text =
     updateField (Field.setOptionalText text)
 
 
-{-| Today, from the application (the library never reads the clock). The date
-field of "ends on" marks it, and the next dates start from today when it is
-later than the start date. Without it the list shows the first dates of the
-series.
+{-| The settings of the application (`Klar.Settings`): the picker marks the day today
+from them (`Settings.today`, the day of `Settings.withNow` in `Settings.withZone`) in
+the date field of "ends on", and the next dates start from today when it is later than
+the start date. Until the application has given the time, no day is marked as today and
+the list shows the first dates of the series.
+
+    RecurrencePicker.settings model.settings
+
 -}
-today : Date -> Attribute msg
-today date =
-    Attribute (\config -> { config | today = Just date })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | settings = given })
 
 
 {-| The size of the controls: `Small`, `Medium` or `Large` (see
@@ -1375,7 +1381,7 @@ yours.
 
     RecurrencePicker.view RepeatMsg
         [ RecurrencePicker.label "Repeat"
-        , RecurrencePicker.today model.today
+        , RecurrencePicker.settings model.settings
         ]
         model.repeat
 
@@ -1742,20 +1748,13 @@ viewEnd toMsg config text s =
                         [ ( "date"
                           , Html.div [ Internal.cls [ "klar-recurrence__end-field" ] ]
                                 [ DatePicker.view (\inner -> toMsg (EndDateMsg inner))
-                                    ([ DatePicker.label text.endDate
-                                     , DatePicker.labelHidden
-                                     , DatePicker.size config.size
-                                     , DatePicker.locale config.locale
-                                     , DatePicker.disabled config.disabled
-                                     ]
-                                        ++ (case config.today of
-                                                Just date ->
-                                                    [ DatePicker.today date ]
-
-                                                Nothing ->
-                                                    []
-                                           )
-                                    )
+                                    [ DatePicker.label text.endDate
+                                    , DatePicker.labelHidden
+                                    , DatePicker.size config.size
+                                    , DatePicker.locale config.locale
+                                    , DatePicker.disabled config.disabled
+                                    , DatePicker.settings config.settings
+                                    ]
                                     s.endDate
                                 ]
                           )
@@ -1856,7 +1855,7 @@ viewPreview config text built s =
         Complete rule ->
             let
                 from =
-                    case config.today of
+                    case Settings.today config.settings of
                         Just date ->
                             if Date.compare date s.start == GT then
                                 date

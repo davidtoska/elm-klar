@@ -1,7 +1,7 @@
 module Klar.Tooltip exposing
     ( attrs
     , wrap
-    , Option, shortcut, platform, below, focusable, id
+    , Option, shortcut, settings, below, focusable, id
     )
 
 {-| Short hints that appear when the pointer rests on an element or the keyboard
@@ -74,7 +74,7 @@ of thumb:
 
 # Options
 
-@docs Option, shortcut, platform, below, focusable, id
+@docs Option, shortcut, settings, below, focusable, id
 
 -}
 
@@ -83,15 +83,16 @@ import Html.Attributes as Attr
 import Klar.Internal as Internal
 import Klar.Internal.Keys as Notation
 import Klar.Kbd as Kbd
+import Klar.Settings as AppSettings
 import Klar.Shortcut as Shortcut
 
 
-{-| A setting for `attrs` and `wrap`. Make one with `shortcut`, `platform`,
+{-| A setting for `attrs` and `wrap`. Make one with `shortcut`, `settings`,
 `below`, `focusable` or `id`.
 -}
 type Option
     = ShortcutKeys Shortcut.Keys
-    | OnPlatform Kbd.Platform
+    | WithSettings AppSettings.Settings
     | Below
     | Focusable
     | Id String
@@ -113,13 +114,16 @@ shortcut =
     ShortcutKeys
 
 
-{-| Which keyboard to write the shortcut for: [`Kbd.pc`](Klar-Kbd#pc), the
-default (Ctrl, Alt, Shift), or [`Kbd.mac`](Klar-Kbd#mac) (⌘, ⌥, ⇧, and `mod` is
-Cmd). Pass the same platform you give [Klar.Kbd](Klar-Kbd).
+{-| The settings of the application (`Klar.Settings`): the keyboard to write the
+shortcut for (`Settings.withPlatform`): a PC by default (Ctrl, Alt, Shift) or a Mac
+(⌘, ⌥, ⇧, and `mod` is Cmd). Give the same settings you give [Klar.Kbd](Klar-Kbd).
+
+    Tooltip.attrs [ Tooltip.shortcut openSearch, Tooltip.settings model.settings ] "Open search"
+
 -}
-platform : Kbd.Platform -> Option
-platform =
-    OnPlatform
+settings : AppSettings.Settings -> Option
+settings =
+    WithSettings
 
 
 {-| Show the tip below the element instead of above it (it still flips to the
@@ -167,18 +171,18 @@ attributes, such as `Button.htmlAttrs`.
 attrs : List Option -> String -> List (Html.Attribute msg)
 attrs options text =
     let
-        settings =
+        chosen =
             settle options
     in
     [ Attr.attribute "data-tip" text
     , Attr.title ""
-    , Internal.attrIf settings.below (Attr.attribute "data-tip-below" "")
-    , Internal.attrIf settings.focusable (Attr.tabindex 0)
+    , Internal.attrIf chosen.below (Attr.attribute "data-tip-below" "")
+    , Internal.attrIf chosen.focusable (Attr.tabindex 0)
     ]
-        ++ (case settings.keys of
+        ++ (case chosen.keys of
                 Just keys ->
-                    [ Attr.attribute "data-tip-key" ("· " ++ Kbd.toString [ Kbd.platform settings.platform ] keys)
-                    , ariaKeys settings.platform keys
+                    [ Attr.attribute "data-tip-key" ("· " ++ Kbd.toString [ Kbd.settings chosen.settings ] keys)
+                    , ariaKeys chosen.settings keys
                     ]
 
                 Nothing ->
@@ -186,9 +190,9 @@ attrs options text =
            )
 
 
-type alias Settings =
+type alias Chosen =
     { keys : Maybe Shortcut.Keys
-    , platform : Kbd.Platform
+    , settings : AppSettings.Settings
     , below : Bool
     , focusable : Bool
     , id : Maybe String
@@ -197,35 +201,35 @@ type alias Settings =
 
 {-| The options, the last of a kind winning.
 -}
-settle : List Option -> Settings
+settle : List Option -> Chosen
 settle options =
     List.foldl
-        (\option settings ->
+        (\option chosen ->
             case option of
                 ShortcutKeys keys ->
-                    { settings | keys = Just keys }
+                    { chosen | keys = Just keys }
 
-                OnPlatform value ->
-                    { settings | platform = value }
+                WithSettings value ->
+                    { chosen | settings = value }
 
                 Below ->
-                    { settings | below = True }
+                    { chosen | below = True }
 
                 Focusable ->
-                    { settings | focusable = True }
+                    { chosen | focusable = True }
 
                 Id value ->
-                    { settings | id = Just value }
+                    { chosen | id = Just value }
         )
-        { keys = Nothing, platform = Kbd.pc, below = False, focusable = False, id = Nothing }
+        { keys = Nothing, settings = AppSettings.default, below = False, focusable = False, id = Nothing }
         options
 
 
 {-| `aria-keyshortcuts` for one combination; nothing for a sequence, which ARIA
 cannot express.
 -}
-ariaKeys : Kbd.Platform -> Shortcut.Keys -> Html.Attribute msg
-ariaKeys which keys =
+ariaKeys : AppSettings.Settings -> Shortcut.Keys -> Html.Attribute msg
+ariaKeys given keys =
     case Notation.words keys of
         [ step ] ->
             Attr.attribute "aria-keyshortcuts"
@@ -233,7 +237,7 @@ ariaKeys which keys =
                     |> List.map
                         (\cap ->
                             -- `mod` is written Ctrl; on a Mac it is the Command key
-                            if cap == "Ctrl" && which == Kbd.mac then
+                            if cap == "Ctrl" && AppSettings.platform given == AppSettings.mac then
                                 "Meta"
 
                             else
@@ -333,7 +337,7 @@ add `focusable`: the wrapper becomes the tab stop and carries the
 wrap : List Option -> String -> (List (Html.Attribute msg) -> Html msg) -> Html msg
 wrap options text child =
     let
-        settings =
+        chosen =
             settle options
 
         -- Without an `id` option the text and the shortcut decide the id, so two
@@ -342,7 +346,7 @@ wrap options text child =
         -- A page that repeats a tip cannot get distinct ids from a pure function
         -- (it does not know where the element ends up), hence the `id` option.
         tipId =
-            case settings.id of
+            case chosen.id of
                 Just value ->
                     value
 
@@ -353,7 +357,7 @@ wrap options text child =
                         ++ String.fromInt
                             (textHash
                                 (String.join "\n"
-                                    (text :: List.map (Kbd.toString [ Kbd.platform settings.platform ]) (List.filterMap identity [ settings.keys ]))
+                                    (text :: List.map (Kbd.toString [ Kbd.settings chosen.settings ]) (List.filterMap identity [ chosen.keys ]))
                                 )
                             )
 
@@ -362,12 +366,12 @@ wrap options text child =
     in
     Html.span
         [ Internal.cls [ "klar-tip-wrap" ]
-        , Internal.attrIf settings.below (Attr.attribute "data-tip-below" "")
-        , Internal.attrIf settings.focusable (Attr.tabindex 0)
-        , Internal.attrIf settings.focusable describedBy
+        , Internal.attrIf chosen.below (Attr.attribute "data-tip-below" "")
+        , Internal.attrIf chosen.focusable (Attr.tabindex 0)
+        , Internal.attrIf chosen.focusable describedBy
         ]
         [ child
-            (if settings.focusable then
+            (if chosen.focusable then
                 []
 
              else
@@ -379,10 +383,10 @@ wrap options text child =
             , Attr.attribute "role" "tooltip"
             ]
             (Html.text text
-                :: (case settings.keys of
+                :: (case chosen.keys of
                         Just keys ->
                             [ Html.span [ Internal.cls [ "klar-tip-bubble__keys" ] ]
-                                [ Kbd.view [ Kbd.small, Kbd.platform settings.platform ] keys ]
+                                [ Kbd.view [ Kbd.small, Kbd.settings chosen.settings ] keys ]
                             ]
 
                         Nothing ->

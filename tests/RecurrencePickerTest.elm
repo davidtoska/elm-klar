@@ -16,6 +16,7 @@ import Klar.Date as Date exposing (Date)
 import Klar.Locale as Locale
 import Klar.Recurrence as Recurrence exposing (Rule)
 import Klar.RecurrencePicker as RecurrencePicker exposing (Msg, State)
+import Klar.Settings as Settings
 import Support.Css as Css
 import Support.RecurrenceFuzz exposing (paramsFuzzer, startFuzzer)
 import Support.RecurrenceReference as Reference exposing (date)
@@ -1524,8 +1525,8 @@ previewTests =
                         runOrFresh [ frequency "daily" ] fresh
                 in
                 Expect.all
-                    [ \_ -> titles state [ RecurrencePicker.today (date 2026 11 2) ] |> Query.has [ Selector.text "Next dates" ]
-                    , \_ -> dates [ RecurrencePicker.today (date 2026 11 2) ] state |> Query.first |> Query.has [ Selector.text "2 November 2026" ]
+                    [ \_ -> titles state [ RecurrencePicker.settings (onDay (date 2026 11 2)) ] |> Query.has [ Selector.text "Next dates" ]
+                    , \_ -> dates [ RecurrencePicker.settings (onDay (date 2026 11 2)) ] state |> Query.first |> Query.has [ Selector.text "2 November 2026" ]
                     ]
                     ()
         , test "there is no list while the form is incomplete or does not repeat" <|
@@ -1638,3 +1639,8 @@ fixTests =
                     |> Result.map (\state -> query [ RecurrencePicker.locale Locale.nb ] state |> Query.hasNot [ Selector.text ". uke" ])
                     |> Result.withDefault (Expect.fail "the form did not take the steps")
         ]
+
+
+onDay : Date -> Settings.Settings
+onDay day =
+    Settings.default |> Settings.withZone Time.utc |> Settings.withNow (Date.toPosix Time.utc day)

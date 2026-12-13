@@ -13,7 +13,7 @@ const modules = Object.values(outline['exposed-modules']).flat();
 const sources = new Map(modules.map(name => [name, fs.readFileSync(path.join(root, 'src', ...name.split('.')) + '.elm', 'utf8')]));
 const q = JSON.stringify;
 const entries = [];
-const imports = new Set(['import Html', 'import Html.Attributes', 'import Json.Decode as Decode', 'import Klar.Color as Color', 'import Klar.Date as Date', 'import Klar.Icon as Icon', 'import Klar.Icon.Library as Icons', 'import Klar.Locale as Locale', 'import Klar.Remote as Remote', 'import Klar.Settings as Settings', 'import Klar.Theme as Theme', 'import Time', 'import Showcase.Config as Config exposing (Config, Control(..), Option)']);
+const imports = new Set(['import Html', 'import Html.Attributes', 'import Json.Decode as Decode', 'import Klar.Color as Color', 'import Klar.Date as Date', 'import Klar.Icon as Icon', 'import Klar.Icon.Library as Icons', 'import Klar.Locale as Locale', 'import Klar.Remote as Remote', 'import Klar.Settings as Settings', 'import Klar.Theme as Theme', 'import Time', 'import Showcase.Config as Config exposing (Config, Control(..), Option)', 'import Showcase.Sample as Sample']);
 const unwrap = s => s.startsWith('(') && s.endsWith(')') ? s.slice(1, -1) : s;
 
 function enumeration(type, module, source) {
@@ -65,7 +65,7 @@ for (const [module, source] of sources) {
       else if (arg === 'Date') { control = 'Text'; converted = 'Date.fromIso value'; }
       else if (arg === 'Color') { control = 'Text'; converted = 'Color.hex value'; }
       else if (arg === 'Time.Posix' || arg === 'Posix') { control = 'Number'; converted = 'String.toInt value |> Maybe.map Time.millisToPosix'; }
-      else if (arg === 'Settings') { control = 'Choice [ "Compact", "Normal", "Comfortable" ]'; converted = 'Config.choice [ ( "Compact", Theme.Compact ), ( "Normal", Theme.Normal ), ( "Comfortable", Theme.Comfortable ) ] value |> Maybe.map (\\density -> Settings.withDensity density Settings.default)'; }
+      else if (arg === 'Settings') { control = 'Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ]'; converted = 'Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value'; }
       else if (arg === 'Link.Target' || (module === 'Klar.Link' && arg === 'Target')) { control = 'Text'; converted = 'if String.startsWith "#/" value || String.startsWith "/" value then Just (KlarLink.internal value) else KlarLink.external value'; }
       else if (/^List (Int|Float|String)$/.test(arg)) { control = 'Text'; converted = `Decode.decodeString (Decode.list Decode.${arg.slice(5).toLowerCase()}) value |> Result.toMaybe`; }
       else if (/^Html \w+$/.test(arg)) { control = 'Text'; converted = 'Just (Config.slot value)'; }

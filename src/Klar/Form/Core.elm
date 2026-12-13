@@ -1399,7 +1399,7 @@ setDecimals limits =
 the days before it, a typed date before it is refused at once, and a date put
 in with `set` (a loaded record) is the problem "The date cannot be before ..."
 until it is changed. A limit that depends on today belongs to the view:
-`DatePicker.min model.today` (the declaration is a constant).
+`DatePicker.min` with the day from `Settings.today` (the declaration is a constant).
 
     Spec.date "Delivery date" |> Spec.required |> Spec.minDate firstDeliveryDay
 
@@ -3978,10 +3978,10 @@ radioOption toRaw choice_ =
 
 
 {-| A date picker for a `date` field. The limits of `Spec.minDate` and
-`Spec.maxDate` are given to the calendar for you; `today` (for the marker, the
-"Today" button and short forms such as `+3`) and a limit that depends on today
-are the application's attributes (`DatePicker.today model.today`,
-`DatePicker.min model.today`).
+`Spec.maxDate` are given to the calendar for you; the `settings` of the application
+(for the marker, the "Today" button and short forms such as `+3`) and a limit that
+depends on today are the application's attributes (`DatePicker.settings model.settings`,
+`DatePicker.min` with the day from `Settings.today`).
 -}
 datePicker : View msg -> Field (Maybe Date) -> List (DatePicker.Attribute msg) -> Html msg
 datePicker ((View view) as bound) field attributes =

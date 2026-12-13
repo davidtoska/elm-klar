@@ -527,6 +527,7 @@ update msg model =
             in
             ( { model
                 | now = now
+                , settings = Settings.withNow now model.settings
                 , today = today
                 , focus =
                     if first then
@@ -2678,16 +2679,16 @@ viewEditor model =
                 , Switch.view [ Switch.label "All day", Switch.checked editor.allDay, Switch.onCheck EditorAllDay, Switch.id "event-all-day" ]
                 , if editor.allDay then
                     Layout.grid [ Layout.columns 2, Layout.gap 3 ]
-                        [ DatePicker.view EditorStartDayMsg [ DatePicker.label "First day", DatePicker.today model.today ] editor.startDay
-                        , DatePicker.view EditorEndDayMsg [ DatePicker.label "Last day", DatePicker.today model.today ] editor.endDay
+                        [ DatePicker.view EditorStartDayMsg [ DatePicker.label "First day", DatePicker.settings model.settings ] editor.startDay
+                        , DatePicker.view EditorEndDayMsg [ DatePicker.label "Last day", DatePicker.settings model.settings ] editor.endDay
                         ]
 
                   else
                     Layout.grid [ Layout.columns 2, Layout.gap 3 ]
-                        [ DateTimePicker.view EditorStartMsg [ DateTimePicker.label "Starts", DateTimePicker.today model.today, DateTimePicker.step 15 ] editor.start
-                        , DateTimePicker.view EditorEndMsg [ DateTimePicker.label "Ends", DateTimePicker.today model.today, DateTimePicker.step 15 ] editor.end
+                        [ DateTimePicker.view EditorStartMsg [ DateTimePicker.label "Starts", DateTimePicker.settings model.settings, DateTimePicker.step 15 ] editor.start
+                        , DateTimePicker.view EditorEndMsg [ DateTimePicker.label "Ends", DateTimePicker.settings model.settings, DateTimePicker.step 15 ] editor.end
                         ]
-                , RecurrencePicker.view EditorRepeatMsg [ RecurrencePicker.label "Repeat", RecurrencePicker.today model.today ] editor.repeat
+                , RecurrencePicker.view EditorRepeatMsg [ RecurrencePicker.label "Repeat", RecurrencePicker.settings model.settings ] editor.repeat
                 , Layout.grid [ Layout.columns 2, Layout.gap 3 ]
                     [ Select.view EditorCalendarMsg
                         [ Select.label "Calendar"

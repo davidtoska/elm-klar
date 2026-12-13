@@ -443,7 +443,7 @@ inbox playground locale model =
                         (List.concat
                             [ Config.keep playground "FilterBar" "fields" (FilterBar.fields fields)
                             , Config.keep playground "FilterBar" "totalCount" (FilterBar.totalCount (List.length allOrders))
-                            , Config.keep playground "FilterBar" "today" (FilterBar.today model.today)
+                            , Config.keep playground "FilterBar" "settings" (FilterBar.settings (Settings.default |> Settings.withZone Time.utc |> Settings.withNow (Date.toPosix Time.utc model.today)))
                             , Config.keep playground "FilterBar" "locale" (FilterBar.locale locale)
                             ]
                         )

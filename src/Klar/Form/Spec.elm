@@ -636,7 +636,7 @@ whole =
 the days before it, a typed date before it is refused at once, and a date put in
 with `Form.set` (a loaded record) is the problem "The date cannot be before ..."
 until it is changed. The declaration is a constant, so a limit that depends on
-today is an attribute of the view instead: `DatePicker.min model.today`.
+today is an attribute of the view instead: `DatePicker.min` with the day from `Settings.today`.
 
     Spec.date "Delivery date" |> Spec.minDate firstDeliveryDay
 

@@ -10,6 +10,7 @@ module Showcase.Sample exposing
     , ownerName
     , owners
     , products
+    , settings
     , today
     , warehouseName
     , warehouses
@@ -22,6 +23,7 @@ their data and HTTP boundaries under apps/.
 
 import Dict exposing (Dict)
 import Klar.Date exposing (Date)
+import Klar.Settings as Settings exposing (Settings)
 import Showcase.Fixture.Generate as Generate
 import Showcase.Fixture.Types exposing (Country, CountryCode, Order, OrderId, OwnerId, Product, Warehouse, WarehouseId, orderIdText)
 import Time
@@ -37,6 +39,14 @@ today =
 now : Time.Posix
 now =
     Generate.now
+
+
+{-| The settings of the pretend day: UTC, with the time now on `today` at 10:00. Give
+them to the components that mark today or count from it (`DatePicker.settings`).
+-}
+settings : Settings
+settings =
+    Settings.default |> Settings.withZone Time.utc |> Settings.withNow now
 
 
 {-| 3 000 orders. Computed once.

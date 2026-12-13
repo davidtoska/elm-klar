@@ -29,7 +29,7 @@ close : State -> ( State, Cmd Msg )
 type Attribute row msg  -- opaque: no constructors are exposed
 fields : List (Rule.Field row) -> Attribute row msg
 quick : List ( String, Rule.Rule ) -> Attribute row msg
-today : Date.Date -> Attribute row msg
+settings : Settings.Settings -> Attribute row msg
 ariaLabel : String -> Attribute row msg
 addLabel : String -> Attribute row msg
 locale : Locale.Locale -> Attribute row msg
@@ -70,11 +70,11 @@ Quick path: `init`, `update`, `view`, `rule`
         [ FilterBar.fields orderFields
         , FilterBar.quick [ ( "Unpaid", unpaid ), ( "Large orders", large ) ]
         , FilterBar.matchCount (Remote.Loaded (List.length visible))
-        , FilterBar.today today
+        , FilterBar.settings model.settings
         ]
         model.filters
 
-    -- the rows to show
+    -- the rows to show (today : Date, from Settings.today model.settings)
     visible =
         List.filter (Rule.matches today orderFields (FilterBar.rule model.filters)) model.orders
 
@@ -281,15 +281,19 @@ other preset is added as one chip. The ids of a preset do not matter. A preset
 that `Rule.validate` finds a problem in, for the fields of the bar, is drawn
 disabled with the problem as its tooltip.
 
-### `today`
+### `settings`
 
 ```elm
-today : Date.Date -> Attribute row msg
+settings : Settings.Settings -> Attribute row msg
 ```
 
-Today's date, for the date picker in the editor: it marks the day, powers its
-"Today" button and completes short input. It does not change what the filters
-match; give the same date to `Rule.matches`.
+The settings of the application (`Klar.Settings`): the date picker in the editor
+marks the day today from them (`Settings.today`, the day of `Settings.withNow` in
+`Settings.withZone`), powers its "Today" button and completes short input. Until the
+application has given the time, no day is marked as today. It does not change what the
+filters match; give `Rule.matches` the same day, `Settings.today`.
+
+    FilterBar.settings model.settings
 
 ### `ariaLabel`
 

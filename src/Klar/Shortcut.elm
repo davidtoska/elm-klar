@@ -114,10 +114,11 @@ where Ctrl+A, Ctrl+E and Ctrl+K keep their editing meaning.
 
 **Showing the keys**: give the same `Keys` to [Klar.Kbd](Klar-Kbd), which writes
 them for a PC or a Mac. This module finds out from each key press whether the
-keyboard is a Mac's, but a view cannot: read the platform once with
-`Kbd.platformFromUserAgent` and pass it to everything that shows keys
-(`Kbd.platform`, `CommandPalette.platform`, `ShortcutHelp.platform`), or a Mac
-user sees "Ctrl K" for a shortcut that fires on ⌘ K.
+keyboard is a Mac's, but a view cannot: read the platform once into the settings
+(`Settings.withPlatform (Settings.platformFromUserAgent flags.userAgent)`) and give
+the settings to everything that shows keys (`Kbd.settings`, `Tooltip.settings`,
+`Menu.settings`, `CommandPalette.settings`, `ShortcutHelp.settings`), or a Mac user
+sees "Ctrl K" for a shortcut that fires on ⌘ K.
 
 
 # Defining shortcuts
@@ -177,7 +178,7 @@ so write them for people.
     Shortcut.shortcut (Shortcut.sequence [ Shortcut.char 'g', Shortcut.char 'o' ]) "Navigation" "Go to orders" GoToOrders
 
 `mod` is Ctrl, or Cmd on a Mac. The help sheet, the command palette and
-[Klar.Kbd](Klar-Kbd) write it for the `platform` they are given.
+[Klar.Kbd](Klar-Kbd) write it for the keyboard of the `settings` they are given.
 
 -}
 shortcut : Keys -> String -> String -> msg -> Shortcut msg

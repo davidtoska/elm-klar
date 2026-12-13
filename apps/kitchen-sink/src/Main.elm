@@ -1567,7 +1567,6 @@ receive value model =
                 , checked = read "checked" Decode.bool model.checked
                 , slider = read "slider" Decode.float model.slider
                 , history =
-                    -- A late reply must not throw away an edit (and its undo steps) made meanwhile.
                     if History.canUndo model.history || History.canRedo model.history then
                         model.history
 
@@ -1911,6 +1910,10 @@ sampleDate =
     Date.fromEpochDay 20751
 
 
+sampleSettings =
+    Settings.default |> Settings.withZone Time.utc |> Settings.withNow (Time.millisToPosix (20751 * 86400000))
+
+
 setCalendarToday settings calendar =
     Settings.today settings |> Maybe.map (\today -> Calendar.setToday today calendar) |> Maybe.withDefault calendar
 
@@ -2030,10 +2033,10 @@ viewPage model =
 
         "Dates" ->
             Layout.stack [ Layout.gap 4 ]
-                [ Card.view [ Card.title "DatePicker", Card.id "component-DatePicker" ] [ DatePicker.view DatePickerMsg ([ DatePicker.label "DatePicker", DatePicker.locale locale, DatePicker.clearable ] ++ List.filterMap identity [ Maybe.map DatePicker.today (Settings.today model.settings) ]) model.datePicker ]
-                , Card.view [ Card.title "DateRangePicker", Card.id "component-DateRangePicker" ] [ DateRangePicker.view DateRangePickerMsg ([ DateRangePicker.label "DateRangePicker", DateRangePicker.locale locale, DateRangePicker.clearable ] ++ List.filterMap identity [ Maybe.map DateRangePicker.today (Settings.today model.settings) ]) model.dateRangePicker ]
+                [ Card.view [ Card.title "DatePicker", Card.id "component-DatePicker" ] [ DatePicker.view DatePickerMsg [ DatePicker.label "DatePicker", DatePicker.locale locale, DatePicker.clearable, DatePicker.settings model.settings ] model.datePicker ]
+                , Card.view [ Card.title "DateRangePicker", Card.id "component-DateRangePicker" ] [ DateRangePicker.view DateRangePickerMsg [ DateRangePicker.label "DateRangePicker", DateRangePicker.locale locale, DateRangePicker.clearable, DateRangePicker.settings model.settings ] model.dateRangePicker ]
                 , Card.view [ Card.title "TimePicker", Card.id "component-TimePicker" ] [ TimePicker.view TimePickerMsg [ TimePicker.locale locale, TimePicker.label "TimePicker", TimePicker.locale locale ] model.timePicker ]
-                , Card.view [ Card.title "DateTimePicker", Card.id "component-DateTimePicker" ] [ DateTimePicker.view DateTimePickerMsg ([ DateTimePicker.label "DateTimePicker", DateTimePicker.locale locale, DateTimePicker.clearable ] ++ List.filterMap identity [ Maybe.map DateTimePicker.today (Settings.today model.settings) ]) model.dateTimePicker ]
+                , Card.view [ Card.title "DateTimePicker", Card.id "component-DateTimePicker" ] [ DateTimePicker.view DateTimePickerMsg [ DateTimePicker.label "DateTimePicker", DateTimePicker.locale locale, DateTimePicker.clearable, DateTimePicker.settings model.settings ] model.dateTimePicker ]
                 , Card.view [ Card.title "Calendar", Card.id "component-Calendar" ] [ Calendar.view CalendarMsg [ Calendar.locale locale, Calendar.weekNumbers, Calendar.todayButton, Calendar.markers [ Calendar.dot sampleDate Success "Dispatch" ] ] model.calendar ]
                 , Card.view [ Card.title "RecurrencePicker", Card.id "component-RecurrencePicker" ] [ RecurrencePicker.view RecurrencePickerMsg [ RecurrencePicker.locale locale, RecurrencePicker.label "RecurrencePicker", RecurrencePicker.locale locale ] model.recurrencePicker ]
                 , Card.view [ Card.title "Recurrence", Card.id "component-Recurrence" ] [ Text.paragraph (RecurrencePicker.value model.recurrencePicker |> Maybe.map (\rule -> Recurrence.describe locale rule ++ " · " ++ Recurrence.toRRule rule) |> Maybe.withDefault "Choose a recurrence above to inspect its description and RFC rule.") ]
@@ -2161,10 +2164,10 @@ viewPage model =
 
         "Rules" ->
             Layout.stack [ Layout.gap 4 ]
-                [ Card.view [ Card.title "RuleBuilder", Card.id "component-RuleBuilder" ] [ Layout.stack [ Layout.gap 2 ] [ RuleBuilder.view RuleBuilderMsg [ RuleBuilder.locale locale, RuleBuilder.fields orderFields, RuleBuilder.today sampleDate, RuleBuilder.json, RuleBuilder.importJson ] model.ruleBuilder, Text.paragraph (Rule.describe locale orderFields (RuleBuilder.rule model.ruleBuilder)), Text.paragraph (String.fromInt (List.length (List.filter (Rule.matches sampleDate orderFields (RuleBuilder.rule model.ruleBuilder)) (Remote.withDefault [] model.orders))) ++ " matching loaded orders") ] ]
-                , Card.view [ Card.title "FilterBar", Card.id "component-FilterBar" ] [ Layout.stack [ Layout.gap 2 ] [ FilterBar.view FilterBarMsg [ FilterBar.locale locale, FilterBar.fields orderFields, FilterBar.today sampleDate ] model.filterBar, Text.paragraph (Rule.describe locale orderFields (FilterBar.rule model.filterBar)) ] ]
+                [ Card.view [ Card.title "RuleBuilder", Card.id "component-RuleBuilder" ] [ Layout.stack [ Layout.gap 2 ] [ RuleBuilder.view RuleBuilderMsg [ RuleBuilder.locale locale, RuleBuilder.fields orderFields, RuleBuilder.settings sampleSettings, RuleBuilder.json, RuleBuilder.importJson ] model.ruleBuilder, Text.paragraph (Rule.describe locale orderFields (RuleBuilder.rule model.ruleBuilder)), Text.paragraph (String.fromInt (List.length (List.filter (Rule.matches sampleDate orderFields (RuleBuilder.rule model.ruleBuilder)) (Remote.withDefault [] model.orders))) ++ " matching loaded orders") ] ]
+                , Card.view [ Card.title "FilterBar", Card.id "component-FilterBar" ] [ Layout.stack [ Layout.gap 2 ] [ FilterBar.view FilterBarMsg [ FilterBar.locale locale, FilterBar.fields orderFields, FilterBar.settings sampleSettings ] model.filterBar, Text.paragraph (Rule.describe locale orderFields (FilterBar.rule model.filterBar)) ] ]
                 , Card.view [ Card.title "SavedViews", Card.id "component-SavedViews" ] [ SavedViews.view SavedViewsMsg [ SavedViews.locale locale, SavedViews.currentRule (RuleBuilder.rule model.ruleBuilder) ] model.savedViews ]
-                , Card.view [ Card.title "ServerList", Card.id "component-ServerList" ] [ Layout.stack [ Layout.gap 3 ] [ ServerList.viewSavedViews ServerMsg [] model.serverList, ServerList.viewFilterBar ServerMsg [ FilterBar.fields orderFields, FilterBar.today sampleDate ] model.serverList, ServerList.viewTable ServerMsg [ Table.ariaLabel "Server-side orders", Table.columns [ Table.text (Table.columnId "id") "Order" (\r -> recordKey r.id) [], Table.text (Table.columnId "customer") "Customer" .customer [ Table.filterText ], Table.int (Table.columnId "total") "Minor units" .total [] ], Table.rowId recordIds .id, Table.searchable, Table.selectable ] model.serverList ] ]
+                , Card.view [ Card.title "ServerList", Card.id "component-ServerList" ] [ Layout.stack [ Layout.gap 3 ] [ ServerList.viewSavedViews ServerMsg [] model.serverList, ServerList.viewFilterBar ServerMsg [ FilterBar.fields orderFields, FilterBar.settings sampleSettings ] model.serverList, ServerList.viewTable ServerMsg [ Table.ariaLabel "Server-side orders", Table.columns [ Table.text (Table.columnId "id") "Order" (\r -> recordKey r.id) [], Table.text (Table.columnId "customer") "Customer" .customer [ Table.filterText ], Table.int (Table.columnId "total") "Minor units" .total [] ], Table.rowId recordIds .id, Table.searchable, Table.selectable ] model.serverList ] ]
                 ]
 
         "Forms" ->

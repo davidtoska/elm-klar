@@ -34,6 +34,7 @@ import Klar.Menu as Menu
 import Klar.Menu.Scroll as Scroll
 import Klar.Overlay as Overlay
 import Klar.Remote as Remote
+import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.Toast as Toast
 import Klar.Tooltip as Tooltip
@@ -138,7 +139,7 @@ tooltipTests =
             , announced (Shortcut.mod Shortcut.home) "Control+Home"
             , test "on a Mac, mod is the Command key" <|
                 \_ ->
-                    Html.button (Tooltip.attrs [ Tooltip.shortcut (Shortcut.mod (Shortcut.char 'k')), Tooltip.platform Kbd.mac ] "Open search") []
+                    Html.button (Tooltip.attrs [ Tooltip.shortcut (Shortcut.mod (Shortcut.char 'k')), Tooltip.settings (Settings.withPlatform Settings.mac Settings.default) ] "Open search") []
                         |> Query.fromHtml
                         |> Query.has [ Selector.attribute (Attr.attribute "aria-keyshortcuts" "Meta+K") ]
             , test "a sequence is shown but not announced: ARIA has no words for one" <|
@@ -153,7 +154,7 @@ tooltipTests =
                 \_ ->
                     Html.div []
                         [ Html.button (Tooltip.attrs [ Tooltip.shortcut (Shortcut.mod (Shortcut.char 'k')) ] "Open search") []
-                        , Html.button (Tooltip.attrs [ Tooltip.shortcut (Shortcut.mod (Shortcut.char 'k')), Tooltip.platform Kbd.mac ] "Open search") []
+                        , Html.button (Tooltip.attrs [ Tooltip.shortcut (Shortcut.mod (Shortcut.char 'k')), Tooltip.settings (Settings.withPlatform Settings.mac Settings.default) ] "Open search") []
                         ]
                         |> Query.fromHtml
                         |> Expect.all

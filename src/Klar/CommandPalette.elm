@@ -5,7 +5,7 @@ module Klar.CommandPalette exposing
     , Item, item, withDescription, withIcon, withShortcut, withKeywords, withCommand, withId, withDisabled
     , argument
     , Section, section, remote, onRetry, withEmptyText
-    , Attribute, sections, recent, placeholder, ariaLabel, emptyText, platform, locale, settings
+    , Attribute, sections, recent, placeholder, ariaLabel, emptyText, locale, settings
     )
 
 {-| A command palette: one search box, usually opened with `Ctrl K`, for commands
@@ -90,7 +90,7 @@ Quick path: `init`, `open`, `update`, `view`, `close`, `isOpen`
                 |> CommandPalette.onRetry RetryCustomers
             ]
         , CommandPalette.recent model.recentItems
-        , CommandPalette.platform model.platform -- Kbd.pc or Kbd.mac, for the key caps
+        , CommandPalette.settings model.settings -- the keyboard for the key caps, the zone
         ]
         model.palette
 
@@ -113,7 +113,7 @@ Focus cannot leave the palette: `Tab` only moves between the search box and the
 "Try again" button of a failed section. `Escape` gives focus back to the element
 that had it before the palette opened (if it has an id), or to the `opener`
 given to `open`. The shortcut of an item is drawn by [Klar.Kbd](Klar-Kbd) for the
-`platform` (Ctrl on a PC, ⌘ on a Mac) and read out as a phrase ("Control plus
+keyboard of `settings` (Ctrl on a PC, ⌘ on a Mac) and read out as a phrase ("Control plus
 K").
 
 **Text**: the built-in text (placeholder, headings, hints, the announcement of
@@ -201,7 +201,7 @@ section goes away when the typing pauses.
 
 # Attributes
 
-@docs Attribute, sections, recent, placeholder, ariaLabel, emptyText, platform, locale, settings
+@docs Attribute, sections, recent, placeholder, ariaLabel, emptyText, locale, settings
 
 -}
 
@@ -596,7 +596,7 @@ withIcon value =
 
 
 {-| The shortcut of the command, shown as key caps at the right (drawn by
-[Klar.Kbd](Klar-Kbd) for the `platform`). Write it in the keys of
+[Klar.Kbd](Klar-Kbd) for the keyboard of `settings`). Write it in the keys of
 [Klar.Shortcut](Klar-Shortcut): `mod (char 'k')`, `char '?'`. It is only a
 hint: the palette does not listen for the keys, a `Shortcut` in your list does.
 -}
@@ -810,7 +810,6 @@ type alias Config msg =
     , placeholder : Maybe String
     , label : Maybe String
     , emptyText : Maybe String
-    , platform : Kbd.Platform
     , locale : Locale
     , settings : Settings
     }
@@ -824,7 +823,6 @@ configure attributes =
         , placeholder = Nothing
         , label = Nothing
         , emptyText = Nothing
-        , platform = Kbd.pc
         , locale = Locale.default
         , settings = Settings.default
         }
@@ -870,22 +868,11 @@ emptyText value =
     Attribute (\config -> { config | emptyText = Just value })
 
 
-{-| The keyboard to write the shortcuts of the items for, as in
-[Klar.Kbd](Klar-Kbd): `Kbd.pc` (the default: Ctrl, Alt, Shift) or `Kbd.mac`
-(⌘, ⌥, ⇧). Read it once from the user agent with `Kbd.platformFromUserAgent`.
-[Klar.Shortcut](Klar-Shortcut) finds a Mac by itself, a view cannot: without
-this a Mac user reads "Ctrl K" for a shortcut that fires on ⌘ K.
-
-    CommandPalette.platform (Kbd.platformFromUserAgent flags.userAgent)
-
--}
-platform : Kbd.Platform -> Attribute msg
-platform value =
-    Attribute (\config -> { config | platform = value })
-
-
-{-| The settings of the application (`Klar.Settings`): the time zone of the time in
-"Old data from 14:05". Without it the time is written in UTC and ends in "UTC".
+{-| The settings of the application (`Klar.Settings`): the keyboard the shortcuts of
+the items are written for (`Settings.withPlatform`: Ctrl on a PC, the default, or ⌘ on
+a Mac; [Klar.Shortcut](Klar-Shortcut) finds a Mac by itself, a view cannot, so without
+it a Mac user reads "Ctrl K" for a shortcut that fires on ⌘ K) and the time zone of
+the time in "Old data from 14:05" (UTC, ending in "UTC", until it is given).
 
     CommandPalette.settings model.settings
 
@@ -1899,7 +1886,7 @@ movedDecoder msg =
 viewShortcut : Config msg -> Shortcut.Keys -> Html msg
 viewShortcut config keys =
     Html.span [ Internal.cls [ "klar-palette__keys" ] ]
-        [ Kbd.view [ Kbd.small, Kbd.platform config.platform, Kbd.locale config.locale ] keys ]
+        [ Kbd.view [ Kbd.small, Kbd.settings config.settings, Kbd.locale config.locale ] keys ]
 
 
 viewNoResults : Config msg -> { a | noResults : String } -> String -> Html msg
@@ -1929,7 +1916,7 @@ viewFooter config language =
     Html.div [ Internal.cls [ "klar-palette__footer" ], Attr.attribute "aria-hidden" "true" ]
         [ hint [ "↑", "↓" ] language.navigate
         , hint
-            [ if config.platform == Kbd.mac then
+            [ if Settings.platform config.settings == Settings.mac then
                 "↩"
 
               else

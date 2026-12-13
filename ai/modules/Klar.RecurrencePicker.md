@@ -41,7 +41,7 @@ required : Attribute msg
 optionalText : String -> Attribute msg
 
 -- Look and behavior
-today : Date.Date -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 size : Theme.Size -> Attribute msg
 locale : Locale.Locale -> Attribute msg
 disabled : Bool -> Attribute msg
@@ -64,6 +64,7 @@ See also [Klar.DatePicker](Klar.DatePicker.md) and [Klar.Recurrence](Klar.Recurr
     import Klar.Date exposing (Date)
     import Klar.Recurrence exposing (Rule)
     import Klar.RecurrencePicker as RecurrencePicker
+    import Klar.Settings exposing (Settings)
 
     -- model: the picker needs the date the series starts on
     { repeat : RecurrencePicker.State }   -- RecurrencePicker.init "standing-order-repeat" firstDelivery
@@ -86,7 +87,7 @@ See also [Klar.DatePicker](Klar.DatePicker.md) and [Klar.Recurrence](Klar.Recurr
     -- view
     RecurrencePicker.view RepeatMsg
         [ RecurrencePicker.label "Repeat"
-        , RecurrencePicker.today model.today
+        , RecurrencePicker.settings model.settings
         ]
         model.repeat
 
@@ -161,7 +162,7 @@ yours.
 
     RecurrencePicker.view RepeatMsg
         [ RecurrencePicker.label "Repeat"
-        , RecurrencePicker.today model.today
+        , RecurrencePicker.settings model.settings
         ]
         model.repeat
 
@@ -396,16 +397,19 @@ Text shown after the label of a field that is not `required`, such as
 
 ## Look and behavior
 
-### `today`
+### `settings`
 
 ```elm
-today : Date.Date -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-Today, from the application (the library never reads the clock). The date
-field of "ends on" marks it, and the next dates start from today when it is
-later than the start date. Without it the list shows the first dates of the
-series.
+The settings of the application (`Klar.Settings`): the picker marks the day today
+from them (`Settings.today`, the day of `Settings.withNow` in `Settings.withZone`) in
+the date field of "ends on", and the next dates start from today when it is later than
+the start date. Until the application has given the time, no day is marked as today and
+the list shows the first dates of the series.
+
+    RecurrencePicker.settings model.settings
 
 ### `size`
 

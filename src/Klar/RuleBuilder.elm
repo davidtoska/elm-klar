@@ -3,7 +3,7 @@ module Klar.RuleBuilder exposing
     , State, init, Msg, update
     , rule, setRule, clear
     , showIssues, hideIssues, issues, focusId, focusNode, focusIssue
-    , Attribute, fields, today, maxDepth, ariaLabel, locale
+    , Attribute, fields, settings, maxDepth, ariaLabel, locale
     , label, hint, error, errorMaybe, required, optionalText
     , matchCount, totalCount, onRetry
     , json, importJson, actions
@@ -44,12 +44,12 @@ of" and "any of" groups. For a row of filter chips above a table,
     RuleBuilder.view RulesMsg
         [ RuleBuilder.fields orderFields
         , RuleBuilder.matchCount (Remote.Loaded (List.length matching))
-        , RuleBuilder.today today
+        , RuleBuilder.settings model.settings
         , RuleBuilder.json
         ]
         model.rules
 
-    -- the orders that match the rule
+    -- the orders that match the rule (today : Date, from Settings.today model.settings)
     matching =
         List.filter (Rule.matches today orderFields (RuleBuilder.rule model.rules)) model.orders
 
@@ -159,7 +159,7 @@ of fields and choices come from the application.
 
 # Attributes
 
-@docs Attribute, fields, today, maxDepth, ariaLabel, locale
+@docs Attribute, fields, settings, maxDepth, ariaLabel, locale
 
 
 # In a form
@@ -193,7 +193,6 @@ import Json.Encode as Encode
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Checkbox as Checkbox
-import Klar.Date exposing (Date)
 import Klar.Field as Field
 import Klar.Icon as Icon
 import Klar.Internal as Internal
@@ -205,6 +204,7 @@ import Klar.RuleBuilder.Count as Count
 import Klar.RuleBuilder.Editor as Editor
 import Klar.RuleBuilder.Support as Support
 import Klar.SegmentedControl as SegmentedControl
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme exposing (Size(..), Tone(..))
 import Set exposing (Set)
 
@@ -995,7 +995,7 @@ type alias Config row msg =
     , matchCount : Remote Int
     , totalCount : Maybe Int
     , onRetry : Maybe msg
-    , today : Maybe Date
+    , settings : Settings
     , json : Bool
     , importJson : Bool
     , maxDepth : Int
@@ -1013,7 +1013,7 @@ configure attributes =
         , matchCount = NotAsked
         , totalCount = Nothing
         , onRetry = Nothing
-        , today = Nothing
+        , settings = Settings.default
         , json = False
         , importJson = False
         , maxDepth = 4
@@ -1086,13 +1086,18 @@ onRetry msg =
     Attribute (\config -> { config | onRetry = Just msg })
 
 
-{-| Today's date, for the date pickers of date fields: it marks the day, powers
-their "Today" button and completes short input. It does not change what a rule
-matches; give the same date to `Rule.matches`.
+{-| The settings of the application (`Klar.Settings`): the date pickers of date fields
+mark the day today from them (`Settings.today`, the day of `Settings.withNow` in
+`Settings.withZone`), power their "Today" button and complete short input. Until the
+application has given the time, no day is marked as today. It does not change what a
+rule matches; give `Rule.matches` the same day, `Settings.today`.
+
+    RuleBuilder.settings model.settings
+
 -}
-today : Date -> Attribute row msg
-today value =
-    Attribute (\config -> { config | today = Just value })
+settings : Settings -> Attribute row msg
+settings given =
+    Attribute (\config -> { config | settings = given })
 
 
 {-| Adds a "Show JSON" button to the toolbar. It opens the rule as JSON
@@ -1627,14 +1632,14 @@ viewCondition ctx position condition =
         issue =
             Dict.get condition.id ctx.issues
 
-        settings =
+        editorSettings =
             { toMsg = ctx.toMsg << EditorMsg
             , fields = ctx.config.fields
             , locale = ctx.config.locale
             , controls = ctx.state.controls
             , issue = issue
             , layout = Editor.Inline
-            , today = ctx.config.today
+            , appSettings = ctx.config.settings
             , onEnter = Nothing
             }
 
@@ -1663,9 +1668,9 @@ viewCondition ctx position condition =
         , Attr.attribute "aria-label" (t.ruleOf (position.index + 1) position.count)
         ]
         [ Html.div [ Internal.cls [ "klar-rules__editor" ] ]
-            [ Editor.viewField settings condition
-            , Editor.viewOperator settings condition
-            , Editor.viewValues settings condition
+            [ Editor.viewField editorSettings condition
+            , Editor.viewOperator editorSettings condition
+            , Editor.viewValues editorSettings condition
             ]
         , Html.div [ Internal.cls [ "klar-rules__actions" ] ]
             [ action "-up" Icon.arrowUp t.moveUp (position.index == 0) (Moved condition.id -1)

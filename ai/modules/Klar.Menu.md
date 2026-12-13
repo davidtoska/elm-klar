@@ -40,7 +40,7 @@ label : String -> Attribute msg
 kebab : String -> Attribute msg
 trigger : List (Button.Attribute msg) -> Attribute msg
 alignEnd : Attribute msg
-platform : Kbd.Platform -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -271,7 +271,7 @@ withShortcut : Shortcut.Keys -> Item msg -> Item msg
 ```
 
 The keyboard shortcut of the action, drawn as small key caps at the right of
-the item, for the keyboard of `platform`, and announced to screen readers as
+the item, for the keyboard of `settings`, and announced to screen readers as
 `aria-keyshortcuts`. It is the same typed value that
 [Klar.Shortcut](Klar.Shortcut.md) listens to, so the hint cannot disagree with the
 shortcut; the menu only shows it, the application installs the shortcut.
@@ -370,12 +370,14 @@ Align the menu's right edge with the button's right edge, so that the menu
 extends to the left. Use it for a button near the right edge of the window or of
 a table.
 
-### `platform`
+### `settings`
 
 ```elm
-platform : Kbd.Platform -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The keyboard that the shortcuts of `withShortcut` are drawn for: `Kbd.pc` (the
-default: Ctrl, Alt, Shift) or `Kbd.mac` (⌘ ⌥ ⇧). See
-[`Kbd.platformFromUserAgent`](Klar.Kbd.md#platformfromuseragent).
+The settings of the application (`Klar.Settings`): the keyboard that the
+shortcuts of `withShortcut` are drawn and announced for (`Settings.withPlatform`: a
+PC by default, with Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).
+
+    Menu.settings model.settings

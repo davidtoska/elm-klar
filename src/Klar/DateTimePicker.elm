@@ -5,7 +5,7 @@ module Klar.DateTimePicker exposing
     , date, time, setDate, setTime
     , DateTime, toPosix, fromPosix, toIso, fromIso
     , isOpen, open, close, visibleMonth
-    , Attribute, today, min, max, disabledWhen, markers, weekNumbers
+    , Attribute, settings, min, max, disabledWhen, markers, weekNumbers
     , minTime, maxTime, step
     , label, labelHidden, hint, error, errorMaybe, required, optionalText
     , size, locale, disabled, readOnly, clearable, alignEnd, name
@@ -19,6 +19,7 @@ Do not use when: you need a date alone (as `Klar.DatePicker`) or a time alone (a
 Quick path: `init`, `update`, `view`, `value`
 
     import Klar.DateTimePicker as DateTimePicker
+    import Klar.Settings as Settings exposing (Settings)
 
     -- model
     { pickup : DateTimePicker.State }   -- DateTimePicker.init "pickup"
@@ -37,8 +38,7 @@ Quick path: `init`, `update`, `view`, `value`
     -- view
     DateTimePicker.view PickupMsg
         [ DateTimePicker.label "Pick-up time"
-        , DateTimePicker.today model.today
-        , DateTimePicker.min model.today
+        , DateTimePicker.settings model.settings
         , DateTimePicker.step 15
         ]
         model.pickup
@@ -49,7 +49,7 @@ Quick path: `init`, `update`, `view`, `value`
     -- store or send it as local text, with the zone name your backend knows
     Maybe.map DateTimePicker.toIso (DateTimePicker.value model.pickup)   -- Just "2026-10-20T14:30"
 
-Here `model.today` is a [Klar.Date](Klar-Date) value that the application keeps;
+Here `model.settings` is the [Klar.Settings](Klar-Settings) of the application;
 the library never reads the clock.
 
 The state holds both parts, and there are no out-messages: compare `value`
@@ -117,9 +117,9 @@ from `locale`; the default is English.
 @docs isOpen, open, close, visibleMonth
 
 
-# Date limits and today
+# Date limits and settings
 
-@docs Attribute, today, min, max, disabledWhen, markers, weekNumbers
+@docs Attribute, settings, min, max, disabledWhen, markers, weekNumbers
 
 
 # Time limits and steps
@@ -146,6 +146,7 @@ import Klar.DatePicker as DatePicker
 import Klar.Field as Field
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme exposing (Size(..))
 import Klar.TimePicker as TimePicker exposing (Time)
 import Time
@@ -479,7 +480,7 @@ user had left them: pending text that can be read becomes the date or the time
 and is shown formatted, and text that cannot sets the problem that `isValid`
 reports. A part that was accepted before and that the limits no longer allow
 keeps its text, with the message; it is never moved into the limits. Pass the
-same attributes as to `view`, because `today`, the limits and the locale decide
+same attributes as to `view`, because the `settings`, the limits and the locale decide
 what is valid.
 
 Use it when a form is submitted, since the user may never have left the inputs,
@@ -611,7 +612,7 @@ type alias Config =
     , clearable : Bool
     , size : Size
     , locale : Locale
-    , today : Maybe Date
+    , settings : Settings
     , min : Maybe Date
     , max : Maybe Date
     , disabledWhen : Date -> Bool
@@ -634,7 +635,7 @@ configure attributes =
         , clearable = False
         , size = Medium
         , locale = Locale.default
-        , today = Nothing
+        , settings = Settings.default
         , min = Nothing
         , max = Nothing
         , disabledWhen = \_ -> False
@@ -768,18 +769,21 @@ locale given =
     Attribute (\config -> { config | locale = given })
 
 
-{-| Today, supplied by the application (the library never reads the clock). It
-marks the day in the calendar, powers the "Today" button, and completes the short
-forms `20.10`, `t`, `+3` and `-7` in the date field.
+{-| The settings of the application (`Klar.Settings`): the picker marks the day today
+from them (`Settings.today`, the day of `Settings.withNow` in `Settings.withZone`),
+powers the "Today" button, and completes the short forms `20.10`, `t`, `+3` and `-7` in
+the date field. Until the application has given the time, no day is marked as today.
 
-Without it there is no "Today" button, the short forms are not understood, and an
+Without a known today there is no "Today" button, the short forms are not understood, and an
 empty date field opens its calendar on January 2000 (or on the nearest month
 inside `min` and `max`).
 
+    DateTimePicker.settings model.settings
+
 -}
-today : Date -> Attribute msg
-today given =
-    Attribute (\config -> { config | today = Just given })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | settings = given })
 
 
 {-| The earliest date that can be chosen or typed: a typed date before it shows
@@ -886,7 +890,7 @@ first argument wraps the picker's messages in one of yours.
 
     DateTimePicker.view PickupMsg
         [ DateTimePicker.label "Pick-up time"
-        , DateTimePicker.today model.today
+        , DateTimePicker.settings model.settings
         ]
         model.pickup
 
@@ -1003,7 +1007,7 @@ dateAttributesOf config =
         , Just (DatePicker.disabledWhen config.disabledWhen)
         , Just (DatePicker.invalid (config.field.error /= Nothing))
         , Just (DatePicker.markers config.markers)
-        , Maybe.map DatePicker.today config.today
+        , Just (DatePicker.settings config.settings)
         , Maybe.map DatePicker.min config.min
         , Maybe.map DatePicker.max config.max
         , if config.clearable then

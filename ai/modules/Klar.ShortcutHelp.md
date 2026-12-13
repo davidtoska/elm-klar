@@ -31,7 +31,7 @@ isOpen : State -> Bool
 -- Attributes
 type Attribute msg  -- opaque: no constructors are exposed
 title : String -> Attribute msg
-platform : Kbd.Platform -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 extra : List { group : String, label : String, keys : Shortcut.Keys } -> Attribute msg
 locale : Locale.Locale -> Attribute msg
 ```
@@ -85,7 +85,7 @@ jump between the groups), in the order in which the groups first appear, each
 with its label and its keys drawn by [Klar.Kbd](Klar.Kbd.md): key caps for the eye
 (a sequence such as `g o` reads "G then O") and one spoken phrase for a screen
 reader ("Control plus K", "question mark"). The keys are written for the
-`platform`: `Kbd.pc` (Ctrl, the default) or `Kbd.mac` (⌘). The filter box
+keyboard of `settings`: Ctrl on a PC (the default) or ⌘ on a Mac. The filter box
 matches the label, the group and the keys, also by their other names ("cmd",
 "control", "escape", "pgup"), and a polite status says how many shortcuts match.
 A shortcut that also works while the user types in a field (`inInputs`) is marked
@@ -109,8 +109,8 @@ view :
 
 The sheet for these shortcuts: give it the same list as `Shortcut.listen`.
 Renders nothing while closed. The first argument turns the sheet's messages into
-yours. A `mod` in the keys of a shortcut is written as Ctrl, or as ⌘ with
-`platform Kbd.mac`.
+yours. A `mod` in the keys of a shortcut is written as Ctrl, or as ⌘ when the
+`settings` say the keyboard is a Mac's.
 
     ShortcutHelp.view HelpMsg [ ShortcutHelp.title "Keys" ] shortcuts model.help
 
@@ -204,19 +204,19 @@ title : String -> Attribute msg
 The heading of the dialog, which is also its accessible name. The default is
 "Keyboard shortcuts".
 
-### `platform`
+### `settings`
 
 ```elm
-platform : Kbd.Platform -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The keyboard to write the keys for, as in [Klar.Kbd](Klar.Kbd.md): `Kbd.pc` (the
-default: Ctrl, Alt, Shift) or `Kbd.mac` (⌘, ⌥, ⇧ in the order a Mac writes them).
-Read it once from the user agent with `Kbd.platformFromUserAgent`.
-[Klar.Shortcut](Klar.Shortcut.md) finds a Mac by itself, a view cannot: without
-this a Mac user reads "Ctrl K" for a shortcut that fires on ⌘ K.
+The settings of the application (`Klar.Settings`): the keyboard to write the keys
+for (`Settings.withPlatform`): a PC by default (Ctrl, Alt, Shift) or a Mac (⌘, ⌥, ⇧
+in the order a Mac writes them). [Klar.Shortcut](Klar.Shortcut.md) finds a Mac by
+itself, a view cannot: without this a Mac user reads "Ctrl K" for a shortcut that
+fires on ⌘ K.
 
-    ShortcutHelp.platform (Kbd.platformFromUserAgent flags.userAgent)
+    ShortcutHelp.settings model.settings
 
 ### `extra`
 
@@ -240,6 +240,6 @@ after them, and found by the filter, but never listened to. The default is none.
 locale : Locale.Locale -> Attribute msg
 ```
 
-The language of the built-in texts: the heading, the filter box, the notes,
-the spoken names of the keys and the Close button. The default is `Locale.default`, which is `Locale.en`. The groups and
-labels of the shortcuts come from the application.
+The language of the built-in texts: the heading, the filter box, the notes, the
+spoken names of the keys and the Close button. The default is `Locale.default`, which is
+`Locale.en`. The groups and labels of the shortcuts come from the application.

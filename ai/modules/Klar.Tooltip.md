@@ -18,7 +18,7 @@ wrap : List Option -> String -> (List (Html.Attribute msg) -> Html msg) -> Html 
 -- Options
 type Option  -- opaque: no constructors are exposed
 shortcut : Shortcut.Keys -> Option
-platform : Kbd.Platform -> Option
+settings : Settings.Settings -> Option
 below : Option
 focusable : Option
 id : String -> Option
@@ -131,7 +131,7 @@ add `focusable`: the wrapper becomes the tab stop and carries the
 type Option  -- opaque: no constructors are exposed
 ```
 
-A setting for `attrs` and `wrap`. Make one with `shortcut`, `platform`,
+A setting for `attrs` and `wrap`. Make one with `shortcut`, `settings`,
 `below`, `focusable` or `id`.
 
 ### `shortcut`
@@ -150,15 +150,17 @@ words for one.
 
     Tooltip.shortcut (Shortcut.mod (Shortcut.char 'k'))
 
-### `platform`
+### `settings`
 
 ```elm
-platform : Kbd.Platform -> Option
+settings : Settings.Settings -> Option
 ```
 
-Which keyboard to write the shortcut for: [`Kbd.pc`](Klar.Kbd.md#pc), the
-default (Ctrl, Alt, Shift), or [`Kbd.mac`](Klar.Kbd.md#mac) (⌘, ⌥, ⇧, and `mod` is
-Cmd). Pass the same platform you give [Klar.Kbd](Klar.Kbd.md).
+The settings of the application (`Klar.Settings`): the keyboard to write the
+shortcut for (`Settings.withPlatform`): a PC by default (Ctrl, Alt, Shift) or a Mac
+(⌘, ⌥, ⇧, and `mod` is Cmd). Give the same settings you give [Klar.Kbd](Klar.Kbd.md).
+
+    Tooltip.attrs [ Tooltip.shortcut openSearch, Tooltip.settings model.settings ] "Open search"
 
 ### `below`
 

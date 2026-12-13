@@ -33,6 +33,7 @@ import Klar.Remote as Remote exposing (Remote(..))
 import Klar.Rule as Rule exposing (FieldKind, Operator(..), Rule(..))
 import Klar.RuleBuilder as RuleBuilder
 import Klar.SavedViews as SavedViews
+import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut exposing (Shortcut)
 import Klar.ShortcutHelp as ShortcutHelp
 import Support.Keys as Keys
@@ -1278,7 +1279,7 @@ helpSheetTests =
                     |> Query.has [ Selector.text "Control plus K" ]
         , test "on a Mac the keys are written for a Mac" <|
             \_ ->
-                helpSheetWith [ ShortcutHelp.platform Kbd.mac ] [ palette ]
+                helpSheetWith [ ShortcutHelp.settings (Settings.withPlatform Settings.mac Settings.default) ] [ palette ]
                     |> Query.fromHtml
                     |> Query.find [ Selector.class "klar-shortcuts__keys" ]
                     |> Query.has [ Selector.text "⌘" ]

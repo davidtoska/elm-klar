@@ -2,7 +2,7 @@ module Klar.Menu exposing
     ( view
     , State, Msg, init, update, isOpen, open, close, triggerId
     , Item, item, separator, heading, withIcon, withShortcut, withHint, danger, disabledItem
-    , Attribute, items, label, kebab, trigger, alignEnd, platform
+    , Attribute, items, label, kebab, trigger, alignEnd, settings
     )
 
 {-| A dropdown menu opened from a button. Used for actions that do not deserve
@@ -92,7 +92,7 @@ closes.
 
 # Attributes
 
-@docs Attribute, items, label, kebab, trigger, alignEnd, platform
+@docs Attribute, items, label, kebab, trigger, alignEnd, settings
 
 -}
 
@@ -108,6 +108,7 @@ import Klar.Kbd.Aria as Aria
 import Klar.Menu.Core exposing (Highlight(..), MenuMsg(..), MenuState(..), openWith, popupId, triggerIdOf)
 import Klar.Menu.Scroll as Scroll
 import Klar.Menu.TypeAhead as TypeAhead
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut exposing (Keys)
 import Process
 import Task
@@ -376,7 +377,7 @@ withIcon icon =
 
 
 {-| The keyboard shortcut of the action, drawn as small key caps at the right of
-the item, for the keyboard of `platform`, and announced to screen readers as
+the item, for the keyboard of `settings`, and announced to screen readers as
 `aria-keyshortcuts`. It is the same typed value that
 [Klar.Shortcut](Klar-Shortcut) listens to, so the hint cannot disagree with the
 shortcut; the menu only shows it, the application installs the shortcut.
@@ -441,7 +442,7 @@ type alias Config msg =
     , items : List (Item msg)
     , triggerAttrs : List (Button.Attribute msg)
     , alignEnd : Bool
-    , platform : Kbd.Platform
+    , settings : Settings
     }
 
 
@@ -453,7 +454,7 @@ configure attributes =
         , items = []
         , triggerAttrs = []
         , alignEnd = False
-        , platform = Kbd.pc
+        , settings = Settings.default
         }
         attributes
 
@@ -506,13 +507,16 @@ alignEnd =
     Attribute (\config -> { config | alignEnd = True })
 
 
-{-| The keyboard that the shortcuts of `withShortcut` are drawn for: `Kbd.pc` (the
-default: Ctrl, Alt, Shift) or `Kbd.mac` (⌘ ⌥ ⇧). See
-[`Kbd.platformFromUserAgent`](Klar-Kbd#platformFromUserAgent).
+{-| The settings of the application (`Klar.Settings`): the keyboard that the
+shortcuts of `withShortcut` are drawn and announced for (`Settings.withPlatform`: a
+PC by default, with Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).
+
+    Menu.settings model.settings
+
 -}
-platform : Kbd.Platform -> Attribute msg
-platform value =
-    Attribute (\config -> { config | platform = value })
+settings : Settings -> Attribute msg
+settings value =
+    Attribute (\config -> { config | settings = value })
 
 
 
@@ -692,7 +696,7 @@ viewPopup toMsg config (MenuState state) =
             List.map (\( index, action ) -> ( index, action.label )) enabled
 
         context =
-            { toMsg = toMsg, id = state.id, highlighted = highlighted, platform = config.platform }
+            { toMsg = toMsg, id = state.id, highlighted = highlighted, settings = config.settings }
     in
     Html.div
         [ Internal.cls [ "klar-layer" ]
@@ -793,7 +797,7 @@ type alias Context msg =
     { toMsg : Msg -> msg
     , id : String
     , highlighted : Maybe Int
-    , platform : Kbd.Platform
+    , settings : Settings
     }
 
 
@@ -875,7 +879,7 @@ viewEntry context ( index, entry ) =
                 , Attr.attribute "role" "menuitem"
                 , Internal.attrIf action.disabled (Attr.attribute "aria-disabled" "true")
                 , Internal.attrMaybe (Attr.attribute "aria-keyshortcuts")
-                    (action.shortcut |> Maybe.andThen (Aria.keyShortcuts { mac = context.platform == Kbd.mac }))
+                    (action.shortcut |> Maybe.andThen (Aria.keyShortcuts { mac = Settings.platform context.settings == Settings.mac }))
                 , if action.disabled then
                     Internal.onClickStop (context.toMsg Noop)
 
@@ -899,7 +903,7 @@ viewEntry context ( index, entry ) =
                     (\keys ->
                         -- the item says it with aria-keyshortcuts; its name stays the label
                         Html.span [ Internal.cls [ "klar-menu__hint", "klar-menu__keys" ], Attr.attribute "aria-hidden" "true" ]
-                            [ Kbd.view [ Kbd.small, Kbd.platform context.platform ] keys ]
+                            [ Kbd.view [ Kbd.small, Kbd.settings context.settings ] keys ]
                     )
                     action.shortcut
                 ]

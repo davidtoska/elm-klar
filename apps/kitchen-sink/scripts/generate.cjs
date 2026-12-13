@@ -12,7 +12,7 @@ function state(name, group, type, init, body, update) {
   states.push({ name, field, type, init, update });
   add(name, group, body || `${name}.view ${name}Msg [ ${name}.label "${name}", ${name}.locale locale ] model.${field}`);
 }
-const ordinary = (names, group) => names.forEach(name => state(name, group, `${name}.State`, `${name}.init "demo-${name.toLowerCase()}"`, `${name}.view ${name}Msg ${group==='Dates' && name!=='TimePicker' ? `([ ${name}.label "${name}", ${name}.locale locale, ${name}.clearable ] ++ List.filterMap identity [ Maybe.map ${name}.today (Settings.today model.settings) ])` : `[ ${name}.label "${name}", ${name}.locale locale ]`} model.${name[0].toLowerCase()+name.slice(1)}`));
+const ordinary = (names, group) => names.forEach(name => state(name, group, `${name}.State`, `${name}.init "demo-${name.toLowerCase()}"`, `${name}.view ${name}Msg ${group==='Dates' && name!=='TimePicker' ? `([ ${name}.label "${name}", ${name}.locale locale, ${name}.clearable, ${name}.settings model.settings ])` : `[ ${name}.label "${name}", ${name}.locale locale ]`} model.${name[0].toLowerCase()+name.slice(1)}`));
 add('Button', 'Actions', 'Layout.row [ Layout.gap 2, Layout.wrap ] [ Button.view [ Button.primary, Button.onClick (Notify "Primary action") ] "Primary", Button.view [ Button.secondary, Button.onClick (Notify "Secondary action") ] "Secondary", Button.view [ Button.danger, Button.onClick OpenConfirm ] "Delete", Button.view [ Button.loading True ] "Working", Button.view [ Button.disabled True ] "Disabled", Button.iconOnly [ Button.onClick (Notify "Settings") ] Icon.settings "Settings" ]');
 add('ButtonGroup', 'Actions', 'ButtonGroup.view [] "Export format" [ Button.view [ Button.onClick (Notify "CSV selected") ] "CSV", Button.view [ Button.onClick (Notify "JSON selected") ] "JSON" ]');
 add('ToggleGroup', 'Actions', 'ToggleGroup.single [ ToggleGroup.label "View mode" ] { selected = Just (Choice model.choice), onChange = (Maybe.map choiceKey >> Maybe.withDefault "table" >> SetChoice) } [ ToggleGroup.option (Choice "table") "Table", ToggleGroup.option (Choice "cards") "Cards" ]');
@@ -354,7 +354,7 @@ receive value model =
         ( { model | orders = Remote.refreshWith model.orders result at, response = if ok then "Loaded from Go / SQLite" else "Request failed; previous data is retained" }, Cmd.none )
     else if id == "restore" then
         if ok then
-            ( { model | text = read "text" Decode.string model.text, checked = read "checked" Decode.bool model.checked, slider = read "slider" Decode.float model.slider, history = History.init (read "note" Decode.string (History.present model.history)), settings = model.settings |> Settings.withTheme (read "theme" Decode.string "klar" |> Theme.fromKey |> Maybe.withDefault Theme.klar) |> Settings.withMode (read "mode" Decode.string "light" |> Theme.modeFromKey |> Maybe.withDefault Theme.Light) }, Cmd.none )
+            ( { model | text = read "text" Decode.string model.text, checked = read "checked" Decode.bool model.checked, slider = read "slider" Decode.float model.slider, history = (if History.canUndo model.history || History.canRedo model.history then model.history else History.init (read "note" Decode.string (History.present model.history))), settings = model.settings |> Settings.withTheme (read "theme" Decode.string "klar" |> Theme.fromKey |> Maybe.withDefault Theme.klar) |> Settings.withMode (read "mode" Decode.string "light" |> Theme.modeFromKey |> Maybe.withDefault Theme.Light) }, Cmd.none )
         else ( model, Cmd.none )
     else if id == "inline" then
         ( { model | inlineEdit = if ok then InlineEdit.saved model.inlineEdit else InlineEdit.failed (Remote.problem Remote.server) model.inlineEdit }, Cmd.none )
@@ -376,6 +376,7 @@ pageFromUrl url =
     Page (if List.member route pages then route else "Foundations")
 money minor = Money.fromMinor Money.nok minor |> Maybe.withDefault (Money.zero Money.nok)
 sampleDate = Date.fromEpochDay 20751
+sampleSettings = Settings.default |> Settings.withZone Time.utc |> Settings.withNow (Time.millisToPosix (20751 * 86400000))
 setCalendarToday settings calendar = Settings.today settings |> Maybe.map (\\today -> Calendar.setToday today calendar) |> Maybe.withDefault calendar
 choices = List.map (\\name -> Select.option (Choice name) name) [ "Oslo", "Bergen", "Trondheim", "Stavanger", "Tromsø" ]
 nodes = [ Picking.branch choiceIds (Choice "north") "Norway" (List.map (\\name -> Picking.leaf choiceIds (Choice name) name) [ "Oslo", "Bergen", "Trondheim" ]) ]

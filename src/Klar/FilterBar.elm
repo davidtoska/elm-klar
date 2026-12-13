@@ -2,7 +2,7 @@ module Klar.FilterBar exposing
     ( view
     , State, init, Msg, update
     , rule, setRule, clear, isOpen, close
-    , Attribute, fields, quick, today, ariaLabel, addLabel, locale
+    , Attribute, fields, quick, settings, ariaLabel, addLabel, locale
     , matchCount, totalCount, onRetry
     )
 
@@ -34,11 +34,11 @@ Quick path: `init`, `update`, `view`, `rule`
         [ FilterBar.fields orderFields
         , FilterBar.quick [ ( "Unpaid", unpaid ), ( "Large orders", large ) ]
         , FilterBar.matchCount (Remote.Loaded (List.length visible))
-        , FilterBar.today today
+        , FilterBar.settings model.settings
         ]
         model.filters
 
-    -- the rows to show
+    -- the rows to show (today : Date, from Settings.today model.settings)
     visible =
         List.filter (Rule.matches today orderFields (FilterBar.rule model.filters)) model.orders
 
@@ -109,7 +109,7 @@ is English by default; field labels and choices come from the application.
 
 # Attributes
 
-@docs Attribute, fields, quick, today, ariaLabel, addLabel, locale
+@docs Attribute, fields, quick, settings, ariaLabel, addLabel, locale
 
 
 # Match count
@@ -122,7 +122,6 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
 import Klar.Button as Button
-import Klar.Date exposing (Date)
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
@@ -131,6 +130,7 @@ import Klar.Rule as Rule exposing (Combinator(..), Condition, Field, Group, Oper
 import Klar.RuleBuilder.Count as Count
 import Klar.RuleBuilder.Editor as Editor
 import Klar.RuleBuilder.Support as Support
+import Klar.Settings as Settings exposing (Settings)
 
 
 
@@ -640,7 +640,7 @@ type alias Config row msg =
     , matchCount : Remote Int
     , totalCount : Maybe Int
     , onRetry : Maybe msg
-    , today : Maybe Date
+    , settings : Settings
     , ariaLabel : Maybe String
     , addLabel : Maybe String
     }
@@ -655,7 +655,7 @@ configure attributes =
         , matchCount = NotAsked
         , totalCount = Nothing
         , onRetry = Nothing
-        , today = Nothing
+        , settings = Settings.default
         , ariaLabel = Nothing
         , addLabel = Nothing
         }
@@ -741,13 +741,18 @@ onRetry msg =
     Attribute (\config -> { config | onRetry = Just msg })
 
 
-{-| Today's date, for the date picker in the editor: it marks the day, powers its
-"Today" button and completes short input. It does not change what the filters
-match; give the same date to `Rule.matches`.
+{-| The settings of the application (`Klar.Settings`): the date picker in the editor
+marks the day today from them (`Settings.today`, the day of `Settings.withNow` in
+`Settings.withZone`), powers its "Today" button and completes short input. Until the
+application has given the time, no day is marked as today. It does not change what the
+filters match; give `Rule.matches` the same day, `Settings.today`.
+
+    FilterBar.settings model.settings
+
 -}
-today : Date -> Attribute row msg
-today value =
-    Attribute (\config -> { config | today = Just value })
+settings : Settings -> Attribute row msg
+settings given =
+    Attribute (\config -> { config | settings = given })
 
 
 {-| The name of the bar for screen readers. The default is "Filters".
@@ -1250,14 +1255,14 @@ viewPopup ctx editing =
         applyMsg =
             ctx.toMsg (Applied valid focusId)
 
-        settings =
+        editorSettings =
             { toMsg = ctx.toMsg << EditorMsg
             , fields = config.fields
             , locale = config.locale
             , controls = s.controls
             , issue = issue
             , layout = Editor.Stacked
-            , today = config.today
+            , appSettings = config.settings
             , onEnter = Just applyMsg
             }
 
@@ -1301,14 +1306,14 @@ viewPopup ctx editing =
             , Support.onFocusLeave (popupDomId s.id) (ctx.toMsg Left)
             ]
             [ Html.div [ Internal.cls [ "klar-filterbar__popup-title" ] ] [ Html.text title ]
-            , row t.field (Editor.viewField settings draft)
+            , row t.field (Editor.viewField editorSettings draft)
             , if Editor.isKnownField config.fields draft then
-                row t.operator (Editor.viewOperator settings draft)
+                row t.operator (Editor.viewOperator editorSettings draft)
 
               else
                 Html.text ""
             , if Editor.hasValueEditor config.fields draft then
-                row t.value (Editor.viewValues settings draft)
+                row t.value (Editor.viewValues editorSettings draft)
 
               else
                 Html.text ""

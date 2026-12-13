@@ -1014,11 +1014,11 @@ radio =
 
 
 {-| A date picker for a `date` field. The limits of `Spec.minDate` and
-`Spec.maxDate` are given to the calendar for you. `today` (the marker, the
-"Today" button and short forms such as `+3`) and a limit that depends on today
-are the application's attributes.
+`Spec.maxDate` are given to the calendar for you. The `settings` of the
+application (`DatePicker.settings`: the marker, the "Today" button and short forms
+such as `+3`) and a limit that depends on today are the application's attributes.
 
-    Form.datePicker v fields.deliveryDate [ DatePicker.today model.today, DatePicker.min model.today ]
+    Form.datePicker v fields.deliveryDate [ DatePicker.settings model.settings ]
 
 -}
 datePicker : View msg -> Field (Maybe Date) -> List (DatePicker.Attribute msg) -> Html msg
@@ -1028,7 +1028,7 @@ datePicker =
 
 {-| A date range picker for a `dateRange` field. The earliest and latest day,
 the longest period and the presets are the application's attributes
-(`DateRangePicker.min`, `DateRangePicker.maxRangeDays`, `DateRangePicker.today`);
+(`DateRangePicker.min`, `DateRangePicker.maxRangeDays`, `DateRangePicker.settings`);
 a period the picker refuses is a problem of the form until it is fixed.
 -}
 dateRangePicker : View msg -> Field (Maybe ( Date, Date )) -> List (DateRangePicker.Attribute msg) -> Html msg

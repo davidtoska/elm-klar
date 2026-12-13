@@ -864,7 +864,7 @@ viewDialog playground locale model =
                 (List.concat
                     [ Config.keep playground "RuleBuilder" "fields" (RuleBuilder.fields orderFields)
                     , Config.keep playground "RuleBuilder" "locale" (RuleBuilder.locale locale)
-                    , Config.keep playground "RuleBuilder" "today" (RuleBuilder.today Sample.today)
+                    , Config.keep playground "RuleBuilder" "settings" (RuleBuilder.settings Sample.settings)
                     , Config.keep playground "RuleBuilder" "ariaLabel" (RuleBuilder.ariaLabel "Rule for the review list")
                     ]
                 )
@@ -911,7 +911,7 @@ viewBench playground options bench =
                     (List.concat
                         [ Config.keep playground "FilterBar" "fields" (FilterBar.fields options.fields)
                         , Config.keep playground "FilterBar" "quick" (FilterBar.quick options.quick)
-                        , Config.keep playground "FilterBar" "today" (FilterBar.today Sample.today)
+                        , Config.keep playground "FilterBar" "settings" (FilterBar.settings Sample.settings)
                         , Config.keep playground "FilterBar" "locale" (FilterBar.locale options.locale)
                         ]
                     )
@@ -940,7 +940,7 @@ viewBench playground options bench =
                             )
                         )
                     , Config.keep playground "RuleBuilder" "totalCount" (RuleBuilder.totalCount (List.length Sample.orders))
-                    , Config.keep playground "RuleBuilder" "today" (RuleBuilder.today Sample.today)
+                    , Config.keep playground "RuleBuilder" "settings" (RuleBuilder.settings Sample.settings)
                     , Config.keep playground "RuleBuilder" "json" RuleBuilder.json
                     , Config.keep playground "RuleBuilder" "importJson" RuleBuilder.importJson
                     , Config.keep playground "RuleBuilder" "ariaLabel" (RuleBuilder.ariaLabel options.label)
@@ -1126,7 +1126,7 @@ RuleBuilder.view BuilderMsg
     [ RuleBuilder.fields orderFields
     , RuleBuilder.matchCount model.matches -- a Remote Int: Remote.refresh keeps the old count while counting
     , RuleBuilder.totalCount (List.length orders)
-    , RuleBuilder.today today
+    , RuleBuilder.settings model.settings
     , RuleBuilder.json
     , RuleBuilder.importJson
     ]
@@ -1159,7 +1159,7 @@ ruleBuilders playground locale model =
                     (List.concat
                         [ Config.keep playground "RuleBuilder" "fields" (RuleBuilder.fields orderFields)
                         , Config.keep playground "RuleBuilder" "locale" (RuleBuilder.locale locale)
-                        , Config.keep playground "RuleBuilder" "today" (RuleBuilder.today Sample.today)
+                        , Config.keep playground "RuleBuilder" "settings" (RuleBuilder.settings Sample.settings)
                         , Config.keep playground "RuleBuilder" "maxDepth" (RuleBuilder.maxDepth 3)
                         ]
                     )
@@ -1177,7 +1177,7 @@ ruleBuilders playground locale model =
                     (List.concat
                         [ Config.keep playground "RuleBuilder" "fields" (RuleBuilder.fields orderFields)
                         , Config.keep playground "RuleBuilder" "locale" (RuleBuilder.locale locale)
-                        , Config.keep playground "RuleBuilder" "today" (RuleBuilder.today Sample.today)
+                        , Config.keep playground "RuleBuilder" "settings" (RuleBuilder.settings Sample.settings)
                         , Config.keep playground
                             "RuleBuilder"
                             "actions"
@@ -1212,7 +1212,7 @@ ruleBuilders playground locale model =
                         (List.concat
                             [ Config.keep playground "RuleBuilder" "fields" (RuleBuilder.fields orderFields)
                             , Config.keep playground "RuleBuilder" "locale" (RuleBuilder.locale locale)
-                            , Config.keep playground "RuleBuilder" "today" (RuleBuilder.today Sample.today)
+                            , Config.keep playground "RuleBuilder" "settings" (RuleBuilder.settings Sample.settings)
                             , Config.keep playground "RuleBuilder" "matchCount" (RuleBuilder.matchCount (Config.remote playground "RuleBuilder" "matchCount" (Remote.Loaded model.narrowCount)))
                             ]
                         )
@@ -1262,7 +1262,7 @@ emptyCode : String
 emptyCode =
     """RuleBuilder.view EmptyMsg
     [ RuleBuilder.fields orderFields
-    , RuleBuilder.today today
+    , RuleBuilder.settings model.settings
     , RuleBuilder.maxDepth 3
     ]
     model.empty"""
@@ -1345,7 +1345,7 @@ filterBars playground locale model =
                         , Config.keep playground "FilterBar" "quick" (FilterBar.quick presets)
                         , Config.keep playground "FilterBar" "matchCount" (FilterBar.matchCount (Config.remote playground "FilterBar" "matchCount" (Remote.Loaded model.quickCount)))
                         , Config.keep playground "FilterBar" "totalCount" (FilterBar.totalCount (List.length Sample.orders))
-                        , Config.keep playground "FilterBar" "today" (FilterBar.today Sample.today)
+                        , Config.keep playground "FilterBar" "settings" (FilterBar.settings Sample.settings)
                         , Config.keep playground "FilterBar" "locale" (FilterBar.locale locale)
                         ]
                     )
@@ -1362,7 +1362,7 @@ filterCode =
     , FilterBar.quick [ ( "Urgent", urgent ), ( "Confirmed", confirmed ) ]
     , FilterBar.matchCount (Remote.Loaded (List.length matching))
     , FilterBar.totalCount (List.length orders)
-    , FilterBar.today today
+    , FilterBar.settings model.settings
     ]
     model.filters
 
