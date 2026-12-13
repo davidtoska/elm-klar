@@ -548,6 +548,7 @@ import Klar.Menu as Menu
 import Klar.Money as Money exposing (Money)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
+import Klar.Sortable.Machine as Machine
 import Klar.Table.Blocks as Blocks
 import Klar.Table.Columns as Columns
 import Klar.Table.Config as Config
@@ -1182,6 +1183,8 @@ type Msg
     | ColumnSorted String Direction
     | ColumnsOrdered (List String)
     | ColumnShifted String (List String) String
+    | ColumnDragPressed Types.ColumnDragStart Machine.Msg
+    | ColumnDrag Machine.Msg
     | ColumnPinned String (Maybe Pin) (List String)
     | ColumnHidden String (Maybe String)
     | ColumnsReset
@@ -2743,6 +2746,12 @@ unwrapMsg msg =
         ColumnShifted arg1 arg2 arg3 ->
             Types.ColumnShifted arg1 arg2 arg3
 
+        ColumnDragPressed arg1 arg2 ->
+            Types.ColumnDragPressed arg1 arg2
+
+        ColumnDrag arg1 ->
+            Types.ColumnDrag arg1
+
         ColumnPinned arg1 arg2 arg3 ->
             Types.ColumnPinned arg1 (Maybe.map toCorePin arg2) arg3
 
@@ -2905,6 +2914,12 @@ fromCoreMsg msg =
 
         Types.ColumnShifted arg1 arg2 arg3 ->
             ColumnShifted arg1 arg2 arg3
+
+        Types.ColumnDragPressed arg1 arg2 ->
+            ColumnDragPressed arg1 arg2
+
+        Types.ColumnDrag arg1 ->
+            ColumnDrag arg1
 
         Types.ColumnPinned arg1 arg2 arg3 ->
             ColumnPinned arg1 (Maybe.map fromCorePin arg2) arg3

@@ -14,6 +14,7 @@ import Klar.Menu as Menu
 import Klar.Money as Money exposing (Money)
 import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.Settings as Settings exposing (Settings)
+import Klar.Sortable.Machine as Machine
 import Klar.Table.Blocks exposing (Blocks, Slot)
 import Klar.Table.Index as Index exposing (Index)
 import Klar.Table.Texts as Texts exposing (Texts)
@@ -106,8 +107,25 @@ type alias Model =
     , pins : Dict String Pin
     , resizing : Maybe Resizing
 
+    -- A header dragged with the mouse to move its column (`Table.columnMenu`): the
+    -- drag of `Klar.Sortable`, over the visible columns on the dragged one's side of
+    -- the pins, and what the press knew (see ColumnDragStart).
+    , columnDrag : Machine.State
+    , dragStart : Maybe ColumnDragStart
+
     -- the row the user last selected or deselected by itself: where a Shift range starts
     , anchor : Maybe String
+    }
+
+
+{-| What a press on a header knew that a drop needs: the DOM id of the column's
+header control (it keeps the focus when the column has moved, and takes it when the
+drag begins, so that Escape reaches the table) and the ids of all the columns,
+hidden ones too, in their order (the drop puts the column among them).
+-}
+type alias ColumnDragStart =
+    { control : String
+    , columns : List String
     }
 
 
@@ -200,6 +218,9 @@ type Msg
       -- Alt+Shift+Arrow on a header control: the column, the new order, the control to keep focused
     | ColumnShifted String (List String) String
     | ColumnPinned String (Maybe Pin) (List String)
+      -- a mouse press on a header (the Press of the drag), and the rest of the drag
+    | ColumnDragPressed ColumnDragStart Machine.Msg
+    | ColumnDrag Machine.Msg
     | ColumnHidden String (Maybe String)
     | ColumnsReset
     | ResizeStarted String Int Bool Bool Float Int

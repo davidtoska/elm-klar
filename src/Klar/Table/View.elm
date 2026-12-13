@@ -14,12 +14,13 @@ import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Pagination as Pagination
 import Klar.Remote as Remote
+import Klar.Sortable.Machine as Machine
 import Klar.Table.Body exposing (retryClicked, viewBodies)
 import Klar.Table.ColumnLogic exposing (findColumn, visibleColumns)
 import Klar.Table.Config exposing (configure, onRetry, settings)
 import Klar.Table.DomIds exposing (scrollDomId)
 import Klar.Table.Footer exposing (viewFoot, viewFooter)
-import Klar.Table.Header exposing (viewHead)
+import Klar.Table.Header exposing (dragGroup, viewHead)
 import Klar.Table.Identity exposing (isJust)
 import Klar.Table.Layout exposing (activeRowHidden, activeRowRequested, fixedWidth, hasFocusableContent, isTreegrid, pinCounts, pinOffsets, scrollVars, tableMinWidth, viewColgroup)
 import Klar.Table.Order as Order
@@ -229,11 +230,17 @@ view toMsg attributes (State model) =
 
               else
                 ""
+            , if columnLifted model.columnDrag then
+                "klar-table--moving"
+
+              else
+                ""
             ]
          , Attr.id model.id
          , Internal.attrIf config.virtual (Internal.styleVars [ ( "--_row-h", Internal.px ctx.geometry.rowHeight ) ])
          ]
             ++ resizeTracking ctx
+            ++ dragTracking ctx
         )
         [ viewToolbar ctx
 
@@ -256,6 +263,8 @@ view toMsg attributes (State model) =
             , Html.span [] [ Html.text (movedNote ctx) ]
             ]
         , resizeLayer ctx
+        , Internal.viewIf (columnLifted model.columnDrag)
+            (Html.div [ Internal.cls [ "klar-table__layer", "klar-table__layer--move" ] ] [])
 
         -- "3 selected" when the selection changes; always there, so that the first
         -- selection is announced too, and empty when nothing is selected
@@ -275,7 +284,7 @@ view toMsg attributes (State model) =
 
 
 {-| "Customer moved to column 3 of 7." for the column last moved with
-Alt+Shift+Arrow, while it is shown; empty otherwise.
+Alt+Shift+Arrow or a drag of its header, while it is shown; empty otherwise.
 -}
 movedNote : Ctx row msg -> String
 movedNote ctx =
@@ -505,6 +514,43 @@ resizeTracking ctx =
                 [ Event.on "mousemove" moved
                 , Event.on "mouseup" (Decode.succeed (ctx.toMsg ResizeEnded))
                 ]
+
+
+{-| Is a header being dragged (past the press)?
+-}
+columnLifted : Machine.State -> Bool
+columnLifted drag =
+    Maybe.map .lifted drag.session |> Maybe.withDefault False
+
+
+{-| While a header is pressed or dragged (`Table.columnMenu`) the table follows the
+mouse, as for a resize: it moves the drop line, the button let go drops the column
+among the visible columns on its side of the pins, and Escape puts it back. Once
+the press is a drag a layer covers the window (`klar-table__layer--move`): the
+button is let go over the layer and not over the header, so the click that follows
+does not sort. A press let go without moving is a click like any other.
+-}
+dragTracking : Ctx row msg -> List (Html.Attribute msg)
+dragTracking ctx =
+    case ctx.model.columnDrag.session of
+        Nothing ->
+            []
+
+        Just session ->
+            let
+                point x y =
+                    Decode.map2 (\px py -> { x = px, y = py }) (Decode.field x Decode.float) (Decode.field y Decode.float)
+
+                sample =
+                    Decode.map3 (\page client buttons -> ctx.toMsg (ColumnDrag (Machine.PointerMoved { page = page, client = client, buttons = buttons })))
+                        (point "pageX" "pageY")
+                        (point "clientX" "clientY")
+                        (Decode.oneOf [ Decode.field "buttons" Decode.int, Decode.succeed 1 ])
+            in
+            [ Event.on "mousemove" sample
+            , Event.on "mouseup" (Decode.succeed (ctx.toMsg (ColumnDrag (Machine.Drop (dragGroup ctx session.source)))))
+            , Internal.onKeys [ ( "Escape", ctx.toMsg (ColumnDrag Machine.Cancel) ) ]
+            ]
 
 
 {-| A transparent layer over the window once the mouse has moved: it keeps the

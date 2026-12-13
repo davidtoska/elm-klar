@@ -17,6 +17,13 @@ the menu (ArrowDown opens it), so the arrows move between columns from the sort 
 filter buttons; a column whose only control is its menu keeps its trigger as a Tab
 stop of its own, since nothing there could take the arrows on.
 
+With the column menu a header can also be dragged with the mouse to move its column
+(`columnDrag`): the press is on the sort button or the label, a drag begins after 4
+pixels (so a click still sorts), and the column moves among the visible columns on
+its own side of the pins, as with Alt+Shift+Arrow and the Move items. Only a mouse
+starts a drag: a finger on a header scrolls the table sideways as before, and touch
+and pen users move columns with the menu.
+
 -}
 
 import Html exposing (Html)
@@ -30,6 +37,9 @@ import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Internal.Roving as Roving
 import Klar.Menu as Menu
+import Klar.Sortable.Machine as Machine
+import Klar.Sortable.Order as SortableOrder
+import Klar.Sortable.Session exposing (Device(..))
 import Klar.Table.ColumnLogic exposing (isSortable)
 import Klar.Table.DomIds exposing (columnMenuDomId, resizeDomId, sortDomId, triggerDomId)
 import Klar.Table.HeaderFilters exposing (viewFilterButton)
@@ -254,11 +264,124 @@ shiftedOrder ctx index colId offset =
                 )
 
 
+{-| The ids of the visible columns on the same side of the pins as this one
+(start-pinned, scrolling or end-pinned), in the order they are drawn: the columns a
+drag of its header moves it among.
+-}
+dragGroup : Ctx row msg -> String -> List String
+dragGroup ctx colId =
+    groupOf colId (List.indexedMap (\index col -> ( col.id, pinSide ctx index )) ctx.visible)
+
+
+{-| The keys with the same side as this key, in order; none when it is not there.
+-}
+groupOf : String -> List ( String, side ) -> List String
+groupOf key sides =
+    case lookup key sides of
+        Just side ->
+            List.filterMap
+                (\( other, otherSide ) ->
+                    if otherSide == side then
+                        Just other
+
+                    else
+                        Nothing
+                )
+                sides
+
+        Nothing ->
+            []
+
+
+{-| The DOM id of the control of a column's header that keeps the focus through a
+drag: the one the arrow keys go to, else its menu button.
+-}
+dragControl : Ctx row msg -> ColumnConfig row msg -> String
+dragControl ctx col =
+    case headTarget ctx col of
+        Just id ->
+            id
+
+        Nothing ->
+            Menu.triggerId (Menu.init (columnMenuDomId ctx.model.id col.id))
+
+
+{-| A press of the main mouse button on the sort button or the label of a header:
+the start of a drag that is only a drag once the mouse has moved (see
+`Klar.Sortable.Session.threshold`). A finger or a pen is left alone, so that it
+scrolls the table.
+-}
+dragPress : Ctx row msg -> ColumnConfig row msg -> Decoder msg
+dragPress ctx col =
+    let
+        group =
+            dragGroup ctx col.id
+
+        layout =
+            { source = col.id, order = group, fixed = List.map (always False) group, horizontal = True }
+    in
+    Decode.map7
+        (\kind button primary pageX pageY clientX clientY ->
+            if kind == "mouse" && button == 0 && primary && ctx.model.resizing == Nothing then
+                Decode.succeed
+                    (ctx.toMsg
+                        (ColumnDragPressed { control = dragControl ctx col, columns = List.map .id ctx.allColumns }
+                            (Machine.Press layout Mouse { x = pageX, y = pageY } { x = clientX, y = clientY })
+                        )
+                    )
+
+            else
+                Decode.fail "not a press of the main mouse button"
+        )
+        (Decode.field "pointerType" Decode.string)
+        (Decode.field "button" Decode.int)
+        (Decode.oneOf [ Decode.field "isPrimary" Decode.bool, Decode.succeed True ])
+        (Decode.field "pageX" Decode.float)
+        (Decode.field "pageY" Decode.float)
+        (Decode.field "clientX" Decode.float)
+        (Decode.field "clientY" Decode.float)
+        |> Decode.andThen identity
+
+
+{-| How a header looks during a drag: whether it is the dragged one, and whether
+the drop line is at its start (`Just False`) or its end (`Just True`).
+-}
+dragLook : Ctx row msg -> String -> { lifted : Bool, marker : Maybe Bool }
+dragLook ctx colId =
+    case ctx.model.columnDrag.session of
+        Just session ->
+            if session.lifted then
+                { lifted = session.source == colId
+                , marker =
+                    SortableOrder.indicator session.from session.to
+                        |> Maybe.andThen
+                            (\line ->
+                                if List.head (List.drop line.index session.order) == Just colId then
+                                    Just line.after
+
+                                else
+                                    Nothing
+                            )
+                }
+
+            else
+                { lifted = False, marker = Nothing }
+
+        Nothing ->
+            { lifted = False, marker = Nothing }
+
+
 viewHeaderCell : Ctx row msg -> Int -> ColumnConfig row msg -> Html msg
 viewHeaderCell ctx index col =
     let
         model =
             ctx.model
+
+        movable =
+            ctx.config.columnMenu
+
+        look =
+            dragLook ctx col.id
 
         direction =
             lookup col.id model.sort
@@ -346,6 +469,7 @@ viewHeaderCell ctx index col =
                         (Decode.field "shiftKey" Decode.bool
                             |> Decode.map (\shift -> ctx.toMsg (SortClicked col.id (shift && ctx.config.multiSort)))
                         )
+                    , Internal.attrIf movable (Event.on "pointerdown" (dragPress ctx col))
                     ]
                     (if col.align == AlignRight then
                         [ sortIcon, titleSpan ]
@@ -358,6 +482,7 @@ viewHeaderCell ctx index col =
                 Html.span
                     [ Internal.cls [ "klar-table__label" ]
                     , Internal.attrMaybe Attr.title col.hint
+                    , Internal.attrIf movable (Event.on "pointerdown" (dragPress ctx col))
                     ]
                     [ titleSpan ]
 
@@ -388,10 +513,23 @@ viewHeaderCell ctx index col =
 
               else
                 ""
+            , if movable then
+                "klar-table__th--movable"
+
+              else
+                ""
+            , if look.lifted then
+                "klar-table__th--lifted"
+
+              else
+                ""
             ]
         , Attr.scope "col"
         , gridPart ctx "columnheader"
         , pinStyle ctx index
+
+        -- the drag measures the header cells by this id
+        , Internal.attrIf movable (Attr.id (Machine.itemDomId model.columnDrag.domId col.id))
         , case ( direction, isPrimary ) of
             ( Just Ascending, True ) ->
                 Attr.attribute "aria-sort" "ascending"
@@ -409,6 +547,23 @@ viewHeaderCell ctx index col =
              else
                 [ heading, filterControl, menuControl ]
             )
+        , case look.marker of
+            Just after ->
+                Html.span
+                    [ Internal.cls
+                        [ "klar-table__drop-marker"
+                        , if after then
+                            "klar-table__drop-marker--after"
+
+                          else
+                            ""
+                        ]
+                    , Attr.attribute "aria-hidden" "true"
+                    ]
+                    []
+
+            Nothing ->
+                Html.text ""
         , Internal.viewIf ctx.config.resizable (viewResizeHandle ctx index col)
         ]
 

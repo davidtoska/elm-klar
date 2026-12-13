@@ -1427,4 +1427,45 @@ css =
     background: Highlight;
   }
 }
+
+/* ---- Movable columns (columnMenu) ---------------------------------------- */
+
+/* A header label is pressed to drag its column: no text selection on the way. */
+.klar-table__th--movable .klar-table__label {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.klar-table__th--lifted {
+  background: var(--klar-primary-subtle);
+  color: var(--klar-text);
+}
+
+/* The line where the dragged column will land: at the start or the end of the
+   header it would come before or after (the header cell is sticky, so it is the
+   positioned parent). A border, so forced colors keep it. */
+.klar-table__drop-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -1px;
+  width: 0;
+  border-left: 3px solid var(--klar-primary);
+  pointer-events: none;
+}
+
+.klar-table__drop-marker--after { left: auto; right: -2px; }
+
+.klar-table--moving {
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: grabbing;
+}
+
+.klar-table__layer--move { cursor: grabbing; }
+
+@media (forced-colors: active) {
+  .klar-table__th--lifted { outline: 2px dashed CanvasText; outline-offset: -2px; }
+  .klar-table__drop-marker { border-left-color: Highlight; forced-color-adjust: none; }
+}
 """

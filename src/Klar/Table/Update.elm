@@ -9,6 +9,8 @@ import File.Download as Download
 import Klar.Internal as Internal
 import Klar.Internal.Window as Window
 import Klar.Menu as Menu
+import Klar.Sortable.Machine as Machine
+import Klar.Sortable.Order as SortableOrder
 import Klar.Table.DomIds exposing (bulkDomId, columnMenuDomId, filterInputId, popupDomId, resizeDomId, rowDomId, scrollDomId, triggerDomId)
 import Klar.Table.Filter exposing (activeDrafts, choicesOf, toFilter)
 import Klar.Table.Identity exposing (lookup, toggled)
@@ -249,6 +251,20 @@ step msg model =
             , Internal.focus domId NoOp
             )
 
+        ColumnDragPressed start machineMsg ->
+            if model.resizing /= Nothing then
+                ( model, Cmd.none )
+
+            else
+                let
+                    ( drag, cmd ) =
+                        Machine.update machineMsg model.columnDrag
+                in
+                ( { model | columnDrag = drag, dragStart = Just start }, Cmd.map ColumnDrag cmd )
+
+        ColumnDrag machineMsg ->
+            columnDragged machineMsg model
+
         ColumnPinned colId choice order ->
             -- pinning moves the column, and its menu button goes with it: it keeps the focus
             ( { model
@@ -464,6 +480,64 @@ step msg model =
                     Internal.focus (triggerDomId model.id model.popup) NoOp
                 ]
             )
+
+
+{-| A step of a header drag. When the press becomes a drag the column's header
+control takes the focus (Escape is read on the table, and a press on a label leaves
+the focus nowhere). A drop that moved the column writes the new order, makes the
+column the Tab stop of the header row, says where it is now (the live text of
+Alt+Shift+Arrow) and focuses its control again: the header cells are not keyed, so
+the element that had the focus now shows another column.
+-}
+columnDragged : Machine.Msg -> Model -> ( Model, Cmd Msg )
+columnDragged machineMsg model =
+    let
+        ( drag, cmd ) =
+            Machine.update machineMsg model.columnDrag
+
+        control =
+            Maybe.map .control model.dragStart |> Maybe.withDefault ""
+
+        lifted state =
+            Maybe.map .lifted state.session |> Maybe.withDefault False
+
+        kept =
+            if drag.session == Nothing then
+                Nothing
+
+            else
+                model.dragStart
+    in
+    case ( drag.drops > model.columnDrag.drops, drag.last, model.dragStart ) of
+        ( True, Just landing, Just start ) ->
+            ( { model
+                | columnDrag = drag
+                , dragStart = Nothing
+                , order = droppedOrder landing start.columns
+                , headStop = Just landing.key
+                , movedColumn = Just landing.key
+              }
+            , Cmd.batch [ Cmd.map ColumnDrag cmd, Internal.focus control NoOp ]
+            )
+
+        _ ->
+            ( { model | columnDrag = drag, dragStart = kept }
+            , if lifted drag && not (lifted model.columnDrag) then
+                Cmd.batch [ Cmd.map ColumnDrag cmd, Internal.focus control NoOp ]
+
+              else
+                Cmd.map ColumnDrag cmd
+            )
+
+
+{-| The order of all the columns (hidden ones too) after a drop: the dropped column
+goes right behind its new left neighbour among the drawn columns of its group (in
+front of its right one when it is first), and the columns that were not dragged
+over keep their places.
+-}
+droppedOrder : Machine.Landing -> List String -> List String
+droppedOrder landing columns =
+    SortableOrder.place identity landing.key landing.to landing.placed columns
 
 
 {-| Where focus goes after a filter was removed. The control that removed it

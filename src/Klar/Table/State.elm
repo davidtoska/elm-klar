@@ -5,6 +5,7 @@ module Klar.Table.State exposing (..)
 
 import Dict exposing (Dict)
 import Klar.Ids as Ids exposing (Ids)
+import Klar.Sortable.Machine as Machine
 import Klar.Table.Filter exposing (toDraft)
 import Klar.Table.Identity exposing (idsOf, keysOf, toggled)
 import Klar.Table.Order as Order
@@ -57,6 +58,8 @@ init tableId =
         , widths = Dict.empty
         , pins = Dict.empty
         , resizing = Nothing
+        , columnDrag = Machine.init (tableId ++ "-head")
+        , dragStart = Nothing
         , anchor = Nothing
         }
 
