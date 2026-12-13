@@ -67,6 +67,13 @@ filterInputId tableId colId part =
     tableId ++ "-filter-" ++ Internal.sanitizeId colId ++ "-" ++ part
 
 
+{-| The sort button of a column's header.
+-}
+sortDomId : String -> String -> String
+sortDomId tableId colId =
+    tableId ++ "-sort-" ++ Internal.sanitizeId colId
+
+
 {-| The resize handle of a column.
 -}
 resizeDomId : String -> String -> String

@@ -358,6 +358,16 @@ step msg model =
             else
                 ( { model | activeRow = index }, Cmd.none )
 
+        HeadFocused colId ->
+            if model.headStop == Just colId then
+                ( model, Cmd.none )
+
+            else
+                ( { model | headStop = Just colId }, Cmd.none )
+
+        HeadMoved colId domId ->
+            ( { model | headStop = Just colId }, Internal.focus domId NoOp )
+
         FocusRow index domId ->
             ( { model | activeRow = index }, Internal.focus domId NoOp )
 

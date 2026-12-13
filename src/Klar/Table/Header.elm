@@ -1,6 +1,20 @@
 module Klar.Table.Header exposing (..)
 
 {-| Header cells, sorting controls and system-column headings.
+
+The header row is one Tab stop (`Klar.Internal.Roving`). The current column
+(`Model.headStop`, set when one of its controls gets focus; the first column with a
+control when unset, hidden or removed) keeps the sort button, the filter button and
+the resize handle of its cell in the Tab order (`tabindex` 0); every other column's
+are -1. ArrowLeft, ArrowRight, Home and End on a sort or filter button move focus to
+the sort button of the column they go to (its filter button when it cannot be
+sorted, its resize handle when it has neither), over the visible columns in the order
+they are drawn, pinned ones included. The keys on the resize handle keep resizing.
+
+The column menu trigger (`Table.columnMenu`) is a `Klar.Menu` trigger whose
+`tabindex` this module cannot set, so it stays a Tab stop in every cell: it is
+reachable by Tab as before, and the rest of the row no longer costs a stop per column.
+
 -}
 
 import Html exposing (Html)
@@ -12,9 +26,10 @@ import Klar.Checkbox as Checkbox
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
+import Klar.Internal.Roving as Roving
 import Klar.Menu as Menu
 import Klar.Table.ColumnLogic exposing (isSortable)
-import Klar.Table.DomIds exposing (columnMenuDomId, resizeDomId)
+import Klar.Table.DomIds exposing (columnMenuDomId, resizeDomId, sortDomId, triggerDomId)
 import Klar.Table.HeaderFilters exposing (viewFilterButton)
 import Klar.Table.Identity exposing (lookup)
 import Klar.Table.Layout exposing (PinSide(..), alignClass, currentWidth, gridPart, pinClasses, pinSide, pinStyle, resizeFloor, selectWidth, systemPinStyle, usableFilter)
@@ -120,6 +135,65 @@ viewHead ctx =
         ]
 
 
+{-| The control that arrow keys move focus to in a column's header: its sort button,
+else its filter button, else its resize handle. A column with none is not part of
+the roving row.
+-}
+headTarget : Ctx row msg -> ColumnConfig row msg -> Maybe String
+headTarget ctx col =
+    if isSortable col then
+        Just (sortDomId ctx.model.id col.id)
+
+    else if usableFilter col /= Nothing then
+        Just (triggerDomId ctx.model.id (FilterPopup col.id))
+
+    else if ctx.config.resizable then
+        Just (resizeDomId ctx.model.id col.id)
+
+    else
+        Nothing
+
+
+{-| The visible columns that have a header control, in the order they are drawn
+(pinned columns included), with the DOM id of that control.
+-}
+headTargets : Ctx row msg -> List ( String, String )
+headTargets ctx =
+    List.filterMap (\col -> headTarget ctx col |> Maybe.map (Tuple.pair col.id)) ctx.visible
+
+
+{-| The header row as one roving group: one Tab stop, the current column (the one
+that last had focus; the first when it is hidden, removed or has no control).
+-}
+headGroup : Ctx row msg -> Roving.Roving String
+headGroup ctx =
+    { ids = List.map Tuple.first (headTargets ctx)
+    , current = ctx.model.headStop
+    , disabled = always False
+    , axis = Roving.Horizontal
+    , wrap = False
+    }
+
+
+{-| ArrowLeft, ArrowRight, Home and End on a header control of this column: make
+the column current and focus the control of the one it goes to.
+-}
+headKeys : Ctx row msg -> String -> List ( String, msg )
+headKeys ctx colId =
+    let
+        targets =
+            headTargets ctx
+    in
+    Roving.keys (headGroup ctx)
+        (\other ->
+            ctx.toMsg
+                (HeadMoved other
+                    (lookup other targets |> Maybe.withDefault (sortDomId ctx.model.id other))
+                )
+        )
+        colId
+
+
 viewHeaderCell : Ctx row msg -> Int -> ColumnConfig row msg -> Html msg
 viewHeaderCell ctx index col =
     let
@@ -192,6 +266,10 @@ viewHeaderCell ctx index col =
                 Html.button
                     [ Internal.cls [ "klar-table__sort" ]
                     , Attr.type_ "button"
+                    , Attr.id (sortDomId model.id col.id)
+                    , Attr.tabindex (Roving.tabIndex (headGroup ctx) col.id)
+                    , Event.on "focus" (Decode.succeed (ctx.toMsg (HeadFocused col.id)))
+                    , Internal.onKeys (headKeys ctx col.id)
                     , Attr.title
                         (case col.hint of
                             Just value ->
@@ -226,7 +304,13 @@ viewHeaderCell ctx index col =
         filterControl =
             case usableFilter col of
                 Just _ ->
-                    viewFilterButton ctx col filterOpen
+                    viewFilterButton ctx
+                        col
+                        filterOpen
+                        [ Attr.tabindex (Roving.tabIndex (headGroup ctx) col.id)
+                        , Event.on "focus" (Decode.succeed (ctx.toMsg (HeadFocused col.id)))
+                        , Internal.onKeys (headKeys ctx col.id)
+                        ]
 
                 Nothing ->
                     Html.text ""
@@ -406,7 +490,8 @@ viewResizeHandle ctx index col =
         , Attr.id (resizeDomId ctx.model.id col.id)
         , Attr.attribute "role" "separator"
         , Attr.attribute "aria-orientation" "vertical"
-        , Attr.tabindex 0
+        , Attr.tabindex (Roving.tabIndex (headGroup ctx) col.id)
+        , Event.on "focus" (Decode.succeed (ctx.toMsg (HeadFocused col.id)))
         , Attr.attribute "aria-label" (ctx.t.resizeColumn col.title)
         , Attr.attribute "aria-valuenow" (String.fromInt current)
 

@@ -301,7 +301,12 @@ Rows are single-line: long values are cut with an ellipsis and a tooltip, unless
 the column is set to `wrap`.
 
 **Keyboard.** Header buttons sort with Enter or Space (with Shift for a
-multi-column sort, see `multiSort`). The rows are one tab stop, not fifty: when
+multi-column sort, see `multiSort`). The header row is one tab stop too: Tab reaches
+the header that last had focus (the first at the start, and again when that column
+is hidden), ArrowLeft, ArrowRight, Home and End move between the visible headers in
+the order they are drawn, and the filter button and resize handle of the current
+header are reached by Tab from its sort button. The menu button of `columnMenu` stays
+a tab stop in every header. The rows are one tab stop, not fifty: when
 rows are clickable, selectable, expandable or have a menu, Tab reaches the row
 that last had focus, and from it that row's checkbox and menu button. ArrowUp,
 ArrowDown, PageUp, PageDown, Home and End move to other rows (which then get the
@@ -376,8 +381,8 @@ others, and put what people rarely need behind `hiddenByDefault`. The shadow at 
 edge is the only hint the table gives; it does not count columns for you.
 
 **Resizing columns.** Add `resizable` and every column gets a handle at the right edge of
-its header. People drag it with the mouse, a finger or a pen, or focus it with Tab and
-use the keyboard: Left and Right change the width by 16 pixels (64 with Shift), Home
+its header. People drag it with the mouse, a finger or a pen, or focus it with Tab (only
+the handle of the current header is a tab stop) and use the keyboard: Left and Right change the width by 16 pixels (64 with Shift), Home
 and End give the narrowest (the column's `minWidth`, or what its header needs for a
 column declared narrower than that) and the widest (960 pixels) width, and Enter or a double click bring back the declared `width`. Escape during a
 drag puts the width back. Dragging does not sort. The widths live in the table's
@@ -1131,6 +1136,8 @@ type Msg
     | ResizeCancelled
     | ColumnResized String (Maybe Int)
     | RowFocused Int
+    | HeadFocused String
+    | HeadMoved String String
     | FocusRow Int String
     | FocusVirtualRow Int String Window.Geometry
     | Scrolled Float
@@ -2446,6 +2453,12 @@ unwrapMsg msg =
         RowFocused arg1 ->
             Types.RowFocused arg1
 
+        HeadFocused arg1 ->
+            Types.HeadFocused arg1
+
+        HeadMoved arg1 arg2 ->
+            Types.HeadMoved arg1 arg2
+
         FocusRow arg1 arg2 ->
             Types.FocusRow arg1 arg2
 
@@ -2584,6 +2597,12 @@ fromCoreMsg msg =
 
         Types.RowFocused arg1 ->
             RowFocused arg1
+
+        Types.HeadFocused arg1 ->
+            HeadFocused arg1
+
+        Types.HeadMoved arg1 arg2 ->
+            HeadMoved arg1 arg2
 
         Types.FocusRow arg1 arg2 ->
             FocusRow arg1 arg2

@@ -73,6 +73,9 @@ type alias Model =
     , rowMenu : Maybe ( String, Menu.State )
     , columnMenu : Maybe ( String, Menu.State )
     , activeRow : Int
+
+    -- the column whose header controls are the Tab stop of the header row (Nothing: the first)
+    , headStop : Maybe String
     , scroll : Float
 
     -- widths the user gave columns by resizing, in pixels
@@ -174,6 +177,8 @@ type Msg
     | ResizeCancelled
     | ColumnResized String (Maybe Int)
     | RowFocused Int
+    | HeadFocused String
+    | HeadMoved String String
     | FocusRow Int String
     | FocusVirtualRow Int String Window.Geometry
     | Scrolled Float

@@ -47,6 +47,7 @@ init tableId =
         , rowMenu = Nothing
         , columnMenu = Nothing
         , activeRow = 0
+        , headStop = Nothing
         , scroll = 0
         , widths = Dict.empty
         , resizing = Nothing

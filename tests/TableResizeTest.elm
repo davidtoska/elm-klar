@@ -214,7 +214,7 @@ handles =
                         , Selector.attribute (Attr.attribute "aria-valuenow" "200")
                         , Selector.attribute (Attr.attribute "aria-valuemin" "120")
                         , Selector.attribute (Attr.attribute "aria-valuemax" "960")
-                        , Selector.attribute (Attr.tabindex 0)
+                        , Selector.attribute (Attr.tabindex -1)
                         ]
         , test "a column without a width starts at its minimum" <|
             \_ ->

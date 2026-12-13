@@ -124,6 +124,7 @@ import Html.Events as Events
 import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Internal as Internal
+import Klar.Internal.Roving as Roving
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote exposing (Remote(..))
 import Klar.Rule as Rule exposing (Combinator(..), Condition, Field, Group, Operator(..), Rule(..))
@@ -976,55 +977,22 @@ viewChip ctx root index child =
             List.map Rule.idOf root.children
 
         -- one chip is the tab stop: the one the user was on, else the first
-        currentId =
-            case s.current of
-                Just id ->
-                    if List.member id ids then
-                        id
-
-                    else
-                        List.head ids |> Maybe.withDefault -1
-
-                Nothing ->
-                    List.head ids |> Maybe.withDefault -1
+        chipRow =
+            { ids = ids
+            , current = s.current
+            , disabled = always False
+            , axis = Roving.Horizontal
+            , wrap = False
+            }
 
         roving id =
-            let
-                at offset =
-                    List.drop (index + offset) ids |> List.head
-
-                move key target =
-                    Maybe.map (\other -> ( key, ctx.toMsg (MovedTo other) )) target
-            in
-            [ Attr.tabindex
-                (if id == currentId then
-                    0
-
-                 else
-                    -1
-                )
+            [ Attr.tabindex (Roving.tabIndex chipRow id)
             , Events.onFocus (ctx.toMsg (ChipFocused id))
             , Internal.onKeys
-                (List.filterMap identity
-                    [ if index > 0 then
-                        move "ArrowLeft" (at -1)
-
-                      else
-                        Nothing
-                    , move "ArrowRight" (at 1)
-                    , if index > 0 then
-                        move "Home" (List.head ids)
-
-                      else
-                        Nothing
-                    , if index < List.length ids - 1 then
-                        move "End" (List.reverse ids |> List.head)
-
-                      else
-                        Nothing
-                    , Just ( "Delete", ctx.toMsg (ChipRemoved id) )
-                    , Just ( "Backspace", ctx.toMsg (ChipRemoved id) )
-                    ]
+                (Roving.keys chipRow (\other -> ctx.toMsg (MovedTo other)) id
+                    ++ [ ( "Delete", ctx.toMsg (ChipRemoved id) )
+                       , ( "Backspace", ctx.toMsg (ChipRemoved id) )
+                       ]
                 )
             ]
 

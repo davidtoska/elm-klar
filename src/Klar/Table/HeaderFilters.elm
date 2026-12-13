@@ -57,8 +57,8 @@ rangeDecimals ctx col =
             col.decimals
 
 
-viewFilterButton : Ctx row msg -> ColumnConfig row msg -> Bool -> Html msg
-viewFilterButton ctx col isOpen =
+viewFilterButton : Ctx row msg -> ColumnConfig row msg -> Bool -> List (Html.Attribute msg) -> Html msg
+viewFilterButton ctx col isOpen roving =
     let
         active =
             case Dict.get col.id ctx.model.inputs of
@@ -80,7 +80,7 @@ viewFilterButton ctx col isOpen =
     in
     Html.div [ Internal.cls [ "klar-anchor", "klar-table__filter" ] ]
         [ Html.button
-            [ Internal.cls
+            ([ Internal.cls
                 [ "klar-table__filter-button"
                 , if active then
                     "klar-table__filter-button--active"
@@ -88,23 +88,25 @@ viewFilterButton ctx col isOpen =
                   else
                     ""
                 ]
-            , Attr.type_ "button"
-            , Attr.id (triggerDomId ctx.model.id popup)
-            , Attr.title name
-            , Attr.attribute "aria-label" name
-            , Attr.attribute "aria-haspopup" "dialog"
+             , Attr.type_ "button"
+             , Attr.id (triggerDomId ctx.model.id popup)
+             , Attr.title name
+             , Attr.attribute "aria-label" name
+             , Attr.attribute "aria-haspopup" "dialog"
 
-            -- No aria-pressed next to aria-expanded: a button that opens a popup is not also
-            -- a toggle. A filter that is on is part of the name.
-            , Attr.attribute "aria-expanded"
+             -- No aria-pressed next to aria-expanded: a button that opens a popup is not also
+             -- a toggle. A filter that is on is part of the name.
+             , Attr.attribute "aria-expanded"
                 (if isOpen then
                     "true"
 
                  else
                     "false"
                 )
-            , Events.onClick (ctx.toMsg (PopupOpened popup (filterFocusTargets ctx col)))
-            ]
+             , Events.onClick (ctx.toMsg (PopupOpened popup (filterFocusTargets ctx col)))
+             ]
+                ++ roving
+            )
             [ Icon.sized Icon.Small Icon.filter ]
         , if isOpen then
             viewPopup ctx
