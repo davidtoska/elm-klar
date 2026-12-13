@@ -27,6 +27,8 @@ import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.Gallery.DataDisplay.Pretend as Pretend
+import Page.Gallery.Tables.States as States
 import Process
 import Showcase.Config as Config
 import Showcase.Doc as Doc
@@ -63,6 +65,11 @@ type alias Model =
     , dialogCount : Int
     , norwegian : Bench
     , norwegianCount : Int
+    , demo : States.Demo
+    , stateBuilder : RuleBuilder.State
+    , stateFilters : FilterBar.State
+    , stateViews : SavedViews.State
+    , stateTable : Table.State OrderId
     }
 
 
@@ -95,6 +102,13 @@ type Msg
     | DialogApplied
     | DialogCancelled
     | NorwegianMsg BenchMsg
+    | StatePicked String
+    | StateRetry
+    | StateRetryDone
+    | StateBuilderMsg RuleBuilder.Msg
+    | StateFiltersMsg FilterBar.Msg
+    | StateViewsMsg SavedViews.Msg
+    | StateTableMsg Table.Msg
 
 
 type BenchMsg
@@ -126,6 +140,11 @@ init =
       , dialogCount = countMatches dialogStart
       , norwegian = newBench "rules-nb" norwegianRule norwegianViews (Just "Bekreftet i Oslo")
       , norwegianCount = countWith norwegianFields norwegianRule
+      , demo = States.init
+      , stateBuilder = RuleBuilder.init "rules-states" |> RuleBuilder.setRule confirmed
+      , stateFilters = FilterBar.init "rules-states-filters" |> FilterBar.setRule confirmed
+      , stateViews = SavedViews.init "rules-states-views" |> SavedViews.setViews seededViews |> SavedViews.setActive (Just "All confirmed orders")
+      , stateTable = Table.init "rules-states-table"
       }
     , Cmd.none
     )
@@ -809,6 +828,43 @@ update msg model =
             , Cmd.map NorwegianMsg cmd
             )
 
+        StatePicked value ->
+            ( { model | demo = States.choose value model.demo }, Cmd.none )
+
+        StateRetry ->
+            ( { model | demo = States.retrying model.demo }, Pretend.later StateRetryDone )
+
+        StateRetryDone ->
+            ( { model | demo = States.retryDone model.demo }, Cmd.none )
+
+        StateBuilderMsg inner ->
+            let
+                ( state, cmd ) =
+                    RuleBuilder.update inner model.stateBuilder
+            in
+            ( { model | stateBuilder = state }, Cmd.map StateBuilderMsg cmd )
+
+        StateFiltersMsg inner ->
+            let
+                ( state, cmd ) =
+                    FilterBar.update inner model.stateFilters
+            in
+            ( { model | stateFilters = state }, Cmd.map StateFiltersMsg cmd )
+
+        StateViewsMsg inner ->
+            let
+                ( state, cmd ) =
+                    SavedViews.update inner model.stateViews
+            in
+            ( { model | stateViews = state }, Cmd.map StateViewsMsg cmd )
+
+        StateTableMsg inner ->
+            let
+                ( state, cmd ) =
+                    Table.update inner model.stateTable
+            in
+            ( { model | stateTable = state }, Cmd.map StateTableMsg cmd )
+
 
 subscriptions : Model -> Sub Msg
 subscriptions _ =
@@ -832,6 +888,7 @@ view playground locale model =
                 , ruleBuilders playground locale model
                 , filterBars playground locale model
                 , savedViews playground locale model
+                , remoteStates playground locale model
                 , norwegian playground model
                 , api playground
                 ]
@@ -1402,6 +1459,96 @@ savedViewsCode =
 
 SavedViews.views model.views   -- List SavedView, to store them
 SavedViews.active model.views  -- Maybe SavedView"""
+
+
+remoteStates : Config.Config -> Locale -> Model -> Html Msg
+remoteStates playground locale model =
+    let
+        count =
+            countMatches confirmed
+
+        settings =
+            Settings.withLocale locale Sample.settings
+    in
+    Doc.configuredSection playground
+        [ "RuleBuilder", "FilterBar", "SavedViews", "Table" ]
+        "States of remote data"
+        "The match counts, the list of saved views and the table all take a Remote. Each has the six states: data, loading, failed (with Try again), empty, refreshing and old data."
+        [ Doc.configuredExample playground
+            [ "RuleBuilder", "FilterBar", "SavedViews", "Table" ]
+            { title = "Match count, saved views and table in every state"
+            , description = Just ("One picker drives all four. " ++ States.describe model.demo.mode ++ " The count is a Remote Int: loading shows a placeholder, failed shows the problem with Try again, empty is a count of 0.")
+            , code = Just statesCode
+            }
+            (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 4) ]))
+                [ States.picker StatePicked model.demo.mode
+                , SavedViews.view StateViewsMsg
+                    (Options.klarSavedViews playground
+                        [ SavedViews.currentRule confirmed
+                        , SavedViews.size Theme.Small
+                        , SavedViews.settings (Settings.withLocale locale Settings.default)
+                        , SavedViews.remote (States.remote locale model.demo () ())
+                        , SavedViews.onRetry StateRetry
+                        ]
+                    )
+                    model.stateViews
+                , FilterBar.view StateFiltersMsg
+                    (Options.klarFilterBar playground
+                        [ FilterBar.fields orderFields
+                        , FilterBar.quick presets
+                        , FilterBar.matchCount (States.remote locale model.demo 0 count)
+                        , FilterBar.totalCount (List.length Sample.orders)
+                        , FilterBar.onRetry StateRetry
+                        , FilterBar.settings settings
+                        ]
+                    )
+                    model.stateFilters
+                , RuleBuilder.view StateBuilderMsg
+                    (Options.klarRuleBuilder playground
+                        [ RuleBuilder.fields orderFields
+                        , RuleBuilder.matchCount (States.remote locale model.demo 0 count)
+                        , RuleBuilder.totalCount (List.length Sample.orders)
+                        , RuleBuilder.onRetry StateRetry
+                        , RuleBuilder.settings settings
+                        ]
+                    )
+                    model.stateBuilder
+                , Table.view StateTableMsg
+                    (Options.klarTable playground
+                        [ Table.columns orderColumns
+                        , Table.remote (States.remote locale model.demo [] (List.take 8 Sample.orders))
+                        , Table.onRetry StateRetry
+                        , Table.rowId orderRows .id
+                        , Table.ariaLabel "Orders in every state"
+                        , Table.settings (Settings.withLocale locale Settings.default)
+                        ]
+                    )
+                    model.stateTable
+                ]
+            )
+        ]
+
+
+statesCode : String
+statesCode =
+    """SavedViews.view ViewsMsg
+    [ SavedViews.remote model.storedViews, SavedViews.onRetry Reload ]
+    model.views
+
+FilterBar.view FiltersMsg
+    [ FilterBar.matchCount model.count, FilterBar.onRetry Reload ]
+    model.filters
+
+RuleBuilder.view BuilderMsg
+    [ RuleBuilder.matchCount model.count, RuleBuilder.onRetry Reload ]
+    model.builder
+
+Table.view TableMsg
+    [ Table.remote model.orders, Table.onRetry Reload ]
+    model.table
+
+-- model.count : Remote Int. Remote.refresh keeps the old number, dimmed;
+-- Remote.refreshWith ... (Err problem) keeps it marked as old data."""
 
 
 norwegian : Config.Config -> Model -> Html Msg
