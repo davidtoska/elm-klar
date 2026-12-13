@@ -79,6 +79,59 @@ css =
   translate: none;
 }
 
+/* The point whose hidden radio has the keyboard focus (Klar.Chart.Keys): drawn as a
+   focused button, with its tooltip, whether or not the chart has onSelect. */
+.klar-chart__key:focus-visible + .klar-chart__dot {
+  z-index: 1;
+  opacity: 1;
+  outline: 2px solid var(--klar-focus-color);
+  outline-offset: 2px;
+}
+
+.klar-chart__key:focus-visible + .klar-chart__dot::after {
+  content: attr(data-keytip);
+  display: block;
+  position: absolute;
+  bottom: calc(100% + var(--klar-space-1));
+  left: 50%;
+  z-index: var(--klar-z-tooltip);
+  width: max-content;
+  max-width: calc(5 * var(--klar-space-12));
+  padding: var(--klar-space-1) var(--klar-space-2);
+  border-radius: var(--klar-radius-sm);
+  background: var(--klar-text);
+  color: var(--klar-surface);
+  font-size: var(--klar-text-xs);
+  line-height: 1.4;
+  text-align: start;
+  white-space: pre-line;
+  pointer-events: none;
+  translate: -50% 0;
+}
+
+.klar-chart__key:focus-visible + .klar-chart__dot--button::after { content: attr(data-tip); }
+
+.klar-chart__key:focus-visible + .klar-chart__dot--tip-start::after {
+  left: 0;
+  translate: none;
+}
+
+.klar-chart__key:focus-visible + .klar-chart__dot--tip-end::after {
+  left: auto;
+  right: 0;
+  translate: none;
+}
+
+@media (forced-colors: active) {
+  .klar-chart__key:focus-visible + .klar-chart__dot { outline: 2px solid Highlight; }
+
+  .klar-chart__key:focus-visible + .klar-chart__dot::after {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+}
+
 .klar-chart__swatch--dot {
   width: var(--klar-space-2);
   height: var(--klar-space-2);

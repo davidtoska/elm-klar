@@ -16,6 +16,7 @@ import Klar.Chart.Axis exposing (axisFor, verticalTicks, xPos, yPos)
 import Klar.Chart.Colors exposing (colorClass)
 import Klar.Chart.Config exposing (configure, heightOf, showLegend)
 import Klar.Chart.Data exposing (drawablePoints)
+import Klar.Chart.Keys as Keys
 import Klar.Chart.Numbers exposing (formatTick, formatValue, num, pct, smartFormat, tickGutter)
 import Klar.Chart.Shared exposing (dataTable, gridLine, header, legendView, plotFrame, shell, withState, xTick, yLabel)
 import Klar.Chart.Texts exposing (summaryLine, texts)
@@ -115,6 +116,10 @@ scatterBody config seriesList =
                 Nothing ->
                     colorClass config.tone seriesIndex Nothing Nothing
 
+        -- the arrow keys walk the points in the order they are given, series by series
+        keys =
+            Keys.keys config "scatter" (List.length drawn) (\() -> List.map tipOf drawn)
+
         tipOf n =
             let
                 p =
@@ -156,40 +161,57 @@ scatterBody config seriesList =
                                )
                         )
                     ]
+
+                align =
+                    if left < 33 then
+                        "klar-chart__dot--tip-start"
+
+                    else if left > 67 then
+                        "klar-chart__dot--tip-end"
+
+                    else
+                        ""
             in
-            case config.onSelect of
-                Just toMsg ->
-                    Html.button
-                        ([ Attr.type_ "button"
-                         , Internal.cls
-                            [ "klar-chart__dot"
-                            , "klar-chart__dot--button"
-                            , classOf n.seriesIndex
-                            , if left < 33 then
-                                "klar-chart__dot--tip-start"
+            Keys.keyed keys tip (Maybe.map (\toMsg -> toMsg n.index) config.onSelect) <|
+                case config.onSelect of
+                    Just toMsg ->
+                        Html.button
+                            ([ Attr.type_ "button"
+                             , Internal.cls
+                                [ "klar-chart__dot"
+                                , "klar-chart__dot--button"
+                                , classOf n.seriesIndex
+                                , align
+                                ]
+                             , Events.onClick (toMsg n.index)
+                             , Attr.attribute "aria-label" (String.join ". " (String.lines tip))
+                             , Attr.attribute "data-tip" tip
+                             ]
+                                ++ Keys.slotAttributes keys
+                                ++ shared
+                            )
+                            []
 
-                              else if left > 67 then
-                                "klar-chart__dot--tip-end"
+                    Nothing ->
+                        if keys.on then
+                            Html.span
+                                ([ Internal.cls [ "klar-chart__dot", classOf n.seriesIndex, align ]
+                                 , Attr.title tip
+                                 , Attr.attribute "data-keytip" tip
+                                 , Attr.attribute "aria-hidden" "true"
+                                 ]
+                                    ++ shared
+                                )
+                                []
 
-                              else
-                                ""
-                            ]
-                         , Events.onClick (toMsg n.index)
-                         , Attr.attribute "aria-label" (String.join ". " (String.lines tip))
-                         , Attr.attribute "data-tip" tip
-                         ]
-                            ++ shared
-                        )
-                        []
-
-                Nothing ->
-                    Html.span
-                        ([ Internal.cls [ "klar-chart__dot", classOf n.seriesIndex ]
-                         , Attr.title tip
-                         ]
-                            ++ shared
-                        )
-                        []
+                        else
+                            Html.span
+                                ([ Internal.cls [ "klar-chart__dot", classOf n.seriesIndex ]
+                                 , Attr.title tip
+                                 ]
+                                    ++ shared
+                                )
+                                []
 
         plot =
             Html.div [ Internal.cls [ "klar-chart__plot" ] ]
@@ -218,7 +240,8 @@ scatterBody config seriesList =
 
         legend =
             if showLegend config (List.length seriesList) then
-                legendView "dot"
+                legendView config.id
+                    "dot"
                     (seriesList
                         |> List.indexedMap
                             (\i (PointSeries s) ->
@@ -251,6 +274,7 @@ scatterBody config seriesList =
         [ header config
         , axisTitle "y" config.yAxisLabel
         , plotFrame config
+            keys
             height
             (tickGutter config yAxis)
             (summaryLine config t.scatter (List.length seriesList) (pointCount seriesList))

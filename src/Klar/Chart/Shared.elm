@@ -8,6 +8,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Klar.Chart.Config exposing (area, ariaLabel, categories, centerCaption, centerLabel, configure, dates, description, emptyText, height, heightOf, hideLegend, horizontal, id, includeZero, legend, locale, maxLabels, onRetry, onSelect, pointsOnHover, range, selectable, settings, showLegend, stacked, thresholds, title, tone, unit, valueFormat, valueLabels, width, yMax, yMin, zoneToneFor)
 import Klar.Chart.Data exposing (byCategory, byDate, dashed, noData, segment, segmentSlot, segmentTone, series, seriesMaybe, withSlot, withTone)
+import Klar.Chart.Keys as Keys exposing (Keys)
 import Klar.Chart.Numbers exposing (compact, dropTrailingZeros, firstJust, formatLabel, formatTick, formatValue, isWhole, missingOr, num, pct, percentText, roundTo, sanitize, smartFormat, stepDecimals, tickGutter, trimFraction)
 import Klar.Chart.Texts exposing (summaryLine, texts)
 import Klar.Chart.Types exposing (Attribute(..), Axis, Config, Data(..), LegendItem, PSeries, Piece, Prepared, Segment(..), Series(..), Slice, State(..), Texts)
@@ -27,30 +28,37 @@ tooltip. Without `onSelect` the category is a plain element with a native toolti
 The tooltip of a category in the first or last third of the plot is aligned with
 its start or its end, so it stays over the chart instead of sticking out past it.
 -}
-categoryElement : Config msg -> Int -> Int -> String -> List (Html.Attribute msg) -> List (Html msg) -> Html msg
-categoryElement config count index tip attributes children =
-    categoryElementAt config count index index tip attributes children
+categoryElement : Config msg -> Keys -> Int -> Int -> String -> List (Html.Attribute msg) -> List (Html msg) -> Html msg
+categoryElement config k count index tip attributes children =
+    categoryElementAt config k count index index tip attributes children
 
 
 {-| A category button whose place along the axis is not its index: `place` is its place from the
 left (the tooltip alignment), `index` is what `onSelect` sends (the position in the application's
-list). Used when dates are placed in time order.
+list). Used when dates are placed in time order. With keys (two categories or more) the
+category comes after its radio (`Klar.Chart.Keys`) and leaves the Tab order.
 -}
-categoryElementAt : Config msg -> Int -> Int -> Int -> String -> List (Html.Attribute msg) -> List (Html msg) -> Html msg
-categoryElementAt config count place index tip attributes children =
+categoryElementAt : Config msg -> Keys -> Int -> Int -> Int -> String -> List (Html.Attribute msg) -> List (Html msg) -> Html msg
+categoryElementAt config k count place index tip attributes children =
+    Keys.keyed k tip (Maybe.map (\toMsg -> toMsg index) config.onSelect) <|
+        categorySlot config k count place index tip attributes children
+
+
+categorySlot : Config msg -> Keys -> Int -> Int -> Int -> String -> List (Html.Attribute msg) -> List (Html msg) -> Html msg
+categorySlot config k count place index tip attributes children =
+    let
+        align =
+            if 3 * place < count - 1 then
+                "klar-chart__slot--tip-start"
+
+            else if 3 * place > 2 * (count - 1) then
+                "klar-chart__slot--tip-end"
+
+            else
+                ""
+    in
     case config.onSelect of
         Just toMsg ->
-            let
-                align =
-                    if 3 * place < count - 1 then
-                        "klar-chart__slot--tip-start"
-
-                    else if 3 * place > 2 * (count - 1) then
-                        "klar-chart__slot--tip-end"
-
-                    else
-                        ""
-            in
             Html.button
                 ([ Attr.type_ "button"
                  , Internal.cls [ "klar-chart__slot", "klar-chart__slot--button", align ]
@@ -58,12 +66,25 @@ categoryElementAt config count place index tip attributes children =
                  , Attr.attribute "aria-label" (String.join ". " (String.lines tip))
                  , Attr.attribute "data-tip" tip
                  ]
+                    ++ Keys.slotAttributes k
                     ++ attributes
                 )
                 children
 
         Nothing ->
-            Html.div (Internal.cls [ "klar-chart__slot" ] :: Attr.title tip :: attributes) children
+            if k.on then
+                Html.div
+                    ([ Internal.cls [ "klar-chart__slot", align ]
+                     , Attr.title tip
+                     , Attr.attribute "data-keytip" tip
+                     , Attr.attribute "aria-hidden" "true"
+                     ]
+                        ++ attributes
+                    )
+                    children
+
+            else
+                Html.div (Internal.cls [ "klar-chart__slot" ] :: Attr.title tip :: attributes) children
 
 
 stateOf : Config msg -> State
@@ -240,8 +261,24 @@ gridLine vertical className position =
         []
 
 
-legendView : String -> List (LegendItem msg) -> Html msg
-legendView shape items =
+{-| The legend. Entries with a message are buttons; two or more of them share one
+Tab stop through radios (`Klar.Chart.Keys`), the buttons themselves stay clickable.
+-}
+legendView : Maybe String -> String -> List (LegendItem msg) -> Html msg
+legendView id shape items =
+    let
+        k =
+            Keys.legendKeys id
+                (List.map (\item -> item.label ++ " " ++ item.detail) items)
+                (List.length (List.filter (\item -> item.select /= Nothing) items))
+
+        spokenOf item =
+            if item.detail == "" then
+                item.label
+
+            else
+                item.label ++ "\n" ++ item.detail
+    in
     Html.ul [ Internal.cls [ "klar-chart__legend" ] ]
         (List.map
             (\item ->
@@ -274,12 +311,15 @@ legendView shape items =
                         -- A selectable slice: the legend item is its button, so
                         -- the keyboard reaches every slice.
                         Html.li [ Internal.cls [ "klar-chart__legend-entry" ] ]
-                            [ Html.button
-                                [ Attr.type_ "button"
-                                , Internal.cls [ "klar-chart__legend-item", "klar-chart__legend-item--button" ]
-                                , Events.onClick msg
-                                ]
-                                content
+                            [ Keys.keyed k (spokenOf item) (Just msg) <|
+                                Html.button
+                                    ([ Attr.type_ "button"
+                                     , Internal.cls [ "klar-chart__legend-item", "klar-chart__legend-item--button" ]
+                                     , Events.onClick msg
+                                     ]
+                                        ++ Keys.slotAttributes k
+                                    )
+                                    content
                             ]
 
                     Nothing ->
@@ -338,22 +378,23 @@ dataTable config headers rows =
         ]
 
 
-{-| The plot with its axes. It is a picture (`role="img"`) unless its categories
-are buttons (`onSelect`): then it is a group, so that the buttons are reachable.
+{-| The plot with its axes. It is a picture (`role="img"`) unless it holds something
+to reach: keys (`Klar.Chart.Keys`, two categories or more) or buttons (`onSelect`).
+Then it is a group, so that they are reachable.
 -}
-plotFrame : Config msg -> Int -> Int -> String -> Html msg -> List (Html msg) -> List (Html msg) -> Html msg
-plotFrame config heightPx gutterPx label plot yLabels xLabels =
+plotFrame : Config msg -> Keys -> Int -> Int -> String -> Html msg -> List (Html msg) -> List (Html msg) -> Html msg
+plotFrame config k heightPx gutterPx label plot yLabels xLabels =
     Html.div
         [ Internal.cls [ "klar-chart__frame" ]
         , Internal.styleVars [ ( "--klar-chart-h", Internal.px heightPx ), ( "--klar-chart-gutter", Internal.px gutterPx ) ]
         , Attr.attribute "role"
-            (if selectable config then
+            (if k.on || selectable config then
                 "group"
 
              else
                 "img"
             )
-        , Attr.attribute "aria-label" label
+        , Attr.attribute "aria-label" (Keys.frameLabel config k label)
         ]
         [ Html.div [ Internal.cls [ "klar-chart__y" ], Attr.attribute "aria-hidden" "true" ] yLabels
         , plot
@@ -399,7 +440,7 @@ xTick center text =
 legendIfWanted : Config msg -> String -> Prepared -> Html msg
 legendIfWanted config shape prepared =
     if showLegend config (List.length prepared.series) then
-        legendView shape (List.map (\s -> { label = s.name, cls = s.cls, detail = "", dashed = s.dashed, select = Nothing }) prepared.series)
+        legendView config.id shape (List.map (\s -> { label = s.name, cls = s.cls, detail = "", dashed = s.dashed, select = Nothing }) prepared.series)
 
     else
         Html.text ""

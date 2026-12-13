@@ -11,6 +11,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
 import Klar.Chart.Config exposing (configure, heightOf)
+import Klar.Chart.Keys as Keys exposing (Keys)
 import Klar.Chart.Numbers exposing (formatLabel, formatValue, pct)
 import Klar.Chart.Preparation exposing (labelledIndexes)
 import Klar.Chart.Shared exposing (dataTable, header, plotFrame, shell, withState, xLabel)
@@ -180,7 +181,11 @@ heatmapBody config (Grid value) =
                         Nothing ->
                             Html.span [ Internal.cls [ "klar-chart__cell", "klar-chart__cell--gap" ] ] []
             in
-            cellElement config columnCount columnIndex (rowIndex * columnCount + columnIndex) tip inner
+            cellElement config keys columnCount columnIndex (rowIndex * columnCount + columnIndex) tip inner
+
+        -- the arrow keys walk the cells row by row
+        keys =
+            Keys.keys config "heatmap" (rowCount * columnCount) (\() -> value.columns ++ List.concat rows)
 
         cells =
             value.rows
@@ -265,6 +270,7 @@ heatmapBody config (Grid value) =
         []
         [ header config
         , plotFrame config
+            keys
             (heightOf config 220)
             gutter
             (gridSummaryLine config rowCount columnCount)
@@ -280,29 +286,42 @@ heatmapBody config (Grid value) =
 `onSelect`, otherwise a plain element with a native tooltip. The tooltip of a cell
 in the first or last third of its row is aligned with the start or the end.
 -}
-cellElement : Config msg -> Int -> Int -> Int -> String -> Html msg -> Html msg
-cellElement config columnCount columnIndex flatIndex tip inner =
-    case config.onSelect of
-        Just toMsg ->
-            Html.button
-                [ Attr.type_ "button"
-                , Internal.cls
-                    [ "klar-chart__slot"
-                    , "klar-chart__slot--button"
-                    , if 3 * columnIndex < columnCount - 1 then
-                        "klar-chart__slot--tip-start"
+cellElement : Config msg -> Keys -> Int -> Int -> Int -> String -> Html msg -> Html msg
+cellElement config keys columnCount columnIndex flatIndex tip inner =
+    let
+        align =
+            if 3 * columnIndex < columnCount - 1 then
+                "klar-chart__slot--tip-start"
 
-                      else if 3 * columnIndex > 2 * (columnCount - 1) then
-                        "klar-chart__slot--tip-end"
+            else if 3 * columnIndex > 2 * (columnCount - 1) then
+                "klar-chart__slot--tip-end"
 
-                      else
-                        ""
-                    ]
-                , Events.onClick (toMsg flatIndex)
-                , Attr.attribute "aria-label" tip
-                , Attr.attribute "data-tip" tip
-                ]
-                [ inner ]
+            else
+                ""
+    in
+    Keys.keyed keys tip (Maybe.map (\toMsg -> toMsg flatIndex) config.onSelect) <|
+        case config.onSelect of
+            Just toMsg ->
+                Html.button
+                    ([ Attr.type_ "button"
+                     , Internal.cls [ "klar-chart__slot", "klar-chart__slot--button", align ]
+                     , Events.onClick (toMsg flatIndex)
+                     , Attr.attribute "aria-label" tip
+                     , Attr.attribute "data-tip" tip
+                     ]
+                        ++ Keys.slotAttributes keys
+                    )
+                    [ inner ]
 
-        Nothing ->
-            Html.div [ Internal.cls [ "klar-chart__slot" ], Attr.title tip ] [ inner ]
+            Nothing ->
+                if keys.on then
+                    Html.div
+                        [ Internal.cls [ "klar-chart__slot", align ]
+                        , Attr.title tip
+                        , Attr.attribute "data-keytip" tip
+                        , Attr.attribute "aria-hidden" "true"
+                        ]
+                        [ inner ]
+
+                else
+                    Html.div [ Internal.cls [ "klar-chart__slot" ], Attr.title tip ] [ inner ]

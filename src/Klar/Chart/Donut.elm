@@ -175,13 +175,13 @@ donutBody config slices total =
                     ]
                 ]
             , if Maybe.withDefault True config.legend then
-                legendView "bar" legendItems
+                legendView config.id "bar" legendItems
 
               else if selectable config then
                 -- hideLegend with onSelect: the legend buttons are the only
                 -- keyboard path to the slices, so they stay, out of sight until
                 -- one of them has the focus.
-                Html.div [ Internal.cls [ "klar-chart__legend-hidden" ] ] [ legendView "bar" legendItems ]
+                Html.div [ Internal.cls [ "klar-chart__legend-hidden" ] ] [ legendView config.id "bar" legendItems ]
 
               else
                 Html.text ""

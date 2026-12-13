@@ -7,6 +7,7 @@ import Array exposing (Array)
 import Html exposing (Html)
 import Klar.Chart.Axis exposing (axisFor, buildAxis, niceNum, verticalTicks, widen, xPos, yPos)
 import Klar.Chart.Config exposing (area, ariaLabel, categories, centerCaption, centerLabel, configure, dates, description, emptyText, height, heightOf, hideLegend, horizontal, id, includeZero, legend, locale, maxLabels, onRetry, onSelect, pointsOnHover, range, selectable, settings, showLegend, stacked, thresholds, title, tone, unit, valueFormat, valueLabels, width, yMax, yMin, zoneToneFor)
+import Klar.Chart.Keys as Keys exposing (Keys)
 import Klar.Chart.Masks exposing (maskUrl, polygonShape, polylineShape, ringPolygon)
 import Klar.Chart.Numbers exposing (compact, dropTrailingZeros, firstJust, formatLabel, formatTick, formatValue, isWhole, missingOr, num, pct, percentText, roundTo, sanitize, smartFormat, stepDecimals, tickGutter, trimFraction)
 import Klar.Chart.Preparation exposing (Placement, barTableRows, barTip, categoryAt, hasAnyValue, horizontalHeight, labelledIndexes, piecesOf, placement, prepare, runs, shortAt, slotTip, tableRows, tickRoom, timeBridges, timeRuns, valueAt, xAtIndex)
@@ -73,16 +74,20 @@ lineBody config prepared =
 
         label =
             summaryLine config t.line (List.length prepared.series) n
+
+        keys =
+            Keys.keys config "line" n (\() -> List.map (slotTip config prepared) (List.range 0 (n - 1)))
     in
     shell config
         "line"
         []
         [ header config
         , plotFrame config
+            keys
             (heightOf config 220)
             (tickGutter config axis)
             label
-            (linePlot config axis prepared placed showPoints)
+            (linePlot config keys axis prepared placed showPoints)
             yLabels
             xLabels
         , legendIfWanted config "line" prepared
@@ -92,8 +97,8 @@ lineBody config prepared =
         ]
 
 
-linePlot : Config msg -> Axis -> Prepared -> Maybe Placement -> Bool -> Html msg
-linePlot config axis prepared placed showPoints =
+linePlot : Config msg -> Keys -> Axis -> Prepared -> Maybe Placement -> Bool -> Html msg
+linePlot config keys axis prepared placed showPoints =
     let
         n =
             prepared.n
@@ -190,6 +195,7 @@ linePlot config axis prepared placed showPoints =
 
         slot i =
             categoryElementAt config
+                keys
                 prepared.n
                 (case placed of
                     Just p ->

@@ -51,6 +51,7 @@ texts loc =
     , high = pick "høyest" "high"
     , last = pick "siste" "last"
     , noValue = pick "Ingen verdi" "No value"
+    , keysHint = pick "Piltastene flytter, Enter velger" "Arrow keys move, Enter selects"
     }
 
 

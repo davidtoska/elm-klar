@@ -8,6 +8,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.Chart.Axis exposing (axisFor, buildAxis, niceNum, verticalTicks, widen, xPos, yPos)
 import Klar.Chart.Config exposing (area, ariaLabel, categories, centerCaption, centerLabel, configure, dates, description, emptyText, height, heightOf, hideLegend, horizontal, id, includeZero, legend, locale, maxLabels, onRetry, onSelect, pointsOnHover, range, selectable, settings, showLegend, stacked, thresholds, title, tone, unit, valueFormat, valueLabels, width, yMax, yMin, zoneToneFor)
+import Klar.Chart.Keys as Keys exposing (Keys)
 import Klar.Chart.Numbers exposing (compact, dropTrailingZeros, firstJust, formatLabel, formatTick, formatValue, isWhole, missingOr, num, pct, percentText, roundTo, sanitize, smartFormat, stepDecimals, tickGutter, trimFraction)
 import Klar.Chart.Preparation exposing (Placement, barTableRows, barTip, categoryAt, hasAnyValue, horizontalHeight, labelledIndexes, piecesOf, placement, prepare, runs, shortAt, slotTip, tableRows, tickRoom, valueAt, xAtIndex)
 import Klar.Chart.Shared exposing (categoryElementAt, dataTable, gridLine, header, legendIfWanted, legendView, maskLayer, plotFrame, shell, slotAt, stateOf, withState, withStateInside, xLabel, xTick, yLabel)
@@ -90,6 +91,9 @@ barBody config prepared =
         label =
             summaryLine config t.bar (List.length prepared.series) n
 
+        keys =
+            Keys.keys config "bar" n (\() -> List.map (barTip config prepared) (List.range 0 (n - 1)))
+
         -- dates that are not evenly spaced sit at their true place (vertical bars only)
         placed =
             if config.horizontal then
@@ -171,10 +175,11 @@ barBody config prepared =
         []
         [ header config
         , plotFrame config
+            keys
             heightPx
             gutter
             label
-            (barPlot config axis prepared placed)
+            (barPlot config keys axis prepared placed)
             yLabels
             xLabels
         , legendIfWanted config "bar" prepared
@@ -184,8 +189,8 @@ barBody config prepared =
         ]
 
 
-barPlot : Config msg -> Axis -> Prepared -> Maybe Placement -> Html msg
-barPlot config axis prepared placed =
+barPlot : Config msg -> Keys -> Axis -> Prepared -> Maybe Placement -> Html msg
+barPlot config keys axis prepared placed =
     let
         n =
             prepared.n
@@ -379,6 +384,7 @@ barPlot config axis prepared placed =
                                 )
             in
             categoryElementAt config
+                keys
                 prepared.n
                 (case placed of
                     Just p ->

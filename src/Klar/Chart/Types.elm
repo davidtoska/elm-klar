@@ -159,6 +159,7 @@ type alias Texts =
     , high : String
     , last : String
     , noValue : String
+    , keysHint : String
     }
 
 

@@ -15,6 +15,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.Chart.Axis exposing (axisFor, secondaryAxisFor, verticalTicks, yPos)
 import Klar.Chart.Config exposing (configure, heightOf, selectable, showLegend)
+import Klar.Chart.Keys as Keys exposing (Keys)
 import Klar.Chart.Masks exposing (maskUrl, polylineShape)
 import Klar.Chart.Numbers exposing (formatTick, formatValue, num, pct)
 import Klar.Chart.Preparation exposing (categoryAt, hasAnyValue, labelledIndexes, prepare, runs, shortAt, valueAt)
@@ -246,8 +247,11 @@ comboBody config roles prepared =
         label =
             summaryLine config t.combo (List.length prepared.series) n
 
+        keys =
+            Keys.keys config "combo" n (\() -> List.map tipOf (List.range 0 (n - 1)))
+
         plot =
-            comboPlot config n entries leftAxis axisOf tipOf
+            comboPlot config keys n entries leftAxis axisOf tipOf
 
         leftGutter =
             gutterOf (List.map (\tick -> leftTick tick) leftAxis.ticks)
@@ -255,10 +259,11 @@ comboBody config roles prepared =
         frame =
             case rightAxis of
                 Nothing ->
-                    comboFrame config heightPx leftGutter Nothing label plot leftLabels [] xLabels
+                    comboFrame config keys heightPx leftGutter Nothing label plot leftLabels [] xLabels
 
                 Just axis ->
                     comboFrame config
+                        keys
                         heightPx
                         leftGutter
                         (Just (gutterOf (List.map (secondaryTick axis) axis.ticks)))
@@ -285,8 +290,8 @@ comboBody config roles prepared =
 {-| The plot frame of `plotFrame` with a third column for the right-hand axis
 when there is one.
 -}
-comboFrame : Config msg -> Int -> Int -> Maybe Int -> String -> Html msg -> List (Html msg) -> List (Html msg) -> List (Html msg) -> Html msg
-comboFrame config heightPx leftGutter rightGutter label plot leftLabels rightLabels xLabels =
+comboFrame : Config msg -> Keys -> Int -> Int -> Maybe Int -> String -> Html msg -> List (Html msg) -> List (Html msg) -> List (Html msg) -> Html msg
+comboFrame config keys heightPx leftGutter rightGutter label plot leftLabels rightLabels xLabels =
     Html.div
         [ Internal.cls
             [ "klar-chart__frame"
@@ -307,13 +312,13 @@ comboFrame config heightPx leftGutter rightGutter label plot leftLabels rightLab
                    )
             )
         , Attr.attribute "role"
-            (if selectable config then
+            (if keys.on || selectable config then
                 "group"
 
              else
                 "img"
             )
-        , Attr.attribute "aria-label" label
+        , Attr.attribute "aria-label" (Keys.frameLabel config keys label)
         ]
         ([ Html.div [ Internal.cls [ "klar-chart__y" ], Attr.attribute "aria-hidden" "true" ] leftLabels
          , plot
@@ -361,8 +366,8 @@ legendOf entries =
         )
 
 
-comboPlot : Config msg -> Int -> List Entry -> Axis -> (Entry -> Axis) -> (Int -> String) -> Html msg
-comboPlot config n entries leftAxis axisOf tipOf =
+comboPlot : Config msg -> Keys -> Int -> List Entry -> Axis -> (Entry -> Axis) -> (Int -> String) -> Html msg
+comboPlot config keys n entries leftAxis axisOf tipOf =
     let
         barEntries =
             List.filter (\e -> e.role.bars) entries
@@ -441,6 +446,7 @@ comboPlot config n entries leftAxis axisOf tipOf =
 
         slot i =
             categoryElement config
+                keys
                 n
                 i
                 (tipOf i)

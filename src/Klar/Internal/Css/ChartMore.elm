@@ -1,6 +1,7 @@
 module Klar.Internal.Css.ChartMore exposing (css)
 
-{-| The rules of the combo, scatter and heat map charts, part of the stylesheet of the
+{-| The rules of the combo, scatter and heat map charts and of the keyboard path of
+every chart (`Klar.Chart.Keys`), part of the stylesheet of the
 package. Edit the CSS here; `Klar.Internal.Css` puts the parts together in order.
 -}
 
@@ -129,5 +130,110 @@ css =
   right: auto;
   left: 0;
   text-align: left;
+}
+
+/* ==========================================================================
+   The keyboard path of every chart (Klar.Chart.Keys): one hidden radio before
+   each category, point, cell or legend button; one Tab stop per plot, the arrow
+   keys move from radio to radio. The radio with the keyboard focus draws the
+   slot after it as a hovered one: wash, guide line, quiet points, focus ring and
+   tooltip (data-tip). The wrapper has no box, so the slot keeps its grid cell.
+   ========================================================================== */
+
+.klar-chart__keyed { display: contents; }
+
+/* Out of flow at its static place, invisible and never hit by the pointer. */
+.klar-chart__key {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  opacity: 0;
+  pointer-events: none;
+  appearance: none;
+}
+
+.klar-chart__key:focus-visible + .klar-chart__slot {
+  z-index: 1;
+  outline: 2px solid var(--klar-focus-color);
+  outline-offset: -2px;
+  background: var(--klar-chart-hover);
+}
+
+.klar-chart__slots:not(.klar-chart__bars) .klar-chart__key:focus-visible + .klar-chart__slot::before { opacity: 1; }
+.klar-chart__key:focus-visible + .klar-chart__slot .klar-chart__point--quiet { opacity: 1; }
+
+/* The tip is data-keytip on a plain slot and data-tip on a button slot. display: the
+   generic [data-tip]::after of the tooltips (Overlay.elm) is hidden until hover or
+   focus of its own element. No animation: the tip follows the keys. */
+.klar-chart__key:focus-visible + .klar-chart__slot::after {
+  content: attr(data-keytip);
+  display: block;
+  position: absolute;
+  bottom: calc(100% + var(--klar-space-1));
+  left: 50%;
+  z-index: var(--klar-z-tooltip);
+  width: max-content;
+  max-width: calc(5 * var(--klar-space-12));
+  padding: var(--klar-space-1) var(--klar-space-2);
+  border-radius: var(--klar-radius-sm);
+  background: var(--klar-text);
+  color: var(--klar-surface);
+  font-size: var(--klar-text-xs);
+  line-height: 1.4;
+  text-align: start;
+  white-space: pre-line;
+  pointer-events: none;
+  translate: -50% 0;
+}
+
+.klar-chart__key:focus-visible + .klar-chart__slot--button::after { content: attr(data-tip); }
+
+.klar-chart__key:focus-visible + .klar-chart__slot--tip-start::after {
+  left: 0;
+  translate: none;
+}
+
+.klar-chart__key:focus-visible + .klar-chart__slot--tip-end::after {
+  left: auto;
+  right: 0;
+  translate: none;
+}
+
+.klar-chart__plot--horizontal .klar-chart__key:focus-visible + .klar-chart__slot::after {
+  bottom: auto;
+  top: 50%;
+  left: auto;
+  right: var(--klar-space-1);
+  translate: 0 -50%;
+}
+
+/* A heat map cell keeps its color: the ring is drawn inside the cell, as on hover. */
+.klar-chart--heatmap .klar-chart__key:focus-visible + .klar-chart__slot { background: transparent; }
+
+.klar-chart--heatmap .klar-chart__key:focus-visible + .klar-chart__slot .klar-chart__cell {
+  box-shadow: inset 0 0 0 2px var(--klar-text);
+}
+
+.klar-chart__key:focus-visible + .klar-chart__legend-item--button {
+  outline: 2px solid var(--klar-focus-color);
+  outline-offset: 0;
+  background: var(--klar-chart-hover);
+}
+
+@media (forced-colors: active) {
+  .klar-chart__key:focus-visible + .klar-chart__slot,
+  .klar-chart__key:focus-visible + .klar-chart__legend-item--button {
+    outline: 2px solid Highlight;
+  }
+
+  .klar-chart__key:focus-visible + .klar-chart__slot::after {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
 }
 """

@@ -83,8 +83,28 @@ gauge and a meter are a `role="meter"` with their value, minimum and maximum. A
 sparkline is an image labelled with its `ariaLabel` and a summary of its numbers
 ("7 points, low 3, high 12, last 12"). Native tooltips (`title`) show the values
 on hover. Tooltips enhance, they never gate. With `onSelect` every category (and
-every legend item of a donut) is a button: it can be clicked, reached with Tab and
-read aloud, and it shows its values in a tooltip on hover and on keyboard focus.
+every legend item of a donut) is also a button that can be clicked.
+
+**Keyboard.** A line, bar, combo, scatter or heat map chart with two categories
+(points, cells) or more is one Tab stop. The arrow keys walk its categories from
+left to right (a scatter's points in the order given, series by series; a heat
+map's cells row by row) and wrap from the last to the first. The category under
+the keyboard is drawn as on hover, with its tooltip, and a screen reader reads its
+values ("Mar. Revenue: 12. Cost: 8, 3 of 12"). Enter or Space sends `onSelect` for
+it; the arrow keys never do. The legend buttons of a donut with `onSelect` work the
+same way. This needs no state in your model: each category has a hidden native
+radio button, and the browser keeps the cursor. That cursor (the radio a screen
+reader calls "checked") is only where the keyboard is, not your application's
+selection: show a selection yourself, from the message `onSelect` sends. With
+`onSelect` the plot's label ends in a hint ("Arrow keys move, Enter selects"); a
+held Enter sends the message once. Each button stays reachable for a screen
+reader's browse mode and touch, which click it. The arrow keys follow the
+browser's radio order, so a right-to-left page gets the browser's own direction.
+Home and End do not move; a chart with one category has no keyboard stop of its
+own. Give a chart an `id`
+when another chart on the page shows exactly the same data, so that their keys
+stay apart. A chart is interactive content: do not put it inside a clickable card
+(a radio fires a click on each arrow key, and that click bubbles).
 
 Series get the colors of an eight-color palette in the order you give them, and
 the palette starts over after eight. Use `withSlot` to pin a series to a slot,
@@ -417,8 +437,8 @@ area =
     fromCoreAttribute Config.area
 
 
-{-| Shows the markers of a line chart only while the pointer (or the keyboard
-focus, see `onSelect`) is on a category, for a calm line through many points. By
+{-| Shows the markers of a line chart only while the pointer (or the keyboard,
+see the module's **Keyboard** note) is on a category, for a calm line through many points. By
 default every point has a marker for up to 40 categories, and beyond that markers
 are shown on hover only. The markers of a `dashed` series are always on hover only.
 -}
@@ -466,8 +486,8 @@ legend =
 or slices are named in some other way (a title that says it, a table next to it).
 Without the legend of a donut the slices are only named in the tooltips and in
 the hidden data table. A donut with `onSelect` keeps its legend buttons, because
-they are the keyboard path to the slices: out of sight until one of them has the
-keyboard focus.
+they are the keyboard path to the slices: out of sight until the keyboard is on
+one of them.
 -}
 hideLegend : Attribute msg
 hideLegend =
@@ -570,11 +590,12 @@ orders".
     Chart.bar [ Chart.categories warehouses, Chart.onSelect WarehousePicked ]
         [ Chart.series "Late orders" [ 12, 4, 9 ] ]
 
-Each category is a button in the tab order, named by its values ("Oslo. Late
-orders: 12"), with a visible focus ring and a tooltip that shows its values on
-hover and on keyboard focus. A donut's slices take the click, and its legend items
-are the buttons that the keyboard reaches. The "Other" slice of a donut with more
-than eight slices sends nothing. Without `onSelect` the chart is a picture.
+Each category is a button with a tooltip that shows its values on hover. The
+keyboard reaches the categories through the chart's one Tab stop (see the module's
+**Keyboard** note): the arrow keys move, Enter or Space sends this message. A
+donut's slices take the click, and its legend items are what the keyboard walks.
+The "Other" slice of a donut with more than eight slices sends nothing. A chart
+with a single category keeps that category's button in the Tab order.
 
 -}
 onSelect : (Int -> msg) -> Attribute msg
@@ -775,7 +796,7 @@ the `Data`.
         )
 
 The chart keeps the same elements around it in every state with data, so the
-keyboard focus on a category (`onSelect`) survives a refresh. Give it an `id`
+keyboard focus on a category survives a refresh. Give it an `id`
 to move focus there with `Klar.focus` when "Try again" goes away.
 
 -}

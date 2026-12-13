@@ -927,7 +927,8 @@ expectName chart attributes name =
     inside (chart.render attributes)
         |> Expect.all
             [ Query.find [ Selector.tag "caption" ] >> Query.has [ Selector.exactText name ]
-            , Query.find [ role "img" ] >> Query.has [ Selector.attribute (Attr.attribute "aria-label" (chart.summary name)) ]
+            , -- the frame is an img, or a group when it holds the keyboard cursor
+              Query.findAll [ Selector.attribute (Attr.attribute "aria-label" (chart.summary name)) ] >> Query.count (Expect.equal 1)
             ]
 
 

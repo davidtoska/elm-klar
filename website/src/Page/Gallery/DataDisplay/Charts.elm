@@ -301,7 +301,7 @@ barExamples playground locale model =
     [ Doc.configuredExample playground
         [ "Chart" ]
         { title = "Grouped bar chart, with a click on a warehouse"
-        , description = Just "Bars are 24 pixels wide at most, and rounded only at the end away from the axis. With Chart.onSelect every warehouse is a button: click it, or Tab to it (its values show in a tooltip) and press Enter."
+        , description = Just "Bars are 24 pixels wide at most, and rounded only at the end away from the axis. With Chart.onSelect every warehouse is a button: click it, or Tab to the chart, move with the arrow keys (the values show in a tooltip and a screen reader reads them) and press Enter. The whole chart is one Tab stop, and the arrow keys never select."
         , code = Just """Chart.bar
     [ Chart.title "Orders per warehouse"
     , Chart.categories warehouses
@@ -754,7 +754,7 @@ scatterExamples playground locale =
     [ Doc.configuredExample playground
         [ "Chart" ]
         { title = "Scatter chart"
-        , description = Just "Chart.scatter puts every point at its x and y on two numeric axes. Points are a little transparent so that overlapping points can be told apart; every point series has its own color and a legend entry. xAxisLabel and yAxisLabel title the axes and head the columns of the hidden data table."
+        , description = Just "Chart.scatter puts every point at its x and y on two numeric axes. Points are a little transparent so that overlapping points can be told apart; every point series has its own color and a legend entry. xAxisLabel and yAxisLabel title the axes and head the columns of the hidden data table. Tab to the chart and the arrow keys walk the points in the order given, each with its tooltip."
         , code = Just """Chart.scatter
     [ Chart.title "Orders against distance"
     , Chart.xAxisLabel "Distance (km)"
@@ -838,7 +838,7 @@ heatmapExamples playground locale =
     [ Doc.configuredExample playground
         [ "Chart" ]
         { title = "Heat map: load by weekday and hour"
-        , description = Just "Chart.heatmap colors every cell by its value, darker for more, in seven steps with a legend bar. A cell that is Nothing has no measurement and is drawn hatched (the weekend nights here). Hold the pointer over a cell, or Tab to it, to read it."
+        , description = Just "Chart.heatmap colors every cell by its value, darker for more, in seven steps with a legend bar. A cell that is Nothing has no measurement and is drawn hatched (the weekend nights here). Hold the pointer over a cell, or Tab to the map and walk its cells row by row with the arrow keys, to read it."
         , code = Just """Chart.heatmap [ Chart.title "Dock load", Chart.valueFormat percent ]
     (Chart.grid
         { rows = [ "Mon", "Tue" ]
