@@ -727,8 +727,8 @@ isInvalidReport report =
 
 
 {-| The text of the queue's one live region. It follows the state of the queue, so it is
-spoken when it changes: one failure with its reason, several as their count and file
-names (so a new failure always changes the text and its file is named), else the
+spoken when it changes: one failure with its reason, several as their count and the
+first three file names (so a new failure always changes the text), else the
 latest invalid progress report, else "all completed". Progress ticks are never said.
 -}
 announcement : Locale -> List (Upload id) -> String

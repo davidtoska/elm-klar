@@ -1469,6 +1469,7 @@ view attributes content =
          , Internal.attrIf (isJust config.shortcuts) (Attr.tabindex -1)
          ]
             ++ strayDropGuard config.onStrayDrop
+            ++ tipsBack config.fromState
         )
         (layer.watch
             [ Html.div
@@ -1521,12 +1522,30 @@ shortcuts still see it.
 tipKeys : StateParts msg -> List (Html.Attribute msg)
 tipKeys parts =
     if parts.tipsHidden then
-        [ Event.on "mousemove" (Decode.succeed (parts.onTipsHidden False))
-        , Event.on "focusin" (Decode.succeed (parts.onTipsHidden False))
-        ]
+        []
 
     else
         [ Event.preventDefaultOn "keydown" (unusedEscape (parts.onTipsHidden True) |> Decode.map (\( msg, _ ) -> ( msg, False ))) ]
+
+
+{-| On the root, so that a pointer or focus move in a dialog or the open drawer
+(outside the chrome, or with the chrome's keys taken by the drawer) shows the tips
+again too.
+-}
+tipsBack : Maybe (StateParts msg) -> List (Html.Attribute msg)
+tipsBack fromState =
+    case fromState of
+        Just parts ->
+            if parts.tipsHidden then
+                [ Event.on "mousemove" (Decode.succeed (parts.onTipsHidden False))
+                , Event.on "focusin" (Decode.succeed (parts.onTipsHidden False))
+                ]
+
+            else
+                []
+
+        Nothing ->
+            []
 
 
 {-| An Escape that nothing inside used: a control that handles Escape itself (a field

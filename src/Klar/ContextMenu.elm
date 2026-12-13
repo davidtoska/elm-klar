@@ -425,13 +425,19 @@ it lets the box take focus back when the menu closes.
 area : (Msg a -> msg) -> State a -> { id : String, target : a } -> List (Html msg) -> Html msg
 area toMsg (State state) options children =
     let
-        armed =
-            case state.press of
-                Just press ->
-                    press.armed && press.what == options.target
+        pressOnThis =
+            state.press
+                |> Maybe.andThen
+                    (\press ->
+                        if press.what == options.target then
+                            Just press
 
-                Nothing ->
-                    False
+                        else
+                            Nothing
+                    )
+
+        armed =
+            Maybe.map .armed pressOnThis == Just True
     in
     Html.div
         (Internal.classes
@@ -441,8 +447,9 @@ area toMsg (State state) options children =
             :: Attr.id options.id
             :: Attr.tabindex 0
             :: Attr.attribute "aria-keyshortcuts" "Shift+F10"
-            -- the finger that lifts from a long press opens the menu, not a click
-            :: Internal.attrIf armed (Event.preventDefaultOn "touchend" (Decode.succeed ( toMsg Noop, True )))
+            -- the finger that lifts from a long press opens the menu, not a click; told
+            -- by the time of the press, since the armed state may not be drawn yet
+            :: Internal.attrMaybe (\press -> Event.preventDefaultOn "touchend" (heldSince press.stamp (toMsg Noop))) pressOnThis
             :: attrs toMsg options.target
         )
         children
@@ -495,6 +502,21 @@ Radix and Fluent: a little longer than a tap, shorter than the system callout).
 longPress : Float
 longPress =
     550
+
+
+{-| A touchend that comes a long press after the press began.
+-}
+heldSince : Float -> msg -> Decoder ( msg, Bool )
+heldSince stamp msg =
+    Decode.field "timeStamp" Decode.float
+        |> Decode.andThen
+            (\now ->
+                if now - stamp >= longPress then
+                    Decode.succeed ( msg, True )
+
+                else
+                    Decode.fail "a tap"
+            )
 
 
 {-| How far, in pixels, a held finger may move and still open the menu; more is a

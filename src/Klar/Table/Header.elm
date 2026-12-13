@@ -14,8 +14,8 @@ they are drawn, pinned ones included. The keys on the resize handle keep resizin
 The column menu trigger (`Table.columnMenu`) follows the same `tabindex`: Tab
 reaches it after the other controls of the current column. Its arrow keys belong to
 the menu (ArrowDown opens it), so the arrows move between columns from the sort and
-filter buttons; a column whose only control is its menu is reached by the arrows
-through its trigger.
+filter buttons; a column whose only control is its menu keeps its trigger as a Tab
+stop of its own, since nothing there could take the arrows on.
 
 -}
 
@@ -151,9 +151,6 @@ headTarget ctx col =
 
     else if ctx.config.resizable then
         Just (resizeDomId ctx.model.id col.id)
-
-    else if ctx.config.columnMenu then
-        Just (Menu.triggerId (Menu.init (columnMenuDomId ctx.model.id col.id)))
 
     else
         Nothing
@@ -447,7 +444,15 @@ viewColumnMenu ctx index col =
         , Menu.trigger
             [ Button.small
             , Button.htmlAttrs
-                [ Attr.tabindex (Roving.tabIndex (headGroup ctx) col.id)
+                [ -- a column whose only control is its menu is no arrow target (the
+                  -- trigger's arrows open the menu), so its trigger keeps a stop of its own
+                  Attr.tabindex
+                    (if headTarget ctx col == Nothing then
+                        0
+
+                     else
+                        Roving.tabIndex (headGroup ctx) col.id
+                    )
                 , Event.on "focus" (Decode.succeed (ctx.toMsg (HeadFocused col.id)))
                 ]
             ]
