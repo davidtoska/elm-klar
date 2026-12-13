@@ -129,7 +129,7 @@ the header and the bulk bar speak of all the matching rows.
 -}
 isLongClientTable : Ctx row msg -> Bool
 isLongClientTable ctx =
-    ctx.config.virtual && ctx.config.server == Nothing
+    ctx.config.virtual && ctx.config.server == Nothing && not (isBlockTable ctx)
 
 
 {-| The keys of the matching rows that can be selected. It goes through every

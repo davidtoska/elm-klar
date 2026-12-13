@@ -266,13 +266,13 @@ virtual =
 
 
 {-| A server table that scrolls over blocks of rows the application loads as they
-come into view (T416; not exposed until the drawing of missing rows is done). It
-draws the rows in view only, has no pagination, and its rows come from the blocks
-(`remote` and `server` are not used).
+come into view (`Klar.Table.serverScroll`). It draws the rows in view only, has
+no pagination, and its rows come from the blocks (`remote` is not used and
+`server` is turned off, whichever comes first).
 -}
 serverScroll : Blocks row -> Attribute id row msg
 serverScroll value =
-    Attribute (\config -> { config | blocks = Just value, virtual = True, paged = False })
+    Attribute (\config -> { config | blocks = Just value, server = Nothing, virtual = True, paged = False })
 
 
 {-| Groups the rows of a client table by the text of a column, one level

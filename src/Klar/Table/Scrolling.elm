@@ -6,8 +6,8 @@ module Klar.Table.Scrolling exposing
     , restWindow
     )
 
-{-| The application's side of a server table that scrolls over blocks (T416, not
-exposed yet; design in `.autobuild/T416-survey.md`). The application keeps the
+{-| The application's side of a server table that scrolls over blocks, exposed by
+`Klar.Table` (`serverScroll`, `blockRequests`, `gotBlock`). The application keeps the
 `Blocks` beside the table's `State`, asks `blockRequests` after every table message
 and every answer, sends each request to its server and hands the answer to
 `gotBlock`.
@@ -30,7 +30,7 @@ import Klar.Table.Window exposing (defaultVirtualHeight, headPx, rowPx, virtualW
 
 
 {-| A block to ask the server for: the query of the table (its search, sort and
-filters; `page` is 1 and `pageSize` the block size, to be ignored by the server),
+filters; its `page` and `pageSize` are to be ignored by the server),
 the first row of the block from 0, how many rows, and the ticket the answer is
 taken with.
 -}

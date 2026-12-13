@@ -12,7 +12,7 @@ import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Table.DomIds exposing (bulkDomId)
 import Klar.Table.Export exposing (viewExportMenu)
-import Klar.Table.Selection exposing (everyRowCanBeSelected, isPicked, selectableCount, selectableKeys, selectionTotal)
+import Klar.Table.Selection exposing (everyRowCanBeSelected, isBlockTable, isPicked, selectableCount, selectableKeys, selectionTotal)
 import Klar.Table.Types exposing (Ctx, Msg(..), Picked(..), Popup(..))
 import Set exposing (Set)
 
@@ -29,8 +29,9 @@ viewBulkBar ctx =
         allPageSelected =
             not (List.isEmpty ctx.pageKeys) && List.all (isPicked ctx.model.selection) ctx.pageKeys
 
+        -- a server table that scrolls over blocks has only some rows: as in server mode
         clientMode =
-            ctx.config.server == Nothing
+            ctx.config.server == Nothing && not (isBlockTable ctx)
 
         -- client mode: what "select all N matching" selects (matching rows that are not disabled)
         selectableTotal =
@@ -62,6 +63,14 @@ viewBulkBar ctx =
         -- or filter took away. Either way the count in the bar is not a
         -- surprise when a bulk action then acts on all of them.
         hiddenCount =
+            -- a block table has only some of its rows: none is said to be out of sight
+            if isBlockTable ctx then
+                0
+
+            else
+                hiddenOutOfSight
+
+        hiddenOutOfSight =
             case ( ctx.model.selection, ctx.config.server, ctx.config.rowId ) of
                 ( Picked keys, Nothing, Just toId ) ->
                     if Set.isEmpty keys || ctx.data.total == ctx.data.available then
