@@ -594,7 +594,7 @@ update msg model =
             else
                 let
                     ( workplace, cmd ) =
-                        Workplace.update inner model.workplace
+                        Workplace.update inner (Workplace.withClock (Time.posixToMillis model.now) model.workplace)
                 in
                 ( { model | workplace = workplace }, Cmd.map (WorkplaceMsg session) cmd )
 

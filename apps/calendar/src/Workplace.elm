@@ -1,4 +1,4 @@
-module Workplace exposing (Model, Msg, init, load, update, view)
+module Workplace exposing (Model, Msg, init, load, update, view, withClock)
 
 {-| An independent Klar consumer: only generated public references were used.
 The server owns permissions, SQL pages, versions and approval transitions.
@@ -35,6 +35,7 @@ import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Url.Builder as Url
+import WriteKey
 
 
 type Section
@@ -127,6 +128,7 @@ type alias Model =
     , calendar : Select.State String
     , submission : Submission.State
     , lastWrite : Maybe ( String, E.Value )
+    , writeKey : WriteKey.State
     , editing : Maybe Employee
     , table : Table.State String
     , employeeTable : Table.State String
@@ -154,6 +156,7 @@ init =
     , calendar = Select.init "work-calendar"
     , submission = Submission.init "work-save"
     , lastWrite = Nothing
+    , writeKey = WriteKey.init
     , editing = Nothing
     , table = Table.init "work-tasks" |> Table.setPageSize 25
     , employeeTable = Table.init "work-employees"
@@ -199,6 +202,13 @@ busy model =
 field : String -> Model -> String
 field key model =
     Dict.get key model.draft |> Maybe.withDefault ""
+
+
+{-| The first clock reading (milliseconds) makes the keys of this page's writes unique.
+-}
+withClock : Int -> Model -> Model
+withClock millis model =
+    { model | writeKey = WriteKey.start millis model.writeKey }
 
 
 load : Model -> ( Model, Cmd Msg )
@@ -256,12 +266,15 @@ writeReady path body model =
     let
         attempt =
             Submission.begin (Ok ()) model.submission
+
+        ( writeKey, key ) =
+            WriteKey.for path body model.writeKey
     in
-    ( { model | submission = attempt.state, lastWrite = Just ( path, body ) }
+    ( { model | submission = attempt.state, lastWrite = Just ( path, body ), writeKey = writeKey }
     , Cmd.batch
         [ Cmd.map SubmissionMsg attempt.cmd
         , attempt.request
-            |> Maybe.map (\r -> Api.workplace "POST" path (Just body) (D.succeed ()) (Written r.ticket))
+            |> Maybe.map (\r -> Api.workplaceWrite key path body (D.succeed ()) (Written r.ticket))
             |> Maybe.withDefault Cmd.none
         ]
     )
@@ -445,7 +458,15 @@ update msg model =
                     Submission.finish ticket (result |> Result.map (\_ -> "Saved. Refreshing server data.") |> Result.mapError Submission.Failed) model.submission
 
                 next =
-                    { model | submission = submission }
+                    { model
+                        | submission = submission
+                        , writeKey =
+                            if Result.toMaybe result == Just () then
+                                WriteKey.confirm model.writeKey
+
+                            else
+                                model.writeKey
+                    }
 
                 ( loaded, request ) =
                     if Result.toMaybe result == Just () then

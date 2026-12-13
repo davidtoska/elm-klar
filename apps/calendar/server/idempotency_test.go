@@ -48,3 +48,23 @@ func TestIdempotentCreateReturnsFirstResult(t *testing.T) {
 	check(t, count() == before+2, "a new key writes")
 	h.keyed(primaryEvents(), bob, "req-1", eventBody("Other user"), 422)
 }
+
+func TestWorkplaceIdempotentCreateReturnsFirstResult(t *testing.T) {
+	h := host(t, filepath.Join(t.TempDir(), "work-idem.sqlite"), "", true, "")
+	bob := h.login("bob@example.com")
+	total := func() int {
+		var n int
+		if err := h.app.store.db.QueryRow("SELECT COUNT(*) FROM work_tasks").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := total()
+	first, _ := h.keyed("/api/workplace/tasks", bob, "work-1", workBody(), 200)
+	second, again := h.keyed("/api/workplace/tasks", bob, "work-1", workBody(), 200)
+	check(t, str(first["id"]) != "" && str(first["id"]) == str(second["id"]), "a repeat returns the first task")
+	check(t, again.Header.Get("Idempotent-Replay") == "true", "a repeat is marked as a replay")
+	check(t, total() == before+1, "a repeat does not create a second task")
+	h.keyed("/api/workplace/tasks", bob, "work-2", workBody(), 200)
+	check(t, total() == before+2, "a new key creates")
+}

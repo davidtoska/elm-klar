@@ -276,7 +276,27 @@ SELECT email,json_extract(record,'$.name'),'admin','Operations' FROM users ORDER
 		sendError(w, err)
 		return
 	}
+	// A create (POST) sent again with its Idempotency-Key gets the first answer.
+	scope := idempotencyScope(q)
+	key := q.r.Header.Get(idempotencyHeader)
+	if scope != "" {
+		rp, e := findReplay(tx, key, scope)
+		if e != nil {
+			sendError(w, e)
+			return
+		}
+		if rp != nil {
+			writeReplay(w, rp)
+			return
+		}
+	}
 	result, err := a.workplaceRoute(tx, q, me)
+	if err == nil && scope != "" {
+		var encoded []byte
+		if encoded, err = json.Marshal(result); err == nil {
+			err = storeReplay(tx, key, scope, http.StatusOK, append(encoded, '\n'))
+		}
+	}
 	if err == nil {
 		err = tx.Commit()
 	}

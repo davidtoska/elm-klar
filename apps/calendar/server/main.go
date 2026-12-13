@@ -68,7 +68,11 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go a.pollGoogle(ctx)
+	pollerDone := make(chan struct{})
+	go func() {
+		defer close(pollerDone)
+		a.pollGoogle(ctx)
+	}()
 	listen := *addr
 	if listen == "" {
 		listen = net.JoinHostPort("127.0.0.1", *port)
@@ -79,16 +83,23 @@ func main() {
 	}
 	fmt.Printf("Calendar on http://%s%s/\n", listener.Addr().String(), a.prefix)
 	server := &http.Server{Handler: a, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+	serverDone := make(chan struct{})
 	go func() {
+		defer close(serverDone)
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = server.Shutdown(shutdown)
 	}()
-	// Serve returns ErrServerClosed after a shutdown; the deferred db.Close then runs.
-	if err = server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	// Serve returns ErrServerClosed as soon as a shutdown starts, so wait for the
+	// in-flight requests (serverDone) and for the poller's in-flight job (it stops
+	// with ctx) before the deferred db.Close runs.
+	err = server.Serve(listener)
+	stop()
+	<-serverDone
+	<-pollerDone
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Print(err)
-		return
 	}
 }
 

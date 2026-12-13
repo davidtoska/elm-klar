@@ -31,6 +31,7 @@ module Api exposing
     , respond
     , unsubscribe
     , workplace
+    , workplaceWrite
     )
 
 {-| The requests of the calendar. Everything under `/calendar/v3` has the paths
@@ -54,6 +55,14 @@ import Url.Builder as Builder
 workplace : String -> String -> Maybe Encode.Value -> Decoder a -> (Result Problem a -> msg) -> Cmd msg
 workplace method path body decoder toMsg =
     request { method = method, url = "/api/workplace" ++ path, body = body, token = Nothing } toMsg decoder
+
+
+{-| A workplace write (POST) with its `Idempotency-Key` (see WriteKey): Save pressed
+again after a lost reply is answered with the first reply, not done twice.
+-}
+workplaceWrite : String -> String -> Encode.Value -> Decoder a -> (Result Problem a -> msg) -> Cmd msg
+workplaceWrite key path body decoder toMsg =
+    create key ("/api/workplace" ++ path) body toMsg decoder
 
 
 connection : String -> String -> Maybe Encode.Value -> Decoder a -> (Result Problem a -> msg) -> Cmd msg

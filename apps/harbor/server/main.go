@@ -46,7 +46,9 @@ func main() {
 	fmt.Printf("Harbor ready at http://%s\n", listener.Addr())
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	drained := make(chan struct{})
 	go func() {
+		defer close(drained)
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -55,4 +57,7 @@ func main() {
 	if e = server.Serve(listener); e != nil && e != http.ErrServerClosed {
 		log.Fatal(e)
 	}
+	// Serve returns when a shutdown starts; wait for the in-flight requests before the
+	// deferred database close.
+	<-drained
 }

@@ -1352,7 +1352,7 @@ update msg model =
                                 )
                                 model.uploads
                     in
-                    ( { model | uploads = uploads }, Cmd.batch [ Http.request { method = "POST", headers = [], url = "/api/uploads", body = Http.multipartBody [ Http.filePart "file" entry.file ], expect = Http.expectString (Uploaded id ticket), timeout = Just 30000, tracker = Just ("upload-" ++ choiceKey id) }, Klar.focus "upload-queue" NoOp ] )
+                    ( { model | uploads = uploads }, Cmd.batch [ Http.request { method = "POST", headers = [ Http.header "Idempotency-Key" ("upload-" ++ String.fromInt (Settings.now model.settings |> Maybe.map Time.posixToMillis |> Maybe.withDefault 0) ++ "-" ++ choiceKey id) ], url = "/api/uploads", body = Http.multipartBody [ Http.filePart "file" entry.file ], expect = Http.expectString (Uploaded id ticket), timeout = Just 30000, tracker = Just ("upload-" ++ choiceKey id) }, Klar.focus "upload-queue" NoOp ] )
 
         UploadProgress id ticket progress ->
             case progress of
