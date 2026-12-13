@@ -1334,7 +1334,7 @@ disabledUnless allowed item =
 
 orderDetail : Config.Config -> Locale -> Order -> Html Msg
 orderDetail playground locale o =
-    DescriptionList.view (Options.klarDescriptionList playground (List.concat [ Config.keep playground "DescriptionList" "columns" (DescriptionList.columns 3), Config.keep playground "DescriptionList" "density" (DescriptionList.density Theme.Compact), Config.keep playground "DescriptionList" "locale" (DescriptionList.locale locale) ]))
+    DescriptionList.view (Options.klarDescriptionList playground (List.concat [ Config.keep playground "DescriptionList" "columns" (DescriptionList.columns 3), Config.keep playground "DescriptionList" "density" (DescriptionList.density Theme.Compact), Config.keep playground "DescriptionList" "settings" (DescriptionList.settings (Settings.withLocale locale Settings.default)) ]))
         [ DescriptionList.text "Warehouse" (Sample.warehouseName o.warehouse)
         , DescriptionList.text "Created" (Format.date locale o.created)
         , DescriptionList.text "Due" (Format.dateLong locale o.due)

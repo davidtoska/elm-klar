@@ -58,7 +58,7 @@ maxChanges : Int -> Attribute msg
 maxHeight : Int -> Attribute msg
 wrapLines : Attribute msg
 showUnchangedFields : Attribute msg
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -162,7 +162,7 @@ id. It draws at most 1,000 changes and at most 500 lines of one block of changed
 and says how many it left out. The unchanged lines around the changes of a text diff are
 folded, into rows that say how many they are but do not open.
 
-    Diff.viewStatic [ Diff.locale model.locale ] entry.diff
+    Diff.viewStatic [ Diff.settings model.settings ] entry.diff
 
 A diff of lines scrolls sideways inside a box that is a tab stop and a group named by
 `ariaLabel`, not a landmark, so that an audit log of fifty entries does not add fifty
@@ -589,11 +589,12 @@ Shows the fields that did not change as well, muted, in a diff made with
 `fields`. By default only the fields that changed are shown. It has no effect on
 other diffs.
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text: the toolbar, the rows that fold unchanged
-lines, the counts and the notes. The default is `Locale.default`, which is English.
+The settings of the application (`Klar.Settings`): the language of the built-in
+text, the toolbar, the rows that fold unchanged lines, the counts and the notes.
+English by default, see [Klar.Locale](Klar.Locale.md).

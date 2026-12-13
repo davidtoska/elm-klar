@@ -700,7 +700,7 @@ bulkSection playground locale model =
                     (Options.klarBulkBar playground
                         (List.concat
                             [ Config.keep playground "BulkBar" "id" (BulkBar.id "flow-bulk")
-                            , Config.keep playground "BulkBar" "locale" (BulkBar.locale locale)
+                            , Config.keep playground "BulkBar" "settings" (BulkBar.settings (Settings.withLocale locale Settings.default))
                             , Config.keep playground "BulkBar" "itemName" (BulkBar.itemName (Locale.pick locale { en = { one = "order", other = "orders" }, nb = { one = "ordre", other = "ordrer" } }))
                             , Config.keep playground "BulkBar" "selectAllMatching" (BulkBar.selectAllMatching { total = matching, onPage = List.length pageOrders, onSelectAll = SelectEverything })
                             ]
@@ -771,7 +771,7 @@ bulkSection playground locale model =
                     )
                 , case model.outcome of
                     Just text ->
-                        Options.alertView playground (Options.klarAlert playground (List.concat [ Config.keep playground "Alert" "compact" Alert.compact, Config.keep playground "Alert" "polite" Alert.polite, Config.keep playground "Alert" "locale" (Alert.locale locale) ])) text
+                        Options.alertView playground (Options.klarAlert playground (List.concat [ Config.keep playground "Alert" "compact" Alert.compact, Config.keep playground "Alert" "polite" Alert.polite, Config.keep playground "Alert" "settings" (Alert.settings (Settings.withLocale locale Settings.default)) ])) text
 
                     Nothing ->
                         Text.caption ("Showing " ++ String.fromInt (List.length pageOrders) ++ " of " ++ Format.int locale matching ++ " matching orders.")

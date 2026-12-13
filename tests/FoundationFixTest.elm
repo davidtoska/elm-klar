@@ -29,6 +29,7 @@ import Klar.ListItem as ListItem
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Progress as Progress
 import Klar.Remote as Remote exposing (Remote(..))
+import Klar.Settings as Settings
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -731,7 +732,7 @@ avatarGroupNameTests =
         named locale count expected =
             test (expected ++ " (" ++ Locale.toCode locale ++ ")") <|
                 \_ ->
-                    Avatar.group [ Avatar.locale locale ] (List.take count people)
+                    Avatar.group [ Avatar.settings (Settings.withLocale locale Settings.default) ] (List.take count people)
                         |> has [ role "group", ariaLabel expected ]
     in
     describe "The name of an Avatar.group counts avatars, in words that fit people, organizations and systems"
@@ -751,7 +752,7 @@ avatarGroupNameTests =
                     |> howMany [ Selector.class "klar-avatar--more", role "img", ariaLabel "3 more: Alan Turing, Edsger Dijkstra, Barbara Liskov" ] 1
         , test "in Norwegian too" <|
             \_ ->
-                Avatar.group [ Avatar.maxShown 4, Avatar.locale Locale.nb ] people
+                Avatar.group [ Avatar.maxShown 4, Avatar.settings (Settings.withLocale Locale.nb Settings.default) ] people
                     |> howMany [ Selector.class "klar-avatar--more", role "img", ariaLabel "1 til: Barbara Liskov" ] 1
         ]
 

@@ -1,6 +1,6 @@
 module Klar.ContextMenu exposing
     ( view
-    , Attribute, ariaLabel, locale, settings
+    , Attribute, ariaLabel, settings
     , area, attrs
     , State, Msg, init, update, isOpen, target, openFor, close
     )
@@ -53,7 +53,7 @@ it (a right-click too, without opening another menu), and so does the mouse
 wheel, except over a menu that scrolls. Where the browser supports CSS anchor
 positioning, the menu opens towards the free side near the edges of the window.
 The menu's name for a screen reader is `ariaLabel` ("Actions" by default, in the
-language of `locale`). [Klar.Modal](Klar-Modal) describes the rules that all
+language of `settings`). [Klar.Modal](Klar-Modal) describes the rules that all
 popups share.
 
 **The browser's own menu** stays where it is needed: a right-click in a text
@@ -83,7 +83,7 @@ the menu cannot take focus back from the dialog (the same holds for
 
 # Attributes
 
-@docs Attribute, ariaLabel, locale, settings
+@docs Attribute, ariaLabel, settings
 
 
 # Elements that open the menu
@@ -458,31 +458,25 @@ configure attributes =
 
 
 {-| The name of the menu that a screen reader says when it opens, such as "Order
-actions". The default is "Actions" (in the language of `locale`).
+actions". The default is "Actions" (in the language of `settings`).
 -}
 ariaLabel : String -> Attribute a msg
 ariaLabel text =
     Attribute (\config -> { config | label = Just text })
 
 
-{-| The language of the default name of the menu. The default is
-`Locale.default`, which is `Locale.en`; the items are your own text.
--}
-locale : Locale -> Attribute a msg
-locale value =
-    Attribute (\config -> { config | locale = value })
-
-
-{-| The settings of the application (`Klar.Settings`): the keyboard that the
-shortcuts of the items (`Menu.withShortcut`) are drawn and announced for
-(`Settings.withPlatform`: a PC by default, with Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).
+{-| The settings of the application (`Klar.Settings`): the language of the default
+name of the menu (English by default, see [Klar.Locale](Klar-Locale); the items are
+your own text) and the keyboard that the shortcuts of the items (`Menu.withShortcut`)
+are drawn and announced for (`Settings.withPlatform`: a PC by default, with Ctrl,
+Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).
 
     ContextMenu.settings model.settings
 
 -}
 settings : Settings -> Attribute a msg
 settings value =
-    Attribute (\config -> { config | settings = value })
+    Attribute (\config -> { config | settings = value, locale = Settings.locale value })
 
 
 

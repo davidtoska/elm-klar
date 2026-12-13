@@ -3,7 +3,7 @@ module Klar.CheckboxGroup exposing
     , Option, option, withDescription, disabledOption, options
     , selected, onChange, selectAll, selectAllLabel
     , label, labelHidden, hint, error, errorMaybe, required, optionalText, id
-    , horizontal, size, disabled, readOnly, locale
+    , horizontal, size, disabled, readOnly, settings
     )
 
 {-| A group of checkboxes: choose any number of the options.
@@ -74,7 +74,7 @@ search box, [Klar.MultiSelect](Klar-MultiSelect).
 
 # Look, behavior and language
 
-@docs horizontal, size, disabled, readOnly, locale
+@docs horizontal, size, disabled, readOnly, settings
 
 -}
 
@@ -86,6 +86,7 @@ import Klar.Field.Config as FieldConfig
 import Klar.Internal as Internal
 import Klar.Internal.Choice as Choice
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme exposing (Size(..))
 
 
@@ -345,12 +346,13 @@ size value =
     Attribute (\config -> { config | size = value })
 
 
-{-| The language of the built-in text, which is the label of the select-all box.
-The default is `Locale.default`, which is English.
+{-| The settings of the application (`Klar.Settings`): the language of the built-in
+text, which is the label of the select-all box. English by default, see
+[Klar.Locale](Klar-Locale).
 -}
-locale : Locale -> Attribute value msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute value msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 

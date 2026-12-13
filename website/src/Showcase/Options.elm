@@ -185,13 +185,13 @@ forComponent component =
             , { name = "onClick", type_ = "msg", description = "The message sent when the button is clicked (or activated with the keyboard). Nothing is sent while the button is `loading`, `disabled` or `ariaDisabled`.", control = Example }
             , { name = "submit", type_ = "Flag", description = "Makes this the submit button of the surrounding `form`. Without it a button has the type `button` and never submits anything.", control = Choice [ "Enabled", "omit" ] }
             , { name = "href", type_ = "Link.Target", description = "Makes the button an anchor (`<a href>`) that leads to the target: a page of the application (`Link.internal`), another site (`Link.external`, which opens in a new tab) or a file to save (`Link.download`). See [Klar.Link](Klar-Link).", control = Text }
-            , { name = "newTab", type_ = "Flag", description = "Opens a link made with `href` in a new tab (`target=\"_blank\"`, with `rel=\"noopener noreferrer\"`), with the text \"(opens in a new tab)\" for screen readers in the language of `locale`. A link to another site (`Link.external`) does this without it.", control = Choice [ "Enabled", "omit" ] }
+            , { name = "newTab", type_ = "Flag", description = "Opens a link made with `href` in a new tab (`target=\"_blank\"`, with `rel=\"noopener noreferrer\"`), with the text \"(opens in a new tab)\" for screen readers in the language of `settings`. A link to another site (`Link.external`) does this without it.", control = Choice [ "Enabled", "omit" ] }
             , { name = "id", type_ = "String", description = "The DOM id of the button. Needed to return focus to it, for example with `Modal.open`.", control = Text }
             , { name = "title", type_ = "String", description = "The native tooltip (the `title` attribute). For a keyboard-friendly hint use `Klar.Tooltip` instead. On an `iconOnly` button it is the text of the tooltip that the button has already, instead of the label.", control = Text }
             , { name = "ariaLabel", type_ = "String", description = "The accessible name, when it differs from the visible label.", control = Text }
             , { name = "pressed", type_ = "Bool", description = "Makes the button a toggle and says whether it is on (`aria-pressed`). In Windows high contrast a button that is on gets a frame.", control = Choice [ "True", "False" ] }
             , { name = "expanded", type_ = "Bool", description = "For buttons that open a menu or a popup: says whether it is open (`aria-expanded`).", control = Choice [ "True", "False" ] }
-            , { name = "locale", type_ = "Locale", description = "The language of the built-in text: \"(opens in a new tab)\", which screen readers read after the label of a link that opens in a new tab. The default is `Locale.default`, which is `Locale.en`.", control = Choice [ "en", "nb" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text, \"(opens in a new tab)\", which screen readers read after the label of a link that opens in a new tab. English by default, see [Klar.Locale](Klar-Locale).", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             , { name = "htmlAttrs", type_ = "List (Html.Attribute msg)", description = "An escape hatch for raw HTML attributes such as extra event handlers or `data-` attributes. Other components that build on buttons use it.", control = Text }
             ]
 
@@ -266,7 +266,7 @@ forComponent component =
             , { name = "size", type_ = "Size", description = "The size of the badge: `Small` (16px high), `Medium` (20px, the default) or `Large` (24px). A `count` is 16px, 18px or 22px.", control = Choice [ "Small", "Medium", "Large" ] }
             , { name = "icon", type_ = "Icon", description = "A small icon before the text (after the `dot`, if there is one). It has no effect on a `count`.", control = Choice (List.map Icon.name Icons.all) }
             , { name = "max", type_ = "Int", description = "The largest number a `count` writes out. A larger number shows as this number with a plus (\"99+\"), while the tooltip and screen readers get the exact number. The default is 99, and the smallest value is 1. It has no effect on `view`.", control = Number }
-            , { name = "locale", type_ = "Locale", description = "How a `count` writes its number: with the thousands separator of the locale (\"1,280\" in English, \"1 280\" in Norwegian), in the badge, its tooltip and what screen readers hear. The default is `Locale.default`, which is English. It has no effect on `view` and `status`, whose text is yours.", control = Choice [ "en", "nb" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of a `count`, which writes its number with the thousands separator of the language (\"1,280\" in English, \"1 280\" in Norwegian), in the badge, its tooltip and what screen readers hear. English by default, see [Klar.Locale](Klar-Locale). It has no effect on `view` and `status`, whose text", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "Tag" ->
@@ -284,7 +284,7 @@ forComponent component =
 
         "Alert" ->
             [ { name = "content", type_ = "String", description = "The visible text passed to view. Reset to keep each example's label.", control = Text }
-            , { name = "locale", type_ = "Locale", description = "The language of the built-in text: the accessible name of the close button (\"Close\", or \"Close: \" and the title in English) and the texts of `stale`. The default is `Locale.default`, which is English.", control = Choice [ "en", "nb" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text, the accessible name of the close button (\"Close\", or \"Close: \" and the title in English) and the texts of `stale`. English by default, see [Klar.Locale](Klar-Locale).", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             , { name = "tone", type_ = "Tone", description = "The kind of message, which sets its color, its icon and how screen readers announce it. The default is `Info`. `Success`, `Warning` and `Danger` have colors and icons of their own; `Primary` looks like `Info` and `Neutral` is gray.", control = Choice [ "Neutral", "Primary", "Info", "Success", "Warning", "Danger" ] }
             , { name = "title", type_ = "String", description = "A short bold line above the message. There is no title by default.", control = Text }
             , { name = "icon", type_ = "Icon", description = "Replaces the icon that comes with the tone: `Icon.info` for `Neutral`, `Primary` and `Info`, `Icon.checkCircle` for `Success`, `Icon.warning` for `Warning` and `Icon.errorCircle` for `Danger`.", control = Choice (List.map Icon.name Icons.all) }
@@ -580,7 +580,7 @@ forComponent component =
             , { name = "disabled", type_ = "Bool", description = "Disables the whole group, including the select-all box: dimmed, skipped by Tab, and nothing can be changed. The default is `False`.", control = Choice [ "True", "False" ] }
             , { name = "readOnly", type_ = "Bool", description = "Shows the selection without letting the user change it, for a record the user may read but not edit. Each box is a read-only checkbox (see `Checkbox.readOnly`): not dimmed, reached with Tab and read by screen readers, but a click or Space changes nothing and nothing is sent to `onChange`. The default is `False`.", control = Choice [ "True", "False" ] }
             , { name = "size", type_ = "Size", description = "The size of the checkboxes and their text: `Small`, `Medium` or `Large` (see [Klar.Theme](Klar-Theme)). The default is `Medium`.", control = Choice [ "Small", "Medium", "Large" ] }
-            , { name = "locale", type_ = "Locale", description = "The language of the built-in text, which is the label of the select-all box. The default is `Locale.default`, which is English.", control = Choice [ "en", "nb" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text, which is the label of the select-all box. English by default, see [Klar.Locale](Klar-Locale).", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "Radio" ->
@@ -1042,7 +1042,7 @@ forComponent component =
             [ { name = "title", type_ = "String", description = "Heading for the sheet. Defaults to the localized word \"Budget\".", control = Text }
             , { name = "totalLabel", type_ = "String", description = "Label for the grand total. Defaults to \"Total budget\".", control = Text }
             , { name = "readOnly", type_ = "Bool", description = "Show values and calculations without inputs or add/remove actions.", control = Choice [ "True", "False" ] }
-            , { name = "locale", type_ = "Locale", description = "Language and price parsing conventions; defaults to English.", control = Choice [ "en", "nb" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language and the price parsing conventions; English by default.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "Pagination" ->
@@ -1136,14 +1136,14 @@ forComponent component =
             , { name = "consequences", type_ = "List String", description = "What will happen, one short line each, shown as a bulleted list below the message: \"3 open shipments are canceled\".", control = Text }
             , { name = "tone", type_ = "Tone", description = "The tone of the question (a [`Tone`](Klar-Theme#Tone)): `Neutral`, the default, is a question with no risk (a blue help icon and a blue confirm button); `Warning` an action that is hard to undo or that affects others (a warning icon, the confirm button stays blue); `Danger` a destructive action (a red error icon and a red confirm button). `Info` an", control = Choice [ "Neutral", "Primary", "Info", "Success", "Warning", "Danger" ] }
             , { name = "icon", type_ = "Icon", description = "Replaces the icon of the tone with another one, for example `ConfirmDialog.icon Icon.trash`.", control = Choice (List.map Icon.name Icons.all) }
-            , { name = "confirmLabel", type_ = "String", description = "Text of the confirm button. The default is \"Confirm\" (it follows `locale`). Name the action instead: \"Delete order\".", control = Text }
-            , { name = "cancelLabel", type_ = "String", description = "Text of the cancel button. The default is \"Cancel\" (it follows `locale`).", control = Text }
+            , { name = "confirmLabel", type_ = "String", description = "Text of the confirm button. The default is \"Confirm\" (it follows `settings`). Name the action instead: \"Delete order\".", control = Text }
+            , { name = "cancelLabel", type_ = "String", description = "Text of the cancel button. The default is \"Cancel\" (it follows `settings`).", control = Text }
             , { name = "confirmDisabled", type_ = "Bool", description = "Disables the confirm button (and `Enter` in the typed-confirmation field) while `True`: pass a field of your model that is `False` until the user has made the choice the question needs. The dialog stays calm about it: no message is shown, so say what is missing beside the control (a `Select.errorMaybe`, say). If the confirm button has focus when it", control = Choice [ "True", "False" ] }
-            , { name = "typeToConfirm", type_ = "String", description = "The user must type this text before the confirm button is enabled, for actions that cannot be undone: a word that makes them stop and read, such as `\"DELETE\"` or the name of the thing they delete. The field is labeled \"Type DELETE to confirm\" (it follows `locale`), and `Enter` in it confirms once the text matches. Matching is exact, apart from spac", control = Text }
+            , { name = "typeToConfirm", type_ = "String", description = "The user must type this text before the confirm button is enabled, for actions that cannot be undone: a word that makes them stop and read, such as `\"DELETE\"` or the name of the thing they delete. The field is labeled \"Type DELETE to confirm\" (it follows `settings`), and `Enter` in it confirms once the text matches. Matching is exact, apart from sp", control = Text }
             , { name = "ignoreCase", type_ = "Flag", description = "For `typeToConfirm`: \"delete\" matches \"DELETE\".", control = Choice [ "Enabled", "omit" ] }
             , { name = "onConfirm", type_ = "msg", description = "The message sent when the user confirms: with the confirm button, with `Enter` in the typed-confirmation field, or with the \"Try again\" button after a failure. Nothing is sent until the typed text matches. Your `update` then calls `setBusy` and starts the request.", control = Example }
             , { name = "onCancel", type_ = "msg", description = "The message sent when the user cancels in any way: with the cancel button, the close button, `Escape` or the backdrop. Your `update` then calls `close` and clears what was being confirmed. Give it whenever your model keeps that (a pending order, an id): without `onCancel` the dialog closes itself, and your model would keep the stale value. It is no", control = Example }
-            , { name = "locale", type_ = "Locale", description = "The language of the built-in text: the buttons (\"Confirm\" and \"Cancel\"), the \"Try again\" button, the label of the typed-confirmation field and the label of the close button. The default is [`Locale.default`](Klar-Locale#default), which is English.", control = Choice [ "en", "nb" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text, the buttons (\"Confirm\" and \"Cancel\"), the \"Try again\" button, the label of the typed-confirmation field and the label of the close button. English by default, see [Klar.Locale](Klar-Locale).", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "Drawer" ->
@@ -1162,7 +1162,7 @@ forComponent component =
             , { name = "hideClose", type_ = "Flag", description = "Do not show the close button in the header. `Escape` and the backdrop still close the drawer unless it is `static`, so give the user another way out, such as a \"Close\" button in the footer.", control = Choice [ "Enabled", "omit" ] }
             , { name = "ariaDescribedBy", type_ = "String", description = "The id of an element inside the drawer that describes it, such as a paragraph of explanation. Screen readers read it out after the title.", control = Text }
             , { name = "lastFocus", type_ = "String", description = "The id of the element that `Shift+Tab` on the first element of the drawer wraps around to, usually the primary button. Without it focus lands at the end of the footer (or of the body when there is no footer), and the next `Shift+Tab` reaches the last button.", control = Text }
-            , { name = "locale", type_ = "Locale", description = "The language of the built-in text, which is the label of the close button (\"Close\" by default). The default language is [`Locale.default`](Klar-Locale#default), which is English.", control = Choice [ "en", "nb" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text, which is the label of the close button (\"Close\" by default). English by default, see [Klar.Locale](Klar-Locale).", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "Toast" ->
@@ -1190,9 +1190,8 @@ forComponent component =
             ]
 
         "ContextMenu" ->
-            [ { name = "ariaLabel", type_ = "String", description = "The name of the menu that a screen reader says when it opens, such as \"Order actions\". The default is \"Actions\" (in the language of `locale`).", control = Text }
-            , { name = "locale", type_ = "Locale", description = "The language of the default name of the menu. The default is `Locale.default`, which is `Locale.en`; the items are your own text.", control = Choice [ "en", "nb" ] }
-            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the keyboard that the shortcuts of the items (`Menu.withShortcut`) are drawn and announced for (`Settings.withPlatform`: a PC by default, with Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
+            [ { name = "ariaLabel", type_ = "String", description = "The name of the menu that a screen reader says when it opens, such as \"Order actions\". The default is \"Actions\" (in the language of `settings`).", control = Text }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the default name of the menu (English by default, see [Klar.Locale](Klar-Locale); the items are your own text) and the keyboard that the shortcuts of the items (`Menu.withShortcut`) are drawn and announced for (`Settings.withPlatform`: a PC by default, with Ctrl, Alt, Shift, or a Ma", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "CommandPalette" ->
@@ -1267,8 +1266,8 @@ forComponent component =
         "Breadcrumbs" ->
             [ { name = "items", type_ = "List (Crumb msg)", description = "The trail, from the top level to the current page, which comes last.", control = Example }
             , { name = "maxItems", type_ = "Int", description = "The most crumbs shown at once by `view`. Default 4; a smaller number counts as 2. When the trail has at least two crumbs more, the first crumb and the last `n - 1` crumbs stay visible and the ones between fold into the \"more\" button; a trail only one crumb longer is shown whole. `viewStatic` shows every crumb.", control = Number }
-            , { name = "ariaLabel", type_ = "String", description = "The accessible name of the `nav` landmark. Default \"Breadcrumb\" (in the language of `locale`).", control = Text }
-            , { name = "locale", type_ = "Locale", description = "The language of the built-in text: the name of the `nav` landmark and of the \"more\" button (\"Show 3 hidden levels\"). Default `Locale.en`.", control = Choice [ "en", "nb" ] }
+            , { name = "ariaLabel", type_ = "String", description = "The accessible name of the `nav` landmark. Default \"Breadcrumb\" (in the language of `settings`).", control = Text }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text, the name of the `nav` landmark and of the \"more\" button (\"Show 3 hidden levels\"). English by default, see [Klar.Locale](Klar-Locale).", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "Tabs" ->
@@ -1314,7 +1313,7 @@ forComponent component =
             , { name = "labelWidth", type_ = "Int", description = "The width in pixels of the label column when the label is beside the value. Default 160. Without `labelBeside` it has no effect.", control = Number }
             , { name = "bordered", type_ = "Flag", description = "A thin line under every row.", control = Choice [ "Enabled", "omit" ] }
             , { name = "density", type_ = "Density", description = "How tightly the rows are packed: `Compact` (less space between the rows, for dense detail views), `Normal` or `Comfortable` (more space). Without it the list follows the density of the application (`Klar.Settings`), so give it only to a list that must differ from the rest.", control = Example }
-            , { name = "locale", type_ = "Locale", description = "The language of the hidden text that stands for a missing value: \"Not provided\" in English, which is the default (`Locale.en`). The visible dash is the same in every language.", control = Choice [ "en", "nb" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the hidden text that stands for a missing value, \"Not provided\" in English, which is the default. The visible dash is the same in every language.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "Sortable" ->
@@ -1359,9 +1358,9 @@ forComponent component =
 
         "BulkBar" ->
             [ { name = "selectAllMatching", type_ = "{ total : Int, onPage : Int, onSelectAll : msg }", description = "Says that more items match than the page shows, so the bar can say \"200 of 12,340 selected\" and offer \"Select all 12,340 matching\".", control = Example }
-            , { name = "itemName", type_ = "{ one : String, other : String }", description = "What the items are called, in the language of the page, one and several: the bar then says \"12 orders selected\", \"200 of 12,340 orders selected\" and \"1 order selected\", and so does the name of the group and what a screen reader is told. The default is no name: \"12 selected\". Give the words in the language you give to `locale`.", control = Example }
+            , { name = "itemName", type_ = "{ one : String, other : String }", description = "What the items are called, in the language of the page, one and several: the bar then says \"12 orders selected\", \"200 of 12,340 orders selected\" and \"1 order selected\", and so does the name of the group and what a screen reader is told. The default is no name: \"12 selected\". Give the words in the language of `settings`.", control = Example }
             , { name = "id", type_ = "String", description = "The DOM id of the box that the toolbar and the bar share, which must be unique on the page. With it the box can take focus, so that `Klar.focus` has a place to put it when the bar goes away. There is no id by default.", control = Text }
-            , { name = "locale", type_ = "Locale", description = "The language of the built-in text: the count, \"Clear selection\", \"Select all N matching\" and the name of the group of buttons. The default is [`Locale.default`](Klar-Locale#default), which is English. Numbers are written the way the language does (\"12,340\" or \"12 340\").", control = Choice [ "en", "nb" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text, the count, \"Clear selection\", \"Select all N matching\" and the name of the group of buttons (English by default, see [Klar.Locale](Klar-Locale)). Numbers are written the way the language does (\"12,340\" or \"12 340\").", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "LeaveGuard" ->
@@ -1415,7 +1414,7 @@ forComponent component =
             , { name = "maxHeight", type_ = "Int", description = "Scrolls inside the viewer when the diff is taller than this many pixels. By default the viewer grows with its content. A diff of lines scrolls sideways inside its own box in any case, never the page.", control = Number }
             , { name = "wrapLines", type_ = "Flag", description = "Wraps long lines of a text diff instead of scrolling sideways. Good for prose, such as a policy; code is easier to read when it keeps its lines. In `view` the box of the lines stays a tab stop, for `n` and `p`; in `viewStatic`, with nothing to scroll sideways, it is a tab stop only when it has a `maxHeight`.", control = Choice [ "Enabled", "omit" ] }
             , { name = "showUnchangedFields", type_ = "Flag", description = "Shows the fields that did not change as well, muted, in a diff made with `fields`. By default only the fields that changed are shown. It has no effect on other diffs.", control = Choice [ "Enabled", "omit" ] }
-            , { name = "locale", type_ = "Locale", description = "The language of the built-in text: the toolbar, the rows that fold unchanged lines, the counts and the notes. The default is `Locale.default`, which is English.", control = Choice [ "en", "nb" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text, the toolbar, the rows that fold unchanged lines, the counts and the notes. English by default, see [Klar.Locale](Klar-Locale).", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "Compare" ->
@@ -1453,7 +1452,7 @@ forComponent component =
             , { name = "maxLines", type_ = "Int", description = "Limits the preview to this many lines; zero or negative values show no source lines. The footer always discloses truncation. Unrestricted by default.", control = Number }
             , { name = "maxHeight", type_ = "Int", description = "Maximum scroll-region height in pixels, at least 80. Unrestricted by default.", control = Number }
             , { name = "download", type_ = "String", description = "Adds a native download link for the complete source with this suggested file name. The browser may sanitize the name. No download link by default.", control = Text }
-            , { name = "locale", type_ = "Locale", description = "Built-in text language. Defaults to English.", control = Choice [ "en", "nb" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text. English by default.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "CommentThread" ->
@@ -1581,7 +1580,7 @@ forComponent component =
             , { name = "square", type_ = "Flag", description = "A rounded square instead of a circle. Use it for things that are not people, such as organizations, systems and warehouses.", control = Choice [ "Enabled", "omit" ] }
             , { name = "decorative", type_ = "Flag", description = "Hides the avatar from screen readers. Use it when the name is written out right next to the avatar. On a `group` it hides the whole group: the avatars, the group itself and the \"+N\" bubble.", control = Choice [ "Enabled", "omit" ] }
             , { name = "maxShown", type_ = "Int", description = "How many avatars `group` shows before it folds the rest into a \"+N\" bubble. The default is 4, and the smallest value is 1.", control = Number }
-            , { name = "locale", type_ = "Locale", description = "The language of the built-in text: the status in the accessible name of an avatar (\"online\", \"away\" ...) and the accessible names of a `group` and its \"+N\" bubble. The default is `Locale.default`, which is English.", control = Choice [ "en", "nb" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text, the status in the accessible name of an avatar (\"online\", \"away\" ...) and the accessible names of a `group` and its \"+N\" bubble. English by default, see [Klar.Locale](Klar-Locale).", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "JsonViewer" ->
@@ -2025,7 +2024,7 @@ klarButton config original =
             , Config.get config "Button" "ariaLabel" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarButton.ariaLabel)
             , Config.get config "Button" "pressed" |> Maybe.andThen (\value -> Just (value == "True") |> Maybe.map KlarButton.pressed)
             , Config.get config "Button" "expanded" |> Maybe.andThen (\value -> Just (value == "True") |> Maybe.map KlarButton.expanded)
-            , Config.get config "Button" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarButton.locale)
+            , Config.get config "Button" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarButton.settings)
             , Config.get config "Button" "htmlAttrs" |> Maybe.andThen (\value -> (Decode.decodeString (Decode.keyValuePairs Decode.string) value |> Result.toMaybe |> Maybe.map (List.map (\( key, item ) -> Html.Attributes.attribute key item))) |> Maybe.map KlarButton.htmlAttrs)
             ]
 
@@ -2279,7 +2278,7 @@ klarBadge config original =
             , Config.get config "Badge" "size" |> Maybe.andThen (\value -> Config.choice [ ( "Small", Theme.Small ), ( "Medium", Theme.Medium ), ( "Large", Theme.Large ) ] value |> Maybe.map KlarBadge.size)
             , Config.get config "Badge" "icon" |> Maybe.andThen (\value -> (List.filter (Icon.name >> (==) value) Icons.all |> List.head) |> Maybe.map KlarBadge.icon)
             , Config.get config "Badge" "max" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarBadge.max)
-            , Config.get config "Badge" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarBadge.locale)
+            , Config.get config "Badge" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarBadge.settings)
             ]
 
 
@@ -2310,7 +2309,7 @@ klarAlert : Config -> List (KlarAlert.Attribute msg) -> List (KlarAlert.Attribut
 klarAlert config original =
     original
         ++ List.filterMap identity
-            [ Config.get config "Alert" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarAlert.locale)
+            [ Config.get config "Alert" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarAlert.settings)
             , Config.get config "Alert" "tone" |> Maybe.andThen (\value -> Config.choice [ ( "Neutral", Theme.Neutral ), ( "Primary", Theme.Primary ), ( "Info", Theme.Info ), ( "Success", Theme.Success ), ( "Warning", Theme.Warning ), ( "Danger", Theme.Danger ) ] value |> Maybe.map KlarAlert.tone)
             , Config.get config "Alert" "title" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarAlert.title)
             , Config.get config "Alert" "icon" |> Maybe.andThen (\value -> (List.filter (Icon.name >> (==) value) Icons.all |> List.head) |> Maybe.map KlarAlert.icon)
@@ -3165,7 +3164,7 @@ klarCheckboxGroup config original =
             , Config.get config "CheckboxGroup" "disabled" |> Maybe.andThen (\value -> Just (value == "True") |> Maybe.map KlarCheckboxGroup.disabled)
             , Config.get config "CheckboxGroup" "readOnly" |> Maybe.andThen (\value -> Just (value == "True") |> Maybe.map KlarCheckboxGroup.readOnly)
             , Config.get config "CheckboxGroup" "size" |> Maybe.andThen (\value -> Config.choice [ ( "Small", Theme.Small ), ( "Medium", Theme.Medium ), ( "Large", Theme.Large ) ] value |> Maybe.map KlarCheckboxGroup.size)
-            , Config.get config "CheckboxGroup" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarCheckboxGroup.locale)
+            , Config.get config "CheckboxGroup" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarCheckboxGroup.settings)
             ]
 
 
@@ -4517,7 +4516,7 @@ klarBudget config original =
             [ Config.get config "Budget" "title" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarBudget.title)
             , Config.get config "Budget" "totalLabel" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarBudget.totalLabel)
             , Config.get config "Budget" "readOnly" |> Maybe.andThen (\value -> Just (value == "True") |> Maybe.map KlarBudget.readOnly)
-            , Config.get config "Budget" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarBudget.locale)
+            , Config.get config "Budget" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarBudget.settings)
             ]
 
 
@@ -4810,7 +4809,7 @@ klarConfirmDialog config original =
                         else
                             Nothing
                     )
-            , Config.get config "ConfirmDialog" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarConfirmDialog.locale)
+            , Config.get config "ConfirmDialog" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarConfirmDialog.settings)
             ]
 
 
@@ -4918,7 +4917,7 @@ klarDrawer config original =
                     )
             , Config.get config "Drawer" "ariaDescribedBy" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarDrawer.ariaDescribedBy)
             , Config.get config "Drawer" "lastFocus" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarDrawer.lastFocus)
-            , Config.get config "Drawer" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarDrawer.locale)
+            , Config.get config "Drawer" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarDrawer.settings)
             ]
 
 
@@ -4996,7 +4995,6 @@ klarContextMenu config original =
     original
         ++ List.filterMap identity
             [ Config.get config "ContextMenu" "ariaLabel" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarContextMenu.ariaLabel)
-            , Config.get config "ContextMenu" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarContextMenu.locale)
             , Config.get config "ContextMenu" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarContextMenu.settings)
             ]
 
@@ -5140,7 +5138,7 @@ klarBreadcrumbs config original =
         ++ List.filterMap identity
             [ Config.get config "Breadcrumbs" "maxItems" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarBreadcrumbs.maxItems)
             , Config.get config "Breadcrumbs" "ariaLabel" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarBreadcrumbs.ariaLabel)
-            , Config.get config "Breadcrumbs" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarBreadcrumbs.locale)
+            , Config.get config "Breadcrumbs" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarBreadcrumbs.settings)
             ]
 
 
@@ -5339,7 +5337,7 @@ klarDescriptionList config original =
                         else
                             Nothing
                     )
-            , Config.get config "DescriptionList" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarDescriptionList.locale)
+            , Config.get config "DescriptionList" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarDescriptionList.settings)
             ]
 
 
@@ -5460,7 +5458,7 @@ klarBulkBar config original =
     original
         ++ List.filterMap identity
             [ Config.get config "BulkBar" "id" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarBulkBar.id)
-            , Config.get config "BulkBar" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarBulkBar.locale)
+            , Config.get config "BulkBar" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarBulkBar.settings)
             ]
 
 
@@ -5619,7 +5617,7 @@ klarDiff config original =
                         else
                             Nothing
                     )
-            , Config.get config "Diff" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarDiff.locale)
+            , Config.get config "Diff" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarDiff.settings)
             ]
 
 
@@ -5662,7 +5660,7 @@ klarCodeBlock config original =
             , Config.get config "CodeBlock" "maxLines" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarCodeBlock.maxLines)
             , Config.get config "CodeBlock" "maxHeight" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarCodeBlock.maxHeight)
             , Config.get config "CodeBlock" "download" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarCodeBlock.download)
-            , Config.get config "CodeBlock" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarCodeBlock.locale)
+            , Config.get config "CodeBlock" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarCodeBlock.settings)
             ]
 
 
@@ -5948,7 +5946,7 @@ klarAvatar config original =
                             Nothing
                     )
             , Config.get config "Avatar" "maxShown" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarAvatar.maxShown)
-            , Config.get config "Avatar" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarAvatar.locale)
+            , Config.get config "Avatar" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarAvatar.settings)
             ]
 
 

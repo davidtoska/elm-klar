@@ -29,7 +29,7 @@ compact : Attribute msg
 -- Accessibility and text
 polite : Attribute msg
 id : String -> Attribute msg
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -106,7 +106,7 @@ nobody reads old numbers by mistake. Give it the names of the stale parts
 (`Remote.staleIn` makes them) and the message that tries again. With no names it
 shows nothing.
 
-    Alert.stale [ Alert.locale model.locale ]
+    Alert.stale [ Alert.settings model.settings ]
         Refresh
         (List.concat
             [ Remote.staleIn "orders" model.orders
@@ -115,8 +115,8 @@ shows nothing.
         )
 
 The notice is a warning that screen readers announce politely, and the names
-are joined as a list in the locale ("orders and figures"). The attributes that
-make sense here are `locale`, `banner`, `compact`, `id` and `onDismiss`; the
+are joined as a list in the language of `settings` ("orders and figures"). The attributes that
+make sense here are `settings`, `banner`, `compact`, `id` and `onDismiss`; the
 tone, the title, the icon and the actions are set by the notice. When the
 refresh works, the notice goes away with its "Try again" button, which may have
 the keyboard focus: move it to the data that came back (`Klar.focus`).
@@ -231,12 +231,15 @@ point at it with `aria-describedby`. There is no id by default.
 
     Alert.view [ Alert.tone Danger, Alert.id "save-error" ] "The order could not be saved."
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text: the accessible name of the close button
-("Close", or "Close: " and the title in English) and the texts of `stale`. The
-default is `Locale.default`, which is English.
+The settings of the application (`Klar.Settings`): the language of the built-in
+text, the accessible name of the close button ("Close", or "Close: " and the title in
+English) and the texts of `stale`. English by default, see
+[Klar.Locale](Klar.Locale.md).
+
+    Alert.view [ Alert.settings model.settings ] "Saved."

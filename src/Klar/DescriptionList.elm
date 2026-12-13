@@ -1,7 +1,7 @@
 module Klar.DescriptionList exposing
     ( view
     , Item, text, maybe, html, values, fullWidth
-    , Attribute, columns, labelBeside, labelWidth, bordered, density, locale
+    , Attribute, columns, labelBeside, labelWidth, bordered, density, settings
     )
 
 {-| Label and value pairs for detail views, rendered as a semantic `dl`.
@@ -29,7 +29,7 @@ shipment. For many things of the same kind use [Klar.Table](Klar-Table).
 A value that is missing (an empty or blank string, `Nothing` or an empty list) is
 shown as a muted dash, with a hidden "Not provided" for screen readers, so a row
 never silently disappears and a label never sits beside nothing. The hidden text
-follows `locale` (English by default).
+follows the language of `settings` (English by default).
 
 The label sits above the value by default. `labelBeside` puts it in a column to
 the left, which reads like a table and works well with `bordered`. The number of
@@ -66,7 +66,7 @@ data arrives:
 
 # Attributes
 
-@docs Attribute, columns, labelBeside, labelWidth, bordered, density, locale
+@docs Attribute, columns, labelBeside, labelWidth, bordered, density, settings
 
 -}
 
@@ -74,6 +74,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme exposing (Density(..))
 
 
@@ -241,13 +242,13 @@ density value =
     Attribute (\config -> { config | density = Just value })
 
 
-{-| The language of the hidden text that stands for a missing value: "Not
-provided" in English, which is the default (`Locale.en`). The visible dash is the
-same in every language.
+{-| The settings of the application (`Klar.Settings`): the language of the hidden
+text that stands for a missing value, "Not provided" in English, which is the
+default. The visible dash is the same in every language.
 -}
-locale : Locale -> Attribute
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 

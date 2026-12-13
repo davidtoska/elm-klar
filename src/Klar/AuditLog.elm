@@ -186,7 +186,7 @@ view attributes data =
                                 Just diff ->
                                     Html.details [ Internal.cls [ "klar-audit-log__diff" ] ]
                                         [ Html.summary [] [ Html.text (pick "Inspect changes" "Undersøk endringer") ]
-                                        , Diff.viewStatic [ Diff.locale c.locale, Diff.ariaLabel (pick "Changes: " "Endringer: " ++ e.action) ] diff
+                                        , Diff.viewStatic [ Diff.settings (Settings.withLocale c.locale c.settings), Diff.ariaLabel (pick "Changes: " "Endringer: " ++ e.action) ] diff
                                         ]
 
                                 Nothing ->

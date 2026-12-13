@@ -12,7 +12,7 @@ import Klar.Ids as Ids exposing (Ids)
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.QuantityInput as Quantity
-import Klar.Settings exposing (Settings)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme exposing (Tone(..))
@@ -199,7 +199,7 @@ view playground _ locale model =
                     [ TextArea.view (Options.klarTextArea playground (List.concat [ Config.keep playground "TextArea" "label" (TextArea.label "Payload to inspect"), Config.keep playground "TextArea" "value" (TextArea.value model.source), Config.keep playground "TextArea" "onInput" (TextArea.onInput Source), Config.keep playground "TextArea" "rows" (TextArea.rows 6) ]))
                     , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "onClick" (Button.onClick TogglePreview), Config.keep playground "Button" "pressed" (Button.pressed model.preview) ])) "Limit preview to three lines"
                     , Code.view
-                        (Options.klarCodeBlock playground (List.concat [ Config.keep playground "CodeBlock" "language" (Code.language Code.json), Config.keep playground "CodeBlock" "lineNumbers" (Code.lineNumbers True), Config.keep playground "CodeBlock" "highlightLines" (Code.highlightLines [ 3, 4 ]), Config.keep playground "CodeBlock" "maxHeight" (Code.maxHeight 300), Config.keep playground "CodeBlock" "download" (Code.download "order-payload.json"), Config.keep playground "CodeBlock" "locale" (Code.locale locale) ])
+                        (Options.klarCodeBlock playground (List.concat [ Config.keep playground "CodeBlock" "language" (Code.language Code.json), Config.keep playground "CodeBlock" "lineNumbers" (Code.lineNumbers True), Config.keep playground "CodeBlock" "highlightLines" (Code.highlightLines [ 3, 4 ]), Config.keep playground "CodeBlock" "maxHeight" (Code.maxHeight 300), Config.keep playground "CodeBlock" "download" (Code.download "order-payload.json"), Config.keep playground "CodeBlock" "settings" (Code.settings (Settings.withLocale locale Settings.default)) ])
                             ++ (if model.preview then
                                     Options.klarCodeBlock playground (List.concat [ Config.keep playground "CodeBlock" "maxLines" (Code.maxLines 3) ])
 
@@ -208,7 +208,7 @@ view playground _ locale model =
                                )
                         )
                         { id = "inspected-payload", label = "Order payload", source = model.source }
-                    , Code.view (Options.klarCodeBlock playground (List.concat [ Config.keep playground "CodeBlock" "language" (Code.language Code.elm), Config.keep playground "CodeBlock" "lineNumbers" (Code.lineNumbers True), Config.keep playground "CodeBlock" "locale" (Code.locale locale) ]))
+                    , Code.view (Options.klarCodeBlock playground (List.concat [ Config.keep playground "CodeBlock" "language" (Code.language Code.elm), Config.keep playground "CodeBlock" "lineNumbers" (Code.lineNumbers True), Config.keep playground "CodeBlock" "settings" (Code.settings (Settings.withLocale locale Settings.default)) ]))
                         { id = "elm-source-example", label = "Elm: nested comments and strings", source = "{- Shipping policy\n   {- Internal note: review exceptions. -}\n-}\npolicy order =\n    if order.total > 500 then\n        \"Review required\"\n    else\n        \"Ready\"\n" }
                     ]
                 ]

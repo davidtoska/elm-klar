@@ -6,6 +6,7 @@ import Html.Attributes as Attr
 import Klar.Budget as Budget
 import Klar.Locale as Locale
 import Klar.Money as Money
+import Klar.Settings as Settings
 import Test exposing (Test, describe, fuzz2, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -153,7 +154,7 @@ suite =
                     |> Expect.equal (Ok (Ok 6000))
         , test "the empty state and built-in labels are localized" <|
             \_ ->
-                Budget.view identity [ Budget.locale Locale.nb ] (budget [])
+                Budget.view identity [ Budget.settings (Settings.withLocale Locale.nb Settings.default) ] (budget [])
                     |> Query.fromHtml
                     |> Query.has [ Selector.text "Legg til kostnad", Selector.text "Totalt budsjett" ]
         , test "an invalid numeric field is marked and its explanation uses the visible heading" <|

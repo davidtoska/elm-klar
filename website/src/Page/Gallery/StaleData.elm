@@ -402,7 +402,7 @@ view playground settings locale model =
                 , description = "A Remote that is Kept: the data stays on the screen while it is refreshed, and when the last refresh failed it is marked as old, with the time and a retry. Choose a state, or press Refresh (and switch on the failing refresh to see the real flow). No component has an attribute for this."
                 }
                 [ controls playground model
-                , Alert.stale (Options.klarAlert playground (List.concat [ Config.keep playground "Alert" "locale" (Alert.locale locale) ])) Refresh (Remote.staleIn "orders, figures, chart, history, regions and options" model.data)
+                , Alert.stale (Options.klarAlert playground (List.concat [ Config.keep playground "Alert" "settings" (Alert.settings (Settings.withLocale locale Settings.default)) ])) Refresh (Remote.staleIn "orders, figures, chart, history, regions and options" model.data)
                 , Doc.configuredSection playground [] "Tables and tiles" "" [ tableExample playground settings locale model, tilesExample playground settings locale model ]
                 , Doc.configuredSection playground [] "Charts and history" "" [ chartExample playground settings locale model, timelineExample playground settings locale model ]
                 , Doc.configuredSection playground [] "Trees and lists of options" "" [ treeExample playground settings locale model, optionsExample playground settings locale model ]
@@ -663,7 +663,7 @@ overlays playground settings locale model =
     [ Drawer.view DrawerMsg
         (Options.klarDrawer playground
             (List.concat
-                [ Config.keep playground "Drawer" "locale" (Drawer.locale locale)
+                [ Config.keep playground "Drawer" "settings" (Drawer.settings (Settings.withLocale locale Settings.default))
                 , Config.keep playground "Drawer" "footer" (Drawer.footer [ Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "onClick" (Button.onClick CloseDrawer) ])) "Close" ])
                 ]
             )

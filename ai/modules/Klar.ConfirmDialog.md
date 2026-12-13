@@ -50,7 +50,7 @@ onConfirm : msg -> Attribute msg
 onCancel : msg -> Attribute msg
 
 -- Texts
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -149,7 +149,7 @@ Focus starts on the typed-confirmation field if there is one, otherwise on
 readers announce the dialog as an `alertdialog` and read the message and the
 consequences at once; the `body` is not part of that description. The
 built-in texts (the buttons, "Try again" and the label of the
-typed-confirmation field) follow `locale`.
+typed-confirmation field) follow the language of `settings`.
 
 ## View
 
@@ -367,7 +367,7 @@ Replaces the icon of the tone with another one, for example
 confirmLabel : String -> Attribute msg
 ```
 
-Text of the confirm button. The default is "Confirm" (it follows `locale`).
+Text of the confirm button. The default is "Confirm" (it follows `settings`).
 Name the action instead: "Delete order".
 
 ### `cancelLabel`
@@ -376,7 +376,7 @@ Name the action instead: "Delete order".
 cancelLabel : String -> Attribute msg
 ```
 
-Text of the cancel button. The default is "Cancel" (it follows `locale`).
+Text of the cancel button. The default is "Cancel" (it follows `settings`).
 
 ### `confirmDisabled`
 
@@ -399,7 +399,7 @@ typeToConfirm : String -> Attribute msg
 The user must type this text before the confirm button is enabled, for
 actions that cannot be undone: a word that makes them stop and read, such as
 `"DELETE"` or the name of the thing they delete. The field is labeled "Type
-DELETE to confirm" (it follows `locale`), and `Enter` in it confirms once the
+DELETE to confirm" (it follows `settings`), and `Enter` in it confirms once the
 text matches. Matching is exact, apart from spaces at either end of what the
 user typed, unless you add `ignoreCase`.
 
@@ -438,13 +438,13 @@ keep the stale value. It is not sent while the request runs.
 
 ## Texts
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text: the buttons ("Confirm" and "Cancel"), the
-"Try again" button, the label of the typed-confirmation field and the label of
-the close button. The default is [`Locale.default`](Klar.Locale.md#default), which
-is English.
+The settings of the application (`Klar.Settings`): the language of the built-in
+text, the buttons ("Confirm" and "Cancel"), the "Try again" button, the label of the
+typed-confirmation field and the label of the close button. English by default, see
+[Klar.Locale](Klar.Locale.md).

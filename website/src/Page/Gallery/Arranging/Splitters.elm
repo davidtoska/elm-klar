@@ -14,6 +14,7 @@ import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.ListItem as ListItem
 import Klar.Locale exposing (Locale)
+import Klar.Settings as Settings
 import Klar.Splitter as Splitter
 import Klar.Text as Text
 import Klar.Theme exposing (Tone(..))
@@ -250,7 +251,7 @@ orderDetail playground locale maybeOrder =
         Just order ->
             Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3), Config.keep playground "Layout" "padding" (Layout.padding 4) ]))
                 [ Text.subheading (Types.orderIdText order.id)
-                , DescriptionList.view (Options.klarDescriptionList playground (List.concat [ Config.keep playground "DescriptionList" "columns" (DescriptionList.columns 1), Config.keep playground "DescriptionList" "locale" (DescriptionList.locale locale) ]))
+                , DescriptionList.view (Options.klarDescriptionList playground (List.concat [ Config.keep playground "DescriptionList" "columns" (DescriptionList.columns 1), Config.keep playground "DescriptionList" "settings" (DescriptionList.settings (Settings.withLocale locale Settings.default)) ]))
                     [ DescriptionList.text "Customer" order.customer
                     , DescriptionList.text "City" order.city
                     , DescriptionList.html "Status" (Options.badgeView playground (Options.klarBadge playground (List.concat [ Config.keep playground "Badge" "tone" (Badge.tone Info) ])) (Types.orderStatusLabel order.status))

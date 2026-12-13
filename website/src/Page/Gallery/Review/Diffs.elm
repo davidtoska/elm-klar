@@ -12,6 +12,7 @@ import Klar.Card as Card
 import Klar.Diff as Diff
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
+import Klar.Settings as Settings
 import Klar.Switch as Switch
 import Klar.Text as Text
 import Page.Gallery.Review.Samples as Samples exposing (AuditEntry)
@@ -254,7 +255,7 @@ policyExample playground locale model =
 Diff.view PolicyMsg
     [ Diff.ariaLabel "Changes to the shipping policy"
     , Diff.wrapLines
-    , Diff.locale locale
+    , Diff.settings (Settings.withLocale locale Settings.default)
     ]
     model.policy
     model.policyDiff
@@ -274,7 +275,7 @@ PolicyMsg inner ->
                 ]
             , Diff.view PolicyMsg
                 (List.concat
-                    [ Options.klarDiff playground (List.concat [ Config.keep playground "Diff" "ariaLabel" (Diff.ariaLabel "Changes to the shipping policy"), Config.keep playground "Diff" "locale" (Diff.locale locale) ])
+                    [ Options.klarDiff playground (List.concat [ Config.keep playground "Diff" "ariaLabel" (Diff.ariaLabel "Changes to the shipping policy"), Config.keep playground "Diff" "settings" (Diff.settings (Settings.withLocale locale Settings.default)) ])
                     , if model.wrap then
                         Options.klarDiff playground (List.concat [ Config.keep playground "Diff" "wrapLines" Diff.wrapLines ])
 
@@ -320,7 +321,7 @@ stockExample playground locale model =
     (Diff.lines [] oldCsv newCsv)"""
         }
         (Diff.view StockMsg
-            (Options.klarDiff playground (List.concat [ Config.keep playground "Diff" "ariaLabel" (Diff.ariaLabel "Changes to the stock levels"), Config.keep playground "Diff" "context" (Diff.context 1), Config.keep playground "Diff" "maxHeight" (Diff.maxHeight 360), Config.keep playground "Diff" "locale" (Diff.locale locale) ]))
+            (Options.klarDiff playground (List.concat [ Config.keep playground "Diff" "ariaLabel" (Diff.ariaLabel "Changes to the stock levels"), Config.keep playground "Diff" "context" (Diff.context 1), Config.keep playground "Diff" "maxHeight" (Diff.maxHeight 360), Config.keep playground "Diff" "settings" (Diff.settings (Settings.withLocale locale Settings.default)) ]))
             model.stock
             model.stockDiff
         )
@@ -339,7 +340,7 @@ Diff.view OrderMsg [ Diff.ariaLabel "Changes to the order" ] model.order model.o
         (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
             [ Switch.view (Options.klarSwitch playground (List.concat [ Config.keep playground "Switch" "label" (Switch.label "Match order lines by sku"), Config.keep playground "Switch" "checked" (Switch.checked model.byKey), Config.keep playground "Switch" "onCheck" (Switch.onCheck ByKey) ]))
             , Diff.view OrderMsg
-                (Options.klarDiff playground (List.concat [ Config.keep playground "Diff" "ariaLabel" (Diff.ariaLabel "Changes to the order"), Config.keep playground "Diff" "locale" (Diff.locale locale) ]))
+                (Options.klarDiff playground (List.concat [ Config.keep playground "Diff" "ariaLabel" (Diff.ariaLabel "Changes to the order"), Config.keep playground "Diff" "settings" (Diff.settings (Settings.withLocale locale Settings.default)) ]))
                 model.order
                 model.orderDiff
             ]
@@ -368,7 +369,7 @@ Diff.viewStatic [ Diff.ariaLabel "Changes by Ada Lovelace, 12 Oct 2026" ] entryD
                             [ Switch.view (Options.klarSwitch playground (List.concat [ Config.keep playground "Switch" "label" (Switch.label "Show the fields that did not change"), Config.keep playground "Switch" "checked" (Switch.checked model.showUnchanged), Config.keep playground "Switch" "onCheck" (Switch.onCheck ShowUnchanged) ]))
                             , Diff.view AuditMsg
                                 (List.concat
-                                    [ Options.klarDiff playground (List.concat [ Config.keep playground "Diff" "ariaLabel" (Diff.ariaLabel "Changes to the order"), Config.keep playground "Diff" "locale" (Diff.locale locale) ])
+                                    [ Options.klarDiff playground (List.concat [ Config.keep playground "Diff" "ariaLabel" (Diff.ariaLabel "Changes to the order"), Config.keep playground "Diff" "settings" (Diff.settings (Settings.withLocale locale Settings.default)) ])
                                     , if model.showUnchanged then
                                         Options.klarDiff playground (List.concat [ Config.keep playground "Diff" "showUnchangedFields" Diff.showUnchangedFields ])
 
@@ -399,7 +400,7 @@ auditCard : Config.Config -> Locale -> ( AuditEntry, Diff.Diff ) -> Html Msg
 auditCard playground locale ( entry, diff ) =
     Card.view (Options.klarCard playground (List.concat [ Config.keep playground "Card" "title" (Card.title entry.who), Config.keep playground "Card" "subtitle" (Card.subtitle entry.when), Config.keep playground "Card" "headingLevel" (Card.headingLevel 4) ]))
         [ Diff.viewStatic
-            (Options.klarDiff playground (List.concat [ Config.keep playground "Diff" "ariaLabel" (Diff.ariaLabel ("Changes by " ++ entry.who ++ ", " ++ entry.when)), Config.keep playground "Diff" "locale" (Diff.locale locale) ]))
+            (Options.klarDiff playground (List.concat [ Config.keep playground "Diff" "ariaLabel" (Diff.ariaLabel ("Changes by " ++ entry.who ++ ", " ++ entry.when)), Config.keep playground "Diff" "settings" (Diff.settings (Settings.withLocale locale Settings.default)) ]))
             diff
         ]
 
@@ -414,7 +415,7 @@ sameExample playground locale model =
     |> Diff.isEmpty -- True"""
         }
         (Diff.view SameMsg
-            (Options.klarDiff playground (List.concat [ Config.keep playground "Diff" "ariaLabel" (Diff.ariaLabel "Changes to the total"), Config.keep playground "Diff" "locale" (Diff.locale locale) ]))
+            (Options.klarDiff playground (List.concat [ Config.keep playground "Diff" "ariaLabel" (Diff.ariaLabel "Changes to the total"), Config.keep playground "Diff" "settings" (Diff.settings (Settings.withLocale locale Settings.default)) ]))
             model.same
             sameDiff
         )
@@ -437,7 +438,7 @@ manyExample playground locale model =
 
             Just diff ->
                 Diff.view ManyMsg
-                    (Options.klarDiff playground (List.concat [ Config.keep playground "Diff" "ariaLabel" (Diff.ariaLabel "Changes to the pick list"), Config.keep playground "Diff" "maxHeight" (Diff.maxHeight 420), Config.keep playground "Diff" "locale" (Diff.locale locale) ]))
+                    (Options.klarDiff playground (List.concat [ Config.keep playground "Diff" "ariaLabel" (Diff.ariaLabel "Changes to the pick list"), Config.keep playground "Diff" "maxHeight" (Diff.maxHeight 420), Config.keep playground "Diff" "settings" (Diff.settings (Settings.withLocale locale Settings.default)) ]))
                     model.many
                     diff
         )
@@ -466,7 +467,7 @@ bigExample playground locale model =
 
             Just diff ->
                 Diff.view BigMsg
-                    (Options.klarDiff playground (List.concat [ Config.keep playground "Diff" "ariaLabel" (Diff.ariaLabel "Changes between the exports"), Config.keep playground "Diff" "locale" (Diff.locale locale) ]))
+                    (Options.klarDiff playground (List.concat [ Config.keep playground "Diff" "ariaLabel" (Diff.ariaLabel "Changes between the exports"), Config.keep playground "Diff" "settings" (Diff.settings (Settings.withLocale locale Settings.default)) ]))
                     model.big
                     diff
         )
@@ -499,7 +500,7 @@ blockExample playground locale model =
 
             Just diff ->
                 Diff.view BlockMsg
-                    (Options.klarDiff playground (List.concat [ Config.keep playground "Diff" "ariaLabel" (Diff.ariaLabel "The new log"), Config.keep playground "Diff" "maxHeight" (Diff.maxHeight 420), Config.keep playground "Diff" "locale" (Diff.locale locale) ]))
+                    (Options.klarDiff playground (List.concat [ Config.keep playground "Diff" "ariaLabel" (Diff.ariaLabel "The new log"), Config.keep playground "Diff" "maxHeight" (Diff.maxHeight 420), Config.keep playground "Diff" "settings" (Diff.settings (Settings.withLocale locale Settings.default)) ]))
                     model.block
                     diff
         )

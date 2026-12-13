@@ -6,7 +6,7 @@ module Klar.ConfirmDialog exposing
     , tone, icon
     , confirmLabel, cancelLabel, confirmDisabled, typeToConfirm, ignoreCase
     , onConfirm, onCancel
-    , locale
+    , settings
     )
 
 {-| The "are you sure?" dialog, with the whole life of the request it guards.
@@ -103,7 +103,7 @@ Focus starts on the typed-confirmation field if there is one, otherwise on
 readers announce the dialog as an `alertdialog` and read the message and the
 consequences at once; the `body` is not part of that description. The
 built-in texts (the buttons, "Try again" and the label of the
-typed-confirmation field) follow `locale`.
+typed-confirmation field) follow the language of `settings`.
 
 
 # View
@@ -143,7 +143,7 @@ typed-confirmation field) follow `locale`.
 
 # Texts
 
-@docs locale
+@docs settings
 
 -}
 
@@ -159,6 +159,7 @@ import Klar.Modal as Modal
 import Klar.Modal.Config as Config
 import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Problem)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme exposing (Tone(..))
@@ -465,7 +466,7 @@ icon value =
     Attribute (\config -> { config | icon = Just value })
 
 
-{-| Text of the confirm button. The default is "Confirm" (it follows `locale`).
+{-| Text of the confirm button. The default is "Confirm" (it follows `settings`).
 Name the action instead: "Delete order".
 -}
 confirmLabel : String -> Attribute msg
@@ -473,7 +474,7 @@ confirmLabel value =
     Attribute (\config -> { config | confirmLabel = Just value })
 
 
-{-| Text of the cancel button. The default is "Cancel" (it follows `locale`).
+{-| Text of the cancel button. The default is "Cancel" (it follows `settings`).
 -}
 cancelLabel : String -> Attribute msg
 cancelLabel value =
@@ -494,7 +495,7 @@ confirmDisabled value =
 {-| The user must type this text before the confirm button is enabled, for
 actions that cannot be undone: a word that makes them stop and read, such as
 `"DELETE"` or the name of the thing they delete. The field is labeled "Type
-DELETE to confirm" (it follows `locale`), and `Enter` in it confirms once the
+DELETE to confirm" (it follows `settings`), and `Enter` in it confirms once the
 text matches. Matching is exact, apart from spaces at either end of what the
 user typed, unless you add `ignoreCase`.
 -}
@@ -531,14 +532,14 @@ onCancel msg =
     Attribute (\config -> { config | onCancel = Just msg })
 
 
-{-| The language of the built-in text: the buttons ("Confirm" and "Cancel"), the
-"Try again" button, the label of the typed-confirmation field and the label of
-the close button. The default is [`Locale.default`](Klar-Locale#default), which
-is English.
+{-| The settings of the application (`Klar.Settings`): the language of the built-in
+text, the buttons ("Confirm" and "Cancel"), the "Try again" button, the label of the
+typed-confirmation field and the label of the close button. English by default, see
+[Klar.Locale](Klar-Locale).
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 

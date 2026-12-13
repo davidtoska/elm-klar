@@ -1619,7 +1619,7 @@ viewWeekdays toMsg config text s =
             , CheckboxGroup.horizontal
             , CheckboxGroup.size config.size
             , CheckboxGroup.disabled config.disabled
-            , CheckboxGroup.locale config.locale
+            , CheckboxGroup.settings (Settings.withLocale config.locale config.settings)
             ]
         , viewRefusal config s
         ]

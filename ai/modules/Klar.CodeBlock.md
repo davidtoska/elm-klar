@@ -25,7 +25,7 @@ highlightLines : List Int -> Attribute
 maxLines : Int -> Attribute
 maxHeight : Int -> Attribute
 download : String -> Attribute
-locale : Locale.Locale -> Attribute
+settings : Settings.Settings -> Attribute
 ```
 
 ## Documentation
@@ -168,10 +168,11 @@ download : String -> Attribute
 Adds a native download link for the complete source with this suggested file
 name. The browser may sanitize the name. No download link by default.
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute
+settings : Settings.Settings -> Attribute
 ```
 
-Built-in text language. Defaults to English.
+The settings of the application (`Klar.Settings`): the language of the built-in
+text. English by default.

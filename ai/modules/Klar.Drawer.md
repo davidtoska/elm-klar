@@ -56,7 +56,7 @@ onRequestClose : msg -> Attribute msg
 lastFocus : String -> Attribute msg
 
 -- Texts
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -123,7 +123,7 @@ arrives.
 
 The drawer is as tall as the window. It is `medium` (480px) unless you say
 `small` (360px) or `large` (720px), and never wider than the window. The only
-built-in text is the label of the close button, which follows `locale`;
+built-in text is the label of the close button, which follows the language of `settings`;
 everything else comes from your application.
 
 ## View
@@ -410,12 +410,12 @@ reaches the last button.
 
 ## Texts
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text, which is the label of the close button
-("Close" by default). The default language is
-[`Locale.default`](Klar.Locale.md#default), which is English.
+The settings of the application (`Klar.Settings`): the language of the built-in
+text, which is the label of the close button ("Close" by default). English by
+default, see [Klar.Locale](Klar.Locale.md).

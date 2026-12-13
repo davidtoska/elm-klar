@@ -6,7 +6,7 @@ module Klar.Diff exposing
     , isEmpty, tooLarge, stats
     , Hunk, hunks, hunkKey, hunkBefore, hunkAfter
     , State, init, Msg, update, setSplit, isSplit, currentHunk, goToHunk
-    , Attribute, ariaLabel, context, maxChanges, maxHeight, wrapLines, showUnchangedFields, locale
+    , Attribute, ariaLabel, context, maxChanges, maxHeight, wrapLines, showUnchangedFields, settings
     )
 
 {-| What changed between two versions of a text, of a JSON document or of a
@@ -90,7 +90,7 @@ when there is only one JSON value.
 
 # Attributes
 
-@docs Attribute, ariaLabel, context, maxChanges, maxHeight, wrapLines, showUnchangedFields, locale
+@docs Attribute, ariaLabel, context, maxChanges, maxHeight, wrapLines, showUnchangedFields, settings
 
 -}
 
@@ -113,6 +113,7 @@ import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.QuietAlert as QuietAlert
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme exposing (Tone(..))
 
 
@@ -174,7 +175,7 @@ full comparison.
 -}
 ignoreWhitespace : TextOption
 ignoreWhitespace =
-    TextOption (\settings -> { settings | ignoreWhitespace = True })
+    TextOption (\current -> { current | ignoreWhitespace = True })
 
 
 {-| Ignores the difference between upper and lower case: `"Paid"` and `"PAID"`
@@ -182,7 +183,7 @@ are the same line. The viewer says that case is ignored.
 -}
 ignoreCase : TextOption
 ignoreCase =
-    TextOption (\settings -> { settings | ignoreCase = True })
+    TextOption (\current -> { current | ignoreCase = True })
 
 
 {-| Compares two texts line by line, with the shortest set of changes.
@@ -216,15 +217,15 @@ more than about two thirds of a second, whatever the texts are.
 lines : List TextOption -> String -> String -> Diff
 lines options old new =
     let
-        settings =
+        chosen =
             List.foldl (\(TextOption change) current -> change current)
                 { ignoreWhitespace = False, ignoreCase = False }
                 options
 
         result =
             Lines.diff
-                { ignoreWhitespace = settings.ignoreWhitespace
-                , ignoreCase = settings.ignoreCase
+                { ignoreWhitespace = chosen.ignoreWhitespace
+                , ignoreCase = chosen.ignoreCase
                 , maxWork = Lines.defaultMaxWork
                 }
                 old
@@ -239,8 +240,8 @@ lines options old new =
                 Lines.TooLarge summary ->
                     SummaryContent summary
         , notes =
-            { ignoreWhitespace = settings.ignoreWhitespace
-            , ignoreCase = settings.ignoreCase
+            { ignoreWhitespace = chosen.ignoreWhitespace
+            , ignoreCase = chosen.ignoreCase
             , lineEndsDiffer = result.lineEndsDiffer
             }
         }
@@ -269,7 +270,7 @@ records are compared by position, as without this option.
 -}
 matchBy : String -> JsonOption
 matchBy field =
-    JsonOption (\settings -> { settings | matchBy = Just field })
+    JsonOption (\current -> { current | matchBy = Just field })
 
 
 {-| Compares two JSON values by path. Objects are compared key by key, arrays
@@ -292,11 +293,11 @@ could not be compared.
 json : List JsonOption -> Value -> Value -> Diff
 json options old new =
     let
-        settings =
+        chosen =
             List.foldl (\(JsonOption change) current -> change current) { matchBy = Nothing } options
     in
     Diff
-        { content = EntriesContent FromJson (DiffJson.diff { matchBy = settings.matchBy } old new)
+        { content = EntriesContent FromJson (DiffJson.diff { matchBy = chosen.matchBy } old new)
         , notes = { ignoreWhitespace = False, ignoreCase = False, lineEndsDiffer = False }
         }
 
@@ -901,12 +902,13 @@ showUnchangedFields =
     Attribute (\config -> { config | unchangedFields = True })
 
 
-{-| The language of the built-in text: the toolbar, the rows that fold unchanged
-lines, the counts and the notes. The default is `Locale.default`, which is English.
+{-| The settings of the application (`Klar.Settings`): the language of the built-in
+text, the toolbar, the rows that fold unchanged lines, the counts and the notes.
+English by default, see [Klar.Locale](Klar-Locale).
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 
@@ -1102,7 +1104,7 @@ id. It draws at most 1,000 changes and at most 500 lines of one block of changed
 and says how many it left out. The unchanged lines around the changes of a text diff are
 folded, into rows that say how many they are but do not open.
 
-    Diff.viewStatic [ Diff.locale model.locale ] entry.diff
+    Diff.viewStatic [ Diff.settings model.settings ] entry.diff
 
 A diff of lines scrolls sideways inside a box that is a tab stop and a group named by
 `ariaLabel`, not a landmark, so that an audit log of fifty entries does not add fifty
@@ -1495,7 +1497,7 @@ viewSummary ctx summary =
     Html.div [ Internal.cls [ "klar-diff__summary" ] ]
         [ QuietAlert.view { tone = Warning, icon = Icon.warning, title = Nothing, actions = [] }
             [ Html.text t.tooLarge ]
-        , DescriptionList.view [ DescriptionList.columns 2, DescriptionList.labelBeside, DescriptionList.bordered, DescriptionList.density Theme.Compact, DescriptionList.locale ctx.config.locale ]
+        , DescriptionList.view [ DescriptionList.columns 2, DescriptionList.labelBeside, DescriptionList.bordered, DescriptionList.density Theme.Compact, DescriptionList.settings (Settings.withLocale ctx.config.locale Settings.default) ]
             [ row t.summaryOld summary.oldLines
             , row t.summaryNew summary.newLines
             , row t.summaryStart summary.sameAtStart

@@ -11,6 +11,7 @@ import Html.Attributes as Attr
 import Json.Encode as Encode
 import Klar.Breadcrumbs as Breadcrumbs
 import Klar.Locale as Locale
+import Klar.Settings as Settings
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -113,7 +114,7 @@ suite =
                         |> Query.has [ Selector.attribute (Attr.attribute "aria-label" "Show 4 hidden levels") ]
             , test "the more button speaks Norwegian" <|
                 \_ ->
-                    crumbs [ Breadcrumbs.items (trail 7), Breadcrumbs.locale Locale.nb ] start
+                    crumbs [ Breadcrumbs.items (trail 7), Breadcrumbs.settings (Settings.withLocale Locale.nb Settings.default) ] start
                         |> Query.fromHtml
                         |> Query.find [ Selector.id "trail-more" ]
                         |> Query.has [ Selector.attribute (Attr.attribute "aria-label" "Vis 3 skjulte nivåer") ]

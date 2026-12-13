@@ -15,6 +15,7 @@ import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Radio as Radio
 import Klar.SegmentedControl as SegmentedControl
+import Klar.Settings as Settings
 import Klar.Slider as Slider
 import Klar.Switch as Switch
 import Klar.Theme exposing (Size(..))
@@ -463,7 +464,7 @@ CheckboxGroup.view
                                 , Config.keep playground "CheckboxGroup" "selected" (CheckboxGroup.selected model.extras)
                                 , Config.keep playground "CheckboxGroup" "onChange" (CheckboxGroup.onChange ExtrasChanged)
                                 , Config.keep playground "CheckboxGroup" "selectAll" CheckboxGroup.selectAll
-                                , Config.keep playground "CheckboxGroup" "locale" (CheckboxGroup.locale lang)
+                                , Config.keep playground "CheckboxGroup" "settings" (CheckboxGroup.settings (Settings.withLocale lang Settings.default))
                                 ]
                             )
                         )
@@ -525,7 +526,7 @@ CheckboxGroup.view
                             , Config.keep playground "CheckboxGroup" "selected" (CheckboxGroup.selected (checksOf "checks-documents" model))
                             , Config.keep playground "CheckboxGroup" "onChange" (CheckboxGroup.onChange (ChecksChanged "checks-documents"))
                             , Config.keep playground "CheckboxGroup" "selectAllLabel" (CheckboxGroup.selectAllLabel "All documents")
-                            , Config.keep playground "CheckboxGroup" "locale" (CheckboxGroup.locale lang)
+                            , Config.keep playground "CheckboxGroup" "settings" (CheckboxGroup.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )
@@ -603,7 +604,7 @@ Slider.view [ Slider.label "Discount", Slider.readOnly model.locked, ... ]"""
                                     )
                                 , Config.keep playground "CheckboxGroup" "selected" (CheckboxGroup.selected (checksOf "checks-readonly" model))
                                 , Config.keep playground "CheckboxGroup" "onChange" (CheckboxGroup.onChange (ChecksChanged "checks-readonly"))
-                                , Config.keep playground "CheckboxGroup" "locale" (CheckboxGroup.locale lang)
+                                , Config.keep playground "CheckboxGroup" "settings" (CheckboxGroup.settings (Settings.withLocale lang Settings.default))
                                 ]
                             )
                         )

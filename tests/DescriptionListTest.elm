@@ -10,6 +10,7 @@ import Html
 import Html.Attributes as Attr
 import Klar.DescriptionList as DescriptionList
 import Klar.Locale as Locale
+import Klar.Settings as Settings
 import Klar.Theme exposing (Density(..))
 import Test exposing (Test, describe, test)
 import Test.Html.Query as Query
@@ -48,7 +49,7 @@ suite =
                 \_ -> missing [] (DescriptionList.values "Channels" []) |> isMissing
             , test "the words follow the locale" <|
                 \_ ->
-                    missing [ DescriptionList.locale Locale.nb ] (DescriptionList.text "Telefon" "")
+                    missing [ DescriptionList.settings (Settings.withLocale Locale.nb Settings.default) ] (DescriptionList.text "Telefon" "")
                         |> Query.has [ Selector.text "Ikke oppgitt" ]
             ]
         , test "Html always counts as a value, even when it shows nothing" <|

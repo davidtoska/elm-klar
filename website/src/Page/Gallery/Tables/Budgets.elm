@@ -9,6 +9,7 @@ import Klar.Button as Button
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Money as Money
+import Klar.Settings as Settings
 import Klar.Switch as Switch
 import Showcase.Config as Config
 import Showcase.Doc as Doc
@@ -117,7 +118,7 @@ view playground locale model =
             [ "Budget" ]
             { title = "Build a project budget"
             , description = Just "Choose the number of columns. Three columns use fixed costs; four to six use quantity × unit price. Prices and totals are in NOK."
-            , code = Just "Budget.init \"project-budget\" Money.nok\n    |> Budget.setColumns\n        [ Budget.textColumn \"description\" \"Cost\"\n        , Budget.numberColumn \"quantity\" \"Hours\"\n        , Budget.moneyColumn \"price\" \"Hourly rate\"\n        ]\n    |> Budget.setFormula (Budget.multiply \"quantity\" (Budget.amount \"price\"))\n\n-- Budget.view BudgetMsg [ Budget.locale locale ] model.budget\n-- Budget.total locale model.budget"
+            , code = Just "Budget.init \"project-budget\" Money.nok\n    |> Budget.setColumns\n        [ Budget.textColumn \"description\" \"Cost\"\n        , Budget.numberColumn \"quantity\" \"Hours\"\n        , Budget.moneyColumn \"price\" \"Hourly rate\"\n        ]\n    |> Budget.setFormula (Budget.multiply \"quantity\" (Budget.amount \"price\"))\n\n-- Budget.view BudgetMsg [ Budget.settings model.settings ] model.budget\n-- Budget.total locale model.budget"
             }
             (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 4) ]))
                 [ Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2), Config.keep playground "Layout" "wrap" Layout.wrap, Config.keep playground "Layout" "alignCenter" Layout.alignCenter ]))
@@ -139,7 +140,7 @@ view playground locale model =
                            , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "onClick" (Button.onClick Reset) ])) "Reset example"
                            ]
                     )
-                , Budget.view BudgetMsg (Options.klarBudget playground (List.concat [ Config.keep playground "Budget" "title" (Budget.title "Website project"), Config.keep playground "Budget" "locale" (Budget.locale locale), Config.keep playground "Budget" "readOnly" (Budget.readOnly model.readOnly) ])) model.budget
+                , Budget.view BudgetMsg (Options.klarBudget playground (List.concat [ Config.keep playground "Budget" "title" (Budget.title "Website project"), Config.keep playground "Budget" "settings" (Budget.settings (Settings.withLocale locale Settings.default)), Config.keep playground "Budget" "readOnly" (Budget.readOnly model.readOnly) ])) model.budget
                 ]
             )
         ]

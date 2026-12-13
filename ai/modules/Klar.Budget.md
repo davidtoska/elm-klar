@@ -15,7 +15,7 @@ view : (Msg -> msg) -> List (Attribute msg) -> State -> Html msg
 title : String -> Attribute msg
 totalLabel : String -> Attribute msg
 readOnly : Bool -> Attribute msg
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 
 -- State
 type State  -- opaque: no constructors are exposed
@@ -143,13 +143,14 @@ readOnly : Bool -> Attribute msg
 
 Show values and calculations without inputs or add/remove actions.
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-Language and price parsing conventions; defaults to English.
+The settings of the application (`Klar.Settings`): the language and the price
+parsing conventions; English by default.
 
 ## State
 

@@ -542,7 +542,7 @@ buttonTests =
                             , rootHas [ Selector.class "klar-sr-only", Selector.text "(opens in a new tab)" ]
                             ]
             , test "the text for a new tab follows the locale" <|
-                \_ -> rootHas [ Selector.class "klar-sr-only", Selector.text "(åpnes i en ny fane)" ] (Button.view [ Button.href orders, Button.newTab, Button.locale Locale.nb ] "Ordrer")
+                \_ -> rootHas [ Selector.class "klar-sr-only", Selector.text "(åpnes i en ny fane)" ] (Button.view [ Button.href orders, Button.newTab, Button.settings (Settings.withLocale Locale.nb Settings.default) ] "Ordrer")
             , test "a link to another site opens in a new tab by itself" <|
                 \_ ->
                     case Link.external "https://example.com/docs" of
@@ -1070,7 +1070,7 @@ alertTests =
         , test "the close button has a name" <|
             \_ -> inside [ Selector.tag "button" ] [ attr "aria-label" "Close", Selector.attribute (Attr.type_ "button") ] (alert Theme.Info [ Alert.onDismiss Dismissed ])
         , test "in Norwegian" <|
-            \_ -> inside [ Selector.tag "button" ] [ attr "aria-label" "Lukk" ] (alert Theme.Info [ Alert.onDismiss Dismissed, Alert.locale Locale.nb ])
+            \_ -> inside [ Selector.tag "button" ] [ attr "aria-label" "Lukk" ] (alert Theme.Info [ Alert.onDismiss Dismissed, Alert.settings (Settings.withLocale Locale.nb Settings.default) ])
         , test "the close button sends the message" <|
             \_ -> Expect.equal (Ok Dismissed) (sends [ Selector.tag "button" ] Event.click (alert Theme.Info [ Alert.onDismiss Dismissed ]))
         ]

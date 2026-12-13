@@ -784,7 +784,7 @@ viewBadges playground locale model =
                     , Badge.count [] 128
                     , Badge.count (Options.klarBadge playground (List.concat [ Config.keep playground "Badge" "tone" (Badge.tone Danger), Config.keep playground "Badge" "size" (Badge.size Small) ])) 3
                     , Badge.count (Options.klarBadge playground (List.concat [ Config.keep playground "Badge" "tone" (Badge.tone Neutral), Config.keep playground "Badge" "max" (Badge.max 999) ])) 1280
-                    , Badge.count (Options.klarBadge playground (List.concat [ Config.keep playground "Badge" "tone" (Badge.tone Neutral), Config.keep playground "Badge" "max" (Badge.max 9999), Config.keep playground "Badge" "locale" (Badge.locale locale) ])) 1280
+                    , Badge.count (Options.klarBadge playground (List.concat [ Config.keep playground "Badge" "tone" (Badge.tone Neutral), Config.keep playground "Badge" "max" (Badge.max 9999), Config.keep playground "Badge" "settings" (Badge.settings (Settings.withLocale locale Settings.default)) ])) 1280
                     ]
                 , Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2), Config.keep playground "Layout" "wrap" Layout.wrap ]))
                     [ Options.badgeView playground (Options.klarBadge playground (List.concat [ Config.keep playground "Badge" "tone" (Badge.tone Primary), Config.keep playground "Badge" "solid" Badge.solid ])) "Solid"
@@ -898,7 +898,7 @@ viewAlerts playground locale model =
                         [ Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "link" Button.link, Config.keep playground "Button" "id" (Button.id alertRestoreId), Config.keep playground "Button" "onClick" (Button.onClick RestoreAlert) ])) "Show the dismissible message again" ]
 
                   else
-                    Options.alertView playground (Options.klarAlert playground (List.concat [ Config.keep playground "Alert" "tone" (Alert.tone Neutral), Config.keep playground "Alert" "onDismiss" (Alert.onDismiss DismissAlert), Config.keep playground "Alert" "compact" Alert.compact, Config.keep playground "Alert" "locale" (Alert.locale locale) ])) "A compact message that can be dismissed."
+                    Options.alertView playground (Options.klarAlert playground (List.concat [ Config.keep playground "Alert" "tone" (Alert.tone Neutral), Config.keep playground "Alert" "onDismiss" (Alert.onDismiss DismissAlert), Config.keep playground "Alert" "compact" Alert.compact, Config.keep playground "Alert" "settings" (Alert.settings (Settings.withLocale locale Settings.default)) ])) "A compact message that can be dismissed."
                 ]
             )
         , Doc.configuredExample playground
@@ -1650,7 +1650,7 @@ Badge.status Danger "Out of stock"
 Badge.count [] 128 -- shows 99+, screen readers hear 128
 Badge.count [ Badge.tone Danger, Badge.size Small ] 3
 Badge.count [ Badge.max 999 ] 1280 -- shows 999+
-Badge.count [ Badge.max 9999, Badge.locale Locale.nb ] 1280 -- shows 1 280
+Badge.count [ Badge.max 9999, Badge.settings (Settings.withLocale Locale.nb Settings.default) ] 1280 -- shows 1 280
 """
 
 

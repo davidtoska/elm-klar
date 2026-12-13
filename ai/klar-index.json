@@ -400,7 +400,8 @@
       ],
       "related": [
         "Klar.Link",
-        "Klar.Tooltip"
+        "Klar.Tooltip",
+        "Klar.Locale"
       ],
       "keywords": [
         "button",
@@ -668,6 +669,7 @@
         "count"
       ],
       "related": [
+        "Klar.Locale",
         "Klar.Tag"
       ],
       "keywords": [
@@ -729,7 +731,8 @@
         "stale"
       ],
       "related": [
-        "Klar.Toast"
+        "Klar.Toast",
+        "Klar.Locale"
       ],
       "keywords": [
         "alert",
@@ -1643,6 +1646,7 @@
         "Klar.Checkbox",
         "Klar.Field",
         "Klar.Form.Layout",
+        "Klar.Locale",
         "Klar.MultiSelect",
         "Klar.Radio",
         "Klar.Theme",
@@ -3479,17 +3483,18 @@
       "mainFunctions": [
         "view",
         "ariaLabel",
-        "locale",
         "settings",
         "area",
         "attrs",
         "init",
-        "update"
+        "update",
+        "isOpen"
       ],
       "related": [
         "Klar.Menu",
         "Klar.Overlay",
         "Klar.AppShell",
+        "Klar.Locale",
         "Klar.Modal"
       ],
       "keywords": [
@@ -3783,7 +3788,9 @@
         "init",
         "isOpen"
       ],
-      "related": [],
+      "related": [
+        "Klar.Locale"
+      ],
       "keywords": [
         "breadcrumbs",
         "navigation",
@@ -4423,7 +4430,8 @@
       ],
       "related": [
         "Klar.Compare",
-        "Klar.JsonViewer"
+        "Klar.JsonViewer",
+        "Klar.Locale"
       ],
       "keywords": [
         "diff",
@@ -4888,7 +4896,9 @@
         "entry",
         "withImage"
       ],
-      "related": [],
+      "related": [
+        "Klar.Locale"
+      ],
       "keywords": [
         "avatar",
         "data display",

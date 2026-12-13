@@ -125,7 +125,7 @@ section playground locale model =
                             "banner"
                             (AppShell.banner
                                 (Options.alertView playground
-                                    (Options.klarAlert playground (List.concat [ Config.keep playground "Alert" "banner" Alert.banner, Config.keep playground "Alert" "compact" Alert.compact, Config.keep playground "Alert" "tone" (Alert.tone Warning), Config.keep playground "Alert" "locale" (Alert.locale locale) ]))
+                                    (Options.klarAlert playground (List.concat [ Config.keep playground "Alert" "banner" Alert.banner, Config.keep playground "Alert" "compact" Alert.compact, Config.keep playground "Alert" "tone" (Alert.tone Warning), Config.keep playground "Alert" "settings" (Alert.settings (Settings.withLocale locale Settings.default)) ]))
                                     "Read-only mode: you are looking at the data of yesterday."
                                 )
                             )
@@ -172,7 +172,7 @@ section playground locale model =
             , code = Nothing
             }
             (Breadcrumbs.view CrumbsMsg
-                (Options.klarBreadcrumbs playground (List.concat [ Config.keep playground "Breadcrumbs" "items" (Breadcrumbs.items deepTrail), Config.keep playground "Breadcrumbs" "maxItems" (Breadcrumbs.maxItems 4), Config.keep playground "Breadcrumbs" "locale" (Breadcrumbs.locale locale) ]))
+                (Options.klarBreadcrumbs playground (List.concat [ Config.keep playground "Breadcrumbs" "items" (Breadcrumbs.items deepTrail), Config.keep playground "Breadcrumbs" "maxItems" (Breadcrumbs.maxItems 4), Config.keep playground "Breadcrumbs" "settings" (Breadcrumbs.settings (Settings.withLocale locale Settings.default)) ]))
                 model.crumbs
             )
         , Doc.configuredExample playground
@@ -213,7 +213,7 @@ section playground locale model =
             , code = Nothing
             }
             (Layout.container (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "maxWidth" (Layout.maxWidth 560), Config.keep playground "Layout" "alignStart" Layout.alignStart ]))
-                [ DescriptionList.view (Options.klarDescriptionList playground (List.concat [ Config.keep playground "DescriptionList" "columns" (DescriptionList.columns 2), Config.keep playground "DescriptionList" "locale" (DescriptionList.locale locale) ]))
+                [ DescriptionList.view (Options.klarDescriptionList playground (List.concat [ Config.keep playground "DescriptionList" "columns" (DescriptionList.columns 2), Config.keep playground "DescriptionList" "settings" (DescriptionList.settings (Settings.withLocale locale Settings.default)) ]))
                     [ DescriptionList.text "Identifier" "a1b2c3d4-e5f6-7890-abcd-ef1234567890-a1b2c3d4-e5f6-7890-abcd-ef1234567890"
                     , DescriptionList.text "Email" "a.very.long.email.address.that.does.not.fit@example-organization-with-a-long-name.com"
                     , DescriptionList.text "Empty" "   "

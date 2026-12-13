@@ -1,6 +1,6 @@
 module Klar.Badge exposing
     ( view, status, count
-    , Attribute, tone, solid, outline, dot, icon, size, max, locale
+    , Attribute, tone, solid, outline, dot, icon, size, max, settings
     )
 
 {-| Small read-only labels for state and metadata, such as "Paid" or
@@ -41,7 +41,7 @@ messages, so `Attribute` has no `msg` parameter.
 
 # Attributes
 
-@docs Attribute, tone, solid, outline, dot, icon, size, max, locale
+@docs Attribute, tone, solid, outline, dot, icon, size, max, settings
 
 -}
 
@@ -51,6 +51,7 @@ import Klar.Format as Format
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme exposing (Size(..), Tone(..))
 
 
@@ -149,17 +150,18 @@ max value =
     Attribute (\config -> { config | max = Basics.max 1 value })
 
 
-{-| How a `count` writes its number: with the thousands separator of the locale
-("1,280" in English, "1 280" in Norwegian), in the badge, its tooltip and what
-screen readers hear. The default is `Locale.default`, which is English. It has
-no effect on `view` and `status`, whose text is yours.
+{-| The settings of the application (`Klar.Settings`): the language of a `count`, which
+writes its number with the thousands separator of the language ("1,280" in English,
+"1 280" in Norwegian), in the badge, its tooltip and what screen readers hear. English
+by default, see [Klar.Locale](Klar-Locale). It has no effect on `view` and `status`,
+whose text is yours.
 
-    Badge.count [ Badge.max 9999, Badge.locale Locale.nb ] 1280 -- shows "1 280"
+    Badge.count [ Badge.max 9999, Badge.settings model.settings ] 1280 -- shows "1 280" in Norwegian
 
 -}
-locale : Locale -> Attribute
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 {-| A badge with the given text. Name the state in the text: the color is only a
@@ -205,7 +207,7 @@ status value label =
 
 {-| A round number badge, such as a count of unread messages or of the errors in
 a form. It is `Primary` and `solid` by default; `tone`, `outline`, `size` and
-`max` change it, and `locale` how the number is written. A number above `max`
+`max` change it, and `settings` how the number is written. A number above `max`
 (99 by default) shows as "99+", while the tooltip and screen readers get the
 exact number. A count of zero or less shows
 nothing, so a badge for "nothing new" goes away by itself.

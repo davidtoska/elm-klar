@@ -26,6 +26,7 @@ import Klar.Internal.Palette as Palette exposing (Color, Spec)
 import Klar.Locale as Locale
 import Klar.Progress as Progress
 import Klar.Remote as Remote
+import Klar.Settings as Settings
 import Klar.Skeleton as Skeleton
 import Klar.Spinner as Spinner
 import Klar.Tag as Tag
@@ -142,7 +143,7 @@ badgeTests =
             \_ ->
                 Expect.all
                     [ \_ -> Badge.count [ Badge.max 9999 ] 1280 |> howMany [ Selector.exactText "1,280" ] 1
-                    , \_ -> Badge.count [ Badge.max 9999, Badge.locale Locale.nb ] 1280 |> howMany [ Selector.exactText (Format.int Locale.nb 1280) ] 1
+                    , \_ -> Badge.count [ Badge.max 9999, Badge.settings (Settings.withLocale Locale.nb Settings.default) ] 1280 |> howMany [ Selector.exactText (Format.int Locale.nb 1280) ] 1
                     , \_ -> (Format.int Locale.nb 1280 /= "1280") |> Expect.equal True |> Expect.onFail "Norwegian has a thousands separator"
                     , \_ ->
                         Badge.count [ Badge.max 999 ] 12800
@@ -150,7 +151,7 @@ badgeTests =
                                 [ howMany [ cls "klar-sr-only", Selector.exactText "12,800" ] 1
                                 , howMany [ cls "klar-badge--count", Selector.attribute (Attr.title "12,800") ] 1
                                 ]
-                    , \_ -> Badge.count [ Badge.max 1000, Badge.locale Locale.nb ] 1001 |> howMany [ Selector.exactText (Format.int Locale.nb 1000 ++ "+") ] 1
+                    , \_ -> Badge.count [ Badge.max 1000, Badge.settings (Settings.withLocale Locale.nb Settings.default) ] 1001 |> howMany [ Selector.exactText (Format.int Locale.nb 1000 ++ "+") ] 1
                     ]
                     ()
         ]
@@ -303,7 +304,7 @@ alertTests =
                 Expect.all
                     [ \_ -> Alert.view [ Alert.onDismiss Dismissed ] "Saved" |> howMany (close ++ [ attr "aria-label" "Close", Selector.attribute (Attr.title "Close") ]) 1
                     , \_ -> Alert.view [ Alert.onDismiss Dismissed, Alert.title "Unsaved changes" ] "..." |> howMany (close ++ [ attr "aria-label" "Close: Unsaved changes" ]) 1
-                    , \_ -> Alert.view [ Alert.onDismiss Dismissed, Alert.title "Ulagrede endringer", Alert.locale Locale.nb ] "..." |> howMany (close ++ [ attr "aria-label" "Lukk: Ulagrede endringer" ]) 1
+                    , \_ -> Alert.view [ Alert.onDismiss Dismissed, Alert.title "Ulagrede endringer", Alert.settings (Settings.withLocale Locale.nb Settings.default) ] "..." |> howMany (close ++ [ attr "aria-label" "Lukk: Ulagrede endringer" ]) 1
                     ]
                     ()
         , test "the close button sends the message" <|
@@ -322,7 +323,7 @@ alertTests =
                 Expect.all
                     [ \_ -> Alert.stale [] Retried [ "orders", "figures", "customers" ] |> inDiv |> Query.has [ Selector.text "orders, figures and customers." ]
                     , \_ -> Alert.stale [] Retried [ "orders", "figures" ] |> inDiv |> Query.has [ Selector.text "orders and figures." ]
-                    , \_ -> Alert.stale [ Alert.locale Locale.nb ] Retried [ "ordrer", "tall", "kunder" ] |> inDiv |> Query.has [ Selector.text "ordrer, tall og kunder." ]
+                    , \_ -> Alert.stale [ Alert.settings (Settings.withLocale Locale.nb Settings.default) ] Retried [ "ordrer", "tall", "kunder" ] |> inDiv |> Query.has [ Selector.text "ordrer, tall og kunder." ]
                     , \_ -> Alert.stale [] Retried [ "orders" ] |> inDiv |> Query.has [ Selector.text "for: orders." ]
                     ]
                     ()
@@ -606,7 +607,7 @@ avatarTests =
                     )
                     ()
         , test "a status in Norwegian" <|
-            \_ -> Avatar.view [ Avatar.status Avatar.away, Avatar.locale Locale.nb ] "Ada Lovelace" |> howMany [ attr "aria-label" "Ada Lovelace, borte" ] 1
+            \_ -> Avatar.view [ Avatar.status Avatar.away, Avatar.settings (Settings.withLocale Locale.nb Settings.default) ] "Ada Lovelace" |> howMany [ attr "aria-label" "Ada Lovelace, borte" ] 1
         , test "the name is the tooltip" <|
             \_ -> Avatar.view [] "Ada Lovelace" |> howMany [ cls "klar-avatar", Selector.attribute (Attr.title "Ada Lovelace") ] 1
         , test "a decorative avatar has no tooltip, since the name is written next to it" <|

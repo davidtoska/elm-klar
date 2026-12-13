@@ -25,7 +25,7 @@ type Attribute msg  -- opaque: no constructors are exposed
 items : List (Crumb msg) -> Attribute msg
 maxItems : Int -> Attribute msg
 ariaLabel : String -> Attribute msg
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 
 -- State
 type State  -- opaque: no constructors are exposed
@@ -86,7 +86,7 @@ that has a link is a real link, so routing, middle click and "open in new tab"
 work as usual; a `button` crumb sends a message instead, for a trail that is not made
 of addresses (the levels of a folder browser or a drill-down inside one page). The
 built-in text (the name of the navigation landmark and of the "more" button) follows
-`locale`, English by default.
+the language of `settings`, English by default.
 
 ## Views
 
@@ -214,16 +214,17 @@ ariaLabel : String -> Attribute msg
 ```
 
 The accessible name of the `nav` landmark. Default "Breadcrumb" (in the
-language of `locale`).
+language of `settings`).
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text: the name of the `nav` landmark and of the
-"more" button ("Show 3 hidden levels"). Default `Locale.en`.
+The settings of the application (`Klar.Settings`): the language of the built-in
+text, the name of the `nav` landmark and of the "more" button ("Show 3 hidden
+levels"). English by default, see [Klar.Locale](Klar.Locale.md).
 
 ## State
 

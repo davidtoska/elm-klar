@@ -1,7 +1,7 @@
 module Klar.Breadcrumbs exposing
     ( view, viewStatic
     , Crumb, link, button, text, withIcon
-    , Attribute, items, maxItems, ariaLabel, locale
+    , Attribute, items, maxItems, ariaLabel, settings
     , State, init, isOpen, close, Msg, update
     )
 
@@ -53,7 +53,7 @@ that has a link is a real link, so routing, middle click and "open in new tab"
 work as usual; a `button` crumb sends a message instead, for a trail that is not made
 of addresses (the levels of a folder browser or a drill-down inside one page). The
 built-in text (the name of the navigation landmark and of the "more" button) follows
-`locale`, English by default.
+the language of `settings`, English by default.
 
 
 # Views
@@ -68,7 +68,7 @@ built-in text (the name of the navigation landmark and of the "more" button) fol
 
 # Attributes
 
-@docs Attribute, items, maxItems, ariaLabel, locale
+@docs Attribute, items, maxItems, ariaLabel, settings
 
 
 # State
@@ -86,6 +86,7 @@ import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 
 
 
@@ -207,19 +208,20 @@ maxItems value =
 
 
 {-| The accessible name of the `nav` landmark. Default "Breadcrumb" (in the
-language of `locale`).
+language of `settings`).
 -}
 ariaLabel : String -> Attribute msg
 ariaLabel value =
     Attribute (\config -> { config | ariaLabel = Just value })
 
 
-{-| The language of the built-in text: the name of the `nav` landmark and of the
-"more" button ("Show 3 hidden levels"). Default `Locale.en`.
+{-| The settings of the application (`Klar.Settings`): the language of the built-in
+text, the name of the `nav` landmark and of the "more" button ("Show 3 hidden
+levels"). English by default, see [Klar.Locale](Klar-Locale).
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 

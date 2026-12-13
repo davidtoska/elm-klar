@@ -1329,7 +1329,7 @@ contextMenuTests =
                         (\state ->
                             Html.div []
                                 [ ContextMenu.view Context [ ContextMenu.ariaLabel "Order actions" ] (\_ -> [ Menu.item "Open" (ContextPicked "open") ]) state
-                                , ContextMenu.view Context [ ContextMenu.locale Locale.nb ] (\_ -> [ Menu.item "Åpne" (ContextPicked "open") ]) state
+                                , ContextMenu.view Context [ ContextMenu.settings (Settings.withLocale Locale.nb Settings.default) ] (\_ -> [ Menu.item "Åpne" (ContextPicked "open") ]) state
                                 ]
                                 |> Query.fromHtml
                                 |> Query.findAll [ Selector.id (contextId ++ "-trigger") ]

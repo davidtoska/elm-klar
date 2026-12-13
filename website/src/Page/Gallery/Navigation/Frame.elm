@@ -410,7 +410,7 @@ shell playground locale model =
                                                 , Config.keep playground "Alert" "compact" Alert.compact
                                                 , Config.keep playground "Alert" "tone" (Alert.tone Info)
                                                 , Config.keep playground "Alert" "onDismiss" (Alert.onDismiss ToggleBanner)
-                                                , Config.keep playground "Alert" "locale" (Alert.locale locale)
+                                                , Config.keep playground "Alert" "settings" (Alert.settings (Settings.withLocale locale Settings.default))
                                                 ]
                                             )
                                         )
@@ -449,7 +449,7 @@ shellPage playground locale model page =
                         "breadcrumbs"
                         (PageHeader.breadcrumbs
                             (Breadcrumbs.view CrumbsMsg
-                                (Options.klarBreadcrumbs playground (List.concat [ Config.keep playground "Breadcrumbs" "items" (Breadcrumbs.items (trail page)), Config.keep playground "Breadcrumbs" "locale" (Breadcrumbs.locale locale) ]))
+                                (Options.klarBreadcrumbs playground (List.concat [ Config.keep playground "Breadcrumbs" "items" (Breadcrumbs.items (trail page)), Config.keep playground "Breadcrumbs" "settings" (Breadcrumbs.settings (Settings.withLocale locale Settings.default)) ]))
                                 model.crumbs
                             )
                         )
@@ -531,7 +531,7 @@ overviewPanel : Config.Config -> Locale -> Demo.Page -> Html Msg
 overviewPanel playground locale page =
     Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 4) ]))
         [ Card.view (Options.klarCard playground (List.concat [ Config.keep playground "Card" "title" (Card.title "Summary"), Config.keep playground "Card" "subtitle" (Card.subtitle page.title) ]))
-            [ DescriptionList.view (Options.klarDescriptionList playground (List.concat [ Config.keep playground "DescriptionList" "columns" (DescriptionList.columns 3), Config.keep playground "DescriptionList" "locale" (DescriptionList.locale locale) ]))
+            [ DescriptionList.view (Options.klarDescriptionList playground (List.concat [ Config.keep playground "DescriptionList" "columns" (DescriptionList.columns 3), Config.keep playground "DescriptionList" "settings" (DescriptionList.settings (Settings.withLocale locale Settings.default)) ]))
                 [ DescriptionList.text "Created" "12 March 2026"
                 , DescriptionList.text "Owner" "Ada Lovelace"
                 , DescriptionList.maybe "Cost center" Nothing

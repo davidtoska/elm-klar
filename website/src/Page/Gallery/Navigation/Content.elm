@@ -26,6 +26,7 @@ import Klar.Ids as Ids exposing (Ids)
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
+import Klar.Settings as Settings
 import Klar.Stepper as Stepper
 import Klar.Text as Text
 import Klar.TextInput as TextInput
@@ -193,7 +194,7 @@ accordionSection playground locale model =
                 [ Accordion.section customerSectionIds
                     Contact
                     "Contact details"
-                    [ DescriptionList.view (Options.klarDescriptionList playground (List.concat [ Config.keep playground "DescriptionList" "columns" (DescriptionList.columns 2), Config.keep playground "DescriptionList" "locale" (DescriptionList.locale locale) ]))
+                    [ DescriptionList.view (Options.klarDescriptionList playground (List.concat [ Config.keep playground "DescriptionList" "columns" (DescriptionList.columns 2), Config.keep playground "DescriptionList" "settings" (DescriptionList.settings (Settings.withLocale locale Settings.default)) ]))
                         [ DescriptionList.text "Email" "purchasing@northwind.example"
                         , DescriptionList.text "Phone" "+31 20 555 0100"
                         , DescriptionList.text "Address" "Harbor Road 12, 3011 AA Rotterdam"
@@ -540,9 +541,9 @@ descriptionListSection playground locale =
             , code = Just descriptionListCode
             }
             (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 6) ]))
-                [ DescriptionList.view (Options.klarDescriptionList playground (List.concat [ Config.keep playground "DescriptionList" "locale" (DescriptionList.locale locale) ])) (List.take 5 descriptionItems)
+                [ DescriptionList.view (Options.klarDescriptionList playground (List.concat [ Config.keep playground "DescriptionList" "settings" (DescriptionList.settings (Settings.withLocale locale Settings.default)) ])) (List.take 5 descriptionItems)
                 , Layout.divider
-                , DescriptionList.view (Options.klarDescriptionList playground (List.concat [ Config.keep playground "DescriptionList" "columns" (DescriptionList.columns 2), Config.keep playground "DescriptionList" "locale" (DescriptionList.locale locale) ])) descriptionItems
+                , DescriptionList.view (Options.klarDescriptionList playground (List.concat [ Config.keep playground "DescriptionList" "columns" (DescriptionList.columns 2), Config.keep playground "DescriptionList" "settings" (DescriptionList.settings (Settings.withLocale locale Settings.default)) ])) descriptionItems
                 ]
             )
         , Doc.configuredExample playground
@@ -559,7 +560,7 @@ descriptionListSection playground locale =
                             , Config.keep playground "DescriptionList" "bordered" DescriptionList.bordered
                             , Config.keep playground "DescriptionList" "labelWidth" (DescriptionList.labelWidth 120)
                             , Config.keep playground "DescriptionList" "columns" (DescriptionList.columns 1)
-                            , Config.keep playground "DescriptionList" "locale" (DescriptionList.locale locale)
+                            , Config.keep playground "DescriptionList" "settings" (DescriptionList.settings (Settings.withLocale locale Settings.default))
                             ]
                         )
                     )
@@ -570,7 +571,7 @@ descriptionListSection playground locale =
                             [ Config.keep playground "DescriptionList" "columns" (DescriptionList.columns 3)
                             , Config.keep playground "DescriptionList" "density" (DescriptionList.density Theme.Compact)
                             , Config.keep playground "DescriptionList" "bordered" DescriptionList.bordered
-                            , Config.keep playground "DescriptionList" "locale" (DescriptionList.locale locale)
+                            , Config.keep playground "DescriptionList" "settings" (DescriptionList.settings (Settings.withLocale locale Settings.default))
                             ]
                         )
                     )

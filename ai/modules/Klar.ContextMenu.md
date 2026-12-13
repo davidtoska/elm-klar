@@ -20,7 +20,6 @@ view :
 -- Attributes
 type Attribute a msg  -- opaque: no constructors are exposed
 ariaLabel : String -> Attribute a msg
-locale : Locale.Locale -> Attribute a msg
 settings : Settings.Settings -> Attribute a msg
 
 -- Elements that open the menu
@@ -88,7 +87,7 @@ it (a right-click too, without opening another menu), and so does the mouse
 wheel, except over a menu that scrolls. Where the browser supports CSS anchor
 positioning, the menu opens towards the free side near the edges of the window.
 The menu's name for a screen reader is `ariaLabel` ("Actions" by default, in the
-language of `locale`). [Klar.Modal](Klar.Modal.md) describes the rules that all
+language of `settings`). [Klar.Modal](Klar.Modal.md) describes the rules that all
 popups share.
 
 **The browser's own menu** stays where it is needed: a right-click in a text
@@ -149,16 +148,7 @@ ariaLabel : String -> Attribute a msg
 ```
 
 The name of the menu that a screen reader says when it opens, such as "Order
-actions". The default is "Actions" (in the language of `locale`).
-
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute a msg
-```
-
-The language of the default name of the menu. The default is
-`Locale.default`, which is `Locale.en`; the items are your own text.
+actions". The default is "Actions" (in the language of `settings`).
 
 ### `settings`
 
@@ -166,9 +156,11 @@ The language of the default name of the menu. The default is
 settings : Settings.Settings -> Attribute a msg
 ```
 
-The settings of the application (`Klar.Settings`): the keyboard that the
-shortcuts of the items (`Menu.withShortcut`) are drawn and announced for
-(`Settings.withPlatform`: a PC by default, with Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).
+The settings of the application (`Klar.Settings`): the language of the default
+name of the menu (English by default, see [Klar.Locale](Klar.Locale.md); the items are
+your own text) and the keyboard that the shortcuts of the items (`Menu.withShortcut`)
+are drawn and announced for (`Settings.withPlatform`: a PC by default, with Ctrl,
+Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).
 
     ContextMenu.settings model.settings
 

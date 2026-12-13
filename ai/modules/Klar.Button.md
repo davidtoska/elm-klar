@@ -44,7 +44,7 @@ title : String -> Attribute msg
 ariaLabel : String -> Attribute msg
 pressed : Bool -> Attribute msg
 expanded : Bool -> Attribute msg
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 htmlAttrs : List (Html.Attribute msg) -> Attribute msg
 ```
 
@@ -285,7 +285,7 @@ newTab : Attribute msg
 
 Opens a link made with `href` in a new tab (`target="_blank"`, with
 `rel="noopener noreferrer"`), with the text "(opens in a new tab)" for screen
-readers in the language of `locale`. A link to another site (`Link.external`)
+readers in the language of `settings`. A link to another site (`Link.external`)
 does this without it.
 
 ### `disabled`
@@ -361,15 +361,15 @@ expanded : Bool -> Attribute msg
 For buttons that open a menu or a popup: says whether it is open
 (`aria-expanded`).
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text: "(opens in a new tab)", which screen
-readers read after the label of a link that opens in a new tab. The default is
-`Locale.default`, which is `Locale.en`.
+The settings of the application (`Klar.Settings`): the language of the built-in
+text, "(opens in a new tab)", which screen readers read after the label of a link
+that opens in a new tab. English by default, see [Klar.Locale](Klar.Locale.md).
 
 ### `htmlAttrs`
 

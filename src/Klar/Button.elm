@@ -3,7 +3,7 @@ module Klar.Button exposing
     , Attribute, primary, secondary, ghost, link, danger, small, large, size, block
     , icon, iconRight, loading
     , onClick, submit, href, newTab, disabled, ariaDisabled
-    , id, title, ariaLabel, pressed, expanded, locale, htmlAttrs
+    , id, title, ariaLabel, pressed, expanded, settings, htmlAttrs
     )
 
 {-| Buttons and button-looking links.
@@ -69,7 +69,7 @@ but keeps its place in the tab order (except with `disabled`).
 
 # Accessibility and HTML
 
-@docs id, title, ariaLabel, pressed, expanded, locale, htmlAttrs
+@docs id, title, ariaLabel, pressed, expanded, settings, htmlAttrs
 
 -}
 
@@ -81,6 +81,7 @@ import Klar.Internal as Internal
 import Klar.Link as Link
 import Klar.Link.Destination as Destination
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Spinner as Spinner
 import Klar.Theme as Theme exposing (Size(..))
 
@@ -314,7 +315,7 @@ href target =
 
 {-| Opens a link made with `href` in a new tab (`target="_blank"`, with
 `rel="noopener noreferrer"`), with the text "(opens in a new tab)" for screen
-readers in the language of `locale`. A link to another site (`Link.external`)
+readers in the language of `settings`. A link to another site (`Link.external`)
 does this without it.
 -}
 newTab : Attribute msg
@@ -365,13 +366,13 @@ expanded value =
     Attribute (\config -> { config | expanded = Just value })
 
 
-{-| The language of the built-in text: "(opens in a new tab)", which screen
-readers read after the label of a link that opens in a new tab. The default is
-`Locale.default`, which is `Locale.en`.
+{-| The settings of the application (`Klar.Settings`): the language of the built-in
+text, "(opens in a new tab)", which screen readers read after the label of a link
+that opens in a new tab. English by default, see [Klar.Locale](Klar-Locale).
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 {-| An escape hatch for raw HTML attributes such as extra event handlers or

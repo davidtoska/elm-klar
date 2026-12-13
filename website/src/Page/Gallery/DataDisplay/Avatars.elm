@@ -8,6 +8,7 @@ import Klar.Avatar as Avatar
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
+import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.Theme exposing (Size(..))
 import Showcase.Config as Config
@@ -49,10 +50,10 @@ Layout.row [] [ Avatar.view [ Avatar.decorative ] name, Text.strong name ]"""
                 , labelled "30" (Avatar.view [] "Alan Turing")
                 , labelled "40" (Avatar.view (Options.klarAvatar playground (List.concat [ Config.keep playground "Avatar" "size" (Avatar.size Large) ])) "Margaret Hamilton")
                 , labelled "64" (Avatar.view (Options.klarAvatar playground (List.concat [ Config.keep playground "Avatar" "extraLarge" Avatar.extraLarge ])) "Zoë Ångström")
-                , labelled "Online" (Avatar.view (Options.klarAvatar playground (List.concat [ Config.keep playground "Avatar" "size" (Avatar.size Large), Config.keep playground "Avatar" "status" (Avatar.status Avatar.online), Config.keep playground "Avatar" "locale" (Avatar.locale locale) ])) "Edsger Dijkstra")
-                , labelled "Away" (Avatar.view (Options.klarAvatar playground (List.concat [ Config.keep playground "Avatar" "size" (Avatar.size Large), Config.keep playground "Avatar" "status" (Avatar.status Avatar.away), Config.keep playground "Avatar" "locale" (Avatar.locale locale) ])) "Barbara Liskov")
-                , labelled "Busy" (Avatar.view (Options.klarAvatar playground (List.concat [ Config.keep playground "Avatar" "size" (Avatar.size Large), Config.keep playground "Avatar" "status" (Avatar.status Avatar.busy), Config.keep playground "Avatar" "locale" (Avatar.locale locale) ])) "Donald Knuth")
-                , labelled "Offline" (Avatar.view (Options.klarAvatar playground (List.concat [ Config.keep playground "Avatar" "size" (Avatar.size Large), Config.keep playground "Avatar" "status" (Avatar.status Avatar.offline), Config.keep playground "Avatar" "locale" (Avatar.locale locale) ])) "Katherine Johnson")
+                , labelled "Online" (Avatar.view (Options.klarAvatar playground (List.concat [ Config.keep playground "Avatar" "size" (Avatar.size Large), Config.keep playground "Avatar" "status" (Avatar.status Avatar.online), Config.keep playground "Avatar" "settings" (Avatar.settings (Settings.withLocale locale Settings.default)) ])) "Edsger Dijkstra")
+                , labelled "Away" (Avatar.view (Options.klarAvatar playground (List.concat [ Config.keep playground "Avatar" "size" (Avatar.size Large), Config.keep playground "Avatar" "status" (Avatar.status Avatar.away), Config.keep playground "Avatar" "settings" (Avatar.settings (Settings.withLocale locale Settings.default)) ])) "Barbara Liskov")
+                , labelled "Busy" (Avatar.view (Options.klarAvatar playground (List.concat [ Config.keep playground "Avatar" "size" (Avatar.size Large), Config.keep playground "Avatar" "status" (Avatar.status Avatar.busy), Config.keep playground "Avatar" "settings" (Avatar.settings (Settings.withLocale locale Settings.default)) ])) "Donald Knuth")
+                , labelled "Offline" (Avatar.view (Options.klarAvatar playground (List.concat [ Config.keep playground "Avatar" "size" (Avatar.size Large), Config.keep playground "Avatar" "status" (Avatar.status Avatar.offline), Config.keep playground "Avatar" "settings" (Avatar.settings (Settings.withLocale locale Settings.default)) ])) "Katherine Johnson")
                 , labelled "Picture" (Avatar.view (Options.klarAvatar playground (List.concat [ Config.keep playground "Avatar" "size" (Avatar.size Large), Config.keep playground "Avatar" "image" (Avatar.image portrait) ])) "Dennis Ritchie")
                 , labelled "Broken picture" (Avatar.view (Options.klarAvatar playground (List.concat [ Config.keep playground "Avatar" "size" (Avatar.size Large), Config.keep playground "Avatar" "image" (Avatar.image "data:image/png;base64,AAAA") ])) "Radia Perlman")
                 , labelled "Icon" (Avatar.view (Options.klarAvatar playground (List.concat [ Config.keep playground "Avatar" "size" (Avatar.size Large), Config.keep playground "Avatar" "square" Avatar.square, Config.keep playground "Avatar" "icon" (Avatar.icon Icon.building) ])) "Rotterdam Hub")
@@ -80,11 +81,11 @@ Avatar.group [ Avatar.maxShown 3 ]
     ]"""
             }
             (Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 6), Config.keep playground "Layout" "wrap" Layout.wrap, Config.keep playground "Layout" "alignCenter" Layout.alignCenter ]))
-                [ Avatar.group (Options.klarAvatar playground (List.concat [ Config.keep playground "Avatar" "maxShown" (Avatar.maxShown 4), Config.keep playground "Avatar" "size" (Avatar.size Small), Config.keep playground "Avatar" "locale" (Avatar.locale locale) ])) (List.take 9 entries)
-                , Avatar.group (Options.klarAvatar playground (List.concat [ Config.keep playground "Avatar" "maxShown" (Avatar.maxShown 5), Config.keep playground "Avatar" "locale" (Avatar.locale locale) ])) entries
-                , Avatar.group (Options.klarAvatar playground (List.concat [ Config.keep playground "Avatar" "maxShown" (Avatar.maxShown 3), Config.keep playground "Avatar" "size" (Avatar.size Large), Config.keep playground "Avatar" "locale" (Avatar.locale locale) ])) (List.take 5 entries)
-                , Avatar.group (Options.klarAvatar playground (List.concat [ Config.keep playground "Avatar" "locale" (Avatar.locale locale) ])) (List.take 2 entries)
-                , Avatar.group (Options.klarAvatar playground (List.concat [ Config.keep playground "Avatar" "maxShown" (Avatar.maxShown 3), Config.keep playground "Avatar" "size" (Avatar.size Large), Config.keep playground "Avatar" "locale" (Avatar.locale locale) ]))
+                [ Avatar.group (Options.klarAvatar playground (List.concat [ Config.keep playground "Avatar" "maxShown" (Avatar.maxShown 4), Config.keep playground "Avatar" "size" (Avatar.size Small), Config.keep playground "Avatar" "settings" (Avatar.settings (Settings.withLocale locale Settings.default)) ])) (List.take 9 entries)
+                , Avatar.group (Options.klarAvatar playground (List.concat [ Config.keep playground "Avatar" "maxShown" (Avatar.maxShown 5), Config.keep playground "Avatar" "settings" (Avatar.settings (Settings.withLocale locale Settings.default)) ])) entries
+                , Avatar.group (Options.klarAvatar playground (List.concat [ Config.keep playground "Avatar" "maxShown" (Avatar.maxShown 3), Config.keep playground "Avatar" "size" (Avatar.size Large), Config.keep playground "Avatar" "settings" (Avatar.settings (Settings.withLocale locale Settings.default)) ])) (List.take 5 entries)
+                , Avatar.group (Options.klarAvatar playground (List.concat [ Config.keep playground "Avatar" "settings" (Avatar.settings (Settings.withLocale locale Settings.default)) ])) (List.take 2 entries)
+                , Avatar.group (Options.klarAvatar playground (List.concat [ Config.keep playground "Avatar" "maxShown" (Avatar.maxShown 3), Config.keep playground "Avatar" "size" (Avatar.size Large), Config.keep playground "Avatar" "settings" (Avatar.settings (Settings.withLocale locale Settings.default)) ]))
                     [ Avatar.entry "Dennis Ritchie" |> Avatar.withImage (Just portrait)
                     , Avatar.entry "Radia Perlman"
                     , Avatar.entry "Linus Torvalds" |> Avatar.withImage (Just portrait)

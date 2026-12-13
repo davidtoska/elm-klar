@@ -1,5 +1,5 @@
 module Klar.Budget exposing
-    ( view, Attribute, title, totalLabel, readOnly, locale
+    ( view, Attribute, title, totalLabel, readOnly, settings
     , State, Msg, init, update, setColumns, setFormula, setRows, rows
     , Column, textColumn, numberColumn, moneyColumn, Row, row, cellValue
     , Formula, amount, multiply, add, lineTotal, total, Problem, problemText
@@ -59,7 +59,7 @@ new budget. Native inputs support Tab, Shift+Tab, selection, copy and paste.
 
 # View
 
-@docs view, Attribute, title, totalLabel, readOnly, locale
+@docs view, Attribute, title, totalLabel, readOnly, settings
 
 
 # State
@@ -88,6 +88,7 @@ import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money exposing (Currency, Money)
+import Klar.Settings as Settings exposing (Settings)
 
 
 {-| Budget data, schema and formula. All input text lives here.
@@ -484,11 +485,12 @@ readOnly value =
     Attribute (\config -> { config | readOnly = value })
 
 
-{-| Language and price parsing conventions; defaults to English.
+{-| The settings of the application (`Klar.Settings`): the language and the price
+parsing conventions; English by default.
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 columnsIn : Locale -> State -> List Column

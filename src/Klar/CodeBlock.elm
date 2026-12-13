@@ -1,7 +1,7 @@
 module Klar.CodeBlock exposing
     ( view
     , Language, plain, json, elm
-    , Attribute, language, lineNumbers, highlightLines, maxLines, maxHeight, download, locale
+    , Attribute, language, lineNumbers, highlightLines, maxLines, maxHeight, download, settings
     )
 
 {-| Read-only source code with lexical highlighting, line numbers and an honest
@@ -48,7 +48,7 @@ This component receives local text. For backend data put it inside `Klar.RemoteV
 
 # Attributes
 
-@docs Attribute, language, lineNumbers, highlightLines, maxLines, maxHeight, download, locale
+@docs Attribute, language, lineNumbers, highlightLines, maxLines, maxHeight, download, settings
 
 -}
 
@@ -58,6 +58,7 @@ import Klar.CodeBlock.Lexer as Lexer
 import Klar.Format as Format
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 import Set exposing (Set)
 
 
@@ -143,11 +144,12 @@ download name =
     Attribute (\c -> { c | download = Just name })
 
 
-{-| Built-in text language. Defaults to English.
+{-| The settings of the application (`Klar.Settings`): the language of the built-in
+text. English by default.
 -}
-locale : Locale -> Attribute
-locale value =
-    Attribute (\c -> { c | locale = value })
+settings : Settings -> Attribute
+settings given =
+    Attribute (\c -> { c | locale = Settings.locale given })
 
 
 {-| Draws exact local source. `id` must be unique on the page; `label` names the

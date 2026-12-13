@@ -6,7 +6,7 @@ module Klar.Drawer exposing
     , small, medium, large, right, left
     , static, busy, onRequestClose
     , lastFocus
-    , locale
+    , settings
     )
 
 {-| A panel that slides in from the side of the window: the details of a row in
@@ -71,7 +71,7 @@ arrives.
 
 The drawer is as tall as the window. It is `medium` (480px) unless you say
 `small` (360px) or `large` (720px), and never wider than the window. The only
-built-in text is the label of the close button, which follows `locale`;
+built-in text is the label of the close button, which follows the language of `settings`;
 everything else comes from your application.
 
 
@@ -112,15 +112,15 @@ everything else comes from your application.
 
 # Texts
 
-@docs locale
+@docs settings
 
 -}
 
 import Html exposing (Html)
-import Klar.Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Modal.Config as Config exposing (Side(..))
 import Klar.Overlay exposing (Overlay)
+import Klar.Settings as Settings exposing (Settings)
 
 
 {-| The state of one drawer: whether it is open and where focus returns to.
@@ -358,10 +358,10 @@ lastFocus =
     Modal.lastFocus
 
 
-{-| The language of the built-in text, which is the label of the close button
-("Close" by default). The default language is
-[`Locale.default`](Klar-Locale#default), which is English.
+{-| The settings of the application (`Klar.Settings`): the language of the built-in
+text, which is the label of the close button ("Close" by default). English by
+default, see [Klar.Locale](Klar-Locale).
 -}
-locale : Locale -> Attribute msg
-locale =
-    Modal.locale
+settings : Settings -> Attribute msg
+settings given =
+    Modal.locale (Settings.locale given)

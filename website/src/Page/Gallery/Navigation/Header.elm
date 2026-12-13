@@ -21,6 +21,7 @@ import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.PageHeader as PageHeader
+import Klar.Settings as Settings
 import Klar.Tabs as Tabs
 import Klar.Text as Text
 import Klar.Theme exposing (Tone(..))
@@ -197,7 +198,7 @@ pageHeaderSection playground locale model =
                                                     , Breadcrumbs.text "Order 10482"
                                                     ]
                                                 )
-                                            , Config.keep playground "Breadcrumbs" "locale" (Breadcrumbs.locale locale)
+                                            , Config.keep playground "Breadcrumbs" "settings" (Breadcrumbs.settings (Settings.withLocale locale Settings.default))
                                             ]
                                         )
                                     )
@@ -413,7 +414,7 @@ breadcrumbsSection playground locale model =
                                 , Breadcrumbs.text "Order 10482"
                                 ]
                             )
-                        , Config.keep playground "Breadcrumbs" "locale" (Breadcrumbs.locale locale)
+                        , Config.keep playground "Breadcrumbs" "settings" (Breadcrumbs.settings (Settings.withLocale locale Settings.default))
                         ]
                     )
                 )
@@ -426,10 +427,10 @@ breadcrumbsSection playground locale model =
             }
             (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 4) ]))
                 [ Breadcrumbs.view CrumbsMsg
-                    (Options.klarBreadcrumbs playground (List.concat [ Config.keep playground "Breadcrumbs" "items" (Breadcrumbs.items crumbTrail), Config.keep playground "Breadcrumbs" "maxItems" (Breadcrumbs.maxItems 4), Config.keep playground "Breadcrumbs" "locale" (Breadcrumbs.locale locale) ]))
+                    (Options.klarBreadcrumbs playground (List.concat [ Config.keep playground "Breadcrumbs" "items" (Breadcrumbs.items crumbTrail), Config.keep playground "Breadcrumbs" "maxItems" (Breadcrumbs.maxItems 4), Config.keep playground "Breadcrumbs" "settings" (Breadcrumbs.settings (Settings.withLocale locale Settings.default)) ]))
                     model.crumbs
                 , Breadcrumbs.view CrumbsDeepMsg
-                    (Options.klarBreadcrumbs playground (List.concat [ Config.keep playground "Breadcrumbs" "items" (Breadcrumbs.items crumbTrail), Config.keep playground "Breadcrumbs" "maxItems" (Breadcrumbs.maxItems 3), Config.keep playground "Breadcrumbs" "locale" (Breadcrumbs.locale locale) ]))
+                    (Options.klarBreadcrumbs playground (List.concat [ Config.keep playground "Breadcrumbs" "items" (Breadcrumbs.items crumbTrail), Config.keep playground "Breadcrumbs" "maxItems" (Breadcrumbs.maxItems 3), Config.keep playground "Breadcrumbs" "settings" (Breadcrumbs.settings (Settings.withLocale locale Settings.default)) ]))
                     model.crumbsDeep
                 , Layout.container (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "maxWidth" (Layout.maxWidth 420), Config.keep playground "Layout" "alignStart" Layout.alignStart ]))
                     [ Breadcrumbs.viewStatic
@@ -444,7 +445,7 @@ breadcrumbsSection playground locale model =
                                         , Breadcrumbs.text "And an equally long title of the page itself that does not fit either"
                                         ]
                                     )
-                                , Config.keep playground "Breadcrumbs" "locale" (Breadcrumbs.locale locale)
+                                , Config.keep playground "Breadcrumbs" "settings" (Breadcrumbs.settings (Settings.withLocale locale Settings.default))
                                 ]
                             )
                         )
@@ -470,7 +471,7 @@ breadcrumbsSection playground locale model =
                                 , Breadcrumbs.text "March"
                                 ]
                             )
-                        , Config.keep playground "Breadcrumbs" "locale" (Breadcrumbs.locale locale)
+                        , Config.keep playground "Breadcrumbs" "settings" (Breadcrumbs.settings (Settings.withLocale locale Settings.default))
                         ]
                     )
                 )
@@ -517,7 +518,7 @@ tabsSection playground locale model =
                                 [ Tabs.tab Overview "Overview"
                                     |> Tabs.withPanel
                                         (\_ ->
-                                            DescriptionList.view (Options.klarDescriptionList playground (List.concat [ Config.keep playground "DescriptionList" "columns" (DescriptionList.columns 2), Config.keep playground "DescriptionList" "locale" (DescriptionList.locale locale) ]))
+                                            DescriptionList.view (Options.klarDescriptionList playground (List.concat [ Config.keep playground "DescriptionList" "columns" (DescriptionList.columns 2), Config.keep playground "DescriptionList" "settings" (DescriptionList.settings (Settings.withLocale locale Settings.default)) ]))
                                                 [ DescriptionList.text "Customer" "Northwind Traders"
                                                 , DescriptionList.text "Order number" "10482"
                                                 ]

@@ -21,7 +21,7 @@ type Attribute msg  -- opaque: no constructors are exposed
 selectAllMatching : { total : Int, onPage : Int, onSelectAll : msg } -> Attribute msg
 itemName : { one : String, other : String } -> Attribute msg
 id : String -> Attribute msg
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -189,7 +189,7 @@ itemName : { one : String, other : String } -> Attribute msg
 What the items are called, in the language of the page, one and several: the bar
 then says "12 orders selected", "200 of 12,340 orders selected" and "1 order selected",
 and so does the name of the group and what a screen reader is told. The default is no
-name: "12 selected". Give the words in the language you give to `locale`.
+name: "12 selected". Give the words in the language of `settings`.
 
     BulkBar.itemName { one = "order", other = "orders" }
 
@@ -205,13 +205,13 @@ when the bar goes away. There is no id by default.
 
     Klar.focus "orders-bulk" NoOp
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text: the count, "Clear selection", "Select all
-N matching" and the name of the group of buttons. The default is
-[`Locale.default`](Klar.Locale.md#default), which is English. Numbers are written the
-way the language does ("12,340" or "12 340").
+The settings of the application (`Klar.Settings`): the language of the built-in
+text, the count, "Clear selection", "Select all N matching" and the name of the
+group of buttons (English by default, see [Klar.Locale](Klar.Locale.md)). Numbers are
+written the way the language does ("12,340" or "12 340").

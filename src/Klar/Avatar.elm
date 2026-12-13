@@ -3,7 +3,7 @@ module Klar.Avatar exposing
     , Attribute, size, extraSmall, extraLarge, square, image, icon, status
     , Status, online, away, busy, offline
     , Entry, entry, withImage, maxShown
-    , decorative, locale
+    , decorative, settings
     , initials
     )
 
@@ -63,7 +63,7 @@ no status (that is for single avatars).
 
 # Accessibility and text
 
-@docs decorative, locale
+@docs decorative, settings
 
 
 # Helpers
@@ -79,6 +79,7 @@ import Klar.Format as Format
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme exposing (Size(..))
 import Klar.Tooltip as Tooltip
 
@@ -247,13 +248,14 @@ maxShown n =
     Attribute (\config -> { config | maxShown = max 1 n })
 
 
-{-| The language of the built-in text: the status in the accessible name of an
-avatar ("online", "away" ...) and the accessible names of a `group` and its "+N"
-bubble. The default is `Locale.default`, which is English.
+{-| The settings of the application (`Klar.Settings`): the language of the built-in
+text, the status in the accessible name of an avatar ("online", "away" ...) and the
+accessible names of a `group` and its "+N" bubble. English by default, see
+[Klar.Locale](Klar-Locale).
 -}
-locale : Locale -> Attribute
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 

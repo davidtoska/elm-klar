@@ -6,6 +6,7 @@ import Html.Attributes as Attr
 import Json.Encode as Encode
 import Klar.Diff as Diff
 import Klar.Locale as Locale
+import Klar.Settings as Settings
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -1105,7 +1106,7 @@ localeTests =
     describe "the language"
         [ test "Norwegian toolbar and folds" <|
             \_ ->
-                query [ Diff.locale Locale.nb ] (start (Diff.lines [] longOld longNew))
+                query [ Diff.settings (Settings.withLocale Locale.nb Settings.default) ] (start (Diff.lines [] longOld longNew))
                     |> Expect.all
                         [ Query.has [ Selector.text "Neste endring" ]
                         , Query.has [ Selector.text "Forrige endring" ]
@@ -1116,11 +1117,11 @@ localeTests =
                         ]
         , test "Norwegian sentences" <|
             \_ ->
-                query [ Diff.locale Locale.nb ] (start (Diff.lines [] "a" "a"))
+                query [ Diff.settings (Settings.withLocale Locale.nb Settings.default) ] (start (Diff.lines [] "a" "a"))
                     |> Query.has [ Selector.text "Ingen endringer" ]
         , test "Norwegian fields" <|
             \_ ->
-                query [ Diff.locale Locale.nb ] (start (Diff.fields [ { label = "Status", before = Just "Åpen", after = Just "Sendt" } ]))
+                query [ Diff.settings (Settings.withLocale Locale.nb Settings.default) ] (start (Diff.fields [ { label = "Status", before = Just "Åpen", after = Just "Sendt" } ]))
                     |> Query.has [ Selector.text "endret fra" ]
         , test "Norwegian summary of a diff that is too large" <|
             \_ ->
@@ -1128,10 +1129,10 @@ localeTests =
                     diff =
                         Diff.lines [] (numbered (\i -> "old " ++ String.fromInt i) 3000) (numbered (\i -> "new " ++ String.fromInt i) 3000)
                 in
-                query [ Diff.locale Locale.nb ] (start diff)
+                query [ Diff.settings (Settings.withLocale Locale.nb Settings.default) ] (start diff)
                     |> Query.has [ Selector.text "For stor til å sammenligne linje for linje" ]
         , test "the numbers follow the language" <|
             \_ ->
-                query [ Diff.locale Locale.nb ] (start (Diff.lines [] manyOld manyNew))
+                query [ Diff.settings (Settings.withLocale Locale.nb Settings.default) ] (start (Diff.lines [] manyOld manyNew))
                     |> Query.has [ Selector.text "Viser 200 av 300 endringer" ]
         ]

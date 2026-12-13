@@ -278,6 +278,7 @@ import Klar.Internal as Internal
 import Klar.Internal.QuietAlert as QuietAlert
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Problem)
+import Klar.Settings as Settings
 import Klar.Theme exposing (Tone(..))
 
 
@@ -681,7 +682,7 @@ errorSummary attributes problems =
             , Attr.tabindex -1
             ]
             [ Alert.viewWith
-                [ Alert.tone Danger, Alert.title title, Alert.locale config.locale ]
+                [ Alert.tone Danger, Alert.title title, Alert.settings (Settings.withLocale config.locale Settings.default) ]
                 [ Html.p [ Internal.cls [ "klar-form-summary__intro" ] ] [ Html.text intro ]
                 , Html.ul [ Internal.cls [ "klar-form-summary__list" ] ]
                     (List.map (summaryItem config) problems)
@@ -843,7 +844,7 @@ status attributes current =
                     ([ Alert.tone Danger
                      , Alert.compact
                      , Alert.title (Remote.title config.locale problem)
-                     , Alert.locale config.locale
+                     , Alert.settings (Settings.withLocale config.locale Settings.default)
                      , Alert.actions
                         (case ( config.onRetry, Remote.isRetryable problem ) of
                             ( Just msg, True ) ->

@@ -27,7 +27,7 @@ labelBeside : Attribute
 labelWidth : Int -> Attribute
 bordered : Attribute
 density : Theme.Density -> Attribute
-locale : Locale.Locale -> Attribute
+settings : Settings.Settings -> Attribute
 ```
 
 ## Documentation
@@ -57,7 +57,7 @@ shipment. For many things of the same kind use [Klar.Table](Klar.Table.md).
 A value that is missing (an empty or blank string, `Nothing` or an empty list) is
 shown as a muted dash, with a hidden "Not provided" for screen readers, so a row
 never silently disappears and a label never sits beside nothing. The hidden text
-follows `locale` (English by default).
+follows the language of `settings` (English by default).
 
 The label sits above the value by default. `labelBeside` puts it in a column to
 the left, which reads like a table and works well with `bordered`. The number of
@@ -217,12 +217,12 @@ list that must differ from the rest.
 
     DescriptionList.density Compact
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute
+settings : Settings.Settings -> Attribute
 ```
 
-The language of the hidden text that stands for a missing value: "Not
-provided" in English, which is the default (`Locale.en`). The visible dash is the
-same in every language.
+The settings of the application (`Klar.Settings`): the language of the hidden
+text that stands for a missing value, "Not provided" in English, which is the
+default. The visible dash is the same in every language.

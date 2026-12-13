@@ -1125,7 +1125,7 @@ view playground locale model =
                 , contextSection playground model
                 , paletteSection playground model
                 , helpSection playground
-                , ContextMenu.view ContextMsg (Options.klarContextMenu playground (List.concat [ Config.keep playground "ContextMenu" "ariaLabel" (ContextMenu.ariaLabel "Order actions"), Config.keep playground "ContextMenu" "locale" (ContextMenu.locale locale) ])) contextItems model.context
+                , ContextMenu.view ContextMsg (Options.klarContextMenu playground (List.concat [ Config.keep playground "ContextMenu" "ariaLabel" (ContextMenu.ariaLabel "Order actions"), Config.keep playground "ContextMenu" "settings" (ContextMenu.settings (Settings.withLocale locale Settings.default)) ])) contextItems model.context
                 ]
             ]
         , overlays = overlays playground locale model
@@ -1967,7 +1967,7 @@ discardDialog playground locale model =
                 , Config.keep playground "ConfirmDialog" "cancelLabel" (ConfirmDialog.cancelLabel "Keep editing")
                 , Config.keep playground "ConfirmDialog" "onConfirm" (ConfirmDialog.onConfirm DiscardConfirmed)
                 , Config.keep playground "ConfirmDialog" "onCancel" (ConfirmDialog.onCancel DiscardCancelled)
-                , Config.keep playground "ConfirmDialog" "locale" (ConfirmDialog.locale locale)
+                , Config.keep playground "ConfirmDialog" "settings" (ConfirmDialog.settings (Settings.withLocale locale Settings.default))
                 ]
             )
         )
@@ -1984,7 +1984,7 @@ neutralDialog playground locale model =
                 , Config.keep playground "ConfirmDialog" "confirmLabel" (ConfirmDialog.confirmLabel "Send")
                 , Config.keep playground "ConfirmDialog" "onConfirm" (ConfirmDialog.onConfirm NeutralConfirmed)
                 , Config.keep playground "ConfirmDialog" "onCancel" (ConfirmDialog.onCancel NeutralCancelled)
-                , Config.keep playground "ConfirmDialog" "locale" (ConfirmDialog.locale locale)
+                , Config.keep playground "ConfirmDialog" "settings" (ConfirmDialog.settings (Settings.withLocale locale Settings.default))
                 ]
             )
         )
@@ -2022,7 +2022,7 @@ warningDialog playground locale model =
                 , Config.keep playground "ConfirmDialog" "confirmLabel" (ConfirmDialog.confirmLabel "Archive")
                 , Config.keep playground "ConfirmDialog" "onConfirm" (ConfirmDialog.onConfirm WarningConfirmed)
                 , Config.keep playground "ConfirmDialog" "onCancel" (ConfirmDialog.onCancel WarningCancelled)
-                , Config.keep playground "ConfirmDialog" "locale" (ConfirmDialog.locale locale)
+                , Config.keep playground "ConfirmDialog" "settings" (ConfirmDialog.settings (Settings.withLocale locale Settings.default))
                 ]
             )
         )
@@ -2052,7 +2052,7 @@ dangerDialog playground locale model =
                 , Config.keep playground "ConfirmDialog" "ignoreCase" ConfirmDialog.ignoreCase
                 , Config.keep playground "ConfirmDialog" "onConfirm" (ConfirmDialog.onConfirm DangerConfirmed)
                 , Config.keep playground "ConfirmDialog" "onCancel" (ConfirmDialog.onCancel DangerCancelled)
-                , Config.keep playground "ConfirmDialog" "locale" (ConfirmDialog.locale locale)
+                , Config.keep playground "ConfirmDialog" "settings" (ConfirmDialog.settings (Settings.withLocale locale Settings.default))
                 ]
             )
         )
@@ -2079,7 +2079,7 @@ lifecycleDialog playground locale model =
                 , Config.keep playground "ConfirmDialog" "confirmLabel" (ConfirmDialog.confirmLabel "Delete order")
                 , Config.keep playground "ConfirmDialog" "onConfirm" (ConfirmDialog.onConfirm DeleteConfirmed)
                 , Config.keep playground "ConfirmDialog" "onCancel" (ConfirmDialog.onCancel DeleteCancelled)
-                , Config.keep playground "ConfirmDialog" "locale" (ConfirmDialog.locale locale)
+                , Config.keep playground "ConfirmDialog" "settings" (ConfirmDialog.settings (Settings.withLocale locale Settings.default))
                 ]
             )
         )
@@ -2118,7 +2118,7 @@ cancelDialog playground locale model =
                 , Config.keep playground "ConfirmDialog" "confirmDisabled" (ConfirmDialog.confirmDisabled (not model.cancelAck))
                 , Config.keep playground "ConfirmDialog" "onConfirm" (ConfirmDialog.onConfirm CancelConfirmed)
                 , Config.keep playground "ConfirmDialog" "onCancel" (ConfirmDialog.onCancel CancelCancelled)
-                , Config.keep playground "ConfirmDialog" "locale" (ConfirmDialog.locale locale)
+                , Config.keep playground "ConfirmDialog" "settings" (ConfirmDialog.settings (Settings.withLocale locale Settings.default))
                 ]
             )
         )
@@ -2134,7 +2134,7 @@ drawerRightView playground locale model =
         (Options.klarDrawer playground
             (List.concat
                 [ Config.keep playground "Drawer" "subtitle" (Drawer.subtitle (Maybe.map (\order -> order.customer ++ " · " ++ order.email) model.drawerOrder |> Maybe.withDefault ""))
-                , Config.keep playground "Drawer" "locale" (Drawer.locale locale)
+                , Config.keep playground "Drawer" "settings" (Drawer.settings (Settings.withLocale locale Settings.default))
                 , Config.keep playground
                     "Drawer"
                     "footer"
@@ -2243,7 +2243,7 @@ drawerLeftView playground locale model =
                 , Config.keep playground "Drawer" "small" Drawer.small
                 , Config.keep playground "Drawer" "static" Drawer.static
                 , Config.keep playground "Drawer" "subtitle" (Drawer.subtitle "Static: closes only with the buttons")
-                , Config.keep playground "Drawer" "locale" (Drawer.locale locale)
+                , Config.keep playground "Drawer" "settings" (Drawer.settings (Settings.withLocale locale Settings.default))
                 , Config.keep playground
                     "Drawer"
                     "footer"

@@ -440,7 +440,7 @@ hugeHunkTests =
                         ]
         , test "the note is in Norwegian when the language is" <|
             \_ ->
-                query [ Diff.locale Locale.nb ] (start added)
+                query [ Diff.settings (Settings.withLocale Locale.nb Settings.default) ] (start added)
                     |> Expect.all
                         [ Query.has [ Selector.text ("Viser 500 av " ++ Format.int Locale.nb 20000 ++ " endrede linjer") ]
                         , Query.has (button ("Vis 500 flere linjer (" ++ Format.int Locale.nb 19500 ++ " igjen)"))

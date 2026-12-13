@@ -36,7 +36,7 @@ maxShown : Int -> Attribute
 
 -- Accessibility and text
 decorative : Attribute
-locale : Locale.Locale -> Attribute
+settings : Settings.Settings -> Attribute
 
 -- Helpers
 initials : String -> String
@@ -291,15 +291,16 @@ Hides the avatar from screen readers. Use it when the name is written out
 right next to the avatar. On a `group` it hides the whole group: the avatars,
 the group itself and the "+N" bubble.
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute
+settings : Settings.Settings -> Attribute
 ```
 
-The language of the built-in text: the status in the accessible name of an
-avatar ("online", "away" ...) and the accessible names of a `group` and its "+N"
-bubble. The default is `Locale.default`, which is English.
+The settings of the application (`Klar.Settings`): the language of the built-in
+text, the status in the accessible name of an avatar ("online", "away" ...) and the
+accessible names of a `group` and its "+N" bubble. English by default, see
+[Klar.Locale](Klar.Locale.md).
 
 ## Helpers
 

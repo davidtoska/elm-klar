@@ -41,7 +41,7 @@ horizontal : Attribute value msg
 size : Theme.Size -> Attribute value msg
 disabled : Bool -> Attribute value msg
 readOnly : Bool -> Attribute value msg
-locale : Locale.Locale -> Attribute value msg
+settings : Settings.Settings -> Attribute value msg
 ```
 
 ## Documentation
@@ -335,11 +335,12 @@ user may read but not edit. Each box is a read-only checkbox (see
 but a click or Space changes nothing and nothing is sent to `onChange`. The
 default is `False`.
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute value msg
+settings : Settings.Settings -> Attribute value msg
 ```
 
-The language of the built-in text, which is the label of the select-all box.
-The default is `Locale.default`, which is English.
+The settings of the application (`Klar.Settings`): the language of the built-in
+text, which is the label of the select-all box. English by default, see
+[Klar.Locale](Klar.Locale.md).

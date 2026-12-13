@@ -7,6 +7,7 @@ import Klar.CodeBlock as Code
 import Klar.CodeBlock.Lexer as Lexer
 import Klar.Internal as Internal
 import Klar.Locale as Locale
+import Klar.Settings as Settings
 import Test exposing (Test, describe, fuzz, test)
 import Test.Html.Query as Query
 import Test.Html.Selector as S
@@ -103,5 +104,5 @@ suite =
                 widget [] "" |> Query.has [ S.text "Empty source" ]
         , test "Norwegian preview and action text" <|
             \_ ->
-                widget [ Code.locale Locale.nb, Code.maxLines 1, Code.download "order.txt" ] "one\ntwo" |> Expect.all [ Query.has [ S.text "1 av 2 linjer vist — forhåndsvisningen er avkortet" ], Query.has [ S.text "Last ned kilde" ] ]
+                widget [ Code.settings (Settings.withLocale Locale.nb Settings.default), Code.maxLines 1, Code.download "order.txt" ] "one\ntwo" |> Expect.all [ Query.has [ S.text "1 av 2 linjer vist — forhåndsvisningen er avkortet" ], Query.has [ S.text "Last ned kilde" ] ]
         ]

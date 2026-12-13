@@ -1,6 +1,6 @@
 module Klar.BulkBar exposing
     ( view
-    , Attribute, selectAllMatching, itemName, id, locale
+    , Attribute, selectAllMatching, itemName, id, settings
     )
 
 {-| The bar of actions for the items the user has selected: "12 selected: Export,
@@ -109,7 +109,7 @@ reaches the bar.
 
 # Attributes
 
-@docs Attribute, selectAllMatching, itemName, id, locale
+@docs Attribute, selectAllMatching, itemName, id, settings
 
 -}
 
@@ -120,6 +120,7 @@ import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 
 
 {-| A setting of the bar. Make them with the functions below and pass a list to
@@ -183,7 +184,7 @@ selectAllMatching options =
 {-| What the items are called, in the language of the page, one and several: the bar
 then says "12 orders selected", "200 of 12,340 orders selected" and "1 order selected",
 and so does the name of the group and what a screen reader is told. The default is no
-name: "12 selected". Give the words in the language you give to `locale`.
+name: "12 selected". Give the words in the language of `settings`.
 
     BulkBar.itemName { one = "order", other = "orders" }
 
@@ -205,14 +206,14 @@ id value =
     Attribute (\config -> { config | id = Just value })
 
 
-{-| The language of the built-in text: the count, "Clear selection", "Select all
-N matching" and the name of the group of buttons. The default is
-[`Locale.default`](Klar-Locale#default), which is English. Numbers are written the
-way the language does ("12,340" or "12 340").
+{-| The settings of the application (`Klar.Settings`): the language of the built-in
+text, the count, "Clear selection", "Select all N matching" and the name of the
+group of buttons (English by default, see [Klar.Locale](Klar-Locale)). Numbers are
+written the way the language does ("12,340" or "12 340").
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 {-| The toolbar with the bar over it. `toolbar` is what the bar covers while

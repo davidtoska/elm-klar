@@ -13,6 +13,7 @@ import Json.Encode as Encode
 import Klar.BulkBar as BulkBar
 import Klar.Button as Button
 import Klar.Locale as Locale
+import Klar.Settings as Settings
 import Support.FlowHtml as H
 import Test exposing (Test, describe, fuzz, fuzz3, test)
 import Test.Html.Event as Event
@@ -497,14 +498,14 @@ localeTests : Test
 localeTests =
     describe "in Norwegian"
         [ test "the count" <|
-            \_ -> bar [ BulkBar.locale Locale.nb ] 3 |> H.inside [ Selector.class "klar-bulk__count" ] [ Selector.exactText "3 valgt" ]
+            \_ -> bar [ BulkBar.settings (Settings.withLocale Locale.nb Settings.default) ] 3 |> H.inside [ Selector.class "klar-bulk__count" ] [ Selector.exactText "3 valgt" ]
         , test "of a total, with a non-breaking space between the groups of digits" <|
             \_ ->
-                bar [ BulkBar.locale Locale.nb, everything 12340 25 ] 25
+                bar [ BulkBar.settings (Settings.withLocale Locale.nb Settings.default), everything 12340 25 ] 25
                     |> H.inside [ live ] [ Selector.exactText "25 av 12\u{00A0}340 valgt" ]
         , test "all, heard by a screen reader, and the plain count in the bar" <|
             \_ ->
-                bar [ BulkBar.locale Locale.nb, everything 12340 25 ] 12340
+                bar [ BulkBar.settings (Settings.withLocale Locale.nb Settings.default), everything 12340 25 ] 12340
                     |> Expect.all
                         [ H.inside [ live ] [ Selector.exactText "Alle 12\u{00A0}340 valgt" ]
                         , H.inside [ Selector.class "klar-bulk__count" ] [ Selector.exactText "12\u{00A0}340 valgt" ]
@@ -512,13 +513,13 @@ localeTests =
                         ]
         , test "the buttons" <|
             \_ ->
-                bar [ BulkBar.locale Locale.nb, everything 12340 25 ] 25
+                bar [ BulkBar.settings (Settings.withLocale Locale.nb Settings.default), everything 12340 25 ] 25
                     |> Expect.all
                         [ H.count 1 [ Selector.tag "button", Selector.containing [ Selector.text "Velg alle 12\u{00A0}340 treff" ] ]
                         , H.count 1 [ Selector.tag "button", Selector.containing [ Selector.text "Fjern valg" ] ]
                         ]
         , test "the group" <|
-            \_ -> bar [ BulkBar.locale Locale.nb ] 3 |> H.inside [ theBar ] [ H.attr "aria-label" "Handlinger, 3 valgt" ]
+            \_ -> bar [ BulkBar.settings (Settings.withLocale Locale.nb Settings.default) ] 3 |> H.inside [ theBar ] [ H.attr "aria-label" "Handlinger, 3 valgt" ]
         , test "English is the default and uses commas" <|
             \_ -> bar [ everything 12340 25 ] 25 |> H.inside [ live ] [ Selector.exactText "25 of 12,340 selected" ]
         , describe "with a name for the items" itemNameTests
@@ -547,7 +548,7 @@ itemNameTests =
         \_ -> bar [ orders ] 2 |> H.inside [ theBar ] [ H.attr "aria-label" "Actions, 2 orders selected" ]
     , test "in Norwegian, with the words given" <|
         \_ ->
-            bar [ BulkBar.locale Locale.nb, BulkBar.itemName { one = "ordre", other = "ordrer" } ] 3
+            bar [ BulkBar.settings (Settings.withLocale Locale.nb Settings.default), BulkBar.itemName { one = "ordre", other = "ordrer" } ] 3
                 |> H.inside [ live ] [ Selector.exactText "3 ordrer valgt" ]
     ]
 
