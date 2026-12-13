@@ -938,10 +938,13 @@ virtual : { rowHeight : Int, height : Int } -> Attribute id msg
 ```
 
 Draws only the rows that are in view, so a tree with tens of thousands of open
-rows stays as quick as one with a few hundred. Give it the height of one row and of
-the whole tree, both in pixels: the tree then scrolls inside a box of that height
-(`maxHeight` is not used), with empty room above and below for the rows that are not
-drawn.
+rows stays quick to scroll and to use. Each view (a scroll event too) draws the
+rows of the window and only counts the other open rows, in one walk that makes
+nothing for them; with `checkboxes` it counts the leaves below the drawn rows only.
+A filter text still goes over the whole tree on each view. Give it the height of
+one row and of the whole tree, both in pixels: the tree then scrolls inside a box
+of that height (`maxHeight` is not used), with empty room above and below for the
+rows that are not drawn.
 
     Tree.virtual { rowHeight = 32, height = 480 }
 

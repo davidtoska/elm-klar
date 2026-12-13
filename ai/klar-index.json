@@ -5287,24 +5287,21 @@
       "quickPath": [
         "init",
         "update",
-        "gotPage",
+        "got",
         "viewTable",
         "viewFilterBar",
         "viewSavedViews",
-        "initScrolling",
-        "gotBlock",
-        "init",
-        "gotPage"
+        "initScrolling"
       ],
       "mainFunctions": [
         "init",
         "update",
-        "gotPage",
+        "got",
         "initScrolling",
-        "gotBlock",
         "viewTable",
         "viewFilterBar",
-        "viewSavedViews"
+        "viewSavedViews",
+        "refresh"
       ],
       "related": [],
       "keywords": [

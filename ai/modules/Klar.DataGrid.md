@@ -707,7 +707,9 @@ focusAfterRemoval : Ids.Ids id -> State id -> List id -> id -> Cmd Msg
 
 Moves focus after your application removes a row, because the cell that had it is
 gone. Focus goes to the cell in the same column as the grid's focused cell, in the next
-row, else in the row before it, else to the grid itself (the id given to `init`). Give it
+row, else in the row before it. When there is no such cell, or it is not drawn (a `virtual`
+grid scrolled away from it), focus goes to the grid itself: its Tab stop, the cell that Tab
+would reach, else the grid's root (the id given to `init`). Give it
 the row ids as they were **before** you removed the row, and the id that goes. Use it
 after your update has taken the row out of the rows. It is a grid command, as `focus`
 and `Klar.Table.focus`: map it with the grid's message.

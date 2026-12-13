@@ -90,7 +90,8 @@ Quick path: `init`, `update`, `view`, `committed`
             | search = search
             , orders =
                 if searchChanged then
-                    Remote.refresh model.orders
+                    -- a new question: the old hits do not answer it
+                    Remote.Loading
 
                 else
                     model.orders
@@ -142,8 +143,10 @@ skeleton, the failure with "Try again", no hits ("Nothing to show", or your own
 `emptyState` that says what was searched for), the hits, and old hits dimmed while
 they are refreshed or marked "Old data" with a retry when the refresh failed. The
 field only shows that a search is on its way, with `busy`; it never shows the
-failure a second time. "Try again" sends the same search again: start the request
-for `committed` once more.
+failure a second time. A new text is a new question, so its answer starts as
+`Remote.Loading` (the hits of the old text would answer the wrong question, and a
+failure would show them as "Old data" under the new text); "Try again" sends the
+same search again with `Remote.refresh`: start the request for `committed` once more.
 
 **Debounce without ports.** The state holds two texts: `value`, what is in the
 field right now, and `committed`, the text the application should search for.

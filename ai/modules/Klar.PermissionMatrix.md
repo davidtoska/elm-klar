@@ -269,8 +269,8 @@ note says how many were cut: use the filter or the groups). Events are caught on
 the grid, so no cell has handlers of its own, and each row and each cell is drawn from plain
 values with `Html.Lazy`: a render skips the rows in which nothing changed, and in a row that
 changed draws only the cells that changed. The matrix is still walked once per render (your
-`cell` is called for every cell, for the counts and the header checkboxes), so a key or a
-toggle costs at least one pass over the cells. Measured (`--optimize`, a laptop under load):
+`cell` is called for every cell, for the counts, the group rows and the header checkboxes,
+and once more for each row that is drawn), so a key or a toggle costs at least one pass over the cells. Measured (`--optimize`, a laptop under load):
 500 roles and 25 permissions (12 500 cells) take 1.2 s to draw first and 70 to 105 ms per key
 or toggle; 500 roles and 100 permissions (50 000 cells) about 4 s first and 170 to 270 ms per
 message. Above about 10 000 cells add `virtual`, which draws only the rows in view: the same
@@ -756,8 +756,8 @@ with the focus stays drawn when it is scrolled away, so the focus stays on it; a
 that moves the focus to a row that is not drawn (the arrows, `PageUp`, `PageDown`,
 `Ctrl+Home`, `Ctrl+End`) scrolls it into view first. The counts above the grid, the
 header checkboxes and the announcements still cover every cell: your `cell` (and
-`saved`) are still called for every cell on each render, once, but only the drawn
-rows are turned into HTML. The scroll position is kept in the `State`.
+`saved`) are still called for every cell on each render, once (and once more for each
+drawn row), but only the drawn rows are turned into HTML. The scroll position is kept in the `State`.
 
 ### `onRetry`
 
