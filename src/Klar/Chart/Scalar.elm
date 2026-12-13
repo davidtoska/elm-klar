@@ -27,14 +27,20 @@ gauge attributes rawValue =
         measured =
             sanitize rawValue
 
+        scaleStart =
+            Maybe.withDefault 0 config.rangeMin
+
+        scaleEnd =
+            Maybe.withDefault 100 config.rangeMax
+
         value =
-            Maybe.withDefault config.rangeMin measured
+            Maybe.withDefault scaleStart measured
 
         low =
-            min config.rangeMin config.rangeMax
+            min scaleStart scaleEnd
 
         high =
-            max config.rangeMin config.rangeMax
+            max scaleStart scaleEnd
 
         fractionOf v =
             if high - low <= 0 then
@@ -131,14 +137,20 @@ meter attributes rawValue =
         measured =
             sanitize rawValue
 
+        scaleStart =
+            Maybe.withDefault 0 config.rangeMin
+
+        scaleEnd =
+            Maybe.withDefault 100 config.rangeMax
+
         value =
-            Maybe.withDefault config.rangeMin measured
+            Maybe.withDefault scaleStart measured
 
         low =
-            min config.rangeMin config.rangeMax
+            min scaleStart scaleEnd
 
         high =
-            max config.rangeMin config.rangeMax
+            max scaleStart scaleEnd
 
         position v =
             if high - low <= 0 then

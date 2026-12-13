@@ -109,8 +109,8 @@ type alias Config msg =
     , centerLabel : Maybe String
     , centerCaption : Maybe String
     , thresholds : List ( Float, Tone )
-    , rangeMin : Float
-    , rangeMax : Float
+    , rangeMin : Maybe Float
+    , rangeMax : Maybe Float
     , maxLabels : Maybe Int
     , secondaryUnit : String
     , secondaryValueFormat : Maybe (Float -> String)
@@ -139,6 +139,7 @@ type alias Texts =
     , heatmap : String
     , x : String
     , y : String
+    , label : String
     , size : String
     , series : String
     , row : String

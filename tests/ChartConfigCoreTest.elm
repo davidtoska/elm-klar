@@ -65,6 +65,15 @@ suite =
                     , ( config.xMin, config.xMax, Maybe.map (\format -> format 2) config.xValueFormat )
                     )
                     ( ( Just "Distance", Just "Orders", Just "Items" ), ( Just 1, Just 9, Just "2 km" ) )
+        , test "the range is not set by default and a non-finite end is not set" <|
+            \_ ->
+                let
+                    config =
+                        Config.configure [ Config.range (0 / 0) 50 ]
+                in
+                Expect.equal
+                    ( ( Config.configure [] |> .rangeMin, Config.configure [] |> .rangeMax ), ( config.rangeMin, config.rangeMax ) )
+                    ( ( Nothing, Nothing ), ( Nothing, Just 50 ) )
         , test "a non-finite x limit is ignored" <|
             \_ ->
                 let

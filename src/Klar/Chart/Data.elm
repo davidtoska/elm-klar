@@ -84,8 +84,8 @@ point x y =
     Point { x = x, y = y, size = Nothing, label = Nothing }
 
 
-withSize : Float -> Point -> Point
-withSize size (Point p) =
+pointSize : Float -> Point -> Point
+pointSize size (Point p) =
     case sanitize size of
         Just finite ->
             if finite > 0 then
@@ -98,21 +98,53 @@ withSize size (Point p) =
             Point p
 
 
-withLabel : String -> Point -> Point
-withLabel text (Point p) =
+pointLabel : String -> Point -> Point
+pointLabel text (Point p) =
     Point { p | label = Just text }
 
 
-{-| A series of points; a point whose x or y is not a finite number is dropped.
+{-| A series of points. Every point given is kept, so the index of a point (the
+`onSelect` number) counts all of them; `drawablePoints` leaves out the ones whose x
+or y is not a finite number.
 -}
 pointSeries : String -> List Point -> PointSeries
 pointSeries name points =
     PointSeries
         { name = name
-        , points = List.filter (\(Point p) -> sanitize p.x /= Nothing && sanitize p.y /= Nothing) points
+        , points = points
         , color = Nothing
         , tone = Nothing
         }
+
+
+{-| A point that can be drawn: both x and y are finite numbers.
+-}
+isDrawable : Point -> Bool
+isDrawable (Point p) =
+    sanitize p.x /= Nothing && sanitize p.y /= Nothing
+
+
+{-| Every point of every series, numbered in the order given (the first series
+first), and the position of its series. The number counts all the points, also the
+ones that are not drawn.
+-}
+numberedPoints : List PointSeries -> List { index : Int, seriesIndex : Int, seriesName : String, point : Point }
+numberedPoints seriesList =
+    seriesList
+        |> List.indexedMap (\seriesIndex (PointSeries s) -> List.map (\p -> ( seriesIndex, s.name, p )) s.points)
+        |> List.concat
+        |> List.indexedMap
+            (\index ( seriesIndex, seriesName, p ) ->
+                { index = index, seriesIndex = seriesIndex, seriesName = seriesName, point = p }
+            )
+
+
+{-| The points that are drawn and listed, each with the number it had among all the
+points given.
+-}
+drawablePoints : List PointSeries -> List { index : Int, seriesIndex : Int, seriesName : String, point : Point }
+drawablePoints seriesList =
+    List.filter (\n -> isDrawable n.point) (numberedPoints seriesList)
 
 
 pointSlot : Int -> PointSeries -> PointSeries

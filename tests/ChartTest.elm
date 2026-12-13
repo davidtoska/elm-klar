@@ -45,6 +45,8 @@ suite =
         , selectTests
         , sparklineTests
         , missingTests
+        , rangeTests
+        , scatterAndHeatmapTests
         , remoteTests
         , statTests
         ]
@@ -308,22 +310,112 @@ remoteTests =
                         , Chart.series "Margin" [ 4, 5, 6 ] |> Chart.secondaryAxis |> Chart.asLine
                         ]
 
+                    plain =
+                        [ Chart.series "Revenue" [ 1, 2, 3 ]
+                        , Chart.series "Margin" [ 4, 5, 6 ]
+                        ]
+
                     attributes =
                         [ Chart.categories [ "a", "b", "c" ], Chart.secondaryUnit "%" ]
+
+                    -- the same expectations hold for the plain and the changed series
+                    sameChart kind mark markCount list =
+                        Expect.all
+                            [ \html ->
+                                html
+                                    |> Query.findAll [ Selector.class mark ]
+                                    |> Query.count (Expect.equal markCount)
+                            , \html -> Query.has [ ariaLabel (kind ++ ". 2 series, 3 points") ] html
+                            , \html ->
+                                html
+                                    |> Query.findAll [ Selector.tag "td" ]
+                                    |> Query.count (Expect.equal 6)
+                            ]
+                            (Query.fromHtml list)
                 in
                 Expect.all
-                    [ \_ ->
-                        Chart.line attributes changed
-                            |> Query.fromHtml
-                            |> Query.findAll [ Selector.class "klar-chart__line" ]
-                            |> Query.count (Expect.equal 2)
-                    , \_ ->
-                        Chart.bar attributes changed
-                            |> Query.fromHtml
-                            |> Query.findAll [ Selector.class "klar-chart__bar" ]
-                            |> Query.count (Expect.equal 6)
+                    [ \_ -> sameChart "Line chart" "klar-chart__line" 2 (Chart.line attributes plain)
+                    , \_ -> sameChart "Line chart" "klar-chart__line" 2 (Chart.line attributes changed)
+                    , \_ -> sameChart "Bar chart" "klar-chart__bar" 6 (Chart.bar attributes plain)
+                    , \_ -> sameChart "Bar chart" "klar-chart__bar" 6 (Chart.bar attributes changed)
                     ]
                     ()
+        ]
+
+
+rangeTests : Test
+rangeTests =
+    describe "range defaults"
+        [ test "a gauge without range is 0 to 100" <|
+            \_ ->
+                Chart.gauge [] 140
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.has [ Selector.attribute (Attr.attribute "aria-valuemin" "0") ]
+                        , Query.has [ Selector.attribute (Attr.attribute "aria-valuemax" "100") ]
+                        , Query.has [ Selector.attribute (Attr.attribute "aria-valuenow" "100") ]
+                        , Query.has [ Selector.attribute (Attr.attribute "aria-valuetext" "140") ]
+                        ]
+        , test "a meter without range is 0 to 100, and one number of a range keeps the other default" <|
+            \_ ->
+                Expect.all
+                    [ \_ ->
+                        Chart.meter [] 50
+                            |> Query.fromHtml
+                            |> Query.has [ Selector.attribute (Attr.attribute "aria-valuemax" "100") ]
+                    , \_ ->
+                        Chart.meter [ Chart.range (0 / 0) 200 ] 50
+                            |> Query.fromHtml
+                            |> Expect.all
+                                [ Query.has [ Selector.attribute (Attr.attribute "aria-valuemin" "0") ]
+                                , Query.has [ Selector.attribute (Attr.attribute "aria-valuemax" "200") ]
+                                ]
+                    ]
+                    ()
+        ]
+
+
+scatterAndHeatmapTests : Test
+scatterAndHeatmapTests =
+    describe "scatter and heat map"
+        [ test "the heat map says its size in rows and columns" <|
+            \_ ->
+                Chart.heatmap [ Chart.title "Orders" ]
+                    (Chart.grid { rows = [ "Mon", "Tue" ], columns = [ "a", "b", "c" ], cells = [ [ Just 1, Just 2, Just 3 ], [ Just 4, Just 5, Just 6 ] ] })
+                    |> Query.fromHtml
+                    |> Query.has [ ariaLabel "Heat map. Orders. 2 rows, 3 columns" ]
+        , test "the heat map says its size in Norwegian" <|
+            \_ ->
+                Chart.heatmap [ Chart.title "Ordrer", Chart.settings (Settings.withLocale Locale.nb Settings.default) ]
+                    (Chart.grid { rows = [ "Man", "Tir" ], columns = [ "a", "b", "c" ], cells = [ [ Just 1, Just 2, Just 3 ], [ Just 4, Just 5, Just 6 ] ] })
+                    |> Query.fromHtml
+                    |> Query.has [ ariaLabel "Varmekart. Ordrer. 2 rader, 3 kolonner" ]
+        , test "a short row of the heat map is padded with gaps in the table" <|
+            \_ ->
+                Chart.heatmap []
+                    (Chart.grid { rows = [ "Mon", "Tue" ], columns = [ "a", "b", "c" ], cells = [ [ Just 1 ], [ Just 4, Just 5, Just 6, Just 7 ] ] })
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ \html ->
+                            html
+                                |> Query.findAll [ Selector.tag "td" ]
+                                |> Query.count (Expect.equal 6)
+                        , \html ->
+                            html
+                                |> Query.findAll [ Selector.tag "td", Selector.text "No value" ]
+                                |> Query.count (Expect.equal 2)
+                        ]
+        , test "the scatter table says Label, and x has no unit" <|
+            \_ ->
+                Chart.scatter [ Chart.unit "kr" ]
+                    [ Chart.pointSeries "Warehouses" [ Chart.point 12.5 340 |> Chart.pointLabel "Oslo" |> Chart.pointSize 58 ] ]
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.has [ Selector.tag "th", Selector.text "Label" ]
+                        , Query.has [ Selector.tag "td", Selector.text "12.5" ]
+                        , Query.hasNot [ Selector.tag "td", Selector.text "12.5\u{00A0}kr" ]
+                        , Query.has [ Selector.tag "td", Selector.text "58" ]
+                        ]
         ]
 
 

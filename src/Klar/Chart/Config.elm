@@ -47,8 +47,8 @@ configure attributes =
         , centerLabel = Nothing
         , centerCaption = Nothing
         , thresholds = []
-        , rangeMin = 0
-        , rangeMax = 100
+        , rangeMin = Nothing
+        , rangeMax = Nothing
         , maxLabels = Nothing
         , secondaryUnit = ""
         , secondaryValueFormat = Nothing
@@ -221,8 +221,8 @@ range low high =
     Attribute
         (\config ->
             { config
-                | rangeMin = Maybe.withDefault 0 (sanitize low)
-                , rangeMax = Maybe.withDefault 100 (sanitize high)
+                | rangeMin = sanitize low
+                , rangeMax = sanitize high
             }
         )
 

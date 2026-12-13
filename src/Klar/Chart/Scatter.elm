@@ -10,10 +10,11 @@ built.
 
 import Html exposing (Html)
 import Klar.Chart.Config exposing (configure, heightOf)
-import Klar.Chart.Numbers exposing (formatValue)
+import Klar.Chart.Data exposing (drawablePoints)
+import Klar.Chart.Numbers exposing (formatValue, smartFormat)
 import Klar.Chart.Shared exposing (dataTable, header, plotFrame, shell, withState)
 import Klar.Chart.Texts exposing (summaryLine, texts)
-import Klar.Chart.Types exposing (Attribute, Config, Point(..), PointSeries(..))
+import Klar.Chart.Types exposing (Attribute, Config, Point(..), PointSeries)
 import Klar.Internal as Internal
 
 
@@ -26,9 +27,11 @@ scatter attributes seriesList =
     withState config "scatter" (heightOf config 260) (pointCount seriesList > 0) (\() -> scatterBody config seriesList)
 
 
+{-| The points that are drawn: those with a finite x and y.
+-}
 pointCount : List PointSeries -> Int
 pointCount seriesList =
-    seriesList |> List.map (\(PointSeries s) -> List.length s.points) |> List.sum
+    List.length (drawablePoints seriesList)
 
 
 scatterBody : Config msg -> List PointSeries -> Html msg
@@ -43,7 +46,7 @@ scatterBody config seriesList =
                     format v
 
                 Nothing ->
-                    formatValue config v
+                    smartFormat config.locale v
 
         sizeHeader =
             case config.sizeLabel of
@@ -54,19 +57,19 @@ scatterBody config seriesList =
                     t.size
 
         rows =
-            seriesList
-                |> List.concatMap
-                    (\(PointSeries s) ->
-                        List.map
-                            (\(Point p) ->
-                                [ s.name
-                                , Maybe.withDefault "" p.label
-                                , formatX p.x
-                                , formatValue config p.y
-                                , p.size |> Maybe.map (formatValue config) |> Maybe.withDefault "-"
-                                ]
-                            )
-                            s.points
+            drawablePoints seriesList
+                |> List.map
+                    (\n ->
+                        let
+                            (Point p) =
+                                n.point
+                        in
+                        [ n.seriesName
+                        , Maybe.withDefault "" p.label
+                        , formatX p.x
+                        , formatValue config p.y
+                        , p.size |> Maybe.map (smartFormat config.locale) |> Maybe.withDefault "-"
+                        ]
                     )
     in
     shell config
@@ -81,6 +84,6 @@ scatterBody config seriesList =
             []
             []
         , dataTable config
-            [ t.series, t.category, Maybe.withDefault t.x config.xAxisLabel, Maybe.withDefault t.y config.yAxisLabel, sizeHeader ]
+            [ t.series, t.label, Maybe.withDefault t.x config.xAxisLabel, Maybe.withDefault t.y config.yAxisLabel, sizeHeader ]
             rows
         ]
