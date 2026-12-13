@@ -42,6 +42,7 @@ init tableId =
         , collapsedGroups = Set.empty
         , visibility = Dict.empty
         , order = []
+        , movedColumn = Nothing
         , density = Normal
         , popup = NoPopup
         , optionQuery = ""

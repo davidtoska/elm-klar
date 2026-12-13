@@ -9,21 +9,35 @@ import Klar.Internal.Composition as Composition
 import Klar.Internal.Window as Window
 import Klar.Table.DomIds exposing (rowDomId)
 import Klar.Table.Identity exposing (isJust, keysBetween)
-import Klar.Table.Selection exposing (isLongClientTable, selectAllMsg, selectableKeys)
+import Klar.Table.Selection exposing (isLongClientTable, openKeys, selectAllMsg, selectableKeys)
 import Klar.Table.Types exposing (Ctx, Msg(..), RowInfo, VisualRow(..))
 
 
-{-| The keys a Shift range runs over, in the order of the table: the rows of the
-page that can be selected, or every matching one in a client table that scrolls.
-Only asked for when the user makes a range.
+{-| The keys Ctrl+A selects, in the order of the table: the rows of the page that
+can be selected, or every matching one in a client table that scrolls (in a
+grouped one those of collapsed groups too). Only asked for when the user acts.
 -}
-rangeKeys : Ctx row msg -> List String
-rangeKeys ctx =
+allKeys : Ctx row msg -> List String
+allKeys ctx =
     if isLongClientTable ctx then
         selectableKeys ctx
 
     else
         ctx.pageKeys
+
+
+{-| The keys a Shift range runs over, in the order of the table: those of
+`allKeys`, except that in a grouped table that scrolls the range follows the rows
+as drawn, so the rows of a collapsed group are left out. Only asked for when the
+user makes a range.
+-}
+rangeKeys : Ctx row msg -> List String
+rangeKeys ctx =
+    if isLongClientTable ctx && ctx.grouped then
+        openKeys ctx
+
+    else
+        allKeys ctx
 
 
 {-| The message of a Shift range that ends on this row, which gets the state the
@@ -86,7 +100,7 @@ rowKeysUnguarded ctx info =
 
                 else if event.command && not event.alt && String.toLower event.key == "a" && ctx.hasSelect then
                     -- Ctrl+A (Cmd+A): every row of the page, or every matching row of a table that scrolls
-                    Decode.succeed ( selectAllMsg ctx (rangeKeys ctx), True )
+                    Decode.succeed ( selectAllMsg ctx (allKeys ctx), True )
 
                 else if event.command || event.alt then
                     Decode.fail "a key with Ctrl, Cmd or Alt"
@@ -253,7 +267,8 @@ groupRowAbove ctx index =
 
 
 {-| Keys on a group row: the keys that move between rows, as on any row, and
-ArrowRight (expand), ArrowLeft (collapse), Enter and Space (either).
+ArrowRight (expand; on an expanded group to its first row), ArrowLeft (collapse),
+Enter and Space (either).
 -}
 groupRowKeys : Ctx row msg -> Int -> String -> Bool -> msg -> Decoder ( msg, Bool )
 groupRowKeys ctx index domId expanded toggle =
@@ -281,7 +296,7 @@ groupRowKeys ctx index domId expanded toggle =
                         answer =
                             if event.command && not event.alt && String.toLower event.key == "a" && ctx.hasSelect then
                                 -- Ctrl+A (Cmd+A) as on a data row
-                                Just (selectAllMsg ctx (rangeKeys ctx))
+                                Just (selectAllMsg ctx (allKeys ctx))
 
                             else if event.command || event.alt then
                                 Nothing
@@ -290,7 +305,9 @@ groupRowKeys ctx index domId expanded toggle =
                                 case event.key of
                                     "ArrowRight" ->
                                         if expanded then
-                                            Just (ctx.toMsg NoOp)
+                                            -- as in a tree: into the first row of the
+                                            -- group, the row drawn right below it
+                                            rowKeyMsg ctx info "ArrowDown" False
 
                                         else
                                             Just toggle

@@ -99,6 +99,7 @@ type alias Texts =
     , sortDescending : String
     , moveLeft : String
     , moveRight : String
+    , columnMoved : String -> Int -> Int -> String
     , pinStart : String
     , pinEnd : String
     , unpin : String
@@ -236,6 +237,7 @@ texts loc =
             , sortDescending = "Sorter synkende"
             , moveLeft = "Flytt til venstre"
             , moveRight = "Flytt til høyre"
+            , columnMoved = \title position count -> title ++ " er flyttet til kolonne " ++ n position ++ " av " ++ n count ++ "."
             , pinStart = "Fest i starten"
             , pinEnd = "Fest på slutten"
             , unpin = "Løsne"
@@ -398,6 +400,7 @@ texts loc =
             , sortDescending = "Sort descending"
             , moveLeft = "Move left"
             , moveRight = "Move right"
+            , columnMoved = \title position count -> title ++ " moved to column " ++ n position ++ " of " ++ n count ++ "."
             , pinStart = "Pin to start"
             , pinEnd = "Pin to end"
             , unpin = "Unpin"

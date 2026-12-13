@@ -196,6 +196,17 @@ selectAllMsg ctx keys =
             ctx.toMsg (RowsSelected keys True)
 
 
+{-| The keys of the rows of the open groups of a grouped table, in the order they
+are drawn, that can be selected: the rows a Shift range in a table that scrolls
+runs over (the rows of a collapsed group are not in it).
+-}
+openKeys : Ctx row msg -> List String
+openKeys ctx =
+    ctx.data.openRows ()
+        |> List.filter (\( _, row ) -> not (rowIsDisabled ctx.config row))
+        |> List.map (\( position, row ) -> ctx.keyOf position row)
+
+
 matchingKeys : Ctx row msg -> List String
 matchingKeys ctx =
     ctx.data.matchingRows ()

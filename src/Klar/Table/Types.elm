@@ -77,6 +77,9 @@ type alias Model =
     , collapsedGroups : Set String
     , visibility : Dict String Bool
     , order : List String
+
+    -- the column the user last moved with Alt+Shift+Arrow: the live region says where it is
+    , movedColumn : Maybe String
     , density : Density
     , popup : Popup
     , optionQuery : String
@@ -194,6 +197,8 @@ type Msg
     | ColumnMenu String Menu.Msg
     | ColumnSorted String Direction
     | ColumnsOrdered (List String)
+      -- Alt+Shift+Arrow on a header control: the column, the new order, the control to keep focused
+    | ColumnShifted String (List String) String
     | ColumnPinned String (Maybe Pin) (List String)
     | ColumnHidden String (Maybe String)
     | ColumnsReset
@@ -435,6 +440,11 @@ type alias Data row =
     -- The matching rows of a group, by its key, in the order of the sort (for the
     -- aggregates on its group row). Nothing for a table that does not group.
     , groupRows : String -> List row
+
+    -- In a grouped table: the data rows of the open groups in the order they are
+    -- drawn, each with its `keyPosition` (a Shift range runs over these). Empty for a
+    -- table that does not group.
+    , openRows : () -> List ( Int, row )
     }
 
 

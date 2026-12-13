@@ -53,6 +53,7 @@ process config model allColumns visible =
             , totalKnown = True
             , visual = Array.empty
             , groupRows = \_ -> []
+            , openRows = \_ -> []
             }
     in
     case config.blocks of
@@ -115,6 +116,7 @@ processRemote config model allColumns visible nothing =
                     , totalKnown = True
                     , visual = Array.empty
                     , groupRows = \_ -> []
+                    , openRows = \_ -> []
                     }
 
                 Nothing ->
@@ -177,6 +179,7 @@ processBlocks config model blocks =
     , totalKnown = Blocks.total blocks /= Nothing
     , visual = Array.empty
     , groupRows = \_ -> []
+    , openRows = \_ -> []
     }
 
 
@@ -221,6 +224,7 @@ processClient config model allColumns visible source =
                 , allRows = grouped.allRows
                 , visual = grouped.visual
                 , groupRows = grouped.groupRows
+                , openRows = grouped.openRows
             }
 
 
@@ -252,7 +256,7 @@ groupedPage :
     -> ColumnConfig row msg
     -> Array row
     -> Index.Matches
-    -> { pageRows : List row, first : Int, rowCount : Int, page : Int, pageCount : Int, offset : Int, pagedTotal : Int, dataBefore : Int -> Int, keyPosition : Int -> Int, matchingRows : () -> List row, visualOffset : Int, pageStartOf : Int -> Int, allRows : Int, visual : Array VisualRow, groupRows : String -> List row }
+    -> { pageRows : List row, first : Int, rowCount : Int, page : Int, pageCount : Int, offset : Int, pagedTotal : Int, dataBefore : Int -> Int, keyPosition : Int -> Int, matchingRows : () -> List row, visualOffset : Int, pageStartOf : Int -> Int, allRows : Int, visual : Array VisualRow, groupRows : String -> List row, openRows : () -> List ( Int, row ) }
 groupedPage config model col array matches =
     let
         loc =
@@ -487,6 +491,20 @@ groupedPage config model col array matches =
     , allRows = total
     , visual = visual
     , groupRows = \key -> List.filterMap (\position -> Array.get position array) (membersOf key)
+    , openRows =
+        \_ ->
+            everything
+                |> Array.toIndexedList
+                |> List.filterMap
+                    (\( index, item ) ->
+                        case item of
+                            DataRow position ->
+                                Array.get position array
+                                    |> Maybe.map (Tuple.pair (Array.get index keyPositions |> Maybe.withDefault index))
+
+                            GroupRow _ ->
+                                Nothing
+                    )
     }
 
 
@@ -650,6 +668,7 @@ processMatches config model allColumns visible source =
       , totalKnown = True
       , visual = Array.empty
       , groupRows = \_ -> []
+      , openRows = \_ -> []
       }
     , matches
     )

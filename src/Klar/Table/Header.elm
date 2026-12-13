@@ -187,13 +187,25 @@ headGroup ctx =
 
 
 {-| ArrowLeft, ArrowRight, Home and End on a header control of this column: make
-the column current and focus the control of the one it goes to.
+the column current and focus the control of the one it goes to. With the column
+menu, Alt+Shift+ArrowLeft and Alt+Shift+ArrowRight move the column as its Move
+items do, and the control (`control`, its DOM id) keeps the focus.
 -}
-headKeys : Ctx row msg -> String -> List ( String, msg )
-headKeys ctx colId =
+headKeys : Ctx row msg -> Int -> String -> String -> List ( String, msg )
+headKeys ctx index colId control =
     let
         targets =
             headTargets ctx
+
+        shift offset =
+            ctx.toMsg
+                (case shiftedOrder ctx index colId offset of
+                    Just order ->
+                        ColumnShifted colId order control
+
+                    Nothing ->
+                        NoOp
+                )
     in
     Roving.keys (headGroup ctx)
         (\other ->
@@ -203,6 +215,43 @@ headKeys ctx colId =
                 )
         )
         colId
+        ++ (if ctx.config.columnMenu then
+                [ ( "Alt+Shift+ArrowLeft", shift -1 ), ( "Alt+Shift+ArrowRight", shift 1 ) ]
+
+            else
+                []
+           )
+
+
+{-| The order of all the columns (hidden ones too) once the column drawn at `index`
+has changed places with its visible neighbour `offset` (-1 or 1) away; Nothing at
+the edge of the table or of its group: a column moves only among those on its own
+side of the pins (pin or unpin to change group). The Move items of the column menu
+and Alt+Shift+Arrow both use it.
+-}
+shiftedOrder : Ctx row msg -> Int -> String -> Int -> Maybe (List String)
+shiftedOrder ctx index colId offset =
+    if index + offset < 0 || pinSide ctx (index + offset) /= pinSide ctx index then
+        Nothing
+
+    else
+        List.drop (index + offset) ctx.visible
+            |> List.head
+            |> Maybe.map
+                (\other ->
+                    List.map
+                        (\id ->
+                            if id == colId then
+                                other.id
+
+                            else if id == other.id then
+                                colId
+
+                            else
+                                id
+                        )
+                        (List.map .id ctx.allColumns)
+                )
 
 
 viewHeaderCell : Ctx row msg -> Int -> ColumnConfig row msg -> Html msg
@@ -280,7 +329,7 @@ viewHeaderCell ctx index col =
                     , Attr.id (sortDomId model.id col.id)
                     , Attr.tabindex (Roving.tabIndex (headGroup ctx) col.id)
                     , Event.on "focus" (Decode.succeed (ctx.toMsg (HeadFocused col.id)))
-                    , Internal.onKeys (headKeys ctx col.id)
+                    , Internal.onKeys (headKeys ctx index col.id (sortDomId model.id col.id))
                     , Attr.title
                         (case col.hint of
                             Just value ->
@@ -320,7 +369,7 @@ viewHeaderCell ctx index col =
                         filterOpen
                         [ Attr.tabindex (Roving.tabIndex (headGroup ctx) col.id)
                         , Event.on "focus" (Decode.succeed (ctx.toMsg (HeadFocused col.id)))
-                        , Internal.onKeys (headKeys ctx col.id)
+                        , Internal.onKeys (headKeys ctx index col.id (triggerDomId model.id (FilterPopup col.id)))
                         ]
 
                 Nothing ->
@@ -389,36 +438,14 @@ viewColumnMenu ctx index col =
         neighbour offset =
             List.drop (index + offset) ctx.visible |> List.head |> Maybe.map .id
 
-        allIds =
-            List.map .id ctx.allColumns
-
-        swapWith other =
-            List.map
-                (\colId ->
-                    if colId == col.id then
-                        other
-
-                    else if colId == other then
-                        col.id
-
-                    else
-                        colId
-                )
-                allIds
-
-        -- a column moves only among those on its own side of the pins: the pinned
-        -- ones and the scrolling ones keep their groups (pin or unpin to change group)
+        -- a column moves only among those on its own side of the pins
         move offset label =
-            if index + offset < 0 || pinSide ctx (index + offset) /= pinSide ctx index then
-                []
+            case shiftedOrder ctx index col.id offset of
+                Just order ->
+                    [ Menu.item label (ctx.toMsg (ColumnsOrdered order)) ]
 
-            else
-                case neighbour offset of
-                    Just other ->
-                        [ Menu.item label (ctx.toMsg (ColumnsOrdered (swapWith other))) ]
-
-                    Nothing ->
-                        []
+                Nothing ->
+                    []
 
         -- what is drawn, not the flags: a column the cap leaves scrolling is not pinned
         side =

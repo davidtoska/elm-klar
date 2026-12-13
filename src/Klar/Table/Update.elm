@@ -243,6 +243,12 @@ step msg model =
         ColumnsOrdered order ->
             ( { model | order = order }, Cmd.none )
 
+        ColumnShifted colId order domId ->
+            -- the header cells are not keyed: focus the control of the moved column again
+            ( { model | order = order, headStop = Just colId, movedColumn = Just colId }
+            , Internal.focus domId NoOp
+            )
+
         ColumnPinned colId choice order ->
             -- pinning moves the column, and its menu button goes with it: it keeps the focus
             ( { model

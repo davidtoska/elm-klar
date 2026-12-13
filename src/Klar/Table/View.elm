@@ -249,7 +249,12 @@ view toMsg attributes (State model) =
         , viewFrame ctx
         , viewFooter ctx
         , Html.div [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status", Attr.attribute "aria-live" "polite" ]
-            [ Html.text (liveSummary ctx) ]
+            [ Html.span [] [ Html.text (liveSummary ctx) ]
+
+            -- where the column moved by Alt+Shift+Arrow is now (a text of its own, so
+            -- that a move does not say the summary again)
+            , Html.span [] [ Html.text (movedNote ctx) ]
+            ]
         , resizeLayer ctx
 
         -- "3 selected" when the selection changes; always there, so that the first
@@ -267,6 +272,24 @@ view toMsg attributes (State model) =
                 ]
             )
         ]
+
+
+{-| "Customer moved to column 3 of 7." for the column last moved with
+Alt+Shift+Arrow, while it is shown; empty otherwise.
+-}
+movedNote : Ctx row msg -> String
+movedNote ctx =
+    case ctx.model.movedColumn of
+        Just colId ->
+            ctx.visible
+                |> List.indexedMap Tuple.pair
+                |> List.filter (\( _, col ) -> col.id == colId)
+                |> List.head
+                |> Maybe.map (\( index, col ) -> " " ++ ctx.t.columnMoved col.title (index + 1) (List.length ctx.visible))
+                |> Maybe.withDefault ""
+
+        Nothing ->
+            ""
 
 
 liveSummary : Ctx row msg -> String

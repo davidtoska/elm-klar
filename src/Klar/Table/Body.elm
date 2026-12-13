@@ -326,24 +326,22 @@ viewGroupRow ctx index group =
         ]
         (groupCells ctx
             group.key
-            [ Html.div [ Internal.cls [ "klar-table__group-inner" ] ]
-                [ Html.button
-                    [ Internal.cls [ "klar-table__group-toggle" ]
-                    , Attr.type_ "button"
-                    , Attr.tabindex -1
-                    , Attr.attribute "aria-label"
-                        (if group.collapsed then
-                            ctx.t.expandGroup title
+            [ Html.button
+                [ Internal.cls [ "klar-table__group-toggle" ]
+                , Attr.type_ "button"
+                , Attr.tabindex -1
+                , Attr.attribute "aria-label"
+                    (if group.collapsed then
+                        ctx.t.expandGroup title
 
-                         else
-                            ctx.t.collapseGroup title
-                        )
-                    , Event.on "click" (Decode.succeed toggle)
-                    ]
-                    [ Icon.sized Icon.Small Icon.chevronRight ]
-                , Html.span [ Internal.cls [ "klar-table__group-title" ] ] [ Html.text title ]
-                , Html.span [ Internal.cls [ "klar-table__group-count" ] ] [ Html.text (ctx.t.groupRows group.count) ]
+                     else
+                        ctx.t.collapseGroup title
+                    )
+                , Event.on "click" (Decode.succeed toggle)
                 ]
+                [ Icon.sized Icon.Small Icon.chevronRight ]
+            , Html.span [ Internal.cls [ "klar-table__group-title" ] ] [ Html.text title ]
+            , Html.span [ Internal.cls [ "klar-table__group-count" ] ] [ Html.text (ctx.t.groupRows group.count) ]
             ]
         )
     )
@@ -352,23 +350,26 @@ viewGroupRow ctx index group =
 {-| The cells of a group row. Without column footers one cell across the row.
 With them, the aggregates of the footers stand under their columns for the rows
 of the group (as the footer of the table does for all the rows), and the name of
-the group spans the columns before the first one with a footer, at least one.
+the group spans the columns before the first one with a footer. When the first
+column has a footer itself, the name takes the first column (and the cells of the
+checkbox and the toggle before it) and the aggregate of that column follows the
+name at the end of the same cell.
 -}
 groupCells : Ctx row msg -> String -> List (Html msg) -> List (Html msg)
 groupCells ctx key title =
     let
-        nameCell span =
+        nameCell span content =
             Html.td
                 [ Internal.cls [ "klar-table__td", "klar-table__group" ]
                 , gridPart ctx "gridcell"
                 , Attr.colspan span
                 ]
-                title
+                [ Html.div [ Internal.cls [ "klar-table__group-inner" ] ] content ]
     in
     if List.any hasFooter ctx.visible then
         let
             leading =
-                max 1 (List.length (takeWhileNoFooter ctx.visible))
+                List.length (takeWhileNoFooter ctx.visible)
 
             system =
                 List.length (systemCells ctx (\_ -> []))
@@ -383,20 +384,33 @@ groupCells ctx key title =
             rows () =
                 ctx.data.groupRows key
 
+            aggregate index col =
+                if hasFooter col then
+                    footerContent groupCtx rows index col
+
+                else
+                    []
+
             aggregateCell index col =
                 Html.td [ Internal.cls (dataCellClasses ctx index col), pinStyle ctx index, gridPart ctx "gridcell" ]
                     [ Html.div [ Internal.cls [ "klar-table__cell", "klar-table__group-aggregate" ] ]
-                        (if hasFooter col then
-                            footerContent groupCtx rows index col
-
-                         else
-                            []
-                        )
+                        (aggregate index col)
                     ]
+
+            -- the first column has a footer: its aggregate goes into the name cell
+            first =
+                case ( leading, ctx.visible ) of
+                    ( 0, col :: _ ) ->
+                        [ Html.span [ Internal.cls [ "klar-table__group-aggregate", "klar-table__group-aggregate--inline" ] ]
+                            (aggregate 0 col)
+                        ]
+
+                    _ ->
+                        []
         in
         List.concat
-            [ [ nameCell (system + leading) ]
-            , List.indexedMap aggregateCell ctx.visible |> List.drop leading
+            [ [ nameCell (system + max 1 leading) (title ++ first) ]
+            , List.indexedMap aggregateCell ctx.visible |> List.drop (max 1 leading)
             , if ctx.hasMenu then
                 [ Html.td [ Internal.cls [ "klar-table__td", "klar-table__td--menu" ], gridPart ctx "gridcell" ] [] ]
 
@@ -405,7 +419,7 @@ groupCells ctx key title =
             ]
 
     else
-        [ nameCell ctx.colCount ]
+        [ nameCell ctx.colCount title ]
 
 
 takeWhileNoFooter : List (ColumnConfig row msg) -> List (ColumnConfig row msg)
