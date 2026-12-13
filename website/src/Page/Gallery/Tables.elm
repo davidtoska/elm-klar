@@ -36,6 +36,7 @@ import Klar.Theme as Theme exposing (Tone(..))
 import Page.Gallery.Tables.Budgets as Budgets
 import Page.Gallery.Tables.Grouped as Grouped
 import Page.Gallery.Tables.Large as Large
+import Page.Gallery.Tables.ServerScroll as ServerScroll
 import Process
 import Set
 import Showcase.Config as Config
@@ -65,6 +66,7 @@ type alias Model =
     , pagers : Pagers
     , large : Large.Model
     , grouped : Grouped.Model
+    , serverScroll : ServerScroll.Model
     , budget : Budgets.Model
     }
 
@@ -210,6 +212,7 @@ type Msg
       -- 50 000 rows
     | LargeMsg Large.Msg
     | GroupedMsg Grouped.Msg
+    | ServerScrollMsg ServerScroll.Msg
     | BudgetMsg Budgets.Msg
 
 
@@ -272,9 +275,10 @@ init =
       , pagers = { full = { page = 6, pageSize = 25 }, compact = 1, few = 2, many = 1234 }
       , large = Large.init
       , grouped = Grouped.init
+      , serverScroll = Tuple.first ServerScroll.init
       , budget = Budgets.init
       }
-    , fetchCmd
+    , Cmd.batch [ fetchCmd, Cmd.map ServerScrollMsg (Tuple.second ServerScroll.init) ]
     )
 
 
@@ -672,6 +676,10 @@ update msg model =
         LargeMsg inner ->
             Large.update inner model.large
                 |> Tuple.mapBoth (\large -> { model | large = large }) (Cmd.map LargeMsg)
+
+        ServerScrollMsg inner ->
+            ServerScroll.update inner model.serverScroll
+                |> Tuple.mapBoth (\serverScroll -> { model | serverScroll = serverScroll }) (Cmd.map ServerScrollMsg)
 
         GroupedMsg inner ->
             Grouped.update inner model.grouped
@@ -1737,6 +1745,7 @@ view playground locale model =
         , Html.Lazy.lazy2 (columnsSection playground) locale model.columns
         , Html.Lazy.lazy2 (viewsSection playground) locale model.views
         , Html.map GroupedMsg (Grouped.view playground locale model.grouped)
+        , Html.map ServerScrollMsg (ServerScroll.view playground locale model.serverScroll)
         , Html.Lazy.lazy2 (simpleSection playground) locale model.simple
         , Html.Lazy.lazy2 (statesSection playground) locale model.states
         , Html.Lazy.lazy2 (narrowSection playground) locale model.narrow
