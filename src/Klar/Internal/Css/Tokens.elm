@@ -113,6 +113,8 @@ css =
   --klar-overlay: rgba(27, 34, 44, 0.45);
   --klar-tint-hover: rgba(16, 24, 40, 0.08);
   --klar-tint-border: rgba(16, 24, 40, 0.1);
+  /* Hover wash of a chart slot and legend item; the dark modes set their own in Klar.Internal.Palette. */
+  --klar-chart-hover: rgba(16, 24, 40, 0.05);
   --klar-selection: var(--klar-blue-100);
   --klar-highlight: #fff3c4;
 

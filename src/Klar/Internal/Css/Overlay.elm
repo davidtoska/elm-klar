@@ -282,8 +282,8 @@ html:has(.klar-modal-lock) {
 
 /* A nudge when someone tries to dismiss a static dialog. Two names, so that
    switching between them restarts the animation. */
-.klar-modal.klar-modal .klar-modal__dialog--nudge-a { animation: klar-modal-nudge-a 200ms var(--klar-ease); }
-.klar-modal.klar-modal .klar-modal__dialog--nudge-b { animation: klar-modal-nudge-b 200ms var(--klar-ease); }
+.klar-modal.klar-modal .klar-modal__dialog--nudge-a { animation: klar-modal-nudge-a var(--klar-dur-slow) var(--klar-ease); }
+.klar-modal.klar-modal .klar-modal__dialog--nudge-b { animation: klar-modal-nudge-b var(--klar-dur-slow) var(--klar-ease); }
 
 @keyframes klar-modal-nudge-a {
   0%, 100% { transform: none; }
@@ -639,7 +639,7 @@ html:has(.klar-modal-lock) {
 .klar-tip-wrap:focus-visible > .klar-tip-bubble,
 .klar-tip-wrap:has(:focus-visible) > .klar-tip-bubble {
   display: block;
-  animation: klar-tip-in var(--klar-dur-fast) var(--klar-ease) 150ms backwards;
+  animation: klar-tip-in var(--klar-dur-fast) var(--klar-ease) var(--klar-dur) backwards;
 }
 
 [data-tip]:active::after,

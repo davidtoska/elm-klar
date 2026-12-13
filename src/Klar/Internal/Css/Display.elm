@@ -42,7 +42,6 @@ css =
   --klar-chart-axis: var(--klar-gray-300);
   --klar-chart-label: var(--klar-gray-600);
   --klar-chart-track: var(--klar-gray-100);
-  --klar-chart-hover: rgba(16, 24, 40, 0.05);
 
   /* Avatar palette: muted tint + readable ink, assigned from the name. The
      values are computed by Klar.Internal.Palette (stylesheetAvatars), with the

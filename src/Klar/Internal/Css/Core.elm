@@ -598,7 +598,7 @@ css =
    flash: the panel fades in after 400ms. Its live text is there from the start.
    A labelled spinner or a panel that is not loading keeps its live region in the
    page as .klar-sr-only, empty, so the next wait is announced. */
-.klar-spinner-panel--delayed > * { animation: klar-spinner-appear 150ms ease-out 400ms both; }
+.klar-spinner-panel--delayed > * { animation: klar-spinner-appear var(--klar-dur) ease-out 400ms both; }
 
 @keyframes klar-spinner-appear {
   from { opacity: 0; }

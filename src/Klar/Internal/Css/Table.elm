@@ -21,6 +21,9 @@ css =
    ========================================================================== */
 
 .klar-table {
+  /* The small buttons of the head and rows (sort, filter, expand, group toggle):
+     24px is the smallest target, so compact keeps it and comfortable gets 28px. */
+  --_btn: 24px;
   --_row-h: var(--klar-row);
   --_head-h: var(--klar-row);
   --_cell-px: var(--klar-space-3);
@@ -49,6 +52,7 @@ css =
 :where([data-klar-density="comfortable"]) .klar-table:where(:not(.klar-table--compact, .klar-table--comfortable)) {
   --_row-h: var(--klar-row-comfortable);
   --_head-h: var(--klar-row);
+  --_btn: 28px;
   --_cell-px: var(--klar-space-4);
 }
 
@@ -369,7 +373,7 @@ css =
   gap: 4px;
   min-width: 0;
   max-width: 100%;
-  height: 24px;
+  height: var(--_btn);
   margin: 0 -6px;
   padding: 0 6px;
   border: 0;
@@ -426,8 +430,8 @@ css =
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: var(--_btn);
+  height: var(--_btn);
   padding: 0;
   border: 0;
   border-radius: var(--klar-radius);
@@ -690,8 +694,8 @@ css =
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: var(--_btn);
+  height: var(--_btn);
   padding: 0;
   border: 0;
   border-radius: var(--klar-radius);
@@ -723,8 +727,8 @@ css =
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: var(--_btn);
+  height: var(--_btn);
   padding: 0;
   border: 0;
   border-radius: var(--klar-radius);

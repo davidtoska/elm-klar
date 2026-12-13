@@ -69,6 +69,33 @@ css =
 [data-klar-density="compact"] .klar-timeline:not(.klar-timeline--compact) .klar-timeline__item:not(:last-child) { padding-bottom: 8px; }
 [data-klar-density="comfortable"] .klar-timeline:not(.klar-timeline--compact) .klar-timeline__item:not(:last-child) { padding-bottom: 20px; }
 
+/* ---- Badge, Tag ------------------------------------------------------------
+   Only the middle size follows the density (Badge and Tag always carry a size class, and
+   --sm and --lg are the explicit choices, so they keep their own height). A count badge
+   has its own size. */
+
+:where([data-klar-density="compact"]) .klar-badge--md:where(:not(.klar-badge--count)) { height: 18px; padding-inline: 6px; }
+:where([data-klar-density="comfortable"]) .klar-badge--md:where(:not(.klar-badge--count)) { height: 22px; padding-inline: 8px; }
+
+:where([data-klar-density="compact"]) .klar-tag--md { height: 20px; }
+:where([data-klar-density="comfortable"]) .klar-tag--md { height: 24px; }
+
+/* ---- Tabs ------------------------------------------------------------------
+   Line tabs 38px, boxed tabs 34px; `Tabs.small` (--sm) is the explicit size and wins. */
+
+:where([data-klar-density="compact"]) .klar-tabs:where(:not(.klar-tabs--sm)) .klar-tabs__tab { height: 32px; }
+:where([data-klar-density="compact"]) .klar-tabs--boxed:where(:not(.klar-tabs--sm)) .klar-tabs__tab { height: 30px; }
+:where([data-klar-density="comfortable"]) .klar-tabs:where(:not(.klar-tabs--sm)) .klar-tabs__tab { height: 44px; }
+:where([data-klar-density="comfortable"]) .klar-tabs--boxed:where(:not(.klar-tabs--sm)) .klar-tabs__tab { height: 38px; }
+
+/* ---- Accordion header ------------------------------------------------------- */
+
+:where([data-klar-density="compact"]) .klar-accordion:where(:not(.klar-accordion--sm)) .klar-accordion__header { min-height: 32px; }
+:where([data-klar-density="comfortable"]) .klar-accordion:where(:not(.klar-accordion--sm)) .klar-accordion__header { min-height: 48px; }
+
+/* The small buttons of a table (sort, filter, expand, group toggle) follow in Table.elm
+   through --_btn, set by the density of the table itself. */
+
 /* ---- The box of Settings.scope ------------------------------------------------ */
 
 .klar-settings { display: contents; }
