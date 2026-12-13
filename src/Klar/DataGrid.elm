@@ -10,11 +10,14 @@ module Klar.DataGrid exposing
     , canSave
     , cellId
     , changes
+    , choice
     , columns
+    , date
     , editing
     , focusedCell
     , init
     , inputId
+    , money
     , number
     , problems
     , range
@@ -36,16 +39,20 @@ module Klar.DataGrid exposing
 Not exposed yet. Slices 1 and 2: text columns, the WAI-ARIA data grid roles, one Tab
 stop (a roving `tabindex` on the focused cell), the navigation keys, and editing.
 
-Keys on a cell: the arrows, Home and End (in the row), Mod+Home and Mod+End (the
-first and the last cell), PageUp and PageDown (ten rows). Enter or F2 starts editing
-with the cell's text; a printable key starts editing with that key as the text;
-Backspace and Delete start editing with an empty text; a double click starts it with
-the cell's text. A key typed before the text box has the focus is added to the text.
+Columns: `text`, `number`, `money` (exact, one currency), `date` and `choice` (one of
+a few `Select.Option`s), with the rules `required`, `range` and `whole`.
+
+Keys on a cell: the arrows, Home and End (in the row), Mod+Arrow (to the edge of the
+grid in that direction), Mod+Home and Mod+End (the first and the last cell), PageUp
+and PageDown (ten rows). Enter or F2 starts editing with the cell's text; a printable
+key starts editing with that key as the text; Backspace starts editing with an empty
+text; Delete empties the cell at once (as in a spreadsheet); a double click starts
+editing with the cell's text. A key typed before the text box has the focus is added to the text.
 Read-only cells do not edit. With an input method (Japanese, Chinese, Korean) start
 with Enter or F2: a key on a cell is not composed.
 
 Keys while editing: Enter keeps the text and moves down (Shift+Enter up), Tab keeps it
-and moves right (Shift+Tab left), wrapping to the next row and leaving the grid at
+and moves right (Shift+Tab left) past read-only cells, wrapping to the next row and leaving the grid at
 its first and last cell; at the top or bottom row Enter ends the edit on its own
 cell. Escape puts back the text the cell had when editing started
 and keeps the focus on the cell. Leaving the text box with the pointer keeps the text.
@@ -69,12 +76,17 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Keyed as Keyed
 import Json.Decode as Decode exposing (Decoder)
+import Klar.Calendar.Parse as Parse
+import Klar.Date exposing (Date)
 import Klar.Format as Format
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Internal.Number as Number
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Money as Money exposing (Currency, Money)
+import Klar.Select as Select
+import Klar.Select.Option as Option
 import Klar.Settings as Settings exposing (Settings)
 import Set
 
@@ -128,6 +140,7 @@ type Msg
     | Typed String
     | Committed (Maybe Target)
     | Cancelled
+    | Cleared { row : String, column : String, own : String }
     | NoOp
 
 
@@ -230,6 +243,24 @@ update msg (State s) =
 
                 Nothing ->
                     ( State s, Cmd.none )
+
+        Cleared cell ->
+            ( State
+                { s
+                    | cell = Just { row = cell.row, column = cell.column }
+                    , typed =
+                        setTyped cell.row
+                            cell.column
+                            (if cell.own == "" then
+                                Nothing
+
+                             else
+                                Just ""
+                            )
+                            s.typed
+                }
+            , Cmd.none
+            )
 
         NoOp ->
             ( State s, Cmd.none )
@@ -370,6 +401,7 @@ type alias Config id row =
     , columns : List (Column row)
     , ariaLabel : String
     , locale : Locale
+    , today : Maybe Date
     }
 
 
@@ -381,6 +413,7 @@ defaults =
     , columns = []
     , ariaLabel = ""
     , locale = Settings.locale Settings.default
+    , today = Nothing
     }
 
 
@@ -439,11 +472,13 @@ ariaLabel name =
     Attribute (\config -> { config | ariaLabel = name })
 
 
-{-| The language of the grid's own text, from the application's settings.
+{-| The language of the grid's own text and of the numbers, amounts and dates in
+its cells, and today (for a date typed as `today` or `+3`), from the application's
+settings.
 -}
 settings : Settings -> Attribute id row msg
 settings given =
-    Attribute (\config -> { config | locale = Settings.locale given })
+    Attribute (\config -> { config | locale = Settings.locale given, today = Settings.today given })
 
 
 
@@ -471,6 +506,9 @@ type alias ColumnData row =
 type Kind row
     = TextKind { get : row -> String, set : String -> row -> row }
     | NumberKind { get : row -> Maybe Float, set : Maybe Float -> row -> row }
+    | MoneyKind { currency : Currency, get : row -> Maybe Money, set : Maybe Money -> row -> row }
+    | DateKind { get : row -> Maybe Date, set : Maybe Date -> row -> row }
+    | ChoiceKind { labels : List String, label : row -> String, pick : String -> Maybe (row -> row), clear : row -> row }
 
 
 plain : String -> String -> Kind row -> Column row
@@ -502,6 +540,80 @@ is `Nothing`. Add `required`, `range` or `whole`.
 number : String -> { header : String, get : row -> Maybe Float, set : Maybe Float -> row -> row } -> Column row
 number id spec =
     plain id spec.header (NumberKind { get = spec.get, set = spec.set })
+
+
+{-| An amount of money in one currency, exact (never a `Float`). The cell shows the
+amount as the language writes it, without the currency (put it in the header), and a
+typed text is read like `Money.parse` reads it: `1 234,50` in Norwegian, `1,234.50`
+in English, the currency's code or symbol around it allowed, more decimals than the
+currency has refused. An empty cell is `Nothing`; add `required`.
+
+    Grid.money "price" { header = "Price (NOK)", currency = Money.nok, get = .price, set = \value product -> { product | price = value } }
+
+-}
+money : String -> { header : String, currency : Currency, get : row -> Maybe Money, set : Maybe Money -> row -> row } -> Column row
+money id spec =
+    plain id spec.header (MoneyKind { currency = spec.currency, get = spec.get, set = spec.set })
+
+
+{-| A date. The cell shows it in the short form of the language (`20.10.2026` in
+Norwegian, `2026-10-20` in English) and reads a typed date the way `Klar.DatePicker`
+does (`20.10`, `2026-10-20`, `today`, `+3` with today from `settings`). An empty cell is
+`Nothing`; add `required`.
+
+    Grid.date "due" { header = "Due", get = .due, set = \value order -> { order | due = value } }
+
+-}
+date : String -> { header : String, get : row -> Maybe Date, set : Maybe Date -> row -> row } -> Column row
+date id spec =
+    plain id spec.header (DateKind { get = spec.get, set = spec.set })
+
+
+{-| One of a few options (`Select.option value label`). The cell shows the label of
+the row's value; while editing, the text box suggests the labels, and a typed text
+must be one of them (upper or lower case alike). A disabled option is shown but not
+chosen. An empty cell is `Nothing`; add `required`. Values are compared with `==`.
+
+    Grid.choice "status"
+        { header = "Status"
+        , options = [ Select.option Active "Active", Select.option Paused "Paused" ]
+        , get = .status >> Just
+        , set = \value product -> { product | status = Maybe.withDefault product.status value }
+        }
+
+-}
+choice : String -> { header : String, options : List (Select.Option value), get : row -> Maybe value, set : Maybe value -> row -> row } -> Column row
+choice id spec =
+    let
+        key label =
+            String.toLower (String.trim label)
+
+        open =
+            List.filter (not << Option.isDisabled) spec.options
+    in
+    plain id
+        spec.header
+        (ChoiceKind
+            { labels = List.map Option.label open
+            , label =
+                \row ->
+                    case spec.get row of
+                        Just value ->
+                            List.filter (\option -> Option.value option == value) spec.options
+                                |> List.head
+                                |> Maybe.map Option.label
+                                |> Maybe.withDefault ""
+
+                        Nothing ->
+                            ""
+            , pick =
+                \typed ->
+                    List.filter (\option -> key (Option.label option) == key typed) open
+                        |> List.head
+                        |> Maybe.map (\option -> spec.set (Just (Option.value option)))
+            , clear = spec.set Nothing
+            }
+        )
 
 
 {-| A column that is shown but not edited (`aria-readonly`).
@@ -544,7 +656,16 @@ isNumeric c =
         NumberKind _ ->
             True
 
+        MoneyKind _ ->
+            True
+
         TextKind _ ->
+            False
+
+        DateKind _ ->
+            False
+
+        ChoiceKind _ ->
             False
 
 
@@ -563,6 +684,15 @@ shownOf locale c row =
 
                 Nothing ->
                     ""
+
+        MoneyKind k ->
+            Maybe.map (Money.toAmountString locale) (k.get row) |> Maybe.withDefault ""
+
+        DateKind k ->
+            Maybe.map (Format.date locale) (k.get row) |> Maybe.withDefault ""
+
+        ChoiceKind k ->
+            k.label row
 
 
 formatNumber : Locale -> Float -> String
@@ -594,9 +724,12 @@ firstFrom n ok =
 
 {-| What a typed text means for the row: how to write it in, or the problem.
 -}
-verdict : Locale -> ColumnData row -> String -> Result String (row -> row)
-verdict locale c typed =
+verdict : { a | locale : Locale, today : Maybe Date } -> ColumnData row -> String -> Result String (row -> row)
+verdict reading c typed =
     let
+        locale =
+            reading.locale
+
         blank =
             String.trim typed == ""
 
@@ -610,6 +743,35 @@ verdict locale c typed =
         case c.kind of
             TextKind k ->
                 Ok (k.set typed)
+
+            MoneyKind k ->
+                if blank then
+                    Ok (k.set Nothing)
+
+                else
+                    Money.parse locale k.currency typed
+                        |> Result.map (\amount -> k.set (Just amount))
+                        |> Result.mapError (Money.problemText locale)
+
+            DateKind k ->
+                case Parse.date { locale = locale, today = reading.today, min = Nothing, max = Nothing, isDisabled = \_ -> False } typed of
+                    Ok value ->
+                        Ok (k.set value)
+
+                    Err problem ->
+                        Err (Parse.message locale problem)
+
+            ChoiceKind k ->
+                if blank then
+                    Ok k.clear
+
+                else
+                    case k.pick typed of
+                        Just write ->
+                            Ok write
+
+                        Nothing ->
+                            Err (Locale.pick locale { nb = "Velg et av valgene", en = "Choose one of the options" })
 
             NumberKind k ->
                 if blank then
@@ -659,7 +821,7 @@ editedCells config s key row =
             case typedText key c.id s.typed of
                 Just value ->
                     if c.editable && value /= shownOf config.locale c row then
-                        Just { column = c, typed = value, verdict = verdict config.locale c value }
+                        Just { column = c, typed = value, verdict = verdict config c value }
 
                     else
                         Nothing
@@ -786,7 +948,7 @@ accept attributes (State s) =
         held row c typed =
             typed
                 == shownOf config.locale c row
-                || (case verdict config.locale c typed of
+                || (case verdict config c typed of
                         Ok write ->
                             write row == row
 
@@ -928,11 +1090,13 @@ view toMsg attributes (State s) =
             , state = s
             , keys = Array.fromList keys
             , columnIds = Array.fromList columnIds
+            , editable = Array.fromList (List.map (\(Column c) -> c.editable) config.columns)
             , lastRow = rowCount - 1
             , lastCol = colCount - 1
             , stop = stop
             , changedText = Locale.pick config.locale { en = "changed", nb = "endret" }
             , locale = config.locale
+            , today = config.today
             }
 
         problemCount =
@@ -1035,11 +1199,13 @@ type alias Env msg =
     , state : StateData
     , keys : Array String
     , columnIds : Array String
+    , editable : Array Bool
     , lastRow : Int
     , lastCol : Int
     , stop : Maybe ( String, String )
     , changedText : String
     , locale : Locale
+    , today : Maybe Date
     }
 
 
@@ -1086,7 +1252,7 @@ viewCell env ri key row ci (Column c) =
             case typed of
                 Just value ->
                     if changed then
-                        case verdict env.locale c value of
+                        case verdict env c value of
                             Err text_ ->
                                 Just text_
 
@@ -1101,6 +1267,14 @@ viewCell env ri key row ci (Column c) =
 
         problemId =
             domId ++ "_-_problem"
+
+        choices =
+            case c.kind of
+                ChoiceKind k ->
+                    Just k.labels
+
+                _ ->
+                    Nothing
 
         problemView =
             case problem of
@@ -1176,8 +1350,22 @@ viewCell env ri key row ci (Column c) =
                  , Event.preventDefaultOn "keydown" (editKeys env ri ci)
                  ]
                     ++ invalidAttributes
+                    ++ (case choices of
+                            Just _ ->
+                                [ Attr.list (inputDomId s.id key c.id ++ "_-_options"), Attr.autocomplete False ]
+
+                            Nothing ->
+                                []
+                       )
                 )
                 []
+            , case choices of
+                Just labels ->
+                    Html.datalist [ Attr.id (inputDomId s.id key c.id ++ "_-_options") ]
+                        (List.map (\label -> Html.option [ Attr.value label ] []) labels)
+
+                Nothing ->
+                    Html.text ""
             , problemView
             ]
 
@@ -1291,10 +1479,18 @@ cellKey env ri ci key editable texts event =
                 , go "Mod+End" lastRow lastCol
                 , go "PageUp" (max 0 (ri - pageSize)) ci
                 , go "PageDown" (min lastRow (ri + pageSize)) ci
+                , go "Mod+ArrowUp" 0 ci
+                , go "Mod+ArrowDown" lastRow ci
+                , go "Mod+ArrowLeft" ri 0
+                , go "Mod+ArrowRight" ri lastCol
                 , start "Enter" texts.shown
                 , start "F2" texts.shown
                 , start "Backspace" ""
-                , start "Delete" ""
+                , if editable then
+                    Just ( "Delete", Cleared { row = key, column = columnAt ci env, own = texts.own } )
+
+                  else
+                    Nothing
                 ]
     in
     case keyName event |> Maybe.andThen (\name -> lookup name bindings) of
@@ -1337,18 +1533,10 @@ editKeys env ri ci =
                     ( env.toMsg (Committed Nothing), True )
 
         next =
-            if ci < lastCol then
-                target env ri (ci + 1)
-
-            else
-                target env (ri + 1) 0
+            editableFrom env 1 (ri * (lastCol + 1) + ci + 1)
 
         previous =
-            if ci > 0 then
-                target env ri (ci - 1)
-
-            else
-                target env (ri - 1) lastCol
+            editableFrom env -1 (ri * (lastCol + 1) + ci - 1)
     in
     Internal.keyEvent
         |> Decode.andThen
@@ -1386,6 +1574,32 @@ editKeys env ri ci =
                     _ ->
                         Decode.fail "a key the text box keeps"
             )
+
+
+{-| The first editable cell from position `at` (counted row by row) in the direction
+`step`, for Tab: read-only cells are passed over. The editing cell's own column is
+editable, so this looks at most one row of cells.
+-}
+editableFrom : Env msg -> Int -> Int -> Maybe Target
+editableFrom env step at =
+    let
+        width =
+            env.lastCol + 1
+
+        r =
+            at // width
+
+        c =
+            modBy width at
+    in
+    if at < 0 || r > env.lastRow then
+        Nothing
+
+    else if Array.get c env.editable == Just True then
+        target env r c
+
+    else
+        editableFrom env step (at + step)
 
 
 columnAt : Int -> Env msg -> String

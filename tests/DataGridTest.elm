@@ -9,8 +9,11 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Encode as Encode
 import Klar.DataGrid as Grid
+import Klar.Date as Date
 import Klar.Ids as Ids
 import Klar.Locale as Locale
+import Klar.Money as Money
+import Klar.Select as Select
 import Klar.Settings as Settings
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
@@ -242,12 +245,28 @@ suite =
                         |> Result.andThen (on (input "p2" "name") (keyDown "Enter" False))
                         |> Result.map (\state -> Grid.changes (attributes products) state |> List.map (\c -> ( c.id, c.after.name )))
                         |> Expect.equal (Ok [ ( "p2", "x" ) ])
-            , test "Delete and Enter empty the cell" <|
+            , test "Delete empties the cell at once, without editing" <|
                 \_ ->
                     press "p2" "name" "Delete" False start
+                        |> Result.map (\state -> ( Grid.editing Ids.string state, Grid.changes (attributes products) state |> List.map (\c -> ( c.id, c.after.name )) ))
+                        |> Expect.equal (Ok ( Nothing, [ ( "p2", "" ) ] ))
+            , test "Delete on a read-only cell does nothing" <|
+                \_ -> expectNoKey "p2" "sku" "Delete"
+            , test "Backspace and Enter empty the cell" <|
+                \_ ->
+                    press "p2" "name" "Backspace" False start
                         |> Result.andThen (on (input "p2" "name") (keyDown "Enter" False))
                         |> Result.map (\state -> Grid.changes (attributes products) state |> List.map (\c -> ( c.id, c.after.name )))
                         |> Expect.equal (Ok [ ( "p2", "" ) ])
+            , test "Mod+Arrow keys go to the edges of the grid" <|
+                \_ ->
+                    Expect.all
+                        [ \_ -> expectMove "p5" "name" "ArrowUp" True ( "p1", "name" )
+                        , \_ -> expectMove "p5" "name" "ArrowDown" True ( "p25", "name" )
+                        , \_ -> expectMove "p5" "name" "ArrowLeft" True ( "p5", "sku" )
+                        , \_ -> expectMove "p5" "name" "ArrowRight" True ( "p5", "unit" )
+                        ]
+                        ()
             , test "a value typed back to the row's own leaves nothing typed" <|
                 \_ ->
                     edit "p2" "name" "Product 2" "Enter" False
@@ -305,11 +324,13 @@ suite =
                                     ()
                             )
                         |> Result.withDefault (Expect.fail "no edit")
-            , test "Tab keeps the text and moves right, wrapping to the next row" <|
+            , test "Shift+Tab passes over the read-only column to the row above" <|
+                \_ -> edit "p2" "name" "A" "Tab" True |> Result.map focusedOf |> Expect.equal (Ok (Just ( "p1", "unit" )))
+            , test "Tab keeps the text and moves right, wrapping to the next row past read-only cells" <|
                 \_ ->
                     Expect.all
                         [ \_ -> edit "p2" "name" "A" "Tab" False |> Result.map focusedOf |> Expect.equal (Ok (Just ( "p2", "unit" )))
-                        , \_ -> edit "p2" "unit" "kg" "Tab" False |> Result.map focusedOf |> Expect.equal (Ok (Just ( "p3", "sku" )))
+                        , \_ -> edit "p2" "unit" "kg" "Tab" False |> Result.map focusedOf |> Expect.equal (Ok (Just ( "p3", "name" )))
                         ]
                         ()
             , test "Escape puts the text back and no change is left" <|
@@ -532,7 +553,141 @@ suite =
                         ]
                         ()
             ]
+        , describe "money, date and choice columns"
+            [ test "money, dates and choices are shown in the language of settings" <|
+                \_ ->
+                    Expect.all
+                        [ \_ -> orderHtml Locale.nb (Grid.init "orders") |> Query.find [ S.id (orderCell "o1" "total") ] |> Query.has [ S.text "234,50", S.class "klar-data-grid__cell--numeric" ]
+                        , \_ -> orderHtml Locale.en (Grid.init "orders") |> Query.find [ S.id (orderCell "o1" "total") ] |> Query.has [ S.text "1,234.50" ]
+                        , \_ -> orderHtml Locale.nb (Grid.init "orders") |> Query.find [ S.id (orderCell "o1" "due") ] |> Query.has [ S.text "20.10.2026" ]
+                        , \_ -> orderHtml Locale.en (Grid.init "orders") |> Query.find [ S.id (orderCell "o1" "due") ] |> Query.has [ S.text "2026-10-20" ]
+                        , \_ -> orderHtml Locale.en (Grid.init "orders") |> Query.find [ S.id (orderCell "o1" "status") ] |> Query.has [ S.text "Open" ]
+                        ]
+                        ()
+            , test "a typed amount is exact, in the column's currency" <|
+                \_ ->
+                    orderEdit Locale.nb "o1" "total" "1 000 000 000 000,01"
+                        |> Result.map (\state -> Grid.changes (orderAttributes Locale.nb) state |> List.map (\c -> Maybe.map Money.toMinor c.after.total))
+                        |> Expect.equal (Ok [ Just 100000000000001 ])
+            , test "too many decimals and a word are problems in the money words" <|
+                \_ ->
+                    Expect.all
+                        [ \_ -> orderEdit Locale.en "o1" "total" "1.005" |> Result.map (orderProblems Locale.en >> List.length) |> Expect.equal (Ok 1)
+                        , \_ -> orderEdit Locale.en "o1" "total" "abc" |> Result.map (orderProblems Locale.en >> List.length) |> Expect.equal (Ok 1)
+                        , \_ -> orderEdit Locale.en "o1" "total" "" |> Result.map (orderProblems Locale.en) |> Expect.equal (Ok [ "Required" ])
+                        ]
+                        ()
+            , test "a typed date is read like the date picker reads it" <|
+                \_ ->
+                    Expect.all
+                        [ \_ -> orderEdit Locale.nb "o1" "due" "1.11.2026" |> Result.map (orderDues Locale.nb) |> Expect.equal (Ok [ Date.fromParts 2026 11 1 ])
+                        , \_ -> orderEdit Locale.en "o1" "due" "2026-12-24" |> Result.map (orderDues Locale.en) |> Expect.equal (Ok [ Date.fromParts 2026 12 24 ])
+                        , \_ -> orderEdit Locale.en "o1" "due" "" |> Result.map (orderDues Locale.en) |> Expect.equal (Ok [ Nothing ])
+                        , \_ -> orderEdit Locale.en "o1" "due" "soon" |> Result.map (orderProblems Locale.en >> List.length) |> Expect.equal (Ok 1)
+                        ]
+                        ()
+            , test "a choice is one of the option labels, upper or lower case alike" <|
+                \_ ->
+                    Expect.all
+                        [ \_ -> orderEdit Locale.en "o1" "status" " shipped " |> Result.map (orderStatuses Locale.en) |> Expect.equal (Ok [ Just Shipped ])
+                        , \_ -> orderEdit Locale.nb "o1" "status" "Kanskje" |> Result.map (orderProblems Locale.nb) |> Expect.equal (Ok [ "Velg et av valgene" ])
+                        , \_ -> orderEdit Locale.en "o1" "status" "Archived" |> Result.map (orderProblems Locale.en) |> Expect.equal (Ok [ "Choose one of the options" ])
+                        , \_ -> orderEdit Locale.en "o1" "status" "" |> Result.map (orderStatuses Locale.en) |> Expect.equal (Ok [ Nothing ])
+                        ]
+                        ()
+            , test "the text box of a choice suggests the labels that can be chosen" <|
+                \_ ->
+                    orderApply Locale.en (orderCell "o1" "status") (keyDown "Enter" False) (Grid.init "orders")
+                        |> Result.map
+                            (\state ->
+                                orderHtml Locale.en state
+                                    |> Query.findAll [ S.tag "datalist", S.containing [ S.tag "option" ] ]
+                                    |> Query.first
+                                    |> Query.children [ S.tag "option" ]
+                                    |> Query.count (Expect.equal 2)
+                            )
+                        |> Result.withDefault (Expect.fail "no edit")
+            ]
         ]
+
+
+type Status
+    = Open
+    | Shipped
+    | Archived
+
+
+type alias Order =
+    { id : String, total : Maybe Money.Money, due : Maybe Date.Date, status : Maybe Status }
+
+
+orders : List Order
+orders =
+    [ { id = "o1", total = Money.fromMinor Money.nok 123450, due = Date.fromParts 2026 10 20, status = Just Open } ]
+
+
+orderAttributes : Locale.Locale -> List (Grid.Attribute String Order Grid.Msg)
+orderAttributes locale =
+    [ Grid.settings (Settings.withLocale locale Settings.default)
+    , Grid.rowId Ids.string .id
+    , Grid.rows orders
+    , Grid.columns
+        [ Grid.money "total" { header = "Total", currency = Money.nok, get = .total, set = \v o -> { o | total = v } } |> Grid.required
+        , Grid.date "due" { header = "Due", get = .due, set = \v o -> { o | due = v } }
+        , Grid.choice "status"
+            { header = "Status"
+            , options = [ Select.option Open "Open", Select.option Shipped "Shipped", Select.option Archived "Archived" |> Select.disabledOption ]
+            , get = .status
+            , set = \v o -> { o | status = v }
+            }
+        ]
+    ]
+
+
+orderHtml : Locale.Locale -> Grid.State String -> Query.Single Grid.Msg
+orderHtml locale state =
+    Grid.view identity (orderAttributes locale) state |> Query.fromHtml
+
+
+orderCell : String -> String -> String
+orderCell row column =
+    Grid.cellId Ids.string (Grid.init "orders") row column
+
+
+orderApply : Locale.Locale -> String -> ( String, Encode.Value ) -> Grid.State String -> Result String (Grid.State String)
+orderApply locale domId event state =
+    orderHtml locale state
+        |> Query.find [ S.id domId ]
+        |> Event.simulate event
+        |> Event.toResult
+        |> Result.map (\msg -> Tuple.first (Grid.update msg state))
+
+
+orderEdit : Locale.Locale -> String -> String -> String -> Result String (Grid.State String)
+orderEdit locale row column value =
+    let
+        box =
+            Grid.inputId Ids.string (Grid.init "orders") row column
+    in
+    Ok (Grid.init "orders")
+        |> Result.andThen (orderApply locale (orderCell row column) (keyDown "Enter" False))
+        |> Result.andThen (orderApply locale box (Event.input value))
+        |> Result.andThen (orderApply locale box (keyDown "Enter" False))
+
+
+orderProblems : Locale.Locale -> Grid.State String -> List String
+orderProblems locale state =
+    Grid.problems (orderAttributes locale) state |> List.map .problem
+
+
+orderDues : Locale.Locale -> Grid.State String -> List (Maybe Date.Date)
+orderDues locale state =
+    Grid.changes (orderAttributes locale) state |> List.map (\c -> c.after.due)
+
+
+orderStatuses : Locale.Locale -> Grid.State String -> List (Maybe Status)
+orderStatuses locale state =
+    Grid.changes (orderAttributes locale) state |> List.map (\c -> c.after.status)
 
 
 type alias Line =
