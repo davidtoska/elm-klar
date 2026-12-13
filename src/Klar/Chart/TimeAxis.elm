@@ -1,0 +1,382 @@
+module Klar.Chart.TimeAxis exposing
+    ( Layout
+    , Tick
+    , Unit(..)
+    , layout
+    , ticks
+    , unitOf
+    )
+
+{-| A real time axis for charts that are given `dates`: pure, with no HTML.
+
+A chart that spaces its points by index hides missing days. This module turns a list of
+dates into what a chart needs to space them by time:
+
+  - `layout` sorts the dates (the input may be unsorted), says where each one sits between
+    the first and the last (0 to 1), whether the dates are evenly spaced (then the caller
+    keeps the old layout by index), and where the holes are (a step bigger than 1.5 times
+    the typical step).
+  - `ticks` picks a nice unit (day, week, month, quarter or year) for the span and a wanted
+    maximum number of ticks, and returns ticks aligned to the unit, each with its position
+    (0 to 1) and a label in the locale.
+
+Positions are fractions: multiply by 100 for a percentage. A single date sits at 0.5.
+
+-}
+
+import Klar.Date as Date exposing (Date)
+import Klar.Format as Format
+import Klar.Locale as Locale exposing (Locale)
+
+
+{-| The order and the spacing of a list of dates.
+
+  - `order`: for each place in the sorted dates, the index of that date in the input
+    (`order = [ 2, 0, 1 ]` means the third input date comes first). Equal dates keep their
+    input order.
+  - `rank`: the inverse, for each input index its place in the sorted dates.
+  - `days`: the sorted epoch days.
+  - `positions`: the position (0 to 1) of each sorted date between the first and the last.
+  - `even`: every step between neighbours is the same, and not zero (a single date or two
+    dates count as even).
+  - `gaps`: pairs of sorted places `( before, after )` where the step is more than 1.5
+    times the typical (median) step.
+
+-}
+type alias Layout =
+    { order : List Int
+    , rank : List Int
+    , days : List Int
+    , positions : List Float
+    , even : Bool
+    , gaps : List ( Int, Int )
+    }
+
+
+{-| One tick on the axis. `major` marks the ticks that deserve more weight (January in month
+and quarter mode, every tick in year mode, the first of a month in day and week mode).
+-}
+type alias Tick =
+    { date : Date
+    , day : Int
+    , position : Float
+    , label : String
+    , major : Bool
+    }
+
+
+{-| The unit of the ticks.
+-}
+type Unit
+    = Day
+    | Week
+    | Month
+    | Quarter
+    | Year
+
+
+{-| Sort, position and inspect a list of dates.
+-}
+layout : List Date -> Layout
+layout dates =
+    let
+        sorted =
+            dates
+                |> List.map Date.toEpochDay
+                |> List.indexedMap (\i d -> ( d, i ))
+                |> List.sortBy Tuple.first
+
+        days =
+            List.map Tuple.first sorted
+
+        order =
+            List.map Tuple.second sorted
+
+        rank =
+            order
+                |> List.indexedMap (\place i -> ( i, place ))
+                |> List.sortBy Tuple.first
+                |> List.map Tuple.second
+
+        steps =
+            List.map2 (-) (List.drop 1 days) days
+
+        first =
+            List.head days |> Maybe.withDefault 0
+
+        last =
+            List.reverse days |> List.head |> Maybe.withDefault 0
+
+        span =
+            last - first
+
+        positions =
+            if span <= 0 then
+                List.map (\_ -> 0.5) days
+
+            else
+                List.map (\d -> toFloat (d - first) / toFloat span) days
+
+        typical =
+            median (List.filter (\s -> s > 0) steps)
+
+        even =
+            case steps of
+                [] ->
+                    True
+
+                s :: rest ->
+                    s > 0 && List.all (\x -> x == s) rest
+
+        gaps =
+            steps
+                |> List.indexedMap Tuple.pair
+                |> List.filter (\( _, s ) -> toFloat s > 1.5 * typical)
+                |> List.map (\( i, _ ) -> ( i, i + 1 ))
+    in
+    { order = order
+    , rank = rank
+    , days = days
+    , positions = positions
+    , even = even
+    , gaps =
+        if typical <= 0 then
+            []
+
+        else
+            gaps
+    }
+
+
+median : List Int -> Float
+median values =
+    let
+        sorted =
+            List.sort values
+
+        n =
+            List.length sorted
+    in
+    if n == 0 then
+        0
+
+    else if modBy 2 n == 1 then
+        List.drop (n // 2) sorted |> List.head |> Maybe.withDefault 0 |> toFloat
+
+    else
+        case List.drop (n // 2 - 1) sorted of
+            a :: b :: _ ->
+                toFloat (a + b) / 2
+
+            _ ->
+                0
+
+
+{-| Ticks for the span of some dates, at most `wanted` (at least 1 is assumed). The unit is
+the smallest of day, week (Monday), month, quarter and year that fits in `wanted` ticks;
+beyond that the year step grows (2, 5, 10, 20, 50 ... years). Ticks lie inside the span of
+the data. One date (or all equal) gives one tick at 0.5.
+-}
+ticks : Locale -> Int -> List Date -> List Tick
+ticks locale wanted dates =
+    case List.map Date.toEpochDay dates of
+        [] ->
+            []
+
+        epochDays ->
+            let
+                first =
+                    List.minimum epochDays |> Maybe.withDefault 0
+
+                last =
+                    List.maximum epochDays |> Maybe.withDefault 0
+
+                limit =
+                    max 1 wanted
+            in
+            if last <= first then
+                [ makeTick locale Day first first last ]
+
+            else
+                case pick limit first last of
+                    Just ( unit, found ) ->
+                        List.map (makeTick locale unit first last) found
+
+                    Nothing ->
+                        [ makeTick locale Day first first last ]
+
+
+{-| The unit the ticks of these dates would use, for a caller that wants to style them.
+-}
+unitOf : Int -> List Date -> Unit
+unitOf wanted dates =
+    case List.map Date.toEpochDay dates of
+        [] ->
+            Day
+
+        epochDays ->
+            let
+                first =
+                    List.minimum epochDays |> Maybe.withDefault 0
+
+                last =
+                    List.maximum epochDays |> Maybe.withDefault 0
+            in
+            pick (max 1 wanted) first last |> Maybe.map Tuple.first |> Maybe.withDefault Day
+
+
+pick : Int -> Int -> Int -> Maybe ( Unit, List Int )
+pick limit first last =
+    let
+        fits found =
+            not (List.isEmpty found) && List.length found <= limit
+
+        candidates =
+            [ ( Day, daysBetween first last )
+            , ( Week, weekTicks first last )
+            , ( Month, monthTicks 1 first last )
+            , ( Quarter, monthTicks 3 first last )
+            , ( Year, yearTicks 1 first last )
+            ]
+
+        yearSteps =
+            [ 2, 5, 10, 20, 50, 100, 200, 500, 1000 ]
+    in
+    case List.filter (\( _, found ) -> fits found) candidates of
+        hit :: _ ->
+            Just hit
+
+        [] ->
+            yearSteps
+                |> List.map (\step -> ( Year, yearTicks step first last ))
+                |> List.filter (\( _, found ) -> fits found)
+                |> List.head
+
+
+daysBetween : Int -> Int -> List Int
+daysBetween first last =
+    -- guard the size: more than 4000 days can never fit a sensible wanted count
+    if last - first > 4000 then
+        []
+
+    else
+        List.range first last
+
+
+weekTicks : Int -> Int -> List Int
+weekTicks first last =
+    let
+        monday =
+            Date.fromEpochDay first |> Date.startOfWeek 1 |> Date.toEpochDay
+
+        start =
+            if monday < first then
+                monday + 7
+
+            else
+                monday
+    in
+    if last - first > 7 * 4000 then
+        []
+
+    else
+        List.range 0 ((last - start) // 7)
+            |> List.map (\i -> start + 7 * i)
+            |> List.filter (\d -> d >= first && d <= last)
+
+
+monthTicks : Int -> Int -> Int -> List Int
+monthTicks step first last =
+    let
+        firstDate =
+            Date.fromEpochDay first
+
+        base =
+            if step == 3 then
+                Date.startOfQuarter firstDate
+
+            else
+                Date.startOfMonth firstDate
+
+        count =
+            (last - first) // (28 * step) + 2
+    in
+    if last - first > 366 * 400 then
+        []
+
+    else
+        List.range 0 count
+            |> List.map (\i -> Date.addMonths (i * step) base |> Date.toEpochDay)
+            |> List.filter (\d -> d >= first && d <= last)
+
+
+yearTicks : Int -> Int -> Int -> List Int
+yearTicks step first last =
+    let
+        firstYear =
+            Date.year (Date.fromEpochDay first)
+
+        lastYear =
+            Date.year (Date.fromEpochDay last)
+
+        start =
+            ((firstYear + step - 1) // step) * step
+    in
+    List.range 0 ((lastYear - start) // step + 1)
+        |> List.map (\i -> start + i * step)
+        |> List.filter (\y -> y <= lastYear)
+        |> List.filterMap (\y -> Date.fromParts y 1 1 |> Maybe.map Date.toEpochDay)
+        |> List.filter (\d -> d >= first && d <= last)
+
+
+makeTick : Locale -> Unit -> Int -> Int -> Int -> Tick
+makeTick locale unit first last day =
+    let
+        date =
+            Date.fromEpochDay day
+
+        january =
+            Date.month date == 1
+
+        position =
+            if last <= first then
+                0.5
+
+            else
+                toFloat (day - first) / toFloat (last - first)
+    in
+    case unit of
+        Day ->
+            { date = date, day = day, position = position, label = Format.dateShort locale date, major = Date.day date == 1 }
+
+        Week ->
+            { date = date, day = day, position = position, label = Format.dateShort locale date, major = Date.day date == 1 }
+
+        Month ->
+            { date = date
+            , day = day
+            , position = position
+            , label =
+                if january then
+                    String.fromInt (Date.year date)
+
+                else
+                    Locale.monthShort locale (Date.month date)
+            , major = january
+            }
+
+        Quarter ->
+            { date = date
+            , day = day
+            , position = position
+            , label =
+                if january then
+                    String.fromInt (Date.year date)
+
+                else
+                    Locale.monthShort locale (Date.month date)
+            , major = january
+            }
+
+        Year ->
+            { date = date, day = day, position = position, label = String.fromInt (Date.year date), major = True }
