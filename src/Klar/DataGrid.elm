@@ -158,7 +158,18 @@ update : Msg -> State id -> ( State id, Cmd Msg )
 update msg (State s) =
     case msg of
         Focused row column ->
-            ( State { s | cell = Just { row = row, column = column } }, Cmd.none )
+            -- Another cell taking the focus ends an edit whose text box is gone (its
+            -- row was filtered away; not every browser sends a blur for a removed box).
+            case s.editing of
+                Just e ->
+                    if e.row == row && e.column == column then
+                        ( State { s | cell = Just { row = row, column = column } }, Cmd.none )
+
+                    else
+                        ( State { s | cell = Just { row = row, column = column }, editing = Nothing, typed = settle e s.typed }, Cmd.none )
+
+                Nothing ->
+                    ( State { s | cell = Just { row = row, column = column } }, Cmd.none )
 
         Moved row column domId ->
             ( State { s | cell = Just { row = row, column = column } }, Internal.focus domId NoOp )

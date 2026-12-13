@@ -403,6 +403,12 @@ suite =
                             [ Query.findAll [ S.id (cell "0" "name") ] >> Query.count (Expect.equal 1)
                             , Query.find [ S.id (cell "24" "name") ] >> Query.has [ S.text "Product 25" ]
                             ]
+            , test "another cell taking the focus ends an edit whose text box is gone" <|
+                \_ ->
+                    typeIn "p2" "name" "Crate"
+                        |> Result.andThen (on (cell "p3" "unit") Event.focus)
+                        |> Result.map (\state -> ( Grid.editing Ids.string state, Grid.changes (attributes products) state |> List.map .id ))
+                        |> Expect.equal (Ok ( Nothing, [ "p2" ] ))
             , test "row and column keys that hold the separator never share a cell id" <|
                 \_ ->
                     Grid.cellDomId "g" "a-unit" "price" |> Expect.notEqual (Grid.cellDomId "g" "a" "unit-price")
