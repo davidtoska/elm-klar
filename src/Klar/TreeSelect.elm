@@ -5,7 +5,7 @@ module Klar.TreeSelect exposing
     , query, isOpen, open, close, loadRequests
     , Attribute, nodes, remote, onRetry, onRetryChildren
     , label, labelHidden, hint, error, errorMaybe, required, optionalText
-    , placeholder, searchPlaceholder, clearable, valueText, disabled, readOnly, size, visibleRows, maxVisibleChips, locale, settings
+    , placeholder, searchPlaceholder, clearable, valueText, disabled, readOnly, size, visibleRows, maxVisibleChips, settings
     )
 
 {-| A field that opens a popup with a tree and lets the user choose one node, or
@@ -111,7 +111,7 @@ Accessibility: the field is a button with `role="combobox"` and
 `aria-level`, `aria-setsize`, `aria-posinset` and `aria-expanded`, and
 `aria-selected` (single) or `aria-checked` (multiple, with `mixed` for the dash, and
 `aria-multiselectable` on the tree). The counts under the tree are announced politely. The built-in text follows
-`locale` and is English by default (see [Klar.Locale](Klar-Locale)).
+the language of `settings` and is English by default (see [Klar.Locale](Klar-Locale)).
 
 Limits: a node must have a unique id in the whole tree, ids are compared through
 their key (see [Klar.Picking](Klar-Picking)), and a value that is not in the tree
@@ -159,7 +159,7 @@ control.
 
 # Behavior and looks
 
-@docs placeholder, searchPlaceholder, clearable, valueText, disabled, readOnly, size, visibleRows, maxVisibleChips, locale, settings
+@docs placeholder, searchPlaceholder, clearable, valueText, disabled, readOnly, size, visibleRows, maxVisibleChips, settings
 
 -}
 
@@ -1639,7 +1639,7 @@ optionalText text =
 
 
 {-| The text shown while nothing is chosen. Default "Select ..." (in the language
-of `locale`).
+of `settings`).
 -}
 placeholder : String -> Attribute id msg
 placeholder text =
@@ -1720,27 +1720,17 @@ maxVisibleChips n =
 
 
 {-| The settings of the application (`Klar.Settings`): the time zone of the time in
-"Old data from 14:05", for the top level (`remote`) and for lazy nodes. Without
-it the time is written in UTC and ends in "UTC".
+"Old data from 14:05", for the top level (`remote`) and for lazy nodes, and the
+language of the built-in text (the placeholders, the search box, the counts, the
+loading and error states and the labels for screen readers; English by default, see
+[Klar.Locale](Klar-Locale)). Without it the time is written in UTC and ends in "UTC".
 
     TreeSelect.settings model.settings
 
 -}
 settings : Settings -> Attribute id msg
 settings given =
-    Attribute (\config -> { config | settings = given })
-
-
-{-| The language of the built-in text: the placeholders, the search box, the
-counts, the loading and error states and the labels for screen readers. The
-default is `Locale.default`, which is English. See [Klar.Locale](Klar-Locale).
-
-    TreeSelect.locale Locale.nb
-
--}
-locale : Locale -> Attribute id msg
-locale value_ =
-    Attribute (\config -> { config | locale = value_ })
+    Attribute (\config -> { config | settings = given, locale = Settings.locale given })
 
 
 

@@ -235,8 +235,7 @@ fieldSection playground locale model =
                     (Options.klarRecurrencePicker playground
                         (List.concat
                             [ Config.keep playground "RecurrencePicker" "label" (RecurrencePicker.label "Repeat")
-                            , Config.keep playground "RecurrencePicker" "settings" (RecurrencePicker.settings Sample.settings)
-                            , Config.keep playground "RecurrencePicker" "locale" (RecurrencePicker.locale locale)
+                            , Config.keep playground "RecurrencePicker" "settings" (RecurrencePicker.settings (Settings.withLocale locale Sample.settings))
                             ]
                         )
                     )
@@ -248,14 +247,13 @@ fieldSection playground locale model =
             [ "RecurrencePicker" ]
             { title = "Norwegian"
             , description = Just "A rule that was loaded (an example from the table, put in with setValue) in Norwegian Bokmål, whatever the language switch says."
-            , code = Just "RecurrencePicker.view RepeatMsg\n    [ RecurrencePicker.locale Locale.nb ]\n    model.repeat"
+            , code = Just "RecurrencePicker.view RepeatMsg\n    [ RecurrencePicker.settings (Settings.withLocale Locale.nb model.settings) ]\n    model.repeat"
             }
             (RecurrencePicker.view NorwegianMsg
                 (Options.klarRecurrencePicker playground
                     (List.concat
                         [ Config.keep playground "RecurrencePicker" "label" (RecurrencePicker.label "Gjenta")
-                        , Config.keep playground "RecurrencePicker" "settings" (RecurrencePicker.settings Sample.settings)
-                        , Config.keep playground "RecurrencePicker" "locale" (RecurrencePicker.locale Locale.nb)
+                        , Config.keep playground "RecurrencePicker" "settings" (RecurrencePicker.settings (Settings.withLocale Locale.nb Sample.settings))
                         ]
                     )
                 )
@@ -271,8 +269,7 @@ fieldSection playground locale model =
                 (Options.klarRecurrencePicker playground
                     (List.concat
                         [ Config.keep playground "RecurrencePicker" "label" (RecurrencePicker.label "Repeat")
-                        , Config.keep playground "RecurrencePicker" "settings" (RecurrencePicker.settings Sample.settings)
-                        , Config.keep playground "RecurrencePicker" "locale" (RecurrencePicker.locale locale)
+                        , Config.keep playground "RecurrencePicker" "settings" (RecurrencePicker.settings (Settings.withLocale locale Sample.settings))
                         ]
                     )
                 )
@@ -289,7 +286,7 @@ fieldSection playground locale model =
                     (Options.klarRecurrencePicker playground
                         (List.concat
                             [ Config.keep playground "RecurrencePicker" "label" (RecurrencePicker.label "Repeat")
-                            , Config.keep playground "RecurrencePicker" "locale" (RecurrencePicker.locale locale)
+                            , Config.keep playground "RecurrencePicker" "settings" (RecurrencePicker.settings (Settings.withLocale locale Settings.default))
                             , Config.keep playground "RecurrencePicker" "readOnly" (RecurrencePicker.readOnly True)
                             ]
                         )
@@ -299,7 +296,7 @@ fieldSection playground locale model =
                     (Options.klarRecurrencePicker playground
                         (List.concat
                             [ Config.keep playground "RecurrencePicker" "label" (RecurrencePicker.label "Repeat")
-                            , Config.keep playground "RecurrencePicker" "locale" (RecurrencePicker.locale locale)
+                            , Config.keep playground "RecurrencePicker" "settings" (RecurrencePicker.settings (Settings.withLocale locale Settings.default))
                             , Config.keep playground "RecurrencePicker" "readOnly" (RecurrencePicker.readOnly True)
                             ]
                         )

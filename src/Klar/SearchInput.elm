@@ -612,7 +612,7 @@ view toMsg attributes (State state) =
             , case ( showKeys, config.shortcut ) of
                 ( True, Just keys ) ->
                     Html.span [ Internal.cls [ "klar-search__keys" ], Attr.attribute "aria-hidden" "true" ]
-                        [ Kbd.view [ Kbd.small, Kbd.locale config.locale, Kbd.settings config.settings ] keys ]
+                        [ Kbd.view [ Kbd.small, Kbd.settings (Settings.withLocale config.locale config.settings) ] keys ]
 
                 _ ->
                     Html.text ""

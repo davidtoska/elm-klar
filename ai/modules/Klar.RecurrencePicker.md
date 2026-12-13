@@ -43,7 +43,6 @@ optionalText : String -> Attribute msg
 -- Look and behavior
 settings : Settings.Settings -> Attribute msg
 size : Theme.Size -> Attribute msg
-locale : Locale.Locale -> Attribute msg
 disabled : Bool -> Attribute msg
 readOnly : Bool -> Attribute msg
 ```
@@ -144,7 +143,7 @@ the weekday that cannot be turned off (`role="status"`), which is empty until th
 user tries.
 
 With `readOnly` the field shows its label and the sentence and nothing else. The
-built-in text follows `locale` (English by default).
+built-in text follows the language of `settings` (English by default).
 
 **What this is not.** A rule is a set of calendar dates. A time of day and a time
 zone are not part of it; your application adds them to each date.
@@ -403,7 +402,9 @@ Text shown after the label of a field that is not `required`, such as
 settings : Settings.Settings -> Attribute msg
 ```
 
-The settings of the application (`Klar.Settings`): the picker marks the day today
+The settings of the application (`Klar.Settings`): the language of the built-in
+text, of the sentence and of the dates (English without it, see
+[Klar.Locale](Klar.Locale.md)); the picker marks the day today
 from them (`Settings.today`, the day of `Settings.withNow` in `Settings.withZone`) in
 the date field of "ends on", and the next dates start from today when it is later than
 the start date. Until the application has given the time, no day is marked as today and
@@ -419,15 +420,6 @@ size : Theme.Size -> Attribute msg
 
 The size of the controls: `Small`, `Medium` or `Large` (see
 [Klar.Theme](Klar.Theme.md)). Default: `Medium`.
-
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute msg
-```
-
-The language of the built-in text, of the sentence and of the dates (see
-[Klar.Locale](Klar.Locale.md)). Default: `Locale.default`, which is English.
 
 ### `disabled`
 

@@ -1628,7 +1628,7 @@ overlays playground locale model =
     , ShortcutHelp.view HelpMsg
         (Options.klarShortcutHelp playground
             (List.concat
-                [ Config.keep playground "ShortcutHelp" "locale" (ShortcutHelp.locale locale)
+                [ Config.keep playground "ShortcutHelp" "settings" (ShortcutHelp.settings (Settings.withLocale locale Settings.default))
 
                 -- keys of the components on this page, listed but not listened to
                 , Config.keep playground
@@ -1925,7 +1925,7 @@ menuModal playground locale model =
                     (List.concat
                         [ Config.keep playground "Select" "label" (Select.label "Country")
                         , Config.keep playground "Select" "clearable" Select.clearable
-                        , Config.keep playground "Select" "locale" (Select.locale locale)
+                        , Config.keep playground "Select" "settings" (Select.settings (Settings.withLocale locale Settings.default))
                         , Config.keep playground "Select" "options" (Select.options countryOptions)
                         ]
                     )
@@ -2151,7 +2151,7 @@ drawerRightView playground locale model =
         (RemoteView.view
             (Options.klarRemoteView playground
                 (List.concat
-                    [ Config.keep playground "RemoteView" "locale" (RemoteView.locale locale)
+                    [ Config.keep playground "RemoteView" "settings" (RemoteView.settings (Settings.withLocale locale Settings.default))
                     , Config.keep playground "RemoteView" "onRetry" (RemoteView.onRetry RetryDrawer)
                     , Config.keep playground "RemoteView" "loadingLabel" (RemoteView.loadingLabel "Loading the order ...")
                     , Config.keep playground

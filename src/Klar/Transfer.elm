@@ -3,7 +3,7 @@ module Klar.Transfer exposing
     , values, setValues, clear
     , Attribute, options, remote, onRetry, titles, Order, sourceOrder, movedOrder, order
     , label, labelHidden, hint, error, errorMaybe, required, optionalText
-    , valueText, disabled, readOnly, visibleRows, locale, settings
+    , valueText, disabled, readOnly, visibleRows, settings
     )
 
 {-| Two lists side by side, "Available" and "Chosen", and a way to move items
@@ -102,7 +102,7 @@ Accessibility: the field is a `group` with the label; each list is a `listbox` w
 and its rows are `option`s with `aria-selected` for the mark. The move buttons have
 names ("Move selected to “Chosen”"). After a move, and after the filter changed, a
 polite live region says what happened ("3 items moved to “Chosen”", "12 shown in
-“Available”"). The built-in text follows `locale` and is
+“Available”"). The built-in text follows the language of `settings` and is
 English by default (see [Klar.Locale](Klar-Locale)).
 
 
@@ -133,7 +133,7 @@ control.
 
 # Behavior and looks
 
-@docs valueText, disabled, readOnly, visibleRows, locale, settings
+@docs valueText, disabled, readOnly, visibleRows, settings
 
 -}
 
@@ -1315,7 +1315,7 @@ onRetry msg =
 
 
 {-| The titles of the two lists. The default is "Available" and "Chosen" (in the
-language of `locale`). The titles name the lists for screen readers, label the
+language of `settings`). The titles name the lists for screen readers, label the
 buttons and are used in the announcement after a move ("3 items moved to “In the
 promotion”"), in quotes wherever a title is part of a sentence.
 
@@ -1464,27 +1464,17 @@ visibleRows n =
 
 
 {-| The settings of the application (`Klar.Settings`): the time zone of the time in
-"Old data from 14:05" (see `remote`). Without it the time is written in UTC and
-ends in "UTC".
+"Old data from 14:05" (see `remote`), and the language of the built-in text (the
+titles, the filter boxes, the counts, the button names, the announcement after a
+move and the labels for screen readers; English by default, see
+[Klar.Locale](Klar-Locale)). Without it the time is written in UTC and ends in "UTC".
 
     Transfer.settings model.settings
 
 -}
 settings : Settings -> Attribute id msg
 settings given =
-    Attribute (\config -> { config | settings = given })
-
-
-{-| The language of the built-in text: the titles, the filter boxes, the counts,
-the button names, the announcement after a move and the labels for screen readers.
-The default is `Locale.default`, which is English. See [Klar.Locale](Klar-Locale).
-
-    Transfer.locale Locale.nb
-
--}
-locale : Locale -> Attribute id msg
-locale value_ =
-    Attribute (\config -> { config | locale = value_ })
+    Attribute (\config -> { config | settings = given, locale = Settings.locale given })
 
 
 

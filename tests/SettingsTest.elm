@@ -267,7 +267,7 @@ statMoney =
             \_ ->
                 Expect.all
                     [ \_ -> tile [ Stat.money dollars ] |> Query.has [ Selector.text "$1,234.50" ]
-                    , \_ -> tile [ Stat.money dollars, Stat.locale Locale.nb ] |> Query.has [ Selector.text (Money.toSymbolString Locale.nb dollars) ]
+                    , \_ -> tile [ Stat.money dollars, Stat.settings (Settings.withLocale Locale.nb Settings.default) ] |> Query.has [ Selector.text (Money.toSymbolString Locale.nb dollars) ]
                     ]
                     ()
         , test "the change between two amounts is a percentage" <|

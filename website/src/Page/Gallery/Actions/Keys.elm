@@ -119,7 +119,7 @@ section playground locale model =
                 Settings.default
 
         basics =
-            Options.klarKbd playground (List.concat [ Config.keep playground "Kbd" "settings" (Kbd.settings keyboard), Config.keep playground "Kbd" "locale" (Kbd.locale locale) ])
+            Options.klarKbd playground (List.concat [ Config.keep playground "Kbd" "settings" (Kbd.settings (Settings.withLocale locale keyboard)) ])
 
         text keys =
             Kbd.toString basics keys

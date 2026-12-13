@@ -66,7 +66,6 @@ readOnly : Bool -> Attribute id msg
 size : Theme.Size -> Attribute id msg
 visibleRows : Int -> Attribute id msg
 maxVisibleChips : Int -> Attribute id msg
-locale : Locale.Locale -> Attribute id msg
 settings : Settings.Settings -> Attribute id msg
 ```
 
@@ -175,7 +174,7 @@ Accessibility: the field is a button with `role="combobox"` and
 `aria-level`, `aria-setsize`, `aria-posinset` and `aria-expanded`, and
 `aria-selected` (single) or `aria-checked` (multiple, with `mixed` for the dash, and
 `aria-multiselectable` on the tree). The counts under the tree are announced politely. The built-in text follows
-`locale` and is English by default (see [Klar.Locale](Klar.Locale.md)).
+the language of `settings` and is English by default (see [Klar.Locale](Klar.Locale.md)).
 
 Limits: a node must have a unique id in the whole tree, ids are compared through
 their key (see [Klar.Picking](Klar.Picking.md)), and a value that is not in the tree
@@ -608,7 +607,7 @@ placeholder : String -> Attribute id msg
 ```
 
 The text shown while nothing is chosen. Default "Select ..." (in the language
-of `locale`).
+of `settings`).
 
 ### `searchPlaceholder`
 
@@ -690,18 +689,6 @@ When more nodes are chosen, the field shows one chip "40 selected" instead, whic
 has the remove button of the whole choice, so that the field does not grow with the
 choice. The most is 20.
 
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute id msg
-```
-
-The language of the built-in text: the placeholders, the search box, the
-counts, the loading and error states and the labels for screen readers. The
-default is `Locale.default`, which is English. See [Klar.Locale](Klar.Locale.md).
-
-    TreeSelect.locale Locale.nb
-
 ### `settings`
 
 ```elm
@@ -709,7 +696,9 @@ settings : Settings.Settings -> Attribute id msg
 ```
 
 The settings of the application (`Klar.Settings`): the time zone of the time in
-"Old data from 14:05", for the top level (`remote`) and for lazy nodes. Without
-it the time is written in UTC and ends in "UTC".
+"Old data from 14:05", for the top level (`remote`) and for lazy nodes, and the
+language of the built-in text (the placeholders, the search box, the counts, the
+loading and error states and the labels for screen readers; English by default, see
+[Klar.Locale](Klar.Locale.md)). Without it the time is written in UTC and ends in "UTC".
 
     TreeSelect.settings model.settings

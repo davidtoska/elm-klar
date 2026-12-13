@@ -1,6 +1,6 @@
 module Klar.RemoteView exposing
     ( view
-    , Attribute, onRetry, id, loadingLabel, skeleton, emptyState, locale, settings
+    , Attribute, onRetry, id, loadingLabel, skeleton, emptyState, settings
     )
 
 {-| The body of a card, a dialog or a drawer that shows one piece of remote data:
@@ -75,7 +75,7 @@ its own: there is then one `h1` in every state.
 
 # Attributes
 
-@docs Attribute, onRetry, id, loadingLabel, skeleton, emptyState, locale, settings
+@docs Attribute, onRetry, id, loadingLabel, skeleton, emptyState, settings
 
 -}
 
@@ -175,22 +175,16 @@ emptyState attributes =
 
 
 {-| The settings of the application (`Klar.Settings`): the time zone of the time in
-"Old data from 14:05". Without it the time is written in UTC and ends in "UTC".
+"Old data from 14:05", and the language of the built-in text ("Loading", "Try again",
+"Old data from", "Nothing to show"; English by default). Without it the time is
+written in UTC and ends in "UTC".
 
     RemoteView.settings model.settings
 
 -}
 settings : Settings -> Attribute msg
 settings given =
-    Attribute (\config -> { config | settings = given })
-
-
-{-| The language of the built-in text ("Loading", "Try again", "Old data from",
-"Nothing to show"). The default is `Locale.default`, which is English.
--}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+    Attribute (\config -> { config | settings = given, locale = Settings.locale given })
 
 
 {-| The body for a `Remote`: the skeleton, the failure, the empty state, or what your

@@ -313,7 +313,7 @@ weekdayTests =
             \_ ->
                 case run [ frequency "weekly", tick 2 False ] fresh of
                     Ok state ->
-                        query [ RecurrencePicker.locale Locale.nb ] state
+                        query [ RecurrencePicker.settings (Settings.withLocale Locale.nb Settings.default) ] state
                             |> Query.find [ Selector.id (id ++ "-note") ]
                             |> Query.has [ Selector.text "Tirsdag kan ikke slås av: minst én ukedag må være valgt." ]
 
@@ -722,7 +722,7 @@ textTests =
             \_ ->
                 case run [ frequency "weekly", tick 4 True, typeInto (id ++ "-interval") "2" ] fresh of
                     Ok state ->
-                        summary [ RecurrencePicker.locale Locale.nb ] state
+                        summary [ RecurrencePicker.settings (Settings.withLocale Locale.nb Settings.default) ] state
                             |> Query.has [ Selector.text "Hver andre uke på tirsdag og torsdag" ]
 
                     Err message ->
@@ -737,7 +737,7 @@ textTests =
                         Expect.fail message
         , test "the frequency choices are in Norwegian" <|
             \_ ->
-                query [ RecurrencePicker.locale Locale.nb ] fresh
+                query [ RecurrencePicker.settings (Settings.withLocale Locale.nb Settings.default) ] fresh
                     |> Query.has [ Selector.text "Gjentas ikke", Selector.text "Daglig", Selector.text "Ukentlig", Selector.text "Månedlig", Selector.text "Årlig" ]
         , test "the interval has the right words: 1 week, 2 weeks, in both languages" <|
             \_ ->
@@ -746,7 +746,7 @@ textTests =
                         query [] (runOrFresh [ frequency "weekly", typeInto (id ++ "-interval") "1" ] fresh)
                             |> Query.has [ Selector.text "Every", Selector.text "week" ]
                     , \_ ->
-                        query [ RecurrencePicker.locale Locale.nb ] (runOrFresh [ frequency "yearly", typeInto (id ++ "-interval") "2" ] fresh)
+                        query [ RecurrencePicker.settings (Settings.withLocale Locale.nb Settings.default) ] (runOrFresh [ frequency "yearly", typeInto (id ++ "-interval") "2" ] fresh)
                             |> Query.has [ Selector.text "Hvert", Selector.text "år" ]
                     ]
                     ()
@@ -1262,7 +1262,7 @@ endBeforeStartTests =
             \_ ->
                 case run [ frequency "daily", ends "on", typeInto (id ++ "-until") "2026-10-01" ] fresh of
                     Ok state ->
-                        errorText state [ RecurrencePicker.locale Locale.nb ]
+                        errorText state [ RecurrencePicker.settings (Settings.withLocale Locale.nb Settings.default) ]
                             |> Query.has [ Selector.text "Sluttdatoen er før startdatoen." ]
 
                     Err failure ->
@@ -1405,7 +1405,7 @@ skippedTests =
                 Expect.equal Nothing (skipped (RecurrencePicker.setValue Nothing loaded))
         , test "in Norwegian" <|
             \_ ->
-                query [ RecurrencePicker.locale Locale.nb ] loaded
+                query [ RecurrencePicker.settings (Settings.withLocale Locale.nb Settings.default) ] loaded
                     |> Query.find [ Selector.class "klar-recurrence__skipped" ]
                     |> Query.has
                         [ Selector.text "Datoer som hoppes over"
@@ -1435,22 +1435,22 @@ wordsTests =
         [ test "the number of times is one time, or several" <|
             \_ ->
                 Expect.all
-                    [ \_ -> query [ RecurrencePicker.locale Locale.nb ] (runOrFresh [ frequency "daily", ends "after", typeInto (id ++ "-count") "1" ] fresh) |> Query.find [ Selector.id (id ++ "-count") ] |> Query.has [ Selector.attribute (Attr.value "1") ]
-                    , \_ -> query [ RecurrencePicker.locale Locale.nb ] (runOrFresh [ frequency "daily", ends "after", typeInto (id ++ "-count") "1" ] fresh) |> Query.has [ Selector.text "gang" ]
-                    , \_ -> query [ RecurrencePicker.locale Locale.nb ] (runOrFresh [ frequency "daily", ends "after", typeInto (id ++ "-count") "2" ] fresh) |> Query.has [ Selector.text "ganger" ]
+                    [ \_ -> query [ RecurrencePicker.settings (Settings.withLocale Locale.nb Settings.default) ] (runOrFresh [ frequency "daily", ends "after", typeInto (id ++ "-count") "1" ] fresh) |> Query.find [ Selector.id (id ++ "-count") ] |> Query.has [ Selector.attribute (Attr.value "1") ]
+                    , \_ -> query [ RecurrencePicker.settings (Settings.withLocale Locale.nb Settings.default) ] (runOrFresh [ frequency "daily", ends "after", typeInto (id ++ "-count") "1" ] fresh) |> Query.has [ Selector.text "gang" ]
+                    , \_ -> query [ RecurrencePicker.settings (Settings.withLocale Locale.nb Settings.default) ] (runOrFresh [ frequency "daily", ends "after", typeInto (id ++ "-count") "2" ] fresh) |> Query.has [ Selector.text "ganger" ]
                     , \_ -> query [] (runOrFresh [ frequency "daily", ends "after", typeInto (id ++ "-count") "1" ] fresh) |> Query.has [ Selector.text "time" ]
                     ]
                     ()
         , test "the interval is read as a label: Hver [2] uke, Hvert [2] år" <|
             \_ ->
                 Expect.all
-                    [ \_ -> query [ RecurrencePicker.locale Locale.nb ] (runOrFresh [ frequency "weekly", typeInto (id ++ "-interval") "2" ] fresh) |> Query.has [ Selector.text "Hver", Selector.text "uke" ]
-                    , \_ -> query [ RecurrencePicker.locale Locale.nb ] (runOrFresh [ frequency "yearly", typeInto (id ++ "-interval") "2" ] fresh) |> Query.has [ Selector.text "Hvert", Selector.text "år" ]
+                    [ \_ -> query [ RecurrencePicker.settings (Settings.withLocale Locale.nb Settings.default) ] (runOrFresh [ frequency "weekly", typeInto (id ++ "-interval") "2" ] fresh) |> Query.has [ Selector.text "Hver", Selector.text "uke" ]
+                    , \_ -> query [ RecurrencePicker.settings (Settings.withLocale Locale.nb Settings.default) ] (runOrFresh [ frequency "yearly", typeInto (id ++ "-interval") "2" ] fresh) |> Query.has [ Selector.text "Hvert", Selector.text "år" ]
                     ]
                     ()
         , test "the sentence says Hvert annet år" <|
             \_ ->
-                query [ RecurrencePicker.locale Locale.nb ] (runOrFresh [ frequency "yearly", typeInto (id ++ "-interval") "2" ] fresh)
+                query [ RecurrencePicker.settings (Settings.withLocale Locale.nb Settings.default) ] (runOrFresh [ frequency "yearly", typeInto (id ++ "-interval") "2" ] fresh)
                     |> Query.find [ Selector.id (id ++ "-summary") ]
                     |> Query.has [ Selector.text "Hvert annet år 20. oktober" ]
         ]
@@ -1483,7 +1483,7 @@ previewTests =
                     |> Query.has [ Selector.text "Tuesday 20 October 2026", Selector.attribute (Attr.attribute "datetime" "2026-10-20") ]
         , test "and in Norwegian" <|
             \_ ->
-                dates [ RecurrencePicker.locale Locale.nb ] (runOrFresh [ frequency "weekly" ] fresh)
+                dates [ RecurrencePicker.settings (Settings.withLocale Locale.nb Settings.default) ] (runOrFresh [ frequency "weekly" ] fresh)
                     |> Query.first
                     |> Query.has [ Selector.text "tirsdag 20. oktober 2026" ]
         , test "a rule that goes on says that there are more" <|
@@ -1604,7 +1604,7 @@ fixTests =
         , test "Norwegian counts with an ordinal: Hver 2. uke" <|
             \_ ->
                 run [ frequency "weekly", typeInto (id ++ "-interval") "2" ] fresh
-                    |> Result.map (\state -> query [ RecurrencePicker.locale Locale.nb ] state |> Query.has [ Selector.text ". uke" ])
+                    |> Result.map (\state -> query [ RecurrencePicker.settings (Settings.withLocale Locale.nb Settings.default) ] state |> Query.has [ Selector.text ". uke" ])
                     |> Result.withDefault (Expect.fail "the form did not take the steps")
         , test "a start on the last day of a short month offers the last day of the month" <|
             \_ ->
@@ -1618,7 +1618,7 @@ fixTests =
                         (\state ->
                             Expect.all
                                 [ \_ -> query [] state |> Query.has [ Selector.text "On the last day of the month" ]
-                                , \_ -> query [ RecurrencePicker.locale Locale.nb ] state |> Query.has [ Selector.text "Den siste dagen i måneden" ]
+                                , \_ -> query [ RecurrencePicker.settings (Settings.withLocale Locale.nb Settings.default) ] state |> Query.has [ Selector.text "Den siste dagen i måneden" ]
                                 ]
                                 ()
                         )
@@ -1636,7 +1636,7 @@ fixTests =
         , test "and the plain unit for one: Hver uke" <|
             \_ ->
                 run [ frequency "weekly" ] fresh
-                    |> Result.map (\state -> query [ RecurrencePicker.locale Locale.nb ] state |> Query.hasNot [ Selector.text ". uke" ])
+                    |> Result.map (\state -> query [ RecurrencePicker.settings (Settings.withLocale Locale.nb Settings.default) ] state |> Query.hasNot [ Selector.text ". uke" ])
                     |> Result.withDefault (Expect.fail "the form did not take the steps")
         ]
 

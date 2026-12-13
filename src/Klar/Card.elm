@@ -48,7 +48,6 @@ had the focus is replaced by the skeleton:
             [ RemoteView.id "order-body"
             , RemoteView.onRetry ReloadOrder
             , RemoteView.settings model.settings
-            , RemoteView.locale (Settings.locale model.settings)
             ]
             model.order
             viewOrder

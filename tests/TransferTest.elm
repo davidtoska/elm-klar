@@ -18,6 +18,7 @@ import Klar.Locale as Locale
 import Klar.Picking as Picking
 import Klar.Remote as Remote exposing (Remote(..))
 import Klar.Select.Option as Option exposing (Option)
+import Klar.Settings as Settings
 import Klar.Transfer as Transfer
 import Klar.Transfer.Lists as Lists exposing (Order(..))
 import Set
@@ -1188,7 +1189,7 @@ localeTests =
             \_ ->
                 let
                     nb =
-                        [ Transfer.locale Locale.nb ]
+                        [ Transfer.settings (Settings.withLocale Locale.nb Settings.default) ]
 
                     moved =
                         field |> clickRow "a" 0 |> clickRow "a" 1 |> fireOn nb [ attr "aria-label" "Flytt markerte til «Valgte»" ] Event.click
@@ -1315,7 +1316,7 @@ reviewTests =
                     , \_ ->
                         Expect.equal True
                             (Drive.has [ attr "role" "status", Selector.text "2 vist i «Tilgjengelige»" ]
-                                (html [ Transfer.locale Locale.nb ] (fireOn [ Transfer.locale Locale.nb ] [ Selector.id "products" ] (Event.input "co") field))
+                                (html [ Transfer.settings (Settings.withLocale Locale.nb Settings.default) ] (fireOn [ Transfer.settings (Settings.withLocale Locale.nb Settings.default) ] [ Selector.id "products" ] (Event.input "co") field))
                             )
                     ]
                     ()

@@ -331,7 +331,7 @@ view playground locale model =
             )
         , panel "Work queue"
             (WorkQueue.view QueueMsg
-                (Options.klarWorkQueue playground (List.concat [ Config.keep playground "WorkQueue" "searchable" WorkQueue.searchable, Config.keep playground "WorkQueue" "locale" (WorkQueue.locale locale), Config.keep playground "WorkQueue" "settings" (WorkQueue.settings model.settings), Config.keep playground "WorkQueue" "onRetry" (WorkQueue.onRetry (Retry "review-queue")) ]))
+                (Options.klarWorkQueue playground (List.concat [ Config.keep playground "WorkQueue" "searchable" WorkQueue.searchable, Config.keep playground "WorkQueue" "settings" (WorkQueue.settings (Settings.withLocale locale model.settings)), Config.keep playground "WorkQueue" "onRetry" (WorkQueue.onRetry (Retry "review-queue")) ]))
                 { label = "Orders awaiting review", items = remote model model.cases, ids = caseIds, id = .id, title = .number, summary = .customer, detail = detail }
                 model.queue
             )
@@ -365,7 +365,7 @@ view playground locale model =
                 { label = "Decision history", ids = Ids.int, entries = remote model model.audit }
             )
         , panel "Notification centre"
-            (Notifications.view (Options.klarNotificationCenter playground (List.concat [ Config.keep playground "NotificationCenter" "id" (Notifications.id "review-notifications"), Config.keep playground "NotificationCenter" "unreadOnly" (Notifications.unreadOnly model.unreadOnly UnreadOnly), Config.keep playground "NotificationCenter" "onRead" (Notifications.onRead ReadNotice), Config.keep playground "NotificationCenter" "onReadAll" (Notifications.onReadAll ReadAll), Config.keep playground "NotificationCenter" "onDismiss" (Notifications.onDismiss DismissNotice), Config.keep playground "NotificationCenter" "locale" (Notifications.locale locale), Config.keep playground "NotificationCenter" "settings" (Notifications.settings model.settings), Config.keep playground "NotificationCenter" "onRetry" (Notifications.onRetry (Retry "review-notifications")) ]))
+            (Notifications.view (Options.klarNotificationCenter playground (List.concat [ Config.keep playground "NotificationCenter" "id" (Notifications.id "review-notifications"), Config.keep playground "NotificationCenter" "unreadOnly" (Notifications.unreadOnly model.unreadOnly UnreadOnly), Config.keep playground "NotificationCenter" "onRead" (Notifications.onRead ReadNotice), Config.keep playground "NotificationCenter" "onReadAll" (Notifications.onReadAll ReadAll), Config.keep playground "NotificationCenter" "onDismiss" (Notifications.onDismiss DismissNotice), Config.keep playground "NotificationCenter" "settings" (Notifications.settings (Settings.withLocale locale model.settings)), Config.keep playground "NotificationCenter" "onRetry" (Notifications.onRetry (Retry "review-notifications")) ]))
                 { label = "Review notifications", ids = Ids.int, items = remote model (List.map Notifications.notification model.notices) }
             )
         ]

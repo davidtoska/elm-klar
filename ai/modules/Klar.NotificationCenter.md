@@ -30,7 +30,6 @@ onDismiss : (id -> msg) -> Attribute id msg
 onReadAll : (List id -> msg) -> Attribute id msg
 onLoadMore : msg -> Attribute id msg
 onRetry : msg -> Attribute id msg
-locale : Locale.Locale -> Attribute id msg
 settings : Settings.Settings -> Attribute id msg
 ```
 
@@ -173,18 +172,11 @@ onRetry : msg -> Attribute id msg
 
 Retry for initial failures and failed refreshes. Absent by default.
 
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute id msg
-```
-
-Language of built-in text. Defaults to English.
-
 ### `settings`
 
 ```elm
 settings : Settings.Settings -> Attribute id msg
 ```
 
-Time zone and date formatting. Defaults to `Settings.default`, explicitly UTC.
+Language of built-in text, time zone and date formatting. Defaults to
+`Settings.default`: English, explicitly UTC.

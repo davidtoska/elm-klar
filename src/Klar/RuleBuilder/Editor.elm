@@ -608,7 +608,7 @@ viewField settings condition =
             , Select.placeholder t.chooseField
             , Select.searchPlaceholder t.searchField
             , Select.visibleRows 10
-            , Select.locale settings.locale
+            , Select.settings (AppSettings.withLocale settings.locale settings.appSettings)
             , Select.errorMaybe (issueFor BlameField settings condition)
             ]
             state
@@ -634,7 +634,7 @@ viewOperator settings condition =
                     , Select.labelHidden
                     , Select.placeholder "–"
                     , Select.disabled True
-                    , Select.locale settings.locale
+                    , Select.settings (AppSettings.withLocale settings.locale settings.appSettings)
                     ]
                     (Select.init domId)
 
@@ -672,7 +672,7 @@ viewOperator settings condition =
                         )
                     , Select.searchPlaceholder t.searchOperator
                     , Select.visibleRows 12
-                    , Select.locale settings.locale
+                    , Select.settings (AppSettings.withLocale settings.locale settings.appSettings)
                     , Select.errorMaybe (issueFor BlameOperator settings condition)
                     ]
                     state
@@ -842,7 +842,7 @@ viewChoice settings condition index label value choices =
             , Select.labelHidden
             , Select.options (stray ++ List.map (\choice -> Select.option choice.value choice.label) choices)
             , Select.placeholder t.chooseValue
-            , Select.locale settings.locale
+            , Select.settings (AppSettings.withLocale settings.locale settings.appSettings)
             , Select.errorMaybe (issueFor BlameValues settings condition)
             ]
             state
@@ -878,7 +878,7 @@ viewMany settings condition choices =
             , MultiSelect.options (List.map (\choice -> Select.option choice.value choice.label) choices ++ stray)
             , MultiSelect.placeholder t.chooseValues
             , MultiSelect.maxVisibleChips 4
-            , MultiSelect.locale settings.locale
+            , MultiSelect.settings (AppSettings.withLocale settings.locale settings.appSettings)
             , MultiSelect.errorMaybe (issueFor BlameValues settings condition)
             ]
             state

@@ -343,7 +343,7 @@ view toMsg attributes data (State state) =
                     ]
 
                 ( settled, _ ) ->
-                    RemoteView.view ([ RemoteView.locale c.locale ] ++ (Maybe.map (RemoteView.onRetry >> List.singleton) c.onRetry |> Maybe.withDefault [])) settled (always [])
+                    RemoteView.view ([ RemoteView.settings c.settings ] ++ (Maybe.map (RemoteView.onRetry >> List.singleton) c.onRetry |> Maybe.withDefault [])) settled (always [])
 
         retry =
             case data.status of

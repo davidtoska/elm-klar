@@ -15,6 +15,7 @@ import Klar.Locale as Locale
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote(..))
 import Klar.RemoteView as RemoteView
+import Klar.Settings as Settings
 import Test exposing (Test, describe, test)
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector
@@ -164,7 +165,7 @@ suite =
             \_ ->
                 Html.div []
                     (RemoteView.view
-                        [ RemoteView.locale Locale.nb, RemoteView.emptyState [ EmptyState.description "Add the first note." ] ]
+                        [ RemoteView.settings (Settings.withLocale Locale.nb Settings.default), RemoteView.emptyState [ EmptyState.description "Add the first note." ] ]
                         (Loaded [])
                         (List.map (\text -> Html.p [] [ Html.text text ]))
                     )

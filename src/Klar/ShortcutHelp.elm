@@ -2,7 +2,7 @@ module Klar.ShortcutHelp exposing
     ( view
     , State, init, Msg, update
     , open, close, isOpen
-    , Attribute, title, settings, extra, locale
+    , Attribute, title, settings, extra
     )
 
 {-| The cheat sheet of keyboard shortcuts: a dialog that lists every shortcut of
@@ -58,7 +58,7 @@ matches the label, the group and the keys, also by their other names ("cmd",
 A shortcut that also works while the user types in a field (`inInputs`) is marked
 "works in fields"; a note at the bottom says that the others do not, and that
 only the shortcuts with Ctrl, Alt or Cmd work while a dialog is open. The
-built-in text follows `locale`, which is English by default; the groups and
+built-in text follows the language of `settings`, which is English by default; the groups and
 labels come from your shortcuts.
 
 
@@ -79,7 +79,7 @@ labels come from your shortcuts.
 
 # Attributes
 
-@docs Attribute, title, settings, extra, locale
+@docs Attribute, title, settings, extra
 
 -}
 
@@ -233,7 +233,10 @@ title value =
     Attribute (\config -> { config | title = Just value })
 
 
-{-| The settings of the application (`Klar.Settings`): the keyboard to write the keys
+{-| The settings of the application (`Klar.Settings`): the language of the built-in
+texts (the heading, the filter box, the notes, the spoken names of the keys and the
+Close button; English by default, the groups and labels of the shortcuts come from
+the application), and the keyboard to write the keys
 for (`Settings.withPlatform`): a PC by default (Ctrl, Alt, Shift) or a Mac (⌘, ⌥, ⇧
 in the order a Mac writes them). [Klar.Shortcut](Klar-Shortcut) finds a Mac by
 itself, a view cannot: without this a Mac user reads "Ctrl K" for a shortcut that
@@ -244,7 +247,7 @@ fires on ⌘ K.
 -}
 settings : Settings -> Attribute msg
 settings value =
-    Attribute (\config -> { config | settings = value })
+    Attribute (\config -> { config | settings = value, locale = Settings.locale value })
 
 
 {-| Keys worth knowing that are not shortcuts of the application: the keys of
@@ -261,15 +264,6 @@ after them, and found by the filter, but never listened to. The default is none.
 extra : List { group : String, label : String, keys : Shortcut.Keys } -> Attribute msg
 extra value =
     Attribute (\config -> { config | extra = value })
-
-
-{-| The language of the built-in texts: the heading, the filter box, the notes, the
-spoken names of the keys and the Close button. The default is `Locale.default`, which is
-`Locale.en`. The groups and labels of the shortcuts come from the application.
--}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
 
 
 
@@ -423,7 +417,7 @@ viewShortcut config language entry =
                 (Html.span [ Internal.cls [ "klar-shortcuts__note" ] ] [ Html.text language.inFields ])
             ]
         , Html.span [ Internal.cls [ "klar-shortcuts__keys" ] ]
-            [ Kbd.view [ Kbd.settings config.settings, Kbd.locale config.locale ] entry.keys ]
+            [ Kbd.view [ Kbd.settings (Settings.withLocale config.locale config.settings) ] entry.keys ]
         ]
 
 

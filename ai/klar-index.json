@@ -2690,7 +2690,6 @@
         "Klar.Date",
         "Klar.DatePicker",
         "Klar.DateRangePicker",
-        "Klar.Locale",
         "Klar.Recurrence",
         "Klar.Remote",
         "Klar.Settings"
@@ -2843,7 +2842,7 @@
         "Klar.Badge",
         "Klar.FilterBar",
         "Klar.Locale",
-        "Klar.Date"
+        "Klar.Menu"
       ],
       "keywords": [
         "table",
@@ -3539,6 +3538,7 @@
         "Klar.Kbd",
         "Klar.Overlay",
         "Klar.Shortcut",
+        "Klar.Locale",
         "Klar.Remote",
         "Klar.Search"
       ],
@@ -4163,8 +4163,7 @@
       "related": [
         "Klar.Remote",
         "Klar.EmptyState",
-        "Klar.ErrorState",
-        "Klar.Locale"
+        "Klar.ErrorState"
       ],
       "keywords": [
         "status page",
@@ -5136,10 +5135,10 @@
       ],
       "related": [
         "Klar.ServerList",
+        "Klar.Table",
         "Klar.FilterBar",
         "Klar.Rule",
         "Klar.RuleBuilder",
-        "Klar.Table",
         "Klar.TextInput",
         "Klar.Theme"
       ],

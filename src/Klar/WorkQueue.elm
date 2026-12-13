@@ -1,7 +1,7 @@
 module Klar.WorkQueue exposing
     ( view
     , State, init, Msg, update, selected, setSelected, query
-    , Attribute, searchable, onLoadMore, onRetry, locale, settings
+    , Attribute, searchable, onLoadMore, onRetry, settings
     )
 
 {-| A keyboard-driven work list beside a detail pane, for processing one record
@@ -53,7 +53,7 @@ use paging for very large queues, or `Klar.Table` with virtual rows.
 
 # Attributes
 
-@docs Attribute, searchable, onLoadMore, onRetry, locale, settings
+@docs Attribute, searchable, onLoadMore, onRetry, settings
 
 -}
 
@@ -162,18 +162,12 @@ onRetry msg =
     Attribute (\c -> { c | onRetry = Just msg })
 
 
-{-| Built-in text language. Defaults to English.
--}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\c -> { c | locale = value })
-
-
-{-| Formatting of retained-data timestamps. Defaults to `Settings.default`.
+{-| Built-in text language and formatting of retained-data timestamps. Defaults to
+`Settings.default`: English, explicitly UTC.
 -}
 settings : Settings -> Attribute msg
 settings value =
-    Attribute (\c -> { c | settings = value })
+    Attribute (\c -> { c | settings = value, locale = Settings.locale value })
 
 
 {-| Draws a named queue of uniquely identified records and the selected record's

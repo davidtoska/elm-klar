@@ -30,6 +30,11 @@ suite =
 -- THE KEYS
 
 
+norwegian : Kbd.Attribute
+norwegian =
+    Kbd.settings (Settings.withLocale Locale.nb Settings.default)
+
+
 openPalette : Keys
 openPalette =
     Shortcut.mod (Shortcut.char 'k')
@@ -82,7 +87,7 @@ toStringTests =
             \_ ->
                 Expect.all
                     [ \_ -> Kbd.toString [] goToOrders |> Expect.equal "G then O"
-                    , \_ -> Kbd.toString [ Kbd.locale Locale.nb ] goToOrders |> Expect.equal "G deretter O"
+                    , \_ -> Kbd.toString [ norwegian ] goToOrders |> Expect.equal "G deretter O"
                     , \_ -> Kbd.toString [] (Shortcut.mod goToOrders) |> Expect.equal "Ctrl+G then Ctrl+O"
                     ]
                     ()
@@ -168,10 +173,10 @@ spokenTests =
         , test "in Norwegian" <|
             \_ ->
                 Expect.all
-                    [ \_ -> says "Kontroll pluss K" [ Kbd.locale Locale.nb ] openPalette
-                    , \_ -> says "Kommando pluss K" [ Kbd.locale Locale.nb, Kbd.settings (Settings.withPlatform Settings.mac Settings.default) ] openPalette
-                    , \_ -> says "G deretter O" [ Kbd.locale Locale.nb ] goToOrders
-                    , \_ -> says "Skift pluss Pil opp" [ Kbd.locale Locale.nb ] (Shortcut.shift Shortcut.up)
+                    [ \_ -> says "Kontroll pluss K" [ norwegian ] openPalette
+                    , \_ -> says "Kommando pluss K" [ Kbd.settings (Settings.withLocale Locale.nb (Settings.withPlatform Settings.mac Settings.default)) ] openPalette
+                    , \_ -> says "G deretter O" [ norwegian ] goToOrders
+                    , \_ -> says "Skift pluss Pil opp" [ norwegian ] (Shortcut.shift Shortcut.up)
                     , \_ -> says "Control plus Page Down" [] (Shortcut.mod Shortcut.pageDown)
                     ]
                     ()
@@ -397,18 +402,19 @@ propertyTests =
         , fuzz2 anyKeys Fuzz.bool "the language never changes the caps, only the words" <|
             \keys useMac ->
                 let
-                    platformAttribute =
-                        [ Kbd.settings <|
-                            Settings.withPlatform
-                                (if useMac then
-                                    Settings.mac
+                    platformSettings =
+                        Settings.withPlatform
+                            (if useMac then
+                                Settings.mac
 
-                                 else
-                                    Settings.pc
-                                )
-                                Settings.default
-                        ]
+                             else
+                                Settings.pc
+                            )
+                            Settings.default
+
+                    platformAttribute =
+                        [ Kbd.settings platformSettings ]
                 in
-                capCount (Kbd.locale Locale.nb :: platformAttribute) keys
+                capCount [ Kbd.settings (Settings.withLocale Locale.nb platformSettings) ] keys
                     |> Expect.equal (capCount platformAttribute keys)
         ]

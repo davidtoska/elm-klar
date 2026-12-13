@@ -37,7 +37,6 @@ fields : List (Rule.Field row) -> Attribute row msg
 settings : Settings.Settings -> Attribute row msg
 maxDepth : Int -> Attribute row msg
 ariaLabel : String -> Attribute row msg
-locale : Locale.Locale -> Attribute row msg
 
 -- In a form
 label : String -> Attribute row msg
@@ -184,7 +183,7 @@ that appears. Groups can be collapsed to a one-line summary.
 **State and text**: the state holds the rule and what the user is doing with
 it (collapsed groups, open pickers and menus, the JSON and import panels, the
 last change that can be undone). The built-in text (buttons, issue messages,
-the summary sentence) follows `locale`, which is English by default; the labels
+the summary sentence) follows the language of `settings`, which is English by default; the labels
 of fields and choices come from the application.
 
 ## View
@@ -388,7 +387,9 @@ field is the one a new condition starts with. The default is no fields.
 settings : Settings.Settings -> Attribute row msg
 ```
 
-The settings of the application (`Klar.Settings`): the date pickers of date fields
+The settings of the application (`Klar.Settings`): the language of the builder's
+own text (buttons, issue messages, the summary sentence; English by default, field
+labels and choices come from the application), and the date pickers of date fields
 mark the day today from them (`Settings.today`, the day of `Settings.withNow` in
 `Settings.withZone`), power their "Today" button and complete short input. Until the
 application has given the time, no day is marked as today. It does not change what a
@@ -415,16 +416,6 @@ ariaLabel : String -> Attribute row msg
 
 The name of the builder for screen readers, when it has no visible `label`.
 The default is "Rule builder".
-
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute row msg
-```
-
-The language of the builder's own text: buttons, issue messages, the summary
-sentence. The default is `Locale.default`, which is `Locale.en`. Field labels and
-choices come from the application.
 
 ## In a form
 

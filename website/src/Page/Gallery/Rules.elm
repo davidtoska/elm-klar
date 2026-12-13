@@ -23,6 +23,7 @@ import Klar.Remote as Remote
 import Klar.Rule as Rule exposing (Combinator(..), Operator(..), Rule(..))
 import Klar.RuleBuilder as RuleBuilder
 import Klar.SavedViews as SavedViews
+import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
@@ -863,8 +864,7 @@ viewDialog playground locale model =
             (Options.klarRuleBuilder playground
                 (List.concat
                     [ Config.keep playground "RuleBuilder" "fields" (RuleBuilder.fields orderFields)
-                    , Config.keep playground "RuleBuilder" "locale" (RuleBuilder.locale locale)
-                    , Config.keep playground "RuleBuilder" "settings" (RuleBuilder.settings Sample.settings)
+                    , Config.keep playground "RuleBuilder" "settings" (RuleBuilder.settings (Settings.withLocale locale Sample.settings))
                     , Config.keep playground "RuleBuilder" "ariaLabel" (RuleBuilder.ariaLabel "Rule for the review list")
                     ]
                 )
@@ -911,8 +911,7 @@ viewBench playground options bench =
                     (List.concat
                         [ Config.keep playground "FilterBar" "fields" (FilterBar.fields options.fields)
                         , Config.keep playground "FilterBar" "quick" (FilterBar.quick options.quick)
-                        , Config.keep playground "FilterBar" "settings" (FilterBar.settings Sample.settings)
-                        , Config.keep playground "FilterBar" "locale" (FilterBar.locale options.locale)
+                        , Config.keep playground "FilterBar" "settings" (FilterBar.settings (Settings.withLocale options.locale Sample.settings))
                         ]
                     )
                 )
@@ -922,7 +921,6 @@ viewBench playground options bench =
             (Options.klarRuleBuilder playground
                 (List.concat
                     [ Config.keep playground "RuleBuilder" "fields" (RuleBuilder.fields options.fields)
-                    , Config.keep playground "RuleBuilder" "locale" (RuleBuilder.locale options.locale)
                     , Config.keep playground
                         "RuleBuilder"
                         "matchCount"
@@ -940,7 +938,7 @@ viewBench playground options bench =
                             )
                         )
                     , Config.keep playground "RuleBuilder" "totalCount" (RuleBuilder.totalCount (List.length Sample.orders))
-                    , Config.keep playground "RuleBuilder" "settings" (RuleBuilder.settings Sample.settings)
+                    , Config.keep playground "RuleBuilder" "settings" (RuleBuilder.settings (Settings.withLocale options.locale Sample.settings))
                     , Config.keep playground "RuleBuilder" "json" RuleBuilder.json
                     , Config.keep playground "RuleBuilder" "importJson" RuleBuilder.importJson
                     , Config.keep playground "RuleBuilder" "ariaLabel" (RuleBuilder.ariaLabel options.label)
@@ -1158,8 +1156,7 @@ ruleBuilders playground locale model =
                 (Options.klarRuleBuilder playground
                     (List.concat
                         [ Config.keep playground "RuleBuilder" "fields" (RuleBuilder.fields orderFields)
-                        , Config.keep playground "RuleBuilder" "locale" (RuleBuilder.locale locale)
-                        , Config.keep playground "RuleBuilder" "settings" (RuleBuilder.settings Sample.settings)
+                        , Config.keep playground "RuleBuilder" "settings" (RuleBuilder.settings (Settings.withLocale locale Sample.settings))
                         , Config.keep playground "RuleBuilder" "maxDepth" (RuleBuilder.maxDepth 3)
                         ]
                     )
@@ -1176,8 +1173,7 @@ ruleBuilders playground locale model =
                 (Options.klarRuleBuilder playground
                     (List.concat
                         [ Config.keep playground "RuleBuilder" "fields" (RuleBuilder.fields orderFields)
-                        , Config.keep playground "RuleBuilder" "locale" (RuleBuilder.locale locale)
-                        , Config.keep playground "RuleBuilder" "settings" (RuleBuilder.settings Sample.settings)
+                        , Config.keep playground "RuleBuilder" "settings" (RuleBuilder.settings (Settings.withLocale locale Sample.settings))
                         , Config.keep playground
                             "RuleBuilder"
                             "actions"
@@ -1211,8 +1207,7 @@ ruleBuilders playground locale model =
                     (Options.klarRuleBuilder playground
                         (List.concat
                             [ Config.keep playground "RuleBuilder" "fields" (RuleBuilder.fields orderFields)
-                            , Config.keep playground "RuleBuilder" "locale" (RuleBuilder.locale locale)
-                            , Config.keep playground "RuleBuilder" "settings" (RuleBuilder.settings Sample.settings)
+                            , Config.keep playground "RuleBuilder" "settings" (RuleBuilder.settings (Settings.withLocale locale Sample.settings))
                             , Config.keep playground "RuleBuilder" "matchCount" (RuleBuilder.matchCount (Config.remote playground "RuleBuilder" "matchCount" (Remote.Loaded model.narrowCount)))
                             ]
                         )
@@ -1345,8 +1340,7 @@ filterBars playground locale model =
                         , Config.keep playground "FilterBar" "quick" (FilterBar.quick presets)
                         , Config.keep playground "FilterBar" "matchCount" (FilterBar.matchCount (Config.remote playground "FilterBar" "matchCount" (Remote.Loaded model.quickCount)))
                         , Config.keep playground "FilterBar" "totalCount" (FilterBar.totalCount (List.length Sample.orders))
-                        , Config.keep playground "FilterBar" "settings" (FilterBar.settings Sample.settings)
-                        , Config.keep playground "FilterBar" "locale" (FilterBar.locale locale)
+                        , Config.keep playground "FilterBar" "settings" (FilterBar.settings (Settings.withLocale locale Sample.settings))
                         ]
                     )
                 )
@@ -1439,7 +1433,7 @@ norwegian playground model =
 norwegianCode : String
 norwegianCode =
     """RuleBuilder.view NorwegianMsg
-    [ RuleBuilder.locale Locale.nb
+    [ RuleBuilder.settings (Settings.withLocale Locale.nb model.settings)
     , RuleBuilder.fields norwegianFields
     ]
     model.norwegian

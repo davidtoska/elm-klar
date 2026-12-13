@@ -13,6 +13,7 @@ import Klar.Ids as Ids
 import Klar.Locale as Locale
 import Klar.NotificationCenter as Notifications
 import Klar.Remote as Remote exposing (Remote)
+import Klar.Settings as Settings
 import Klar.WorkQueue as Queue
 import Test exposing (Test, describe, fuzz2, test)
 import Test.Html.Event as Event
@@ -239,7 +240,7 @@ suite =
                     notices [ Notifications.onRead Read, Notifications.onDismiss Dismiss ] |> Query.fromHtml |> Query.find [ S.tag "button", S.containing [ S.text "Mark as read" ] ] |> Event.simulate Event.click |> Event.expect (Read 1)
             , test "Norwegian built-in text is supplied" <|
                 \_ ->
-                    notices [ Notifications.locale Locale.nb, Notifications.onReadAll ReadAll ] |> Query.fromHtml |> Query.has [ S.text "Merk innlastede som lest" ]
+                    notices [ Notifications.settings (Settings.withLocale Locale.nb Settings.default), Notifications.onReadAll ReadAll ] |> Query.fromHtml |> Query.has [ S.text "Merk innlastede som lest" ]
             ]
         , test "audit diffs use native details and are collapsed initially" <|
             \_ ->

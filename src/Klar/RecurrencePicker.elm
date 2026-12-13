@@ -4,7 +4,7 @@ module Klar.RecurrencePicker exposing
     , value, setValue, isValid, problem, Problem, problemText
     , start, setStart
     , Attribute, label, labelHidden, hint, error, errorMaybe, required, optionalText
-    , settings, size, locale, disabled, readOnly
+    , settings, size, disabled, readOnly
     )
 
 {-| A form field that builds a repeating [Klar.Recurrence](Klar-Recurrence) rule:
@@ -101,7 +101,7 @@ the weekday that cannot be turned off (`role="status"`), which is empty until th
 user tries.
 
 With `readOnly` the field shows its label and the sentence and nothing else. The
-built-in text follows `locale` (English by default).
+built-in text follows the language of `settings` (English by default).
 
 **What this is not.** A rule is a set of calendar dates. A time of day and a time
 zone are not part of it; your application adds them to each date.
@@ -134,7 +134,7 @@ zone are not part of it; your application adds them to each date.
 
 # Look and behavior
 
-@docs settings, size, locale, disabled, readOnly
+@docs settings, size, disabled, readOnly
 
 -}
 
@@ -1079,7 +1079,9 @@ optionalText text =
     updateField (Field.setOptionalText text)
 
 
-{-| The settings of the application (`Klar.Settings`): the picker marks the day today
+{-| The settings of the application (`Klar.Settings`): the language of the built-in
+text, of the sentence and of the dates (English without it, see
+[Klar.Locale](Klar-Locale)); the picker marks the day today
 from them (`Settings.today`, the day of `Settings.withNow` in `Settings.withZone`) in
 the date field of "ends on", and the next dates start from today when it is later than
 the start date. Until the application has given the time, no day is marked as today and
@@ -1090,7 +1092,7 @@ the list shows the first dates of the series.
 -}
 settings : Settings -> Attribute msg
 settings given =
-    Attribute (\config -> { config | settings = given })
+    Attribute (\config -> { config | settings = given, locale = Settings.locale given })
 
 
 {-| The size of the controls: `Small`, `Medium` or `Large` (see
@@ -1099,14 +1101,6 @@ settings given =
 size : Size -> Attribute msg
 size value_ =
     Attribute (\config -> { config | size = value_ })
-
-
-{-| The language of the built-in text, of the sentence and of the dates (see
-[Klar.Locale](Klar-Locale)). Default: `Locale.default`, which is English.
--}
-locale : Locale -> Attribute msg
-locale value_ =
-    Attribute (\config -> { config | locale = value_ })
 
 
 {-| Disables every control. Takes a `Bool` so that it can come from your model,

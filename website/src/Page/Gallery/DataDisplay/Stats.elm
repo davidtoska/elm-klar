@@ -13,6 +13,7 @@ import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
+import Klar.Settings as Settings
 import Klar.Stat as Stat
 import Klar.Theme exposing (Size(..), Tone(..))
 import Page.Gallery.DataDisplay.Pretend as Pretend
@@ -120,7 +121,7 @@ view playground locale model =
                             , Config.keep playground "Stat" "delta" (Stat.delta 4.2)
                             , Config.keep playground "Stat" "deltaLabel" (Stat.deltaLabel "vs. last week")
                             , Config.keep playground "Stat" "trend" (Stat.trend trendUp)
-                            , Config.keep playground "Stat" "locale" (Stat.locale locale)
+                            , Config.keep playground "Stat" "settings" (Stat.settings (Settings.withLocale locale Settings.default))
                             ]
                         )
                     )
@@ -134,7 +135,7 @@ view playground locale model =
                             , Config.keep playground "Stat" "lowerIsBetter" Stat.lowerIsBetter
                             , Config.keep playground "Stat" "deltaLabel" (Stat.deltaLabel "vs. last week")
                             , Config.keep playground "Stat" "trend" (Stat.trend trendDown)
-                            , Config.keep playground "Stat" "locale" (Stat.locale locale)
+                            , Config.keep playground "Stat" "settings" (Stat.settings (Settings.withLocale locale Settings.default))
                             ]
                         )
                     )
@@ -145,7 +146,7 @@ view playground locale model =
                             , Config.keep playground "Stat" "value" (Stat.value (Format.percent locale 0 0.87))
                             , Config.keep playground "Stat" "delta" (Stat.delta 0)
                             , Config.keep playground "Stat" "deltaLabel" (Stat.deltaLabel "vs. last week")
-                            , Config.keep playground "Stat" "locale" (Stat.locale locale)
+                            , Config.keep playground "Stat" "settings" (Stat.settings (Settings.withLocale locale Settings.default))
                             ]
                         )
                     )
@@ -157,7 +158,7 @@ view playground locale model =
                             , Config.keep playground "Stat" "unit" (Stat.unit "USD")
                             , Config.keep playground "Stat" "delta" (Stat.delta -1.3)
                             , Config.keep playground "Stat" "caption" (Stat.caption "Last 30 days")
-                            , Config.keep playground "Stat" "locale" (Stat.locale locale)
+                            , Config.keep playground "Stat" "settings" (Stat.settings (Settings.withLocale locale Settings.default))
                             ]
                         )
                     )
@@ -198,11 +199,11 @@ Stat.view [ Stat.label "Perfect orders", Stat.value "96.2%", Stat.deltaPoints 1.
                                     (Stat.remote model.shipments
                                         (\n -> Options.klarStat playground (List.concat [ Config.keep playground "Stat" "int" (Stat.int n), Config.keep playground "Stat" "delta" (Stat.delta 2.4), Config.keep playground "Stat" "deltaLabel" (Stat.deltaLabel "vs. yesterday") ]))
                                     )
-                                , Config.keep playground "Stat" "locale" (Stat.locale locale)
+                                , Config.keep playground "Stat" "settings" (Stat.settings (Settings.withLocale locale Settings.default))
                                 ]
                             )
                         )
-                    , Stat.view (Options.klarStat playground (List.concat [ Config.keep playground "Stat" "label" (Stat.label "Loading"), Config.keep playground "Stat" "remote" (Stat.remote Remote.Loading (\_ -> [])), Config.keep playground "Stat" "locale" (Stat.locale locale) ]))
+                    , Stat.view (Options.klarStat playground (List.concat [ Config.keep playground "Stat" "label" (Stat.label "Loading"), Config.keep playground "Stat" "remote" (Stat.remote Remote.Loading (\_ -> [])), Config.keep playground "Stat" "settings" (Stat.settings (Settings.withLocale locale Settings.default)) ]))
                     , Stat.view
                         (Options.klarStat playground
                             (List.concat
@@ -221,7 +222,7 @@ Stat.view [ Stat.label "Perfect orders", Stat.value "96.2%", Stat.deltaPoints 1.
                                         )
                                     )
                                 , Config.keep playground "Stat" "onClick" (Stat.onClick Clicked)
-                                , Config.keep playground "Stat" "locale" (Stat.locale locale)
+                                , Config.keep playground "Stat" "settings" (Stat.settings (Settings.withLocale locale Settings.default))
                                 ]
                             )
                         )
@@ -234,18 +235,18 @@ Stat.view [ Stat.label "Perfect orders", Stat.value "96.2%", Stat.deltaPoints 1.
                                 , Config.keep playground "Stat" "unit" (Stat.unit "hours")
                                 , Config.keep playground "Stat" "delta" (Stat.delta 12)
                                 , Config.keep playground "Stat" "deltaTone" (Stat.deltaTone Primary)
-                                , Config.keep playground "Stat" "locale" (Stat.locale locale)
+                                , Config.keep playground "Stat" "settings" (Stat.settings (Settings.withLocale locale Settings.default))
                                 ]
                             )
                         )
-                    , Stat.view (Options.klarStat playground (List.concat [ Config.keep playground "Stat" "label" (Stat.label "Small"), Config.keep playground "Stat" "size" (Stat.size Small), Config.keep playground "Stat" "int" (Stat.int 12), Config.keep playground "Stat" "delta" (Stat.delta -3), Config.keep playground "Stat" "locale" (Stat.locale locale) ]))
+                    , Stat.view (Options.klarStat playground (List.concat [ Config.keep playground "Stat" "label" (Stat.label "Small"), Config.keep playground "Stat" "size" (Stat.size Small), Config.keep playground "Stat" "int" (Stat.int 12), Config.keep playground "Stat" "delta" (Stat.delta -3), Config.keep playground "Stat" "settings" (Stat.settings (Settings.withLocale locale Settings.default)) ]))
                     , Stat.view
                         (Options.klarStat playground
                             (List.concat
                                 [ Config.keep playground "Stat" "label" (Stat.label "A very long name for the key figure that does not fit on one line")
                                 , Config.keep playground "Stat" "value" (Stat.value (Format.int locale 1000000000000))
                                 , Config.keep playground "Stat" "unit" (Stat.unit "units")
-                                , Config.keep playground "Stat" "locale" (Stat.locale locale)
+                                , Config.keep playground "Stat" "settings" (Stat.settings (Settings.withLocale locale Settings.default))
                                 ]
                             )
                         )
@@ -257,7 +258,7 @@ Stat.view [ Stat.label "Perfect orders", Stat.value "96.2%", Stat.deltaPoints 1.
                                 , Config.keep playground "Stat" "deltaBy" (Stat.deltaBy 7)
                                 , Config.keep playground "Stat" "lowerIsBetter" Stat.lowerIsBetter
                                 , Config.keep playground "Stat" "deltaLabel" (Stat.deltaLabel "orders since yesterday")
-                                , Config.keep playground "Stat" "locale" (Stat.locale locale)
+                                , Config.keep playground "Stat" "settings" (Stat.settings (Settings.withLocale locale Settings.default))
                                 ]
                             )
                         )
@@ -269,7 +270,7 @@ Stat.view [ Stat.label "Perfect orders", Stat.value "96.2%", Stat.deltaPoints 1.
                                 , Config.keep playground "Stat" "deltaPoints" (Stat.deltaPoints 1.1)
                                 , Config.keep playground "Stat" "trend" (Stat.trend trendUp)
                                 , Config.keep playground "Stat" "trendTone" (Stat.trendTone Success)
-                                , Config.keep playground "Stat" "locale" (Stat.locale locale)
+                                , Config.keep playground "Stat" "settings" (Stat.settings (Settings.withLocale locale Settings.default))
                                 ]
                             )
                         )
@@ -285,9 +286,9 @@ Stat.view [ Stat.label "Perfect orders", Stat.value "96.2%", Stat.deltaPoints 1.
             }
             (Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 260), Config.keep playground "Layout" "gap" (Layout.gap 4) ]))
                 [ Card.view (Options.klarCard playground [])
-                    [ Stat.view (Options.klarStat playground (List.concat [ Config.keep playground "Stat" "label" (Stat.label "Picked today"), Config.keep playground "Stat" "int" (Stat.int 842), Config.keep playground "Stat" "delta" (Stat.delta 6.4), Config.keep playground "Stat" "flat" Stat.flat, Config.keep playground "Stat" "locale" (Stat.locale locale) ])) ]
+                    [ Stat.view (Options.klarStat playground (List.concat [ Config.keep playground "Stat" "label" (Stat.label "Picked today"), Config.keep playground "Stat" "int" (Stat.int 842), Config.keep playground "Stat" "delta" (Stat.delta 6.4), Config.keep playground "Stat" "flat" Stat.flat, Config.keep playground "Stat" "settings" (Stat.settings (Settings.withLocale locale Settings.default)) ])) ]
                 , Card.view (Options.klarCard playground [])
-                    [ Stat.view (Options.klarStat playground (List.concat [ Config.keep playground "Stat" "label" (Stat.label "Open returns"), Config.keep playground "Stat" "int" (Stat.int 31), Config.keep playground "Stat" "delta" (Stat.delta 12.5), Config.keep playground "Stat" "lowerIsBetter" Stat.lowerIsBetter, Config.keep playground "Stat" "flat" Stat.flat, Config.keep playground "Stat" "locale" (Stat.locale locale) ])) ]
+                    [ Stat.view (Options.klarStat playground (List.concat [ Config.keep playground "Stat" "label" (Stat.label "Open returns"), Config.keep playground "Stat" "int" (Stat.int 31), Config.keep playground "Stat" "delta" (Stat.delta 12.5), Config.keep playground "Stat" "lowerIsBetter" Stat.lowerIsBetter, Config.keep playground "Stat" "flat" Stat.flat, Config.keep playground "Stat" "settings" (Stat.settings (Settings.withLocale locale Settings.default)) ])) ]
                 ]
             )
         ]

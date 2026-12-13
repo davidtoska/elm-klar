@@ -1297,11 +1297,11 @@ loginView model =
                 , Text.lead "Clear commitments. Connected operations."
                 , Text.paragraph "From the first customer request to the final delivery. A shared workspace for the people who make work happen."
                 , Card.view [ Card.title (t model "Your workspace"), Card.subtitle (t model "Synthetic data · local demo") ]
-                    [ Select.view OrganizationMsg [ Select.label (t model "Organization"), Select.options [ Select.option "harbor" "Harbor Supply", Select.option "cove" "Cove Equipment" ], Select.locale (Settings.locale model.settings) ] model.organization
+                    [ Select.view OrganizationMsg [ Select.label (t model "Organization"), Select.options [ Select.option "harbor" "Harbor Supply", Select.option "cove" "Cove Equipment" ], Select.settings model.settings ] model.organization
                     , Select.view PersonaMsg
                         [ Select.label (t model "Demo persona")
                         , Select.options (List.map (\( id, label ) -> Select.option id label) [ ( "morgan", "Morgan · Sales coordinator" ), ( "noor", "Noor · Account manager" ), ( "lin", "Lin · Procurement specialist" ), ( "sam", "Sam · Warehouse operator" ), ( "alex", "Alex · Operations planner" ), ( "jamie", "Jamie · Quality reviewer" ), ( "priya", "Priya · Finance reviewer" ), ( "taylor", "Taylor · Team manager" ), ( "riley", "Riley · Customer contact" ), ( "casey", "Casey · Supplier contact" ), ( "ellis", "Ellis · Auditor" ), ( "drew", "Drew · Organization administrator" ) ])
-                        , Select.locale (Settings.locale model.settings)
+                        , Select.settings model.settings
                         ]
                         model.persona
                     , case model.actor of
@@ -1339,7 +1339,7 @@ dashboard model actor =
             , PageHeader.actions [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick Refresh ] (t model "Refresh") ]
             ]
         , Layout.stack []
-            (RemoteView.view [ RemoteView.id "workspace-data", RemoteView.onRetry Refresh, RemoteView.locale (Settings.locale model.settings) ]
+            (RemoteView.view [ RemoteView.id "workspace-data", RemoteView.onRetry Refresh, RemoteView.settings model.settings ]
                 model.workspace
                 (\workspace ->
                     let
@@ -1485,7 +1485,7 @@ recordPage model =
             listView model
 
           else
-            Layout.stack [] (RemoteView.view [ RemoteView.id "record-detail", RemoteView.onRetry Refresh, RemoteView.locale (Settings.locale model.settings), RemoteView.settings model.settings ] model.detail (detailView model))
+            Layout.stack [] (RemoteView.view [ RemoteView.id "record-detail", RemoteView.onRetry Refresh, RemoteView.settings model.settings ] model.detail (detailView model))
         ]
 
 
@@ -1679,7 +1679,7 @@ fieldView model editor field =
 
     else if not (List.isEmpty field.options) then
         Select.view (Choice field.key)
-            [ Select.label field.label, Select.hint field.hint, Select.options (List.map (\option -> Select.option option.value option.label) field.options), Select.errorMaybe problem, Select.locale locale, Select.creatable identity, Select.valueText identity ]
+            [ Select.label field.label, Select.hint field.hint, Select.options (List.map (\option -> Select.option option.value option.label) field.options), Select.errorMaybe problem, Select.settings (Settings.withLocale locale Settings.default), Select.creatable identity, Select.valueText identity ]
             (Dict.get field.key editor.selects |> Maybe.withDefault (Select.init ("field-" ++ field.key)))
 
     else if field.multiline then

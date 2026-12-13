@@ -18,7 +18,6 @@ id : String -> Attribute msg
 loadingLabel : String -> Attribute msg
 skeleton : Html msg -> Attribute msg
 emptyState : List (EmptyState.Attribute msg) -> Attribute msg
-locale : Locale.Locale -> Attribute msg
 settings : Settings.Settings -> Attribute msg
 ```
 
@@ -166,15 +165,6 @@ Return `[]` for an empty result and let the body say so:
         model.notes
         (List.map viewNote)
 
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute msg
-```
-
-The language of the built-in text ("Loading", "Try again", "Old data from",
-"Nothing to show"). The default is `Locale.default`, which is English.
-
 ### `settings`
 
 ```elm
@@ -182,6 +172,8 @@ settings : Settings.Settings -> Attribute msg
 ```
 
 The settings of the application (`Klar.Settings`): the time zone of the time in
-"Old data from 14:05". Without it the time is written in UTC and ends in "UTC".
+"Old data from 14:05", and the language of the built-in text ("Loading", "Try again",
+"Old data from", "Nothing to show"; English by default). Without it the time is
+written in UTC and ends in "UTC".
 
     RemoteView.settings model.settings

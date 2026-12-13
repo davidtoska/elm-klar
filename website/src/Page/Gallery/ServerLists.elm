@@ -443,8 +443,7 @@ inbox playground locale model =
                         (List.concat
                             [ Config.keep playground "FilterBar" "fields" (FilterBar.fields fields)
                             , Config.keep playground "FilterBar" "totalCount" (FilterBar.totalCount (List.length allOrders))
-                            , Config.keep playground "FilterBar" "settings" (FilterBar.settings (Settings.default |> Settings.withZone Time.utc |> Settings.withNow (Date.toPosix Time.utc model.today)))
-                            , Config.keep playground "FilterBar" "locale" (FilterBar.locale locale)
+                            , Config.keep playground "FilterBar" "settings" (FilterBar.settings (Settings.default |> Settings.withLocale locale |> Settings.withZone Time.utc |> Settings.withNow (Date.toPosix Time.utc model.today)))
                             ]
                         )
                     )
@@ -526,8 +525,7 @@ supplier playground locale model =
                         [ Config.keep playground "RemoteView" "id" (RemoteView.id "supplier-body")
                         , Config.keep playground "RemoteView" "onRetry" (RemoteView.onRetry SupplierRetry)
                         , Config.keep playground "RemoteView" "loadingLabel" (RemoteView.loadingLabel "Loading supplier")
-                        , Config.keep playground "RemoteView" "locale" (RemoteView.locale locale)
-                        , Config.keep playground "RemoteView" "settings" (RemoteView.settings (Settings.withZone model.zone Settings.default))
+                        , Config.keep playground "RemoteView" "settings" (RemoteView.settings (Settings.withLocale locale (Settings.withZone model.zone Settings.default)))
                         ]
                     )
                 )

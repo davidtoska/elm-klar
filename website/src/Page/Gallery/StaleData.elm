@@ -33,7 +33,7 @@ import Klar.Remote as Remote exposing (Remote(..))
 import Klar.RemoteView as RemoteView
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Select as Select
-import Klar.Settings exposing (Settings)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Stat as Stat
 import Klar.Switch as Switch
 import Klar.Table as Table
@@ -484,8 +484,7 @@ tilesExample playground settings locale model =
                 (Options.klarStat playground
                     (List.concat
                         [ Config.keep playground "Stat" "label" (Stat.label label)
-                        , Config.keep playground "Stat" "locale" (Stat.locale locale)
-                        , Config.keep playground "Stat" "settings" (Stat.settings settings)
+                        , Config.keep playground "Stat" "settings" (Stat.settings (Settings.withLocale locale settings))
                         , Config.keep playground "Stat" "onRetry" (Stat.onRetry Refresh)
                         , Config.keep playground "Stat" "remote" (Stat.remote model.data toAttributes)
                         ]
@@ -582,8 +581,7 @@ optionsExample playground settings locale model =
                 (Options.klarSelect playground
                     (List.concat
                         [ Config.keep playground "Select" "label" (Select.label "Warehouse")
-                        , Config.keep playground "Select" "locale" (Select.locale locale)
-                        , Config.keep playground "Select" "settings" (Select.settings settings)
+                        , Config.keep playground "Select" "settings" (Select.settings (Settings.withLocale locale settings))
                         , Config.keep playground "Select" "remote" (Select.remote (Config.remote playground "Select" "remote" options))
                         , Config.keep playground "Select" "onRetry" (Select.onRetry Refresh)
                         ]
@@ -594,8 +592,7 @@ optionsExample playground settings locale model =
                 (Options.klarMultiSelect playground
                     (List.concat
                         [ Config.keep playground "MultiSelect" "label" (MultiSelect.label "Warehouses")
-                        , Config.keep playground "MultiSelect" "locale" (MultiSelect.locale locale)
-                        , Config.keep playground "MultiSelect" "settings" (MultiSelect.settings settings)
+                        , Config.keep playground "MultiSelect" "settings" (MultiSelect.settings (Settings.withLocale locale settings))
                         , Config.keep playground "MultiSelect" "remote" (MultiSelect.remote (Config.remote playground "MultiSelect" "remote" options))
                         , Config.keep playground "MultiSelect" "onRetry" (MultiSelect.onRetry Refresh)
                         ]
@@ -626,8 +623,7 @@ detail playground settings locale model =
     RemoteView.view
         (Options.klarRemoteView playground
             (List.concat
-                [ Config.keep playground "RemoteView" "locale" (RemoteView.locale locale)
-                , Config.keep playground "RemoteView" "settings" (RemoteView.settings settings)
+                [ Config.keep playground "RemoteView" "settings" (RemoteView.settings (Settings.withLocale locale settings))
                 , Config.keep playground "RemoteView" "onRetry" (RemoteView.onRetry Refresh)
                 , Config.keep playground "RemoteView" "loadingLabel" (RemoteView.loadingLabel "Loading order")
                 , Config.keep playground "RemoteView" "emptyState" (RemoteView.emptyState (Options.klarEmptyState playground (List.concat [ Config.keep playground "EmptyState" "title" (EmptyState.title "No orders") ])))

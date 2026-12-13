@@ -4,7 +4,7 @@ module Klar.Select exposing
     , Option, option, withDescription, withMeta, withGroup, withIcon, withTone, withColor, withKeywords, disabledOption, mapOption, filter
     , Attribute, options, remote, serverSearch, onRetry
     , label, labelHidden, hint, error, errorMaybe, required, optionalText
-    , placeholder, searchPlaceholder, clearable, creatable, valueText, disabled, readOnly, size, visibleRows, locale, settings
+    , placeholder, searchPlaceholder, clearable, creatable, valueText, disabled, readOnly, size, visibleRows, settings
     )
 
 {-| A single select with a search box, for lists from a handful to many
@@ -82,7 +82,7 @@ Backend data: `remote` takes a `Remote (List Option)` (see
 [Klar.Remote](Klar-Remote)) and shows loading rows, a failure with a retry button
 (`onRetry`) and the empty state. With `serverSearch` the select does not filter;
 the application watches `Select.query` and fetches. The built-in texts ("Select
-...", "No matches", "Loading ...") follow `locale` and are English by default
+...", "No matches", "Loading ...") follow the language of `settings` and are English by default
 (see [Klar.Locale](Klar-Locale)).
 
 
@@ -121,7 +121,7 @@ control.
 
 # Behavior and looks
 
-@docs placeholder, searchPlaceholder, clearable, creatable, valueText, disabled, readOnly, size, visibleRows, locale, settings
+@docs placeholder, searchPlaceholder, clearable, creatable, valueText, disabled, readOnly, size, visibleRows, settings
 
 -}
 
@@ -936,7 +936,7 @@ optionalText text =
 
 
 {-| The text shown while nothing is chosen. Default "Select ..." (in the
-language of `locale`).
+language of `settings`).
 -}
 placeholder : String -> Attribute id msg
 placeholder text =
@@ -944,7 +944,7 @@ placeholder text =
 
 
 {-| The placeholder of the search box in the open list. Default "Search ..."
-(in the language of `locale`).
+(in the language of `settings`).
 -}
 searchPlaceholder : String -> Attribute id msg
 searchPlaceholder text =
@@ -1024,27 +1024,17 @@ visibleRows n =
 
 
 {-| The settings of the application (`Klar.Settings`): the time zone of the time in
-"Old data from 14:05". Without it the time is written in UTC and ends in "UTC".
+"Old data from 14:05", and the language of the built-in text (the placeholders, the
+search box, the counts under the list, the empty and error states and the labels
+for screen readers; English by default, see [Klar.Locale](Klar-Locale)). Without it
+the time is written in UTC and ends in "UTC".
 
     Select.settings model.settings
 
 -}
 settings : Settings -> Attribute id msg
 settings given =
-    Attribute (\config -> { config | settings = given })
-
-
-{-| The language of the built-in text: the placeholders, the search box, the
-counts under the list, the empty and error states and the labels for screen
-readers. The default is `Locale.default`, which is English. See
-[Klar.Locale](Klar-Locale).
-
-    Select.locale Locale.nb
-
--}
-locale : Locale -> Attribute id msg
-locale value_ =
-    Attribute (\config -> { config | locale = value_ })
+    Attribute (\config -> { config | settings = given, locale = Settings.locale given })
 
 
 

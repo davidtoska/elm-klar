@@ -33,7 +33,6 @@ type Attribute msg  -- opaque: no constructors are exposed
 title : String -> Attribute msg
 settings : Settings.Settings -> Attribute msg
 extra : List { group : String, label : String, keys : Shortcut.Keys } -> Attribute msg
-locale : Locale.Locale -> Attribute msg
 ```
 
 ## Documentation
@@ -91,7 +90,7 @@ matches the label, the group and the keys, also by their other names ("cmd",
 A shortcut that also works while the user types in a field (`inInputs`) is marked
 "works in fields"; a note at the bottom says that the others do not, and that
 only the shortcuts with Ctrl, Alt or Cmd work while a dialog is open. The
-built-in text follows `locale`, which is English by default; the groups and
+built-in text follows the language of `settings`, which is English by default; the groups and
 labels come from your shortcuts.
 
 ## View
@@ -210,7 +209,10 @@ The heading of the dialog, which is also its accessible name. The default is
 settings : Settings.Settings -> Attribute msg
 ```
 
-The settings of the application (`Klar.Settings`): the keyboard to write the keys
+The settings of the application (`Klar.Settings`): the language of the built-in
+texts (the heading, the filter box, the notes, the spoken names of the keys and the
+Close button; English by default, the groups and labels of the shortcuts come from
+the application), and the keyboard to write the keys
 for (`Settings.withPlatform`): a PC by default (Ctrl, Alt, Shift) or a Mac (⌘, ⌥, ⇧
 in the order a Mac writes them). [Klar.Shortcut](Klar.Shortcut.md) finds a Mac by
 itself, a view cannot: without this a Mac user reads "Ctrl K" for a shortcut that
@@ -233,13 +235,3 @@ after them, and found by the filter, but never listened to. The default is none.
         [ { group = "Tables", label = "Open the menu of the row", keys = Shortcut.shift (Shortcut.function 10) }
         , { group = "Tables", label = "Edit the cell", keys = Shortcut.enter }
         ]
-
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute msg
-```
-
-The language of the built-in texts: the heading, the filter box, the notes, the
-spoken names of the keys and the Close button. The default is `Locale.default`, which is
-`Locale.en`. The groups and labels of the shortcuts come from the application.

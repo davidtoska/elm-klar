@@ -94,9 +94,9 @@ inside a view, so each value goes where it is used:
     `Tree.compact`) keeps it.
   - The language is read from the settings by `AppShell.settings` (the text of the shell
     and its `lang`), by `scope` (its `lang`) and by `dateTime`. Every other component
-    with built-in text takes it with its own `locale` attribute; its `settings`
-    attribute carries the zone, not the language:
-    `Select.view SelectMsg [ Select.locale (Settings.locale model.settings), ... ] model.country`.
+    with built-in text takes it from its `settings` attribute (a few still take it with
+    their own `locale` attribute):
+    `Select.view SelectMsg [ Select.settings model.settings, ... ] model.country`.
     Reading it from the settings, and not from a second field of the model, keeps one
     language on the page.
   - The zone goes to the components that write a time, with their `settings` attribute
@@ -160,8 +160,8 @@ The language of the built-in text of the application: `Locale.en` (the default)
 or `Locale.nb`. `AppShell.settings` gives it to the shell (its text and its `lang`
 attribute, which screen readers use to choose the voice), `scope` sets the `lang` of
 its box once a language is given, and `dateTime` writes in it. Other components do not
-read it from the settings: give it to each one with built-in text with its `locale`
-attribute (`Select.locale (Settings.locale model.settings)`).
+read it from the settings: give the settings to each one with built-in text with its
+`settings` attribute (`Select.settings model.settings`).
 
     Settings.withLocale Locale.nb model.settings
 
@@ -254,8 +254,8 @@ locale : Settings -> Locale.Locale
 ```
 
 The language in the settings: `Locale.default` (English) until `withLocale`. This is
-the value to give to the `locale` attribute of a component:
-`Select.locale (Settings.locale model.settings)`.
+the value to give to the `locale` attribute of a component that still has one:
+`Toast.locale (Settings.locale model.settings)`.
 
 ### `zone`
 

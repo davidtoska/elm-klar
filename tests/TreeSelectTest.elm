@@ -14,6 +14,7 @@ import Klar.Ids as Ids exposing (Ids)
 import Klar.Locale as Locale
 import Klar.Picking as Picking exposing (Node)
 import Klar.Remote as Remote exposing (Remote(..))
+import Klar.Settings as Settings
 import Klar.TreeSelect as TreeSelect exposing (Multiple, Single)
 import Support.PickingDrive as Drive
 import Support.PickingTrees as Trees
@@ -1179,9 +1180,9 @@ localeTests =
                 in
                 Expect.equal [ True, True, True, True ]
                     [ Drive.has [ Selector.text "Select ..." ] (html [] multipleField)
-                    , Drive.has [ Selector.text "Velg ..." ] (html [ TreeSelect.locale Locale.nb ] multipleField)
-                    , Drive.has [ Selector.text "9 alternativer · 0 valgt" ] (html [ TreeSelect.locale Locale.nb ] open)
-                    , Drive.has [ Selector.text "Fjern alle" ] (html [ TreeSelect.locale Locale.nb ] open)
+                    , Drive.has [ Selector.text "Velg ..." ] (html [ TreeSelect.settings (Settings.withLocale Locale.nb Settings.default) ] multipleField)
+                    , Drive.has [ Selector.text "9 alternativer · 0 valgt" ] (html [ TreeSelect.settings (Settings.withLocale Locale.nb Settings.default) ] open)
+                    , Drive.has [ Selector.text "Fjern alle" ] (html [ TreeSelect.settings (Settings.withLocale Locale.nb Settings.default) ] open)
                     ]
         ]
 
@@ -1313,7 +1314,7 @@ reviewTests =
                 in
                 Expect.all
                     [ \_ -> Expect.equal True (Drive.has [ Selector.class "klar-tag__remove", attr "aria-label" "Clear the selection" ] (v []))
-                    , \_ -> Expect.equal True (Drive.has [ Selector.class "klar-tag__remove", attr "aria-label" "Fjern alle valgte" ] (v [ TreeSelect.locale Locale.nb ]))
+                    , \_ -> Expect.equal True (Drive.has [ Selector.class "klar-tag__remove", attr "aria-label" "Fjern alle valgte" ] (v [ TreeSelect.settings (Settings.withLocale Locale.nb Settings.default) ]))
                     , \_ -> Expect.equal True (Drive.has [ Selector.text "5 selected" ] (v []))
                     ]
                     ()

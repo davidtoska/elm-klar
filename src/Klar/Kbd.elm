@@ -1,6 +1,6 @@
 module Klar.Kbd exposing
     ( view, key, toString
-    , Attribute, settings, locale, small, inline
+    , Attribute, settings, small, inline
     )
 
 {-| Keyboard keys as key caps, for hints and documentation: "Ctrl K",
@@ -30,7 +30,7 @@ Option and Shift, in the order a Mac writes them), as the application said with
 `Settings.withPlatform (Settings.platformFromUserAgent flags.userAgent)`.
 
 **Screen readers** do not read the key caps, which are decoration. They get one
-phrase instead, in the language of `locale`: "Control plus K", "Shift plus
+phrase instead, in the language of `settings`: "Control plus K", "Shift plus
 Enter", "G then O", "Command plus question mark". The symbols for Cmd and Option
 on a Mac are read by name.
 
@@ -58,7 +58,7 @@ written, never translated, and the keyboard of the settings does not change it.
 
 # Attributes
 
-@docs Attribute, settings, locale, small, inline
+@docs Attribute, settings, small, inline
 
 -}
 
@@ -105,8 +105,10 @@ configure attributes =
 
 {-| The keyboard to write the keys for, from the settings of the application
 (`Settings.withPlatform`): a PC (Ctrl, Alt, Shift) by default, or a Mac (⌘, ⌥, ⇧,
-and Enter, Tab, Backspace and Delete as their symbols). The other settings are not
-used here; the language is `locale`.
+and Enter, Tab, Backspace and Delete as their symbols). The language of the text that
+screen readers get and of the word between the steps of a sequence ("then") is the
+language of the settings (English by default). The caps themselves (`Ctrl`, `K`) are
+the same in every language.
 
     Kbd.view [ Kbd.settings model.settings ] (Shortcut.mod (Shortcut.char 'k'))
 
@@ -116,7 +118,8 @@ settings given =
     Attribute
         (\config ->
             { config
-                | platform =
+                | locale = Settings.locale given
+                , platform =
                     if Settings.platform given == Settings.mac then
                         Mac
 
@@ -129,15 +132,6 @@ settings given =
 type Platform
     = Pc
     | Mac
-
-
-{-| The language of the text that screen readers get and of the word between the
-steps of a sequence ("then"). The default is `Locale.default`, which is
-`Locale.en`. The caps themselves (`Ctrl`, `K`) are the same in every language.
--}
-locale : Locale -> Attribute
-locale value =
-    Attribute (\config -> { config | locale = value })
 
 
 {-| Compact caps (16px) for a menu, a tooltip or a field that shows its shortcut

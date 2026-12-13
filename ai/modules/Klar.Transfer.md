@@ -46,7 +46,6 @@ valueText : (id -> String) -> Attribute id msg
 disabled : Bool -> Attribute id msg
 readOnly : Bool -> Attribute id msg
 visibleRows : Int -> Attribute id msg
-locale : Locale.Locale -> Attribute id msg
 settings : Settings.Settings -> Attribute id msg
 ```
 
@@ -148,7 +147,7 @@ Accessibility: the field is a `group` with the label; each list is a `listbox` w
 and its rows are `option`s with `aria-selected` for the mark. The move buttons have
 names ("Move selected to “Chosen”"). After a move, and after the filter changed, a
 polite live region says what happened ("3 items moved to “Chosen”", "12 shown in
-“Available”"). The built-in text follows `locale` and is
+“Available”"). The built-in text follows the language of `settings` and is
 English by default (see [Klar.Locale](Klar.Locale.md)).
 
 ## State
@@ -332,7 +331,7 @@ titles : { available : String, chosen : String } -> Attribute id msg
 ```
 
 The titles of the two lists. The default is "Available" and "Chosen" (in the
-language of `locale`). The titles name the lists for screen readers, label the
+language of `settings`). The titles name the lists for screen readers, label the
 buttons and are used in the announcement after a move ("3 items moved to “In the
 promotion”"), in quotes wherever a title is part of a sentence.
 
@@ -486,18 +485,6 @@ visibleRows : Int -> Attribute id msg
 How many rows each list shows before it scrolls. The default is 10; numbers
 below 4 or above 30 are brought into that range.
 
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute id msg
-```
-
-The language of the built-in text: the titles, the filter boxes, the counts,
-the button names, the announcement after a move and the labels for screen readers.
-The default is `Locale.default`, which is English. See [Klar.Locale](Klar.Locale.md).
-
-    Transfer.locale Locale.nb
-
 ### `settings`
 
 ```elm
@@ -505,7 +492,9 @@ settings : Settings.Settings -> Attribute id msg
 ```
 
 The settings of the application (`Klar.Settings`): the time zone of the time in
-"Old data from 14:05" (see `remote`). Without it the time is written in UTC and
-ends in "UTC".
+"Old data from 14:05" (see `remote`), and the language of the built-in text (the
+titles, the filter boxes, the counts, the button names, the announcement after a
+move and the labels for screen readers; English by default, see
+[Klar.Locale](Klar.Locale.md)). Without it the time is written in UTC and ends in "UTC".
 
     Transfer.settings model.settings

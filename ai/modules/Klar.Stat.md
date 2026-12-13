@@ -45,7 +45,6 @@ size : Theme.Size -> Attribute msg
 flat : Attribute msg
 onClick : msg -> Attribute msg
 id : String -> Attribute msg
-locale : Locale.Locale -> Attribute msg
 settings : Settings.Settings -> Attribute msg
 
 -- Data from the backend
@@ -95,7 +94,7 @@ Quick path: `view` with `label` and a number (`int`, `decimal`, `abbreviated`, `
         ]
 
 Give the number as `int`, `decimal`, `abbreviated` or `money` and the tile writes it with the
-separators of its `locale` (English by default: `1,284`, `4.2M`), or pass a
+separators of the language of its `settings` (English by default: `1,284`, `4.2M`), or pass a
 string you have formatted yourself to `value`. A long number is set in a smaller
 type so that it is always written out in full.
 
@@ -169,7 +168,7 @@ value : String -> Attribute msg
 ```
 
 The number as text that you have formatted yourself: `"1,284"`, `"87%"`,
-`"14.5"`. To let the tile format it with its `locale`, use `int`, `decimal`,
+`"14.5"`. To let the tile format it with the language of its `settings`, use `int`, `decimal`,
 `abbreviated` or `money` instead. Without any of them the tile shows a dash.
 
 ### `int`
@@ -178,7 +177,7 @@ The number as text that you have formatted yourself: `"1,284"`, `"87%"`,
 int : Int -> Attribute msg
 ```
 
-A whole number, written with the thousands separator of the tile's `locale`:
+A whole number, written with the thousands separator of the language of the tile's `settings`:
 `1284` is "1,284" in English.
 
 ### `decimal`
@@ -188,7 +187,7 @@ decimal : Int -> Float -> Attribute msg
 ```
 
 A number with a fixed count of decimals, in the decimal and thousands
-separators of the tile's `locale`: `decimal 1 14.53` is "14.5" in English. The
+separators of the language of the tile's `settings`: `decimal 1 14.53` is "14.5" in English. The
 number is rounded, not cut. A number that is not finite (NaN or infinity) is
 shown as an en dash.
 
@@ -210,7 +209,7 @@ money : Money.Money -> Attribute msg
 ```
 
 An amount of money, written with the symbol of its currency in the conventions
-of the tile's `locale` (`$1,234.50` in English, `1 234,50 kr` in Norwegian), exactly
+of the language of the tile's `settings` (`$1,234.50` in English, `1 234,50 kr` in Norwegian), exactly
 as `Money.toSymbolString` writes it. Use it instead of formatting the amount
 yourself, so that money stays `Klar.Money` all the way to the screen. A symbol can
 stand for several currencies (`kr`): where more than one is on the page, give the
@@ -260,7 +259,7 @@ deltaBy : Float -> Attribute msg
 ```
 
 The change since last time as a difference in the tile's own units: `12` is
-shown as "+12" and `-3.5` as "−3.5", in the separators of the `locale`. It is
+shown as "+12" and `-3.5` as "−3.5", in the separators of the language of the `settings`. It is
 written the way the tile writes its value: whole for `int`, with the same decimals
 for `decimal` (`0.03` on a `decimal 2` tile is "+0.03"), abbreviated for
 `abbreviated` ("+1.5M" next to "4.2M"), and otherwise rounded to one decimal. It
@@ -422,16 +421,6 @@ replaced when the request starts again and focus would fall back to the page, so
 call [`Klar.focus`](Klar.md#focus) with this id in the same `update`
 branch. The id must be unique on the page.
 
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute msg
-```
-
-The language of the built-in text ("Loading", "Try again" and the hidden
-"increase" and "decrease") and of the number format. The default is
-`Locale.default`, which is English. See [Klar.Locale](Klar.Locale.md).
-
 ### `settings`
 
 ```elm
@@ -439,7 +428,10 @@ settings : Settings.Settings -> Attribute msg
 ```
 
 The settings of the application (`Klar.Settings`): the time zone of the time in
-"Old data from 14:05". Without it the time is written in UTC and ends in "UTC".
+"Old data from 14:05", and the language of the built-in text ("Loading", "Try again"
+and the hidden "increase" and "decrease") and of the number format (English by
+default, see [Klar.Locale](Klar.Locale.md)). Without it the time is written in UTC and
+ends in "UTC".
 
     Stat.settings model.settings
 

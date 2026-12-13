@@ -1,7 +1,7 @@
 module Klar.NotificationCenter exposing
     ( view
     , Notification, notification
-    , Attribute, id, unreadOnly, onOpen, onRead, onDismiss, onReadAll, onLoadMore, onRetry, locale, settings
+    , Attribute, id, unreadOnly, onOpen, onRead, onDismiss, onReadAll, onLoadMore, onRetry, settings
     )
 
 {-| Persistent notifications with an unread filter and explicit read and dismiss
@@ -42,7 +42,7 @@ refresh, with the shared old-data notice and retry.
 
 # Attributes
 
-@docs Attribute, id, unreadOnly, onOpen, onRead, onDismiss, onReadAll, onLoadMore, onRetry, locale, settings
+@docs Attribute, id, unreadOnly, onOpen, onRead, onDismiss, onReadAll, onLoadMore, onRetry, settings
 
 -}
 
@@ -154,18 +154,12 @@ onRetry msg =
     Attribute (\c -> { c | onRetry = Just msg })
 
 
-{-| Language of built-in text. Defaults to English.
--}
-locale : Locale -> Attribute id msg
-locale value =
-    Attribute (\c -> { c | locale = value })
-
-
-{-| Time zone and date formatting. Defaults to `Settings.default`, explicitly UTC.
+{-| Language of built-in text, time zone and date formatting. Defaults to
+`Settings.default`: English, explicitly UTC.
 -}
 settings : Settings -> Attribute id msg
 settings value =
-    Attribute (\c -> { c | settings = value })
+    Attribute (\c -> { c | settings = value, locale = Settings.locale value })
 
 
 {-| A named inbox with unique application ids. Read and dismissed states are

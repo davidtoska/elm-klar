@@ -30,7 +30,6 @@ type Attribute msg  -- opaque: no constructors are exposed
 searchable : Attribute msg
 onLoadMore : msg -> Attribute msg
 onRetry : msg -> Attribute msg
-locale : Locale.Locale -> Attribute msg
 settings : Settings.Settings -> Attribute msg
 ```
 
@@ -182,18 +181,11 @@ onRetry : msg -> Attribute msg
 
 Retry for initial failures and failed refreshes. Absent by default.
 
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute msg
-```
-
-Built-in text language. Defaults to English.
-
 ### `settings`
 
 ```elm
 settings : Settings.Settings -> Attribute msg
 ```
 
-Formatting of retained-data timestamps. Defaults to `Settings.default`.
+Built-in text language and formatting of retained-data timestamps. Defaults to
+`Settings.default`: English, explicitly UTC.

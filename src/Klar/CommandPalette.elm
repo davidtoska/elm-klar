@@ -1880,7 +1880,7 @@ movedDecoder msg =
 viewShortcut : Config msg -> Shortcut.Keys -> Html msg
 viewShortcut config keys =
     Html.span [ Internal.cls [ "klar-palette__keys" ] ]
-        [ Kbd.view [ Kbd.small, Kbd.settings config.settings, Kbd.locale config.locale ] keys ]
+        [ Kbd.view [ Kbd.small, Kbd.settings (Settings.withLocale config.locale config.settings) ] keys ]
 
 
 viewNoResults : Config msg -> { a | noResults : String } -> String -> Html msg

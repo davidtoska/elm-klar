@@ -4020,11 +4020,11 @@ select ((View view) as bound) ((Field field) as handle) options attributes =
     case fieldDef bound handle of
         Just ( def, SSelect state ) ->
             Select.view (\inner -> view.toMsg (SelectMsg def.key inner))
-                (attributes
+                (Select.settings (Settings.withLocale view.locale Settings.default)
+                    :: attributes
                     ++ declaredAttributes def Select.hint Select.required
                     ++ locking bound Select.readOnly
-                    ++ [ Select.locale view.locale
-                       , Select.label def.label
+                    ++ [ Select.label def.label
                        , Select.errorMaybe (problemOf bound def)
                        , Select.remote (Remote.map (List.map (Select.mapOption (keyOf field.toRaw << Just))) options)
                        ]
@@ -4042,11 +4042,11 @@ multiSelect ((View view) as bound) ((Field field) as handle) options attributes 
     case fieldDef bound handle of
         Just ( def, SMulti state ) ->
             MultiSelect.view (\inner -> view.toMsg (MultiMsg def.key inner))
-                (attributes
+                (MultiSelect.settings (Settings.withLocale view.locale Settings.default)
+                    :: attributes
                     ++ declaredAttributes def MultiSelect.hint MultiSelect.required
                     ++ locking bound MultiSelect.readOnly
-                    ++ [ MultiSelect.locale view.locale
-                       , MultiSelect.label def.label
+                    ++ [ MultiSelect.label def.label
                        , MultiSelect.errorMaybe (problemOf bound def)
                        , MultiSelect.remote (Remote.map (List.map (Select.mapOption (keyOf field.toRaw << List.singleton))) options)
                        ]
@@ -4178,10 +4178,10 @@ ruleBuilder ((View view) as bound) field fieldList attributes =
     case fieldDef bound field of
         Just ( def, SRule state ) ->
             RuleBuilder.view (\inner -> view.toMsg (RuleMsg def.key inner))
-                (attributes
+                (RuleBuilder.settings (Settings.withLocale view.locale Settings.default)
+                    :: attributes
                     ++ declaredAttributes def RuleBuilder.hint RuleBuilder.required
                     ++ [ RuleBuilder.fields fieldList
-                       , RuleBuilder.locale view.locale
                        , RuleBuilder.label def.label
                        , RuleBuilder.errorMaybe
                             (if List.isEmpty (RuleBuilder.issues view.locale fieldList state) then

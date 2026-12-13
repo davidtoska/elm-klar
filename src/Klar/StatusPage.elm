@@ -2,7 +2,7 @@ module Klar.StatusPage exposing
     ( view
     , Kind, success, pageNotFound, forbidden, unauthorized, server, network, maintenance, fromProblem
     , Attribute, title, description, icon, actions, reference, onRetry, retrying, backAt
-    , headingLevel, standalone, id, locale, settings
+    , headingLevel, standalone, id, settings
     )
 
 {-| A page that stands for a whole result: "Order created", "No access", "Page
@@ -47,7 +47,7 @@ It is the whole-page version of [Klar.EmptyState](Klar-EmptyState) and
 and this when the result is the page. The page is centered, with a large calm
 title, a sentence under it and a row of actions that you give as buttons. The
 kind of page (`pageNotFound`, `forbidden`, `server` ...) chooses the icon, the color
-and the built-in texts, in English and Norwegian Bokmål (see `locale`); `title`
+and the built-in texts, in English and Norwegian Bokmål (see `settings`); `title`
 and `description` replace them. The kinds of a failure have the names of the kinds of
 [`Remote.Kind`](Klar-Remote#Kind) and are the pages of those problems (`forbidden` is
 `fromProblem (Remote.problem Remote.forbidden)`). The kinds are values of an opaque
@@ -127,7 +127,7 @@ selects completely (`user-select: all`); then `Ctrl C` copies it.
 
 # Structure and text
 
-@docs headingLevel, standalone, id, locale, settings
+@docs headingLevel, standalone, id, settings
 
 -}
 
@@ -373,11 +373,14 @@ backAt at =
 
 
 {-| The settings of the application (`Klar.Settings`): the time zone of the time of
-`backAt`. The default is `Settings.default`.
+`backAt`, and the language of the built-in text (the texts of the kinds, "Try again"
+and the label of the reference; the title and the explanation of a `fromProblem`
+page come from the problem, in this language). The default is `Settings.default`,
+which is English.
 -}
 settings : Settings -> Attribute msg
 settings given =
-    Attribute (\config -> { config | settings = given })
+    Attribute (\config -> { config | settings = given, locale = Settings.locale given })
 
 
 {-| The level of the title element, from 1 to 6. The default is 1, because the
@@ -410,16 +413,6 @@ the same text. There is no id by default.
 id : String -> Attribute msg
 id value =
     Attribute (\config -> { config | id = Just value })
-
-
-{-| The language of the built-in text: the texts of the kinds, "Try again" and
-the label of the reference. The default is [`Locale.default`](Klar-Locale#default),
-which is English. The title and the explanation of a `fromProblem` page come from
-the problem, in this language.
--}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
 
 
 

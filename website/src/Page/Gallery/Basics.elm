@@ -23,6 +23,7 @@ import Klar.Menu as Menu
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Search as Search
+import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.Skeleton as Skeleton
 import Klar.Spinner as Spinner
@@ -1005,7 +1006,7 @@ viewRemote playground locale model =
                         (Options.klarRemoteView playground
                             (List.concat
                                 [ Config.keep playground "RemoteView" "onRetry" (RemoteView.onRetry Retried)
-                                , Config.keep playground "RemoteView" "locale" (RemoteView.locale locale)
+                                , Config.keep playground "RemoteView" "settings" (RemoteView.settings (Settings.withLocale locale Settings.default))
                                 , Config.keep playground "RemoteView" "loadingLabel" (RemoteView.loadingLabel "Loading orders")
                                 , Config.keep playground
                                     "RemoteView"

@@ -532,7 +532,7 @@ TreeSelect.value model.site -- Maybe LocationId"""
                                 , Config.keep playground "TreeSelect" "remote" (TreeSelect.remote (Config.remote playground "TreeSelect" "remote" nodes))
                                 , Config.keep playground "TreeSelect" "onRetryChildren" (TreeSelect.onRetryChildren RetryZones)
                                 , Config.keep playground "TreeSelect" "clearable" TreeSelect.clearable
-                                , Config.keep playground "TreeSelect" "locale" (TreeSelect.locale locale)
+                                , Config.keep playground "TreeSelect" "settings" (TreeSelect.settings (Settings.withLocale locale Settings.default))
                                 ]
                             )
                         )
@@ -568,7 +568,7 @@ TreeSelect.leaves nodes model.sites -- every enabled bin loaded below it"""
                                 , Config.keep playground "TreeSelect" "remote" (TreeSelect.remote (Config.remote playground "TreeSelect" "remote" nodes))
                                 , Config.keep playground "TreeSelect" "onRetryChildren" (TreeSelect.onRetryChildren RetryZones)
                                 , Config.keep playground "TreeSelect" "clearable" TreeSelect.clearable
-                                , Config.keep playground "TreeSelect" "locale" (TreeSelect.locale locale)
+                                , Config.keep playground "TreeSelect" "settings" (TreeSelect.settings (Settings.withLocale locale Settings.default))
                                 ]
                             )
                         )
@@ -607,7 +607,7 @@ TreeSelect.view CatalogueMsg [ TreeSelect.label "Products", TreeSelect.nodes cat
                                 [ Config.keep playground "TreeSelect" "label" (TreeSelect.label "Products")
                                 , Config.keep playground "TreeSelect" "nodes" (TreeSelect.nodes catalogue)
                                 , Config.keep playground "TreeSelect" "clearable" TreeSelect.clearable
-                                , Config.keep playground "TreeSelect" "locale" (TreeSelect.locale locale)
+                                , Config.keep playground "TreeSelect" "settings" (TreeSelect.settings (Settings.withLocale locale Settings.default))
                                 ]
                             )
                         )
@@ -641,7 +641,7 @@ TreeSelect.view CatalogueMsg [ TreeSelect.label "Products", TreeSelect.nodes cat
                                     )
                                 )
                             , Config.keep playground "TreeSelect" "onRetry" (TreeSelect.onRetry RetryDown)
-                            , Config.keep playground "TreeSelect" "locale" (TreeSelect.locale locale)
+                            , Config.keep playground "TreeSelect" "settings" (TreeSelect.settings (Settings.withLocale locale Settings.default))
                             ]
                         )
                     )
@@ -752,7 +752,7 @@ Transfer.values model.products -- List ProductNo"""
                                 , Config.keep playground "Transfer" "options" (Transfer.options productIds products)
                                 , Config.keep playground "Transfer" "titles" (Transfer.titles { available = "All products", chosen = "In the promotion" })
                                 , Config.keep playground "Transfer" "hint" (Transfer.hint "Move the products that are part of the promotion to the right.")
-                                , Config.keep playground "Transfer" "locale" (Transfer.locale locale)
+                                , Config.keep playground "Transfer" "settings" (Transfer.settings (Settings.withLocale locale Settings.default))
                                 ]
                             )
                         )
@@ -784,7 +784,7 @@ Transfer.values model.products -- List ProductNo"""
                             , Config.keep playground "Transfer" "order" (Transfer.order Transfer.movedOrder)
                             , Config.keep playground "Transfer" "titles" (Transfer.titles { available = "Columns", chosen = "Exported" })
                             , Config.keep playground "Transfer" "visibleRows" (Transfer.visibleRows 6)
-                            , Config.keep playground "Transfer" "locale" (Transfer.locale locale)
+                            , Config.keep playground "Transfer" "settings" (Transfer.settings (Settings.withLocale locale Settings.default))
                             ]
                         )
                     )

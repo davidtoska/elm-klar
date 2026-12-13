@@ -92,7 +92,7 @@ kindTests =
                 (\( name, kind ) ->
                     test name <|
                         \_ ->
-                            page [ StatusPage.locale Locale.nb ] kind
+                            page [ StatusPage.settings (Settings.withLocale Locale.nb Settings.default) ] kind
                                 |> Expect.all
                                     [ H.count 1 [ Selector.tag "h1" ]
                                     , H.count 1 [ Selector.class "klar-status-page__description" ]
@@ -122,7 +122,7 @@ kindTests =
                 , ( StatusPage.network, "Ingen kontakt med tjenesten" )
                 , ( StatusPage.maintenance, "Under vedlikehold" )
                 ]
-                    |> List.map (\( kind, text ) -> \_ -> page [ StatusPage.locale Locale.nb ] kind |> H.inside [ heading ] [ Selector.text text ])
+                    |> List.map (\( kind, text ) -> \_ -> page [ StatusPage.settings (Settings.withLocale Locale.nb Settings.default) ] kind |> H.inside [ heading ] [ Selector.text text ])
                     |> (\checks -> Expect.all checks ())
         , test "denied, sessionExpired, serverError and offline are the problems of their kind" <|
             \_ ->
@@ -321,7 +321,7 @@ referenceTests =
                     |> H.inside [ Selector.class "klar-status-page__meta" ] [ Selector.text "Reference: " ]
         , test "and in Norwegian" <|
             \_ ->
-                page [ StatusPage.reference "abc", StatusPage.locale Locale.nb ] StatusPage.server
+                page [ StatusPage.reference "abc", StatusPage.settings (Settings.withLocale Locale.nb Settings.default) ] StatusPage.server
                     |> H.inside [ Selector.class "klar-status-page__meta" ] [ Selector.text "Referanse: " ]
         , test "the code of a problem is shown next to it" <|
             \_ ->
@@ -402,7 +402,7 @@ retryTests =
             \_ -> page [ StatusPage.onRetry Retry ] StatusPage.server |> H.sends retryButton Event.click |> Expect.equal (Ok Retry)
         , test "in Norwegian" <|
             \_ ->
-                page [ StatusPage.onRetry Retry, StatusPage.locale Locale.nb ] StatusPage.server
+                page [ StatusPage.onRetry Retry, StatusPage.settings (Settings.withLocale Locale.nb Settings.default) ] StatusPage.server
                     |> H.count 1 [ Selector.tag "button", Selector.containing [ Selector.text "Prøv igjen" ] ]
         , test "it comes before the actions of the application" <|
             \_ ->
@@ -433,7 +433,7 @@ problemTests =
                     |> H.inside [ heading ] [ Selector.text "This conflicts with the current data" ]
         , test "in the language of the page" <|
             \_ ->
-                page [ StatusPage.locale Locale.nb ] (StatusPage.fromProblem (Remote.problem Remote.conflict))
+                page [ StatusPage.settings (Settings.withLocale Locale.nb Settings.default) ] (StatusPage.fromProblem (Remote.problem Remote.conflict))
                     |> H.inside [ heading ] [ Selector.text "Dette er i konflikt med dataene slik de er nå" ]
         , test "the title and the detail the application gave the problem are used" <|
             \_ ->
@@ -583,7 +583,7 @@ retryingAndBackTests =
                     |> H.has [ Selector.text "Expected back at 14:30 UTC." ]
         , test "in the zone of the settings and the language of the page" <|
             \_ ->
-                page [ StatusPage.backAt twoThirty, StatusPage.settings (Settings.withZone Time.utc Settings.default), StatusPage.locale Locale.nb ] StatusPage.maintenance
+                page [ StatusPage.backAt twoThirty, StatusPage.settings (Settings.withLocale Locale.nb (Settings.withZone Time.utc Settings.default)) ] StatusPage.maintenance
                     |> H.has [ Selector.text "Ventet tilbake kl. 14:30." ]
         , test "a description of your own wins" <|
             \_ ->

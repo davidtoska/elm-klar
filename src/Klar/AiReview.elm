@@ -402,7 +402,7 @@ view toMsg attributes data state =
                     ]
 
                 ( settled, _ ) ->
-                    RemoteView.view ([ RemoteView.locale c.locale ] ++ (Maybe.map (RemoteView.onRetry >> List.singleton) c.onRetry |> Maybe.withDefault [])) settled (always [])
+                    RemoteView.view ([ RemoteView.settings c.settings ] ++ (Maybe.map (RemoteView.onRetry >> List.singleton) c.onRetry |> Maybe.withDefault [])) settled (always [])
     in
     Freshness.region local.id
         [ Internal.cls [ "klar-ai-review" ], Attr.attribute "aria-label" data.label ]

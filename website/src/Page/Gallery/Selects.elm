@@ -581,12 +581,12 @@ view playground locale model =
 
 selectView : String -> Locale -> Model -> List (Select.Attribute String Msg) -> Html Msg
 selectView id locale model attributes =
-    Select.view (SelectMsg id) (Select.locale locale :: attributes) (selectState id model)
+    Select.view (SelectMsg id) (Select.settings (Settings.withLocale locale Settings.default) :: attributes) (selectState id model)
 
 
 multiView : String -> Locale -> Model -> List (MultiSelect.Attribute String Msg) -> Html Msg
 multiView id locale model attributes =
-    MultiSelect.view (MultiMsg id) (MultiSelect.locale locale :: attributes) (multiState id model)
+    MultiSelect.view (MultiMsg id) (MultiSelect.settings (Settings.withLocale locale Settings.default) :: attributes) (multiState id model)
 
 
 autoView : String -> Locale -> Model -> List (Autocomplete.Attribute String Msg) -> Html Msg
@@ -1099,7 +1099,7 @@ typedIds playground locale model =
                             , Config.keep playground "Select" "options" (Select.options ownerOptions)
                             , Config.keep playground "Select" "valueText" (Select.valueText (\id -> "Owner #" ++ ownerNumber id))
                             , Config.keep playground "Select" "clearable" Select.clearable
-                            , Config.keep playground "Select" "locale" (Select.locale locale)
+                            , Config.keep playground "Select" "settings" (Select.settings (Settings.withLocale locale Settings.default))
                             ]
                         )
                     )
@@ -1128,7 +1128,7 @@ typedIds playground locale model =
                             [ Config.keep playground "MultiSelect" "label" (MultiSelect.label "Assignees")
                             , Config.keep playground "MultiSelect" "options" (MultiSelect.options ownerOptions)
                             , Config.keep playground "MultiSelect" "clearable" MultiSelect.clearable
-                            , Config.keep playground "MultiSelect" "locale" (MultiSelect.locale locale)
+                            , Config.keep playground "MultiSelect" "settings" (MultiSelect.settings (Settings.withLocale locale Settings.default))
                             ]
                         )
                     )

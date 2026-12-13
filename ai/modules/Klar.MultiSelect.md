@@ -52,7 +52,6 @@ disabled : Bool -> Attribute id msg
 readOnly : Bool -> Attribute id msg
 size : Theme.Size -> Attribute id msg
 visibleRows : Int -> Attribute id msg
-locale : Locale.Locale -> Attribute id msg
 settings : Settings.Settings -> Attribute id msg
 
 -- Limits and chips
@@ -133,7 +132,7 @@ lists the chosen values for screen readers ("3 selected: Books, Games, Toys"),
 and the open list is a `listbox` with `aria-multiselectable`. The status line is
 announced politely, and so is a value removed from the closed field with the ×
 of its chip, Backspace or the clear button ("Books removed"). The built-in texts
-follow `locale` and are English by default (see [Klar.Locale](Klar.Locale.md)).
+follow the language of `settings` and are English by default (see [Klar.Locale](Klar.Locale.md)).
 
 ## State
 
@@ -468,7 +467,7 @@ placeholder : String -> Attribute id msg
 ```
 
 The text shown while nothing is chosen. Default "Select ..." (in the
-language of `locale`).
+language of `settings`).
 
 ### `searchPlaceholder`
 
@@ -477,7 +476,7 @@ searchPlaceholder : String -> Attribute id msg
 ```
 
 The placeholder of the search box in the open list. Default "Search ..."
-(in the language of `locale`).
+(in the language of `settings`).
 
 ### `clearable`
 
@@ -557,19 +556,6 @@ How many rows the open list shows before it scrolls. The default is 8;
 numbers below 3 or above 20 are brought into that range. Group headings take a
 row each.
 
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute id msg
-```
-
-The language of the built-in text: the placeholders, the search box, the
-chip and button labels, the counts under the list, the empty and error states
-and the labels for screen readers. The default is `Locale.default`, which is
-English. See [Klar.Locale](Klar.Locale.md).
-
-    MultiSelect.locale Locale.nb
-
 ### `settings`
 
 ```elm
@@ -577,7 +563,10 @@ settings : Settings.Settings -> Attribute id msg
 ```
 
 The settings of the application (`Klar.Settings`): the time zone of the time in
-"Old data from 14:05". Without it the time is written in UTC and ends in "UTC".
+"Old data from 14:05", and the language of the built-in text (the placeholders, the
+search box, the chip and button labels, the counts under the list, the empty and
+error states and the labels for screen readers; English by default, see
+[Klar.Locale](Klar.Locale.md)). Without it the time is written in UTC and ends in "UTC".
 
     MultiSelect.settings model.settings
 

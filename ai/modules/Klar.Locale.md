@@ -48,10 +48,11 @@ Quick path: `Settings.withLocale`, `Settings.locale`, `fromCode`, `pick`
 
     Locale.pick (Settings.locale model.settings) { nb = "Neste", en = "Next" }
 
-Every component that has built-in text of its own has a `locale` attribute; the
-default is `Locale.default`, which is English:
+Every component that has built-in text of its own takes the language from its
+`settings` attribute (a few still have a `locale` attribute); the default is
+`Locale.default`, which is English:
 
-    Select.view CountryMsg [ Select.locale (Settings.locale model.settings) ] model.country
+    Select.view CountryMsg [ Select.settings model.settings ] model.country
 
 Two languages are built in: English (`Locale.en`) and Norwegian Bokmål
 (`Locale.nb`). The type is opaque, so that more languages can be added in a later

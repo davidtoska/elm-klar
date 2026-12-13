@@ -66,7 +66,6 @@ disabled : Bool -> Attribute id msg
 readOnly : Bool -> Attribute id msg
 size : Theme.Size -> Attribute id msg
 visibleRows : Int -> Attribute id msg
-locale : Locale.Locale -> Attribute id msg
 settings : Settings.Settings -> Attribute id msg
 ```
 
@@ -147,7 +146,7 @@ Backend data: `remote` takes a `Remote (List Option)` (see
 [Klar.Remote](Klar.Remote.md)) and shows loading rows, a failure with a retry button
 (`onRetry`) and the empty state. With `serverSearch` the select does not filter;
 the application watches `Select.query` and fetches. The built-in texts ("Select
-...", "No matches", "Loading ...") follow `locale` and are English by default
+...", "No matches", "Loading ...") follow the language of `settings` and are English by default
 (see [Klar.Locale](Klar.Locale.md)).
 
 ## State
@@ -646,7 +645,7 @@ placeholder : String -> Attribute id msg
 ```
 
 The text shown while nothing is chosen. Default "Select ..." (in the
-language of `locale`).
+language of `settings`).
 
 ### `searchPlaceholder`
 
@@ -655,7 +654,7 @@ searchPlaceholder : String -> Attribute id msg
 ```
 
 The placeholder of the search box in the open list. Default "Search ..."
-(in the language of `locale`).
+(in the language of `settings`).
 
 ### `clearable`
 
@@ -734,19 +733,6 @@ How many rows the open list shows before it scrolls. The default is 8;
 numbers below 3 or above 20 are brought into that range. Group headings take a
 row each.
 
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute id msg
-```
-
-The language of the built-in text: the placeholders, the search box, the
-counts under the list, the empty and error states and the labels for screen
-readers. The default is `Locale.default`, which is English. See
-[Klar.Locale](Klar.Locale.md).
-
-    Select.locale Locale.nb
-
 ### `settings`
 
 ```elm
@@ -754,6 +740,9 @@ settings : Settings.Settings -> Attribute id msg
 ```
 
 The settings of the application (`Klar.Settings`): the time zone of the time in
-"Old data from 14:05". Without it the time is written in UTC and ends in "UTC".
+"Old data from 14:05", and the language of the built-in text (the placeholders, the
+search box, the counts under the list, the empty and error states and the labels
+for screen readers; English by default, see [Klar.Locale](Klar.Locale.md)). Without it
+the time is written in UTC and ends in "UTC".
 
     Select.settings model.settings

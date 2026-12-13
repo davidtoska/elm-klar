@@ -15,6 +15,7 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Search as Search
+import Klar.Settings as Settings
 import Klar.Stat as Stat
 import Klar.Tag as Tag
 import Klar.TextInput as TextInput
@@ -72,10 +73,10 @@ view locale model =
         , description = "Every component has its own page with live examples, states and an options panel. Search the library, choose a component and try your own combinations."
         }
         [ Layout.grid [ Layout.minColumn 150, Layout.gap 4 ]
-            [ Stat.view [ Stat.label "Components", Stat.int Catalog.componentCount, Stat.caption "in the library", Stat.locale locale ]
-            , Stat.view [ Stat.label "Pages", Stat.int (List.length Catalog.pages), Stat.caption "with live examples", Stat.locale locale ]
-            , Stat.view [ Stat.label "Icons", Stat.int Library.count, Stat.caption "one style, all Elm", Stat.locale locale ]
-            , Stat.view [ Stat.label "Packages", Stat.int 0, Stat.caption "besides the official elm/*", Stat.locale locale ]
+            [ Stat.view [ Stat.label "Components", Stat.int Catalog.componentCount, Stat.caption "in the library", Stat.settings (Settings.withLocale locale Settings.default) ]
+            , Stat.view [ Stat.label "Pages", Stat.int (List.length Catalog.pages), Stat.caption "with live examples", Stat.settings (Settings.withLocale locale Settings.default) ]
+            , Stat.view [ Stat.label "Icons", Stat.int Library.count, Stat.caption "one style, all Elm", Stat.settings (Settings.withLocale locale Settings.default) ]
+            , Stat.view [ Stat.label "Packages", Stat.int 0, Stat.caption "besides the official elm/*", Stat.settings (Settings.withLocale locale Settings.default) ]
             ]
         , Layout.stack [ Layout.gap 4 ]
             [ TextInput.view

@@ -38,7 +38,6 @@ backAt : Time.Posix -> Attribute msg
 headingLevel : Int -> Attribute msg
 standalone : Attribute msg
 id : String -> Attribute msg
-locale : Locale.Locale -> Attribute msg
 settings : Settings.Settings -> Attribute msg
 ```
 
@@ -86,7 +85,7 @@ It is the whole-page version of [Klar.EmptyState](Klar.EmptyState.md) and
 and this when the result is the page. The page is centered, with a large calm
 title, a sentence under it and a row of actions that you give as buttons. The
 kind of page (`pageNotFound`, `forbidden`, `server` ...) chooses the icon, the color
-and the built-in texts, in English and Norwegian Bokmål (see `locale`); `title`
+and the built-in texts, in English and Norwegian Bokmål (see `settings`); `title`
 and `description` replace them. The kinds of a failure have the names of the kinds of
 [`Remote.Kind`](Klar.Remote.md#kind) and are the pages of those problems (`forbidden` is
 `fromProblem (Remote.problem Remote.forbidden)`). The kinds are values of an opaque
@@ -398,17 +397,6 @@ the same text. There is no id by default.
 
     Klar.focus "order-created" NoOp
 
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute msg
-```
-
-The language of the built-in text: the texts of the kinds, "Try again" and
-the label of the reference. The default is [`Locale.default`](Klar.Locale.md#default),
-which is English. The title and the explanation of a `fromProblem` page come from
-the problem, in this language.
-
 ### `settings`
 
 ```elm
@@ -416,4 +404,7 @@ settings : Settings.Settings -> Attribute msg
 ```
 
 The settings of the application (`Klar.Settings`): the time zone of the time of
-`backAt`. The default is `Settings.default`.
+`backAt`, and the language of the built-in text (the texts of the kinds, "Try again"
+and the label of the reference; the title and the explanation of a `fromProblem`
+page come from the problem, in this language). The default is `Settings.default`,
+which is English.

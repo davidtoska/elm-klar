@@ -32,7 +32,6 @@ quick : List ( String, Rule.Rule ) -> Attribute row msg
 settings : Settings.Settings -> Attribute row msg
 ariaLabel : String -> Attribute row msg
 addLabel : String -> Attribute row msg
-locale : Locale.Locale -> Attribute row msg
 
 -- Match count
 matchCount : Remote.Remote Int -> Attribute row msg
@@ -124,7 +123,7 @@ chip or the add button (`Escape` in an open picker closes only the picker), and
 moving focus out of the editor closes it too.
 
 **State and text**: the state holds the filters and the editor that is open,
-with the draft the user is working on. The built-in text follows `locale`, which
+with the draft the user is working on. The built-in text follows the language of `settings`, which
 is English by default; field labels and choices come from the application.
 
 ## View
@@ -287,7 +286,9 @@ disabled with the problem as its tooltip.
 settings : Settings.Settings -> Attribute row msg
 ```
 
-The settings of the application (`Klar.Settings`): the date picker in the editor
+The settings of the application (`Klar.Settings`): the language of the bar's own
+text (buttons, hints, the words that say how the chips are combined; English by
+default, field labels and choices come from the application), and the date picker in the editor
 marks the day today from them (`Settings.today`, the day of `Settings.withNow` in
 `Settings.withZone`), powers its "Today" button and completes short input. Until the
 application has given the time, no day is marked as today. It does not change what the
@@ -310,16 +311,6 @@ addLabel : String -> Attribute row msg
 ```
 
 The text of the add button. The default is "Add filter".
-
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute row msg
-```
-
-The language of the bar's own text: buttons, hints and the words that say how
-the chips are combined. The default is `Locale.default`, which is `Locale.en`. Field
-labels and choices come from the application.
 
 ## Match count
 

@@ -3,7 +3,7 @@ module Klar.RuleBuilder exposing
     , State, init, Msg, update
     , rule, setRule, clear
     , showIssues, hideIssues, issues, focusId, focusNode, focusIssue
-    , Attribute, fields, settings, maxDepth, ariaLabel, locale
+    , Attribute, fields, settings, maxDepth, ariaLabel
     , label, hint, error, errorMaybe, required, optionalText
     , matchCount, totalCount, onRetry
     , json, importJson, actions
@@ -133,7 +133,7 @@ that appears. Groups can be collapsed to a one-line summary.
 **State and text**: the state holds the rule and what the user is doing with
 it (collapsed groups, open pickers and menus, the JSON and import panels, the
 last change that can be undone). The built-in text (buttons, issue messages,
-the summary sentence) follows `locale`, which is English by default; the labels
+the summary sentence) follows the language of `settings`, which is English by default; the labels
 of fields and choices come from the application.
 
 
@@ -159,7 +159,7 @@ of fields and choices come from the application.
 
 # Attributes
 
-@docs Attribute, fields, settings, maxDepth, ariaLabel, locale
+@docs Attribute, fields, settings, maxDepth, ariaLabel
 
 
 # In a form
@@ -1040,15 +1040,6 @@ fields value =
     Attribute (\config -> { config | fields = value })
 
 
-{-| The language of the builder's own text: buttons, issue messages, the summary
-sentence. The default is `Locale.default`, which is `Locale.en`. Field labels and
-choices come from the application.
--}
-locale : Locale -> Attribute row msg
-locale value =
-    Attribute (\config -> { config | locale = value })
-
-
 {-| How many rows the rule matches, shown next to the summary as "1,482
 matches". Give `Remote.Loaded n` for a count you have (`Rule.matches`), or the
 `Remote` of a count that takes time:
@@ -1087,7 +1078,9 @@ onRetry msg =
     Attribute (\config -> { config | onRetry = Just msg })
 
 
-{-| The settings of the application (`Klar.Settings`): the date pickers of date fields
+{-| The settings of the application (`Klar.Settings`): the language of the builder's
+own text (buttons, issue messages, the summary sentence; English by default, field
+labels and choices come from the application), and the date pickers of date fields
 mark the day today from them (`Settings.today`, the day of `Settings.withNow` in
 `Settings.withZone`), power their "Today" button and complete short input. Until the
 application has given the time, no day is marked as today. It does not change what a
@@ -1098,7 +1091,7 @@ rule matches; give `Rule.matches` the same day, `Settings.today`.
 -}
 settings : Settings -> Attribute row msg
 settings given =
-    Attribute (\config -> { config | settings = given })
+    Attribute (\config -> { config | settings = given, locale = Settings.locale given })
 
 
 {-| Adds a "Show JSON" button to the toolbar. It opens the rule as JSON

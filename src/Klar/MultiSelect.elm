@@ -3,7 +3,7 @@ module Klar.MultiSelect exposing
     , values, setValues, setOptions, clear, query, isOpen, open, close
     , Attribute, options, remote, serverSearch, onRetry
     , label, labelHidden, hint, error, errorMaybe, required, optionalText
-    , placeholder, searchPlaceholder, clearable, creatable, valueText, disabled, readOnly, size, visibleRows, locale, settings
+    , placeholder, searchPlaceholder, clearable, creatable, valueText, disabled, readOnly, size, visibleRows, settings
     , maxSelected, maxVisibleChips
     )
 
@@ -78,7 +78,7 @@ lists the chosen values for screen readers ("3 selected: Books, Games, Toys"),
 and the open list is a `listbox` with `aria-multiselectable`. The status line is
 announced politely, and so is a value removed from the closed field with the ×
 of its chip, Backspace or the clear button ("Books removed"). The built-in texts
-follow `locale` and are English by default (see [Klar.Locale](Klar-Locale)).
+follow the language of `settings` and are English by default (see [Klar.Locale](Klar-Locale)).
 
 
 # State
@@ -108,7 +108,7 @@ control.
 
 # Behavior and looks
 
-@docs placeholder, searchPlaceholder, clearable, creatable, valueText, disabled, readOnly, size, visibleRows, locale, settings
+@docs placeholder, searchPlaceholder, clearable, creatable, valueText, disabled, readOnly, size, visibleRows, settings
 
 
 # Limits and chips
@@ -1047,7 +1047,7 @@ optionalText text =
 
 
 {-| The text shown while nothing is chosen. Default "Select ..." (in the
-language of `locale`).
+language of `settings`).
 -}
 placeholder : String -> Attribute id msg
 placeholder text =
@@ -1055,7 +1055,7 @@ placeholder text =
 
 
 {-| The placeholder of the search box in the open list. Default "Search ..."
-(in the language of `locale`).
+(in the language of `settings`).
 -}
 searchPlaceholder : String -> Attribute id msg
 searchPlaceholder text =
@@ -1136,27 +1136,17 @@ visibleRows n =
 
 
 {-| The settings of the application (`Klar.Settings`): the time zone of the time in
-"Old data from 14:05". Without it the time is written in UTC and ends in "UTC".
+"Old data from 14:05", and the language of the built-in text (the placeholders, the
+search box, the chip and button labels, the counts under the list, the empty and
+error states and the labels for screen readers; English by default, see
+[Klar.Locale](Klar-Locale)). Without it the time is written in UTC and ends in "UTC".
 
     MultiSelect.settings model.settings
 
 -}
 settings : Settings -> Attribute id msg
 settings given =
-    Attribute (\config -> { config | settings = given })
-
-
-{-| The language of the built-in text: the placeholders, the search box, the
-chip and button labels, the counts under the list, the empty and error states
-and the labels for screen readers. The default is `Locale.default`, which is
-English. See [Klar.Locale](Klar-Locale).
-
-    MultiSelect.locale Locale.nb
-
--}
-locale : Locale -> Attribute id msg
-locale value_ =
-    Attribute (\config -> { config | locale = value_ })
+    Attribute (\config -> { config | settings = given, locale = Settings.locale given })
 
 
 {-| The most values the user can choose, at least 1. By default there is no

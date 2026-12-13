@@ -543,7 +543,7 @@ describeDaysTests =
 filterBar : Locale -> List (FilterBar.Attribute () Msg) -> FilterBar.State -> Html Msg
 filterBar locale attributes state =
     FilterBar.view FilterMsg
-        ([ FilterBar.locale locale, FilterBar.fields createdFields ] ++ attributes)
+        ([ FilterBar.settings (Settings.withLocale locale Settings.default), FilterBar.fields createdFields ] ++ attributes)
         state
 
 
