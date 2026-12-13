@@ -415,6 +415,15 @@ suite =
                                     |> List.map (\c -> ( c.id, c.after.name ))
                             )
                         |> Expect.equal (Ok [ ( "p3", "Box" ) ])
+            , test "accept forgets the text of a row that is gone, so it does not come back with it" <|
+                \_ ->
+                    edit "p2" "name" "Crate" "Enter" False
+                        |> Result.map
+                            (\state ->
+                                Grid.accept (attributes (List.filter (\p -> p.sku /= "p2") products)) state
+                                    |> Grid.changes (attributes products)
+                            )
+                        |> Expect.equal (Ok [])
             , test "accept compares numbers by value, not by how they were typed" <|
                 \_ ->
                     lineEdit Locale.nb "l1" "price" "2000,250"

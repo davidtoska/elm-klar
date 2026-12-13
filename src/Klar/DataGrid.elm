@@ -76,6 +76,7 @@ import Klar.Internal.Event as Event
 import Klar.Internal.Number as Number
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
+import Set
 
 
 
@@ -567,15 +568,28 @@ shownOf locale c row =
 formatNumber : Locale -> Float -> String
 formatNumber locale value =
     let
-        places =
-            case String.split "." (String.fromFloat value) of
-                [ _, fraction ] ->
-                    Basics.min 6 (String.length fraction)
+        -- the fewest decimals (at most 10) that write the value exactly; reading
+        -- String.fromFloat would miss "1e-7"
+        exact p =
+            let
+                scale =
+                    10 ^ toFloat p
+            in
+            p >= 10 || toFloat (round (value * scale)) / scale == value
 
-                _ ->
-                    0
+        places =
+            firstFrom 0 exact
     in
     Format.decimal locale places value
+
+
+firstFrom : Int -> (Int -> Bool) -> Int
+firstFrom n ok =
+    if ok n then
+        n
+
+    else
+        firstFrom (n + 1) ok
 
 
 {-| What a typed text means for the row: how to write it in, or the problem.
@@ -760,7 +774,8 @@ canSave attributes state =
 server has answered and your rows carry the saved values, with the same attributes as
 `view`. A cell typed after the save started (its text differs from the row), an
 invalid cell and the cell being edited keep their text, so nothing the user typed
-while the request was on its way is lost. Use `revertAll` to throw edits away.
+while the request was on its way is lost. The text of rows that are no longer in
+the rows is forgotten. Use `revertAll` to throw edits away.
 -}
 accept : List (Attribute id row msg) -> State id -> State id
 accept attributes (State s) =
@@ -803,8 +818,18 @@ accept attributes (State s) =
                 )
                 typed
                 config.columns
+
+        present =
+            List.map Tuple.first (keyed config) |> Set.fromList
+
+        -- typed text of rows that are gone would come back with a row of that id
+        kept =
+            Dict.filter (\key _ -> Set.member key present || isEditingRow key) s.typed
+
+        isEditingRow key =
+            Maybe.map .row s.editing == Just key
     in
-    State { s | typed = List.foldl forget s.typed (keyed config) }
+    State { s | typed = List.foldl forget kept (keyed config) }
 
 
 
@@ -1077,7 +1102,8 @@ viewCell env ri key row ci (Column c) =
         problemView =
             case problem of
                 Just text_ ->
-                    Html.span [ Internal.cls [ "klar-data-grid__problem" ], Attr.id problemId ] [ Html.text text_ ]
+                    -- hidden from the cell's content: it is read once, as the description
+                    Html.span [ Internal.cls [ "klar-data-grid__problem" ], Attr.id problemId, Attr.attribute "aria-hidden" "true" ] [ Html.text text_ ]
 
                 Nothing ->
                     Html.text ""
