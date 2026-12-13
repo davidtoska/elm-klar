@@ -5,6 +5,7 @@ module Klar.DataGrid exposing
     , Msg
     , Problem
     , State
+    , accept
     , ariaLabel
     , canSave
     , cellDomId
@@ -703,6 +704,61 @@ disabled (or show the problems) while this is `False`.
 canSave : List (Attribute id row msg) -> State id -> Bool
 canSave attributes state =
     List.isEmpty (problems attributes state)
+
+
+{-| After a save: forget the typed text that the rows now hold. Call it when the
+server has answered and your rows carry the saved values, with the same attributes as
+`view`. A cell typed after the save started (its text differs from the row), an
+invalid cell and the cell being edited keep their text, so nothing the user typed
+while the request was on its way is lost. Use `revertAll` to throw edits away.
+-}
+accept : List (Attribute id row msg) -> State id -> State id
+accept attributes (State s) =
+    let
+        config =
+            configure attributes
+
+        held row c typed =
+            typed
+                == shownOf config.locale c row
+                || (case verdict config.locale c typed of
+                        Ok write ->
+                            write row == row
+
+                        Err _ ->
+                            False
+                   )
+
+        isEditingCell key column =
+            case s.editing of
+                Just e ->
+                    e.row == key && e.column == column
+
+                Nothing ->
+                    False
+
+        forget row typed =
+            let
+                key =
+                    config.rowKey row
+            in
+            List.foldl
+                (\(Column c) acc ->
+                    case typedText key c.id acc of
+                        Just value ->
+                            if not (isEditingCell key c.id) && held row c value then
+                                setTyped key c.id Nothing acc
+
+                            else
+                                acc
+
+                        Nothing ->
+                            acc
+                )
+                typed
+                config.columns
+    in
+    State { s | typed = List.foldl forget s.typed config.rows }
 
 
 

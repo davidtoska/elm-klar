@@ -347,6 +347,54 @@ suite =
                     typeIn "p2" "name" "Crate"
                         |> Result.map (\state -> Grid.revertAll state |> Grid.editing Ids.string)
                         |> Expect.equal (Ok (Just { row = "p2", column = "name" }))
+            , test "accept forgets what the saved rows now hold and keeps what was typed since" <|
+                \_ ->
+                    edit "p2" "name" "Crate" "Enter" False
+                        |> Result.andThen (\state -> press "p3" "name" "Enter" False state)
+                        |> Result.andThen (on (input "p3" "name") (Event.input "Box"))
+                        |> Result.andThen (on (input "p3" "name") (keyDown "Enter" False))
+                        |> Result.map
+                            (\state ->
+                                let
+                                    saved =
+                                        List.map
+                                            (\p ->
+                                                if p.sku == "p2" then
+                                                    { p | name = "Crate" }
+
+                                                else
+                                                    p
+                                            )
+                                            products
+                                in
+                                Grid.accept (attributes saved) state
+                                    |> Grid.changes (attributes saved)
+                                    |> List.map (\c -> ( c.id, c.after.name ))
+                            )
+                        |> Expect.equal (Ok [ ( "p3", "Box" ) ])
+            , test "accept compares numbers by value, not by how they were typed" <|
+                \_ ->
+                    lineEdit Locale.nb "l1" "price" "2000,250"
+                        |> Result.map
+                            (\state ->
+                                let
+                                    saved =
+                                        List.map
+                                            (\l ->
+                                                if l.id == "l1" then
+                                                    { l | price = Just 2000.25 }
+
+                                                else
+                                                    l
+                                            )
+                                            lines
+
+                                    attrs =
+                                        [ Grid.settings (Settings.withLocale Locale.nb Settings.default), Grid.rowId Ids.string .id, Grid.rows saved ] ++ List.drop 3 (lineAttributes Locale.nb)
+                                in
+                                Grid.accept attrs state |> Grid.changes attrs |> List.length
+                            )
+                        |> Expect.equal (Ok 0)
             , test "row and column keys that hold the separator never share a cell id" <|
                 \_ ->
                     Grid.cellDomId "g" "a-unit" "price" |> Expect.notEqual (Grid.cellDomId "g" "a" "unit-price")
