@@ -1,7 +1,7 @@
 module Klar.Kanban exposing
     ( view
     , Column, column, cards, Limit, limit, withLimit
-    , State, init, Msg, update, focusCard
+    , State, init, Msg, update, focusCard, collapsedIds, setCollapsedIds
     , Move, move, cardId, source, target, position, applyMove, Problem, problemText
     , Attribute, onOpen, disabled, headingLevel, onRetry, settings
     )
@@ -66,9 +66,21 @@ Show a rejected move with `problemText` in the page; do not silently discard an 
 
 Column ids must be unique; card ids must be unique across the whole board. Bad data
 is still shown, with a warning and all movement disabled. Unknown ids or stale
-requests produce an explicit `Problem`, never a guessed destination. The board
-draws all loaded cards, so page large boards in the application. There is no drag
-gesture, virtualisation or swimlane model; all operations have ordinary controls.
+requests produce an explicit `Problem`, never a guessed destination. There is no drag
+gesture or swimlane model; all operations have ordinary controls.
+
+Dense boards: every column header has a collapse button (`aria-expanded`); a collapsed
+column is a narrow strip with its title and count, and its button expands it again. The
+board keeps this in its `State`, so nothing needs wiring; read it with `collapsedIds` to
+save it and start from it with `setCollapsedIds`. A collapsed column is still a
+destination: Left/Right and the "Move to…" panel reach it, and after a move into it focus
+goes to its button. A column with more than 50 cards shows the first 50 and a
+"Show 50 more" button; each press reveals 50 more and moves focus to the first newly shown
+card. The card being moved and the last moved card are always drawn. Cards are never
+dropped from the data, only from the drawing: the count stays the whole column.
+
+    -- Start with the finished stage folded away:
+    Kanban.init "orders-board" |> Kanban.setCollapsedIds stageIds [ Shipped ]
 
 Keep the command from `update`: it restores focus to the moved card after a local
 move. For a server-confirmed move, call `focusCard` after applying the answer.
@@ -97,7 +109,7 @@ state is drawn; stale or refreshing data remains visible but cannot be moved.
 
 # State
 
-@docs State, init, Msg, update, focusCard
+@docs State, init, Msg, update, focusCard, collapsedIds, setCollapsedIds
 
 
 # Move requests
@@ -111,6 +123,7 @@ state is drawn; stale or refreshing data remains visible but cannot be moved.
 
 -}
 
+import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
@@ -199,19 +212,55 @@ type Note
     | Full String
     | EndOfStages (List String)
     | Changed
+    | Revealed String Int
 
 
-{-| Interaction state only: the current move proposal, not your application records.
+{-| Interaction state only: the current move proposal, which columns are collapsed and
+how many cards long columns show; never your application records.
 -}
 type State
-    = State { id : String, session : Maybe Session, serial : Int, last : Maybe Session, note : Note }
+    = State
+        { id : String
+        , session : Maybe Session
+        , serial : Int
+        , last : Maybe Session
+        , note : Note
+        , collapsed : Set.Set String
+        , shown : Dict String Int
+        }
 
 
-{-| Creates a board with no card being moved. The DOM id must be unique on the page.
+{-| Creates a board with no card being moved, every column expanded and long columns
+showing their first 50 cards. The DOM id must be unique on the page.
 -}
 init : String -> State
 init domId =
-    State { id = domId, session = Nothing, serial = 0, last = Nothing, note = Quiet }
+    State { id = domId, session = Nothing, serial = 0, last = Nothing, note = Quiet, collapsed = Set.empty, shown = Dict.empty }
+
+
+{-| How many cards a long column shows at first, and how many more each "Show more" adds.
+-}
+pageSize : Int
+pageSize =
+    50
+
+
+{-| The columns the person has collapsed, in no particular order; save them to restore
+the board later with `setCollapsedIds`. Keys that `Ids` cannot read back are left out.
+-}
+collapsedIds : Ids columnId -> State -> List columnId
+collapsedIds columnIds (State state) =
+    Set.toList state.collapsed |> List.filterMap (Ids.fromKey columnIds)
+
+
+{-| Collapses exactly these columns and expands every other one. Use it with `init` to
+start a board with finished stages folded away, or to restore a saved layout. An id that
+is not on the board does nothing. A column holding the card being moved is drawn open
+until the move ends.
+-}
+setCollapsedIds : Ids columnId -> List columnId -> State -> State
+setCollapsedIds columnIds values (State state) =
+    State { state | collapsed = Set.fromList (List.map (Ids.toKey columnIds) values) }
 
 
 {-| Internal move controls. Route every message through `update`.
@@ -227,6 +276,8 @@ type Msg
     | Commit Snapshot
     | Cancel
     | Leave
+    | Toggle String
+    | ShowMore String Int String
     | NoOp
 
 
@@ -268,6 +319,16 @@ takeWhile keep items =
 handleId : String -> String -> String
 handleId domId key =
     domId ++ "-move-" ++ Internal.percentEncode key
+
+
+toggleId : String -> String -> String
+toggleId domId key =
+    domId ++ "-toggle-" ++ Internal.percentEncode key
+
+
+moreId : String -> String -> String
+moreId domId key =
+    domId ++ "-more-" ++ Internal.percentEncode key
 
 
 {-| Changes only the proposal until confirmation, then records one request and
@@ -329,6 +390,32 @@ update msg (State state) =
 
                 Nothing ->
                     quiet state
+
+        Toggle key ->
+            if Maybe.map .source state.session == Just key then
+                -- The moving card's column stays open until the move ends.
+                quiet state
+
+            else
+                ( State
+                    { state
+                        | collapsed =
+                            if Set.member key state.collapsed then
+                                Set.remove key state.collapsed
+
+                            else
+                                Set.insert key state.collapsed
+                    }
+                  -- The strip and the open header draw the button with the same id.
+                , Internal.focus (toggleId state.id key) NoOp
+                )
+
+        ShowMore key drawn focusId ->
+            -- The view picks the focus target: the first new card's move button when it can
+            -- take focus, else this button while more remain, else the board.
+            ( State { state | shown = Dict.insert key (drawn + pageSize) state.shown, note = Revealed key (drawn + pageSize) }
+            , Internal.focusFirst [ focusId, state.id ] NoOp
+            )
 
         NoOp ->
             quiet state
@@ -412,7 +499,8 @@ update msg (State state) =
 
                                     else
                                         ( State { state | session = Nothing, serial = state.serial + 1, last = Just session, note = Submitted session.title session.target (session.position + 1) }
-                                        , Internal.focusFirst [ handleId state.id session.card, state.id ] NoOp
+                                          -- A card moved into a collapsed column has no button: its column's has.
+                                        , Internal.focusFirst [ handleId state.id session.card, toggleId state.id session.target, state.id ] NoOp
                                         )
 
                                 Nothing ->
@@ -423,7 +511,8 @@ update msg (State state) =
 
 
 {-| Restores focus after an asynchronous server answer moves a card. Map the command
-with the same message constructor used for `update`.
+with the same message constructor used for `update`. When the card is in a collapsed
+column, focus goes to the board itself.
 -}
 focusCard : Ids cardId -> cardId -> State -> Cmd Msg
 focusCard ids value (State state) =
@@ -735,6 +824,30 @@ view toMsg attributes data (State state) =
                 Changed ->
                     problemText c.locale BoardChanged
 
+                Revealed key drawn ->
+                    let
+                        total =
+                            Remote.toMaybe data.columns
+                                |> Maybe.withDefault []
+                                |> List.filterMap
+                                    (\(Column col) ->
+                                        if Ids.toKey data.columnIds col.id == key then
+                                            Just (List.length col.cards)
+
+                                        else
+                                            Nothing
+                                    )
+                                |> List.head
+                                |> Maybe.withDefault 0
+                    in
+                    pick "Showing " "Viser "
+                        ++ number (min drawn total)
+                        ++ pick " of " " av "
+                        ++ number total
+                        ++ pick " cards in " " kort i "
+                        ++ stageName key
+                        ++ "."
+
         -- What the always-drawn alert says: the board is not valid, or the board changed under
         -- a move in progress. Empty text while there is nothing to say (or no board yet).
         boardAlert =
@@ -871,6 +984,62 @@ view toMsg attributes data (State state) =
                         full =
                             col.limit |> Maybe.map (\maximum -> count >= maximum) |> Maybe.withDefault False
 
+                        holdsMoving =
+                            Maybe.map .source state.session == Just colKey
+
+                        collapsedNow =
+                            Set.member colKey state.collapsed && not holdsMoving
+
+                        countText =
+                            [ Html.text (number count ++ (col.limit |> Maybe.map (\cap -> " / " ++ number cap) |> Maybe.withDefault ""))
+                            , Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (pick " cards" " kort") ]
+                            ]
+
+                        -- The card being moved and the last moved card are always drawn, so
+                        -- their move buttons exist for the keyboard and for focus after a move.
+                        pinned =
+                            [ Maybe.map .card state.session, Maybe.map .card state.last ] |> List.filterMap identity
+
+                        pinnedEnd =
+                            col.cards
+                                |> List.indexedMap (\index card -> ( index, Ids.toKey data.cardIds (data.cardId card) ))
+                                |> List.filter (\( _, key ) -> List.member key pinned)
+                                |> List.map (Tuple.first >> (+) 1)
+                                |> List.maximum
+                                |> Maybe.withDefault 0
+
+                        drawn =
+                            min count (max pinnedEnd (Dict.get colKey state.shown |> Maybe.withDefault pageSize))
+
+                        hidden =
+                            count - drawn
+
+                        showMore =
+                            if hidden > 0 then
+                                let
+                                    firstNew =
+                                        col.cards |> List.drop drawn |> List.head |> Maybe.map (data.cardId >> Ids.toKey data.cardIds) |> Maybe.withDefault ""
+
+                                    focusId =
+                                        if good && available then
+                                            handleId state.id firstNew
+
+                                        else if hidden > pageSize then
+                                            moreId state.id colKey
+
+                                        else
+                                            state.id
+                                in
+                                Html.div [ Internal.cls [ "klar-kanban__more" ] ]
+                                    [ Button.view [ Button.small, Button.id (moreId state.id colKey), Button.onClick (toMsg (ShowMore colKey drawn focusId)) ]
+                                        (pick "Show " "Vis " ++ number (min pageSize hidden) ++ pick " more" " til")
+                                    , Html.span [ Internal.cls [ "klar-kanban__hidden" ] ]
+                                        [ Html.text (number drawn ++ pick " of " " av " ++ number count ++ pick " shown" " vist") ]
+                                    ]
+
+                            else
+                                Html.text ""
+
                         drawCard index card =
                             let
                                 key =
@@ -973,25 +1142,55 @@ view toMsg attributes data (State state) =
 
                       else
                         colKey ++ "-duplicate-" ++ String.fromInt columnIndex
-                    , Html.section [ Internal.cls [ "klar-kanban__column" ], Attr.attribute "aria-labelledby" titleId ]
-                        [ Html.header [ Internal.cls [ "klar-kanban__column-head" ] ]
-                            [ Internal.heading c.headingLevel [ Attr.id titleId ] [ Html.text col.title ]
-                            , Html.span [ Internal.classes [ ( "klar-kanban__count", True ), ( "klar-kanban__count--full", full ) ] ]
-                                [ Html.text (number count ++ (col.limit |> Maybe.map (\cap -> " / " ++ number cap) |> Maybe.withDefault ""))
-                                , Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (pick " cards" " kort") ]
+                    , if collapsedNow then
+                        -- A narrow strip: the heading holds the one button, named by the title and count.
+                        Html.section [ Internal.classes [ ( "klar-kanban__column", True ), ( "klar-kanban__column--collapsed", True ) ], Attr.attribute "aria-labelledby" titleId ]
+                            [ Internal.heading c.headingLevel
+                                [ Attr.id titleId, Internal.cls [ "klar-kanban__strip-heading" ] ]
+                                [ Html.button
+                                    [ Attr.type_ "button"
+                                    , Attr.id (toggleId state.id colKey)
+                                    , Internal.cls [ "klar-kanban__strip" ]
+                                    , Attr.attribute "aria-expanded" "false"
+                                    , Attr.title (pick "Expand stage" "Vis kolonnen")
+                                    , Events.onClick (toMsg (Toggle colKey))
+                                    ]
+                                    [ Icon.view Icon.chevronRight
+                                    , Html.span [ Internal.cls [ "klar-kanban__strip-title" ] ] [ Html.text col.title ]
+                                    , Html.span [ Internal.classes [ ( "klar-kanban__count", True ), ( "klar-kanban__count--full", full ) ] ] countText
+                                    ]
                                 ]
                             ]
-                        , if full then
-                            Html.p [ Internal.cls [ "klar-kanban__limit" ] ] [ Html.text (pick "WIP limit reached" "Grensen for pågående arbeid er nådd") ]
 
-                          else
-                            Html.text ""
-                        , if List.isEmpty col.cards then
-                            Html.p [ Internal.cls [ "klar-kanban__empty" ] ] [ Html.text (pick "No cards" "Ingen kort") ]
+                      else
+                        Html.section [ Internal.cls [ "klar-kanban__column" ], Attr.attribute "aria-labelledby" titleId ]
+                            [ Html.header [ Internal.cls [ "klar-kanban__column-head" ] ]
+                                [ Internal.heading c.headingLevel [ Attr.id titleId ] [ Html.text col.title ]
+                                , Html.span [ Internal.classes [ ( "klar-kanban__count", True ), ( "klar-kanban__count--full", full ) ] ] countText
+                                , Html.button
+                                    [ Attr.type_ "button"
+                                    , Attr.id (toggleId state.id colKey)
+                                    , Internal.cls [ "klar-kanban__toggle" ]
+                                    , Attr.attribute "aria-expanded" "true"
+                                    , Attr.attribute "aria-label" col.title
+                                    , Attr.title (pick "Collapse stage" "Fold sammen kolonnen")
+                                    , Attr.disabled holdsMoving
+                                    , Events.onClick (toMsg (Toggle colKey))
+                                    ]
+                                    [ Icon.view Icon.chevronLeft ]
+                                ]
+                            , if full then
+                                Html.p [ Internal.cls [ "klar-kanban__limit" ] ] [ Html.text (pick "WIP limit reached" "Grensen for pågående arbeid er nådd") ]
 
-                          else
-                            Keyed.ol [ Internal.cls [ "klar-kanban__cards" ] ] (List.indexedMap drawCard col.cards)
-                        ]
+                              else
+                                Html.text ""
+                            , if List.isEmpty col.cards then
+                                Html.p [ Internal.cls [ "klar-kanban__empty" ] ] [ Html.text (pick "No cards" "Ingen kort") ]
+
+                              else
+                                Keyed.ol [ Internal.cls [ "klar-kanban__cards" ] ] (List.indexedMap drawCard (List.take drawn col.cards))
+                            , showMore
+                            ]
                     )
             in
             Html.div []

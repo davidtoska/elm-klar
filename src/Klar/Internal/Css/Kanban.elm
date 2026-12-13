@@ -10,19 +10,29 @@ css =
 .klar-kanban { min-inline-size: 0; color: var(--klar-text); font-size: var(--klar-text-sm); }
 .klar-kanban__help { margin: 0 0 var(--klar-space-3); color: var(--klar-text-secondary); font-size: var(--klar-text-xs); line-height: var(--klar-leading); }
 .klar-kanban__columns {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(min(100%, 16rem), 1fr);
-  align-items: start;
+  display: flex;
+  align-items: flex-start;
   gap: var(--klar-space-3);
   overflow-x: auto;
   padding-block-end: var(--klar-space-2);
   min-inline-size: 0;
 }
 .klar-kanban__columns:focus-visible { outline: 2px solid var(--klar-focus-color); outline-offset: 2px; }
-.klar-kanban__column { min-inline-size: 0; border: 1px solid var(--klar-border); border-radius: var(--klar-radius-lg); background: var(--klar-surface-subtle); }
+.klar-kanban__column { flex: 1 0 min(100%, 16rem); min-inline-size: 0; border: 1px solid var(--klar-border); border-radius: var(--klar-radius-lg); background: var(--klar-surface-subtle); }
 .klar-kanban__column-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--klar-space-2); padding: var(--klar-space-3); border-block-end: 1px solid var(--klar-border); }
-.klar-kanban__column-head > :first-child { margin: 0; font-size: var(--klar-text-sm); font-weight: var(--klar-weight-bold); overflow-wrap: anywhere; }
+.klar-kanban__column-head > :first-child { flex: 1 1 auto; min-inline-size: 0; margin: 0; font-size: var(--klar-text-sm); font-weight: var(--klar-weight-bold); overflow-wrap: anywhere; }
+.klar-kanban__toggle { display: inline-flex; flex: none; align-self: center; align-items: center; justify-content: center; min-inline-size: var(--klar-control-sm); min-block-size: var(--klar-control-sm); padding: 0; border: 0; border-radius: var(--klar-radius); background: transparent; color: var(--klar-text-secondary); cursor: pointer; }
+.klar-kanban__toggle:disabled { color: var(--klar-text-disabled); cursor: default; }
+.klar-kanban__column--collapsed { flex: none; inline-size: auto; }
+.klar-kanban__strip-heading { margin: 0; font-size: var(--klar-text-sm); font-weight: var(--klar-weight-bold); }
+.klar-kanban__strip { display: flex; flex-direction: column; align-items: center; gap: var(--klar-space-2); min-inline-size: var(--klar-control-lg); min-block-size: 12rem; padding: var(--klar-space-3) var(--klar-space-2); border: 0; border-radius: var(--klar-radius-lg); background: transparent; color: var(--klar-text); font: inherit; cursor: pointer; }
+.klar-kanban__strip-title { writing-mode: vertical-rl; max-block-size: 20rem; overflow-wrap: anywhere; }
+.klar-kanban__strip > .klar-kanban__count { writing-mode: horizontal-tb; }
+@media (hover: hover) {
+  .klar-kanban__toggle:hover:not(:disabled), .klar-kanban__strip:hover { background: var(--klar-surface-hover); color: var(--klar-text); }
+}
+.klar-kanban__more { display: flex; align-items: center; flex-wrap: wrap; gap: var(--klar-space-2); padding: 0 var(--klar-space-2) var(--klar-space-2); }
+.klar-kanban__hidden { color: var(--klar-text-secondary); font-size: var(--klar-text-xs); font-variant-numeric: tabular-nums; }
 .klar-kanban__count { flex: none; font-family: var(--klar-font-mono); color: var(--klar-text-secondary); font-variant-numeric: tabular-nums; }
 .klar-kanban__count--full { color: var(--klar-amber-700); font-weight: var(--klar-weight-bold); }
 .klar-kanban__limit { margin: 0; padding: var(--klar-space-2) var(--klar-space-3); background: var(--klar-amber-50); color: var(--klar-amber-700); font-size: var(--klar-text-xs); }

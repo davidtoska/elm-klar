@@ -80,6 +80,7 @@ type Msg
     = BoardMsg Kanban.Msg
     | Mode Mode
     | Reset
+    | ManyOrders
     | Retry
     | Open OrderId
     | NoOp
@@ -101,6 +102,21 @@ initialColumns =
       in
       Kanban.limit 1 |> Maybe.map (\maximum -> Kanban.withLimit maximum col) |> Maybe.withDefault col
     , Kanban.column Dispatched "Dispatched" []
+    ]
+
+
+{-| A dense board: 140 waiting orders (more than two pages of 50) and a finished stage
+that starts collapsed.
+-}
+manyColumns : List (Kanban.Column Stage Order)
+manyColumns =
+    let
+        order n =
+            { id = OrderId n, number = "ORD-" ++ String.fromInt n, customer = "Customer " ++ String.fromInt (modBy 17 n + 1), summary = String.fromInt (modBy 9 n + 1) ++ " lines" }
+    in
+    [ Kanban.column Waiting "Waiting" (List.map order (List.range 2001 2140))
+    , Kanban.column Picking "Picking" (List.map order (List.range 2141 2146))
+    , Kanban.column Dispatched "Dispatched" (List.map order (List.range 2147 2210))
     ]
 
 
@@ -134,6 +150,17 @@ update msg model =
 
         Reset ->
             init
+
+        ManyOrders ->
+            ( { model
+                | board = Kanban.init "dispatch-board" |> Kanban.setCollapsedIds stageIds [ Dispatched ]
+                , columns = manyColumns
+                , mode = Data
+                , issue = Nothing
+                , lastMove = Nothing
+              }
+            , Cmd.none
+            )
 
         Retry ->
             ( { model | mode = Data }, Klar.focus "dispatch-board" NoOp )
@@ -170,11 +197,13 @@ remote model =
 view : Config.Config -> Settings -> Locale -> Model -> Html Msg
 view playground settings locale model =
     Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
-        [ Text.paragraph "Move orders between stages without dragging. Picking is deliberately full; arrow navigation skips that stage, while the empty Dispatched stage is available. A move stays a proposal until you confirm it."
+        [ Text.paragraph "Move orders between stages without dragging. Picking is deliberately full; arrow navigation skips that stage, while the empty Dispatched stage is available. A move stays a proposal until you confirm it. Many orders loads 210 orders: Waiting shows 50 at a time, and Dispatched starts collapsed, yet stays a destination for moves."
         , Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "wrap" Layout.wrap, Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
             (List.map (\( title, mode ) -> Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "pressed" (Button.pressed (model.mode == mode)), Config.keep playground "Button" "onClick" (Button.onClick (Mode mode)) ])) title)
                 [ ( "Data", Data ), ( "Loading", Loading ), ( "Failure", Failure ), ( "Refreshing", Refreshing ), ( "Old data", Stale ), ( "No stages", Empty ) ]
-                ++ [ Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "onClick" (Button.onClick Reset) ])) "Reset board" ]
+                ++ [ Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "onClick" (Button.onClick ManyOrders) ])) "Many orders"
+                   , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "onClick" (Button.onClick Reset) ])) "Reset board"
+                   ]
             )
         , Kanban.view BoardMsg
             (Options.klarKanban playground (List.concat [ Config.keep playground "Kanban" "settings" (Kanban.settings (Settings.withLocale locale settings)), Config.keep playground "Kanban" "onRetry" (Kanban.onRetry Retry), Config.keep playground "Kanban" "onOpen" (Kanban.onOpen Open) ]))
