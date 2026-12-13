@@ -78,10 +78,12 @@ after removing a row use `focusNext`, which goes to the neighbouring row. The vi
 "Clear selection" action restores focus to its file chooser; the pure `clear`
 function does not move focus.
 
-**Totals and announcements.** The summary bar is plain text: counts per status, the
+**Totals and announcements.** The summary bar is text: counts per status, the
 bytes sent of the bytes expected ("12 MB of 40 MB"; rows with unknown, zero or invalid
 totals are left out, and nothing is said when no bytes are expected) and, when
-staging has rejected files, "2 rejected". A transferring row also shows its percent,
+staging has rejected files, "2 rejected". When bytes are expected, an overall
+progress bar (`role="progressbar"`, `aria-valuenow`, `aria-valuemin`, `aria-valuemax`
+and `aria-valuetext` "12 MB of 40 MB") sits below the text. A transferring row also shows its percent,
 rounded down, so 1199 of 1200 bytes never reads 100%. The queue has exactly one
 live region (`role="status"`, hidden from sight, always in the page). It says the
 latest failure (and how many more), else an invalid progress report, else that all
@@ -653,6 +655,23 @@ view toMsg attributes data ((State state) as staging) =
             (pick "File rules changed. Clear the selection and choose files again before adding them." "Filreglene er endret. Tøm utvalget og velg filene på nytt før du legger dem til.")
         , Html.div [ Internal.cls [ "klar-upload-queue__bar" ] ]
             [ Html.span [] [ Html.text summary ]
+            , case byteTotals data.uploads of
+                Just ( sent, total ) ->
+                    Html.progress
+                        [ Internal.cls [ "klar-upload-queue__progress", "klar-upload-queue__progress--total" ]
+                        , Attr.attribute "role" "progressbar"
+                        , Attr.attribute "aria-label" (pick "All files" "Alle filer")
+                        , Attr.attribute "aria-valuetext" (Format.bytes c.locale sent ++ pick " of " " av " ++ Format.bytes c.locale total)
+                        , Attr.value (String.fromInt sent)
+                        , Attr.max (String.fromInt total)
+                        , Attr.attribute "aria-valuenow" (String.fromInt sent)
+                        , Attr.attribute "aria-valuemin" "0"
+                        , Attr.attribute "aria-valuemax" (String.fromInt total)
+                        ]
+                        []
+
+                Nothing ->
+                    Html.text ""
             , case c.onStartAll of
                 Just handler ->
                     Button.view [ Button.small, Button.disabled (c.disabled || ambiguousIds || List.isEmpty pendingIds), Button.onClick (handler pendingIds) ] (pick "Start pending files" "Start ventende filer")

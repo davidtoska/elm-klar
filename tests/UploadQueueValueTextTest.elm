@@ -31,6 +31,7 @@ bar status =
         }
         (Upload.init "uploads")
         |> Query.fromHtml
+        |> Query.find [ S.class "klar-upload-queue__item" ]
         |> Query.find [ S.tag "progress" ]
 
 
@@ -45,6 +46,7 @@ english status =
         }
         (Upload.init "uploads")
         |> Query.fromHtml
+        |> Query.find [ S.class "klar-upload-queue__item" ]
         |> Query.find [ S.tag "progress" ]
 
 

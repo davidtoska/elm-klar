@@ -1169,6 +1169,8 @@ css =
   border-color: var(--klar-primary);
   /* A cue that is not only colour: the dashed edge turns solid and doubles. */
   border-style: solid;
+  border-width: 2px;
+  padding: calc(var(--klar-space-5) - 1px) calc(var(--klar-space-4) - 1px);
   outline: 2px solid var(--klar-primary);
   outline-offset: -3px;
 }

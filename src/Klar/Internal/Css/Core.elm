@@ -972,6 +972,29 @@ css =
   color: var(--klar-danger);
 }
 
+/* A small decorative error mark before the message (Carbon/Spectrum): a ring with
+   an exclamation point, drawn with currentColor, so it follows the danger colour
+   and takes the system text colour in forced-colors mode. The message is words;
+   the mark is not read (generated content, no element). The empty wrapper has
+   no text, so no mark is drawn for it. */
+.klar-field__error:not(:empty)::before {
+  content: "!";
+  content: "!" / "";
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  inline-size: 1.15em;
+  block-size: 1.15em;
+  margin-inline-end: var(--klar-space-1h);
+  border: 1.5px solid currentColor;
+  border-radius: var(--klar-radius-full);
+  font-size: 0.8em;
+  font-weight: var(--klar-weight-bold);
+  line-height: 1;
+  vertical-align: -0.1em;
+}
+
 /* ---- Text input (also the shell for select triggers etc.) ------------ */
 
 .klar-input {

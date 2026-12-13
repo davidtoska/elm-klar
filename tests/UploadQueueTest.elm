@@ -103,6 +103,11 @@ pick attributes incoming state =
             )
 
 
+rowProgress : Query.Single Msg -> Query.Single Msg
+rowProgress =
+    Query.find [ S.class "klar-upload-queue__item" ] >> Query.find [ S.tag "progress" ]
+
+
 suite : Test
 suite =
     describe "Klar.UploadQueue"
@@ -274,7 +279,7 @@ suite =
             [ test "near-complete bytes retain the real denominator" <|
                 \_ ->
                     shown [] (Upload.transferring { sent = 1199, total = Just 1200 })
-                        |> Query.find [ S.tag "progress" ]
+                        |> rowProgress
                         |> Expect.all
                             [ Query.has [ S.attribute (Attr.attribute "aria-valuenow" "1199") ]
                             , Query.has [ S.attribute (Attr.attribute "aria-valuemax" "1200") ]
@@ -286,13 +291,13 @@ suite =
                             [ Query.has [ S.text "Waiting for confirmation" ], Query.hasNot [ S.text "Completed" ] ]
             , test "unknown totals are indeterminate" <|
                 \_ ->
-                    shown [] (Upload.transferring { sent = 12, total = Nothing }) |> Query.find [ S.tag "progress" ] |> Query.hasNot [ S.attribute (Attr.attribute "aria-valuenow" "12") ]
+                    shown [] (Upload.transferring { sent = 12, total = Nothing }) |> rowProgress |> Query.hasNot [ S.attribute (Attr.attribute "aria-valuenow" "12") ]
             , test "zero-byte files wait for confirmation without a false percentage" <|
                 \_ ->
                     shown [] (Upload.transferring { sent = 0, total = Just 0 })
                         |> Expect.all
                             [ Query.has [ S.text "Waiting for confirmation" ]
-                            , Query.find [ S.tag "progress" ] >> Query.hasNot [ S.attribute (Attr.attribute "aria-valuenow" "0") ]
+                            , rowProgress >> Query.hasNot [ S.attribute (Attr.attribute "aria-valuenow" "0") ]
                             ]
             , test "negative sent bytes are reported, not clamped" <|
                 \_ ->
@@ -307,7 +312,7 @@ suite =
                     shown [] (Upload.transferring { sent = 0, total = Just -1 }) |> Query.has [ S.text "Invalid progress report" ]
             , test "the progressbar has a file-specific name" <|
                 \_ ->
-                    shown [] (Upload.transferring { sent = 1, total = Just 3 }) |> Query.find [ S.tag "progress" ] |> Query.has [ S.attribute (Attr.attribute "aria-label" "Bytes sent: order.pdf") ]
+                    shown [] (Upload.transferring { sent = 1, total = Just 3 }) |> rowProgress |> Query.has [ S.attribute (Attr.attribute "aria-label" "Bytes sent: order.pdf") ]
             , test "a determinate row shows its percent, rounded down" <|
                 \_ ->
                     shown [] (Upload.transferring { sent = 1199, total = Just 1200 }) |> Expect.all [ Query.has [ S.text "99%" ], Query.hasNot [ S.text "100%" ] ]
