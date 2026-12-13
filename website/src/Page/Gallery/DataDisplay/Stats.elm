@@ -29,6 +29,7 @@ import Showcase.Options as Options
 type alias Model =
     { shipments : Remote Int
     , clicks : Int
+    , retryingOld : Bool
     }
 
 
@@ -38,12 +39,15 @@ type Msg
     | Focused
     | Loaded (Result Problem Int)
     | Clicked
+    | RetryOld
+    | RetryOldDone
 
 
 init : Model
 init =
     { shipments = Remote.Failed (Remote.problem Remote.timeout)
     , clicks = 0
+    , retryingOld = False
     }
 
 
@@ -72,6 +76,12 @@ update failing msg model =
 
         Clicked ->
             ( { model | clicks = model.clicks + 1 }, Cmd.none )
+
+        RetryOld ->
+            ( { model | retryingOld = True }, Pretend.later RetryOldDone )
+
+        RetryOldDone ->
+            ( { model | retryingOld = False }, Cmd.none )
 
 
 
@@ -275,6 +285,39 @@ Stat.view [ Stat.label "Perfect orders", Stat.value "96.2%", Stat.deltaPoints 1.
                             )
                         )
                     ]
+                ]
+            )
+        , Doc.configuredExample playground
+            [ "Stat" ]
+            { title = "Refreshing and old figures"
+            , description = Just "Left: the figure stays while a new one is on its way. Right: the last refresh failed, so the figure stays, marked as old with the time and “Try again”, which refreshes for a moment and fails again."
+            , code = Just """-- Remote.refresh model.shipments, or Remote.refreshWith model.shipments (Err problem) now
+Stat.view
+    [ Stat.label "Shipments today"
+    , Stat.onRetry RetryTile
+    , Stat.remote model.shipments (\\n -> [ Stat.int n ])
+    ]"""
+            }
+            (Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 220), Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
+                [ Stat.view
+                    (Options.klarStat playground
+                        (List.concat
+                            [ Config.keep playground "Stat" "label" (Stat.label "Refreshing")
+                            , Config.keep playground "Stat" "remote" (Stat.remote (Pretend.refreshing 1284) (\n -> [ Stat.int n, Stat.delta 2.4 ]))
+                            , Config.keep playground "Stat" "settings" (Stat.settings (Settings.withLocale locale Settings.default))
+                            ]
+                        )
+                    )
+                , Stat.view
+                    (Options.klarStat playground
+                        (List.concat
+                            [ Config.keep playground "Stat" "label" (Stat.label "Old data")
+                            , Config.keep playground "Stat" "onRetry" (Stat.onRetry RetryOld)
+                            , Config.keep playground "Stat" "remote" (Stat.remote (Pretend.old model.retryingOld 1284) (\n -> [ Stat.int n, Stat.delta 2.4 ]))
+                            , Config.keep playground "Stat" "settings" (Stat.settings (Settings.withLocale locale Settings.default))
+                            ]
+                        )
+                    )
                 ]
             )
         , Doc.configuredExample playground

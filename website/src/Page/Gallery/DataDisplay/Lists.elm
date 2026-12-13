@@ -342,6 +342,23 @@ view playground locale model =
                     (Remote.Loaded [])
                 ]
             )
+        , Doc.configuredExample playground
+            [ "ListItem" ]
+            { title = "Refreshing and old list"
+            , description = Just "Left: the list stays on the screen while a new copy is on its way. Right: the last refresh failed, so the same rows stay, marked as old with the time and “Try again”, which refreshes for a moment and fails again."
+            , code = Just """-- Remote.refresh model.orders, or Remote.refreshWith model.orders (Err problem) now
+ListItem.viewRemote [ ListItem.bordered, ListItem.onRetry Reload ]
+    (Remote.map (List.map (\\order -> ( order.id, viewOrder order ))) model.orders)"""
+            }
+            (Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 280), Config.keep playground "Layout" "gap" (Layout.gap 4) ]))
+                [ ListItem.viewRemote
+                    [ ListItem.bordered, ListItem.ariaLabel "Orders, refreshing", ListItem.settings (Settings.withLocale locale Settings.default) ]
+                    (Remote.map (List.map (keyed (plainRow playground locale model.selected))) (Pretend.refreshing (ofPriority High 3)))
+                , ListItem.viewRemote
+                    [ ListItem.bordered, ListItem.ariaLabel "Orders, old", ListItem.onRetry Retry, ListItem.settings (Settings.withLocale locale Settings.default) ]
+                    (Remote.map (List.map (keyed (plainRow playground locale model.selected))) (Pretend.old model.retrying (ofPriority High 3)))
+                ]
+            )
         ]
 
 

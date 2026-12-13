@@ -214,6 +214,23 @@ Timeline.viewRemote [ Timeline.onRetry Reload, Timeline.id "history" ]
                     (Pretend.down locale model.retrying)
                 ]
             )
+        , Doc.configuredExample playground
+            [ "Timeline" ]
+            { title = "Refreshing and old history"
+            , description = Just "Left: the events stay on the screen while new ones are on their way. Right: the last refresh failed, so the events stay, marked as old with the time and “Try again”, which refreshes for a moment and fails again."
+            , code = Just """-- Remote.refresh model.history, or Remote.refreshWith model.history (Err problem) now
+Timeline.viewRemote [ Timeline.onRetry Reload, Timeline.id "history" ]
+    (Remote.map (List.map toEvent) model.history)"""
+            }
+            (Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 300), Config.keep playground "Layout" "gap" (Layout.gap 6) ]))
+                [ Timeline.viewRemote
+                    (Timeline.ariaLabel "Order log, refreshing" :: common)
+                    (Pretend.refreshing (List.take 3 (orderEvents playground)))
+                , Timeline.viewRemote
+                    (Timeline.ariaLabel "Order log, old" :: Timeline.onRetry Retry :: common)
+                    (Pretend.old model.retrying (List.take 3 (orderEvents playground)))
+                ]
+            )
         ]
 
 

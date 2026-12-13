@@ -191,6 +191,7 @@ view playground locale model =
         , ordersExample playground locale model
         , windowedExample playground locale model
         , statesExample playground locale model
+        , oldTreesExample playground locale model
         ]
 
 
@@ -440,6 +441,39 @@ statesExample playground locale model =
                 (Options.klarTree playground (List.concat [ Config.keep playground "Tree" "emptyState" (Tree.emptyState (Options.klarEmptyState playground (List.concat [ Config.keep playground "EmptyState" "title" (EmptyState.title "No warehouses registered") ]))), Config.keep playground "Tree" "settings" (Tree.settings (Settings.withLocale locale Settings.default)) ]))
                 (Tree.init "tree-empty")
                 (Remote.Loaded [])
+            ]
+        )
+
+
+oldTreesExample : Config.Config -> Locale -> Model -> Html Msg
+oldTreesExample playground locale model =
+    let
+        nodes =
+            [ Tree.branch Ids.string "rtm" "Rotterdam Hub" [ Tree.leaf Ids.string "rtm-a1" "Bay A1" |> Tree.withCount 28 ]
+            , Tree.branch Ids.string "ant" "Antwerp" [ Tree.leaf Ids.string "ant-b2" "Bay B2" |> Tree.withCount 12 ]
+            ]
+
+        settings =
+            Config.keep playground "Tree" "settings" (Tree.settings (Settings.withLocale locale Settings.default))
+
+        expanded id =
+            Tree.init id |> Tree.setExpandedIds Ids.string [ "rtm", "ant" ]
+    in
+    Doc.configuredExample playground
+        [ "Tree", "Remote" ]
+        { title = "Refreshing and old tree"
+        , description = Just "Left: the tree stays on the screen, with what is open, while a new copy is on its way. Right: the last refresh failed, so the tree stays, marked as old with the time and “Try again”, which refreshes for a moment and fails again."
+        , code = Just "-- Remote.refresh model.nodes, or Remote.refreshWith model.nodes (Err problem) now\nTree.viewRemote TreeMsg [ Tree.onRetry Reload ] model.tree model.nodes"
+        }
+        (Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 280), Config.keep playground "Layout" "gap" (Layout.gap 5) ]))
+            [ Tree.viewRemote StateMsg
+                (Options.klarTree playground (List.concat [ Config.keep playground "Tree" "ariaLabel" (Tree.ariaLabel "Warehouses, refreshing"), settings ]))
+                (expanded "tree-refreshing")
+                (Pretend.refreshing nodes)
+            , Tree.viewRemote StateMsg
+                (Options.klarTree playground (List.concat [ Config.keep playground "Tree" "ariaLabel" (Tree.ariaLabel "Warehouses, old"), Config.keep playground "Tree" "onRetry" (Tree.onRetry Retry), settings ]))
+                (expanded "tree-old")
+                (Pretend.old model.retrying nodes)
             ]
         )
 
