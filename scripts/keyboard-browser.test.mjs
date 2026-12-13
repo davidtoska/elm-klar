@@ -1,0 +1,114 @@
+// Keyboard regression test for menus, with real key events (CDP Input.dispatchKeyEvent).
+// elm/json compares two Decode.oneOf decoders as equal whatever they contain, so Elm kept
+// the keydown handler of the first view of a Menu: Enter on any highlighted item ran the
+// item that was highlighted when the menu opened (the Table column menu ran "Sort ascending").
+// Klar.Internal.Event now renews the decoder on every view; this test keeps it that way.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { browser } from './lib/browser.mjs';
+
+const site = fileURLToPath(new URL('../website/', import.meta.url));
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml' };
+
+function serve() {
+  const server = http.createServer((request, response) => {
+    const name = new URL(request.url, 'http://localhost').pathname;
+    const file = path.join(site, name === '/' ? 'index.html' : name);
+    if (!file.startsWith(site) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { response.writeHead(404); response.end(); return; }
+    response.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+    response.end(fs.readFileSync(file));
+  });
+  return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server)));
+}
+
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function frames(b) { await b.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 150))))'); }
+
+// The harness key() has no Space, so Space is sent here the same way: real CDP key events.
+async function space(b) {
+  await b.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ', unmodifiedText: ' ' });
+  await b.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+  await frames(b);
+}
+async function press(b, key, times = 1) {
+  for (let i = 0; i < times; i++) { await b.key(key); await frames(b); }
+}
+
+const table = 'resizable-orders-colmenu';
+const headers = '[...document.querySelectorAll(\'[aria-label="Orders with resizable columns"] th\')].map(e => e.textContent.trim())';
+
+async function openTable(b, base) {
+  await b.navigate('about:blank');
+  await b.navigate(base + '/#/components/table');
+  await b.wait(`!!document.querySelector("#${table}-email-trigger")`);
+  await frames(b);
+}
+async function openMenu(b, id) {
+  await b.evaluate(`document.getElementById(${JSON.stringify(id)}).scrollIntoView({block: 'center'}); document.getElementById(${JSON.stringify(id)}).focus()`);
+  await frames(b);
+  assert.equal(await b.evaluate('document.activeElement.id'), id, 'the trigger has focus');
+  await press(b, 'Enter');
+  await b.wait(`!!document.querySelector('[role=menu]') && document.activeElement.getAttribute('role') === 'menu'`, 'the menu popup has focus');
+  assert.equal(await b.evaluate('document.activeElement.getAttribute("aria-activedescendant")'), `${table}-email-item-0`);
+}
+
+test('menus run the highlighted item on the keyboard, not the first one', { timeout: 180000 }, async t => {
+  const server = await serve();
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const b = await browser();
+  t.after(() => b.close());
+
+  await t.test('Table column menu: ArrowDown x3 + Enter moves the column right, it does not sort', async () => {
+    await openTable(b, base);
+    await openMenu(b, `${table}-email-trigger`);
+    await press(b, 'ArrowDown', 3);
+    assert.equal(await b.evaluate('document.activeElement.getAttribute("aria-activedescendant")'), `${table}-email-item-3`);
+    await press(b, 'Enter');
+    await b.wait(`${headers}.join() === 'Order,Customer,City,Email,Status,Total'`, 'Email moved after City');
+    assert.equal(await b.evaluate('[...document.querySelectorAll(\'[aria-label="Orders with resizable columns"] th[aria-sort]\')].filter(e => /^(ascending|descending)$/.test(e.getAttribute("aria-sort"))).length'), 0, 'no column is sorted');
+    assert.equal(await b.evaluate('document.activeElement.id'), `${table}-email-trigger`, 'focus returns to the Email trigger');
+  });
+
+  await t.test('Table column menu: ArrowDown + Space sorts descending', async () => {
+    await openTable(b, base);
+    await openMenu(b, `${table}-email-trigger`);
+    await press(b, 'ArrowDown');
+    await space(b);
+    await b.wait(`(() => { const h = [...document.querySelectorAll('[aria-label="Orders with resizable columns"] th')].find(e => e.textContent.trim() === 'Email'); return h && h.getAttribute('aria-sort') === 'descending'; })()`, 'Email sorted descending');
+    assert.deepEqual(await b.evaluate(headers), ['Order', 'Customer', 'Email', 'City', 'Status', 'Total']);
+  });
+
+  await t.test('Table column menu: ArrowDown x4 + Enter hides the column', async () => {
+    await openTable(b, base);
+    await openMenu(b, `${table}-email-trigger`);
+    await press(b, 'ArrowDown', 4);
+    await press(b, 'Enter');
+    await b.wait(`!${headers}.includes('Email')`, 'Email column hidden');
+    assert.deepEqual(await b.evaluate(headers), ['Order', 'Customer', 'City', 'Status', 'Total']);
+    assert.equal(await b.evaluate('document.activeElement.id'), `${table}-city-trigger`, 'focus moves to the City trigger');
+  });
+
+  await t.test('Basics page Actions menu: the second item runs, not the first', async () => {
+    await b.navigate('about:blank');
+    await b.navigate(base + '/#/components/basics');
+    await b.wait('!!document.getElementById("basics-menu-actions-trigger")');
+    await frames(b);
+    await b.evaluate('(() => { const e = document.getElementById("basics-menu-actions-trigger"); e.scrollIntoView({block: "center"}); e.focus(); })()');
+    await frames(b);
+    await press(b, 'Enter');
+    await b.wait('!!document.querySelector("[role=menu]") && document.activeElement.getAttribute("role") === "menu"', 'the menu popup has focus');
+    const first = await b.evaluate('document.activeElement.getAttribute("aria-activedescendant")');
+    await press(b, 'ArrowDown');
+    const second = await b.evaluate('document.activeElement.getAttribute("aria-activedescendant")');
+    assert.notEqual(second, first, 'ArrowDown moved the highlight');
+    await press(b, 'Enter');
+    await b.wait('document.body.innerText.includes("Picked:")', 'an item was picked');
+    const picked = await b.evaluate('(document.body.innerText.match(/Picked: [^\\n]*/) || [""])[0]');
+    assert.equal(picked, 'Picked: Duplicate', 'the highlighted second item runs, not Edit (highlighted at open)');
+  });
+});
