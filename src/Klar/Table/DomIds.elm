@@ -72,3 +72,10 @@ filterInputId tableId colId part =
 resizeDomId : String -> String -> String
 resizeDomId tableId colId =
     tableId ++ "-resize-" ++ Internal.sanitizeId colId
+
+
+{-| The id of a column's header menu.
+-}
+columnMenuDomId : String -> String -> String
+columnMenuDomId tableId colId =
+    tableId ++ "-colmenu-" ++ colId

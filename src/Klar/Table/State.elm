@@ -45,6 +45,7 @@ init tableId =
         , popup = NoPopup
         , optionQuery = ""
         , rowMenu = Nothing
+        , columnMenu = Nothing
         , activeRow = 0
         , scroll = 0
         , widths = Dict.empty

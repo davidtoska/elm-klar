@@ -7,11 +7,13 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode exposing (Decoder)
+import Klar.Button as Button
 import Klar.Checkbox as Checkbox
 import Klar.Icon as Icon
 import Klar.Internal as Internal
+import Klar.Menu as Menu
 import Klar.Table.ColumnLogic exposing (isSortable)
-import Klar.Table.DomIds exposing (resizeDomId)
+import Klar.Table.DomIds exposing (columnMenuDomId, resizeDomId)
 import Klar.Table.HeaderFilters exposing (viewFilterButton)
 import Klar.Table.Identity exposing (lookup)
 import Klar.Table.Layout exposing (PinSide(..), alignClass, currentWidth, gridPart, pinClasses, pinSide, pinStyle, resizeFloor, selectWidth, systemPinStyle, usableFilter)
@@ -227,6 +229,9 @@ viewHeaderCell ctx index col =
 
                 Nothing ->
                     Html.text ""
+
+        menuControl =
+            Internal.viewIf ctx.config.columnMenu (viewColumnMenu ctx index col)
     in
     Html.th
         [ Internal.cls
@@ -254,13 +259,106 @@ viewHeaderCell ctx index col =
         ]
         [ Html.div [ Internal.cls [ "klar-table__heading", alignClass "klar-table__heading" col.align ] ]
             (if col.align == AlignRight then
-                [ filterControl, heading ]
+                [ menuControl, filterControl, heading ]
 
              else
-                [ heading, filterControl ]
+                [ heading, filterControl, menuControl ]
             )
         , Internal.viewIf ctx.config.resizable (viewResizeHandle ctx index col)
         ]
+
+
+{-| The menu of a column's header (`Table.columnMenu`): sort it, move it a place
+left or right among the visible columns, or hide it. Only what can be done is
+offered.
+-}
+viewColumnMenu : Ctx row msg -> Int -> ColumnConfig row msg -> Html msg
+viewColumnMenu ctx index col =
+    let
+        t =
+            ctx.t
+
+        menuState =
+            case ctx.model.columnMenu of
+                Just ( openId, state ) ->
+                    if openId == col.id then
+                        state
+
+                    else
+                        Menu.init (columnMenuDomId ctx.model.id col.id)
+
+                Nothing ->
+                    Menu.init (columnMenuDomId ctx.model.id col.id)
+
+        neighbour offset =
+            List.drop (index + offset) ctx.visible |> List.head |> Maybe.map .id
+
+        allIds =
+            List.map .id ctx.allColumns
+
+        swapWith other =
+            List.map
+                (\colId ->
+                    if colId == col.id then
+                        other
+
+                    else if colId == other then
+                        col.id
+
+                    else
+                        colId
+                )
+                allIds
+
+        move offset label =
+            if index + offset < 0 then
+                []
+
+            else
+                case neighbour offset of
+                    Just other ->
+                        [ Menu.item label (ctx.toMsg (ColumnsOrdered (swapWith other))) ]
+
+                    Nothing ->
+                        []
+
+        items =
+            List.concat
+                [ if isSortable col then
+                    [ Menu.item t.sortAscending (ctx.toMsg (ColumnSorted col.id Ascending))
+                    , Menu.item t.sortDescending (ctx.toMsg (ColumnSorted col.id Descending))
+                    ]
+
+                  else
+                    []
+                , move -1 t.moveLeft
+                , move 1 t.moveRight
+                , if col.hideable && List.length ctx.visible > 1 then
+                    [ Menu.item t.hideColumn
+                        (ctx.toMsg
+                            (ColumnHidden col.id
+                                (case neighbour 1 of
+                                    Just next ->
+                                        Just next
+
+                                    Nothing ->
+                                        neighbour -1
+                                )
+                            )
+                        )
+                    ]
+
+                  else
+                    []
+                ]
+    in
+    Menu.view (\menuMsg -> ctx.toMsg (ColumnMenu col.id menuMsg))
+        [ Menu.kebab (t.columnMenu col.title)
+        , Menu.trigger [ Button.small ]
+        , Menu.items items
+        , Menu.settings ctx.config.settings
+        ]
+        menuState
 
 
 {-| The handle at the right edge of a resizable column's header: a separator that

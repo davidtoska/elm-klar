@@ -2623,7 +2623,7 @@ resizableSection playground locale table =
     Doc.configuredSection playground
         [ "Table" ]
         "Resizable and pinned columns"
-        "Table.resizable puts a handle at the right edge of every header. Drag it with the mouse, a finger or a pen; or Tab to it and use Left and Right (16 px, Shift 64 px), Home and End (narrowest and widest), and Enter or a double click for the declared width. Escape during a drag puts the width back. The widths live in the table state. Table.pinned keeps the leading columns at the start and Table.pinnedEnd the trailing ones at the end while the rest scrolls sideways; a pinned column that is resized moves its neighbours along."
+        "Table.resizable puts a handle at the right edge of every header. Drag it with the mouse, a finger or a pen; or Tab to it and use Left and Right (16 px, Shift 64 px), Home and End (narrowest and widest), and Enter or a double click for the declared width. Escape during a drag puts the width back. The widths live in the table state. Table.pinned keeps the leading columns at the start and Table.pinnedEnd the trailing ones at the end while the rest scrolls sideways; a pinned column that is resized moves its neighbours along. Table.columnMenu gives every header a menu to sort the column, move it left or right, or hide it; Table.layout keeps all of it (encodeLayout, layoutDecoder)."
         [ Doc.configuredExample playground
             [ "Table" ]
             { title = "Order and Customer stay at the start, Status and Total at the end: drag the edge of a header, or use the keys on the handle"
@@ -2641,7 +2641,7 @@ resizableSection playground locale table =
                             , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Orders with resizable columns")
                             , Config.keep playground "Table" "locale" (Table.locale locale)
                             , Config.keep playground "Table" "pageSizes" (Table.pageSizes [ 10, 25 ])
-                            , [ Table.resizable ]
+                            , [ Table.resizable, Table.columnMenu ]
                             ]
                         )
                     )
@@ -2664,8 +2664,12 @@ resizableCode =
         ]
     , Table.remote model.orders
     , Table.resizable
+    , Table.columnMenu
     ]
     model.table
+
+-- what the user made of the columns, to keep between visits
+Encode.encode 0 (Table.encodeLayout (Table.layout model.table))
 
 -- the widths live in the state, so the page can keep them
 Table.columnWidth (Table.columnId "customer") model.table -- Just 260

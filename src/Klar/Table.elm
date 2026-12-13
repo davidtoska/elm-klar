@@ -11,7 +11,7 @@ module Klar.Table exposing
     , selectable, bulkActions, rowActions, onRowClick, currentRow, expandedRow, rowTone, rowDisabled
     , onRefresh, onRetry, emptyState
     , toolbarActions, exportCsv, csvSeparator, columnChooser, densityToggle
-    , pageSizes, rangeText, unpaged, virtual, resizable, zebra, maxHeight, fillHeight
+    , pageSizes, rangeText, unpaged, virtual, resizable, columnMenu, zebra, maxHeight, fillHeight
     , Rows, prepareRows, rowsArray, remotePrepared
     , Column, text, int, float, money, date, maybeDate, badge, status, bool, custom, actions
     , ColumnAttribute, width, minWidth, alignRight, alignCenter, pinned, pinnedEnd, hiddenByDefault, alwaysVisible, wrap, noTooltip, cell, hint
@@ -385,6 +385,14 @@ drag puts the width back. Dragging does not sort. The widths live in the table's
 example together with the other choices of the user. A column that has no `width`
 gets its first width from what it has on screen.
 
+**The column menu.** Add `columnMenu` and every header gets a "more" button with a
+menu (arrow keys, type-ahead and Escape as in any [Klar.Menu](Klar-Menu)): sort the
+column ascending or descending, move it one place left or right among the visible
+columns, or hide it (when it can be hidden and is not the last one shown). Only what
+can be done is offered. Moving changes `columnOrder` and hiding `isColumnVisible`, so
+a kept `Layout` holds both; after a hide the focus goes to the menu of the next
+column.
+
 
 # View
 
@@ -460,7 +468,7 @@ search, filters, page) is kept apart, with `query`.
 
 # Pagination and layout
 
-@docs pageSizes, rangeText, unpaged, virtual, resizable, zebra, maxHeight, fillHeight
+@docs pageSizes, rangeText, unpaged, virtual, resizable, columnMenu, zebra, maxHeight, fillHeight
 
 
 # Many rows
@@ -1112,6 +1120,10 @@ type Msg
     | ExpandToggled String
     | DensityChanged Density
     | ColumnToggled String Bool
+    | ColumnMenu String Menu.Msg
+    | ColumnSorted String Direction
+    | ColumnsOrdered (List String)
+    | ColumnHidden String (Maybe String)
     | ColumnsReset
     | ResizeStarted String Int Bool Bool Float Int
     | ResizeMoved Float
@@ -2113,6 +2125,14 @@ resizable =
     fromCoreAttribute Config.resizable
 
 
+{-| Gives every header a menu to sort, move and hide the column. See "The column
+menu" at the top.
+-}
+columnMenu : Attribute id row msg
+columnMenu =
+    fromCoreAttribute Config.columnMenu
+
+
 {-| Lets the user sort by several columns: Shift-clicking a header adds that
 column as the next sort level (or cycles its direction in place), and the
 headers show the order as small numbers. A plain click sorts by that column
@@ -2400,6 +2420,18 @@ unwrapMsg msg =
         ColumnToggled arg1 arg2 ->
             Types.ColumnToggled arg1 arg2
 
+        ColumnMenu arg1 arg2 ->
+            Types.ColumnMenu arg1 arg2
+
+        ColumnSorted arg1 arg2 ->
+            Types.ColumnSorted arg1 (toCoreDirection arg2)
+
+        ColumnsOrdered arg1 ->
+            Types.ColumnsOrdered arg1
+
+        ColumnHidden arg1 arg2 ->
+            Types.ColumnHidden arg1 arg2
+
         ColumnsReset ->
             Types.ColumnsReset
 
@@ -2526,6 +2558,18 @@ fromCoreMsg msg =
 
         Types.ColumnToggled arg1 arg2 ->
             ColumnToggled arg1 arg2
+
+        Types.ColumnMenu arg1 arg2 ->
+            ColumnMenu arg1 arg2
+
+        Types.ColumnSorted arg1 arg2 ->
+            ColumnSorted arg1 (fromCoreDirection arg2)
+
+        Types.ColumnsOrdered arg1 ->
+            ColumnsOrdered arg1
+
+        Types.ColumnHidden arg1 arg2 ->
+            ColumnHidden arg1 arg2
 
         Types.ColumnsReset ->
             ColumnsReset

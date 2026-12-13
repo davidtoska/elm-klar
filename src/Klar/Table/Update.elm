@@ -9,7 +9,7 @@ import File.Download as Download
 import Klar.Internal as Internal
 import Klar.Internal.Window as Window
 import Klar.Menu as Menu
-import Klar.Table.DomIds exposing (bulkDomId, filterInputId, popupDomId, resizeDomId, scrollDomId, triggerDomId)
+import Klar.Table.DomIds exposing (bulkDomId, columnMenuDomId, filterInputId, popupDomId, resizeDomId, scrollDomId, triggerDomId)
 import Klar.Table.Filter exposing (activeDrafts, choicesOf, toFilter)
 import Klar.Table.Identity exposing (lookup, toggled)
 import Klar.Table.Resize as Resize
@@ -207,6 +207,51 @@ step msg model =
                   else
                     Cmd.none
                 ]
+            )
+
+        ColumnMenu colId menuMsg ->
+            let
+                current =
+                    case model.columnMenu of
+                        Just ( openId, menu ) ->
+                            if openId == colId then
+                                menu
+
+                            else
+                                Menu.init (columnMenuDomId model.id colId)
+
+                        Nothing ->
+                            Menu.init (columnMenuDomId model.id colId)
+
+                ( next, cmd ) =
+                    Menu.update menuMsg current
+            in
+            ( { model
+                | columnMenu =
+                    if Menu.isOpen next then
+                        Just ( colId, next )
+
+                    else
+                        Nothing
+              }
+            , Cmd.map (ColumnMenu colId) cmd
+            )
+
+        ColumnSorted colId direction ->
+            ( { model | sort = [ ( colId, direction ) ], page = 1, activeRow = 0, scroll = 0 }, Cmd.none )
+
+        ColumnsOrdered order ->
+            ( { model | order = order }, Cmd.none )
+
+        ColumnHidden colId next ->
+            -- the column's menu button goes with it: the next column's takes the focus
+            ( { model | visibility = Dict.insert colId False model.visibility, columnMenu = Nothing }
+            , case next of
+                Just nextId ->
+                    Internal.focus (Menu.triggerId (Menu.init (columnMenuDomId model.id nextId))) NoOp
+
+                Nothing ->
+                    Internal.focus (scrollDomId model.id) NoOp
             )
 
         RowMenuOpened key menuId fallback ->

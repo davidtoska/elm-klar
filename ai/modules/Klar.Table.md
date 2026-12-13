@@ -132,6 +132,7 @@ rangeText : (Int -> Int -> Int -> String) -> Attribute id row msg
 unpaged : Attribute id row msg
 virtual : Attribute id row msg
 resizable : Attribute id row msg
+columnMenu : Attribute id row msg
 zebra : Attribute id row msg
 maxHeight : Int -> Attribute id row msg
 fillHeight : Attribute id row msg
@@ -594,6 +595,14 @@ drag puts the width back. Dragging does not sort. The widths live in the table's
 `State`, so the page can keep them with `columnWidth` and `setColumnWidth`, for
 example together with the other choices of the user. A column that has no `width`
 gets its first width from what it has on screen.
+
+**The column menu.** Add `columnMenu` and every header gets a "more" button with a
+menu (arrow keys, type-ahead and Escape as in any [Klar.Menu](Klar.Menu.md)): sort the
+column ascending or descending, move it one place left or right among the visible
+columns, or hide it (when it can be hidden and is not the last one shown). Only what
+can be done is offered. Moving changes `columnOrder` and hiding `isColumnVisible`, so
+a kept `Layout` holds both; after a hide the focus goes to the menu of the next
+column.
 
 ## View
 
@@ -1745,6 +1754,15 @@ resizable : Attribute id row msg
 
 Lets the user change the width of a column: every column gets a handle at the
 right edge of its header. See "Resizing columns" at the top.
+
+### `columnMenu`
+
+```elm
+columnMenu : Attribute id row msg
+```
+
+Gives every header a menu to sort, move and hide the column. See "The column
+menu" at the top.
 
 ### `zebra`
 

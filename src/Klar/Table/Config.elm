@@ -54,6 +54,7 @@ configure attributes =
         , paged = True
         , virtual = False
         , resizable = False
+        , columnMenu = False
         , multiSort = False
         , zebra = False
         , maxHeight = Nothing
@@ -269,6 +270,11 @@ virtual =
 resizable : Attribute id row msg
 resizable =
     Attribute (\config -> { config | resizable = True })
+
+
+columnMenu : Attribute id row msg
+columnMenu =
+    Attribute (\config -> { config | columnMenu = True })
 
 
 multiSort : Attribute id row msg

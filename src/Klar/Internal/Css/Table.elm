@@ -347,6 +347,7 @@ css =
 /* A header with an open popup is lifted above everything, so its popup and
    click-away layer are not trapped under other sticky cells. */
 .klar-table__th--open,
+.klar-table__th:has(.klar-layer),
 .klar-table__cell--pinned:has(.klar-layer),
 .klar-table__cell--pinned-end:has(.klar-layer) {
   z-index: var(--klar-z-popup);

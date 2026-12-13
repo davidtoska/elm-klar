@@ -71,6 +71,7 @@ type alias Model =
     , popup : Popup
     , optionQuery : String
     , rowMenu : Maybe ( String, Menu.State )
+    , columnMenu : Maybe ( String, Menu.State )
     , activeRow : Int
     , scroll : Float
 
@@ -162,6 +163,10 @@ type Msg
     | ExpandToggled String
     | DensityChanged Density
     | ColumnToggled String Bool
+    | ColumnMenu String Menu.Msg
+    | ColumnSorted String Direction
+    | ColumnsOrdered (List String)
+    | ColumnHidden String (Maybe String)
     | ColumnsReset
     | ResizeStarted String Int Bool Bool Float Int
     | ResizeMoved Float
@@ -295,6 +300,7 @@ type alias Config row msg =
     , paged : Bool
     , virtual : Bool
     , resizable : Bool
+    , columnMenu : Bool
     , multiSort : Bool
     , zebra : Bool
     , maxHeight : Maybe Int

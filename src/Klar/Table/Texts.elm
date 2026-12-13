@@ -85,6 +85,12 @@ type alias Texts =
     , noRows : String
     , sortedBy : String -> Bool -> String
     , resizeColumn : String -> String
+    , columnMenu : String -> String
+    , sortAscending : String
+    , sortDescending : String
+    , moveLeft : String
+    , moveRight : String
+    , hideColumn : String
     }
 
 
@@ -202,6 +208,12 @@ texts loc =
             , showDetails = \name -> "Vis detaljer for " ++ name
             , hideDetails = \name -> "Skjul detaljer for " ++ name
             , resizeColumn = \title -> "Endre bredden på kolonnen " ++ title
+            , columnMenu = \title -> "Valg for kolonnen " ++ title
+            , sortAscending = "Sorter stigende"
+            , sortDescending = "Sorter synkende"
+            , moveLeft = "Flytt til venstre"
+            , moveRight = "Flytt til høyre"
+            , hideColumn = "Skjul kolonnen"
             , sortHint = "Klikk for å sortere"
             , multiSortHint = "Klikk for å sortere. Shift-klikk for å sortere på flere kolonner."
             , noData = "Ingen data"
@@ -338,6 +350,12 @@ texts loc =
             , showDetails = \name -> "Show details for " ++ name
             , hideDetails = \name -> "Hide details for " ++ name
             , resizeColumn = \title -> "Resize column " ++ title
+            , columnMenu = \title -> "Options for column " ++ title
+            , sortAscending = "Sort ascending"
+            , sortDescending = "Sort descending"
+            , moveLeft = "Move left"
+            , moveRight = "Move right"
+            , hideColumn = "Hide column"
             , sortHint = "Click to sort"
             , multiSortHint = "Click to sort. Shift-click to sort by several columns."
             , noData = "No data"
