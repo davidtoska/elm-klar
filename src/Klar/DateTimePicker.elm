@@ -143,12 +143,14 @@ import Html.Attributes as Attr
 import Klar.Calendar as Calendar
 import Klar.Date as Date exposing (Date)
 import Klar.DatePicker as DatePicker
+import Klar.DatePicker.Setup as DatePickerSetup
 import Klar.Field as Field
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme exposing (Size(..))
 import Klar.TimePicker as TimePicker exposing (Time)
+import Klar.TimePicker.Setup as TimePickerSetup
 import Time
 
 
@@ -1005,7 +1007,7 @@ dateAttributesOf config =
         , Just (DatePicker.disabled config.disabled)
         , Just (DatePicker.readOnly config.readOnly)
         , Just (DatePicker.disabledWhen config.disabledWhen)
-        , Just (DatePicker.invalid (config.field.error /= Nothing))
+        , Just (DatePickerSetup.invalid (config.field.error /= Nothing))
         , Just (DatePicker.markers config.markers)
         , Just (DatePicker.settings config.settings)
         , Maybe.map DatePicker.min config.min
@@ -1047,7 +1049,7 @@ timeAttributesOf config =
         , Just (TimePicker.disabled config.disabled)
         , Just (TimePicker.readOnly config.readOnly)
         , Just (TimePicker.step config.step)
-        , Just (TimePicker.invalid (config.field.error /= Nothing))
+        , Just (TimePickerSetup.invalid (config.field.error /= Nothing))
         , Maybe.map TimePicker.min config.minTime
         , if config.alignEnd then
             Just TimePicker.alignEnd

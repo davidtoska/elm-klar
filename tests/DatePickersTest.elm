@@ -21,10 +21,12 @@ import Html.Attributes as Attr
 import Json.Encode as Encode
 import Klar.Date as Date exposing (Date)
 import Klar.DatePicker as DatePicker
+import Klar.DatePicker.Setup as DatePickerSetup
 import Klar.DateRangePicker as DateRangePicker
 import Klar.DateTimePicker as DateTimePicker
 import Klar.Settings as Settings
 import Klar.TimePicker as TimePicker
+import Klar.TimePicker.Setup as TimePickerSetup
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -742,7 +744,7 @@ invalidAndNames =
             \_ ->
                 let
                     html =
-                        DatePicker.view identity [ DatePicker.label "Due date", DatePicker.invalid True ] (DatePicker.init "due")
+                        DatePicker.view identity [ DatePicker.label "Due date", DatePickerSetup.invalid True ] (DatePicker.init "due")
                             |> Query.fromHtml
                 in
                 allOf
@@ -752,7 +754,7 @@ invalidAndNames =
                     ]
         , test "invalid False leaves the input alone" <|
             \_ ->
-                TimePicker.view identity [ TimePicker.invalid False ] (TimePicker.init "cutoff")
+                TimePicker.view identity [ TimePickerSetup.invalid False ] (TimePicker.init "cutoff")
                     |> Query.fromHtml
                     |> Query.find [ Selector.id "cutoff" ]
                     |> Query.hasNot [ attributeIs "aria-invalid" "true" ]

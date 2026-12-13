@@ -4,7 +4,7 @@ A 24-hour time field: type `14:30` or pick a time from a list.
 
 Import: `import Klar.TimePicker as TimePicker` | Group: Date and time
 
-Types: `Msg`, `State`, `Attribute`, `Time`
+Types: `Msg`, `State`, `Time`, `Attribute`
 
 ## Signatures
 
@@ -39,7 +39,7 @@ open : List (Attribute msg) -> State -> ( State, Cmd Msg )
 close : State -> ( State, Cmd Msg )
 
 -- Limits and steps
-type Attribute msg  -- opaque: no constructors are exposed
+type alias Attribute msg = TimePicker.Setup.Attribute msg
 min : Time -> Attribute msg
 max : Time -> Attribute msg
 step : Int -> Attribute msg
@@ -50,7 +50,6 @@ labelHidden : Attribute msg
 hint : String -> Attribute msg
 error : String -> Attribute msg
 errorMaybe : Maybe String -> Attribute msg
-invalid : Bool -> Attribute msg
 required : Attribute msg
 optionalText : String -> Attribute msg
 
@@ -386,7 +385,7 @@ list is already closed.
 ### `Attribute`
 
 ```elm
-type Attribute msg  -- opaque: no constructors are exposed
+type alias Attribute msg = TimePicker.Setup.Attribute msg
 ```
 
 A setting of a time field. Make them with the functions below and pass a
@@ -483,18 +482,6 @@ Like `error`, but takes a `Maybe`: `Nothing` means no error. Convenient when
 the message lives in a `Maybe` in your model.
 
     TimePicker.errorMaybe model.cutoffError
-
-### `invalid`
-
-```elm
-invalid : Bool -> Attribute msg
-```
-
-Marks the field as invalid without a message of its own: `aria-invalid` on the
-input and the red border. For a field whose message is shown somewhere else, such
-as below a group of fields or in a summary of the form; to show a message below
-the field, use `error`. Takes a `Bool` so that it can come from your model.
-Default: `False`.
 
 ### `required`
 

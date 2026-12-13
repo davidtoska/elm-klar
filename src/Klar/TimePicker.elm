@@ -5,7 +5,7 @@ module Klar.TimePicker exposing
     , value, isValid, text, setValue, clear, setText, setLimits
     , isOpen, open, close
     , Attribute, min, max, step
-    , label, labelHidden, hint, error, errorMaybe, invalid, required, optionalText
+    , label, labelHidden, hint, error, errorMaybe, required, optionalText
     , placeholder, size, locale, disabled, readOnly, clearable, alignEnd, name
     )
 
@@ -117,7 +117,7 @@ built-in text (placeholder, button label and error messages) comes from
 
 # Label, hint and error
 
-@docs label, labelHidden, hint, error, errorMaybe, invalid, required, optionalText
+@docs label, labelHidden, hint, error, errorMaybe, required, optionalText
 
 
 # Look and behavior
@@ -138,6 +138,7 @@ import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Theme as Theme exposing (Size(..))
+import Klar.TimePicker.Setup as Setup
 import Task
 
 
@@ -808,30 +809,17 @@ move rules delta s =
 {-| A setting of a time field. Make them with the functions below and pass a
 list to `view`, `setLimits` or `open`; later attributes win over earlier ones.
 -}
-type Attribute msg
-    = Attribute (Config -> Config)
+type alias Attribute msg =
+    Setup.Attribute msg
 
 
 type alias Config =
-    { field : Field.Config
-    , placeholder : Maybe String
-    , disabled : Bool
-    , readOnly : Bool
-    , clearable : Bool
-    , invalid : Bool
-    , size : Size
-    , locale : Locale
-    , min : Maybe Time
-    , max : Maybe Time
-    , step : Int
-    , alignEnd : Bool
-    , name : Maybe String
-    }
+    Setup.Config
 
 
 configure : List (Attribute msg) -> Config
 configure attributes =
-    List.foldl (\(Attribute change) config -> change config)
+    List.foldl (\(Setup.Attribute change) config -> change config)
         { field = Field.empty
         , placeholder = Nothing
         , disabled = False
@@ -851,7 +839,7 @@ configure attributes =
 
 updateField : (Field.Config -> Field.Config) -> Attribute msg
 updateField change =
-    Attribute (\config -> { config | field = change config.field })
+    Setup.Attribute (\config -> { config | field = change config.field })
 
 
 {-| The label above the field, tied to the text input. Give every field a label,
@@ -911,17 +899,6 @@ required =
     updateField (Field.setRequired True)
 
 
-{-| Marks the field as invalid without a message of its own: `aria-invalid` on the
-input and the red border. For a field whose message is shown somewhere else, such
-as below a group of fields or in a summary of the form; to show a message below
-the field, use `error`. Takes a `Bool` so that it can come from your model.
-Default: `False`.
--}
-invalid : Bool -> Attribute msg
-invalid given =
-    Attribute (\config -> { config | invalid = given })
-
-
 {-| Text shown after the label of a field that is not `required`, such as
 "(optional)". Default: none.
 -}
@@ -935,7 +912,7 @@ optionalText given =
 -}
 placeholder : String -> Attribute msg
 placeholder given =
-    Attribute (\config -> { config | placeholder = Just given })
+    Setup.Attribute (\config -> { config | placeholder = Just given })
 
 
 {-| Disables the field and its clock button: the text cannot be focused or
@@ -944,7 +921,7 @@ straight from your model, for example while a form is saving. Default: `False`.
 -}
 disabled : Bool -> Attribute msg
 disabled given =
-    Attribute (\config -> { config | disabled = given })
+    Setup.Attribute (\config -> { config | disabled = given })
 
 
 {-| The time can be seen, selected and copied but not changed, and the list does
@@ -952,7 +929,7 @@ not open. Unlike `disabled`, the field can still be focused. Default: `False`.
 -}
 readOnly : Bool -> Attribute msg
 readOnly given =
-    Attribute (\config -> { config | readOnly = given })
+    Setup.Attribute (\config -> { config | readOnly = given })
 
 
 {-| Shows a small × button in the field while it has text; it empties the field
@@ -961,7 +938,7 @@ accessible name is "Clear field". Default: no button.
 -}
 clearable : Attribute msg
 clearable =
-    Attribute (\config -> { config | clearable = True })
+    Setup.Attribute (\config -> { config | clearable = True })
 
 
 {-| The size of the field, a `Size` from [Klar.Theme](Klar-Theme).
@@ -969,7 +946,7 @@ Default: `Medium`.
 -}
 size : Size -> Attribute msg
 size given =
-    Attribute (\config -> { config | size = given })
+    Setup.Attribute (\config -> { config | size = given })
 
 
 {-| The language of the built-in text: placeholder, button and list labels, the
@@ -979,7 +956,7 @@ size given =
 -}
 locale : Locale -> Attribute msg
 locale given =
-    Attribute (\config -> { config | locale = given })
+    Setup.Attribute (\config -> { config | locale = given })
 
 
 {-| The earliest time that can be chosen or typed. The list starts at the first
@@ -992,7 +969,7 @@ moved to the nearest time of day. Default: 00:00.
 -}
 min : Time -> Attribute msg
 min given =
-    Attribute (\config -> { config | min = Just (toTimeOfDay given) })
+    Setup.Attribute (\config -> { config | min = Just (toTimeOfDay given) })
 
 
 {-| The latest time that can be chosen or typed. The list stops at the last time
@@ -1005,7 +982,7 @@ nearest time of day. Default: 23:59.
 -}
 max : Time -> Attribute msg
 max given =
-    Attribute (\config -> { config | max = Just (toTimeOfDay given) })
+    Setup.Attribute (\config -> { config | max = Just (toTimeOfDay given) })
 
 
 {-| Minutes between the times in the list, from 1 to 60 (other numbers are cut to
@@ -1018,7 +995,7 @@ between the steps are accepted whatever the step is.
 -}
 step : Int -> Attribute msg
 step given =
-    Attribute (\config -> { config | step = Basics.max 1 (Basics.min 60 given) })
+    Setup.Attribute (\config -> { config | step = Basics.max 1 (Basics.min 60 given) })
 
 
 {-| Aligns the right edge of the list with the right edge of the field, instead
@@ -1027,7 +1004,7 @@ the list does not run out of the window.
 -}
 alignEnd : Attribute msg
 alignEnd =
-    Attribute (\config -> { config | alignEnd = True })
+    Setup.Attribute (\config -> { config | alignEnd = True })
 
 
 {-| The `name` attribute of the text input, for a plain HTML `form`. The value
@@ -1035,7 +1012,7 @@ that is sent is the text in the field. Default: none.
 -}
 name : String -> Attribute msg
 name given =
-    Attribute (\config -> { config | name = Just given })
+    Setup.Attribute (\config -> { config | name = Just given })
 
 
 rulesOf : Config -> Rules

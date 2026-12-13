@@ -5,7 +5,7 @@ module Klar.DatePicker exposing
     , isOpen, open, close, visibleMonth
     , Attribute, settings, min, max, disabledWhen
     , markers, weekNumbers, alignEnd
-    , label, labelHidden, hint, error, errorMaybe, invalid, required, optionalText
+    , label, labelHidden, hint, error, errorMaybe, required, optionalText
     , placeholder, size, locale, disabled, readOnly, clearable, name
     )
 
@@ -145,7 +145,7 @@ messages, month and weekday names) comes from `locale`; the default is English.
 
 # Label, hint and error
 
-@docs label, labelHidden, hint, error, errorMaybe, invalid, required, optionalText
+@docs label, labelHidden, hint, error, errorMaybe, required, optionalText
 
 
 # Look and behavior
@@ -164,6 +164,7 @@ import Klar.Calendar.Parse as Parse exposing (Bounds, Problem, Reading, Rules)
 import Klar.Calendar.Popup as Popup
 import Klar.Calendar.Util as Util
 import Klar.Date as Date exposing (Date)
+import Klar.DatePicker.Setup as Setup
 import Klar.Field as Field
 import Klar.Format as Format
 import Klar.Icon as Icon
@@ -597,33 +598,17 @@ pick day s =
 {-| A setting of a date field. Make them with the functions below and pass a
 list to `view`, `setLimits` or `open`; later attributes win over earlier ones.
 -}
-type Attribute msg
-    = Attribute (Config -> Config)
+type alias Attribute msg =
+    Setup.Attribute msg
 
 
 type alias Config =
-    { field : Field.Config
-    , placeholder : Maybe String
-    , disabled : Bool
-    , readOnly : Bool
-    , clearable : Bool
-    , invalid : Bool
-    , size : Size
-    , locale : Locale
-    , today : Maybe Date
-    , min : Maybe Date
-    , max : Maybe Date
-    , disabledWhen : Date -> Bool
-    , markers : List Calendar.Marker
-    , weekNumbers : Bool
-    , alignEnd : Bool
-    , name : Maybe String
-    }
+    Setup.Config
 
 
 configure : List (Attribute msg) -> Config
 configure attributes =
-    List.foldl (\(Attribute change) config -> change config)
+    List.foldl (\(Setup.Attribute change) config -> change config)
         { field = Field.empty
         , placeholder = Nothing
         , disabled = False
@@ -646,7 +631,7 @@ configure attributes =
 
 updateField : (Field.Config -> Field.Config) -> Attribute msg
 updateField change =
-    Attribute (\config -> { config | field = change config.field })
+    Setup.Attribute (\config -> { config | field = change config.field })
 
 
 {-| The label above the field, tied to the text input. Give every field a label,
@@ -706,17 +691,6 @@ required =
     updateField (Field.setRequired True)
 
 
-{-| Marks the field as invalid without a message of its own: `aria-invalid` on the
-input and the red border. For a field whose message is shown somewhere else, such
-as below a group of fields or in a summary of the form; to show a message below
-the field, use `error`. Takes a `Bool` so that it can come from your model.
-Default: `False`.
--}
-invalid : Bool -> Attribute msg
-invalid given =
-    Attribute (\config -> { config | invalid = given })
-
-
 {-| Text shown after the label of a field that is not `required`, such as
 "(optional)". Default: none.
 -}
@@ -730,7 +704,7 @@ optionalText given =
 -}
 placeholder : String -> Attribute msg
 placeholder given =
-    Attribute (\config -> { config | placeholder = Just given })
+    Setup.Attribute (\config -> { config | placeholder = Just given })
 
 
 {-| Disables the field and its calendar button: the text cannot be focused or
@@ -739,7 +713,7 @@ straight from your model, for example while a form is saving. Default: `False`.
 -}
 disabled : Bool -> Attribute msg
 disabled given =
-    Attribute (\config -> { config | disabled = given })
+    Setup.Attribute (\config -> { config | disabled = given })
 
 
 {-| The date can be seen, selected and copied but not changed, and the calendar
@@ -748,7 +722,7 @@ does not open. Unlike `disabled`, the field can still be focused. Default:
 -}
 readOnly : Bool -> Attribute msg
 readOnly given =
-    Attribute (\config -> { config | readOnly = given })
+    Setup.Attribute (\config -> { config | readOnly = given })
 
 
 {-| Shows a small × button in the field while it has text; it empties the field
@@ -757,7 +731,7 @@ accessible name is "Clear field". Default: no button.
 -}
 clearable : Attribute msg
 clearable =
-    Attribute (\config -> { config | clearable = True })
+    Setup.Attribute (\config -> { config | clearable = True })
 
 
 {-| The size of the field, a `Size` from [Klar.Theme](Klar-Theme).
@@ -765,7 +739,7 @@ Default: `Medium`.
 -}
 size : Size -> Attribute msg
 size given =
-    Attribute (\config -> { config | size = given })
+    Setup.Attribute (\config -> { config | size = given })
 
 
 {-| The language of the built-in text (placeholder, button labels, error
@@ -776,7 +750,7 @@ order is tried first for digits-only input such as `20102026`. The default is
 -}
 locale : Locale -> Attribute msg
 locale given =
-    Attribute (\config -> { config | locale = given })
+    Setup.Attribute (\config -> { config | locale = given })
 
 
 {-| The settings of the application (`Klar.Settings`): the picker marks the day today
@@ -794,7 +768,7 @@ empty field opens its calendar on January 2000 (or on the nearest month inside
 -}
 settings : Settings -> Attribute msg
 settings given =
-    Attribute (\config -> { config | today = Settings.today given })
+    Setup.Attribute (\config -> { config | today = Settings.today given })
 
 
 {-| The earliest date that can be chosen or typed. A typed date before it shows
@@ -803,7 +777,7 @@ earlier days. Default: no limit.
 -}
 min : Date -> Attribute msg
 min given =
-    Attribute (\config -> { config | min = Just given })
+    Setup.Attribute (\config -> { config | min = Just given })
 
 
 {-| The latest date that can be chosen or typed. A typed date after it shows
@@ -812,7 +786,7 @@ later days. Default: no limit.
 -}
 max : Date -> Attribute msg
 max given =
-    Attribute (\config -> { config | max = Just given })
+    Setup.Attribute (\config -> { config | max = Just given })
 
 
 {-| Dates that cannot be used, such as weekends or public holidays. The
@@ -824,7 +798,7 @@ Default: every date is allowed.
 -}
 disabledWhen : (Date -> Bool) -> Attribute msg
 disabledWhen predicate =
-    Attribute (\config -> { config | disabledWhen = predicate })
+    Setup.Attribute (\config -> { config | disabledWhen = predicate })
 
 
 {-| Marks on days in the calendar, such as deliveries or deadlines. Make them
@@ -833,14 +807,14 @@ Default: none.
 -}
 markers : List Calendar.Marker -> Attribute msg
 markers given =
-    Attribute (\config -> { config | markers = given })
+    Setup.Attribute (\config -> { config | markers = given })
 
 
 {-| Shows ISO 8601 week numbers in the calendar. Default: off.
 -}
 weekNumbers : Attribute msg
 weekNumbers =
-    Attribute (\config -> { config | weekNumbers = True })
+    Setup.Attribute (\config -> { config | weekNumbers = True })
 
 
 {-| Aligns the right edge of the calendar popup with the right edge of the
@@ -849,7 +823,7 @@ page, so that the popup does not run out of the window.
 -}
 alignEnd : Attribute msg
 alignEnd =
-    Attribute (\config -> { config | alignEnd = True })
+    Setup.Attribute (\config -> { config | alignEnd = True })
 
 
 {-| The `name` attribute of the text input, for a plain HTML `form`. The value
@@ -857,7 +831,7 @@ that is sent is the text in the field, formatted for the locale. Default: none.
 -}
 name : String -> Attribute msg
 name given =
-    Attribute (\config -> { config | name = Just given })
+    Setup.Attribute (\config -> { config | name = Just given })
 
 
 rulesOf : Config -> Rules

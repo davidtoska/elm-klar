@@ -34,7 +34,7 @@ close : State -> ( State, Cmd Msg )
 visibleMonth : State -> { year : Int, month : Int }
 
 -- Limits and today
-type Attribute msg  -- opaque: no constructors are exposed
+type alias Attribute msg = DatePicker.Setup.Attribute msg
 settings : Settings.Settings -> Attribute msg
 min : Date.Date -> Attribute msg
 max : Date.Date -> Attribute msg
@@ -51,7 +51,6 @@ labelHidden : Attribute msg
 hint : String -> Attribute msg
 error : String -> Attribute msg
 errorMaybe : Maybe String -> Attribute msg
-invalid : Bool -> Attribute msg
 required : Attribute msg
 optionalText : String -> Attribute msg
 
@@ -377,7 +376,7 @@ meaningful once the calendar has been opened; before that it is a placeholder.
 ### `Attribute`
 
 ```elm
-type Attribute msg  -- opaque: no constructors are exposed
+type alias Attribute msg = DatePicker.Setup.Attribute msg
 ```
 
 A setting of a date field. Make them with the functions below and pass a
@@ -515,18 +514,6 @@ Like `error`, but takes a `Maybe`: `Nothing` means no error. Convenient when
 the message lives in a `Maybe` in your model.
 
     DatePicker.errorMaybe model.dueDateError
-
-### `invalid`
-
-```elm
-invalid : Bool -> Attribute msg
-```
-
-Marks the field as invalid without a message of its own: `aria-invalid` on the
-input and the red border. For a field whose message is shown somewhere else, such
-as below a group of fields or in a summary of the form; to show a message below
-the field, use `error`. Takes a `Bool` so that it can come from your model.
-Default: `False`.
 
 ### `required`
 

@@ -884,7 +884,6 @@ forComponent component =
             , { name = "error", type_ = "String", description = "An error message from your application, shown below the field and announced to screen readers: a required date that is missing, or a date that conflicts with another field. While the picker has a complaint of its own about the typed text (\"Invalid date\"), that message is shown instead.", control = Text }
             , { name = "errorMaybe", type_ = "Maybe String", description = "Like `error`, but takes a `Maybe`: `Nothing` means no error. Convenient when the message lives in a `Maybe` in your model.", control = Text }
             , { name = "required", type_ = "Flag", description = "Marks the field as required: an asterisk after the label, and `aria-required` on the input. The picker does not enforce it; when the date is missing, test `value` for `Nothing` yourself and pass an `error`.", control = Choice [ "Enabled", "omit" ] }
-            , { name = "invalid", type_ = "Bool", description = "Marks the field as invalid without a message of its own: `aria-invalid` on the input and the red border. For a field whose message is shown somewhere else, such as below a group of fields or in a summary of the form; to show a message below the field, use `error`. Takes a `Bool` so that it can come from your model. Default: `False`.", control = Choice [ "True", "False" ] }
             , { name = "optionalText", type_ = "String", description = "Text shown after the label of a field that is not `required`, such as \"(optional)\". Default: none.", control = Text }
             , { name = "placeholder", type_ = "String", description = "The text shown in the empty field. Default: the format hint of the locale, `yyyy-mm-dd` in English.", control = Text }
             , { name = "disabled", type_ = "Bool", description = "Disables the field and its calendar button: the text cannot be focused or changed and the calendar cannot be opened. Takes a `Bool` so that it can come straight from your model, for example while a form is saving. Default: `False`.", control = Choice [ "True", "False" ] }
@@ -936,7 +935,6 @@ forComponent component =
             , { name = "error", type_ = "String", description = "An error message from your application, shown below the field and announced to screen readers: a required time that is missing, or a time that conflicts with another field. While the picker has a complaint of its own about the typed text (\"Invalid time\"), that message is shown instead.", control = Text }
             , { name = "errorMaybe", type_ = "Maybe String", description = "Like `error`, but takes a `Maybe`: `Nothing` means no error. Convenient when the message lives in a `Maybe` in your model.", control = Text }
             , { name = "required", type_ = "Flag", description = "Marks the field as required: an asterisk after the label, and `aria-required` on the input. The picker does not enforce it; when the time is missing, test `value` for `Nothing` yourself and pass an `error`.", control = Choice [ "Enabled", "omit" ] }
-            , { name = "invalid", type_ = "Bool", description = "Marks the field as invalid without a message of its own: `aria-invalid` on the input and the red border. For a field whose message is shown somewhere else, such as below a group of fields or in a summary of the form; to show a message below the field, use `error`. Takes a `Bool` so that it can come from your model. Default: `False`.", control = Choice [ "True", "False" ] }
             , { name = "optionalText", type_ = "String", description = "Text shown after the label of a field that is not `required`, such as \"(optional)\". Default: none.", control = Text }
             , { name = "placeholder", type_ = "String", description = "The text shown in the empty field. Default: the format hint of the locale, `hh:mm` in English.", control = Text }
             , { name = "disabled", type_ = "Bool", description = "Disables the field and its clock button: the text cannot be focused or changed and the list cannot be opened. Takes a `Bool` so that it can come straight from your model, for example while a form is saving. Default: `False`.", control = Choice [ "True", "False" ] }
@@ -4047,7 +4045,6 @@ klarDatePicker config original =
                         else
                             Nothing
                     )
-            , Config.get config "DatePicker" "invalid" |> Maybe.andThen (\value -> Just (value == "True") |> Maybe.map KlarDatePicker.invalid)
             , Config.get config "DatePicker" "optionalText" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarDatePicker.optionalText)
             , Config.get config "DatePicker" "placeholder" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarDatePicker.placeholder)
             , Config.get config "DatePicker" "disabled" |> Maybe.andThen (\value -> Just (value == "True") |> Maybe.map KlarDatePicker.disabled)
@@ -4212,7 +4209,6 @@ klarTimePicker config original =
                         else
                             Nothing
                     )
-            , Config.get config "TimePicker" "invalid" |> Maybe.andThen (\value -> Just (value == "True") |> Maybe.map KlarTimePicker.invalid)
             , Config.get config "TimePicker" "optionalText" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarTimePicker.optionalText)
             , Config.get config "TimePicker" "placeholder" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarTimePicker.placeholder)
             , Config.get config "TimePicker" "disabled" |> Maybe.andThen (\value -> Just (value == "True") |> Maybe.map KlarTimePicker.disabled)
