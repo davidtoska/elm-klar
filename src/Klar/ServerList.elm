@@ -1,8 +1,8 @@
 module Klar.ServerList exposing
-    ( State, Msg, Step, init, update, gotPage
-    , initScrolling, gotBlock
+    ( State, Msg, Step, init, update, got
+    , initScrolling
     , viewTable, viewFilterBar, viewSavedViews
-    , Request, Page, Block, Ticket
+    , Request, Answer, Ticket
     , refresh, clearFilters, setRule, setViews, applyView, startSaveView
     , toQueryString, fromQueryString
     , rows, total, rule, query, savedViews, activeView
@@ -15,7 +15,7 @@ edit one query, and the glue that every such list needs, in one place.
 
 Use when: a screen is a table of rows that the server searches, filters, sorts and pages (or scrolls through), with a filter bar and saved views.
 Do not use when: you have all the rows (use `Klar.Table` in client mode) or only one of the parts (use `Klar.Table` with `server` or `serverScroll`).
-Quick path: `init`, `update`, `gotPage`, `viewTable`, `viewFilterBar`, `viewSavedViews`; for millions of rows that scroll, `initScrolling` and `gotBlock` instead of `init` and `gotPage`
+Quick path: `init`, `update`, `got`, `viewTable`, `viewFilterBar`, `viewSavedViews`; for millions of rows that scroll, `initScrolling` instead of `init` (the answer is `got` in both)
 
 The state owns the three components and what ties them together: the current
 query, a ticket for every request, the page of rows and its total. It does what the
@@ -94,8 +94,8 @@ the request is sent.
             |> Task.perform
                 (\_ ->
                     OrdersMsg
-                        (ServerList.gotPage request
-                            (Ok { rows = [ { id = "SO-1", customer = "Fjord Foods", status = "open" } ], total = 1 })
+                        (ServerList.got request
+                            (Ok { rows = [ { id = "SO-1", customer = "Fjord Foods", status = "open" } ], total = Just 1 })
                         )
                 )
 
@@ -113,8 +113,9 @@ the request is sent.
             ]
 
 The request has the table's `Query` (search, sort, page, page size) and the filter bar's
-`Rule`, and the page as `offset` and `limit`: send them, and answer with `gotPage request result`. With `elm/http` that is
-`Http.expectJson (\result -> OrdersMsg (ServerList.gotPage request (Result.mapError toProblem result))) pageDecoder`;
+`Rule`, and the page as `offset` and `limit`: send them, and answer with `got request result`. With `elm/http` that is
+`Http.expectJson (\result -> OrdersMsg (ServerList.got request (Result.mapError toProblem result))) answerDecoder`
+(an `Answer Order`: `{ rows, total }`, the total `Nothing` from a server that does not count);
 the list notes the time of the answer itself. A failed answer keeps the rows that are on
 the screen as old data, with a retry; with no rows yet the table shows the failure.
 
@@ -139,7 +140,7 @@ selection that reaches over several pages, or "Select all N matching", is a `tar
 the ids picked, or the query, the rule and the exceptions, for the application to
 fulfil in its backend (a bulk action, a CSV file of all the matching rows).
 
-@docs State, Msg, Step, init, update, gotPage
+@docs State, Msg, Step, init, update, got
 
 
 # A list that scrolls
@@ -148,8 +149,7 @@ For more rows than pages make sense for (an event log of a million rows), make t
 with `initScrolling` instead of `init`. The table then scrolls without pages
 (`Table.serverScroll`) and asks for blocks of 100 rows as the user scrolls to them: a
 step can carry several requests, each with an `offset` and a `limit`, and each is
-answered with `gotBlock` (or `gotPage`, which is the same answer from a server that
-counts). The query of a block request says the block as a page too (`page` is
+answered with `got`, as a page is. The query of a block request says the block as a page too (`page` is
 `offset // limit + 1`, `pageSize` is `limit`), for a backend that pages. Everything else
 is the same: the filter bar, the saved views, the address, `target`. A new search, sort
 or rule starts over from the first rows; an answer to a block of an older query, or one
@@ -167,17 +167,17 @@ with Try again.
             { url = eventsUrl request
             , expect =
                 Http.expectJson
-                    (\result -> EventsMsg (ServerList.gotBlock request (Result.mapError toProblem result)))
-                    blockDecoder
+                    (\result -> EventsMsg (ServerList.got request (Result.mapError toProblem result)))
+                    answerDecoder
 
-            -- a ServerList.Block Event: { rows : List Event, total : Maybe Int }
+            -- a ServerList.Answer Event: { rows : List Event, total : Maybe Int }
             }
 
 A server that cannot count sends `total = Nothing`; the list learns the end from the
 first block that comes back shorter than its `limit`. Until then the filter bar shows
 no count (the table says "at least" in its range).
 
-@docs initScrolling, gotBlock
+@docs initScrolling
 
 
 # View
@@ -192,7 +192,7 @@ the match count, the saved views' current rule and query.
 
 # The request
 
-@docs Request, Page, Block, Ticket
+@docs Request, Answer, Ticket
 
 
 # Other changes
@@ -312,14 +312,13 @@ type Pending
 
 
 {-| The messages of the three parts and of the answer. Wrap it in a constructor of your
-own message type and give it to `update`; make the answer with `gotPage` (or `gotBlock`
-in a list that scrolls).
+own message type and give it to `update`; make the answer with `got`.
 -}
 type Msg row
     = TableMsg Table.Msg
     | FilterBarMsg FilterBar.Msg
     | ViewsMsg SavedViews.Msg
-    | Answered Request (Result Remote.Problem (Block row))
+    | Answered Request (Result Remote.Problem (Answer row))
     | Stamped Ticket Time.Posix
     | Refresh
     | RetryBlocks
@@ -353,8 +352,7 @@ the rows wanted: `offset` (the first, counting from 0) and `limit` (how many). W
 pages, `offset` and `limit` say the page of the query (`(page - 1) * pageSize` and
 `pageSize`); in a list that scrolls they say a block, and the query's `page` and
 `pageSize` say the same block as a page (`offset // limit + 1` and `limit`), so a
-backend that pages serves it too. Answer with `gotPage request` (or `gotBlock request`
-when the server may not count); the ticket inside it lets the list drop an answer that
+backend that pages serves it too. Answer with `got request`; the ticket inside it lets the list drop an answer that
 is no longer wanted.
 -}
 type alias Request =
@@ -366,25 +364,27 @@ type alias Request =
     }
 
 
-{-| One page of the answer: the rows of the page and how many rows match in all.
+{-| What the server answers to a `Request`, in a list with pages and in one that
+scrolls: the rows asked for (from `offset`, at most `limit`, in the order of the
+query), and how many rows match in all: `Just n` from a server that counts, `Nothing`
+from one that does not. Give it to `got`.
 -}
-type alias Page row =
-    { rows : List row
-    , total : Int
-    }
-
-
-{-| An answer from a server that may not count: the rows, and how many rows match in
-all when the server says it (`Nothing` when it does not). Give it to `gotBlock`.
--}
-type alias Block row =
+type alias Answer row =
     { rows : List row
     , total : Maybe Int
     }
 
 
+{-| A page with its total known: what a list with pages shows.
+-}
+type alias Counted row =
+    { rows : List row
+    , total : Int
+    }
+
+
 {-| Tells a request from the ones before it. You never make one: it is in the
-`Request` and goes back with `gotPage` or `gotBlock`.
+`Request` and goes back with `got`.
 -}
 type Ticket
     = PageTicket Int
@@ -410,7 +410,7 @@ init id views =
 {-| A list that scrolls instead of paging, called `id`, as `init` makes one: the table
 scrolls over all the rows that match (`Table.serverScroll`) and asks for them in blocks
 of 100 as the user scrolls. The step carries the requests of the first rows: answer
-each with `gotBlock` (or `gotPage` from a server that counts). Use it for more rows than anyone pages through (a log, events,
+each with `got`. Use it for more rows than anyone pages through (a log, events,
 millions of rows).
 -}
 initScrolling : String -> List SavedView -> Step id row
@@ -554,7 +554,7 @@ updateInner msg before =
                         idle before
 
                     else
-                        pageAnswered request (Result.map (asPage request) result) before
+                        pageAnswered request (Result.map (counted request) result) before
 
                 ( Just blocks, BlockTicket number ) ->
                     blockAnswered request number result blocks before
@@ -621,12 +621,12 @@ updateInner msg before =
             idle before
 
 
-{-| A block answer given to a list with pages: a server that does not count says
-the rows up to this page, and one more when the page is full, so that the next page
-can be reached.
+{-| An answer given to a list with pages: a server that does not count says the
+rows up to this page, and one more when the page is full, so that the next page can
+be reached.
 -}
-asPage : Request -> Block row -> Page row
-asPage request block =
+counted : Request -> Answer row -> Counted row
+counted request block =
     let
         count =
             List.length block.rows
@@ -648,7 +648,7 @@ asPage request block =
 
 {-| The answer to the latest request of a list with pages.
 -}
-pageAnswered : Request -> Result Remote.Problem (Page row) -> Inner id row -> Step id row
+pageAnswered : Request -> Result Remote.Problem (Counted row) -> Inner id row -> Step id row
 pageAnswered request result before =
     let
         ticket =
@@ -709,7 +709,7 @@ pageAnswered request result before =
 wait for it (the same query, not asked again by a refresh, not answered yet); only
 such an answer changes the state of the list.
 -}
-blockAnswered : Request -> Int -> Result Remote.Problem (Block row) -> Table.Blocks row -> Inner id row -> Step id row
+blockAnswered : Request -> Int -> Result Remote.Problem (Answer row) -> Table.Blocks row -> Inner id row -> Step id row
 blockAnswered request number result blocks before =
     let
         asked =
@@ -757,28 +757,22 @@ blockAnswered request number result blocks before =
                 next
 
 
-{-| The message for the answer to a `Request`: the rows of the page and the total, or
-the problem. The list notes when the answer came (for "Old data from 14:05" after a
-later refresh fails), so there is no `Time.now` to chain. An answer to a request that is
-not the latest is dropped by `update`. In a list that scrolls this answers a block too,
-for a server that counts.
--}
-gotPage : Request -> Result Remote.Problem (Page row) -> Msg row
-gotPage request result =
-    Answered request (Result.map (\page -> { rows = page.rows, total = Just page.total }) result)
+{-| The message for the answer to a `Request`, in a list with pages and in one that
+scrolls alike: the rows asked for and the total (`Just n`, or `Nothing` from a server
+that does not count), or the problem. The request already says what it asked for (a
+page or a block), so there is one answer for both.
 
+Without a total, a list with pages counts the rows up to the page (and one more when
+the page is full, so the next page can be reached); a list that scrolls learns the end
+from the first block shorter than its `limit`. In a list that scrolls a failed block
+shows as a row with Try again in the table. The list notes when the answer came (for
+"Old data from 14:05" after a later refresh fails), so there is no `Time.now` to
+chain. An answer to a request that is no longer wanted (an older query, or one asked
+before a `refresh`) is dropped by `update`.
 
-{-| The message for an answer whose total may be unknown, for a server that does not
-count: the rows of the block, in the order of the query, and how many rows match in
-all when the server counts them (`Nothing` when it does not: a block shorter than its
-`limit` then says where the rows end), or the problem. Made for a list that scrolls
-(`initScrolling`), where a failed block shows as a row with Try again in the table;
-a list with pages takes it too, counting the rows up to the page (and one more when
-the page is full, so the next page can be reached). An answer to a block of an older
-query, or one asked before a `refresh`, is dropped by `update`.
 -}
-gotBlock : Request -> Result Remote.Problem (Block row) -> Msg row
-gotBlock request result =
+got : Request -> Result Remote.Problem (Answer row) -> Msg row
+got request result =
     Answered request result
 
 

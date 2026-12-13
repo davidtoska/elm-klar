@@ -44,7 +44,7 @@ type alias Msg =
 
 
 type alias Answer =
-    Result Remote.Problem (ServerList.Page Order)
+    Result Remote.Problem (ServerList.Answer Order)
 
 
 open : Rule.Rule
@@ -72,7 +72,7 @@ fields =
 
 page : Answer
 page =
-    Ok { rows = [ { id = "a", status = "open" } ], total = 40 }
+    Ok { rows = [ { id = "a", status = "open" } ], total = Just 40 }
 
 
 started : Step String Order
@@ -96,7 +96,7 @@ asked check step =
 -}
 answer : Request -> Answer -> State -> State
 answer request result state =
-    (ServerList.update (ServerList.gotPage request result) state).state
+    (ServerList.update (ServerList.got request result) state).state
 
 
 {-| The state after the first request has been answered.
@@ -266,7 +266,7 @@ pendingTests =
                         (\request ->
                             let
                                 step =
-                                    ServerList.update (ServerList.gotPage request (Ok { rows = [ { id = "b", status = "open" } ], total = 40 })) onFive.state
+                                    ServerList.update (ServerList.got request (Ok { rows = [ { id = "b", status = "open" } ], total = Just 40 })) onFive.state
                             in
                             Expect.equal ( List.head step.requests, (ServerList.query step.state).page ) ( Nothing, 2 )
                         )
@@ -325,7 +325,7 @@ answerTests =
                         (\old ->
                             let
                                 late =
-                                    ServerList.update (ServerList.gotPage old (Ok { rows = [], total = 1 })) second.state
+                                    ServerList.update (ServerList.got old (Ok { rows = [], total = Just 1 })) second.state
                             in
                             Expect.all
                                 [ \_ -> Expect.equal (ServerList.total late.state) 40
@@ -345,9 +345,9 @@ answerTests =
                 in
                 Maybe.map2
                     (\old latest ->
-                        ServerList.update (ServerList.gotPage old (Ok { rows = [], total = 1 })) second.state
+                        ServerList.update (ServerList.got old (Ok { rows = [], total = Just 1 })) second.state
                             |> .state
-                            |> answer latest (Ok { rows = [], total = 7 })
+                            |> answer latest (Ok { rows = [], total = Just 7 })
                             |> ServerList.total
                     )
                     (List.head first.requests)
@@ -405,7 +405,7 @@ queryTests =
         , test "an answer asks for nothing" <|
             \_ ->
                 started
-                    |> asked (\request -> Expect.equal (ServerList.update (ServerList.gotPage request page) started.state).requests [])
+                    |> asked (\request -> Expect.equal (ServerList.update (ServerList.got request page) started.state).requests [])
         , test "applying a view puts its rule and its query in place, at page 1, and stores nothing" <|
             \_ ->
                 let
@@ -538,7 +538,7 @@ fixTests =
                 onFive
                     |> asked
                         (\request ->
-                            ServerList.update (ServerList.gotPage request (Ok { rows = [], total = 40 })) onFive.state
+                            ServerList.update (ServerList.got request (Ok { rows = [], total = Just 40 })) onFive.state
                                 |> asked (\again -> Expect.equal again.query.page 2)
                         )
         , test "an empty answer past page 1 with nothing left goes back to page 1 without asking" <|
@@ -552,7 +552,7 @@ fixTests =
                         (\request ->
                             let
                                 step =
-                                    ServerList.update (ServerList.gotPage request (Ok { rows = [], total = 0 })) onFive.state
+                                    ServerList.update (ServerList.got request (Ok { rows = [], total = Just 0 })) onFive.state
                             in
                             Expect.equal ( List.head step.requests, (ServerList.query step.state).page ) ( Nothing, 1 )
                         )

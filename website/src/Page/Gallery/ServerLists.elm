@@ -96,7 +96,7 @@ initialViews =
 
 {-| The server: filter by the rule and the search text, sort, cut out one page.
 -}
-search : Date -> ServerList.Request -> ServerList.Page Order
+search : Date -> ServerList.Request -> ServerList.Answer Order
 search today request =
     let
         needle =
@@ -109,7 +109,7 @@ search today request =
                 |> sortBy request.query.sort
     in
     { rows = matching |> List.drop request.offset |> List.take request.limit
-    , total = List.length matching
+    , total = Just (List.length matching)
     }
 
 
@@ -188,7 +188,7 @@ eventFields =
 events that is, and the events of one block, newest first when the sequence is sorted
 descending.
 -}
-searchEvents : Date -> ServerList.Request -> ServerList.Block Event
+searchEvents : Date -> ServerList.Request -> ServerList.Answer Event
 searchEvents today request =
     let
         residues =
@@ -264,7 +264,7 @@ type Msg
     | SaveView
     | SpeedChosen String
     | FailingToggled Bool
-    | GotAnswer Int ServerList.Request (Result Remote.Problem (ServerList.Page Order))
+    | GotAnswer Int ServerList.Request (Result Remote.Problem (ServerList.Answer Order))
     | ExportAll
     | ShipFirst
     | OpenAddress
@@ -275,7 +275,7 @@ type Msg
     | ToastMsg Toast.Msg
     | EventsMsg (ServerList.Msg Event)
     | EventsFailingToggled Bool
-    | GotBlock ServerList.Request (Result Remote.Problem (ServerList.Block Event))
+    | GotBlock ServerList.Request (Result Remote.Problem (ServerList.Answer Event))
     | ExportEvents
     | NoOp
 
@@ -341,7 +341,7 @@ update playground msg model =
             ( { model | failing = on }, Cmd.none )
 
         GotAnswer number request result ->
-            follow (ServerList.update (ServerList.gotPage request result) model.orders)
+            follow (ServerList.update (ServerList.got request result) model.orders)
                 { model | log = ("answer " ++ String.fromInt number ++ " arrived") :: model.log |> List.take 8 }
 
         ShipFirst ->
@@ -407,7 +407,7 @@ update playground msg model =
             ( { model | eventsFailing = on }, Cmd.none )
 
         GotBlock request result ->
-            followEvents (ServerList.update (ServerList.gotBlock request result) model.events) model
+            followEvents (ServerList.update (ServerList.got request result) model.events) model
 
         ExportEvents ->
             ( { model | eventsNote = describeTarget (ServerList.target Ids.string model.events) }, Cmd.none )
@@ -568,22 +568,22 @@ view playground locale model =
                     , Doc.configuredExample playground
                         []
                         { title = "Failed"
-                        , description = Just "The first request failed: ServerList.gotPage with an Err draws the error and Try again, which sends a refresh."
-                        , code = Just "ServerList.update (ServerList.gotPage request (Err (Remote.problem Remote.server))) model.orders"
+                        , description = Just "The first request failed: ServerList.got with an Err draws the error and Try again, which sends a refresh."
+                        , code = Just "ServerList.update (ServerList.got request (Err (Remote.problem Remote.server))) model.orders"
                         }
                         (stateList locale "state-failed" (Just (Err (Remote.problem Remote.server))) [])
                     , Doc.configuredExample playground
                         []
                         { title = "Empty"
                         , description = Just "The server found no rows: a page with no rows and a total of 0 says that nothing matches."
-                        , code = Just "ServerList.gotPage request (Ok { rows = [], total = 0 })"
+                        , code = Just "ServerList.got request (Ok { rows = [], total = Just 0 })"
                         }
-                        (stateList locale "state-empty" (Just (Ok { rows = [], total = 0 })) [])
+                        (stateList locale "state-empty" (Just (Ok { rows = [], total = Just 0 })) [])
                     , Doc.configuredExample playground
                         []
                         { title = "Old data"
                         , description = Just "A refresh failed after the rows had come: they stay on screen as old data, with Try again."
-                        , code = Just "-- rows came, then ServerList.refresh, then:\nServerList.gotPage request (Err (Remote.problem Remote.network))"
+                        , code = Just "-- rows came, then ServerList.refresh, then:\nServerList.got request (Err (Remote.problem Remote.network))"
                         }
                         (stateList locale "state-old" (Just (Err (Remote.problem Remote.network))) (List.take 5 allOrders))
                     ]
@@ -674,13 +674,13 @@ inbox playground locale model =
 {-| A list that was given its answers at once. With no rows it is the first answer; with
 rows, they came first and the answer is that of a refresh.
 -}
-stateList : Locale -> String -> Maybe (Result Remote.Problem (ServerList.Page Order)) -> List Order -> Html Msg
+stateList : Locale -> String -> Maybe (Result Remote.Problem (ServerList.Answer Order)) -> List Order -> Html Msg
 stateList locale id maybeResult loaded =
     let
         reply answered step =
             case step.requests of
                 request :: _ ->
-                    ServerList.update (ServerList.gotPage request answered) step.state
+                    ServerList.update (ServerList.got request answered) step.state
 
                 [] ->
                     step
@@ -696,7 +696,7 @@ stateList locale id maybeResult loaded =
                         first
 
                     else
-                        ServerList.refresh (reply (Ok { rows = loaded, total = List.length loaded }) first).state
+                        ServerList.refresh (reply (Ok { rows = loaded, total = Just (List.length loaded) }) first).state
 
                 Just result ->
                     if List.isEmpty loaded then
@@ -704,7 +704,7 @@ stateList locale id maybeResult loaded =
 
                     else
                         reply result
-                            (ServerList.refresh (reply (Ok { rows = loaded, total = List.length loaded }) first).state)
+                            (ServerList.refresh (reply (Ok { rows = loaded, total = Just (List.length loaded) }) first).state)
     in
     ServerList.viewTable (\_ -> NoOp)
         [ Table.columns

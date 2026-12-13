@@ -1,7 +1,7 @@
 module ServerListScrollTest exposing (suite)
 
 {-| `Klar.ServerList` in a list that scrolls (`initScrolling`): the requests carry an
-offset and a limit, a block answers with `gotBlock` (or `gotPage`), an answer to an older
+offset and a limit, a block answers with `got` (as a page does), an answer to an older
 query or one asked before a refresh is dropped, a refresh keeps the rows (old data when
 it fails), a new rule or sort starts over from the first block, a failed block is asked
 again from its Try again (the table's and the filter bar's), the filter bar shows no
@@ -39,7 +39,7 @@ type alias Msg =
 
 
 type alias Block =
-    Result Remote.Problem { rows : List Event, total : Maybe Int }
+    Result Remote.Problem (ServerList.Answer Event)
 
 
 failing : Rule.Rule
@@ -82,7 +82,7 @@ first check step =
 
 answer : Request -> Block -> State -> Step String Event
 answer request result state =
-    ServerList.update (ServerList.gotBlock request result) state
+    ServerList.update (ServerList.got request result) state
 
 
 loaded : State
@@ -248,16 +248,16 @@ suite =
                         (List.head started.requests)
                         (List.head (ServerList.refresh started.state).requests)
                         |> Expect.equal (Just True)
-            , test "a page answer to a list that scrolls is a block from a server that counts" <|
+            , test "an answer with a total to a list that scrolls gives the list that total" <|
                 \_ ->
                     started
                         |> first
                             (\request ->
-                                (ServerList.update (ServerList.gotPage request (Ok { rows = rowsFor request, total = 5000 })) started.state).state
+                                (answer request (Ok { rows = rowsFor request, total = Just 5000 }) started.state).state
                                     |> (\state -> ( ServerList.total state, Maybe.map List.length (Remote.toMaybe (ServerList.rows state)) ))
                                     |> Expect.equal ( 5000, Just 100 )
                             )
-            , test "a block answer to a list with pages is its page" <|
+            , test "the same answer to a list with pages is its page" <|
                 \_ ->
                     let
                         paged =

@@ -10,7 +10,7 @@ The client code is generated: edit its application generator when changing it.
 `ServerList.update` returns state, a command and an optional request. The client
 keeps that `ServerList.Request` under an application operation key and sends its
 public query/rule data to Go. When the reply arrives, look up the original request
-and pass `ServerList.gotPage pending result` back through `ServerList.update`.
+and pass `ServerList.got pending result` back through `ServerList.update`.
 The component uses that request to reject obsolete results. Query changes,
 paging and saved-view changes stay in the component's normal lifecycle.
 

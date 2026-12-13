@@ -292,10 +292,10 @@ in
         case Dict.get id model.serverPending of
             Just pending ->
                 let
-                    decoder = Decode.map2 (\\rows total -> { rows = rows, total = total }) (Decode.field "rows" (Decode.list orderDecoder)) (Decode.field "total" Decode.int)
+                    decoder = Decode.map2 (\\rows total -> { rows = rows, total = Just total }) (Decode.field "rows" (Decode.list orderDecoder)) (Decode.field "total" Decode.int)
                     result = if ok then Decode.decodeValue decoder body |> Result.mapError (\\_ -> Remote.problem Remote.unknown) else Err (Remote.problem Remote.server)
                 in
-                followServer { model | serverPending = Dict.remove id model.serverPending } (ServerList.update (ServerList.gotPage pending result) model.serverList)
+                followServer { model | serverPending = Dict.remove id model.serverPending } (ServerList.update (ServerList.got pending result) model.serverList)
             Nothing -> ( model, Cmd.none )
     else if id == "restore-notifications" then
         ( { model | notifications = if ok then Decode.decodeValue (Decode.list noticeDecoder) body |> Result.withDefault model.notifications else model.notifications }, Cmd.none )

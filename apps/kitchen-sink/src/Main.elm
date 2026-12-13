@@ -1752,7 +1752,7 @@ receive value model =
             Just pending ->
                 let
                     decoder =
-                        Decode.map2 (\rows total -> { rows = rows, total = total }) (Decode.field "rows" (Decode.list orderDecoder)) (Decode.field "total" Decode.int)
+                        Decode.map2 (\rows total -> { rows = rows, total = Just total }) (Decode.field "rows" (Decode.list orderDecoder)) (Decode.field "total" Decode.int)
 
                     result =
                         if ok then
@@ -1761,7 +1761,7 @@ receive value model =
                         else
                             Err (Remote.problem Remote.server)
                 in
-                followServer { model | serverPending = Dict.remove id model.serverPending } (ServerList.update (ServerList.gotPage pending result) model.serverList)
+                followServer { model | serverPending = Dict.remove id model.serverPending } (ServerList.update (ServerList.got pending result) model.serverList)
 
             Nothing ->
                 ( model, Cmd.none )
@@ -1780,7 +1780,7 @@ receive value model =
                         else
                             Err (Remote.problem Remote.server)
                 in
-                followEventLog { model | eventLogPending = Dict.remove id model.eventLogPending } (ServerList.update (ServerList.gotBlock pending result) model.eventLog)
+                followEventLog { model | eventLogPending = Dict.remove id model.eventLogPending } (ServerList.update (ServerList.got pending result) model.eventLog)
 
             Nothing ->
                 ( model, Cmd.none )
