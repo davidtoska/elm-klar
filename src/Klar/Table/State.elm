@@ -7,6 +7,7 @@ import Dict exposing (Dict)
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Table.Filter exposing (toDraft)
 import Klar.Table.Identity exposing (idsOf, keysOf, toggled)
+import Klar.Table.Resize as Resize
 import Klar.Table.Selection exposing (dropAllMatchingOf, selection)
 import Klar.Table.Types exposing (ColumnId(..), Direction(..), Filter(..), Model, Picked(..), Popup(..), Query, State(..))
 import Klar.Theme as Theme exposing (Density(..))
@@ -44,6 +45,8 @@ init tableId =
         , rowMenu = Nothing
         , activeRow = 0
         , scroll = 0
+        , widths = Dict.empty
+        , resizing = Nothing
         , anchor = Nothing
         }
 
@@ -208,3 +211,13 @@ isColumnVisible (ColumnId colId) (State model) =
 setColumnVisible : ColumnId -> Bool -> State id -> State id
 setColumnVisible (ColumnId colId) value (State model) =
     State { model | visibility = Dict.insert colId value model.visibility }
+
+
+columnWidth : ColumnId -> State id -> Maybe Int
+columnWidth (ColumnId colId) (State model) =
+    Dict.get colId model.widths
+
+
+setColumnWidth : ColumnId -> Maybe Int -> State id -> State id
+setColumnWidth (ColumnId colId) value (State model) =
+    State { model | widths = Resize.setWidth colId value model.widths }

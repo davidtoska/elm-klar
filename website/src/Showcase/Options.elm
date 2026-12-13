@@ -1043,6 +1043,7 @@ forComponent component =
             , { name = "rangeText", type_ = "(Int -> Int -> Int -> String)", description = "Words the range in the footer yourself (\"1–25 of 200\" is the default): the first and last row shown and the number of matching rows in, the text out. Format the numbers with [Klar.Format](Klar-Format). It is also the range of a `virtual` table (\"1 to 24 of 50,000\"); the announcement for screen readers keeps its own words. Works the same in `ServerL", control = Example }
             , { name = "unpaged", type_ = "Flag", description = "All rows on one page and no pagination footer. Every matching row is turned into HTML, so keep it for short tables.", control = Choice [ "Enabled", "omit" ] }
             , { name = "virtual", type_ = "Flag", description = "Shows the rows in one long list that scrolls, instead of in pages, and draws only the rows that are in view. Use it for tables with thousands of rows that people read by scrolling; a table that people page through, or whose rows differ in height, is better with pages (see \"Paging or scrolling\" at the top).", control = Choice [ "Enabled", "omit" ] }
+            , { name = "resizable", type_ = "Flag", description = "Lets the user change the width of a column: every column gets a handle at the right edge of its header. See \"Resizing columns\" at the top.", control = Choice [ "Enabled", "omit" ] }
             , { name = "multiSort", type_ = "Flag", description = "Lets the user sort by several columns: Shift-clicking a header adds that column as the next sort level (or cycles its direction in place), and the headers show the order as small numbers. A plain click sorts by that column only; without `multiSort`, Shift changes nothing.", control = Choice [ "Enabled", "omit" ] }
             , { name = "zebra", type_ = "Flag", description = "Gives every second row a light gray background.", control = Choice [ "Enabled", "omit" ] }
             , { name = "maxHeight", type_ = "Int", description = "The rows scroll inside this height in pixels, under a header that stays in view. Without it the table is as tall as its rows.", control = Number }
@@ -4503,6 +4504,15 @@ klarTable config original =
                     (\value ->
                         if value == "Enabled" then
                             Just KlarTable.virtual
+
+                        else
+                            Nothing
+                    )
+            , Config.get config "Table" "resizable"
+                |> Maybe.andThen
+                    (\value ->
+                        if value == "Enabled" then
+                            Just KlarTable.resizable
 
                         else
                             Nothing

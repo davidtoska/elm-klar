@@ -65,3 +65,10 @@ scrollDomId tableId =
 filterInputId : String -> String -> String -> String
 filterInputId tableId colId part =
     tableId ++ "-filter-" ++ Internal.sanitizeId colId ++ "-" ++ part
+
+
+{-| The resize handle of a column.
+-}
+resizeDomId : String -> String -> String
+resizeDomId tableId colId =
+    tableId ++ "-resize-" ++ Internal.sanitizeId colId

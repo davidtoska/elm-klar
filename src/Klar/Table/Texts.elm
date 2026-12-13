@@ -84,6 +84,7 @@ type alias Texts =
     , summary : Int -> Int -> Int -> String
     , noRows : String
     , sortedBy : String -> Bool -> String
+    , resizeColumn : String -> String
     }
 
 
@@ -200,6 +201,7 @@ texts loc =
             , details = "Detaljer"
             , showDetails = \name -> "Vis detaljer for " ++ name
             , hideDetails = \name -> "Skjul detaljer for " ++ name
+            , resizeColumn = \title -> "Endre bredden på kolonnen " ++ title
             , sortHint = "Klikk for å sortere"
             , multiSortHint = "Klikk for å sortere. Shift-klikk for å sortere på flere kolonner."
             , noData = "Ingen data"
@@ -335,6 +337,7 @@ texts loc =
             , details = "Details"
             , showDetails = \name -> "Show details for " ++ name
             , hideDetails = \name -> "Hide details for " ++ name
+            , resizeColumn = \title -> "Resize column " ++ title
             , sortHint = "Click to sort"
             , multiSortHint = "Click to sort. Shift-click to sort by several columns."
             , noData = "No data"

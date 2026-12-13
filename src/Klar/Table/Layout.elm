@@ -10,6 +10,7 @@ import Json.Decode as Decode exposing (Decoder)
 import Klar.Internal as Internal
 import Klar.Table.ColumnLogic exposing (isSortable)
 import Klar.Table.DomIds exposing (rowDomId, scrollDomId)
+import Klar.Table.Resize as Resize
 import Klar.Table.Types exposing (Align(..), ColumnConfig, Ctx, DataStatus(..), FilterKind(..), Msg(..))
 import Klar.Table.Window exposing (defaultVirtualHeight)
 
@@ -65,10 +66,10 @@ tableMinWidth : Ctx row msg -> Int
 tableMinWidth ctx =
     let
         fixed =
-            ctx.visible |> List.filterMap fixedWidth |> List.sum
+            ctx.visible |> List.filterMap (fixedWidth ctx) |> List.sum
 
         flexibleCount =
-            ctx.visible |> List.filter (\col -> col.width == Nothing) |> List.length
+            ctx.visible |> List.filter (\col -> fixedWidth ctx col == Nothing) |> List.length
 
         system =
             (if ctx.hasSelect then
@@ -109,7 +110,7 @@ widths.
 flexibleShare : Ctx row msg -> Int
 flexibleShare ctx =
     ctx.visible
-        |> List.filter (\col -> col.width == Nothing)
+        |> List.filter (\col -> fixedWidth ctx col == Nothing)
         |> List.map flexibleMinWidth
         |> List.maximum
         |> Maybe.withDefault 0
@@ -129,7 +130,7 @@ scrollVars ctx =
                 first :: _ ->
                     if ctx.pinnedFirst then
                         pinLeft ctx
-                            + (case fixedWidth first of
+                            + (case fixedWidth ctx first of
                                 Just px ->
                                     px
 
@@ -187,7 +188,7 @@ viewColgroup ctx =
                 []
             , List.map
                 (\col ->
-                    case fixedWidth col of
+                    case fixedWidth ctx col of
                         Just px ->
                             fixedCol px
 
@@ -204,11 +205,41 @@ viewColgroup ctx =
         )
 
 
-{-| The width of a fixed column, never narrower than its header needs.
+{-| The width of a fixed column: the one the user gave it by resizing (kept in the
+state, held between the column's minimum and the largest width), else its declared
+width, which is never narrower than its header needs.
 -}
-fixedWidth : ColumnConfig row msg -> Maybe Int
-fixedWidth col =
-    Maybe.map (max (headerWidth col)) col.width
+fixedWidth : Ctx row msg -> ColumnConfig row msg -> Maybe Int
+fixedWidth ctx col =
+    Resize.drawn (resizeFloor col)
+        (Dict.get col.id ctx.model.widths)
+        (Maybe.map (max (headerWidth col)) col.width)
+
+
+{-| The width a column has now, as far as the table knows: a column that shares
+the free space counts as its minimum.
+-}
+currentWidth : Ctx row msg -> ColumnConfig row msg -> Int
+currentWidth ctx col =
+    fixedWidth ctx col |> Maybe.withDefault (flexibleMinWidth col)
+
+
+{-| The narrowest a user can make a column: its `minWidth`, or, for a column declared
+narrower than that (a number or a date column is narrower than the default
+`minWidth`), what its header needs: making it narrower must never make it wider.
+-}
+resizeFloor : ColumnConfig row msg -> Int
+resizeFloor col =
+    case col.width of
+        Just declared ->
+            if declared < col.minWidth then
+                min declared (headerWidth col)
+
+            else
+                col.minWidth
+
+        Nothing ->
+            col.minWidth
 
 
 flexibleMinWidth : ColumnConfig row msg -> Int

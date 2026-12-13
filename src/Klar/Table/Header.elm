@@ -6,14 +6,16 @@ module Klar.Table.Header exposing (..)
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
-import Json.Decode as Decode
+import Json.Decode as Decode exposing (Decoder)
 import Klar.Checkbox as Checkbox
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Table.ColumnLogic exposing (isSortable)
+import Klar.Table.DomIds exposing (resizeDomId)
 import Klar.Table.HeaderFilters exposing (viewFilterButton)
 import Klar.Table.Identity exposing (lookup)
-import Klar.Table.Layout exposing (alignClass, gridPart, pinLeft, selectWidth, systemPinStyle, usableFilter)
+import Klar.Table.Layout exposing (alignClass, currentWidth, gridPart, pinLeft, resizeFloor, selectWidth, systemPinStyle, usableFilter)
+import Klar.Table.Resize as Resize
 import Klar.Table.Selection exposing (isLongClientTable, isPicked, matchingSelectionState, selectableKeys)
 import Klar.Table.Types exposing (Align(..), ColumnConfig, Ctx, DataStatus(..), Direction(..), Msg(..), Popup(..))
 
@@ -268,4 +270,123 @@ viewHeaderCell ctx index col =
              else
                 [ heading, filterControl ]
             )
+        , Internal.viewIf ctx.config.resizable (viewResizeHandle ctx col)
         ]
+
+
+{-| The handle at the right edge of a resizable column's header: a separator that
+the pointer drags and that takes keys. It is in the header cell but not in the sort
+button, so a drag does not sort. It is the same element whatever the width, so it
+keeps the focus while the keys resize.
+-}
+viewResizeHandle : Ctx row msg -> ColumnConfig row msg -> Html msg
+viewResizeHandle ctx col =
+    let
+        current =
+            currentWidth ctx col
+
+        -- the width the browser gave the cell, which a column that shares the space has no other way to tell
+        measured =
+            Decode.oneOf [ Decode.at [ "target", "parentElement", "offsetWidth" ] Decode.int, Decode.succeed current ]
+
+        dragging =
+            case ctx.model.resizing of
+                Just drag ->
+                    drag.column == col.id
+
+                Nothing ->
+                    False
+    in
+    Html.div
+        [ Internal.cls
+            [ "klar-table__resize"
+            , if dragging then
+                "klar-table__resize--active"
+
+              else
+                ""
+            ]
+        , Attr.id (resizeDomId ctx.model.id col.id)
+        , Attr.attribute "role" "separator"
+        , Attr.attribute "aria-orientation" "vertical"
+        , Attr.tabindex 0
+        , Attr.attribute "aria-label" (ctx.t.resizeColumn col.title)
+        , Attr.attribute "aria-valuenow" (String.fromInt current)
+
+        -- A declared width may be narrower than the minimum a user can drag to; the
+        -- range still holds the value, so a screen reader never hears it outside.
+        , Attr.attribute "aria-valuemin" (String.fromInt (min current (Resize.minimum (resizeFloor col))))
+        , Attr.attribute "aria-valuemax" (String.fromInt Resize.maximum)
+        , Events.stopPropagationOn "pointerdown" (resizePointerDown ctx col measured)
+        , Events.preventDefaultOn "mousedown" (resizeMouseDown ctx)
+        , Events.stopPropagationOn "click" (Decode.succeed ( ctx.toMsg NoOp, True ))
+        , Events.on "dblclick" (Decode.succeed (ctx.toMsg (ColumnResized col.id Nothing)))
+        , Events.custom "keydown" (resizeKeys ctx col measured)
+        ]
+        []
+
+
+{-| A press of the main button, or of a finger or pen.
+-}
+resizePointerDown : Ctx row msg -> ColumnConfig row msg -> Decoder Int -> Decoder ( msg, Bool )
+resizePointerDown ctx col measured =
+    Decode.map5
+        (\kind button primary x width ->
+            if button == 0 && primary then
+                Decode.succeed ( ctx.toMsg (ResizeStarted col.id (resizeFloor col) (kind /= "mouse") x width), True )
+
+            else
+                Decode.fail "not the main button"
+        )
+        (Decode.field "pointerType" Decode.string)
+        (Decode.field "button" Decode.int)
+        (Decode.oneOf [ Decode.field "isPrimary" Decode.bool, Decode.succeed True ])
+        (Decode.field "pageX" Decode.float)
+        measured
+        |> Decode.andThen identity
+
+
+{-| Keeps the browser from starting a text selection or a native drag when the main
+mouse button goes down on the handle.
+-}
+resizeMouseDown : Ctx row msg -> Decoder ( msg, Bool )
+resizeMouseDown ctx =
+    Decode.field "button" Decode.int
+        |> Decode.andThen
+            (\button ->
+                if button == 0 then
+                    Decode.succeed ( ctx.toMsg NoOp, True )
+
+                else
+                    Decode.fail "not the main button"
+            )
+
+
+{-| The keys of the handle: Left and Right by 16 pixels (64 with Shift), Home and
+End to the narrowest and the widest, Enter to go back to the declared width, and
+Escape to give up a drag. Keys with Ctrl, Alt or Meta are left alone, and so is
+a key of an input method composition.
+-}
+resizeKeys : Ctx row msg -> ColumnConfig row msg -> Decoder Int -> Decoder { message : msg, stopPropagation : Bool, preventDefault : Bool }
+resizeKeys ctx col measured =
+    Decode.map2 Tuple.pair Internal.keyEvent measured
+        |> Decode.andThen
+            (\( event, current ) ->
+                let
+                    handled message =
+                        Decode.succeed { message = ctx.toMsg message, stopPropagation = True, preventDefault = True }
+                in
+                if event.ctrl || event.meta || event.alt then
+                    Decode.fail "a key with Ctrl, Cmd or Alt"
+
+                else if event.key == "Escape" && ctx.model.resizing /= Nothing then
+                    handled ResizeCancelled
+
+                else
+                    case Resize.key { key = event.key, shift = event.shift, minWidth = resizeFloor col, current = current } of
+                        Just width ->
+                            handled (ColumnResized col.id width)
+
+                        Nothing ->
+                            Decode.fail "unhandled key"
+            )

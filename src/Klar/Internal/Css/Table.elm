@@ -1268,4 +1268,74 @@ css =
   width: auto;
   gap: var(--klar-space-2);
 }
+
+/* ---- Resizable columns -------------------------------------------------- */
+
+/* The handle sits at the right edge of the header cell (which is sticky, so it
+   is the positioned parent), over the separator line, and does not sort. */
+.klar-table__resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.klar-table__resize::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 1px;
+  background: transparent;
+  transition: background var(--klar-dur-fast) var(--klar-ease), width var(--klar-dur-fast) var(--klar-ease);
+}
+
+.klar-table__resize:hover::before,
+.klar-table__resize:focus-visible::before,
+.klar-table__resize--active::before {
+  width: 2px;
+  background: var(--klar-primary);
+}
+
+.klar-table__resize:focus-visible {
+  outline: 2px solid var(--klar-focus-color);
+  outline-offset: -2px;
+}
+
+/* A finger needs more to aim at than a mouse. */
+@media (pointer: coarse) {
+  .klar-table__resize { width: 24px; }
+}
+
+.klar-table--resizing {
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: col-resize;
+}
+
+/* While the mouse drags, a layer over the window keeps the cursor, keeps text from
+   being selected and keeps the mouse from reaching what is below. */
+.klar-table__layer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--klar-z-tooltip);
+  background: transparent;
+  cursor: col-resize;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+@media (forced-colors: active) {
+  .klar-table__resize:hover::before,
+  .klar-table__resize:focus-visible::before,
+  .klar-table__resize--active::before {
+    background: Highlight;
+  }
+}
 """

@@ -58,6 +58,7 @@ type alias Model =
     , simple : Simple
     , states : States
     , narrow : Table.State OrderId
+    , resizable : Table.State OrderId
     , norwegian : Table.State OrderId
     , pagers : Pagers
     , large : Large.Model
@@ -195,6 +196,7 @@ type Msg
     | FailureKindChosen String
       -- narrow container and locale
     | NarrowTable Table.Msg
+    | ResizableTable Table.Msg
     | NorwegianTable Table.Msg
       -- pagination
     | FullPage Int
@@ -261,6 +263,7 @@ init =
             , lastEvent = "Press the button in the empty state."
             }
       , narrow = Table.init "narrow-orders" |> Table.setDensity Theme.Compact |> Table.setPageSize 50
+      , resizable = Table.init "resizable-orders" |> Table.setPageSize 10
       , norwegian = Table.init "norwegian-orders" |> Table.setPageSize 10
       , pagers = { full = { page = 6, pageSize = 25 }, compact = 1, few = 2, many = 1234 }
       , large = Large.init
@@ -636,6 +639,10 @@ update msg model =
         NarrowTable inner ->
             Table.update inner model.narrow
                 |> tableStep (\table -> { model | narrow = table }) NarrowTable
+
+        ResizableTable inner ->
+            Table.update inner model.resizable
+                |> tableStep (\table -> { model | resizable = table }) ResizableTable
 
         NorwegianTable inner ->
             Table.update inner model.norwegian
@@ -1723,6 +1730,7 @@ view playground locale model =
         , Html.Lazy.lazy2 (simpleSection playground) locale model.simple
         , Html.Lazy.lazy2 (statesSection playground) locale model.states
         , Html.Lazy.lazy2 (narrowSection playground) locale model.narrow
+        , Html.Lazy.lazy2 (resizableSection playground) locale model.resizable
         , Html.Lazy.lazy (norwegianSection playground) model.norwegian
         , Html.Lazy.lazy2 (paginationSection playground) locale model.pagers
         , Html.Lazy.lazy2 (largeSection playground) locale model.large
@@ -2585,6 +2593,77 @@ narrowCode =
 
 -- in a parent that has a height of its own (a panel, a drawer),
 -- Table.fillHeight makes the table fill it, instead of Table.maxHeight"""
+
+
+resizableColumns : List (Table.Column Order Msg)
+resizableColumns =
+    [ Table.text columnIds.id "Order" (.id >> orderIdText) [ Table.pinned, Table.width 112 ]
+    , Table.text columnIds.customer "Customer" .customer [ Table.width 220, Table.filterText ]
+    , Table.text columnIds.email "Email" .email [ Table.width 240 ]
+    , Table.text columnIds.city "City" .city [ Table.minWidth 140 ]
+    , Table.status columnIds.status "Status" statusEntry [ Table.width 120 ]
+    , Table.float columnIds.total "Total" 2 .total [ Table.width 120 ]
+    ]
+
+
+resizableSection : Config.Config -> Locale -> Table.State OrderId -> Html Msg
+resizableSection playground locale table =
+    let
+        widthOf name colId =
+            name
+                ++ ": "
+                ++ (case Table.columnWidth colId table of
+                        Just px ->
+                            String.fromInt px ++ " px"
+
+                        Nothing ->
+                            "declared"
+                   )
+    in
+    Doc.configuredSection playground
+        [ "Table" ]
+        "Resizable columns"
+        "Table.resizable puts a handle at the right edge of every header. Drag it with the mouse, a finger or a pen; or Tab to it and use Left and Right (16 px, Shift 64 px), Home and End (narrowest and widest), and Enter or a double click for the declared width. Escape during a drag puts the width back. The widths live in the table state."
+        [ Doc.configuredExample playground
+            [ "Table" ]
+            { title = "Drag the edge of a header, or use the keys on the handle"
+            , description = Just (String.join "; " [ widthOf "Customer" columnIds.customer, widthOf "Email" columnIds.email, widthOf "City" columnIds.city ] ++ ". Table.columnWidth reads them and Table.setColumnWidth sets them, for example to remember them.")
+            , code = Just resizableCode
+            }
+            (Layout.container (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "maxWidth" (Layout.maxWidth 760), Config.keep playground "Layout" "alignStart" Layout.alignStart ]))
+                [ Table.view ResizableTable
+                    (Options.klarTable playground
+                        (List.concat
+                            [ Config.keep playground "Table" "columns" (Table.columns resizableColumns)
+                            , Config.keep playground "Table" "remote" (Table.remote (Config.remote playground "Table" "remote" allOrders))
+                            , Config.keep playground "Table" "rowId" (Table.rowId orderRows .id)
+                            , Config.keep playground "Table" "rowLabel" (Table.rowLabel orderLabel)
+                            , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Orders with resizable columns")
+                            , Config.keep playground "Table" "locale" (Table.locale locale)
+                            , Config.keep playground "Table" "pageSizes" (Table.pageSizes [ 10, 25 ])
+                            , [ Table.resizable ]
+                            ]
+                        )
+                    )
+                    table
+                ]
+            )
+        ]
+
+
+resizableCode : String
+resizableCode =
+    """Table.view TableMsg
+    [ Table.columns columns
+    , Table.remote model.orders
+    , Table.resizable
+    ]
+    model.table
+
+-- the widths live in the state, so the page can keep them
+Table.columnWidth (Table.columnId "customer") model.table -- Just 260
+model.table |> Table.setColumnWidth (Table.columnId "customer") (Just 260)
+model.table |> Table.setColumnWidth (Table.columnId "customer") Nothing -- the declared width"""
 
 
 

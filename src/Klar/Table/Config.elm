@@ -53,6 +53,7 @@ configure attributes =
         , rangeText = Nothing
         , paged = True
         , virtual = False
+        , resizable = False
         , multiSort = False
         , zebra = False
         , maxHeight = Nothing
@@ -263,6 +264,11 @@ unpaged =
 virtual : Attribute id row msg
 virtual =
     Attribute (\config -> { config | virtual = True })
+
+
+resizable : Attribute id row msg
+resizable =
+    Attribute (\config -> { config | resizable = True })
 
 
 multiSort : Attribute id row msg

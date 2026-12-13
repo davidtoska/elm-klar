@@ -162,7 +162,7 @@ view toMsg attributes (State model) =
             }
     in
     Html.div
-        [ Internal.cls
+        ([ Internal.cls
             [ "klar-table"
             , "klar-table--" ++ Internal.densitySuffix model.density
             , if config.zebra then
@@ -190,10 +190,17 @@ view toMsg attributes (State model) =
 
               else
                 ""
+            , if model.resizing /= Nothing then
+                "klar-table--resizing"
+
+              else
+                ""
             ]
-        , Attr.id model.id
-        , Internal.attrIf config.virtual (Internal.styleVars [ ( "--_row-h", Internal.px ctx.geometry.rowHeight ) ])
-        ]
+         , Attr.id model.id
+         , Internal.attrIf config.virtual (Internal.styleVars [ ( "--_row-h", Internal.px ctx.geometry.rowHeight ) ])
+         ]
+            ++ resizeTracking ctx
+        )
         [ viewToolbar ctx
 
         -- The slot of the marker is there in every state, so its live region is
@@ -209,6 +216,7 @@ view toMsg attributes (State model) =
         , viewFooter ctx
         , Html.div [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status", Attr.attribute "aria-live" "polite" ]
             [ Html.text (liveSummary ctx) ]
+        , resizeLayer ctx
 
         -- "3 selected" when the selection changes; always there, so that the first
         -- selection is announced too, and empty when nothing is selected
@@ -363,3 +371,65 @@ viewFrame ctx =
         , Internal.viewIf (config.refreshing && ctx.data.status == Ready)
             (Html.div [ Internal.cls [ "klar-table__progress" ], Attr.attribute "aria-hidden" "true" ] [])
         ]
+
+
+{-| While a column is being resized the table itself follows the pointer: a mouse
+reports on the table (and on the layer over the window), a finger or pen reports
+the pointer events. Nothing is attached otherwise, and no subscription is needed.
+-}
+resizeTracking : Ctx row msg -> List (Html.Attribute msg)
+resizeTracking ctx =
+    case ctx.model.resizing of
+        Nothing ->
+            []
+
+        Just drag ->
+            let
+                x =
+                    Decode.field "pageX" Decode.float
+
+                buttons =
+                    Decode.oneOf [ Decode.field "buttons" Decode.int, Decode.succeed 1 ]
+
+                moved =
+                    Decode.map2
+                        (\pageX pressed ->
+                            if pressed == 0 then
+                                ctx.toMsg ResizeEnded
+
+                            else
+                                ctx.toMsg (ResizeMoved pageX)
+                        )
+                        x
+                        buttons
+            in
+            if drag.touch then
+                -- A move with nothing pressed, or a lost capture, ends the drag: the
+                -- pointerup may have landed outside the table.
+                [ Events.on "pointermove" moved
+                , Events.on "pointerup" (Decode.succeed (ctx.toMsg ResizeEnded))
+                , Events.on "lostpointercapture" (Decode.succeed (ctx.toMsg ResizeEnded))
+                , Events.on "pointercancel" (Decode.succeed (ctx.toMsg ResizeCancelled))
+                ]
+
+            else
+                [ Events.on "mousemove" moved
+                , Events.on "mouseup" (Decode.succeed (ctx.toMsg ResizeEnded))
+                ]
+
+
+{-| A transparent layer over the window once the mouse has moved: it keeps the
+cursor and the text selection while the pointer leaves the table.
+-}
+resizeLayer : Ctx row msg -> Html msg
+resizeLayer ctx =
+    case ctx.model.resizing of
+        Just drag ->
+            if drag.moved && not drag.touch then
+                Html.div [ Internal.cls [ "klar-table__layer" ] ] []
+
+            else
+                Html.text ""
+
+        Nothing ->
+            Html.text ""

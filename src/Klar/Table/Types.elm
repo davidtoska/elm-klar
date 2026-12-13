@@ -73,6 +73,10 @@ type alias Model =
     , activeRow : Int
     , scroll : Float
 
+    -- widths the user gave columns by resizing, in pixels
+    , widths : Dict String Int
+    , resizing : Maybe Resizing
+
     -- the row the user last selected or deselected by itself: where a Shift range starts
     , anchor : Maybe String
     }
@@ -99,6 +103,21 @@ type Bound
 type Picked
     = Picked (Set String)
     | AllPicked (Set String)
+
+
+{-| A resize drag in progress: the column, where the pointer was and how wide the
+column was when it started, the column's minimum, whether a finger or pen drags
+(not a mouse), whether the pointer has moved, and the width kept before the drag.
+-}
+type alias Resizing =
+    { column : String
+    , startX : Float
+    , startWidth : Int
+    , minWidth : Int
+    , touch : Bool
+    , moved : Bool
+    , before : Maybe Int
+    }
 
 
 type Popup
@@ -140,6 +159,11 @@ type Msg
     | DensityChanged Density
     | ColumnToggled String Bool
     | ColumnsReset
+    | ResizeStarted String Int Bool Float Int
+    | ResizeMoved Float
+    | ResizeEnded
+    | ResizeCancelled
+    | ColumnResized String (Maybe Int)
     | RowFocused Int
     | FocusRow Int String
     | FocusVirtualRow Int String Window.Geometry
@@ -265,6 +289,7 @@ type alias Config row msg =
     , rangeText : Maybe (Int -> Int -> Int -> String)
     , paged : Bool
     , virtual : Bool
+    , resizable : Bool
     , multiSort : Bool
     , zebra : Bool
     , maxHeight : Maybe Int

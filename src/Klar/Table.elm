@@ -4,13 +4,13 @@ module Klar.Table exposing
     , ColumnId, columnId, columnName
     , Query, Direction(..), Filter(..), query, setQuery, encodeQuery, queryDecoder, sort, setSort, page, setPage, pageSize, setPageSize, search, setSearch, filters, setFilter, clearFilters
     , Selection(..), selection, selectedIds, selectedCount, isSelected, select, deselect, setSelectedIds, clearSelection, dropAllMatching
-    , expandedIds, isExpanded, expand, collapse, toggle, setExpandedIds, collapseAll, isColumnVisible, setColumnVisible, density, setDensity
+    , expandedIds, isExpanded, expand, collapse, toggle, setExpandedIds, collapseAll, isColumnVisible, setColumnVisible, columnWidth, setColumnWidth, density, setDensity
     , Attribute, columns, remote, rowId, rowLabel, server, ariaLabel, locale, settings
     , searchable, searchPlaceholder, searchDebounce, rowFilter, activeExternalFilters, onResetFilters, multiSort
     , selectable, bulkActions, rowActions, onRowClick, currentRow, expandedRow, rowTone, rowDisabled
     , onRefresh, onRetry, emptyState
     , toolbarActions, exportCsv, csvSeparator, columnChooser, densityToggle
-    , pageSizes, rangeText, unpaged, virtual, zebra, maxHeight, fillHeight
+    , pageSizes, rangeText, unpaged, virtual, resizable, zebra, maxHeight, fillHeight
     , Rows, prepareRows, rowsArray, remotePrepared
     , Column, text, int, float, money, date, maybeDate, badge, status, bool, custom, actions
     , ColumnAttribute, width, minWidth, alignRight, alignCenter, pinned, hiddenByDefault, alwaysVisible, wrap, noTooltip, cell, hint
@@ -374,6 +374,16 @@ give the columns that carry the sums a short `width`, lower the `minWidth` of th
 others, and put what people rarely need behind `hiddenByDefault`. The shadow at the
 edge is the only hint the table gives; it does not count columns for you.
 
+**Resizing columns.** Add `resizable` and every column gets a handle at the right edge of
+its header. People drag it with the mouse, a finger or a pen, or focus it with Tab and
+use the keyboard: Left and Right change the width by 16 pixels (64 with Shift), Home
+and End give the narrowest (the column's `minWidth`, or what its header needs for a
+column declared narrower than that) and the widest (960 pixels) width, and Enter or a double click bring back the declared `width`. Escape during a
+drag puts the width back. Dragging does not sort. The widths live in the table's
+`State`, so the page can keep them with `columnWidth` and `setColumnWidth`, for
+example together with the other choices of the user. A column that has no `width`
+gets its first width from what it has on screen.
+
 
 # View
 
@@ -410,7 +420,7 @@ a saved view.
 
 # Expanded rows, columns and density
 
-@docs expandedIds, isExpanded, expand, collapse, toggle, setExpandedIds, collapseAll, isColumnVisible, setColumnVisible, density, setDensity
+@docs expandedIds, isExpanded, expand, collapse, toggle, setExpandedIds, collapseAll, isColumnVisible, setColumnVisible, columnWidth, setColumnWidth, density, setDensity
 
 
 # Basic attributes
@@ -440,7 +450,7 @@ a saved view.
 
 # Pagination and layout
 
-@docs pageSizes, rangeText, unpaged, virtual, zebra, maxHeight, fillHeight
+@docs pageSizes, rangeText, unpaged, virtual, resizable, zebra, maxHeight, fillHeight
 
 
 # Many rows
@@ -959,6 +969,25 @@ setColumnVisible arg1 arg2 arg3 =
     fromCoreState (State.setColumnVisible (unwrapColumnId arg1) arg2 (unwrapState arg3))
 
 
+{-| The width in pixels that the user gave the column with this id by resizing it
+(see `resizable`), or `Nothing` when it has its declared width. Keep it with
+`setColumnWidth` to remember the user's column widths.
+-}
+columnWidth : ColumnId -> State id -> Maybe Int
+columnWidth arg1 arg2 =
+    State.columnWidth (unwrapColumnId arg1) (unwrapState arg2)
+
+
+{-| Sets the width of the column with this id, as if the user had resized it, or
+brings back its declared width with `Nothing`. The width is kept between 24 and
+960 pixels, and the table draws a column no narrower than its `minWidth` (or, for
+a column declared narrower, what its header needs).
+-}
+setColumnWidth : ColumnId -> Maybe Int -> State id -> State id
+setColumnWidth arg1 arg2 arg3 =
+    fromCoreState (State.setColumnWidth (unwrapColumnId arg1) arg2 (unwrapState arg3))
+
+
 {-| A message from the table's own controls: sorting, paging, typing in a filter,
 opening a popup and so on. You never make one. Give `view` a constructor of your
 own that wraps it (`TableMsg`), and hand the `m` in `TableMsg m` to `update`.
@@ -993,6 +1022,11 @@ type Msg
     | DensityChanged Density
     | ColumnToggled String Bool
     | ColumnsReset
+    | ResizeStarted String Int Bool Float Int
+    | ResizeMoved Float
+    | ResizeEnded
+    | ResizeCancelled
+    | ColumnResized String (Maybe Int)
     | RowFocused Int
     | FocusRow Int String
     | FocusVirtualRow Int String Window.Geometry
@@ -1949,6 +1983,14 @@ virtual =
     fromCoreAttribute Config.virtual
 
 
+{-| Lets the user change the width of a column: every column gets a handle at the
+right edge of its header. See "Resizing columns" at the top.
+-}
+resizable : Attribute id row msg
+resizable =
+    fromCoreAttribute Config.resizable
+
+
 {-| Lets the user sort by several columns: Shift-clicking a header adds that
 column as the next sort level (or cycles its direction in place), and the
 headers show the order as small numbers. A plain click sorts by that column
@@ -2239,6 +2281,21 @@ unwrapMsg msg =
         ColumnsReset ->
             Types.ColumnsReset
 
+        ResizeStarted arg1 arg2 arg3 arg4 arg5 ->
+            Types.ResizeStarted arg1 arg2 arg3 arg4 arg5
+
+        ResizeMoved arg1 ->
+            Types.ResizeMoved arg1
+
+        ResizeEnded ->
+            Types.ResizeEnded
+
+        ResizeCancelled ->
+            Types.ResizeCancelled
+
+        ColumnResized arg1 arg2 ->
+            Types.ColumnResized arg1 arg2
+
         RowFocused arg1 ->
             Types.RowFocused arg1
 
@@ -2350,6 +2407,21 @@ fromCoreMsg msg =
 
         Types.ColumnsReset ->
             ColumnsReset
+
+        Types.ResizeStarted arg1 arg2 arg3 arg4 arg5 ->
+            ResizeStarted arg1 arg2 arg3 arg4 arg5
+
+        Types.ResizeMoved arg1 ->
+            ResizeMoved arg1
+
+        Types.ResizeEnded ->
+            ResizeEnded
+
+        Types.ResizeCancelled ->
+            ResizeCancelled
+
+        Types.ColumnResized arg1 arg2 ->
+            ColumnResized arg1 arg2
 
         Types.RowFocused arg1 ->
             RowFocused arg1

@@ -9,9 +9,10 @@ import File.Download as Download
 import Klar.Internal as Internal
 import Klar.Internal.Window as Window
 import Klar.Menu as Menu
-import Klar.Table.DomIds exposing (bulkDomId, filterInputId, popupDomId, scrollDomId, triggerDomId)
+import Klar.Table.DomIds exposing (bulkDomId, filterInputId, popupDomId, resizeDomId, scrollDomId, triggerDomId)
 import Klar.Table.Filter exposing (activeDrafts, choicesOf, toFilter)
 import Klar.Table.Identity exposing (lookup, toggled)
+import Klar.Table.Resize as Resize
 import Klar.Table.Selection exposing (dropAllMatchingOf, pick, selection)
 import Klar.Table.State exposing (density, filters, page, pageSize, search, sort)
 import Klar.Table.Types exposing (Bound(..), Direction(..), Draft(..), Model, Msg(..), Picked(..), Popup(..), State(..))
@@ -249,6 +250,49 @@ step msg model =
 
         ColumnsReset ->
             ( { model | visibility = Dict.empty }, Cmd.none )
+
+        ResizeStarted colId minWidth touch x width ->
+            ( { model
+                | resizing =
+                    Just
+                        { column = colId
+                        , startX = x
+                        , startWidth = width
+                        , minWidth = minWidth
+                        , touch = touch
+                        , moved = False
+                        , before = Dict.get colId model.widths
+                        }
+              }
+            , Internal.focus (resizeDomId model.id colId) NoOp
+            )
+
+        ResizeMoved x ->
+            case model.resizing of
+                Just drag ->
+                    ( { model
+                        | widths = Dict.insert drag.column (Resize.dragged drag.minWidth drag.startWidth (x - drag.startX)) model.widths
+                        , resizing = Just { drag | moved = True }
+                      }
+                    , Cmd.none
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        ResizeEnded ->
+            ( { model | resizing = Nothing }, Cmd.none )
+
+        ResizeCancelled ->
+            case model.resizing of
+                Just drag ->
+                    ( { model | widths = Resize.setWidth drag.column drag.before model.widths, resizing = Nothing }, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        ColumnResized colId value ->
+            ( { model | widths = Resize.setWidth colId value model.widths }, Cmd.none )
 
         RowFocused index ->
             if index == model.activeRow then

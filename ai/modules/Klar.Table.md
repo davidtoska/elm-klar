@@ -70,6 +70,8 @@ setExpandedIds : Ids.Ids id -> List id -> State id -> State id
 collapseAll : State id -> State id
 isColumnVisible : ColumnId -> State id -> Maybe Bool
 setColumnVisible : ColumnId -> Bool -> State id -> State id
+columnWidth : ColumnId -> State id -> Maybe Int
+setColumnWidth : ColumnId -> Maybe Int -> State id -> State id
 density : State id -> Theme.Density
 setDensity : Theme.Density -> State id -> State id
 
@@ -120,6 +122,7 @@ pageSizes : List Int -> Attribute id row msg
 rangeText : (Int -> Int -> Int -> String) -> Attribute id row msg
 unpaged : Attribute id row msg
 virtual : Attribute id row msg
+resizable : Attribute id row msg
 zebra : Attribute id row msg
 maxHeight : Int -> Attribute id row msg
 fillHeight : Attribute id row msg
@@ -571,6 +574,16 @@ the eleventh is behind the sideways scroll, with its footer sum. Plan for 1000 p
 give the columns that carry the sums a short `width`, lower the `minWidth` of the
 others, and put what people rarely need behind `hiddenByDefault`. The shadow at the
 edge is the only hint the table gives; it does not count columns for you.
+
+**Resizing columns.** Add `resizable` and every column gets a handle at the right edge of
+its header. People drag it with the mouse, a finger or a pen, or focus it with Tab and
+use the keyboard: Left and Right change the width by 16 pixels (64 with Shift), Home
+and End give the narrowest (the column's `minWidth`, or what its header needs for a
+column declared narrower than that) and the widest (960 pixels) width, and Enter or a double click bring back the declared `width`. Escape during a
+drag puts the width back. Dragging does not sort. The widths live in the table's
+`State`, so the page can keep them with `columnWidth` and `setColumnWidth`, for
+example together with the other choices of the user. A column that has no `width`
+gets its first width from what it has on screen.
 
 ## View
 
@@ -1097,6 +1110,27 @@ as if the user had ticked it in the column chooser. Columns that are
 `alwaysVisible` ignore it, and the table always keeps at least one column on
 screen.
 
+### `columnWidth`
+
+```elm
+columnWidth : ColumnId -> State id -> Maybe Int
+```
+
+The width in pixels that the user gave the column with this id by resizing it
+(see `resizable`), or `Nothing` when it has its declared width. Keep it with
+`setColumnWidth` to remember the user's column widths.
+
+### `setColumnWidth`
+
+```elm
+setColumnWidth : ColumnId -> Maybe Int -> State id -> State id
+```
+
+Sets the width of the column with this id, as if the user had resized it, or
+brings back its declared width with `Nothing`. The width is kept between 24 and
+960 pixels, and the table draws a column no narrower than its `minWidth` (or, for
+a column declared narrower, what its header needs).
+
 ### `density`
 
 ```elm
@@ -1602,6 +1636,15 @@ it) and the header and the totals row stay in view. The keyboard works as in a
 paged table, and PageUp and PageDown move by a screenful. In server mode the
 pagination stays, and `virtual` only draws the rows of the current page that are
 in view, so a page can be a few hundred rows.
+
+### `resizable`
+
+```elm
+resizable : Attribute id row msg
+```
+
+Lets the user change the width of a column: every column gets a handle at the
+right edge of its header. See "Resizing columns" at the top.
 
 ### `zebra`
 
