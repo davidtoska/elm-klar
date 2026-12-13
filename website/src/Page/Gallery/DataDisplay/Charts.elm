@@ -619,7 +619,45 @@ Chart.donut [ Chart.emptyText "No data" ] []"""
             , row "donut" (\attrs data -> Chart.donutRemote (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title "Donut"), Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default)) ]) ++ attrs) data) []
             ]
         )
+    , Doc.configuredExample playground
+        [ "Chart" ]
+        { title = "Old data: a refresh failed"
+        , description = Just "When a refresh fails, the chart keeps the data it had, with the time it was loaded and “Try again”. The same holds for every Remote chart; a line and a bar chart are shown. “Try again” refreshes for a moment and fails again."
+        , code = Just "Chart.lineRemote [ Chart.onRetry Reload ]\n    (Remote.refreshWith previous (Err (Remote.problem Remote.network)) now)"
+        }
+        (Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 280), Config.keep playground "Layout" "gap" (Layout.gap 5) ]))
+            [ Chart.lineRemote
+                (Options.klarChart playground
+                    (List.concat
+                        [ Config.keep playground "Chart" "title" (Chart.title "Line")
+                        , Config.keep playground "Chart" "height" (Chart.height 120)
+                        , Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default))
+                        , Config.keep playground "Chart" "id" (Chart.id (chartId "old-line"))
+                        , Config.keep playground "Chart" "onRetry" (Chart.onRetry (Retry "old-line"))
+                        ]
+                    )
+                )
+                (Pretend.old (List.member "old-line" model.retrying) oldData)
+            , Chart.barRemote
+                (Options.klarChart playground
+                    (List.concat
+                        [ Config.keep playground "Chart" "title" (Chart.title "Bars")
+                        , Config.keep playground "Chart" "height" (Chart.height 120)
+                        , Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default))
+                        , Config.keep playground "Chart" "id" (Chart.id (chartId "old-bar"))
+                        , Config.keep playground "Chart" "onRetry" (Chart.onRetry (Retry "old-bar"))
+                        ]
+                    )
+                )
+                (Pretend.old (List.member "old-bar" model.retrying) oldData)
+            ]
+        )
     ]
+
+
+oldData : Chart.Data
+oldData =
+    Chart.byCategory [ "Mon", "Tue", "Wed", "Thu" ] [ Chart.series "Orders" [ 4, 7, 5, 9 ] ]
 
 
 

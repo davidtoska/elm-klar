@@ -549,6 +549,32 @@ view playground locale model =
                 [ Doc.configuredSection playground [] "An inbox" "" [ inbox playground locale model ]
                 , Doc.configuredSection playground
                     []
+                    "States of a list with pages"
+                    "The list shows what the server answered: the error with Try again when the request failed, a message when nothing matches, and the rows that were loaded, with the time and Try again, when a refresh failed. Each list below is given those answers once, with no backend."
+                    [ Doc.configuredExample playground
+                        []
+                        { title = "Failed"
+                        , description = Just "The first request failed: ServerList.gotPage with an Err draws the error and Try again, which sends a refresh."
+                        , code = Just "ServerList.update (ServerList.gotPage request (Err (Remote.problem Remote.server))) model.orders"
+                        }
+                        (stateList locale "state-failed" (Err (Remote.problem Remote.server)) [])
+                    , Doc.configuredExample playground
+                        []
+                        { title = "Empty"
+                        , description = Just "The server found no rows: a page with no rows and a total of 0 says that nothing matches."
+                        , code = Just "ServerList.gotPage request (Ok { rows = [], total = 0 })"
+                        }
+                        (stateList locale "state-empty" (Ok { rows = [], total = 0 }) [])
+                    , Doc.configuredExample playground
+                        []
+                        { title = "Old data"
+                        , description = Just "A refresh failed after the rows had come: they stay on screen as old data, with Try again."
+                        , code = Just "-- rows came, then ServerList.refresh, then:\nServerList.gotPage request (Err (Remote.problem Remote.network))"
+                        }
+                        (stateList locale "state-old" (Err (Remote.problem Remote.network)) (List.take 5 allOrders))
+                    ]
+                , Doc.configuredSection playground
+                    []
                     "A million events that scroll"
                     "ServerList.initScrolling: no pages; the table asks for blocks of 100 rows where scrolling comes to rest, shows skeleton rows until they come, and starts over when the rule or the sort changes."
                     [ eventLog playground locale model ]
@@ -629,6 +655,44 @@ inbox playground locale model =
         , Text.secondary ("The address of the list (toQueryString): #/orders?" ++ ServerList.toQueryString model.orders)
         , Html.pre [ Attr.id "server-log", Attr.style "font-size" "12px", Attr.style "margin" "0" ] [ Html.text (String.join "\n" (List.reverse model.log)) ]
         ]
+
+
+{-| A list that was given its answers at once. With no rows it is the first answer; with
+rows, they came first and the answer is that of a refresh.
+-}
+stateList : Locale -> String -> Result Remote.Problem (ServerList.Page Order) -> List Order -> Html Msg
+stateList locale id result loaded =
+    let
+        reply answered step =
+            case step.requests of
+                request :: _ ->
+                    ServerList.update (ServerList.gotPage request answered) step.state
+
+                [] ->
+                    step
+
+        first =
+            ServerList.init id []
+
+        settled =
+            if List.isEmpty loaded then
+                reply result first
+
+            else
+                reply result
+                    (ServerList.refresh (reply (Ok { rows = loaded, total = List.length loaded }) first).state)
+    in
+    ServerList.viewTable (\_ -> NoOp)
+        [ Table.columns
+            [ Table.text (Table.columnId "id") "Order" .id []
+            , Table.text (Table.columnId "customer") "Customer" .customer []
+            , Table.float (Table.columnId "total") "Total" 2 .total []
+            ]
+        , Table.rowId Ids.string .id
+        , Table.ariaLabel ("Orders, " ++ id)
+        , Table.settings (Settings.withLocale locale Settings.default)
+        ]
+        settled.state
 
 
 eventLog : Config.Config -> Locale -> Model -> Html Msg

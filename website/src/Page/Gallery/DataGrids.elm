@@ -20,6 +20,7 @@ import Klar.Remote as Remote
 import Klar.Select as Select
 import Klar.Settings exposing (Settings)
 import Klar.Text as Text
+import Page.Gallery.DataDisplay.Pretend as Pretend
 import Showcase.Config as Config
 import Showcase.Doc as Doc
 
@@ -390,6 +391,13 @@ view playground settings _ model =
                 , code = Just "Grid.remote (Remote.refresh (Remote.Loaded rows))"
                 }
                 (stateGrid settings "refreshing-grid" (Remote.refresh (Remote.Loaded (List.take 4 products))))
+            , Doc.configuredExample playground
+                [ "DataGrid" ]
+                { title = "Old data"
+                , description = Just "The last refresh failed: the rows stay, with the time they were loaded and Try again (Grid.onRetry)."
+                , code = Just "Grid.remote\n    (Remote.refreshWith previous (Err (Remote.problem Remote.network)) now)\nGrid.onRetry Retry"
+                }
+                (stateGrid settings "old-grid" (Pretend.old False (List.take 4 products)))
             ]
         , Doc.configuredSection playground
             [ "DataGrid" ]
