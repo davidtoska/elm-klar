@@ -746,6 +746,11 @@ css =
 .klar-slider__body:has(.klar-slider__input:focus-visible) .klar-slider__bubble,
 .klar-slider__body:has(.klar-slider__input:active) .klar-slider__bubble { opacity: 1; }
 
+/* No hover on touch screens: a touched slider keeps its focus, so the bubble stays after the finger lifts. */
+@media (hover: none) {
+  .klar-slider__body:has(.klar-slider__input:focus) .klar-slider__bubble { opacity: 1; }
+}
+
 .klar-slider__ticks,
 .klar-slider__marks {
   position: absolute;

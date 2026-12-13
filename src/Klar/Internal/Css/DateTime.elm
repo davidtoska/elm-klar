@@ -124,6 +124,15 @@ css =
   color: var(--klar-text-secondary);
 }
 
+/* A finger gets a 32px button; the header row grows by 4px, nothing else moves. */
+@media (any-pointer: coarse) {
+  .klar-calendar__nav,
+  .klar-calendar__nav-space {
+    width: 32px;
+    height: 32px;
+  }
+}
+
 .klar-calendar__nav:hover {
   background: var(--klar-gray-100);
   color: var(--klar-text);

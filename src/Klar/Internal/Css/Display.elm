@@ -1001,6 +1001,61 @@ css =
   translate: 0 -50%;
 }
 
+/* No hover on touch screens: a tap (focus) or a held finger (active) shows the
+   same tooltip, guide line and point as hovering, and quiet points stay visible. */
+@media (hover: none) {
+  .klar-chart__point--quiet { opacity: 1; }
+
+  .klar-chart__slot--button:focus,
+  .klar-chart__slot--button:active { background: var(--klar-chart-hover); }
+
+  .klar-chart__slots:not(.klar-chart__bars) .klar-chart__slot--button:focus::before,
+  .klar-chart__slots:not(.klar-chart__bars) .klar-chart__slot--button:active::before { opacity: 1; }
+
+  .klar-chart__slot--button:focus::after,
+  .klar-chart__slot--button:active::after {
+    content: attr(data-tip);
+    position: absolute;
+    bottom: calc(100% + var(--klar-space-1));
+    left: 50%;
+    z-index: var(--klar-z-tooltip);
+    width: max-content;
+    max-width: calc(5 * var(--klar-space-12));
+    padding: var(--klar-space-1) var(--klar-space-2);
+    border-radius: var(--klar-radius-sm);
+    background: var(--klar-text);
+    color: var(--klar-surface);
+    font-size: var(--klar-text-xs);
+    line-height: 1.4;
+    text-align: start;
+    white-space: pre-line;
+    pointer-events: none;
+    translate: -50% 0;
+  }
+
+  .klar-chart__slot--tip-start:focus::after,
+  .klar-chart__slot--tip-start:active::after {
+    left: 0;
+    translate: none;
+  }
+
+  .klar-chart__slot--tip-end:focus::after,
+  .klar-chart__slot--tip-end:active::after {
+    left: auto;
+    right: 0;
+    translate: none;
+  }
+
+  .klar-chart__plot--horizontal .klar-chart__slot--button:focus::after,
+  .klar-chart__plot--horizontal .klar-chart__slot--button:active::after {
+    bottom: auto;
+    top: 50%;
+    left: auto;
+    right: var(--klar-space-1);
+    translate: 0 -50%;
+  }
+}
+
 /* A donut with hideLegend and onSelect keeps its legend buttons for the keyboard,
    out of sight until one of them has the focus. */
 .klar-chart__legend-hidden:not(:focus-within) {
