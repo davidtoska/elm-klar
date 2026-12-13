@@ -105,4 +105,25 @@ css =
     var(--klar-chart-1)
   );
 }
+
+/* Combo: the second value axis stands in a third column, to the right of the plot. */
+.klar-chart__frame--y2 {
+  grid-template-columns:
+    min(var(--klar-chart-gutter, 40px), 38%)
+    minmax(0, 1fr)
+    min(var(--klar-chart-gutter2, 40px), 38%);
+  padding-right: 0;
+}
+
+.klar-chart__y2 {
+  position: relative;
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.klar-chart__y2 .klar-chart__tick {
+  right: auto;
+  left: 0;
+  text-align: left;
+}
 """

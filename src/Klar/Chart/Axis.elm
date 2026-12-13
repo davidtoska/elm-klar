@@ -24,6 +24,14 @@ axisFor wanted withZero givenMin givenMax values =
         buildAxis wanted withZero Nothing Nothing values
 
 
+{-| The second (right-hand) value axis of a combo chart: `axisFor` with the
+limits `secondaryYMin` and `secondaryYMax` of the configuration.
+-}
+secondaryAxisFor : Config msg -> Int -> Bool -> List Float -> Axis
+secondaryAxisFor config wanted withZero values =
+    axisFor wanted withZero config.secondaryYMin config.secondaryYMax values
+
+
 buildAxis : Int -> Bool -> Maybe Float -> Maybe Float -> List Float -> Axis
 buildAxis wanted withZero givenMin givenMax values =
     let

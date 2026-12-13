@@ -1,20 +1,25 @@
-module Klar.Chart.Scatter exposing (scatter, scatterBody)
+module Klar.Chart.Scatter exposing (diameter, scatter, scatterBody)
 
 {-| Scatter and bubble chart: points on two numeric axes.
 
-This is the scaffold (slice S1): the states, the text alternative and the hidden
-data table are drawn, the plot itself is an empty placeholder until the drawing is
-built.
+Both axes come from `Axis.axisFor` over the drawable points. A point is an
+absolutely positioned span (a button with `onSelect`) at its x and y in percent.
+Without sizes every point is an 8 pixel dot; with sizes the diameter follows the
+square root of the size, from 6 to 28 pixels.
 
 -}
 
 import Html exposing (Html)
-import Klar.Chart.Config exposing (configure, heightOf)
+import Html.Attributes as Attr
+import Html.Events as Events
+import Klar.Chart.Axis exposing (axisFor, verticalTicks, xPos, yPos)
+import Klar.Chart.Colors exposing (colorClass)
+import Klar.Chart.Config exposing (configure, heightOf, showLegend)
 import Klar.Chart.Data exposing (drawablePoints)
-import Klar.Chart.Numbers exposing (formatValue, smartFormat)
-import Klar.Chart.Shared exposing (dataTable, header, plotFrame, shell, withState)
+import Klar.Chart.Numbers exposing (formatTick, formatValue, num, pct, smartFormat, tickGutter)
+import Klar.Chart.Shared exposing (dataTable, gridLine, header, legendView, plotFrame, shell, withState, xTick, yLabel)
 import Klar.Chart.Texts exposing (summaryLine, texts)
-import Klar.Chart.Types exposing (Attribute, Config, Point(..), PointSeries)
+import Klar.Chart.Types exposing (Attribute, Config, Point(..), PointSeries(..))
 import Klar.Internal as Internal
 
 
@@ -34,11 +39,45 @@ pointCount seriesList =
     List.length (drawablePoints seriesList)
 
 
+{-| The diameter in pixels of a bubble of `size` when the largest one is `largest`:
+the area follows the size, so the diameter follows its square root. The largest
+bubble is 28 pixels across and none is smaller than 6.
+-}
+diameter : Float -> Float -> Float
+diameter largest size =
+    if largest <= 0 then
+        28
+
+    else
+        clamp 6 28 (28 * sqrt (size / largest))
+
+
 scatterBody : Config msg -> List PointSeries -> Html msg
 scatterBody config seriesList =
     let
         t =
             texts config.locale
+
+        drawn =
+            drawablePoints seriesList
+
+        xs =
+            List.map (\n -> pointOf n.point |> .x) drawn
+
+        ys =
+            List.map (\n -> pointOf n.point |> .y) drawn
+
+        height =
+            heightOf config 260
+
+        xAxis =
+            axisFor 5 False config.xMin config.xMax xs
+
+        yAxis =
+            axisFor (verticalTicks height) config.includeZero config.yMin config.yMax ys
+
+        xConfig =
+            { config | valueFormat = config.xValueFormat }
 
         formatX v =
             case config.xValueFormat of
@@ -48,7 +87,13 @@ scatterBody config seriesList =
                 Nothing ->
                     smartFormat config.locale v
 
-        sizeHeader =
+        xName =
+            Maybe.withDefault t.x config.xAxisLabel
+
+        yName =
+            Maybe.withDefault t.y config.yAxisLabel
+
+        sizeName =
             case config.sizeLabel of
                 Just text ->
                     t.size ++ " (" ++ text ++ ")"
@@ -56,13 +101,141 @@ scatterBody config seriesList =
                 Nothing ->
                     t.size
 
+        largest =
+            drawn
+                |> List.filterMap (\n -> pointOf n.point |> .size)
+                |> List.maximum
+                |> Maybe.withDefault 0
+
+        classOf seriesIndex =
+            case List.drop seriesIndex seriesList |> List.head of
+                Just (PointSeries s) ->
+                    colorClass config.tone seriesIndex s.color s.tone
+
+                Nothing ->
+                    colorClass config.tone seriesIndex Nothing Nothing
+
+        tipOf n =
+            let
+                p =
+                    pointOf n.point
+            in
+            String.join "\n"
+                (List.filterMap identity
+                    [ Just n.seriesName
+                    , p.label
+                    , Just (xName ++ ": " ++ formatX p.x)
+                    , Just (yName ++ ": " ++ formatValue config p.y)
+                    , p.size |> Maybe.map (\s -> sizeName ++ ": " ++ smartFormat config.locale s)
+                    ]
+                )
+
+        dot n =
+            let
+                p =
+                    pointOf n.point
+
+                left =
+                    clamp 0 100 (xPos xAxis p.x)
+
+                top =
+                    clamp 0 100 (yPos yAxis p.y)
+
+                tip =
+                    tipOf n
+
+                shared =
+                    [ Internal.styleVars
+                        ([ ( "left", pct left ), ( "top", pct top ) ]
+                            ++ (case p.size of
+                                    Just s ->
+                                        [ ( "--klar-dot", num (diameter largest s) ++ "px" ) ]
+
+                                    Nothing ->
+                                        []
+                               )
+                        )
+                    ]
+            in
+            case config.onSelect of
+                Just toMsg ->
+                    Html.button
+                        ([ Attr.type_ "button"
+                         , Internal.cls
+                            [ "klar-chart__dot"
+                            , "klar-chart__dot--button"
+                            , classOf n.seriesIndex
+                            , if left < 33 then
+                                "klar-chart__dot--tip-start"
+
+                              else if left > 67 then
+                                "klar-chart__dot--tip-end"
+
+                              else
+                                ""
+                            ]
+                         , Events.onClick (toMsg n.index)
+                         , Attr.attribute "aria-label" (String.join ". " (String.lines tip))
+                         , Attr.attribute "data-tip" tip
+                         ]
+                            ++ shared
+                        )
+                        []
+
+                Nothing ->
+                    Html.span
+                        ([ Internal.cls [ "klar-chart__dot", classOf n.seriesIndex ]
+                         , Attr.title tip
+                         ]
+                            ++ shared
+                        )
+                        []
+
+        plot =
+            Html.div [ Internal.cls [ "klar-chart__plot" ] ]
+                (List.map (\tick -> gridLine False "klar-chart__grid" (yPos yAxis tick)) yAxis.ticks
+                    ++ List.map (\tick -> gridLine True "klar-chart__grid" (xPos xAxis tick)) xAxis.ticks
+                    ++ List.map dot drawn
+                )
+
+        yLabels =
+            List.map (\tick -> yLabel (yPos yAxis tick) (formatTick config yAxis tick)) yAxis.ticks
+
+        xLabels =
+            List.map (\tick -> xTick (xPos xAxis tick) (formatTick xConfig xAxis tick)) xAxis.ticks
+
+        axisTitle modifier text =
+            case text of
+                Just title ->
+                    Html.div
+                        [ Internal.cls [ "klar-chart__axis-title", "klar-chart__axis-title--" ++ modifier ]
+                        , Attr.attribute "aria-hidden" "true"
+                        ]
+                        [ Html.text title ]
+
+                Nothing ->
+                    Html.text ""
+
+        legend =
+            if showLegend config (List.length seriesList) then
+                legendView "dot"
+                    (seriesList
+                        |> List.indexedMap
+                            (\i (PointSeries s) ->
+                                { label = s.name, cls = classOf i, detail = "", dashed = False, select = Nothing }
+                            )
+                    )
+
+            else
+                Html.text ""
+
         rows =
-            drawablePoints seriesList
+            drawn
                 |> List.map
                     (\n ->
                         let
-                            (Point p) =
-                                n.point
+                            p =
+                                pointOf n.point
                         in
                         [ n.seriesName
                         , Maybe.withDefault "" p.label
@@ -76,14 +249,22 @@ scatterBody config seriesList =
         "scatter"
         []
         [ header config
+        , axisTitle "y" config.yAxisLabel
         , plotFrame config
-            (heightOf config 260)
-            40
+            height
+            (tickGutter config yAxis)
             (summaryLine config t.scatter (List.length seriesList) (pointCount seriesList))
-            (Html.div [ Internal.cls [ "klar-chart__plot" ] ] [])
-            []
-            []
+            plot
+            yLabels
+            xLabels
+        , axisTitle "x" config.xAxisLabel
+        , legend
         , dataTable config
-            [ t.series, t.label, Maybe.withDefault t.x config.xAxisLabel, Maybe.withDefault t.y config.yAxisLabel, sizeHeader ]
+            [ t.series, t.label, xName, yName, sizeName ]
             rows
         ]
+
+
+pointOf : Point -> { x : Float, y : Float, size : Maybe Float, label : Maybe String }
+pointOf (Point p) =
+    p

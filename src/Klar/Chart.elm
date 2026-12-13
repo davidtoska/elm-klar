@@ -978,7 +978,9 @@ asLine arg1 =
 thousands next to a margin in percent. The axis has its own scale, built from the
 series on it only, and it is described by `secondaryUnit`, `secondaryValueFormat`,
 `secondaryYMin` and `secondaryYMax`. Without a series on it there is no right
-axis, and `line` and `bar` ignore it.
+axis, and `line` and `bar` ignore it. If every series of the chart is on it, there
+is no right axis: the second axis (with its limits, format and unit) is the only
+one and stands on the left. Bars on it start at its zero.
 
     Chart.series "Margin" [ 12, 15, 11 ] |> Chart.secondaryAxis
 
@@ -989,9 +991,9 @@ secondaryAxis arg1 =
 
 
 {-| Like `unit`, for the series on the second axis of a `combo` chart: written
-after the values in the tooltips and in the data table, whose column header of such
-a series says it too ("Margin (%)"). It is ignored when `secondaryValueFormat` is
-set.
+after the tick labels of that axis and after the values in the tooltips and in the
+data table, whose column header of such a series says it too ("Margin (%)"). In
+the labels and values it is ignored when `secondaryValueFormat` is set.
 -}
 secondaryUnit : String -> Attribute msg
 secondaryUnit arg1 =
@@ -1035,7 +1037,8 @@ margin as a line. A series is a line unless it says `asBars`; one that says
         ]
 
 The bars sit side by side (`stacked` is ignored), the first axis always includes
-zero when there are bars, and the gridlines follow the first axis only. The legend
+zero when it has bars, and the gridlines follow the first axis only. When every
+series says `secondaryAxis` that axis is the only one, on the left. The legend
 shows for two or more series, each category has a tooltip with the values of all
 its series, and the hidden data table has a column per series. With `onSelect` every
 category is a button.
