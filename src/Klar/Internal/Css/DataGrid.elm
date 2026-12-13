@@ -123,6 +123,41 @@ css =
   border-inline-end: 6px solid transparent;
 }
 
+/* A cell in the range of selected cells: a tint, and a 2px line on the outer edges of
+   the range (not colour alone). Each edge sets one variable; the shadow stacks them. */
+.klar-data-grid__cell--selected {
+  background: var(--klar-primary-subtle);
+  box-shadow:
+    var(--klar-data-grid-edge-top, 0 0 0 0 transparent),
+    var(--klar-data-grid-edge-bottom, 0 0 0 0 transparent),
+    var(--klar-data-grid-edge-start, 0 0 0 0 transparent),
+    var(--klar-data-grid-edge-end, 0 0 0 0 transparent);
+}
+
+.klar-data-grid__cell--selected-top {
+  --klar-data-grid-edge-top: inset 0 2px 0 0 var(--klar-primary);
+}
+
+.klar-data-grid__cell--selected-bottom {
+  --klar-data-grid-edge-bottom: inset 0 -2px 0 0 var(--klar-primary);
+}
+
+.klar-data-grid__cell--selected-start {
+  --klar-data-grid-edge-start: inset 2px 0 0 0 var(--klar-primary);
+}
+
+.klar-data-grid__cell--selected-end {
+  --klar-data-grid-edge-end: inset -2px 0 0 0 var(--klar-primary);
+}
+
+.klar-data-grid__cell--selected-start:dir(rtl) {
+  --klar-data-grid-edge-start: inset -2px 0 0 0 var(--klar-primary);
+}
+
+.klar-data-grid__cell--selected-end:dir(rtl) {
+  --klar-data-grid-edge-end: inset 2px 0 0 0 var(--klar-primary);
+}
+
 .klar-data-grid__cell--editing {
   padding: 0;
 }
@@ -239,6 +274,11 @@ css =
 
   .klar-data-grid__cell:focus-visible {
     outline-color: Highlight;
+  }
+
+  .klar-data-grid__cell--selected {
+    background: Highlight;
+    color: HighlightText;
   }
 }
 """

@@ -1,6 +1,6 @@
 module Klar.DataGrid exposing
     ( view
-    , State, init, Msg, update, focusedCell, editing, revertRow, revertAll
+    , State, init, Msg, update, focusedCell, selection, editing, revertRow, revertAll
     , Attribute, rowId, remote, onRetry, columns, virtual, ariaLabel, settings
     , Column, text, number, money, date, choice, readOnly, required, range, whole
     , changes, Change, problems, Problem, canSave, accept
@@ -78,7 +78,7 @@ stop (a roving `tabindex` on the focused cell).
 
 # State
 
-@docs State, init, Msg, update, focusedCell, editing, revertRow, revertAll
+@docs State, init, Msg, update, focusedCell, selection, editing, revertRow, revertAll
 
 
 # Attributes
@@ -118,6 +118,10 @@ and PageDown (ten rows). Enter or F2 starts editing with the cell's text; a prin
 key starts editing with that key as the text; Backspace starts editing with an empty
 text; Delete empties the cell at once (as in a spreadsheet); a double click starts
 editing with the cell's text. A key typed before the text box has the focus is added to the text.
+Shift with any of the moves (Shift+Arrow, Shift+Home, Mod+Shift+Arrow, Shift+PageDown ...) or a click
+with Shift selects the box of cells from where it started to the cell with the focus; Mod+A selects every cell;
+Escape, a move without Shift, a click or editing ends the range (read it with `selection`).
+While a range exists Backspace and Delete do nothing: they are left for clearing the range.
 Read-only cells do not edit. With an input method (Japanese, Chinese, Korean) start
 with Enter or F2: a key on a cell is not composed.
 
@@ -175,6 +179,9 @@ type State id
 type alias StateData =
     { id : String
     , cell : Maybe Cell
+
+    -- the other corner of a range of cells (the focused cell is the first): Nothing is no range
+    , anchor : Maybe Cell
     , typed : Dict String (Dict String String)
     , editing : Maybe Editing
 
@@ -208,6 +215,9 @@ type alias Editing =
 type Msg
     = Focused String String
     | Moved Target
+    | Extended Cell Target
+    | SelectedAll Target Target
+    | Collapsed
     | Scrolled Float
     | Started Start { row : String, column : String, text : String, own : String }
     | Typed String
@@ -241,7 +251,7 @@ type alias Target =
 -}
 init : String -> State id
 init id =
-    State { id = id, cell = Nothing, typed = Dict.empty, editing = Nothing, scroll = 0 }
+    State { id = id, cell = Nothing, anchor = Nothing, typed = Dict.empty, editing = Nothing, scroll = 0 }
 
 
 {-| Keep the focused cell and the typed text, and move the focus where a key asked.
@@ -258,13 +268,41 @@ update msg (State s) =
                         ( State { s | cell = Just { row = row, column = column } }, Cmd.none )
 
                     else
-                        ( State { s | cell = Just { row = row, column = column }, editing = Nothing, typed = settle e s.typed }, Cmd.none )
+                        ( State { s | cell = Just { row = row, column = column }, anchor = Nothing, editing = Nothing, typed = settle e s.typed }, Cmd.none )
 
                 Nothing ->
-                    ( State { s | cell = Just { row = row, column = column } }, Cmd.none )
+                    -- the focus that follows a Shift key or click already is the cell: the range stays
+                    if s.cell == Just { row = row, column = column } then
+                        ( State s, Cmd.none )
+
+                    else
+                        ( State { s | cell = Just { row = row, column = column }, anchor = Nothing }, Cmd.none )
 
         Moved t ->
-            ( State { s | cell = Just { row = t.row, column = t.column }, scroll = Maybe.withDefault s.scroll (Maybe.map .offset t.top) }, moveFocus s.id t )
+            ( State { s | cell = Just { row = t.row, column = t.column }, anchor = Nothing, scroll = Maybe.withDefault s.scroll (Maybe.map .offset t.top) }, moveFocus s.id t )
+
+        Extended from t ->
+            ( State
+                { s
+                    | cell = Just { row = t.row, column = t.column }
+                    , anchor = Just from
+                    , scroll = Maybe.withDefault s.scroll (Maybe.map .offset t.top)
+                }
+            , moveFocus s.id t
+            )
+
+        SelectedAll top bottom ->
+            ( State
+                { s
+                    | cell = Just { row = bottom.row, column = bottom.column }
+                    , anchor = Just { row = top.row, column = top.column }
+                    , scroll = Maybe.withDefault s.scroll (Maybe.map .offset bottom.top)
+                }
+            , moveFocus s.id bottom
+            )
+
+        Collapsed ->
+            ( State { s | anchor = Nothing }, Cmd.none )
 
         Scrolled top ->
             ( State { s | scroll = max 0 top }, Cmd.none )
@@ -307,7 +345,7 @@ update msg (State s) =
                     ( State s, Cmd.none )
 
                 ( Just e, Just t ) ->
-                    ( State { s | editing = Nothing, typed = settle e s.typed, cell = Just { row = t.row, column = t.column }, scroll = Maybe.withDefault s.scroll (Maybe.map .offset t.top) }
+                    ( State { s | editing = Nothing, anchor = Nothing, typed = settle e s.typed, cell = Just { row = t.row, column = t.column }, scroll = Maybe.withDefault s.scroll (Maybe.map .offset t.top) }
                     , moveFocus s.id t
                     )
 
@@ -328,6 +366,7 @@ update msg (State s) =
             ( State
                 { s
                     | cell = Just { row = cell.row, column = cell.column }
+                    , anchor = Nothing
                     , typed =
                         setTyped cell.row
                             cell.column
@@ -379,6 +418,7 @@ beginEdit row column startText own s =
     ( State
         { s
             | cell = Just { row = row, column = column }
+            , anchor = Nothing
             , editing = Just { row = row, column = column, before = typedText row column s.typed, own = own }
             , typed = setTyped row column (Just startText) s.typed
         }
@@ -435,6 +475,32 @@ focusedCell ids (State s) =
             (\cell ->
                 Ids.fromKey ids cell.row |> Maybe.map (\row -> { row = row, column = cell.column })
             )
+
+
+{-| The range of cells the user has selected with Shift+Arrow, Shift+click or Mod+A:
+`from` is the cell where the selection started, `to` the cell that has the focus (the
+range is the box between them, in the grid's row and column order). `Nothing` when
+at most one cell is selected: the focused cell alone is `focusedCell`. Escape, a
+plain arrow, a plain click and editing end the range.
+
+It is the box in the order of the rows and columns last given to `view`, and is only
+meaningful against them: `Nothing` when its anchor or corner is not in the ids given here.
+
+-}
+selection : Ids id -> State id -> Maybe { from : { row : id, column : String }, to : { row : id, column : String } }
+selection ids (State s) =
+    case ( s.anchor, s.cell ) of
+        ( Just a, Just f ) ->
+            if a == f then
+                Nothing
+
+            else
+                Maybe.map2 (\from to -> { from = { row = from, column = a.column }, to = { row = to, column = f.column } })
+                    (Ids.fromKey ids a.row)
+                    (Ids.fromKey ids f.row)
+
+        _ ->
+            Nothing
 
 
 {-| The cell being edited, if any.
@@ -1391,6 +1457,7 @@ view toMsg attributes (State s) =
             , changedText = Locale.pick config.locale { en = "changed", nb = "endret" }
             , locale = config.locale
             , today = config.today
+            , range = selectedRange s keys columnIds
             }
 
         problemCount =
@@ -1528,6 +1595,7 @@ viewTable env config ranges rowCount colCount =
         , Internal.attrIf (config.ariaLabel /= "") (Attr.attribute "aria-label" config.ariaLabel)
         , Attr.attribute "aria-rowcount" (String.fromInt (rowCount + 1))
         , Attr.attribute "aria-colcount" (String.fromInt colCount)
+        , Attr.attribute "aria-multiselectable" "true"
         ]
         [ Html.div [ Internal.cls [ "klar-data-grid__head" ], Attr.attribute "role" "rowgroup" ]
             [ Html.div [ Internal.cls [ "klar-data-grid__row" ], Attr.attribute "role" "row", Attr.attribute "aria-rowindex" "1" ]
@@ -1628,6 +1696,46 @@ indexFrom n key list =
                 indexFrom (n + 1) key rest
 
 
+{-| The box of selected cells, as indexes of rows and columns (from 0), ends included.
+-}
+type alias Range =
+    { top : Int
+    , bottom : Int
+    , start : Int
+    , end : Int
+    }
+
+
+{-| The selected box, worked out once per view. No box when the range is gone (its
+row or column is not there any more) or is one cell.
+-}
+selectedRange : StateData -> List String -> List String -> Maybe Range
+selectedRange s keys columnIds =
+    case ( s.anchor, s.cell ) of
+        ( Just a, Just f ) ->
+            let
+                ar =
+                    indexOf a.row keys
+
+                fr =
+                    indexOf f.row keys
+
+                ac =
+                    indexOf a.column columnIds
+
+                fc =
+                    indexOf f.column columnIds
+            in
+            if min (min ar fr) (min ac fc) < 0 || (ar == fr && ac == fc) then
+                Nothing
+
+            else
+                Just { top = min ar fr, bottom = max ar fr, start = min ac fc, end = max ac fc }
+
+        _ ->
+            Nothing
+
+
 type alias Env msg =
     { toMsg : Msg -> msg
     , state : StateData
@@ -1637,6 +1745,7 @@ type alias Env msg =
     , lastRow : Int
     , lastCol : Int
     , stop : Maybe ( String, String )
+    , range : Maybe Range
     , geometry : Maybe Window.Geometry
     , pageRows : Int
     , changedText : String
@@ -1683,6 +1792,21 @@ viewCell env ri key row ci (Column c) =
 
         domId =
             cellDomId s.id key c.id
+
+        selected =
+            case env.range of
+                Just r ->
+                    ri >= r.top && ri <= r.bottom && ci >= r.start && ci <= r.end
+
+                Nothing ->
+                    False
+
+        edge name on =
+            if selected && on then
+                "klar-data-grid__cell--selected-" ++ name
+
+            else
+                ""
 
         problem =
             case typed of
@@ -1751,10 +1875,26 @@ viewCell env ri key row ci (Column c) =
 
               else
                 ""
+            , if selected then
+                "klar-data-grid__cell--selected"
+
+              else
+                ""
+            , edge "top" (Maybe.map .top env.range == Just ri)
+            , edge "bottom" (Maybe.map .bottom env.range == Just ri)
+            , edge "start" (Maybe.map .start env.range == Just ci)
+            , edge "end" (Maybe.map .end env.range == Just ci)
             ]
          , Attr.id domId
          , Attr.attribute "role" "gridcell"
          , Attr.attribute "aria-colindex" (String.fromInt (ci + 1))
+         , Attr.attribute "aria-selected"
+            (if selected then
+                "true"
+
+             else
+                "false"
+            )
          , Internal.attrIf (not c.editable) (Attr.attribute "aria-readonly" "true")
          , Attr.tabindex
             (if here && not isEditing then
@@ -1765,6 +1905,7 @@ viewCell env ri key row ci (Column c) =
             )
          , Event.on "focus" (Decode.succeed (env.toMsg (Focused key c.id)))
          , Internal.attrIf (c.editable && not isEditing) (Event.on "dblclick" (Decode.succeed (env.toMsg (Started WithText { row = key, column = c.id, text = shown, own = own }))))
+         , Internal.attrIf (not isEditing) (Event.preventDefaultOn "mousedown" (shiftClick env ri ci key))
          , Internal.attrIf (not isEditing) (Event.preventDefaultOn "keydown" (cellKeys env ri ci key c.editable { shown = shown, own = own }))
          ]
             ++ (if isEditing then
@@ -1815,6 +1956,58 @@ viewCell env ri key row ci (Column c) =
             , problemView
             ]
         )
+
+
+{-| Shift+click extends the range to the cell. The browser's own default (focus, and
+selecting the text between the two clicks) is prevented: the message moves the focus.
+-}
+shiftClick : Env msg -> Int -> Int -> String -> Decoder ( msg, Bool )
+shiftClick env ri ci key =
+    Decode.map2 Tuple.pair (Decode.field "shiftKey" Decode.bool) (Decode.oneOf [ Decode.field "button" Decode.int, Decode.succeed 0 ])
+        |> Decode.andThen
+            (\( shift, button ) ->
+                case ( shift && button == 0, target env ri ci ) of
+                    ( True, Just t ) ->
+                        let
+                            here =
+                                stopCell env key (columnAt ci env)
+                        in
+                        Decode.succeed
+                            ( env.toMsg (Extended (rangeStart env here) { t | top = Nothing }), True )
+
+                    _ ->
+                        if button == 0 && not shift && env.range /= Nothing then
+                            -- a plain click on the focused cell sends no focus event: end the range here
+                            Decode.succeed ( env.toMsg Collapsed, False )
+
+                        else
+                            Decode.fail "not a primary click with Shift: the focus event selects the cell"
+            )
+
+
+{-| The cell a range starts from: the anchor the view drew the range from, else the cell
+that has the focus (a stale anchor, whose row or column is gone, is dropped).
+-}
+rangeStart : Env msg -> Cell -> Cell
+rangeStart env here =
+    case ( env.range, env.state.anchor ) of
+        ( Just _, Just a ) ->
+            a
+
+        _ ->
+            here
+
+
+{-| The cell with the focus, else the given one.
+-}
+stopCell : Env msg -> String -> String -> Cell
+stopCell env key column =
+    case env.stop of
+        Just ( row, c ) ->
+            { row = row, column = c }
+
+        Nothing ->
+            { row = key, column = column }
 
 
 {-| A blur of the text box commits the edit, unless the window lost the focus.
@@ -1903,6 +2096,20 @@ cellKey env ri ci key editable texts event =
             else
                 target env r c |> Maybe.map (\t -> ( name, Moved t ))
 
+        here =
+            { row = key, column = columnAt ci env }
+
+        -- the same move, extending the range
+        extend name r c =
+            if r == ri && c == ci then
+                Nothing
+
+            else
+                target env r c |> Maybe.map (\t -> ( name, Extended (rangeStart env here) t ))
+
+        selectAll name =
+            Maybe.map2 (\corner far -> ( name, SelectedAll corner far )) (target env 0 0) (target env lastRow lastCol)
+
         start name value =
             if editable then
                 Just ( name, Started WithText { row = key, column = columnAt ci env, text = value, own = texts.own } )
@@ -1926,10 +2133,35 @@ cellKey env ri ci key editable texts event =
                 , go "Mod+ArrowDown" lastRow ci
                 , go "Mod+ArrowLeft" ri 0
                 , go "Mod+ArrowRight" ri lastCol
+                , extend "Shift+ArrowUp" (ri - 1) ci
+                , extend "Shift+ArrowDown" (ri + 1) ci
+                , extend "Shift+ArrowLeft" ri (ci - 1)
+                , extend "Shift+ArrowRight" ri (ci + 1)
+                , extend "Shift+Home" ri 0
+                , extend "Shift+End" ri lastCol
+                , extend "Mod+Shift+Home" 0 0
+                , extend "Mod+Shift+End" lastRow lastCol
+                , extend "Shift+PageUp" (max 0 (ri - env.pageRows)) ci
+                , extend "Shift+PageDown" (min lastRow (ri + env.pageRows)) ci
+                , extend "Mod+Shift+ArrowUp" 0 ci
+                , extend "Mod+Shift+ArrowDown" lastRow ci
+                , extend "Mod+Shift+ArrowLeft" ri 0
+                , extend "Mod+Shift+ArrowRight" ri lastCol
+                , selectAll "Mod+a"
+                , selectAll "Mod+A"
+                , if env.state.anchor /= Nothing then
+                    Just ( "Escape", Collapsed )
+
+                  else
+                    Nothing
                 , start "Enter" texts.shown
                 , start "F2" texts.shown
-                , start "Backspace" ""
-                , if editable then
+                , if env.range /= Nothing then
+                    Nothing
+
+                  else
+                    start "Backspace" ""
+                , if editable && env.range == Nothing then
                     Just ( "Delete", Cleared { row = key, column = columnAt ci env, own = texts.own } )
 
                   else

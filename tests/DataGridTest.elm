@@ -109,6 +109,94 @@ press row column key ctrl state =
         |> Result.map (\msg -> Tuple.first (Grid.update msg state))
 
 
+{-| Press a key with modifiers on a cell and apply the message.
+-}
+pressWith : { shift : Bool, mod : Bool } -> String -> String -> String -> Grid.State String -> Result String (Grid.State String)
+pressWith mods row column key state =
+    view state
+        |> Query.fromHtml
+        |> Query.find [ S.id (cell row column) ]
+        |> Event.simulate
+            (Event.custom "keydown"
+                (Encode.object
+                    [ ( "key", Encode.string key )
+                    , ( "ctrlKey", Encode.bool mods.mod )
+                    , ( "metaKey", Encode.bool False )
+                    , ( "shiftKey", Encode.bool mods.shift )
+                    , ( "altKey", Encode.bool False )
+                    ]
+                )
+            )
+        |> Event.toResult
+        |> Result.map (\msg -> Tuple.first (Grid.update msg state))
+
+
+pressOn : List Product -> { shift : Bool, mod : Bool } -> String -> String -> String -> Grid.State String -> Result String (Grid.State String)
+pressOn rows mods row column key state =
+    Grid.view identity (attributes rows) state
+        |> Query.fromHtml
+        |> Query.find [ S.id (cell row column) ]
+        |> Event.simulate
+            (Event.custom "keydown"
+                (Encode.object
+                    [ ( "key", Encode.string key )
+                    , ( "ctrlKey", Encode.bool mods.mod )
+                    , ( "metaKey", Encode.bool False )
+                    , ( "shiftKey", Encode.bool mods.shift )
+                    , ( "altKey", Encode.bool False )
+                    ]
+                )
+            )
+        |> Event.toResult
+        |> Result.map (\msg -> Tuple.first (Grid.update msg state))
+
+
+mouseDownOn : List Product -> { shift : Bool, button : Int } -> String -> String -> Grid.State String -> Result String (Grid.State String)
+mouseDownOn rows how row column state =
+    Grid.view identity (attributes rows) state
+        |> Query.fromHtml
+        |> Query.find [ S.id (cell row column) ]
+        |> Event.simulate (Event.custom "mousedown" (Encode.object [ ( "shiftKey", Encode.bool how.shift ), ( "button", Encode.int how.button ) ]))
+        |> Event.toResult
+        |> Result.map (\msg -> Tuple.first (Grid.update msg state))
+
+
+shiftPress : String -> String -> String -> Grid.State String -> Result String (Grid.State String)
+shiftPress =
+    pressWith { shift = True, mod = False }
+
+
+mouseDown : Bool -> String -> String -> Grid.State String -> Result String (Grid.State String)
+mouseDown shift row column state =
+    view state
+        |> Query.fromHtml
+        |> Query.find [ S.id (cell row column) ]
+        |> Event.simulate (Event.custom "mousedown" (Encode.object [ ( "shiftKey", Encode.bool shift ) ]))
+        |> Event.toResult
+        |> Result.map (\msg -> Tuple.first (Grid.update msg state))
+
+
+focusOn : String -> String -> Grid.State String -> Result String (Grid.State String)
+focusOn row column state =
+    view state
+        |> Query.fromHtml
+        |> Query.find [ S.id (cell row column) ]
+        |> Event.simulate Event.focus
+        |> Event.toResult
+        |> Result.map (\msg -> Tuple.first (Grid.update msg state))
+
+
+selectionOf : Grid.State String -> Maybe ( ( String, String ), ( String, String ) )
+selectionOf state =
+    Grid.selection Ids.string state
+        |> Maybe.map (\r -> ( ( r.from.row, r.from.column ), ( r.to.row, r.to.column ) ))
+
+
+expectSelection : Maybe ( ( String, String ), ( String, String ) ) -> Result String (Grid.State String) -> Expect.Expectation
+expectSelection expected result =
+    result |> Result.map selectionOf |> Expect.equal (Ok expected)
+
+
 focusedOf : Grid.State String -> Maybe ( String, String )
 focusedOf state =
     Grid.focusedCell Ids.string state |> Maybe.map (\c -> ( c.row, c.column ))
@@ -253,6 +341,189 @@ suite =
                         , \_ -> expectNoKey "p3" "name" "Tab"
                         ]
                         ()
+            ]
+        , describe "range selection"
+            [ test "no range at the start" <|
+                \_ -> selectionOf start |> Expect.equal Nothing
+            , test "Shift+Arrow extends from the cell where the key was pressed" <|
+                \_ ->
+                    shiftPress "p2" "name" "ArrowRight" start
+                        |> expectSelection (Just ( ( "p2", "name" ), ( "p2", "unit" ) ))
+            , test "Shift+Arrow moves the focus and keeps the anchor" <|
+                \_ ->
+                    shiftPress "p1" "name" "ArrowDown" start
+                        |> Result.andThen (shiftPress "p2" "name" "ArrowDown")
+                        |> Result.andThen (shiftPress "p3" "name" "ArrowRight")
+                        |> Result.map (\state -> ( selectionOf state, focusedOf state ))
+                        |> Expect.equal (Ok ( Just ( ( "p1", "name" ), ( "p3", "unit" ) ), Just ( "p3", "unit" ) ))
+            , test "the range shrinks when Shift+Arrow goes back to the anchor" <|
+                \_ ->
+                    shiftPress "p1" "name" "ArrowDown" start
+                        |> Result.andThen (shiftPress "p2" "name" "ArrowUp")
+                        |> expectSelection Nothing
+            , test "Shift+Home, Shift+End, Shift+PageDown and Mod+Shift+End extend too" <|
+                \_ ->
+                    Expect.all
+                        [ \_ -> shiftPress "p5" "name" "Home" start |> expectSelection (Just ( ( "p5", "name" ), ( "p5", "sku" ) ))
+                        , \_ -> shiftPress "p5" "name" "End" start |> expectSelection (Just ( ( "p5", "name" ), ( "p5", "unit" ) ))
+                        , \_ -> shiftPress "p5" "name" "PageDown" start |> expectSelection (Just ( ( "p5", "name" ), ( "p15", "name" ) ))
+                        , \_ -> pressWith { shift = True, mod = True } "p5" "name" "End" start |> expectSelection (Just ( ( "p5", "name" ), ( "p25", "unit" ) ))
+                        , \_ -> pressWith { shift = True, mod = True } "p5" "name" "ArrowDown" start |> expectSelection (Just ( ( "p5", "name" ), ( "p25", "name" ) ))
+                        ]
+                        ()
+            , test "Shift+Arrow where the focus cannot go is left to the browser" <|
+                \_ ->
+                    shiftPress "p1" "sku" "ArrowUp" start |> Expect.err
+            , test "a plain arrow collapses the range and moves one cell" <|
+                \_ ->
+                    shiftPress "p1" "name" "ArrowDown" start
+                        |> Result.andThen (press "p2" "name" "ArrowDown" False)
+                        |> Result.map (\state -> ( selectionOf state, focusedOf state ))
+                        |> Expect.equal (Ok ( Nothing, Just ( "p3", "name" ) ))
+            , test "Escape collapses the range and keeps the focus cell" <|
+                \_ ->
+                    shiftPress "p1" "name" "ArrowDown" start
+                        |> Result.andThen (press "p2" "name" "Escape" False)
+                        |> Result.map (\state -> ( selectionOf state, focusedOf state ))
+                        |> Expect.equal (Ok ( Nothing, Just ( "p2", "name" ) ))
+            , test "Escape with no range is left to the page" <|
+                \_ ->
+                    press "p2" "name" "Escape" False start |> Result.map (always ()) |> Expect.err
+            , test "Mod+A selects every cell" <|
+                \_ ->
+                    press "p3" "name" "a" True start
+                        |> Result.map (\state -> ( selectionOf state, focusedOf state ))
+                        |> Expect.equal (Ok ( Just ( ( "p1", "sku" ), ( "p25", "unit" ) ), Just ( "p25", "unit" ) ))
+            , test "Mod+A with Caps Lock (an upper case key) selects every cell" <|
+                \_ ->
+                    press "p3" "name" "A" True start
+                        |> expectSelection (Just ( ( "p1", "sku" ), ( "p25", "unit" ) ))
+            , test "Shift+click extends from the focused cell" <|
+                \_ ->
+                    focusOn "p1" "sku" start
+                        |> Result.andThen (mouseDown True "p3" "unit")
+                        |> Result.map (\state -> ( selectionOf state, focusedOf state ))
+                        |> Expect.equal (Ok ( Just ( ( "p1", "sku" ), ( "p3", "unit" ) ), Just ( "p3", "unit" ) ))
+            , test "Shift+click with no focused cell extends from the first cell, which holds the Tab stop" <|
+                \_ ->
+                    mouseDown True "p2" "name" start
+                        |> expectSelection (Just ( ( "p1", "sku" ), ( "p2", "name" ) ))
+            , test "the focus event that follows a Shift+click keeps the range" <|
+                \_ ->
+                    focusOn "p1" "sku" start
+                        |> Result.andThen (mouseDown True "p3" "unit")
+                        |> Result.andThen (focusOn "p3" "unit")
+                        |> expectSelection (Just ( ( "p1", "sku" ), ( "p3", "unit" ) ))
+            , test "a plain click (mouse down without Shift) is left to the browser's focus" <|
+                \_ ->
+                    mouseDown False "p3" "unit" start |> Result.map (always ()) |> Expect.err
+            , test "focus on another cell (a plain click) ends the range" <|
+                \_ ->
+                    shiftPress "p1" "name" "ArrowDown" start
+                        |> Result.andThen (focusOn "p9" "name")
+                        |> expectSelection Nothing
+            , test "starting to edit ends the range" <|
+                \_ ->
+                    shiftPress "p1" "name" "ArrowDown" start
+                        |> Result.andThen (press "p2" "name" "Enter" False)
+                        |> expectSelection Nothing
+            , test "the grid is multiselectable" <|
+                \_ ->
+                    view start
+                        |> Query.fromHtml
+                        |> Query.find [ S.attribute (Attr.attribute "role" "grid") ]
+                        |> Query.has [ S.attribute (Attr.attribute "aria-multiselectable" "true") ]
+            , test "with no range every cell says aria-selected false" <|
+                \_ ->
+                    let
+                        html =
+                            view start |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.findAll [ S.attribute (Attr.attribute "aria-selected" "false") ] |> Query.count (Expect.equal 75)
+                        , \_ -> html |> Query.findAll [ S.attribute (Attr.attribute "aria-selected" "true") ] |> Query.count (Expect.equal 0)
+                        ]
+                        ()
+            , test "the cells of the range say aria-selected true and carry the selected classes" <|
+                \_ ->
+                    case shiftPress "p1" "name" "ArrowDown" start |> Result.andThen (shiftPress "p2" "name" "ArrowRight") of
+                        Ok state ->
+                            let
+                                html =
+                                    view state |> Query.fromHtml
+
+                                selected row column =
+                                    html |> Query.find [ S.id (cell row column) ]
+                            in
+                            Expect.all
+                                [ \_ -> html |> Query.findAll [ S.attribute (Attr.attribute "aria-selected" "true") ] |> Query.count (Expect.equal 4)
+                                , \_ -> selected "p1" "name" |> Query.has [ S.attribute (Attr.attribute "aria-selected" "true"), S.class "klar-data-grid__cell--selected", S.class "klar-data-grid__cell--selected-top", S.class "klar-data-grid__cell--selected-start" ]
+                                , \_ -> selected "p2" "unit" |> Query.has [ S.attribute (Attr.attribute "aria-selected" "true"), S.class "klar-data-grid__cell--selected-bottom", S.class "klar-data-grid__cell--selected-end" ]
+                                , \_ -> selected "p1" "unit" |> Query.has [ S.class "klar-data-grid__cell--selected-top", S.class "klar-data-grid__cell--selected-end" ]
+                                , \_ -> selected "p1" "sku" |> Query.has [ S.attribute (Attr.attribute "aria-selected" "false") ]
+                                , \_ -> selected "p3" "name" |> Query.has [ S.attribute (Attr.attribute "aria-selected" "false") ]
+                                , \_ -> selected "p1" "sku" |> Query.hasNot [ S.class "klar-data-grid__cell--selected" ]
+                                ]
+                                ()
+
+                        Err message ->
+                            Expect.fail message
+            , test "a range whose row is gone is no range" <|
+                \_ ->
+                    shiftPress "p1" "name" "ArrowDown" start
+                        |> Result.map
+                            (\state ->
+                                Grid.view identity (attributes (List.drop 2 products)) state
+                                    |> Query.fromHtml
+                                    |> Query.findAll [ S.attribute (Attr.attribute "aria-selected" "true") ]
+                                    |> Query.count (Expect.equal 0)
+                            )
+                        |> Result.withDefault (Expect.fail "no move")
+            , test "Delete and Backspace do nothing while a range exists (left for clearing the range)" <|
+                \_ ->
+                    let
+                        ranged =
+                            shiftPress "p1" "name" "ArrowDown" start
+                    in
+                    Expect.all
+                        [ \_ -> ranged |> Result.andThen (press "p2" "name" "Delete" False) |> Result.map (always ()) |> Expect.err
+                        , \_ -> ranged |> Result.andThen (press "p2" "name" "Backspace" False) |> Result.map (always ()) |> Expect.err
+                        , \_ -> press "p2" "name" "Delete" False start |> Result.map (always ()) |> Expect.ok
+                        ]
+                        ()
+            , test "Shift+Arrow with a stale anchor (its row is gone) starts a new range from the cell" <|
+                \_ ->
+                    shiftPress "p1" "name" "ArrowDown" start
+                        |> Result.andThen (pressOn (List.drop 1 products) { shift = True, mod = False } "p2" "name" "ArrowDown")
+                        |> Result.map
+                            (\state ->
+                                ( selectionOf state
+                                , Grid.view identity (attributes (List.drop 1 products)) state
+                                    |> Query.fromHtml
+                                    |> Query.findAll [ S.attribute (Attr.attribute "aria-selected" "true") ]
+                                    |> Query.count (Expect.equal 2)
+                                )
+                            )
+                        |> Result.map (\( sel, count ) -> Expect.all [ \_ -> Expect.equal (Just ( ( "p2", "name" ), ( "p3", "name" ) )) sel, \_ -> count ] ())
+                        |> Result.withDefault (Expect.fail "no move")
+            , test "Shift+click with a stale anchor starts from the focused cell" <|
+                \_ ->
+                    shiftPress "p1" "name" "ArrowDown" start
+                        |> Result.andThen (mouseDownOn (List.drop 1 products) { shift = True, button = 0 } "p4" "name")
+                        |> expectSelection (Just ( ( "p2", "name" ), ( "p4", "name" ) ))
+            , test "a plain click on the focused cell ends the range" <|
+                \_ ->
+                    shiftPress "p1" "name" "ArrowDown" start
+                        |> Result.andThen (mouseDownOn products { shift = False, button = 0 } "p2" "name")
+                        |> expectSelection Nothing
+            , test "Shift+right-click does not extend the range" <|
+                \_ ->
+                    mouseDownOn products { shift = True, button = 2 } "p3" "unit" start |> Result.map (always ()) |> Expect.err
+            , test "keys without Shift behave as before with a range in the state" <|
+                \_ ->
+                    shiftPress "p1" "name" "ArrowDown" start
+                        |> Result.andThen (press "p2" "name" "ArrowUp" False)
+                        |> expectSelection Nothing
             ]
         , describe "focus after a removal (Klar.Internal.Removal)"
             [ test "goes to the next row" <|
