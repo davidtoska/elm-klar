@@ -24,13 +24,19 @@ function walk(dir) {
   return out;
 }
 
+// Modules the website shows before they are exposed (a preview of work in progress, see
+// .autobuild/DECISIONS.md, run 13). Only the website may import them, never an application.
+// Remove a module here when elm.json exposes it.
+const preview = new Set(['Klar.DataGrid']);
+const websiteSrc = path.join(root, 'website', 'src');
+
 const problems = [];
 for (const file of ['website/src', 'apps/calendar/src', 'apps/kitchen-sink/src', 'apps/realworld/src', 'apps/harbor/src'].flatMap(dir => walk(path.join(root, dir)))) {
   const text = fs.readFileSync(file, 'utf8');
   const lines = text.split('\n');
   lines.forEach((line, index) => {
     const m = /^import\s+(Klar(?:\.[A-Z]\w*)*)\b/.exec(line);
-    if (m && !exposed.has(m[1])) {
+    if (m && !exposed.has(m[1]) && !(preview.has(m[1]) && file.startsWith(websiteSrc))) {
       problems.push(`${path.relative(root, file)}:${index + 1}: imports ${m[1]}, which the package does not expose`);
     }
   });
