@@ -1621,10 +1621,13 @@ maxChildren n =
 
 
 {-| Draws only the rows that are in view, so a tree with tens of thousands of open
-rows stays as quick as one with a few hundred. Give it the height of one row and of
-the whole tree, both in pixels: the tree then scrolls inside a box of that height
-(`maxHeight` is not used), with empty room above and below for the rows that are not
-drawn.
+rows stays quick to scroll and to use. Each view (a scroll event too) draws the
+rows of the window and only counts the other open rows, in one walk that makes
+nothing for them; with `checkboxes` it counts the leaves below the drawn rows only.
+A filter text still goes over the whole tree on each view. Give it the height of
+one row and of the whole tree, both in pixels: the tree then scrolls inside a box
+of that height (`maxHeight` is not used), with empty room above and below for the
+rows that are not drawn.
 
     Tree.virtual { rowHeight = 32, height = 480 }
 
@@ -1923,8 +1926,8 @@ type alias Places =
     }
 
 
-placesOf : Env id msg -> List String -> Places
-placesOf env ids =
+placesOf : Env id msg -> List (Row id) -> List String -> Places
+placesOf env rows ids =
     { ids = ids
     , count =
         case env.flat of
@@ -1932,8 +1935,8 @@ placesOf env ids =
                 flat.count
 
             Nothing ->
-                entryCount env.rows
-    , statuses = statusRowsOf env.rows []
+                entryCount rows
+    , statuses = statusRowsOf rows []
     }
 
 
@@ -1962,43 +1965,44 @@ placeIn places id =
             )
 
 
-{-| The window of a `virtual` tree: the geometry, the rows to draw, and whether
-the row with the tab stop is outside it.
+{-| The window of a `virtual` tree: the geometry, the entries to draw, and
+whether the row with the tab stop is outside it.
 -}
-type alias Flat =
+type alias Flat id =
     { rowHeight : Int
     , height : Int
 
     -- how many places the flat list has
     , count : Int
     , window : Window.Window
+    , entries : List (Entry id)
     , stopHidden : Bool
     }
 
 
-{-| `stopPlace` gives the place of the row with the tab stop, asked only for a
-`virtual` tree.
+{-| The window of a `virtual` tree. `count` is the number of places (from
+`scanRows`), and `stopPlace` gives the place of the row with the tab stop. Only
+the entries of the window are made (`windowEntries`), so a scroll costs the rows
+drawn and one walk that only counts up to them, not a record for every open row.
 -}
-flatOf : Config id msg -> StateData -> List (Row id) -> (() -> Maybe Int) -> Maybe Flat
-flatOf config s rows stopPlace =
-    config.virtual
+flatOf : Walk id msg -> List (Node id) -> Int -> Maybe Int -> Maybe (Flat id)
+flatOf w nodes count stopPlace =
+    w.config.virtual
         |> Maybe.map
             (\v ->
                 let
-                    count =
-                        entryCount rows
-
                     drawn =
                         Window.window { overscan = 4, chunk = 16 }
                             { rowHeight = v.rowHeight, viewport = v.height, count = count }
-                            s.scrollTop
+                            w.state.scrollTop
                 in
                 { rowHeight = v.rowHeight
                 , height = v.height
                 , count = count
                 , window = drawn
+                , entries = windowEntries w drawn.first drawn.end nodes
                 , stopHidden =
-                    case stopPlace () of
+                    case stopPlace of
                         Just row ->
                             not (Window.isDrawn drawn row)
 
@@ -2034,18 +2038,34 @@ type alias Env id msg =
     , words : List String
     , tabStop : Maybe String
 
-    -- Made once per view; a key press makes only the message of that key from
-    -- them (see `keyBindings`).
-    , rows : List (Row id)
+    -- Every row on screen, made only when an event needs them (a key, a
+    -- click, a focus that follows), never for a view: with 100 000 open rows
+    -- that is a record each. An event makes them once (`withRows`).
+    , rows : () -> List (Row id)
 
     -- Only with `virtual`: the window that is drawn.
-    , flat : Maybe Flat
+    , flat : Maybe (Flat id)
 
     -- The whole tree, not only what the filter keeps: a checkbox stands for
     -- every leaf below its node.
     , allNodes : List (Node id)
+
+    -- The counts of the nodes drawn: every node, or with `virtual` the rows
+    -- of the window (`checkOf` works out any other when an event asks).
     , checks : Dict String CheckCount
     }
+
+
+{-| The same environment with the rows made once, for one event: everything the
+event asks of `env.rows` then shares the same list.
+-}
+withRows : Env id msg -> Env id msg
+withRows env =
+    let
+        rows =
+            env.rows ()
+    in
+    { env | rows = \() -> rows }
 
 
 {-| How many leaves below a node can be checked, and how many of them are.
@@ -2063,11 +2083,74 @@ noChecks =
 -}
 checkCounts : Set String -> List (Node id) -> Dict String CheckCount
 checkCounts checkedKeys nodes =
-    List.foldl (\node acc -> Tuple.second (countNode checkedKeys node acc)) Dict.empty nodes
+    List.foldl (\node acc -> Tuple.second (countNode (\_ -> True) checkedKeys node acc)) Dict.empty nodes
 
 
-countNode : Set String -> Node id -> Dict String CheckCount -> ( CheckCount, Dict String CheckCount )
-countNode checkedKeys (Node n) acc =
+{-| The counts of the rows of the window of a `virtual` tree, and of no other
+node. Unfiltered, a row's node is the node of the whole tree, so its subtree is
+counted (a walk below the drawn rows only); filtered, the filter has cut its
+children, so one pass over the whole tree keeps the drawn ones.
+-}
+windowChecks : Bool -> Set String -> List (Node id) -> List (Entry id) -> Dict String CheckCount
+windowChecks filtering checkedKeys allNodes entries =
+    let
+        drawn =
+            List.filterMap
+                (\entry ->
+                    case entry.status of
+                        Nothing ->
+                            Just entry.row
+
+                        Just _ ->
+                            Nothing
+                )
+                entries
+    in
+    if filtering then
+        let
+            ids =
+                Set.fromList (List.map .id drawn)
+        in
+        List.foldl (\node acc -> Tuple.second (countNode (\id -> Set.member id ids) checkedKeys node acc)) Dict.empty allNodes
+
+    else
+        List.foldl (\row acc -> Dict.insert row.id (countOf checkedKeys row.node) acc) Dict.empty drawn
+
+
+{-| What the checkbox of one node stands for, counted below it.
+-}
+countOf : Set String -> Node id -> CheckCount
+countOf checkedKeys ((Node n) as node) =
+    countNode (\id -> sameKey id n.id) checkedKeys node Dict.empty
+        |> Tuple.second
+        |> Dict.get n.id
+        |> Maybe.withDefault noChecks
+
+
+{-| The count of the node with this id: from the counts drawn, or worked out from
+the whole tree (a key on a row of a `virtual` tree that is not drawn).
+-}
+checkOf : Env id msg -> String -> CheckCount
+checkOf env id =
+    case Dict.get id env.checks of
+        Just count ->
+            count
+
+        Nothing ->
+            if env.config.checkboxes then
+                findNode id env.allNodes
+                    |> Maybe.map (countOf env.state.checked)
+                    |> Maybe.withDefault noChecks
+
+            else
+                noChecks
+
+
+{-| The counts below a node, put in `acc` for the nodes `keep` says (all of
+them, or only those drawn).
+-}
+countNode : (String -> Bool) -> Set String -> Node id -> Dict String CheckCount -> ( CheckCount, Dict String CheckCount )
+countNode keep checkedKeys (Node n) acc =
     let
         ( count, withChildren ) =
             case leafChildren n.children of
@@ -2092,7 +2175,7 @@ countNode checkedKeys (Node n) acc =
                         (\child ( sum, dict ) ->
                             let
                                 ( one, next ) =
-                                    countNode checkedKeys child dict
+                                    countNode keep checkedKeys child dict
                             in
                             ( { leaves = sum.leaves + one.leaves, checked = sum.checked + one.checked }, next )
                         )
@@ -2108,7 +2191,13 @@ countNode checkedKeys (Node n) acc =
             else
                 count
     in
-    ( upward, Dict.insert n.id count withChildren )
+    ( upward
+    , if keep n.id then
+        Dict.insert n.id count withChildren
+
+      else
+        withChildren
+    )
 
 
 {-| The leaves under the node with this id in the whole tree: what its checkbox
@@ -2150,9 +2239,11 @@ type alias Walk id msg =
 
 
 {-| The rows that are on screen, in order: open branches only, and only the
-first children of long branches. Made once per view, in one pass that copies no
-list (a tree can have 100 000 open rows); the keys and the window use the same
-list.
+first children of long branches, in one pass that copies no list (a tree can
+have 100 000 open rows). Made for an event that needs them (a key, a range
+click, a focus that follows; see `Env.rows`) and for the live region while a
+branch loads or failed, not for every view: a view counts the rows
+(`scanRows`) and a `virtual` one makes only its window (`windowEntries`).
 -}
 visibleRows : Walk id msg -> List (Node id) -> List (Row id)
 visibleRows w nodes =
@@ -2287,36 +2378,148 @@ entryCountFrom total rows =
             entryCountFrom (total + 1 + row.statuses) rest
 
 
-{-| The place in the flat list of the node row with this id.
+{-| What a view needs to know of all the rows on screen: how many places the flat
+list has (a node row and its status rows each), the place of the focused row,
+the first selected row and its place, the first row, and whether a row is
+loading its children or failed to (`news`). Found in one walk that makes no
+record per row (`scanRows`), so a view of 100 000 open rows costs a count of
+them, not a copy; the rows themselves are made only for an event (`Env.rows`).
 -}
-entryIndex : String -> Int -> List (Row id) -> Maybe Int
-entryIndex id offset rows =
-    case rows of
-        [] ->
-            Nothing
+type alias Scan =
+    { count : Int
+    , focused : Maybe Int
+    , selected : Maybe ( String, Int )
+    , first : Maybe String
+    , news : Bool
+    }
 
-        row :: rest ->
-            if sameKey row.id id then
-                Just offset
+
+scanRows : Walk id msg -> List (Node id) -> Scan
+scanRows w nodes =
+    let
+        ( count, found ) =
+            scanLevel w Nothing nodes 0 { count = 0, focused = Nothing, selected = Nothing, first = Nothing, news = False }
+    in
+    { found | count = count }
+
+
+{-| One level of `scanRows`, the same rows in the same order as `walk` (open
+branches only, and only the first children of a long branch without `virtual`).
+It gives the place after the level and what it found.
+-}
+scanLevel : Walk id msg -> Maybe String -> List (Node id) -> Int -> Scan -> ( Int, Scan )
+scanLevel w parent nodes offset found =
+    let
+        -- -1: no limit (a `virtual` tree shows every child)
+        limit =
+            if w.config.virtual == Nothing then
+                limitFor w.state w.config.maxChildren (Maybe.withDefault "" parent)
 
             else
-                entryIndex id (offset + 1 + row.statuses) rest
+                -1
+    in
+    scanStep w limit 0 nodes offset found
 
 
-{-| The first row that is in the set.
--}
-firstRowIn : Set String -> List (Row id) -> Maybe String
-firstRowIn keys rows =
-    case rows of
+scanStep : Walk id msg -> Int -> Int -> List (Node id) -> Int -> Scan -> ( Int, Scan )
+scanStep w limit index nodes offset found =
+    case nodes of
         [] ->
-            Nothing
+            ( offset, found )
 
-        row :: rest ->
-            if Set.member row.id keys then
-                Just row.id
+        (Node n) :: rest ->
+            if limit >= 0 && index >= limit then
+                ( offset, found )
 
             else
-                firstRowIn keys rest
+                let
+                    open =
+                        isExpandable n.children && isOpenIn w.state w.filtering w.forced n.id False
+
+                    noted =
+                        scanNote w.state n open offset found
+
+                    next =
+                        offset + 1 + statusesOf n.children open
+                in
+                if open then
+                    let
+                        ( after, below ) =
+                            scanLevel w (Just n.id) (childNodes n.children) next noted
+                    in
+                    scanStep w limit (index + 1) rest after below
+
+                else
+                    scanStep w limit (index + 1) rest next noted
+
+
+{-| What one row at place `offset` adds to a scan: usually nothing, and then the
+same record.
+-}
+scanNote : StateData -> NodeData id -> Bool -> Int -> Scan -> Scan
+scanNote s n open offset found =
+    let
+        withFirst =
+            if offset == 0 then
+                { found | first = Just n.id }
+
+            else
+                found
+
+        -- Nested cases, not one on a tuple: this runs for every open row.
+        withFocused =
+            case withFirst.focused of
+                Nothing ->
+                    case s.focused of
+                        Just id ->
+                            if sameKey n.id id then
+                                { withFirst | focused = Just offset }
+
+                            else
+                                withFirst
+
+                        Nothing ->
+                            withFirst
+
+                Just _ ->
+                    withFirst
+
+        withSelected =
+            case withFocused.selected of
+                Nothing ->
+                    if not (Set.isEmpty s.selected) && Set.member n.id s.selected then
+                        { withFocused | selected = Just ( n.id, offset ) }
+
+                    else
+                        withFocused
+
+                Just _ ->
+                    withFocused
+    in
+    if open && not withSelected.news && hasLoadNews n.children then
+        { withSelected | news = True }
+
+    else
+        withSelected
+
+
+{-| Whether an open node is loading its children or failed to load them (the
+`waiting` or `failure` of its row).
+-}
+hasLoadNews : Children id -> Bool
+hasLoadNews children =
+    case children of
+        Lazy Remote.Loading ->
+            True
+
+        Lazy Remote.NotAsked ->
+            True
+
+        Lazy (Remote.Failed _) ->
+            True
+
+        _ ->
+            False
 
 
 {-| The open nodes that have status rows below them, with how many.
@@ -2335,57 +2538,60 @@ statusRowsOf rows acc =
                 statusRowsOf rest acc
 
 
-{-| Whether a row is loading its children or failed to load them.
--}
-hasNews : List (Row id) -> Bool
-hasNews rows =
-    case rows of
-        [] ->
-            False
-
-        row :: rest ->
-            if row.waiting then
-                True
-
-            else
-                case row.failure of
-                    Just _ ->
-                        True
-
-                    Nothing ->
-                        hasNews rest
-
-
 {-| The entries from place `first` up to (not including) `end` of the flat list
-(the node rows, each followed by its status rows, which is the order of the
-nested view). Only the window is built; the rows above it are skipped by their
-size, and the walk stops after it.
+of a `virtual` tree (the node rows, each followed by its status rows, which is
+the order of the nested view), straight from the nodes: a row record is made
+only for the window, the rows above it are only counted, and the walk stops
+after it. The rows are the ones `visibleRows` makes for the same places.
 -}
-windowOf : Int -> Int -> List (Row id) -> List (Entry id)
-windowOf first end rows =
-    windowFrom first end 0 rows []
+windowEntries : Walk id msg -> Int -> Int -> List (Node id) -> List (Entry id)
+windowEntries w first end nodes =
+    List.reverse (Tuple.second (windowLevel w first end 0 Nothing nodes 0 []))
 
 
-windowFrom : Int -> Int -> Int -> List (Row id) -> List (Entry id) -> List (Entry id)
-windowFrom first end offset rows acc =
-    case rows of
+windowLevel : Walk id msg -> Int -> Int -> Int -> Maybe String -> List (Node id) -> Int -> List (Entry id) -> ( Int, List (Entry id) )
+windowLevel w first end depth parent nodes offset acc =
+    if offset >= end then
+        ( offset, acc )
+
+    else
+        windowStep w { first = first, end = end, depth = depth, parent = parent, total = List.length nodes } 0 nodes offset acc
+
+
+windowStep : Walk id msg -> { first : Int, end : Int, depth : Int, parent : Maybe String, total : Int } -> Int -> List (Node id) -> Int -> List (Entry id) -> ( Int, List (Entry id) )
+windowStep w level index nodes offset acc =
+    case nodes of
         [] ->
-            List.reverse acc
+            ( offset, acc )
 
-        row :: rest ->
-            if offset >= end then
-                List.reverse acc
+        ((Node n) as node) :: rest ->
+            if offset >= level.end then
+                ( offset, acc )
 
             else
                 let
+                    open =
+                        isExpandable n.children && isOpenIn w.state w.filtering w.forced n.id False
+
                     span =
-                        1 + row.statuses
+                        1 + statusesOf n.children open
+
+                    withRow =
+                        if offset + span <= level.first then
+                            acc
+
+                        else
+                            entriesOf (rowOf w level.depth level.parent index level.total node open) level.first level.end offset span acc
                 in
-                if offset + span <= first then
-                    windowFrom first end (offset + span) rest acc
+                if open then
+                    let
+                        ( after, below ) =
+                            windowLevel w level.first level.end (level.depth + 1) (Just n.id) (childNodes n.children) (offset + span) withRow
+                    in
+                    windowStep w level (index + 1) rest after below
 
                 else
-                    windowFrom first end (offset + span) rest (entriesOf row first end offset span acc)
+                    windowStep w level (index + 1) rest (offset + span) withRow
 
 
 
@@ -2516,42 +2722,51 @@ render toMsg config s data =
             else
                 { nodes = nodes, forced = Set.empty, matched = 0 }
 
-        -- One walk over the open rows per view. Nothing else here goes over
-        -- them more than once, and no list of their ids is made: the keys and
-        -- a click make the one they need when they happen.
-        rows =
-            visibleRows { state = s, config = config, filtering = filtering, forced = filtered.forced } filtered.nodes
+        walker =
+            { state = s, config = config, filtering = filtering, forced = filtered.forced }
 
-        -- The place of the focused row in the flat list, if it is on screen:
-        -- one walk that says both whether it has the tab stop and where it is.
-        focusedPlace =
-            s.focused |> Maybe.andThen (\id -> entryIndex id 0 rows)
+        -- One walk over the open rows per view, which only counts them and
+        -- notes a few of them (`scanRows`). No record is made for each open
+        -- row: a `virtual` tree makes the ones of its window, and the keys and
+        -- a click make all of them when they happen (`env.rows`). A scroll
+        -- event, which runs this view again, so costs a count of the open
+        -- rows and the rows drawn.
+        scan =
+            scanRows walker filtered.nodes
 
-        tabStop =
-            case ( s.focused, focusedPlace ) of
-                ( Just id, Just _ ) ->
-                    Just id
+        -- The row with the tab stop and its place in the flat list: the
+        -- focused row if it is on screen, or else the first selected row, or
+        -- else the first row.
+        stopAt =
+            case ( s.focused, scan.focused ) of
+                ( Just id, Just place ) ->
+                    Just ( id, place )
 
                 _ ->
-                    fallbackStop s rows
-
-        flat =
-            flatOf config
-                s
-                rows
-                (\() ->
-                    case focusedPlace of
-                        Just place ->
-                            Just place
+                    case scan.selected of
+                        Just found ->
+                            Just found
 
                         Nothing ->
-                            tabStop |> Maybe.andThen (\id -> entryIndex id 0 rows)
-                )
+                            Maybe.map (\id -> ( id, 0 )) scan.first
 
-        -- Whether any row is loading its children or failed to: one walk, and
-        -- the two questions below only when it says so.
+        tabStop =
+            Maybe.map Tuple.first stopAt
+
+        flat =
+            flatOf walker filtered.nodes scan.count (Maybe.map Tuple.second stopAt)
+
+        -- Whether any row is loading its children or failed to; only then are
+        -- the rows made, for the two questions of the live region below.
         lazyNews =
-            hasNews rows
+            scan.news
+
+        rows =
+            if lazyNews then
+                visibleRows walker filtered.nodes
+
+            else
+                []
 
         env =
             { toMsg = toMsg
@@ -2563,14 +2778,23 @@ render toMsg config s data =
             , forced = filtered.forced
             , words = queryWords s.query
             , tabStop = tabStop
-            , rows = rows
-            , allNodes = nodes
-            , checks =
-                if config.checkboxes then
-                    checkCounts s.checked nodes
+            , rows =
+                if lazyNews then
+                    \() -> rows
 
                 else
-                    Dict.empty
+                    \() -> visibleRows walker filtered.nodes
+            , allNodes = nodes
+            , checks =
+                case ( config.checkboxes, flat ) of
+                    ( False, _ ) ->
+                        Dict.empty
+
+                    ( True, Just window ) ->
+                        windowChecks filtering s.checked nodes window.entries
+
+                    ( True, Nothing ) ->
+                        checkCounts s.checked nodes
             }
 
         filterId =
@@ -2805,25 +3029,6 @@ render toMsg config s data =
         ]
 
 
-{-| The row with the tab stop when the focused one is not on screen: the first
-selected row, or else the first row.
--}
-fallbackStop : StateData -> List (Row id) -> Maybe String
-fallbackStop s rows =
-    case
-        if Set.isEmpty s.selected then
-            Nothing
-
-        else
-            firstRowIn s.selected rows
-    of
-        Just id ->
-            Just id
-
-        Nothing ->
-            Maybe.map .id (List.head rows)
-
-
 {-| The ids of the rows, in order: made when a key is pressed or a row is
 clicked, never for each view.
 -}
@@ -2852,7 +3057,7 @@ clickRows : Env id msg -> ClickMode -> List String
 clickRows env mode =
     case mode of
         Range ->
-            selectableIdsOf env.rows
+            selectableIdsOf (env.rows ())
 
         _ ->
             -- Only a range needs the rows.
@@ -3012,7 +3217,11 @@ followMsg : Env id msg -> Msg -> Msg
 followMsg env msg =
     case env.config.virtual of
         Just v ->
-            Follow v.rowHeight v.height (placesOf env (rowIds env.rows)) msg
+            let
+                rows =
+                    env.rows ()
+            in
+            Follow v.rowHeight v.height (placesOf env rows (rowIds rows)) msg
 
         Nothing ->
             msg
@@ -3025,7 +3234,7 @@ followWith : Env id msg -> List String -> Msg -> Msg
 followWith env ids msg =
     case env.config.virtual of
         Just v ->
-            Follow v.rowHeight v.height (placesOf env ids) msg
+            Follow v.rowHeight v.height (placesOf env (env.rows ()) ids) msg
 
         Nothing ->
             msg
@@ -3035,14 +3244,14 @@ followWith env ids msg =
 the room of the rows above and one for those below. The list is flat, so every
 node says its own level, size of its set and place in it (see `Row`).
 -}
-viewFlat : Env id msg -> Flat -> Html msg
+viewFlat : Env id msg -> Flat id -> Html msg
 viewFlat env flat =
     let
         drawn =
             flat.window
 
         shown =
-            windowOf drawn.first drawn.end env.rows
+            flat.entries
 
         spacer key height =
             if height > 0 then
@@ -3130,7 +3339,7 @@ viewNode env depth parent place flatHeight ((Node n) as node) =
         -- What the checkbox of the node stands for: the leaves below it in the
         -- whole tree, also the ones a filter hides.
         count =
-            Dict.get n.id env.checks |> Maybe.withDefault noChecks
+            checkOf env n.id
 
         allChecked =
             if count.leaves == 0 then
@@ -3683,24 +3892,39 @@ keyHandler env nodeId =
                                     let
                                         name =
                                             keyName event
+
+                                        bound =
+                                            List.any (\( key, _ ) -> key == name) (keyBindings env nodeId)
+
+                                        typeAhead =
+                                            String.length event.key == 1 && event.key /= " " && not event.ctrl && not event.meta && not event.alt
                                     in
-                                    -- Built per key press, not per view, and only the
-                                    -- message of the key pressed is made: with
-                                    -- 100 000 open rows each one walks the rows.
-                                    case
-                                        List.filter (\( key, _ ) -> key == name) (keyBindings env nodeId)
-                                            |> List.head
-                                            |> Maybe.andThen (\( _, toMsg ) -> toMsg (\() -> env.rows))
-                                    of
-                                        Just msg ->
-                                            Decode.succeed ( msg, True )
+                                    if not bound && not typeAhead then
+                                        Decode.fail "unhandled key"
 
-                                        Nothing ->
-                                            if String.length event.key == 1 && event.key /= " " && not event.ctrl && not event.meta && not event.alt then
-                                                Decode.succeed ( env.toMsg (followMsg env (TypeAhead event.key (List.map typeAheadText env.rows))), True )
+                                    else
+                                        let
+                                            -- The rows, made once for this key press (a
+                                            -- view does not make them), and only the
+                                            -- message of the key pressed is made: with
+                                            -- 100 000 open rows each one walks the rows.
+                                            keyEnv =
+                                                withRows env
+                                        in
+                                        case
+                                            List.filter (\( key, _ ) -> key == name) (keyBindings keyEnv nodeId)
+                                                |> List.head
+                                                |> Maybe.andThen (\( _, toMsg ) -> toMsg keyEnv.rows)
+                                        of
+                                            Just msg ->
+                                                Decode.succeed ( msg, True )
 
-                                            else
-                                                Decode.fail "unhandled key"
+                                            Nothing ->
+                                                if typeAhead then
+                                                    Decode.succeed ( env.toMsg (followMsg keyEnv (TypeAhead event.key (List.map typeAheadText (keyEnv.rows ())))), True )
+
+                                                else
+                                                    Decode.fail "unhandled key"
                                 )
                 )
         )
@@ -3780,7 +4004,7 @@ keyBindings env nodeId =
         step delta _ =
             let
                 ids =
-                    rowIds env.rows
+                    rowIds (env.rows ())
             in
             Just (env.toMsg (followWith env ids (Step delta ids)))
 
@@ -3820,12 +4044,13 @@ keyBindings env nodeId =
             else
                 Replace
 
-        -- What the checkbox of this row stands for, as on the screen.
-        count =
-            Dict.get nodeId env.checks |> Maybe.withDefault noChecks
-
-        -- Worked out for `Enter` and `Space` when pressed, and only with checkboxes.
+        -- Worked out for `Enter` and `Space` when pressed, and only with
+        -- checkboxes, from what the checkbox of this row stands for.
         toggleCheck row =
+            let
+                count =
+                    checkOf env nodeId
+            in
             if env.config.checkboxes && not (isDisabled row) && count.leaves > 0 then
                 held (ToggleCheck (leavesUnder env nodeId) (count.checked /= count.leaves) nodeId)
 
