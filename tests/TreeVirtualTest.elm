@@ -369,6 +369,42 @@ largeKeyTests =
                         )
                     |> Result.map (\state -> Expect.equal (Just "r0") (Tree.focused Ids.string state))
                     |> resultToExpectation
+        , test "PageDown near the end stops on the last row" <|
+            \_ ->
+                clickRow largeOpen large "R0 item 3"
+                    |> Result.andThen (\state -> pressLarge state "c0-3" "End")
+                    |> Result.andThen (\state -> pressLarge state "c49-99" "PageUp")
+                    |> Result.andThen
+                        (\state ->
+                            if Tree.focused Ids.string state == Just "c49-89" then
+                                pressLarge state "c49-89" "PageDown"
+                                    |> Result.andThen (\next -> pressLarge next "c49-99" "PageDown")
+
+                            else
+                                Err "PageUp did not move ten rows up"
+                        )
+                    |> Result.map (\state -> Expect.equal (Just "c49-99") (Tree.focused Ids.string state))
+                    |> resultToExpectation
+        , test "type-ahead goes round to the top after the last row" <|
+            \_ ->
+                clickRow largeOpen large "R0 item 3"
+                    |> Result.andThen (\state -> pressLarge state "c0-3" "End")
+                    |> Result.andThen (\state -> pressLarge state "c49-99" "r")
+                    |> Result.map (\state -> Expect.equal (Just "r0") (Tree.focused Ids.string state))
+                    |> resultToExpectation
+        , test "type-ahead looks at the label, not at the description or keywords" <|
+            \_ ->
+                let
+                    nodes =
+                        [ Tree.leaf Ids.string "a" "Alpha" |> Tree.withDescription "zebra"
+                        , Tree.leaf Ids.string "b" "Bravo" |> Tree.withKeywords [ "zulu" ]
+                        , Tree.leaf Ids.string "c" "Zeta" |> Tree.withDescription "first"
+                        ]
+                in
+                clickRow start nodes "Alpha"
+                    |> Result.andThen (\state -> press state nodes "a" "z")
+                    |> Result.map (\state -> Expect.equal (Just "c") (Tree.focused Ids.string state))
+                    |> resultToExpectation
         , test "type-ahead jumps to the row whose label starts with the letter" <|
             \_ ->
                 clickRow largeOpen large "R0 item 3"
