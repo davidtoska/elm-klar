@@ -4,6 +4,7 @@ module TableColumnMenuTest exposing (suite)
 -}
 
 import Expect
+import Json.Encode as Encode
 import Html.Attributes as Attr
 import Klar.Table as Table
 import Support.Orders as Orders exposing (Msg, Order)
@@ -62,6 +63,15 @@ suite =
                     |> Result.andThen (pick "Move right")
                     |> Result.map (\state -> view state |> Query.findAll [ Selector.tag "th" ] |> Query.index 0 |> Query.has [ Selector.text "City" ])
                     |> Result.withDefault (Expect.fail "the menu did not work")
+        , test "Enter runs the highlighted item: from a menu opened by click, ArrowDown three times and Enter moves the column left" <|
+            \_ ->
+                openMenu "City" start
+                    |> Result.andThen (key "ArrowDown")
+                    |> Result.andThen (key "ArrowDown")
+                    |> Result.andThen (key "ArrowDown")
+                    |> Result.andThen (key "Enter")
+                    |> Result.map (\state -> ( Table.columnOrder state, Table.sort state ))
+                    |> Expect.equal (Ok ( [ Table.columnId "number", city, customer ], [] ))
         , test "Hide column hides it" <|
             \_ ->
                 openMenu "Customer" start
@@ -131,3 +141,11 @@ openMenu title state =
 pick : String -> Table.State String -> Result String (Table.State String)
 pick label state =
     Orders.press attributes [ Selector.attribute (Attr.attribute "role" "menuitem"), Selector.containing [ Selector.text label ] ] Event.click state
+
+
+key : String -> Table.State String -> Result String (Table.State String)
+key name state =
+    Orders.press attributes
+        [ Selector.attribute (Attr.attribute "role" "menu") ]
+        (Event.custom "keydown" (Encode.object [ ( "key", Encode.string name ), ( "ctrlKey", Encode.bool False ), ( "metaKey", Encode.bool False ), ( "altKey", Encode.bool False ), ( "shiftKey", Encode.bool False ), ( "isComposing", Encode.bool False ), ( "keyCode", Encode.int 0 ), ( "repeat", Encode.bool False ) ]))
+        state
