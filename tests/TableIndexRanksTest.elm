@@ -5,7 +5,7 @@ import Expect
 import Fuzz exposing (Fuzzer)
 import Klar.Table.Index as Index exposing (Level(..))
 import Klar.Table.Sort as Sorting exposing (Key(..))
-import Test exposing (Test, describe, fuzz)
+import Test exposing (Test, describe, fuzz, test)
 
 
 keyFuzzer : Fuzzer Key
@@ -97,10 +97,47 @@ ranked keys descending =
         |> Index.allIndices
 
 
+{-| The same keys sorted without ranks (the path of an unprepared table).
+-}
+unranked : List Key -> Bool -> List Int
+unranked keys descending =
+    let
+        array =
+            Array.fromList keys
+    in
+    Index.matching Nothing
+        { count = Array.length array
+        , words = []
+        , tests = []
+        , levels = [ Keyed descending (\position -> Array.get position array |> Maybe.withDefault Missing) ]
+        }
+        |> Index.allIndices
+
+
 suite : Test
 suite =
     describe "Klar.Table.Index ranks against the reference"
-        [ fuzz keysFuzzer "ascending ranks equal a stable compareKeys sort" <|
+        [ fuzz keysFuzzer "ranked and unranked sorts give the same order, both directions" <|
+            \keys ->
+                Expect.all
+                    [ \_ -> ranked keys False |> Expect.equal (unranked keys False)
+                    , \_ -> ranked keys True |> Expect.equal (unranked keys True)
+                    ]
+                    ()
+        , test "mixed column: numbers then text ascending, exact reverse descending, blanks last" <|
+            \_ ->
+                let
+                    keys =
+                        [ Text "b", Number 2, Missing, Number 1, Text "a" ]
+                in
+                Expect.all
+                    [ \_ -> unranked keys False |> Expect.equal [ 3, 1, 4, 0, 2 ]
+                    , \_ -> unranked keys True |> Expect.equal [ 0, 4, 1, 3, 2 ]
+                    , \_ -> ranked keys False |> Expect.equal [ 3, 1, 4, 0, 2 ]
+                    , \_ -> ranked keys True |> Expect.equal [ 0, 4, 1, 3, 2 ]
+                    ]
+                    ()
+        , fuzz keysFuzzer "ascending ranks equal a stable compareKeys sort" <|
             \keys -> ranked keys False |> Expect.equal (reference False keys)
         , fuzz keysFuzzer "descending ranks take the runs of equal values in reverse, missing last" <|
             \keys -> ranked keys True |> Expect.equal (reference True keys)

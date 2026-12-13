@@ -199,7 +199,10 @@ compareLevels levels keysA keysB itemA itemB =
 
 
 {-| Compares two keys, the second argument says whether the order is reversed.
-Missing values always sort last, whatever the direction.
+Missing values always sort last, whatever the direction. In a column that mixes
+numbers and text, numbers come before text ascending and descending is the exact
+reverse (text before numbers), as in a spreadsheet; the prepared index ranks the
+same way.
 -}
 compareKeys : Bool -> Key -> Key -> Order
 compareKeys descending a b =
@@ -220,10 +223,10 @@ compareKeys descending a b =
             direct descending (compare x y)
 
         ( Number _, Text _ ) ->
-            LT
+            direct descending LT
 
         ( Text _, Number _ ) ->
-            GT
+            direct descending GT
 
 
 direct : Bool -> Order -> Order
