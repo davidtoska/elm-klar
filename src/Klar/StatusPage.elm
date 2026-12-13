@@ -86,20 +86,19 @@ when no element has the id.
 screen while the new request is on its way, with `retrying`: the button turns busy
 where it is and keeps focus, instead of a skeleton that takes the focused button away.
 When the answer comes, the page goes and the content (or a new status page) takes its
-place: move focus to it. For this retry, keep the `Failed` value and set a flag of
-your own: `Remote.refresh` of a `Failed` gives `Loading`, which would put a skeleton in
-place of the page and take the focused button with it. Settle the answer as usual
-(`Remote.settle`) and clear the flag there.
+place: move focus to it. `Remote.refresh` of a `Failed` keeps the failure and marks
+its problem as tried again, so a `fromProblem` page stays, its button busy, with no
+flag of your own:
 
     ReloadOrder ->
-        ( { model | reloading = True }, fetchOrder model.orderId )
+        ( { model | order = Remote.refresh model.order }, fetchOrder model.orderId )
 
     GotOrder result ->
-        ( { model | order = Remote.settle model.order result, reloading = False }, Cmd.none )
+        ( { model | order = Remote.settle model.order result }, Cmd.none )
 
-    StatusPage.view
-        [ StatusPage.onRetry ReloadOrder, StatusPage.retrying model.reloading ]
-        (StatusPage.fromProblem problem)
+    StatusPage.view [ StatusPage.onRetry ReloadOrder ] (StatusPage.fromProblem problem)
+
+For a page of another kind (`network`, `maintenance`) set `retrying` yourself.
 
 The page fills the height of the region it is in (the content of an `AppShell`, a
 panel with a height) without making it scroll, and grows when its content needs
@@ -346,9 +345,10 @@ onRetry msg =
 
 {-| Whether the request that "Try again" sent is on its way: while `True` the button
 shows a spinner, is busy and ignores clicks, and keeps focus where it is
-(`Button.loading`). Pass a field of your model. The default is `False`.
+(`Button.loading`). A `fromProblem` page whose problem is tried again (`Remote.refresh`
+of a `Failed`) is busy without it; set it for the other kinds. The default is `False`.
 
-    StatusPage.retrying model.reloading
+    StatusPage.retrying model.checkingAgain
 
 -}
 retrying : Bool -> Attribute msg
@@ -456,12 +456,20 @@ view attributes kind =
             case ( config.onRetry, facts.retryable ) of
                 ( Just msg, True ) ->
                     [ Button.view
-                        [ Button.icon Icon.refresh, Button.loading config.retrying, Button.onClick msg ]
+                        [ Button.icon Icon.refresh, Button.loading (config.retrying || problemRetrying), Button.onClick msg ]
                         (Locale.pick config.locale { nb = "Prøv igjen", en = "Try again" })
                     ]
 
                 _ ->
                     []
+
+        problemRetrying =
+            case kind of
+                FromProblem problem ->
+                    Remote.isRefreshing (Remote.Failed problem)
+
+                _ ->
+                    False
 
         buttons =
             retryButton ++ config.actions

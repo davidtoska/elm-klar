@@ -19,7 +19,7 @@ import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Freshness as Freshness
 import Klar.Locale as Locale exposing (Locale)
-import Klar.Remote exposing (Remote(..))
+import Klar.Remote as Remote exposing (Remote(..))
 import Klar.Spinner as Spinner
 import Klar.Theme as Theme
 
@@ -125,7 +125,7 @@ view config =
             content
         , case ( retry, config.onRetry ) of
             ( True, Just msg ) ->
-                Button.view [ Button.link, Button.id config.retryId, Button.onClick msg, Button.loading (Freshness.busy freshness) ] t.retry
+                Button.view [ Button.link, Button.id config.retryId, Button.onClick msg, Button.loading (Freshness.busy freshness || Remote.isRefreshing settled) ] t.retry
 
             _ ->
                 Html.text ""

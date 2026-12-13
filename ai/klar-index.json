@@ -4588,7 +4588,7 @@
       "group": "Text and change",
       "purpose": "A reply thread with safe Markdown, exact timestamps and a draft that survives failed posting, refreshes and late acknowledgements.",
       "whenToUse": "people discuss a case, order or document and need replies in context.",
-      "whenNot": "the content records immutable system changes; use `Klar.AuditLog`.",
+      "whenNot": "the content records immutable system changes (use `Klar.AuditLog`), or the comments are a flat list with no replies, such as the comments under an article (compose Klar.RemoteView with Klar.Card).",
       "state": [
         "State"
       ],
@@ -4614,7 +4614,10 @@
         "init",
         "update"
       ],
-      "related": [],
+      "related": [
+        "Klar.Card",
+        "Klar.RemoteView"
+      ],
       "keywords": [
         "comment thread",
         "commentthread",
@@ -5228,7 +5231,10 @@
         "isLoaded",
         "isFailed"
       ],
-      "related": [],
+      "related": [
+        "Klar.ErrorState",
+        "Klar.StatusPage"
+      ],
       "keywords": [
         "remote",
         "data and utilities",

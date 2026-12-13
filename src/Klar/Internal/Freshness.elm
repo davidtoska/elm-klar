@@ -1,5 +1,5 @@
 module Klar.Internal.Freshness exposing
-    ( Freshness(..), settle, waiting
+    ( Freshness(..), settle, settleInPopup, waiting
     , Config, region, wrap, notice, noticeSaying, announcement
     , busy, busyAttr, className, text
     )
@@ -43,7 +43,7 @@ the marker cannot draw that row for it.
 
 # Settle
 
-@docs Freshness, settle, waiting
+@docs Freshness, settle, settleInPopup, waiting
 
 
 # Draw
@@ -104,6 +104,25 @@ settle remote =
 
         _ ->
             ( remote, Fresh )
+
+
+{-| `settle` for a popup whose keyboard focus stays in its field (a select, a
+picker): a failure that is being tried again (`Remote.refresh` of a `Failed`) is
+`Loading`, so the popup shows its loading rows and Enter in the field does not send
+the retry a second time. Everything else as `settle`.
+-}
+settleInPopup : Remote a -> ( Remote a, Freshness )
+settleInPopup remote =
+    case remote of
+        Remote.Failed _ ->
+            if Remote.isRefreshing remote then
+                ( Remote.Loading, Fresh )
+
+            else
+                ( remote, Fresh )
+
+        _ ->
+            settle remote
 
 
 {-| Nothing to show yet: not asked or loading.

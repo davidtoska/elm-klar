@@ -1169,6 +1169,7 @@ viewMarksStatus ctx =
                                 , Button.ghost
                                 , Button.icon Icon.refresh
                                 , Button.id (ctx.s.id ++ "-retry")
+                                , Button.loading (Remote.isRefreshing (Remote.Failed problem))
                                 , Button.onClick msg
                                 ]
                                 ctx.text.retry

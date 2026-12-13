@@ -539,7 +539,7 @@ remote : Remote (List (Option id)) -> Attribute id msg
 remote data =
     let
         ( current, freshness ) =
-            Freshness.settle data
+            Freshness.settleInPopup data
     in
     Attribute (\config -> { config | source = FromApp current, freshness = freshness })
 

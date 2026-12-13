@@ -421,8 +421,8 @@ and its `Bool` says whether there is more after the events shown:
 
   - `Loaded True` or `NotAsked`: "Load more" and "Showing 20 events".
 
-  - `Loading`, or data that is being refreshed (`Remote.refresh`): the button
-    shows a spinner and does nothing, and the status says "Loading more events ...".
+  - `Loading`, data that is being refreshed, or a failure that is tried again
+    (`Remote.refresh`): the button shows a spinner and does nothing, and the status says "Loading more events ...".
 
   - `Failed`, or data whose refresh failed: the title of the problem, and the
     button turns into "Try again" and sends the message again, when the problem

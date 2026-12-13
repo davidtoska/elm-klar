@@ -76,10 +76,14 @@ The state is announced to screen readers at once when it appears (`role="alert"`
 together. A polite state that arrives together with its text is missed by some
 screen readers, so use `polite` where something else on the page speaks up: the
 one assertive notice of the page, or a region that stays (`Klar.RemoteView`).
-The retry button is replaced when the request starts again, and keyboard focus
-falls to the page with it. For the body of a card, a dialog or a page use
-[Klar.RemoteView](Klar.RemoteView.md), which has a body that keeps focus (`id`,
-`focus`); a page that is only an error state draws its title outside it
+While the new request is on its way the error state stays, its button busy and
+still focused: `Remote.refresh` of a `Failed` marks the problem as tried again, and
+this view reads that from the problem. A failure that comes back the same is
+not announced again by an error state that stayed on the screen: put it in a region
+that says the state ([Klar.RemoteView](Klar.RemoteView.md) does). When the answer comes the error state goes, and
+keyboard focus falls to the page with the button. For the body of a card, a dialog
+or a page use [Klar.RemoteView](Klar.RemoteView.md), which has a body that keeps focus
+(`id`, `focus`); a page that is only an error state draws its title outside it
 (see "A page that is only a `RemoteView`" there).
 
 ## View

@@ -1072,6 +1072,7 @@ viewFailure config problem =
                     , Button.small
                     , Button.onClick msg
                     , Button.icon Icon.refresh
+                    , Button.loading (Remote.isRefreshing (Remote.Failed problem))
                     ]
                     (Locale.pick config.locale { nb = "Prøv igjen", en = "Try again" })
 

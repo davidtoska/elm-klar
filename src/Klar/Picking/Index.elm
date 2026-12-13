@@ -168,7 +168,7 @@ addOne parent depth node acc =
                 { acc | next = acc.next + 1, order = key :: acc.order, entries = Dict.insert key (placeholder key node) acc.entries }
 
             ( given, freshness ) =
-                Freshness.settle (Picking.children node)
+                Freshness.settleInPopup (Picking.children node)
 
             ( kids, below, finished ) =
                 case given of

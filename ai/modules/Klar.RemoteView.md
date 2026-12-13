@@ -51,7 +51,9 @@ Quick path: `view` with `onRetry`; `id` for focus after a retry, `emptyState` fo
 
 `NotAsked` and `Loading` show a skeleton, with a polite "Loading" for screen readers
 (`loadingLabel` says what is loading). `Failed` shows the problem with a "Try again"
-button (`onRetry`) when trying again can help. The data calls your function, and when
+button (`onRetry`) when trying again can help; while the new request is on its way
+(`Remote.refresh` of the failure) the failure stays, its button busy and still
+focused, instead of a skeleton. The data calls your function, and when
 your function returns no nodes at all the body says "Nothing to show"
 (`emptyState` says it your way). Data that is `Kept` ([Klar.Remote](Klar.Remote.md)) stays
 on the screen: dimmed and busy while it is refreshed, and with "Old data from 14:05"
@@ -66,10 +68,11 @@ data, and only its text changes, which is what screen readers announce reliably.
 
 The body is a list with that one node, so it fits wherever a list of children goes:
 the body of a `Card`, a `Modal` or a `Drawer`, or any `Html.div`. Inside, the content
-is a column with the small gap of the library. When fresh data replaces a failure or
-the marker of old data, the "Try again" button that had focus is gone with it: inside a `Modal` or `Drawer` focus goes back
-into the dialog by itself; in a `Card` or on a page it falls to the page, unless the body
-has an `id` and you move focus to it when you start the new request:
+is a column with the small gap of the library. When the answer replaces a failure or
+the marker of old data, the "Try again" button that had focus is gone with it: inside a
+`Modal` or `Drawer` focus goes back into the dialog by itself; in a `Card` or on a page
+it falls to the page, unless the body has an `id` and you move focus to it when you
+start the new request:
 
     RemoteView.view [ RemoteView.id "supplier", RemoteView.onRetry Retry ] model.supplier viewSupplier
 

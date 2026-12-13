@@ -20,6 +20,7 @@ Quick path: `refresh` when the request leaves, `settle` when the answer comes, t
 
     -- NotAsked -> Loading -> Loaded orders | Failed problem
     -- with data on the screen, a refresh or a failed refresh is Kept (the data stays)
+    -- a failure that is tried again stays Failed, marked as refreshing, until the answer
 
 Components that show remote data (`Klar.Table`, `Klar.Select`, `Klar.ListItem`,
 `Klar.RemoteView` ...) take a `Remote` and render the loading skeleton, the failure
@@ -34,7 +35,8 @@ screen is old. Two functions carry that, and every component draws it (the data
 stays, dimmed and busy while it is refreshed; "Old data" with a retry when the
 refresh failed):
 
-    -- the request leaves (the first time too: anything without data becomes Loading)
+    -- the request leaves (the first time too: NotAsked becomes Loading; a failure
+    -- stays on the screen, its "Try again" button busy)
     Reload ->
         ( { model | orders = Remote.refresh model.orders }, fetchOrders )
 
@@ -274,6 +276,7 @@ type Problem
         , title : Maybe String
         , detail : Maybe String
         , code : Maybe String
+        , retrying : Bool
         }
 
 
@@ -285,7 +288,7 @@ the kind, in the language of the component that draws it.
 -}
 problem : Kind -> Problem
 problem k =
-    Problem { kind = k, title = Nothing, detail = Nothing, code = Nothing }
+    Problem { kind = k, title = Nothing, detail = Nothing, code = Nothing, retrying = False }
 
 
 {-| What kind of problem it is.
@@ -607,7 +610,8 @@ fromResult result =
 
 
 {-| Whether the first request is on its way and there is nothing to show yet.
-Data that is being refreshed is not loading: see `isRefreshing`.
+Data that is being refreshed, and a failure that is being tried again, are not
+loading: see `isRefreshing`.
 -}
 isLoading : Remote a -> Bool
 isLoading remote =
@@ -649,13 +653,16 @@ isFailed remote =
 
 {-| Starts a refresh: call it when you send the request again. Data that is there
 stays (`Loaded` becomes `Kept`, marked as refreshing; old data stays old until the
-answer comes), and anything else goes to `Loading`. Components dim the data and
-set it busy.
+answer comes): components dim the data and set it busy. A failure stays too,
+marked as trying again: components keep the failure on the screen with its "Try
+again" button busy, so the button keeps the keyboard focus instead of giving way to
+a skeleton. `NotAsked` and `Loading` go to `Loading`.
 
     ( { model | orders = Remote.refresh model.orders }, fetchOrders )
 
-For a new question (another customer, another period) the old answer does not
-apply: set `Loading` instead.
+`isRefreshing` says whether a request is on its way in both cases. For a new
+question (another customer, another period) the old answer, and the old failure,
+do not apply: set `Loading` instead.
 
 -}
 refresh : Remote a -> Remote a
@@ -666,6 +673,9 @@ refresh remote =
 
         Kept (KeptData value) ->
             Kept (KeptData { value | refreshing = True })
+
+        Failed (Problem value) ->
+            Failed (Problem { value | retrying = True })
 
         _ ->
             Loading
@@ -741,13 +751,21 @@ keepAfter problem_ before =
             Failed problem_
 
 
-{-| Whether a refresh is on its way while the data is shown.
+{-| Whether a request is on its way while something is shown: data that is being
+refreshed, or a failure that is being tried again (`refresh` of a `Failed`). The
+components draw both themselves: the failure that is tried again is marked in its
+`Problem`, so [Klar.ErrorState](Klar-ErrorState) and
+[`StatusPage.fromProblem`](Klar-StatusPage#fromProblem) show its "Try again" button
+busy without being told.
 -}
 isRefreshing : Remote a -> Bool
 isRefreshing remote =
     case remote of
         Kept (KeptData value) ->
             value.refreshing
+
+        Failed (Problem value) ->
+            value.retrying
 
         _ ->
             False

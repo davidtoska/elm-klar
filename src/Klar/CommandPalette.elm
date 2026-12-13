@@ -1747,7 +1747,7 @@ viewRow toMsg config state language words activeEntry row =
             Html.div
                 [ Internal.cls [ "klar-palette__notice", "klar-palette__notice--error" ]
 
-                -- After "Try again" the button is replaced by the loading rows:
+                -- When the answer to "Try again" comes, the button goes:
                 -- keep the focus in the palette, where Escape works.
                 , Events.onClick (toMsg FocusInput)
                 ]
@@ -1759,6 +1759,7 @@ viewRow toMsg config state language words activeEntry row =
                             [ Button.id (retryId state.id)
                             , Button.small
                             , Button.icon Icon.refresh
+                            , Button.loading (Remote.isRefreshing (Remote.Failed problem))
                             , Button.onClick msg
                             , Button.htmlAttrs [ retryKeys toMsg ]
                             ]

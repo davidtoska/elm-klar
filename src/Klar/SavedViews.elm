@@ -1183,7 +1183,12 @@ remote data =
                             Waiting
 
                         Remote.Failed problem ->
-                            FailedWith problem
+                            if Remote.isRefreshing settled then
+                                -- tried again: loading, as the first time
+                                Waiting
+
+                            else
+                                FailedWith problem
 
                         _ ->
                             Ready freshness

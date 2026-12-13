@@ -1552,7 +1552,7 @@ remote : Remote (List (Node id)) -> Attribute id msg
 remote data =
     let
         ( current, freshness ) =
-            Freshness.settle data
+            Freshness.settleInPopup data
     in
     Attribute (\config -> { config | nodes = current, freshness = freshness })
 

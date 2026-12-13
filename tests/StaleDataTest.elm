@@ -11,6 +11,7 @@ import Klar.Alert as Alert
 import Klar.Card as Card
 import Klar.Chart as Chart
 import Klar.CommandPalette as CommandPalette
+import Klar.ErrorState as ErrorState
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Locale as Locale
 import Klar.Overlay as Overlay
@@ -18,6 +19,7 @@ import Klar.Remote as Remote exposing (Remote(..))
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
 import Klar.Stat as Stat
+import Klar.StatusPage as StatusPage
 import Klar.Table as Table
 import Klar.Timeline as Timeline
 import Klar.Tree as Tree
@@ -39,6 +41,7 @@ suite : Test
 suite =
     describe "Stale and refreshing data"
         [ transitions
+        , retrying
         , reading
         , components
         , containers
@@ -118,7 +121,7 @@ transitions =
                 in
                 Expect.equal { data = Just 7, at = Just fourteenOhFive, stale = True, refreshing = True } (look busy)
         , test "refresh of nothing goes to Loading" <|
-            \_ -> Expect.equal [ Loading, Loading, Loading ] [ Remote.refresh NotAsked, Remote.refresh Loading, Remote.refresh (Failed failure) ]
+            \_ -> Expect.equal [ Loading, Loading ] [ Remote.refresh NotAsked, Remote.refresh Loading ]
         , test "plain Loaded data can be refreshed" <|
             \_ -> Expect.equal ( Just 1, True ) ( Remote.toMaybe (Remote.refresh (Loaded 1)), Remote.isRefreshing (Remote.refresh (Loaded 1)) )
         , test "the next good answer makes old data fresh again" <|
@@ -131,6 +134,97 @@ transitions =
         , test "another failure keeps the first time" <|
             \_ ->
                 Expect.equal (Just fourteenOhFive) (Remote.loadedAt (Remote.refreshWith (Remote.refresh stale) (Err failure) (at 3000)))
+        ]
+
+
+retrying : Test
+retrying =
+    let
+        again =
+            Remote.refresh (Failed failure)
+
+        busyRetry =
+            Query.find [ Selector.tag "button", Selector.class "klar-button--loading" ]
+                >> Query.has [ text "Try again", ariaBusy ]
+    in
+    describe "trying a failure again"
+        [ test "refresh of a failure keeps it, marked as on its way" <|
+            \_ ->
+                Expect.equal ( True, True, False )
+                    ( Remote.isFailed again, Remote.isRefreshing again, Remote.isLoading again )
+        , test "the kind and the texts of the problem stay" <|
+            \_ ->
+                case again of
+                    Failed problem ->
+                        Expect.equal ( Remote.kind failure, Remote.title Locale.en failure ) ( Remote.kind problem, Remote.title Locale.en problem )
+
+                    _ ->
+                        Expect.fail "not a failure"
+        , test "a plain failure is not on its way" <|
+            \_ -> Expect.equal False (Remote.isRefreshing (Failed failure))
+        , test "a good answer replaces it" <|
+            \_ -> Expect.equal (Loaded 3) (Remote.settle again (Ok 3))
+        , test "a bad answer is a plain failure again" <|
+            \_ ->
+                Expect.equal ( Failed failure, False )
+                    ( Remote.settle again (Err failure), Remote.isRefreshing (Remote.settle again (Err failure)) )
+        , test "refreshing twice is the same as once" <|
+            \_ -> Expect.equal again (Remote.refresh again)
+        , test "map keeps the mark" <|
+            \_ -> Expect.equal True (Remote.isRefreshing (Remote.map ((+) 1) (Remote.refresh (Failed failure))))
+        , test "an error state of a failure tried again keeps its button, busy" <|
+            \_ ->
+                case again of
+                    Failed problem ->
+                        html (ErrorState.view [ ErrorState.onRetry Retry ] problem)
+                            |> busyRetry
+
+                    _ ->
+                        Expect.fail "not a failure"
+        , test "the button of a plain failure is not busy" <|
+            \_ ->
+                html (ErrorState.view [ ErrorState.onRetry Retry ] failure)
+                    |> Expect.all
+                        [ Query.has [ Selector.tag "button", text "Try again" ]
+                        , Query.hasNot [ Selector.class "klar-button--loading" ]
+                        ]
+        , test "a status page of a failure tried again keeps its button, busy" <|
+            \_ ->
+                case again of
+                    Failed problem ->
+                        html (StatusPage.view [ StatusPage.onRetry Retry ] (StatusPage.fromProblem problem))
+                            |> busyRetry
+
+                    _ ->
+                        Expect.fail "not a failure"
+        , test "RemoteView keeps the failure, not a skeleton, while it is tried again" <|
+            \_ ->
+                Html.div [] (RemoteView.view [ RemoteView.onRetry Retry ] again (\n -> [ Html.text (String.fromInt n) ]))
+                    |> html
+                    |> busyRetry
+        , test "RemoteView says Loading while a failure is tried again, and the failure when it comes back" <|
+            \_ ->
+                let
+                    status remote =
+                        Html.div [] (RemoteView.view [ RemoteView.onRetry Retry ] remote (\n -> [ Html.text (String.fromInt n) ]))
+                            |> html
+                            |> Query.findAll [ Selector.class "klar-sr-only", Selector.attribute (Attr.attribute "role" "status") ]
+                            |> Query.first
+                in
+                Expect.all
+                    [ \_ -> status again |> Query.has [ text "Loading" ]
+                    , \_ -> status (Remote.settle again (Err failure)) |> Query.has [ text "Can't reach the service" ]
+                    ]
+                    ()
+        , test "a table keeps its failure row while it is tried again" <|
+            \_ ->
+                Orders.render [ Table.remote (Remote.refresh (Failed failure)), Table.onRetry Orders.Retried ] (Table.init "orders")
+                    |> Query.fromHtml
+                    |> busyRetry
+        , test "a tile keeps its failure while it is tried again" <|
+            \_ ->
+                html (Stat.view [ Stat.label "Open orders", Stat.onRetry Retry, Stat.remote (Remote.refresh (Failed failure)) (\n -> [ Stat.int n ]) ])
+                    |> busyRetry
         ]
 
 

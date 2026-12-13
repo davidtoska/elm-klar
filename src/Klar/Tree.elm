@@ -2569,7 +2569,7 @@ viewChildren env depth parentId parentValue children =
                         , Html.span [ Attr.title (Maybe.withDefault (Remote.title env.config.locale problem) (Remote.detail env.config.locale problem)) ] [ Html.text (Remote.title env.config.locale problem) ]
                         , case ( retryChildren, Remote.isRetryable problem ) of
                             ( Just msg, True ) ->
-                                Button.view [ Button.link, Button.icon Icon.refresh, Button.onClick msg ] env.t.retry
+                                Button.view [ Button.link, Button.icon Icon.refresh, Button.loading (Remote.isRefreshing (Remote.Failed problem)), Button.onClick msg ] env.t.retry
 
                             _ ->
                                 Html.text ""
