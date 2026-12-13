@@ -412,9 +412,10 @@ error. It goes well with `Validate.errorFor`.
 required : Attribute msg
 ```
 
-Marks the slider as required with a `*` after the label. It is a visual mark
-and checks nothing: ARIA has no required state for a slider, so a screen reader
-does not hear it. Say so in the `hint` too.
+Marks the slider as required with a `*` after the label. It checks nothing.
+ARIA has no required state for a slider, so the label also carries a hidden
+" (required)" (" (må fylles ut)" with `settings` in Norwegian) that a screen
+reader reads as part of the slider's name.
 
 ### `optionalText`
 

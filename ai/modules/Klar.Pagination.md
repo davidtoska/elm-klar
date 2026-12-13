@@ -13,7 +13,7 @@ Types: `Item`, `Attribute`
 view : List (Attribute msg) -> { page : Int, pageSize : Int, total : Int } -> Html msg
 
 -- Attributes
-type Attribute msg  -- opaque: no constructors are exposed
+type alias Attribute msg = Internal.Pagination.Attribute msg
 onPage : (Int -> msg) -> Attribute msg
 onPageSize : (Int -> msg) -> Attribute msg
 pageSizes : List Int -> Attribute msg
@@ -107,7 +107,7 @@ valid page.
 ### `Attribute`
 
 ```elm
-type Attribute msg  -- opaque: no constructors are exposed
+type alias Attribute msg = Internal.Pagination.Attribute msg
 ```
 
 A setting of a pagination. Make them with the functions below and pass a list

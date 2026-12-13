@@ -216,8 +216,9 @@ node, `PageUp` and `PageDown` move ten nodes, `Enter` calls `onOpen` (without
 it, `Enter` does what `Space` does), `Space` selects (toggles in a `multiSelect`
 tree, checks in a tree with `checkboxes`) and `*` opens all closed nodes on the
 current level. In a `multiSelect` tree `Shift` with `Up`, `Down`, `PageUp`,
-`PageDown`, `Home` or `End` extends the selection, and `Ctrl`+`A` (`Cmd`+`A`)
-selects every visible node. Typing
+`PageDown`, `Home` or `End` extends the selection, `Shift`+`Space` selects from
+the node last clicked or toggled to the focused one, `Ctrl`+`Space` toggles the
+focused node (as `Space`), and `Ctrl`+`A` (`Cmd`+`A`) selects every visible node. Typing
 letters jumps to the next visible node whose label starts with them. In the filter
 box, `Down` moves into the tree and `Escape` clears the filter. With the mouse, a
 click selects, the arrow in front of a node opens and closes it, and a double

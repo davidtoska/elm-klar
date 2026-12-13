@@ -41,6 +41,7 @@ id : String -> Attribute msg
 size : Theme.Size -> Attribute msg
 fullWidth : Attribute msg
 disabled : Bool -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -103,8 +104,9 @@ Give every group a `label`: it names the group for screen readers and is shown
 above it unless `labelHidden`, with the marks of `required` and `optionalText`,
 as on the other fields of a form. An option with only an icon (`iconOption`)
 needs its text just as much: the text is the accessible name and the tooltip, so
-it cannot be forgotten. The group has no text of its own, so there is no
-`locale`; `hint` and `error` come from your application. It takes the look of a
+it cannot be forgotten. The only text of its own is the hidden "(required)" of a
+`required` group, in the language of `settings`; `hint` and `error` come from
+your application. It takes the look of a
 [Klar.ButtonGroup](Klar.ButtonGroup.md).
 
 ## Groups
@@ -274,9 +276,10 @@ error. It goes well with `Validate.errorFor`.
 required : Attribute msg
 ```
 
-Marks the group as required with a `*` after the label. It is a visual mark
-and checks nothing: ARIA has no required state for a group of buttons, so tell
-screen reader users in the `hint` too ("Choose at least one day").
+Marks the group as required with a `*` after the label. It checks nothing.
+ARIA has no required state for a group of buttons, so the label also carries a
+hidden " (required)" (" (må fylles ut)" with `settings` in Norwegian) that a
+screen reader reads as part of the group's name.
 
 ### `optionalText`
 
@@ -328,3 +331,13 @@ Disables the whole group: the options are dimmed, announced as unavailable
 (`aria-disabled`) and send nothing, and the selection stays as it is. They stay in
 the tab order, so a group that is disabled while the user is on it (while a
 request runs) keeps the focus. The default is `False`.
+
+### `settings`
+
+```elm
+settings : Settings.Settings -> Attribute msg
+```
+
+The settings of the application (`Klar.Settings`): the language of the
+hidden "(required)" that a `required` group says to screen readers. English by
+default.

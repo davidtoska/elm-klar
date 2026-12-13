@@ -15,6 +15,7 @@ host :
     { attributes : List (Html.Attribute msg), page : List (Html msg), overlays : List (Overlay msg) }
     -> Html msg
 map : (a -> b) -> Overlay a -> Overlay b
+tipArea : { onChange : Bool -> msg, hidden : Bool } -> List (Html msg) -> Html msg
 
 -- Making your own overlay
 dialog :
@@ -116,7 +117,9 @@ The root of a page that uses overlays. The `page` is `inert` while any of the
 
 `attributes` go on the root element, which can receive focus (`tabindex` -1) so
 that [Klar.Shortcut](Klar.Shortcut.md) hears key presses that start there:
-`[ Shortcut.listen ShortcutMsg shortcuts model.shortcuts ]`.
+`[ Shortcut.listen ShortcutMsg shortcuts model.shortcuts ]`. To let `Escape` hide the
+tooltips, wrap the host in `tipArea` (never a second `keydown` handler here: an
+element keeps one).
 
 ### `map`
 
@@ -127,6 +130,37 @@ map : (a -> b) -> Overlay a -> Overlay b
 Turns the messages of an overlay into the messages of the page around it, as
 `Html.map` does: a page module of your own that has dialogs hands them to the
 main module with `List.map (Overlay.map PageMsg)`.
+
+### `tipArea`
+
+```elm
+tipArea : { onChange : Bool -> msg, hidden : Bool } -> List (Html msg) -> Html msg
+```
+
+Lets `Escape` hide the tooltips ([Klar.Tooltip](Klar.Tooltip.md)) of a page that
+does not use [Klar.AppShell](Klar.AppShell.md) (WCAG 1.4.13: a tip can be dismissed
+without moving the pointer or the focus). Keep a `tipsHidden : Bool` in the model,
+`False` at the start, set it from the message
+(`TipsHidden hidden -> ( { model | tipsHidden = hidden }, Cmd.none )`), and wrap the
+`host` in the area:
+
+    Overlay.tipArea { onChange = TipsHidden, hidden = model.tipsHidden }
+        [ Overlay.host
+            { attributes = [ Shortcut.listen ShortcutMsg shortcuts model.shortcuts ]
+            , page = [ viewOrders model ]
+            , overlays = [ Toast.view ToastMsg [] model.toasts ]
+            }
+        ]
+
+An `Escape` that nothing else used (no field, popup, dialog or shortcut took it,
+and it does not end an IME composition) sends `onChange True`; the next pointer
+move or focus move inside sends `onChange False`. The key keeps its default.
+
+The area is an element of its own that takes no part in the layout
+(`display: contents`), so its key handler never shares an element with
+`Shortcut.listen` (an element keeps one `keydown` handler). Put it around the
+`host`, so that it also hears the keys that start on the host itself. Inside
+`AppShell` this is built in (`AppShell.update` keeps the flag): do not use it there.
 
 ## Making your own overlay
 

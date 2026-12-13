@@ -16,6 +16,7 @@ grid : Int -> List (Html msg) -> Html msg
 fullRow : Html msg -> Html msg
 actions : List (Html msg) -> Html msg
 stickyActions : List (Html msg) -> Html msg
+requiredNote : List (Attribute msg) -> Html msg
 
 -- Problems after a submit
 errorSummary : List (Attribute msg) -> List { field : String, message : String } -> Html msg
@@ -345,6 +346,30 @@ stickyActions : List (Html msg) -> Html msg
 Like `actions`, but the row stays at the bottom of the scrolling area while
 the form is longer than the window.
 
+### `requiredNote`
+
+```elm
+requiredNote : List (Attribute msg) -> Html msg
+```
+
+A line that says what the `*` after a label means: "Required fields are
+marked with \*" ("Felt som må fylles ut, er merket med \*" in Norwegian), with
+the same red `*` as the labels. Put it at the top of a form whose fields use
+`required`, so the mark is not a symbol people must guess. Screen readers skip
+it: they already hear "required" on each field (a hidden word in the label of a
+checkbox group, toggle group and slider), where the `*` is hidden from them.
+It accepts all the form attributes but reads only `settings` (the language);
+the others are ignored.
+
+    FormLayout.view [ FormLayout.id "customer", FormLayout.onSubmit Save ]
+        [ FormLayout.requiredNote [ FormLayout.settings model.settings ]
+        , Form.summary v
+        , Form.textInput v fields.name []
+        ]
+
+A form where most fields are required reads better with the optional ones
+marked instead (`optionalText`), and then needs no note.
+
 ## Problems after a submit
 
 ### `errorSummary`
@@ -540,7 +565,7 @@ a form in a narrow place such as a dialog or a drawer, where the width of the
 window says nothing about the room the form has.
 
 The settings of the application, which give the language of the texts that
-`errorSummary`, `status`, `unsavedChanges` and `unsavedFlag` draw:
+`errorSummary`, `status`, `unsavedChanges`, `unsavedFlag` and `requiredNote` draw:
 
 ### `settings`
 

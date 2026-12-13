@@ -153,7 +153,11 @@ may never have left the fields.
 
 Keyboard: `ArrowDown` or `Alt+ArrowDown` in either text field opens the
 calendar. So does `Enter`, unless the user has just typed something that was not
-taken yet: then `Enter` takes the text. The keys inside the calendar are those of
+taken yet: then `Enter` takes the text. `Escape` in a field, after the user has
+typed in the fields, undoes the typing: both fields show what they showed before
+and `from`, `to` and `value` are what they were then (once the text has been
+taken by leaving the fields or `Enter`, there is nothing left to undo, and
+`Escape` goes on to an enclosing [Klar.Modal](Klar.Modal.md)). The keys inside the calendar are those of
 [Klar.Calendar](Klar.Calendar.md). The arrow keys, `Home` and `End` move between
 the quick choices, and only one of them is in the tab order: the one they moved
 to, or else the pressed one, or else the first. `Escape` closes the popup (inside the month and year choosers it goes back

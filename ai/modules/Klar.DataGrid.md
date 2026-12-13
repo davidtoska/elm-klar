@@ -81,6 +81,10 @@ problems : List (Attribute id row msg) -> State id -> List (Problem id)
 canSave : List (Attribute id row msg) -> State id -> Bool
 accept : List (Attribute id row msg) -> State id -> State id
 
+-- Saving row by row
+saves : (id -> Remote.Remote ()) -> Attribute id row msg
+onRetrySave : (id -> msg) -> Attribute id row msg
+
 -- Focus
 cellId : Ids.Ids id -> State id -> id -> ColumnId -> String
 inputId : Ids.Ids id -> State id -> id -> ColumnId -> String
@@ -275,8 +279,8 @@ its text, so a revert never takes the focus away from someone typing.
 ### Undo
 
 The state keeps the last 100 steps of typed text. A committed edit (Enter, Tab, leaving
-the text box with a changed text), Delete on a cell, a paste, a cut, emptying a range
-and `revertRow` are one step each;
+the text box with a changed text), Delete on a cell, a paste, a cut, emptying a range,
+a fill (Mod+D, Mod+R) and `revertRow` are one step each;
 Escape and an edit that ends with the text it began with are none. Mod+Z on a cell undoes,
 Mod+Y or Mod+Shift+Z redoes, and the focus goes to the cell that changed; the grid's status
 line says "Undone: Price of Hammer" (the row is named by its first column). In the text box of a cell being edited the keys are the
@@ -665,6 +669,116 @@ invalid cell and the cell being edited keep their text, so nothing the user type
 while the request was on its way is lost. The text of rows that are no longer in
 the rows is forgotten. Use `revertAll` to throw edits away.
 
+### Saving row by row
+
+An application that sends each edited row to the server on its own tells the grid how
+each save stands with `saves`: a [Klar.Remote](Klar.Remote.md) `()` per row id. The row's
+first cell shows it (a clock while saving, a check mark when saved, a warning mark
+when not saved, each with a word for screen readers), a polite status line counts the
+rows, and a row that was not saved is listed under the grid with the server's problem
+(the first cell's description) and a "Try again" button that sends `onRetrySave`.
+
+    -- model: { saves : Dict String (Remote ()) } (by SKU), beside grid and products
+    SaveClicked ->
+        let
+            -- a row whose save is on its way is not sent twice
+            onItsWay save =
+                Remote.isLoading save || Remote.isRefreshing save
+
+            edited =
+                Grid.changes (gridAttributes model) model.grid
+                    |> List.filter (\change -> not (Dict.get change.id model.saves |> Maybe.map onItsWay |> Maybe.withDefault False))
+        in
+        -- a new save starts afresh: only the saves on their way are kept
+        ( { model | saves = List.foldl (\change -> Dict.insert change.id Remote.Loading) (Dict.filter (\_ save -> onItsWay save) model.saves) edited }
+        , Cmd.batch (List.map (\change -> saveProduct change.after) edited)
+        )
+
+    RetrySave sku ->
+        -- the grid has moved the focus to the row's first cell
+        case List.filter (\change -> change.id == sku) (Grid.changes (gridAttributes model) model.grid) of
+            [] ->
+                -- the user typed the old values back: nothing is left to save
+                ( { model | saves = Dict.remove sku model.saves }, Cmd.none )
+
+            edited ->
+                ( { model | saves = Dict.update sku (Maybe.map Remote.refresh) model.saves }
+                , Cmd.batch (List.map (\change -> saveProduct change.after) edited)
+                )
+
+    ProductSaved sku (Ok saved) ->
+        -- the row now holds the saved values: forget its typed text
+        let
+            next =
+                { model
+                    | saves = Dict.update sku (Maybe.map (\save -> Remote.settle save (Ok ()))) model.saves
+                    , products = Remote.map (List.map (\p -> if p.sku == sku then saved else p)) model.products
+                }
+        in
+        ( { next | grid = Grid.accept (gridAttributes next) next.grid }, Cmd.none )
+
+    ProductSaved sku (Err problem) ->
+        -- problem : Klar.Remote.Problem, with the server's message as its detail
+        ( { model | saves = Dict.update sku (Maybe.map (\save -> Remote.settle save (Err problem))) model.saves }, Cmd.none )
+
+    -- in gridAttributes:
+    , Grid.saves (\sku -> Dict.get sku model.saves |> Maybe.withDefault Remote.NotAsked)
+    , Grid.onRetrySave RetrySave
+
+The typed text stays in the grid until `accept`, so a row that was not saved keeps
+what the user typed; editing it again and saving sends it again. A saved row that is
+edited again shows its "changed" marks and no longer "saved". Drop the saves of the
+last round (`Dict.remove`, or back to `NotAsked`) when a new save starts, as
+`SaveClicked` does, so "saved" and the count speak of the latest save. `accept`
+forgets the undo history, so with rows saved one by one each answer ends what can be
+undone.
+
+"Try again" moves the focus to the row's first cell and sends `onRetrySave`, so the
+focus is not lost when the line goes away after the save succeeds.
+
+### `saves`
+
+```elm
+saves : (id -> Remote.Remote ()) -> Attribute id row msg
+```
+
+The save of each row, for an application that saves rows one by one: the same
+[Klar.Remote](Klar.Remote.md) vocabulary as the rows themselves, with `()` for "the
+server took it". Give the grid a function from a row id to its save; a row whose save
+is `NotAsked` (the default for every row) shows nothing.
+
+  - `Loading`, or `Remote.refresh` of an earlier save: **saving**. The row's first cell
+    shows a clock and says "(saving)" to a screen reader.
+  - `Loaded ()` (and a fresh `Kept`): **saved**, a check mark and "(saved)", while the
+    row has no typed text that differs from it (a saved row edited again shows only
+    its "changed" marks).
+  - `Failed problem` (and a `Kept` whose last save failed, as `Remote.settle` leaves an
+    `Err` after an earlier success): **not saved**. The first cell shows a warning mark
+    and is described (`aria-describedby`) by a line under the grid that names the row
+    and the problem's `Remote.title` and `Remote.detail` (the server's message, from
+    `Remote.withDetail`), with a "Try again" button (named "Try again: Hammer", the
+    row's first column) that moves the focus to the row's first cell and sends
+    `onRetrySave`. It is left out when `Remote.isRetryable` says the same request would
+    fail the same way, as a conflict or a validation problem. `Remote.refresh` of the
+    failure keeps the line, with its button busy, while the row is sent again.
+
+A polite status line under the grid counts the rows: "Saving 2 rows", "1 row not
+saved", "Saved 3 rows" (the saved rows only once nothing is saving, so a batch is
+announced as it starts and when it ends, not at each answer). The grid keeps no copy:
+start a save with `Remote.refresh` (or `Loading`), end it with `Remote.settle`, and
+call `accept` when a row's values come back, as for a save of the whole grid. Drop a
+row's save (`NotAsked`) when it no longer matters, at the latest when the next save
+starts.
+
+### `onRetrySave`
+
+```elm
+onRetrySave : (id -> msg) -> Attribute id row msg
+```
+
+The message of "Try again" on a row that was not saved (see `saves`), with the
+row's id. Without it a failed row shows its problem and no button.
+
 ## Focus
 
 ### `cellId`
@@ -729,10 +843,17 @@ text; Delete empties the cell at once (as in a spreadsheet); a double click star
 editing with the cell's text. A key typed before the text box has the focus is added to the text.
 Shift with any of the moves (Shift+Arrow, Shift+Home, Mod+Shift+Arrow, Shift+PageDown ...) or a click
 with Shift selects the box of cells from where it started to the cell with the focus; Mod+A selects every cell;
+Shift+Space selects the row (the focus goes to its first cell);
 Escape, a move without Shift, a click or editing ends the range (read it with `selection`).
 Delete or Backspace on a range empties every editable cell in it, as one undo step, and
-the status line says "Emptied 6 cells" (read-only cells are left as they are). Read-only
-cells do not edit, and a key that goes nowhere does nothing. Keys with Alt alone are left
+the status line says "Emptied 6 cells" (read-only cells are left as they are).
+Mod+D fills down: the top row of the range is written into the rows below it, and a
+range of one row (or a cell alone) takes the row above; Mod+R fills right the same way
+from the left column. The text written is what the source cells show, checked as typed
+(a paste's rules: read-only cells are skipped and counted), as one undo step, and the
+status line says "Filled 6 cells". Read-only cells do not edit: Enter, F2, a printable key,
+Backspace or Delete on one leaves it as it is and the status line says "SKU is read-only"
+(the column's header). A key that goes nowhere does nothing. Keys with Alt alone are left
 to the browser (Alt+ArrowLeft goes back). Text that comes without a plain key (a dead key
 such as ´ then e, Option+key on a Mac, an input method for Japanese, Chinese or Korean)
 starts editing with the finished text; to see a composition as it is typed, start with

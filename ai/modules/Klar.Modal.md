@@ -494,7 +494,13 @@ the dialog.
 
 A dialog can open another dialog (a [Klar.ConfirmDialog](Klar.ConfirmDialog.md)
 from a `Modal`, say): put the upper one after the lower one in the list of
-overlays. Focus returns to the button that opened it, inside the lower dialog.
+overlays. While the upper one is open the lower one is `inert`, as the page is:
+clicks, keys and screen readers reach only the dialog on top, so `Escape` closes
+that one alone. Focus returns to the button that opened it, inside the lower
+dialog.
+
+A click closes the dialog only when it lands on the backdrop itself: selecting
+text in the dialog with a drag that ends over the backdrop does not close it.
 
 ## Texts
 

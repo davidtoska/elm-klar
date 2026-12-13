@@ -357,8 +357,8 @@ prefixText : String -> Attribute msg
 ```
 
 Shows a short text at the start of the field, inside the border, such as a
-currency code or `"https://"`. A later `prefixIcon`, `prefixText` or `search`
-replaces it.
+currency code or `"https://"`. Screen readers read it with the field
+(`aria-describedby`). A later `prefixIcon`, `prefixText` or `search` replaces it.
 
 ### `suffixIcon`
 
@@ -376,7 +376,8 @@ suffixText : String -> Attribute msg
 ```
 
 Shows a short text at the end of the field, inside the border, such as a
-unit (`"kg"`). A later `suffixIcon` or `suffixText` replaces it.
+unit (`"kg"`). Screen readers read it with the field (`aria-describedby`). A
+later `suffixIcon` or `suffixText` replaces it.
 
 ### `clearable`
 

@@ -623,9 +623,10 @@ dot : Date.Date -> Theme.Tone -> String -> Marker
 ```
 
 A colored dot on a day. The `Tone` sets the color (see
-[Klar.Theme](Klar.Theme.md)); at most three dots are drawn on one day. The text is
-the tooltip of the day and is read out by screen readers after the date, so say
-what the dot means.
+[Klar.Theme](Klar.Theme.md)); at most three dots are drawn on one day, and the
+texts of all of them are in its tooltip and spoken label. The text is read out
+by screen readers after the date, so say what the dot means. The same text on
+one day several times is said once with how many there are ("Order due (3)").
 
     Calendar.dot deliveredOn Success "Order 1042 delivered"
 
@@ -637,6 +638,7 @@ count : Date.Date -> Int -> String -> Marker
 
 A small number on a day, such as the number of invoices due. Counts on the
 same day are added up, and anything above nine is shown as "9+". The text is the
-tooltip of the day and is read out after the date, like the text of `dot`.
+tooltip of the day and is read out after the date, like the text of `dot`; with
+an empty text the number itself is read out.
 
     Calendar.count dueOn 3 "3 invoices due"

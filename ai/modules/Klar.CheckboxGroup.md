@@ -266,9 +266,11 @@ error. It goes well with `Validate.errorFor`.
 required : Attribute value msg
 ```
 
-Marks the group as required with a `*` after the legend. It is a visual mark
-and checks nothing: ARIA has no required state for a group of checkboxes, so
-tell screen reader users in the `hint` too ("Choose at least one").
+Marks the group as required with a `*` after the legend. It checks nothing.
+ARIA has no required state for a group of checkboxes, so the legend also
+carries a hidden " (required)" (" (må fylles ut)" in Norwegian, from
+`settings`) and screen readers hear the group as "Extras (required)". Say how
+many to choose in the `hint` ("Choose at least one").
 
 ### `optionalText`
 
@@ -342,5 +344,6 @@ settings : Settings.Settings -> Attribute value msg
 ```
 
 The settings of the application (`Klar.Settings`): the language of the built-in
-text, which is the label of the select-all box. English by default, see
+text, which is the label of the select-all box and the hidden "(required)" of a
+`required` group. English by default, see
 [Klar.Locale](Klar.Locale.md).

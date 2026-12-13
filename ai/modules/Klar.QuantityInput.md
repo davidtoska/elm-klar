@@ -106,6 +106,8 @@ before the first blur. Built-in errors are delayed during IME composition, and c
 text is never returned as a valid quantity. No blur rounding, formatting, stepping
 or range clamping is performed. Limits describe the numeric amount in the selected
 unit; supply different attributes when different units have different bounds.
+The number asks phones for the decimal keyboard, unless its `limits` go below zero:
+the decimal pad of an iPhone has no minus key, so that field gets the full keyboard.
 
 ### `view`
 

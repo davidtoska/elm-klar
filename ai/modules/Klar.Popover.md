@@ -93,7 +93,8 @@ The button opens the panel with a click, `Enter`, `Space` or `ArrowDown`. Where
 the browser supports CSS anchor positioning, the panel is drawn next to the
 button, is never clipped by a table or a dialog and flips above the button when
 there is no room below; other browsers get plain positioning. Clicks inside the
-panel do not close it. A click outside, `Escape` or the close button do, and
+panel do not close it, and neither does selecting text in it with a drag that
+ends outside. A click outside, `Escape` or the close button do, and
 focus returns to the button. `Tab` out of the panel closes it too, and focus
 goes where the user was heading. `Escape` pressed in a select or a menu that is
 open inside the panel closes only that popup. The panel also leaves alone an

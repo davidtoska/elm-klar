@@ -28,6 +28,7 @@ bordered : Attribute msg
 flush : Attribute msg
 small : Attribute msg
 headingLevel : Int -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 
 -- State
 type State key  -- opaque: no constructors are exposed
@@ -212,7 +213,8 @@ withCount : Int -> Section key msg -> Section key msg
 ```
 
 A small number pill at the right end of the header, such as the number of
-items in the section. It is shown as it is, without shortening large numbers.
+items in the section. It is shown whole, without shortening large numbers, and
+grouped the way the language of `settings` writes numbers ("12 345" in Norwegian).
 
 ### `withBadge`
 
@@ -284,6 +286,18 @@ The level, 1 to 6, of the heading element that wraps each header button
 (`h3` by default; other numbers are moved into that range). Pick the level that
 fits below the headings of the page around the accordion, so that the outline of
 the page stays correct.
+
+### `settings`
+
+```elm
+settings : Settings.Settings -> Attribute msg
+```
+
+The settings of the application (`Klar.Settings`), which give the language the
+counts of `withCount` are written in (digit grouping), the same as in
+[Klar.Tabs](Klar.Tabs.md) and [Klar.SideNav](Klar.SideNav.md). English by default.
+
+    Accordion.view AccordionMsg [ Accordion.settings model.settings ] model.accordion sections
 
 ## State
 

@@ -1,0 +1,606 @@
+# Klar.TimeGrid
+
+A day, work week or week of hours with events placed by their time, optionally split into resources (rooms, people, machines) as columns.
+
+Import: `import Klar.TimeGrid as TimeGrid` | Group: Date and time
+
+Types: `When`, `Change`, `Attribute`, `Msg`, `Span`, `Event`, `State`, `EventAttribute`
+
+## Signatures
+
+```elm
+-- View
+view : (Msg -> msg) -> List (Attribute id msg) -> State -> Html msg
+
+-- State
+type alias State = TimeGrid.Core.State
+type alias Msg = TimeGrid.Core.Msg
+init : String -> State
+update : Msg -> State -> ( State, Cmd Msg )
+
+-- Shown days
+type alias Span = TimeGrid.Span.Span
+day : Span
+days : Int -> Span
+workWeek : Span
+week : Time.Weekday -> Span
+showDate : Date.Date -> State -> State
+showNext : State -> State
+showPrevious : State -> State
+setSpan : Span -> State -> State
+visibleRange : State -> { from : Date.Date, to : Date.Date }
+
+-- Focus and scroll
+focus : State -> Cmd Msg
+reveal : Int -> State -> Cmd Msg
+focusEvent : Ids.Ids id -> id -> State -> Cmd Msg
+
+-- Events
+type alias Event id = TimeGrid.Core.Event id
+type alias EventAttribute = TimeGrid.Core.EventAttribute
+event : id -> { title : String, when : When } -> List EventAttribute -> Event id
+resource : Ids.Ids r -> r -> EventAttribute
+detail : String -> EventAttribute
+tone : Theme.Tone -> EventAttribute
+category : Int -> EventAttribute
+tentative : EventAttribute
+cancelled : EventAttribute
+pending : EventAttribute
+locked : EventAttribute
+
+-- Attributes
+type Attribute id msg  -- opaque: no constructors are exposed
+remote :
+    Ids.Ids id
+    -> { from : Date.Date, to : Date.Date }
+    -> Remote.Remote (List (Event id))
+    -> Attribute id msg
+resources : Ids.Ids r -> List { id : r, label : String } -> Attribute id msg
+hours : { from : Int, to : Int } -> Attribute id msg
+slotMinutes : Int -> Attribute id msg
+maxHeight : Int -> Attribute id msg
+onOpen : (id -> msg) -> Attribute id msg
+onRetry : msg -> Attribute id msg
+readOnly : Bool -> Attribute id msg
+ariaLabel : String -> Attribute id msg
+settings : Settings.Settings -> Attribute id msg
+
+-- Reading a finished gesture
+type Change id  -- opaque: no constructors are exposed
+type When
+    = Timed { start : Time.Posix, end : Time.Posix }
+    | AllDay { from : Date.Date, to : Date.Date }
+change : Ids.Ids id -> State -> State -> Maybe (Change id)
+changeEvent : Change id -> Maybe id
+changeWhen : Change id -> When
+changeResource : Ids.Ids r -> Change id -> Maybe r
+```
+
+## Documentation
+
+A day, work week or week of hours with events placed by their time, optionally
+split into resources (rooms, people, machines) as columns: the scheduling surface of a
+booking, staffing or meeting application.
+
+Use when: people see what is booked by the hour, open an event, and create, move or resize one.
+Do not use when: you choose a day or a period, or mark days of a month; use `Klar.Calendar`.
+Quick path: `init`, `showDate`, `update`, `change`, `view` with `remote`
+
+    import Klar
+    import Klar.TimeGrid as TimeGrid
+
+    -- model: grid : TimeGrid.State
+    --        bookings : { range : { from : Date, to : Date }, data : Remote (List Booking) }
+    --        saving : Maybe (TimeGrid.Change BookingId)
+    -- init:  TimeGrid.init "room-bookings" |> TimeGrid.showDate today
+    -- a booking is the application's record: { id, title, start, end, room, organiser }
+    toEvent b =
+        TimeGrid.event b.id
+            { title = b.title, when = TimeGrid.Timed { start = b.start, end = b.end } }
+            [ TimeGrid.resource roomIds b.room, TimeGrid.detail b.organiser ]
+
+    -- update
+    GridMsg m ->
+        let
+            ( grid, cmd ) =
+                TimeGrid.update m model.grid
+
+            gridCmd =
+                Cmd.map GridMsg cmd
+        in
+        case TimeGrid.change bookingIds model.grid grid of
+            Just c ->
+                -- changeEvent is Nothing for a new event; changeWhen is a When,
+                -- drawn back as a pending draft with TimeGrid.event until saved
+                ( { model | grid = grid, saving = Just c }
+                , Cmd.batch
+                    [ gridCmd
+                    , saveBooking (TimeGrid.changeEvent c) (TimeGrid.changeWhen c) (TimeGrid.changeResource roomIds c)
+                    ]
+                )
+
+            Nothing ->
+                ( { model | grid = grid }
+                , if TimeGrid.visibleRange grid /= TimeGrid.visibleRange model.grid then
+                    Cmd.batch [ gridCmd, fetchBookings (TimeGrid.visibleRange grid) ]
+
+                  else
+                    gridCmd
+                )
+
+    Saved (Ok booking) ->
+        ( { model | saving = Nothing }, Cmd.map GridMsg (TimeGrid.focusEvent bookingIds booking.id model.grid) )
+
+    RetryBookings ->
+        -- Try again goes away with the failure: put the focus back on the grid
+        ( model, Cmd.batch [ fetchBookings (TimeGrid.visibleRange model.grid), Klar.focus "room-bookings" NoOp ] )
+
+    NextWeek ->
+        let
+            grid =
+                TimeGrid.showNext model.grid
+        in
+        ( { model | grid = grid }, fetchBookings (TimeGrid.visibleRange grid) )
+
+    -- view
+    TimeGrid.view GridMsg
+        [ TimeGrid.ariaLabel "Room bookings"
+        , TimeGrid.settings model.settings
+        , TimeGrid.remote bookingIds model.bookings.range (Remote.map (List.map toEvent) model.bookings.data)
+        , TimeGrid.resources roomIds [ { id = Oak, label = "Oak" }, { id = Elm, label = "Elm" } ]
+        , TimeGrid.hours { from = 7, to = 19 }
+        , TimeGrid.slotMinutes 15
+        , TimeGrid.onOpen OpenBooking
+        , TimeGrid.onRetry RetryBookings
+        ]
+        model.grid
+
+`saveBooking` and `fetchBookings` are the application's own requests. A draft of the
+change being saved is the same constructor with the change's time:
+`TimeGrid.event id { title = b.title, when = TimeGrid.changeWhen c } [ TimeGrid.pending ]`,
+drawn in place of the booking it moves.
+
+The grid never owns the events: they stay the application's records, and the state
+holds only what the user is doing (the shown days, the focus, a gesture in progress).
+A finished gesture is a `Change`, read by comparing the states before and after
+`update`; the application applies it (usually as a `pending` draft) and saves it. If
+it does nothing, the event springs back.
+
+A gesture is made with the keyboard, by dragging with a mouse, finger or pen, or by
+a mouse click on an empty slot, which makes an event of one slot there (a tap of a
+finger does not, so a scroll that stops makes nothing).
+
+Times are moments in and moments out; the grid lays them out on the wall clock of the
+zone in the settings. Give it a zone with its changes of the clock (`Time.customZone`
+with eras, see `Klar.Settings.withZone`): `Time.here` has none, so a day the clock
+changes would be drawn with one offset.
+
+## View
+
+### `view`
+
+```elm
+view : (Msg -> msg) -> List (Attribute id msg) -> State -> Html msg
+```
+
+Draws the grid: the day headers, the all-day row, the hours of the shown days in
+slots, the events placed by their time (side by side where they overlap), and the now
+line. The grid works in every state of the events: while they load, after a failure
+(with Try again from `onRetry`) and with old data, the slots stay usable.
+
+## State
+
+### `State`
+
+```elm
+type alias State = TimeGrid.Core.State
+```
+
+What the user is doing: the shown days, the keyboard focus and a gesture in
+progress. Never the events.
+
+### `Msg`
+
+```elm
+type alias Msg = TimeGrid.Core.Msg
+```
+
+The messages of the grid. Wrap them in one constructor of your own `Msg`.
+
+### `init`
+
+```elm
+init : String -> State
+```
+
+A grid with the given DOM id (unique on the page). It shows the work week of
+3 January 2000 until `showDate` is called; call it with today at init.
+
+### `update`
+
+```elm
+update : Msg -> State -> ( State, Cmd Msg )
+```
+
+Handles a message: the keyboard, the pointer and the period. Map the command with
+your constructor; it moves the browser focus.
+
+## Shown days
+
+### `Span`
+
+```elm
+type alias Span = TimeGrid.Span.Span
+```
+
+How many days the grid shows around the shown date.
+
+### `day`
+
+```elm
+day : Span
+```
+
+The shown date.
+
+### `days`
+
+```elm
+days : Int -> Span
+```
+
+A number of days from the shown date, 1 to 14 (a number outside is held to it).
+
+### `workWeek`
+
+```elm
+workWeek : Span
+```
+
+Monday to Friday of the week that holds the shown date. The default. On a
+Saturday or Sunday that is the week before, so a weekend today is not on screen.
+
+### `week`
+
+```elm
+week : Time.Weekday -> Span
+```
+
+Seven days from the given weekday, holding the shown date.
+
+### `showDate`
+
+```elm
+showDate : Date.Date -> State -> State
+```
+
+Shows the period that holds a date. Cancels a gesture in progress.
+
+### `showNext`
+
+```elm
+showNext : State -> State
+```
+
+Shows the next period, for a "Next" button of the application: the same step as
+PageDown (one day for `day`, the number of days for `days`, a week for the weeks).
+Cancels a gesture in progress. Fetch the events of the new `visibleRange`.
+
+### `showPrevious`
+
+```elm
+showPrevious : State -> State
+```
+
+Shows the previous period, for a "Previous" button: the same step as PageUp.
+Cancels a gesture in progress. Fetch the events of the new `visibleRange`.
+
+### `setSpan`
+
+```elm
+setSpan : Span -> State -> State
+```
+
+Shows another span around the shown date. Cancels a gesture in progress.
+
+### `visibleRange`
+
+```elm
+visibleRange : State -> { from : Date.Date, to : Date.Date }
+```
+
+The first and last date shown (inclusive). Compare it before and after `update`
+to fetch the events of a new period.
+
+## Focus and scroll
+
+### `focus`
+
+```elm
+focus : State -> Cmd Msg
+```
+
+Moves the browser focus back to the grid: the event or slot that was focused
+last, else the root.
+
+### `reveal`
+
+```elm
+reveal : Int -> State -> Cmd Msg
+```
+
+Scrolls the body so the hour that holds a minute of the day (0 to 1439) is at
+its top, for "open at 08:00": `TimeGrid.reveal 480 grid`. Nothing happens when that
+hour is not shown, or without `maxHeight` (then the grid is as tall as its hours and
+the body does not scroll; the page does).
+
+### `focusEvent`
+
+```elm
+focusEvent : Ids.Ids id -> id -> State -> Cmd Msg
+```
+
+Focuses an event by its id, for after the application has saved a change.
+
+## Events
+
+### `Event`
+
+```elm
+type alias Event id = TimeGrid.Core.Event id
+```
+
+An event of the application, made with `event`.
+
+### `EventAttribute`
+
+```elm
+type alias EventAttribute = TimeGrid.Core.EventAttribute
+```
+
+A setting of one event: its resource, a detail line, its look.
+
+### `event`
+
+```elm
+event : id -> { title : String, when : When } -> List EventAttribute -> Event id
+```
+
+An event of the application: its id, title and time. `Timed { start, end }` is
+at a time (one of 24 hours or more is drawn in the all-day row); `AllDay { from, to }`
+is over whole days, `to` inclusive, drawn in the all-day row. The `When` of a `Change`
+goes back in as it is, for a pending draft:
+`TimeGrid.event id { title = title, when = TimeGrid.changeWhen c } [ TimeGrid.pending ]`.
+
+### `resource`
+
+```elm
+resource : Ids.Ids r -> r -> EventAttribute
+```
+
+The resource (room, person, machine) the event belongs to, with the `Ids` of the
+resources. Only used with `resources`; there, an event with no resource or one that
+is not among them is not drawn, and the grid shows a warning with how many.
+
+### `detail`
+
+```elm
+detail : String -> EventAttribute
+```
+
+A second line under the title, such as the organiser.
+
+### `tone`
+
+```elm
+tone : Theme.Tone -> EventAttribute
+```
+
+The color of the event, as a tone. The default is the primary look. An event has
+one color: the last of `tone` and `category` wins.
+
+### `category`
+
+```elm
+category : Int -> EventAttribute
+```
+
+The color of the event, as one of the eight categorical colors of the charts
+(0 to 7; a number outside is held to it). The last of `tone` and `category` wins.
+
+### `tentative`
+
+```elm
+tentative : EventAttribute
+```
+
+Not confirmed yet: drawn outlined with a pattern, and said.
+
+### `cancelled`
+
+```elm
+cancelled : EventAttribute
+```
+
+Declined or cancelled: drawn struck through, and said.
+
+### `pending`
+
+```elm
+pending : EventAttribute
+```
+
+A change of the application that is being saved: drawn dashed, and said.
+
+### `locked`
+
+```elm
+locked : EventAttribute
+```
+
+This event cannot be moved or resized (it can still be opened).
+
+## Attributes
+
+### `Attribute`
+
+```elm
+type Attribute id msg  -- opaque: no constructors are exposed
+```
+
+A setting of the grid. The last one of a kind wins.
+
+### `remote`
+
+```elm
+remote :
+    Ids.Ids id
+    -> { from : Date.Date, to : Date.Date }
+    -> Remote.Remote (List (Event id))
+    -> Attribute id msg
+```
+
+The events: the `Ids` of their ids, the range of dates they were fetched for
+(inclusive) and the data. Data for a range that covers `visibleRange` is drawn (the
+month for a week is fine); data for a range that does not cover it is drawn as
+loading, so last week's events are never drawn on this week. Without it the grid has
+no events and says nothing about them.
+
+### `resources`
+
+```elm
+resources : Ids.Ids r -> List { id : r, label : String } -> Attribute id msg
+```
+
+Splits each day into one column per resource, in the order given. Every event
+then needs a `resource` of these; the others are not drawn, with a warning.
+
+### `hours`
+
+```elm
+hours : { from : Int, to : Int } -> Attribute id msg
+```
+
+The hours shown, whole hours with `0 <= from < to <= 24`. Default 0 to 24; other
+values draw 0 to 24 with a visible warning.
+
+### `slotMinutes`
+
+```elm
+slotMinutes : Int -> Attribute id msg
+```
+
+The length of a slot in minutes: 5, 10, 15, 20, 30 or 60. Default 30; any other
+value draws 30 with a visible warning.
+
+### `maxHeight`
+
+```elm
+maxHeight : Int -> Attribute id msg
+```
+
+The height in pixels inside which the hours scroll. By default the grid is as tall
+as its hours and the page scrolls; `reveal` needs a `maxHeight` to scroll.
+
+### `onOpen`
+
+```elm
+onOpen : (id -> msg) -> Attribute id msg
+```
+
+Opens an event: a click on it, Enter, or a pick in the list of a "+n" button.
+Receives the event's id.
+
+After a pick in a "+n" list, the list closes and the item that had focus is gone,
+so move the focus to what you open: a [Klar.Modal](Klar.Modal.md) or a
+[Klar.Drawer](Klar.Drawer.md) does it by itself; a side panel or a page in place needs
+`Klar.focus "booking-panel" NoOp` from your `update`, or the focus falls to the page.
+
+### `onRetry`
+
+```elm
+onRetry : msg -> Attribute id msg
+```
+
+Fetches the events again after a failure.
+
+### `readOnly`
+
+```elm
+readOnly : Bool -> Attribute id msg
+```
+
+No create, move or resize at all; events can still be opened. Default `False`.
+
+### `ariaLabel`
+
+```elm
+ariaLabel : String -> Attribute id msg
+```
+
+The accessible name of the slot grid, such as "Room bookings". Never shown.
+Default "Schedule" (in the language of the settings).
+
+### `settings`
+
+```elm
+settings : Settings.Settings -> Attribute id msg
+```
+
+The language, the zone, today and now (the now line) of the application. Default
+`Settings.default`: English, UTC, no now line.
+
+## Reading a finished gesture
+
+### `Change`
+
+```elm
+type Change id  -- opaque: no constructors are exposed
+```
+
+A finished gesture: a new event, or an event moved or resized.
+
+### `When`
+
+```elm
+type When
+    = Timed { start : Time.Posix, end : Time.Posix }
+    | AllDay { from : Date.Date, to : Date.Date }
+```
+
+The time of an event as a change gives it.
+
+### `change`
+
+```elm
+change : Ids.Ids id -> State -> State -> Maybe (Change id)
+```
+
+The gesture that finished in one `update`, read from the states before and after
+it; `Nothing` when none did. An event id that `Ids` does not know gives `Nothing`.
+
+### `changeEvent`
+
+```elm
+changeEvent : Change id -> Maybe id
+```
+
+The event that was moved or resized; `Nothing` for a new event.
+
+### `changeWhen`
+
+```elm
+changeWhen : Change id -> When
+```
+
+The new time.
+
+### `changeResource`
+
+```elm
+changeResource : Ids.Ids r -> Change id -> Maybe r
+```
+
+The resource of the new time, read with the `Ids` of the resources. `Nothing` in
+two cases: the grid has no `resources`, or it has them and the key is one these `Ids`
+do not know (pass the same `Ids` the `resources` were drawn with).

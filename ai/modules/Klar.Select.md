@@ -125,6 +125,7 @@ are rendered (see [Klar.VirtualList](Klar.VirtualList.md)), so a list with sever
 thousand options stays responsive.
 
 Keyboard: on the closed field Enter, Space, ArrowDown, ArrowUp and Alt+ArrowDown open the list,
+Home and End open it on the first and the last option,
 a printable character opens it and starts the search, and Backspace or Delete
 clears a `clearable` field. In the open list ArrowUp and ArrowDown, and PageUp and
 PageDown move the highlight; Home and End go to the first and the last option
@@ -140,7 +141,7 @@ The open list is a `listbox` whose options carry `aria-selected`,
 `aria-posinset` and `aria-setsize` (and the name of their group), and the search
 box points at the highlighted option with `aria-activedescendant` while that
 option is drawn. The counts under the list ("12 of 40 matches") are announced
-politely.
+politely, and so is "No matches" when the search leaves nothing.
 
 Backend data: `remote` takes a `Remote (List Option)` (see
 [Klar.Remote](Klar.Remote.md)) and shows loading rows, a failure with a retry button

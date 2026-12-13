@@ -119,8 +119,11 @@ also when there is no `label`, `hint` or `error` to draw, so it stays where it i
 is typing.
 
 **Show and hide.** A button at the end of the field switches between dots and
-plain text. Its name says what it does ("Show password" or "Hide password"), and
-screen readers are told "Password shown" or "Password hidden". A mouse click on
+plain text. Its name says what it does ("Show password" or "Hide password"), so it
+has no `aria-pressed` (a name that changes and a pressed state would say the same
+thing twice, the second time the wrong way round); it names the input it controls
+(`aria-controls`), and screen readers are told "Password shown" or "Password
+hidden". A mouse click on
 it leaves the keyboard focus in the field, and a keyboard user stays on the
 button. The application can do the same with `reveal` and `hide`; hide the
 password when the form is sent, as above. The field also switches off automatic

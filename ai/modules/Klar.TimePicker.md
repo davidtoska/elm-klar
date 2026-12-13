@@ -129,7 +129,11 @@ The list opens when the field is clicked, with `ArrowDown`, `ArrowUp` or
 `Alt+ArrowDown`, or from the clock button. The keyboard focus stays in the
 field, which is a combobox with a listbox popup: `ArrowUp` and `ArrowDown` move
 through the list, `PageUp` and `PageDown` move by eight, `Enter` chooses, and
-`Escape` or `Alt+ArrowUp` closes it. When the field holds a time that is not in
+`Escape` or `Alt+ArrowUp` closes it. `Escape` in the closed field, after the
+user has typed in it, undoes the typing: the field shows what it showed before
+and `value` is the time it had then (once the text has been taken by leaving
+the field or `Enter`, there is nothing left to undo, and `Escape` goes on to an
+enclosing [Klar.Modal](Klar.Modal.md)). When the field holds a time that is not in
 the list, nothing is highlighted as the list opens, so `Enter` never changes it
 by itself. Typing while the list is open scrolls it to the nearest time.
 

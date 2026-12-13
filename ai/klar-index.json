@@ -1113,8 +1113,8 @@
         "fullRow",
         "actions",
         "stickyActions",
-        "errorSummary",
-        "focusSummary"
+        "requiredNote",
+        "errorSummary"
       ],
       "related": [
         "Klar.Form",
@@ -1971,9 +1971,9 @@
         "currencyOf"
       ],
       "related": [
+        "Klar.NumberInput",
         "Klar.Field",
         "Klar.Money",
-        "Klar.NumberInput",
         "Klar.Theme"
       ],
       "keywords": [
@@ -2536,10 +2536,10 @@
       ],
       "related": [
         "Klar.Calendar",
+        "Klar.Modal",
         "Klar.DateRangePicker",
         "Klar.DateTimePicker",
         "Klar.Locale",
-        "Klar.Modal",
         "Klar.Settings",
         "Klar.Theme"
       ],
@@ -2587,6 +2587,7 @@
         "Klar.DatePicker",
         "Klar.Calendar",
         "Klar.Locale",
+        "Klar.Modal",
         "Klar.Settings",
         "Klar.Theme"
       ],
@@ -2635,9 +2636,9 @@
       ],
       "related": [
         "Klar.DatePicker",
+        "Klar.Modal",
         "Klar.DateTimePicker",
         "Klar.Locale",
-        "Klar.Modal",
         "Klar.Theme"
       ],
       "keywords": [
@@ -2751,6 +2752,55 @@
         "small"
       ],
       "reference": "ai/modules/Klar.Calendar.md"
+    },
+    {
+      "name": "Klar.TimeGrid",
+      "import": "import Klar.TimeGrid as TimeGrid",
+      "group": "Date and time",
+      "purpose": "A day, work week or week of hours with events placed by their time, optionally split into resources (rooms, people, machines) as columns.",
+      "whenToUse": "people see what is booked by the hour, open an event, and create, move or resize one.",
+      "whenNot": "you choose a day or a period, or mark days of a month; use `Klar.Calendar`.",
+      "state": [
+        "State"
+      ],
+      "msg": [
+        "Msg"
+      ],
+      "ids": [],
+      "stateful": true,
+      "quickPath": [
+        "init",
+        "showDate",
+        "update",
+        "change",
+        "view",
+        "remote"
+      ],
+      "mainFunctions": [
+        "view",
+        "init",
+        "update",
+        "day",
+        "days",
+        "workWeek",
+        "week",
+        "showDate"
+      ],
+      "related": [
+        "Klar.Drawer",
+        "Klar.Modal"
+      ],
+      "keywords": [
+        "time grid",
+        "timegrid",
+        "date and time",
+        "hours",
+        "events",
+        "placed",
+        "optionally",
+        "split"
+      ],
+      "reference": "ai/modules/Klar.TimeGrid.md"
     },
     {
       "name": "Klar.Recurrence",
@@ -2953,8 +3003,8 @@
         "revertAll"
       ],
       "related": [
-        "Klar.Table",
         "Klar.Remote",
+        "Klar.Table",
         "Klar.Form",
         "Klar.Select"
       ],
@@ -3229,13 +3279,14 @@
       "mainFunctions": [
         "host",
         "map",
+        "tipArea",
         "dialog",
         "toasts",
         "layer"
       ],
       "related": [
-        "Klar.Modal",
         "Klar.AppShell",
+        "Klar.Modal",
         "Klar.CommandPalette",
         "Klar.ConfirmDialog",
         "Klar.Drawer",
@@ -3545,7 +3596,8 @@
       ],
       "related": [
         "Klar.Shortcut",
-        "Klar.Kbd"
+        "Klar.Kbd",
+        "Klar.Overlay"
       ],
       "keywords": [
         "tooltip",
@@ -4018,7 +4070,9 @@
         "disabledSection"
       ],
       "related": [
-        "Klar.Ids"
+        "Klar.Ids",
+        "Klar.SideNav",
+        "Klar.Tabs"
       ],
       "keywords": [
         "accordion",
@@ -4227,7 +4281,9 @@
         "update",
         "focusCard"
       ],
-      "related": [],
+      "related": [
+        "Klar.Alert"
+      ],
       "keywords": [
         "kanban",
         "arranging",

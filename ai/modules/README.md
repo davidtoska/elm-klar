@@ -84,6 +84,7 @@ One file per exposed module, generated from the doc comments by `npm run gen:ai-
 - [Klar.TimePicker](Klar.TimePicker.md): A 24-hour time field: type `14:30` or pick a time from a list.
 - [Klar.DateTimePicker](Klar.DateTimePicker.md): A date and a time in one control: a Klar.DatePicker and a Klar.TimePicker side by side under one label.
 - [Klar.Calendar](Klar.Calendar.md): A month calendar for choosing a day or a period, with small marks on days.
+- [Klar.TimeGrid](Klar.TimeGrid.md): A day, work week or week of hours with events placed by their time, optionally split into resources (rooms, people, machines) as columns.
 - [Klar.Recurrence](Klar.Recurrence.md): A rule for dates that repeat ("every second Tuesday", "the last day of the month, ten times").
 - [Klar.RecurrencePicker](Klar.RecurrencePicker.md): A form field that builds a repeating Klar.Recurrence rule.
 ## Tables and lists

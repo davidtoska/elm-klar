@@ -160,7 +160,9 @@ comparing `value` before and after `update`.
 
 **Keyboard and accessibility.** Enter formats the amount and still lets a
 surrounding form submit; the Enter that ends an IME composition only picks the
-characters. The input is a text field with a numeric keyboard hint
+characters. Escape throws away the text being typed and brings back the amount from
+before, as in [Klar.NumberInput](Klar.NumberInput.md); its default is then prevented, so
+a dialog around the field stays open, and with nothing typed the key is left alone. The input is a text field with a numeric keyboard hint
 (`inputmode="decimal"`, or `numeric` for a currency without decimals; a field that
 `allowNegative` leaves the hint out, because the numeric keypad of a phone has no
 minus key). Errors are read with the input, not announced on their own.
@@ -211,7 +213,7 @@ your model and give it to `view` and `update`.
 type Msg  -- opaque: no constructors are exposed
 ```
 
-The messages an amount field sends: typing, focus and leaving the field. `view`
+The messages an amount field sends: typing, focus, Escape and leaving the field. `view`
 wraps them with the function you give it; hand them to `update` when they come back.
 
 ### `init`

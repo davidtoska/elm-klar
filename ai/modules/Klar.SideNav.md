@@ -228,7 +228,8 @@ withCount : Int -> Entry key msg -> Entry key msg
 
 A number pill after the label of a link or a group, such as the number of open
 orders; any other entry is left unchanged. It reads "99+" above 99, and the exact
-number is in the tooltip, grouped the way the language of `settings` writes numbers. In the collapsed menu it becomes a small dot.
+number is in the tooltip and is what a screen reader reads, grouped the way the language of
+`settings` writes numbers. In the collapsed menu it becomes a small dot.
 
 ### `withBadge`
 

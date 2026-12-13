@@ -30,6 +30,8 @@ type Msg  -- opaque: no constructors are exposed
 init : String -> State
 update : Msg -> State -> ( State, Cmd Msg )
 focusCard : Ids.Ids cardId -> cardId -> State -> Cmd Msg
+collapsedIds : Ids.Ids columnId -> State -> List columnId
+setCollapsedIds : Ids.Ids columnId -> List columnId -> State -> State
 
 -- Move requests
 type Move cardId columnId  -- opaque: no constructors are exposed
@@ -106,20 +108,52 @@ The board never truncates or silently removes cards.
 
 Press a card's move button, then use Up/Down or Home/End to choose its position and
 Left/Right to choose the next available column. Enter or Space confirms; Escape or Tab
-cancels. Pointer users use the same button and the native destination/position
-selectors. A move is a request: only the application applies or persists it.
+cancels. Pointer and touch users use the same button and the native destination/position
+selectors: this "Move to…" panel is the whole interaction, so there is no long-press or
+drag gesture to learn. A move is a request: only the application applies or persists it.
+Confirming the place the card started from is not a move: `move` returns `Nothing`.
+A polite status region says each step in words: the card and its place when picked
+(stage, "position 2 of 5"), each proposed place, any full stage that Left/Right passed
+over, the request, and on Escape or Tab the place the card stays in.
 `applyMove` rejects a request when column order, card ids/order or limits changed
 since the move began. Editing only card content does not invalidate a move.
 Show a rejected move with `problemText` in the page; do not silently discard an `Err`.
 
 Column ids must be unique; card ids must be unique across the whole board. Bad data
 is still shown, with a warning and all movement disabled. Unknown ids or stale
-requests produce an explicit `Problem`, never a guessed destination. The board
-draws all loaded cards, so page large boards in the application. There is no drag
-gesture, virtualisation or swimlane model; all operations have ordinary controls.
+requests produce an explicit `Problem`, never a guessed destination. There is no drag
+gesture or swimlane model; all operations have ordinary controls.
+
+Dense boards: every column header has a collapse button (`aria-expanded`); a collapsed
+column is a narrow strip with its title and count, and its button expands it again. The
+board keeps this in its `State`, so nothing needs wiring; read it with `collapsedIds` to
+save it and start from it with `setCollapsedIds`. A collapsed column is still a
+destination: Left/Right and the "Move to…" panel reach it, and after a move into it focus
+goes to its button. A column with more than 50 cards shows the first 50 and a
+"Show 50 more" button; each press reveals 50 more and moves focus to the first newly shown
+card; the polite status also says the count, which focus alone does not. The collapse
+buttons and "Show more" are a view preference, not a move, so they stay enabled when the
+board is `disabled`, stale or refreshing (only the open column of a card being moved
+cannot be collapsed). The card being moved and the last moved card are always drawn. Cards are never
+dropped from the data, only from the drawing: the count stays the whole column.
+
+    -- Start with the finished stage folded away:
+    Kanban.init "orders-board" |> Kanban.setCollapsedIds stageIds [ Shipped ]
 
 Keep the command from `update`: it restores focus to the moved card after a local
 move. For a server-confirmed move, call `focusCard` after applying the answer.
+For an optimistic move, apply it at once, keep the columns from before, and put them
+back if the server refuses, with your own message beside the board (a
+[Klar.Alert](Klar.Alert.md) saying the card is back in its stage):
+
+    -- Ok columns from applyMove:
+    ( { next | columns = columns, beforeMove = Just model.columns }, saveMove change )
+
+    -- SavedMove (Err _):
+    ( { model | columns = Maybe.withDefault model.columns model.beforeMove, beforeMove = Nothing, saveFailed = True }
+    , Cmd.none
+    )
+
 Use the root id from `init` with `Klar.focus` in a retry handler. Every `Remote`
 state is drawn; stale or refreshing data remains visible but cannot be moved.
 
@@ -196,7 +230,8 @@ Attaches a capacity to a stage. Existing cards are never removed or hidden.
 type State  -- opaque: no constructors are exposed
 ```
 
-Interaction state only: the current move proposal, not your application records.
+Interaction state only: the current move proposal, which columns are collapsed and
+how many cards long columns show; never your application records.
 
 ### `Msg`
 
@@ -212,7 +247,8 @@ Internal move controls. Route every message through `update`.
 init : String -> State
 ```
 
-Creates a board with no card being moved. The DOM id must be unique on the page.
+Creates a board with no card being moved, every column expanded and long columns
+showing their first 50 cards. The DOM id must be unique on the page.
 
 ### `update`
 
@@ -230,7 +266,30 @@ focusCard : Ids.Ids cardId -> cardId -> State -> Cmd Msg
 ```
 
 Restores focus after an asynchronous server answer moves a card. Map the command
-with the same message constructor used for `update`.
+with the same message constructor used for `update`. When the card is in a collapsed
+column, focus goes to that column's expand button when the card is the one last moved on
+this board, else to the board itself.
+
+### `collapsedIds`
+
+```elm
+collapsedIds : Ids.Ids columnId -> State -> List columnId
+```
+
+The columns the person has collapsed, in no particular order; save them to restore
+the board later with `setCollapsedIds`. Keys that `Ids` cannot read back are left out.
+
+### `setCollapsedIds`
+
+```elm
+setCollapsedIds : Ids.Ids columnId -> List columnId -> State -> State
+```
+
+Collapses exactly these columns and expands every other one. Use it with `init` to
+start a board with finished stages folded away, or to restore a saved layout. An id that
+is not on the board is kept, returned by `collapsedIds`, and collapses that column if it
+appears later. A column holding the card being moved is drawn open
+until the move ends.
 
 ## Move requests
 

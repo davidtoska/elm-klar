@@ -183,10 +183,14 @@ written as markup: Elm escapes it.
 
 A line, bar or donut chart is a `role="img"` with a text alternative ("Line
 chart. Orders per month. 2 series, 4 points"), followed by a visually hidden
-data table of at most 120 rows, so the numbers are never only in the picture. A
+data table of at most 120 rows, so the numbers are never only in the picture.
+Before the table, a line, bar, combo or heat map chart says in words what its
+numbers do, for the first eight series: "Revenue: from 12 (Jan) to 25 (Apr), low
+9 (Mar), high 25 (Apr)." (a bar chart of categories that are not dates gives only
+the low and the high; a heat map its lowest and highest cell). A
 gauge and a meter are a `role="meter"` with their value, minimum and maximum. A
 sparkline is an image labelled with its `ariaLabel` and a summary of its numbers
-("7 points, low 3, high 12, last 12"). Native tooltips (`title`) show the values
+("7 points, low 3, high 12, from 3 to 12"). Native tooltips (`title`) show the values
 on hover. Tooltips enhance, they never gate. With `onSelect` every category (and
 every legend item of a donut) is also a button that can be clicked.
 

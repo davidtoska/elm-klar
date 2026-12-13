@@ -154,7 +154,11 @@ The application gives the field `settings` (for the marker in the calendar, the
 
 Keyboard: `ArrowDown` or `Alt+ArrowDown` in the field opens the calendar. So
 does `Enter`, unless the user has just typed something that was not taken yet:
-then `Enter` takes the text as the date. In the calendar the arrow keys,
+then `Enter` takes the text as the date. `Escape` in the field, after the user
+has typed in it, undoes the typing: the field shows what it showed before and
+`value` is the date it had then (once the text has been taken by leaving the
+field or `Enter`, there is nothing left to undo, and `Escape` goes on to an
+enclosing [Klar.Modal](Klar.Modal.md)). In the calendar the arrow keys,
 `PageUp`, `PageDown`, `Home` and `End` move, `Enter` picks, and `Escape` closes
 the calendar and returns to the field (inside the month and year choosers it
 goes back one step first). `Tab` out of the calendar closes it. The keys of the

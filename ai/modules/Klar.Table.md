@@ -550,12 +550,15 @@ Move items do); the button keeps the focus and the live region says where the
 column is now. The rows are one tab stop, not fifty: when
 rows are clickable, selectable, expandable or have a menu, Tab reaches the row
 that last had focus, and from it that row's checkbox and menu button. ArrowUp,
-ArrowDown, PageUp, PageDown, Home and End move to other rows (which then get the
+ArrowDown, PageUp, PageDown, Home and End (also with Ctrl or Cmd, as in a grid) move
+to other rows (which then get the
 tab stops of their own controls), also from the row's checkbox and menu button (where
 ArrowDown opens the menu), Enter opens the row (or its menu, when the row
 does nothing else), Space selects it (Shift+Space, or Shift and a click on a
-checkbox, the rows from the one picked last; Ctrl+A or Cmd+A every row of the
-page), ArrowRight and ArrowLeft expand and collapse it, and Shift+F10 or the menu key opens its menu; a `rowDisabled` row
+checkbox, the rows from the one picked last; Shift+ArrowUp and Shift+ArrowDown move
+and take the next row into the selection, from the row picked last when the row with
+the focus is selected, and a step back shrinks the range; Ctrl+A or Cmd+A every row
+of the page), ArrowRight and ArrowLeft expand and collapse it, and Shift+F10 or the menu key opens its menu; a `rowDisabled` row
 only takes part in the movement. Controls you put in an `actions` column stay tab
 stops in every row. Filter popovers and menus close with Escape, and Escape in
 the search box clears it. Both use the key up (its default is prevented), so a
@@ -566,7 +569,8 @@ table focus again with `focus`.
 
 **Accessibility.** Sortable headers carry `aria-sort`, the table has
 `aria-rowcount`, `aria-colcount` and, while it loads, `aria-busy`, and a polite
-live region announces loading, refreshing, the range shown and the sort order.
+live region announces loading, refreshing, the range shown and the sort order (every
+column of a `multiSort`: "Sorted by City, ascending, then by Total, descending.").
 A table stays a plain `table`, also when its rows take focus, so that a screen
 reader can read it cell by cell; a selectable row says `aria-selected`, and its
 checkbox whether it is checked. With `expandedRow` the table is a `treegrid` (focus
@@ -1416,7 +1420,10 @@ client mode.
 page loads either is fine. Without a count the table counts the rows up to its page:
 a page shorter than the page size is the last one, and after a full page the next
 one can be reached, with the range "1–50 of more than 50" (the same words for
-screen readers). While a page loads the count is not said as exact. After "Select
+screen readers). No page is called the last one then: "Last page" is disabled, the
+page numbers end in a gap after the next page, and "Go to page" takes any page (one
+past the end comes back empty, as below). While a page loads the count is not said
+as exact. After "Select
 all matching" the bulk bar says "All matching selected" with no number: the count
 comes from your bulk endpoint. With exactly a multiple of the page size, the next
 page is empty when opened: ask for the page before it again, **and from then on pass
