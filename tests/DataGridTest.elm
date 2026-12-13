@@ -297,6 +297,60 @@ suite =
                         |> Result.map (\state -> Grid.view identity (Grid.settings (Settings.withLocale Locale.nb Settings.default) :: attributes products) state |> Query.fromHtml |> Query.has [ S.text "(endret)" ])
                         |> Result.withDefault (Expect.fail "no edit")
             ]
+        , describe "review fixes"
+            [ test "Enter on the last row ends the edit on its own cell, which keeps the focus" <|
+                \_ ->
+                    edit "p25" "name" "Last" "Enter" False
+                        |> Result.map (\state -> ( focusedOf state, Grid.editing Ids.string state ))
+                        |> Expect.equal (Ok ( Just ( "p25", "name" ), Nothing ))
+            , test "Enter, Enter down a column pins no copy of the row's value" <|
+                \_ ->
+                    press "p2" "name" "Enter" False start
+                        |> Result.andThen (on (input "p2" "name") (keyDown "Enter" False))
+                        |> Result.map
+                            (\state ->
+                                -- the application's value changes afterwards: the cell shows it
+                                Grid.view identity (attributes (List.map (\p -> { p | name = p.name ++ " (new)" }) products)) state
+                                    |> Query.fromHtml
+                                    |> Query.find [ S.id (cell "p2" "name") ]
+                                    |> Query.has [ S.text "Product 2 (new)" ]
+                            )
+                        |> Result.withDefault (Expect.fail "no edit")
+            , test "a key that comes before the text box has the focus is added, not lost" <|
+                \_ ->
+                    let
+                        second =
+                            view start |> Query.fromHtml |> Query.find [ S.id (cell "p2" "name") ] |> Event.simulate (keyDown "b" False) |> Event.toResult
+                    in
+                    Result.map2 (\state msg -> Tuple.first (Grid.update msg state)) (press "p2" "name" "a" False start) second
+                        |> Result.map (\state -> view state |> Query.fromHtml |> Query.find [ S.id (input "p2" "name") ] |> Query.has [ S.attribute (Attr.value "ab") ])
+                        |> Result.withDefault (Expect.fail "no edit")
+            , test "AltGr characters start editing" <|
+                \_ ->
+                    view start
+                        |> Query.fromHtml
+                        |> Query.find [ S.id (cell "p2" "name") ]
+                        |> Event.simulate
+                            (Event.custom "keydown"
+                                (Encode.object [ ( "key", Encode.string "@" ), ( "ctrlKey", Encode.bool True ), ( "metaKey", Encode.bool False ), ( "shiftKey", Encode.bool False ), ( "altKey", Encode.bool True ) ])
+                            )
+                        |> Event.toResult
+                        |> Result.map (\msg -> Grid.update msg start |> Tuple.first |> Grid.editing Ids.string)
+                        |> Expect.equal (Ok (Just { row = "p2", column = "name" }))
+            , test "a double click starts editing with the cell's text" <|
+                \_ ->
+                    on (cell "p2" "name") (Event.custom "dblclick" (Encode.object [])) start
+                        |> Result.map (\state -> view state |> Query.fromHtml |> Query.find [ S.id (input "p2" "name") ] |> Query.has [ S.attribute (Attr.value "Product 2") ])
+                        |> Result.withDefault (Expect.fail "no edit")
+            , test "revertAll keeps the cell being edited and its text" <|
+                \_ ->
+                    typeIn "p2" "name" "Crate"
+                        |> Result.map (\state -> Grid.revertAll state |> Grid.editing Ids.string)
+                        |> Expect.equal (Ok (Just { row = "p2", column = "name" }))
+            , test "row and column keys that hold the separator never share a cell id" <|
+                \_ ->
+                    Grid.cellDomId "g" "a-unit" "price" |> Expect.notEqual (Grid.cellDomId "g" "a" "unit-price")
+            ]
         , describe "number columns"
             [ test "a number is shown as the language writes it, at the end of the cell" <|
                 \_ ->
@@ -321,8 +375,8 @@ suite =
                                     , \_ ->
                                         lineHtml Locale.en state
                                             |> Query.find [ S.id (lineCell "l1" "price") ]
-                                            |> Query.has [ S.text "abc", S.attribute (Attr.attribute "aria-invalid" "true"), S.attribute (Attr.attribute "aria-describedby" (lineCell "l1" "price" ++ "-problem")) ]
-                                    , \_ -> lineHtml Locale.en state |> Query.find [ S.id (lineCell "l1" "price" ++ "-problem") ] |> Query.has [ S.text "Must be a number" ]
+                                            |> Query.has [ S.text "abc", S.attribute (Attr.attribute "aria-invalid" "true"), S.attribute (Attr.attribute "aria-describedby" (lineCell "l1" "price" ++ "_-_problem")) ]
+                                    , \_ -> lineHtml Locale.en state |> Query.find [ S.id (lineCell "l1" "price" ++ "_-_problem") ] |> Query.has [ S.text "Must be a number" ]
                                     ]
                                     ()
                             )
