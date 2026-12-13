@@ -1984,7 +1984,12 @@ viewPopup toMsg config t env (State state) =
             Popup.isJust retry
 
         actionsFocusable =
-            hasRows && (canSelectAll || canClear)
+            (hasRows && (canSelectAll || canClear)) || emptyFooter
+
+        -- "No matches" / "No options" keep the footer with "Clear all" while
+        -- anything is chosen, so a search that matches nothing cannot hide it
+        emptyFooter =
+            isLoaded && rows.optionRows == 0 && canClear
 
         keys =
             Popup.onSearchKeys
@@ -2027,7 +2032,11 @@ viewPopup toMsg config t env (State state) =
                  else
                     t.selectAllFiltered
                 )
-            , Button.view
+            , clearButton
+            ]
+
+        clearButton =
+            Button.view
                 [ Button.small
                 , Button.ghost
                 , Button.disabled (not canClear)
@@ -2035,7 +2044,6 @@ viewPopup toMsg config t env (State state) =
                 , Button.htmlAttrs (Internal.onMouseDownPrevent (toMsg NoOp) :: leaveOnTab canClear)
                 ]
                 t.clearAll
-            ]
 
         statusSuffix =
             " · "
@@ -2101,11 +2109,26 @@ viewPopup toMsg config t env (State state) =
 
         loadedBody =
             if rows.optionRows == 0 then
-                if String.isEmpty (String.trim state.query) then
-                    Popup.viewEmpty Icon.inbox t.noOptions Nothing
+                Html.div []
+                    [ if String.isEmpty (String.trim state.query) then
+                        Popup.viewEmpty Icon.inbox t.noOptions Nothing
 
-                else
-                    Popup.viewEmpty Icon.search t.noMatches (Just (t.noMatchesFor (String.trim state.query)))
+                      else
+                        Popup.viewEmpty Icon.search t.noMatches (Just (t.noMatchesFor (String.trim state.query)))
+                    , if emptyFooter then
+                        Popup.viewFooter
+                            (case config.maxSelected of
+                                Just limit ->
+                                    t.selectedOfMax count limit
+
+                                Nothing ->
+                                    t.selected count
+                            )
+                            [ clearButton ]
+
+                      else
+                        Html.text ""
+                    ]
 
             else
                 Html.div
