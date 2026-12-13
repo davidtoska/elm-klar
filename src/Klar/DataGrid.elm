@@ -19,14 +19,15 @@ module Klar.DataGrid exposing
     , inputId
     , money
     , number
+    , onRetry
     , problems
     , range
     , readOnly
+    , remote
     , required
     , revertAll
     , revertRow
     , rowId
-    , rows
     , settings
     , text
     , update
@@ -64,6 +65,10 @@ What the user typed is kept as typed (AGENTS.md rule 7) until `revertRow` or
 `revertAll`. The application reads the edited rows with `changes`: each with the row
 as it was and the row with the typed values written in by the columns' `set`.
 
+The rows are `Remote` data (`remote`): the grid draws every state (loading, failed with
+`onRetry`, empty, data, refreshing, old), and the grid's DOM id (the one given to `init`)
+is on its root in every state, so `Klar.focus id` after Try again lands on it.
+
 The state holds only strings: the DOM id of the grid, the focused cell (row key and
 column id), the typed text per cell and the cell being edited. The key handlers in
 `view` know the neighbouring cell and put it in the message, so `update` needs neither
@@ -80,17 +85,21 @@ import Html.Keyed as Keyed
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Calendar.Parse as Parse
 import Klar.Date exposing (Date)
+import Klar.ErrorState as ErrorState
 import Klar.Format as Format
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
+import Klar.Internal.Freshness as Freshness
 import Klar.Internal.Number as Number
 import Klar.Internal.Window as Window
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money exposing (Currency, Money)
+import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Select.Option as Option
 import Klar.Settings as Settings exposing (Settings)
+import Klar.Skeleton as Skeleton
 import Set
 import Task
 
@@ -291,10 +300,10 @@ moveFocus gridId t =
         Just top ->
             -- the offset again from the box as it is (its real height, a sideways
             -- scroll bar, the size of the font), so the row is in view under the header
-            Dom.getViewportOf gridId
+            Dom.getViewportOf (gridDomId gridId)
                 |> Task.andThen
                     (\viewport ->
-                        Dom.setViewportOf gridId
+                        Dom.setViewportOf (gridDomId gridId)
                             viewport.viewport.x
                             (Window.scrollToRow
                                 { rowHeight = rowPx, viewport = round viewport.viewport.height - rowPx, count = top.index + 1 }
@@ -434,42 +443,53 @@ keepEditing s typed =
 {-| An attribute of `view` (and of `changes`, which reads the same rows and columns).
 -}
 type Attribute id row msg
-    = Attribute (Config id row -> Config id row)
+    = Attribute (Config id row msg -> Config id row msg)
 
 
-type alias Config id row =
+type alias Config id row msg =
     { rowKey : Int -> row -> String
     , toId : Maybe (row -> id)
-    , rows : List row
+    , remote : Remote (List row)
+    , onRetry : Maybe msg
     , columns : List (Column row)
     , ariaLabel : String
     , locale : Locale
+    , settings : Settings
     , today : Maybe Date
     , virtual : Bool
     }
 
 
-defaults : Config id row
+defaults : Config id row msg
 defaults =
     { rowKey = \index _ -> String.fromInt index
     , toId = Nothing
-    , rows = []
+    , remote = Remote.Loading
+    , onRetry = Nothing
     , columns = []
     , ariaLabel = ""
     , locale = Settings.locale Settings.default
+    , settings = Settings.default
     , today = Nothing
     , virtual = False
     }
 
 
+{-| The rows there are to read: those of `Loaded` and of `Kept`, none otherwise.
+-}
+dataRows : Config id row msg -> Maybe (List row)
+dataRows config =
+    Remote.toMaybe config.remote
+
+
 {-| The rows with their keys: from `rowId`, else their position.
 -}
-keyed : Config id row -> List ( String, row )
+keyed : Config id row msg -> List ( String, row )
 keyed config =
-    List.indexedMap (\index row -> ( config.rowKey index row, row )) config.rows
+    List.indexedMap (\index row -> ( config.rowKey index row, row )) (Maybe.withDefault [] (dataRows config))
 
 
-configure : List (Attribute id row msg) -> Config id row
+configure : List (Attribute id row msg) -> Config id row msg
 configure attributes =
     let
         config =
@@ -496,11 +516,37 @@ rowId ids toId =
     Attribute (\config -> { config | rowKey = \_ row -> Ids.toKey ids (toId row), toId = Just toId })
 
 
-{-| The rows, in the order they are drawn.
+{-| The rows, in the order they are drawn, as [Klar.Remote](Klar-Remote) data (the same
+name and meaning as `Klar.Table.remote`). `Loading` and `NotAsked` draw a skeleton of a
+few rows (`aria-busy`), `Failed` draws the error with a Try again button that sends
+`onRetry`, `Loaded []` says that there are no rows, and `Loaded` rows draw the grid.
+Rows that are `Kept` are drawn as the grid whatever their freshness (dimmed and busy
+while they are refreshed, with an "Old data" marker and a retry when the last refresh
+failed): the same elements, so the focused cell and an open edit survive a refresh.
+Without `remote` the grid shows the loading skeleton.
+
+What the user typed is not touched by any of this: it stays in the `State` while the
+rows are `Loading` or `Failed`, and meets its row again when the rows come back.
+`changes`, `problems`, `canSave` and `accept` read the rows of `Loaded` and `Kept`; with
+no rows (`Loading`, `NotAsked`, `Failed`) `changes` and `problems` are empty, `canSave`
+is `True` and `accept` leaves the state as it is.
+
+    Grid.remote model.products
+
 -}
-rows : List row -> Attribute id row msg
-rows list =
-    Attribute (\config -> { config | rows = list })
+remote : Remote (List row) -> Attribute id row msg
+remote data =
+    Attribute (\config -> { config | remote = data })
+
+
+{-| The message `view` sends when the user presses Try again after the rows failed
+(`Remote.Failed`). Send the request again and set the rows to `Remote.refresh model.products`
+(or `Loading`); then call `Klar.focus` with the grid's id (the one given to `init`),
+because the button goes away with the failure. Without it a failure draws no button.
+-}
+onRetry : msg -> Attribute id row msg
+onRetry msg =
+    Attribute (\config -> { config | onRetry = Just msg })
 
 
 {-| The columns, in the order they are drawn.
@@ -532,7 +578,7 @@ settings.
 -}
 settings : Settings -> Attribute id row msg
 settings given =
-    Attribute (\config -> { config | locale = Settings.locale given, today = Settings.today given })
+    Attribute (\config -> { config | locale = Settings.locale given, settings = given, today = Settings.today given })
 
 
 
@@ -883,7 +929,7 @@ type alias Edited row =
     }
 
 
-editedCells : Config id row -> StateData -> String -> row -> List (Edited row)
+editedCells : Config id row msg -> StateData -> String -> row -> List (Edited row)
 editedCells config s key row =
     List.filterMap
         (\(Column c) ->
@@ -917,8 +963,8 @@ type alias Change id row =
 
 
 {-| The rows with valid typed values that differ from the row's own, in the order
-of the rows. Give it the same attributes as `view` (it needs `rowId`, `rows` and
-`columns`). A cell whose typed text is what the row shows is no change; an invalid
+of the rows. Give it the same attributes as `view` (it needs `rowId`, `remote` and
+`columns`; it reads the rows of `Loaded` and `Kept`, and is empty with no rows). A cell whose typed text is what the row shows is no change; an invalid
 cell is left out of `after` and listed by `problems`.
 -}
 changes : List (Attribute id row msg) -> State id -> List (Change id row)
@@ -1013,7 +1059,19 @@ accept attributes (State s) =
     let
         config =
             configure attributes
+    in
+    -- with no rows to compare to (Loading, Failed) nothing is known to be saved
+    case dataRows config of
+        Nothing ->
+            State s
 
+        Just _ ->
+            acceptRows config s
+
+
+acceptRows : Config id row msg -> StateData -> State id
+acceptRows config s =
+    let
         held row c typed =
             typed
                 == shownOf config.locale c row
@@ -1085,6 +1143,14 @@ inputId ids (State s) row column =
     inputDomId s.id (Ids.toKey ids row) column
 
 
+{-| The element with the grid role, which scrolls in a `virtual` grid. The id given
+to `init` is on the root, which is there in every state of the data.
+-}
+gridDomId : String -> String
+gridDomId id =
+    id ++ "-grid"
+
+
 {-| The DOM id of a cell: the grid id, `-c-`, the row key and the column id, each
 made safe for an id.
 -}
@@ -1129,7 +1195,8 @@ boxPx =
     Grid.view GridMsg
         [ Grid.ariaLabel "Price list"
         , Grid.rowId Ids.string .sku
-        , Grid.rows model.products
+        , Grid.remote model.products
+        , Grid.onRetry RetryProducts
         , Grid.columns [ Grid.text "name" { header = "Product", get = .name, set = \v p -> { p | name = v } } ]
         ]
         model.grid
@@ -1220,36 +1287,104 @@ view toMsg attributes (State s) =
         problemCount =
             List.foldl (\( key, row ) n -> n + List.length (List.filter (\e -> isErr e.verdict) (editedCells config s key row))) 0 (keyed config)
     in
-    Html.div [ Internal.cls [ "klar-data-grid" ] ]
-        [ viewTable env config (drawnRanges drawn pinned) rowCount colCount
-        , -- always drawn, so it speaks when the count changes (never per keystroke: the count
-          -- changes when a cell becomes valid or invalid)
-          Html.div [ Internal.cls [ "klar-data-grid__status" ], Attr.attribute "role" "status" ]
-            [ if problemCount == 0 then
-                Html.text ""
+    Freshness.region s.id
+        [ Internal.cls [ "klar-data-grid" ], Internal.attrIf (Freshness.waiting config.remote) (Attr.attribute "aria-busy" "true") ]
+        (if Freshness.waiting config.remote then
+            Locale.pick config.locale { en = "Loading", nb = "Laster" }
 
-              else
-                Html.text
-                    (Locale.pick config.locale
-                        { en =
-                            String.fromInt problemCount
-                                ++ (if problemCount == 1 then
-                                        " cell needs attention"
+         else
+            ""
+        )
+        ((case Freshness.settle config.remote of
+            ( Remote.Loaded loaded, freshness ) ->
+                -- no rows: the header stays (the grid keeps its Tab stop) and a line says so
+                [ fresh config
+                    freshness
+                    (viewTable env config (drawnRanges drawn pinned) rowCount colCount
+                        :: (if List.isEmpty loaded then
+                                [ viewEmpty config ]
 
-                                    else
-                                        " cells need attention"
-                                   )
-                        , nb =
-                            String.fromInt problemCount
-                                ++ (if problemCount == 1 then
-                                        " celle må rettes"
-
-                                    else
-                                        " celler må rettes"
-                                   )
-                        }
+                            else
+                                []
+                           )
                     )
-            ]
+                ]
+
+            ( Remote.Failed problem, _ ) ->
+                -- klar-live: one-shot the failure is the answer to a request: announced once, when it comes
+                [ ErrorState.view
+                    (List.filterMap identity
+                        [ Just ErrorState.compact
+                        , Just (ErrorState.settings config.settings)
+                        , Maybe.map ErrorState.onRetry config.onRetry
+                        ]
+                    )
+                    problem
+                ]
+
+            _ ->
+                [ viewSkeleton config ]
+         )
+            ++ [ viewStatus config problemCount ]
+        )
+
+
+fresh : Config id row msg -> Freshness.Freshness -> List (Html msg) -> Html msg
+fresh config freshness content =
+    Freshness.wrap
+        { locale = config.locale, settings = config.settings, onRetry = config.onRetry, inline = False }
+        [ Internal.cls [ "klar-data-grid__fresh" ] ]
+        freshness
+        content
+
+
+viewEmpty : Config id row msg -> Html msg
+viewEmpty config =
+    Html.p [ Internal.cls [ "klar-data-grid__empty" ] ]
+        [ Html.text (Locale.pick config.locale { en = "No rows", nb = "Ingen rader" }) ]
+
+
+{-| A few placeholder rows, one line per row, hidden from screen readers (the root says
+`aria-busy`).
+-}
+viewSkeleton : Config id row msg -> Html msg
+viewSkeleton config =
+    Html.div [ Internal.cls [ "klar-data-grid__skeleton" ], Attr.attribute "aria-hidden" "true" ]
+        (List.map
+            (\i -> Html.div [ Internal.cls [ "klar-data-grid__skeleton-row" ] ] [ Skeleton.line (60 + modBy 4 (i * 7) * 10) ])
+            (List.range 1 (max 3 (min 5 (List.length config.columns))))
+        )
+
+
+viewStatus : Config id row msg -> Int -> Html msg
+viewStatus config problemCount =
+    -- always drawn, so it speaks when the count changes (never per keystroke: the count
+    -- changes when a cell becomes valid or invalid)
+    Html.div [ Internal.cls [ "klar-data-grid__status" ], Attr.attribute "role" "status" ]
+        [ if problemCount == 0 then
+            Html.text ""
+
+          else
+            Html.text
+                (Locale.pick config.locale
+                    { en =
+                        String.fromInt problemCount
+                            ++ (if problemCount == 1 then
+                                    " cell needs attention"
+
+                                else
+                                    " cells need attention"
+                               )
+                    , nb =
+                        String.fromInt problemCount
+                            ++ (if problemCount == 1 then
+                                    " celle må rettes"
+
+                                else
+                                    " celler må rettes"
+                               )
+                    }
+                )
         ]
 
 
@@ -1263,7 +1398,7 @@ isErr result =
             False
 
 
-viewTable : Env msg -> Config id row -> List ( Int, Int ) -> Int -> Int -> Html msg
+viewTable : Env msg -> Config id row msg -> List ( Int, Int ) -> Int -> Int -> Html msg
 viewTable env config ranges rowCount colCount =
     let
         s =
@@ -1278,8 +1413,8 @@ viewTable env config ranges rowCount colCount =
               else
                 ""
             ]
-        , Attr.id s.id
         , Internal.attrIf config.virtual (Event.on "scroll" (Decode.map (env.toMsg << Scrolled) (Decode.at [ "target", "scrollTop" ] Decode.float)))
+        , Attr.id (gridDomId s.id)
         , Attr.attribute "role" "grid"
         , Internal.attrIf (config.ariaLabel /= "") (Attr.attribute "aria-label" config.ariaLabel)
         , Attr.attribute "aria-rowcount" (String.fromInt (rowCount + 1))

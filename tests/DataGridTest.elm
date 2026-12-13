@@ -13,6 +13,7 @@ import Klar.Date as Date
 import Klar.Ids as Ids
 import Klar.Locale as Locale
 import Klar.Money as Money
+import Klar.Remote as Remote
 import Klar.Select as Select
 import Klar.Settings as Settings
 import Test exposing (Test, describe, test)
@@ -34,13 +35,37 @@ attributes : List Product -> List (Grid.Attribute String Product Grid.Msg)
 attributes list =
     [ Grid.ariaLabel "Price list"
     , Grid.rowId Ids.string .sku
-    , Grid.rows list
+    , Grid.remote (Remote.Loaded list)
     , Grid.columns
         [ Grid.text "sku" { header = "SKU", get = .sku, set = \v p -> { p | sku = v } } |> Grid.readOnly
         , Grid.text "name" { header = "Product", get = .name, set = \v p -> { p | name = v } }
         , Grid.text "unit" { header = "Unit", get = .unit, set = \v p -> { p | unit = v } }
         ]
     ]
+
+
+type Out
+    = Inner Grid.Msg
+    | Retry
+
+
+remoteAttributes : Remote.Remote (List Product) -> List (Grid.Attribute String Product Out)
+remoteAttributes data =
+    [ Grid.ariaLabel "Price list"
+    , Grid.rowId Ids.string .sku
+    , Grid.remote data
+    , Grid.onRetry Retry
+    , Grid.columns
+        [ Grid.text "sku" { header = "SKU", get = .sku, set = \v p -> { p | sku = v } } |> Grid.readOnly
+        , Grid.text "name" { header = "Product", get = .name, set = \v p -> { p | name = v } }
+        , Grid.text "unit" { header = "Unit", get = .unit, set = \v p -> { p | unit = v } }
+        ]
+    ]
+
+
+remoteView : Remote.Remote (List Product) -> Grid.State String -> Html Out
+remoteView data state =
+    Grid.view Inner (remoteAttributes data) state
 
 
 view : Grid.State String -> Html Grid.Msg
@@ -115,7 +140,7 @@ suite =
                         |> Query.fromHtml
                         |> Query.find [ S.attribute (Attr.attribute "role" "grid") ]
                         |> Query.has
-                            [ S.id "prices"
+                            [ S.id "prices-grid"
                             , S.attribute (Attr.attribute "aria-label" "Price list")
                             , S.attribute (Attr.attribute "aria-rowcount" "26")
                             , S.attribute (Attr.attribute "aria-colcount" "3")
@@ -303,10 +328,86 @@ suite =
                             ]
             , test "without rowId every column is read-only" <|
                 \_ ->
-                    Grid.view identity [ Grid.rows products, Grid.columns [ Grid.text "name" { header = "Product", get = .name, set = \v p -> { p | name = v } } ] ] start
+                    Grid.view identity [ Grid.remote (Remote.Loaded products), Grid.columns [ Grid.text "name" { header = "Product", get = .name, set = \v p -> { p | name = v } } ] ] start
                         |> Query.fromHtml
                         |> Query.find [ S.id (cell "0" "name") ]
                         |> Query.has [ S.attribute (Attr.attribute "aria-readonly" "true") ]
+            , test "Loading shows an aria-busy skeleton and no grid" <|
+                \_ ->
+                    Expect.all
+                        [ Query.has [ S.attribute (Attr.attribute "aria-busy" "true"), S.class "klar-data-grid__skeleton" ]
+                        , Query.hasNot [ S.attribute (Attr.attribute "role" "grid") ]
+                        ]
+                        (remoteView Remote.Loading start |> Query.fromHtml)
+            , test "without remote the grid shows the loading skeleton" <|
+                \_ ->
+                    Grid.view Inner [ Grid.rowId Ids.string .sku, Grid.columns [ Grid.text "name" { header = "Product", get = .name, set = \v p -> { p | name = v } } ] ] start
+                        |> Query.fromHtml
+                        |> Expect.all
+                            [ Query.has [ S.class "klar-data-grid__skeleton" ]
+                            , Query.hasNot [ S.attribute (Attr.attribute "role" "grid") ]
+                            ]
+            , test "Failed shows Try again, which sends the retry message" <|
+                \_ ->
+                    let
+                        html =
+                            remoteView (Remote.Failed (Remote.problem Remote.network)) start |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ Query.has [ S.text "Try again" ]
+                        , \q ->
+                            q
+                                |> Query.find [ S.tag "button", S.containing [ S.text "Try again" ] ]
+                                |> Event.simulate Event.click
+                                |> Event.expect Retry
+                        ]
+                        html
+            , test "the grid's id is on the root in every state" <|
+                \_ ->
+                    Expect.all
+                        (List.map
+                            (\data -> \_ -> remoteView data start |> Query.fromHtml |> Query.has [ S.id "prices", S.attribute (Attr.tabindex -1) ])
+                            [ Remote.Loading, Remote.Failed (Remote.problem Remote.network), Remote.Loaded products, Remote.Loaded [] ]
+                        )
+                        ()
+            , test "Loaded [] says there are no rows and keeps the header" <|
+                \_ ->
+                    remoteView (Remote.Loaded []) start
+                        |> Query.fromHtml
+                        |> Expect.all
+                            [ Query.has [ S.text "No rows", S.text "SKU" ]
+                            , Query.hasNot [ S.attribute (Attr.attribute "role" "gridcell") ]
+                            ]
+            , test "refreshing Kept rows draw the same grid, busy" <|
+                \_ ->
+                    remoteView (Remote.refresh (Remote.Loaded products)) start
+                        |> Query.fromHtml
+                        |> Expect.all
+                            [ Query.has [ S.attribute (Attr.attribute "role" "grid"), S.class "klar-refreshing", S.id (cell "p2" "name") ]
+                            , Query.has [ S.attribute (Attr.attribute "aria-busy" "true") ]
+                            ]
+            , test "a typed edit survives Loading and Failed and comes back with the rows" <|
+                \_ ->
+                    edit "p2" "name" "Crate" "Enter" False
+                        |> Result.map
+                            (\state ->
+                                let
+                                    names data =
+                                        Grid.changes (remoteAttributes data) state |> List.map (\c -> ( c.id, c.after.name ))
+                                in
+                                ( names Remote.Loading, names (Remote.Failed (Remote.problem Remote.network)), names (Remote.Loaded products) )
+                            )
+                        |> Expect.equal (Ok ( [], [], [ ( "p2", "Crate" ) ] ))
+            , test "canSave is True and accept leaves the state with no rows" <|
+                \_ ->
+                    edit "p2" "name" "Crate" "Enter" False
+                        |> Result.map
+                            (\state ->
+                                ( Grid.canSave (remoteAttributes Remote.Loading) state
+                                , Grid.changes (remoteAttributes (Remote.Loaded products)) (Grid.accept (remoteAttributes Remote.Loading) state) |> List.length
+                                )
+                            )
+                        |> Expect.equal (Ok ( True, 1 ))
             , test "a read-only cell does not start editing" <|
                 \_ ->
                     Expect.all [ \_ -> expectNoKey "p2" "sku" "Enter", \_ -> expectNoKey "p2" "sku" "x" ] ()
@@ -472,14 +573,14 @@ suite =
                                             lines
 
                                     attrs =
-                                        [ Grid.settings (Settings.withLocale Locale.nb Settings.default), Grid.rowId Ids.string .id, Grid.rows saved ] ++ List.drop 3 (lineAttributes Locale.nb)
+                                        [ Grid.settings (Settings.withLocale Locale.nb Settings.default), Grid.rowId Ids.string .id, Grid.remote (Remote.Loaded saved) ] ++ List.drop 3 (lineAttributes Locale.nb)
                                 in
                                 Grid.accept attrs state |> Grid.changes attrs |> List.length
                             )
                         |> Expect.equal (Ok 0)
             , test "without rowId the rows are known by their position, each cell its own id" <|
                 \_ ->
-                    Grid.view identity (List.filter (\_ -> True) [ Grid.rows products, Grid.columns [ Grid.text "name" { header = "Product", get = .name, set = \v p -> { p | name = v } } ] ]) start
+                    Grid.view identity (List.filter (\_ -> True) [ Grid.remote (Remote.Loaded products), Grid.columns [ Grid.text "name" { header = "Product", get = .name, set = \v p -> { p | name = v } } ] ]) start
                         |> Query.fromHtml
                         |> Expect.all
                             [ Query.findAll [ S.id (cell "0" "name") ] >> Query.count (Expect.equal 1)
@@ -547,9 +648,9 @@ suite =
             , test "the status line counts the cells that need attention, in both languages" <|
                 \_ ->
                     Expect.all
-                        [ \_ -> lineView Locale.en Grid.revertAll |> Query.fromHtml |> Query.find [ S.attribute (Attr.attribute "role" "status") ] |> Query.hasNot [ S.text "attention" ]
-                        , \_ -> lineEdit Locale.en "l1" "price" "x" |> Result.map (lineHtml Locale.en >> Query.find [ S.attribute (Attr.attribute "role" "status") ] >> Query.has [ S.text "1 cell needs attention" ]) |> Result.withDefault (Expect.fail "no edit")
-                        , \_ -> lineEdit Locale.nb "l1" "price" "x" |> Result.map (lineHtml Locale.nb >> Query.find [ S.attribute (Attr.attribute "role" "status") ] >> Query.has [ S.text "1 celle må rettes" ]) |> Result.withDefault (Expect.fail "no edit")
+                        [ \_ -> lineView Locale.en Grid.revertAll |> Query.fromHtml |> Query.find [ S.class "klar-data-grid__status" ] |> Query.hasNot [ S.text "attention" ]
+                        , \_ -> lineEdit Locale.en "l1" "price" "x" |> Result.map (lineHtml Locale.en >> Query.find [ S.class "klar-data-grid__status" ] >> Query.has [ S.text "1 cell needs attention" ]) |> Result.withDefault (Expect.fail "no edit")
+                        , \_ -> lineEdit Locale.nb "l1" "price" "x" |> Result.map (lineHtml Locale.nb >> Query.find [ S.class "klar-data-grid__status" ] >> Query.has [ S.text "1 celle må rettes" ]) |> Result.withDefault (Expect.fail "no edit")
                         ]
                         ()
             ]
@@ -582,7 +683,7 @@ suite =
                 \_ ->
                     Ok start
                         |> Result.andThen (bigApply (bigCell "p1" "name") Event.focus)
-                        |> Result.andThen (bigApply "prices" (Event.custom "scroll" (Encode.object [ ( "target", Encode.object [ ( "scrollTop", Encode.float 36000 ) ] ) ])))
+                        |> Result.andThen (bigApply "prices-grid" (Event.custom "scroll" (Encode.object [ ( "target", Encode.object [ ( "scrollTop", Encode.float 36000 ) ] ) ])))
                         |> Result.map
                             (\state ->
                                 Expect.all
@@ -745,7 +846,7 @@ orderAttributesWith : List Order -> Locale.Locale -> List (Grid.Attribute String
 orderAttributesWith list locale =
     [ Grid.settings (Settings.withLocale locale Settings.default)
     , Grid.rowId Ids.string .id
-    , Grid.rows list
+    , Grid.remote (Remote.Loaded list)
     , Grid.columns
         [ Grid.money "total" { header = "Total", currency = Money.nok, get = .total, set = \v o -> { o | total = v } } |> Grid.required
         , Grid.date "due" { header = "Due", get = .due, set = \v o -> { o | due = v } }
@@ -819,7 +920,7 @@ lineAttributes : Locale.Locale -> List (Grid.Attribute String Line Grid.Msg)
 lineAttributes locale =
     [ Grid.settings (Settings.withLocale locale Settings.default)
     , Grid.rowId Ids.string .id
-    , Grid.rows lines
+    , Grid.remote (Remote.Loaded lines)
     , Grid.columns
         [ Grid.number "price" { header = "Price", get = .price, set = \v l -> { l | price = v } } |> Grid.required |> Grid.range 0 100000
         , Grid.number "qty" { header = "Quantity", get = .qty, set = \v l -> { l | qty = v } } |> Grid.whole

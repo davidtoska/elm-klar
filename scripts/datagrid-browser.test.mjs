@@ -162,7 +162,7 @@ test('the data grid in a real browser', { timeout: 240000 }, async t => {
     await frames(b);
     const state = await b.evaluate(`(() => {
       const e = document.activeElement;
-      const box = document.getElementById('long-grid').getBoundingClientRect();
+      const box = document.getElementById('long-grid-grid').getBoundingClientRect();
       const head = document.querySelector('#long-grid [role=columnheader]').getBoundingClientRect();
       const r = e.getBoundingClientRect();
       return { role: e.getAttribute('role'), row: e.closest('[role=row]').getAttribute('aria-rowindex'),
@@ -185,14 +185,14 @@ test('the data grid in a real browser', { timeout: 240000 }, async t => {
     const before = await focused(b);
     assert.equal(before.role, 'gridcell');
     assert.ok(before.id, 'the cell has an id');
-    await b.evaluate(`document.getElementById('long-grid').scrollTop = 180000`);
+    await b.evaluate(`document.getElementById('long-grid-grid').scrollTop = 180000`);
     await frames(b);
     await frames(b);
     const state = await b.evaluate(`(() => ({
       same: document.activeElement.id === ${JSON.stringify(before.id)},
       connected: !!document.getElementById(${JSON.stringify(before.id)}),
       tag: document.activeElement.tagName,
-      scrollTop: document.getElementById('long-grid').scrollTop,
+      scrollTop: document.getElementById('long-grid-grid').scrollTop,
       rows: document.querySelectorAll('#long-grid [role=row]').length,
       first: document.querySelector('#long-grid .klar-data-grid__body [role=row]')?.getAttribute('aria-rowindex') }))()`);
     assert.ok(state.scrollTop > 100000, `the box scrolled: ${JSON.stringify(state)}`);

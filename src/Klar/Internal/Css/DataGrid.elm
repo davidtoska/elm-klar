@@ -20,6 +20,43 @@ css =
   min-width: 0;
 }
 
+.klar-data-grid__fresh {
+  display: flex;
+  flex-direction: column;
+  gap: var(--klar-space-1);
+  min-width: 0;
+}
+
+.klar-data-grid__empty {
+  margin: 0;
+  padding: var(--klar-space-4);
+  border: 1px solid var(--klar-border);
+  border-radius: var(--klar-radius);
+  color: var(--klar-text-muted);
+  font-size: var(--klar-text-sm);
+  text-align: center;
+}
+
+.klar-data-grid__skeleton {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--klar-border);
+  border-radius: var(--klar-radius);
+  background: var(--klar-surface);
+}
+
+.klar-data-grid__skeleton-row {
+  display: flex;
+  align-items: center;
+  height: 2.25rem;
+  padding: 0 var(--klar-space-3);
+  border-bottom: 1px solid var(--klar-border-subtle);
+}
+
+.klar-data-grid__skeleton-row:last-child {
+  border-bottom: 0;
+}
+
 .klar-data-grid__table {
   display: grid;
   min-width: 0;

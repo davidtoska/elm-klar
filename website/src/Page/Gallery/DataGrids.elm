@@ -16,6 +16,7 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Money as Money exposing (Money)
+import Klar.Remote as Remote
 import Klar.Select as Select
 import Klar.Settings exposing (Settings)
 import Klar.Text as Text
@@ -196,7 +197,7 @@ attributes settings rows =
     [ Grid.ariaLabel "Price list"
     , Grid.settings settings
     , Grid.rowId Ids.string .sku
-    , Grid.rows rows
+    , Grid.remote (Remote.Loaded rows)
     , Grid.columns
         [ Grid.text "sku" { header = "SKU", get = .sku, set = \value row -> { row | sku = value } }
             |> Grid.readOnly
@@ -228,7 +229,7 @@ longAttributes settings =
     [ Grid.ariaLabel "Long product list"
     , Grid.settings settings
     , Grid.rowId Ids.string .sku
-    , Grid.rows longProducts
+    , Grid.remote (Remote.Loaded longProducts)
     , Grid.virtual
     , Grid.columns
         [ Grid.text "sku" { header = "SKU", get = .sku, set = \value row -> { row | sku = value } }
@@ -351,7 +352,7 @@ attributes rows =
     [ Grid.ariaLabel "Price list"
     , Grid.settings model.settings
     , Grid.rowId Ids.string .sku
-    , Grid.rows rows
+    , Grid.remote (Remote.Loaded rows)
     , Grid.columns
         [ Grid.text "sku" { header = "SKU", get = .sku, set = \\value row -> { row | sku = value } }
             |> Grid.readOnly
@@ -406,7 +407,7 @@ longGridCode =
 Grid.view LongGridMsg
     [ Grid.ariaLabel "Long product list"
     , Grid.rowId Ids.string .sku
-    , Grid.rows model.products -- ten thousand rows
+    , Grid.remote (Remote.Loaded model.products) -- ten thousand rows
     , Grid.virtual
     , Grid.columns
         [ Grid.text "sku" { header = "SKU", get = .sku, set = \\value row -> { row | sku = value } }
