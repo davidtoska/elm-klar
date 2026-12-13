@@ -257,6 +257,86 @@ css =
   font-size: var(--klar-text-sm);
 }
 
+/* A read-only column: a lock after the header and muted text in its cells, so the cue
+   is a shape, not a colour alone (screen readers hear the cells' aria-readonly). The
+   lock keeps to the line of the header's last word; the header wraps as any other. */
+.klar-data-grid__header-end {
+  white-space: nowrap;
+}
+
+.klar-data-grid__read-only-mark {
+  display: inline-flex;
+  margin-inline-start: var(--klar-space-1);
+  vertical-align: middle;
+  color: var(--klar-text-muted);
+}
+
+.klar-data-grid__cell--read-only {
+  color: var(--klar-text-secondary);
+}
+
+/* The save of a row (DataGrid.saves): an icon at the start of the row's first cell, a
+   different shape for each state (a clock, a check mark, a warning mark) and a hidden
+   word, never a colour alone. */
+.klar-data-grid__save-mark {
+  display: inline-flex;
+  margin-inline-end: var(--klar-space-1);
+  vertical-align: middle;
+}
+
+.klar-data-grid__save-mark--saving {
+  color: var(--klar-text-muted);
+}
+
+.klar-data-grid__save-mark--saved {
+  color: var(--klar-success);
+}
+
+.klar-data-grid__save-mark--not-saved {
+  color: var(--klar-danger);
+}
+
+/* the polite line that counts the saves: drawn always, so it takes back the gap of the
+   grid's column while it is empty */
+.klar-data-grid__save-status {
+  color: var(--klar-text-secondary);
+  font-size: var(--klar-text-sm);
+}
+
+.klar-data-grid__save-status:empty {
+  margin-block-start: calc(-1 * var(--klar-space-1));
+}
+
+.klar-data-grid__save-problems {
+  display: flex;
+  flex-direction: column;
+  gap: var(--klar-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--klar-text-sm);
+}
+
+.klar-data-grid__save-problem {
+  display: flex;
+  align-items: center;
+  gap: var(--klar-space-2);
+  padding: var(--klar-space-1) var(--klar-space-2);
+  border: 1px solid var(--klar-danger-border);
+  border-radius: var(--klar-radius);
+  background: var(--klar-danger-subtle);
+}
+
+.klar-data-grid__save-problem > .klar-icon {
+  flex: none;
+  color: var(--klar-danger);
+}
+
+.klar-data-grid__save-text {
+  flex: 1;
+  min-width: 0;
+}
+
 /* A virtual grid (DataGrid.virtual) draws only the rows in view: Elm does the arithmetic
    with rows of exactly --klar-row (36px, DataGrid.rowPx) in a box of 480px (boxPx, in pixels
    and not rem, so the arithmetic holds at any font size), so the rows are one line high and
@@ -310,6 +390,15 @@ css =
   .klar-data-grid__cell--selected {
     background: Highlight;
     color: HighlightText;
+  }
+
+  .klar-data-grid__save-mark,
+  .klar-data-grid__read-only-mark {
+    color: CanvasText;
+  }
+
+  .klar-data-grid__save-problem {
+    border-color: CanvasText;
   }
 }
 """

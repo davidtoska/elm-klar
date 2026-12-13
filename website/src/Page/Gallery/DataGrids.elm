@@ -7,6 +7,7 @@ writes `Grid.changes` into them on "Save" and tells the grid with `Grid.accept`.
 
 -}
 
+import Dict exposing (Dict)
 import Html exposing (Html)
 import Klar
 import Klar.Button as Button
@@ -21,8 +22,10 @@ import Klar.Select as Select
 import Klar.Settings exposing (Settings)
 import Klar.Text as Text
 import Page.Gallery.DataDisplay.Pretend as Pretend
+import Process
 import Showcase.Config as Config
 import Showcase.Doc as Doc
+import Task
 
 
 
@@ -110,6 +113,13 @@ type alias Model =
     , grid : Grid.State String
     , longGrid : Grid.State String
     , saved : Int
+
+    -- the grid that saves row by row: its rows, the save of each row (by SKU) and how
+    -- many times each row was sent (the pretend server fails some first tries)
+    , rowProducts : List Product
+    , rowGrid : Grid.State String
+    , saves : Dict String (Remote.Remote ())
+    , attempts : Dict String Int
     }
 
 
@@ -119,12 +129,24 @@ type Msg
     | Save Settings
     | RevertAll
     | FocusCell String Grid.ColumnId
+    | RowGridMsg Grid.Msg
+    | SaveRows Settings
+    | RetrySave Settings String
+    | RowSaved Settings String (Result Remote.Problem Product)
     | NoOp
 
 
 init : ( Model, Cmd Msg )
 init =
-    ( { products = products, grid = Grid.init "price-list-grid", longGrid = Grid.init "long-grid", saved = 0 }
+    ( { products = products
+      , grid = Grid.init "price-list-grid"
+      , longGrid = Grid.init "long-grid"
+      , saved = 0
+      , rowProducts = List.take 5 products
+      , rowGrid = Grid.init "row-save-grid"
+      , saves = Dict.empty
+      , attempts = Dict.empty
+      }
     , Cmd.none
     )
 
@@ -184,6 +206,58 @@ update msg model =
 
         FocusCell row column ->
             ( model, Klar.focus (Grid.cellId Ids.string model.grid row column) NoOp )
+
+        RowGridMsg inner ->
+            let
+                ( grid, cmd ) =
+                    Grid.update inner model.rowGrid
+            in
+            ( { model | rowGrid = grid }, Cmd.map RowGridMsg cmd )
+
+        SaveRows settings ->
+            -- every edited row is sent on its own; a row whose save is on its way is not
+            -- sent twice, and the saves of the last round are dropped
+            let
+                edited =
+                    Grid.changes (rowAttributes settings model) model.rowGrid
+                        |> List.filter (\change -> not (Dict.get change.id model.saves |> Maybe.map onItsWay |> Maybe.withDefault False))
+            in
+            List.foldl (\change ( m, cmds ) -> sendRow settings change.after ( m, cmds )) ( { model | saves = Dict.filter (\_ save -> onItsWay save) model.saves }, [] ) edited
+                |> Tuple.mapSecond Cmd.batch
+
+        RetrySave settings sku ->
+            -- the grid has moved the focus to the row's first cell; the failure stays on
+            -- screen with its button busy until the answer comes. A row whose edits were
+            -- taken back has nothing left to save
+            case List.filter (\change -> change.id == sku) (Grid.changes (rowAttributes settings model) model.rowGrid) of
+                [] ->
+                    ( { model | saves = Dict.remove sku model.saves }, Cmd.none )
+
+                changes ->
+                    List.foldl (\change ( m, cmds ) -> sendRow settings change.after ( m, cmds )) ( model, [] ) changes
+                        |> Tuple.mapSecond Cmd.batch
+
+        RowSaved settings sku (Ok saved) ->
+            let
+                next =
+                    { model
+                        | saves = Dict.update sku (Maybe.map (\save -> Remote.settle save (Ok ()))) model.saves
+                        , rowProducts =
+                            List.map
+                                (\row ->
+                                    if row.sku == sku then
+                                        saved
+
+                                    else
+                                        row
+                                )
+                                model.rowProducts
+                    }
+            in
+            ( { next | rowGrid = Grid.accept (rowAttributes settings next) next.rowGrid }, Cmd.none )
+
+        RowSaved _ sku (Err problem) ->
+            ( { model | saves = Dict.update sku (Maybe.map (\save -> Remote.settle save (Err problem))) model.saves }, Cmd.none )
 
         NoOp ->
             ( model, Cmd.none )
@@ -251,6 +325,55 @@ attributes settings rows =
             , get = .status >> Just
             , set = \value row -> { row | status = Maybe.withDefault row.status value }
             }
+        ]
+    ]
+
+
+{-| Sends one row to the pretend server: its save starts (`Remote.refresh`) and the
+answer comes after a moment. The first try of SKU-1002 and SKU-1004 fails, as a busy
+server would; Try again succeeds.
+-}
+onItsWay : Remote.Remote () -> Bool
+onItsWay save =
+    Remote.isLoading save || Remote.isRefreshing save
+
+
+sendRow : Settings -> Product -> ( Model, List (Cmd Msg) ) -> ( Model, List (Cmd Msg) )
+sendRow settings row ( model, cmds ) =
+    let
+        attempt =
+            Dict.get row.sku model.attempts |> Maybe.withDefault 0 |> (+) 1
+
+        answer =
+            if attempt == 1 && List.member row.sku [ "SKU-1002", "SKU-1004" ] then
+                Err (Remote.problem Remote.server |> Remote.withTitle "The warehouse system is busy" |> Remote.withDetail "Try again in a moment.")
+
+            else
+                Ok row
+    in
+    ( { model
+        | saves = Dict.update row.sku (Maybe.withDefault Remote.NotAsked >> Remote.refresh >> Just) model.saves
+        , attempts = Dict.insert row.sku attempt model.attempts
+      }
+    , (Process.sleep 1200 |> Task.perform (\_ -> RowSaved settings row.sku answer)) :: cmds
+    )
+
+
+rowAttributes : Settings -> Model -> List (Grid.Attribute String Product Msg)
+rowAttributes settings model =
+    [ Grid.ariaLabel "Price list saved row by row"
+    , Grid.settings settings
+    , Grid.rowId Ids.string .sku
+    , Grid.remote (Remote.Loaded model.rowProducts)
+    , Grid.saves (\sku -> Dict.get sku model.saves |> Maybe.withDefault Remote.NotAsked)
+    , Grid.onRetrySave (RetrySave settings)
+    , Grid.columns
+        [ Grid.text skuColumn { header = "SKU", get = .sku, set = \value row -> { row | sku = value } }
+            |> Grid.readOnly
+        , Grid.text nameColumn { header = "Product", get = .name, set = \value row -> { row | name = value } }
+            |> Grid.required
+        , Grid.money Money.nok priceColumn { header = "Price (NOK)", get = .price, set = \value row -> { row | price = value } }
+            |> Grid.required
         ]
     ]
 
@@ -361,6 +484,67 @@ view playground settings _ model =
             ]
         , Doc.configuredSection playground
             [ "DataGrid" ]
+            "Saving row by row"
+            "Each edited row is sent on its own, and the grid shows how each save stands: a clock while saving, a check mark when saved, a warning mark when not saved, each with a word for screen readers. A row that was not saved is listed under the grid with the server's message and Try again, which moves the focus to the row; a polite status line counts the rows, and says the saved ones once the last answer is in. Here the pretend server turns down the first try of SKU-1002 and SKU-1004."
+            [ Doc.configuredExample playground
+                [ "DataGrid" ]
+                { title = "Row saves"
+                , description = Just "Grid.saves takes a Remote () per row id: start a save with Remote.refresh, end it with Remote.settle. Grid.onRetrySave is the message of Try again."
+                , code = Just rowSaveCode
+                }
+                (Layout.stack [ Layout.gap 3 ]
+                    [ Grid.view RowGridMsg (rowAttributes settings model) model.rowGrid
+                    , Layout.row [ Layout.gap 2, Layout.wrap ]
+                        [ Button.view
+                            [ Button.primary
+                            , Button.disabled (not (Grid.canSave (rowAttributes settings model) model.rowGrid) || List.isEmpty (Grid.changes (rowAttributes settings model) model.rowGrid))
+                            , Button.onClick (SaveRows settings)
+                            ]
+                            "Save rows"
+                        ]
+                    ]
+                )
+            , Doc.configuredExample playground
+                [ "DataGrid" ]
+                { title = "Each state"
+                , description = Just "Loading (saving), Loaded () (saved), Failed with a retryable problem (Try again) and Failed with a conflict (no Try again: the same request would fail the same way)."
+                , code = Just "Grid.saves\n    (\\sku ->\n        Dict.get sku model.saves\n            |> Maybe.withDefault Remote.NotAsked\n    )\nGrid.onRetrySave RetrySave"
+                }
+                (Grid.view (\_ -> NoOp)
+                    [ Grid.ariaLabel "Price list, each save state"
+                    , Grid.settings settings
+                    , Grid.rowId Ids.string .sku
+                    , Grid.remote (Remote.Loaded (List.take 4 products))
+                    , Grid.saves
+                        (\sku ->
+                            case sku of
+                                "SKU-1001" ->
+                                    Remote.Loading
+
+                                "SKU-1002" ->
+                                    Remote.Loaded ()
+
+                                "SKU-1003" ->
+                                    Remote.Failed (Remote.problem Remote.network)
+
+                                "SKU-1004" ->
+                                    Remote.Failed (Remote.problem Remote.conflict |> Remote.withDetail "Someone else changed the price. Reload the row and edit it again.")
+
+                                _ ->
+                                    Remote.NotAsked
+                        )
+                    , Grid.onRetrySave (\_ -> NoOp)
+                    , Grid.columns
+                        [ Grid.text skuColumn { header = "SKU", get = .sku, set = \value row -> { row | sku = value } }
+                            |> Grid.readOnly
+                        , Grid.text nameColumn { header = "Product", get = .name, set = \value row -> { row | name = value } }
+                        ]
+                    ]
+                    (Grid.init "save-states-grid")
+                )
+            ]
+        , Doc.configuredSection playground
+            [ "DataGrid" ]
             "States"
             "The grid draws what the Remote says: a skeleton while loading, the error with Try again (sent as onRetry) when the request failed, a message when there are no rows, and the rows dimmed and busy while they are refreshed. What the user typed stays in the grid through all of them."
             [ Doc.configuredExample playground
@@ -405,8 +589,9 @@ view playground settings _ model =
             ""
             [ Layout.stack [ Layout.gap 2 ]
                 [ Text.paragraph "On a cell: the arrows move, Home and End go to the first and last cell of the row, Mod+Arrow to the edge of the grid, Mod+Home and Mod+End to the first and last cell, PageUp and PageDown ten rows."
-                , Text.paragraph "Enter or F2 (or a double click) edits the cell's text; a printable key starts with that key; Backspace starts with an empty text; Delete empties the cell at once. Read-only cells do not edit."
-                , Text.paragraph "Shift+Arrow extends a range of cells from the cell where it started, and so does Shift+click; Mod+A selects every cell. Escape, a plain arrow, a plain click or editing ends the range."
+                , Text.paragraph "Enter or F2 (or a double click) edits the cell's text; a printable key starts with that key; Backspace starts with an empty text; Delete empties the cell at once. Read-only cells (a lock in their column's header) do not edit, and the status line says why (\"SKU is read-only.\")."
+                , Text.paragraph "Shift+Arrow extends a range of cells from the cell where it started, and so does Shift+click; Mod+A selects every cell; Shift+Space selects the row. Escape, a plain arrow, a plain click or editing ends the range."
+                , Text.paragraph "Mod+D fills down: the top row of the range is written into the rows below it (a cell alone takes the row above). Mod+R fills right from the left column the same way. Read-only cells are skipped and counted (\"Filled 4 of 6 cells\"), and a fill is one undo step."
                 , Text.paragraph "Mod+C copies the range (or the cell) as tab-separated text, Mod+X cuts it (the editable cells are emptied), and Mod+V pastes from the focused cell or the top left cell of the range; one pasted value fills the range. Read-only cells and cells beyond the grid are skipped, and the status line says how many cells were pasted. Delete or Backspace on a range empties it. Each is one undo step (Mod+Z)."
                 , Text.paragraph "While editing: Enter keeps the text and moves down (Shift+Enter up), Tab keeps it and moves right (Shift+Tab left), Escape puts back the text the cell had when editing started. Leaving the text box with the pointer keeps the text."
                 ]
@@ -507,6 +692,62 @@ RevertAll ->
 -- a problem: bring the user to the cell
 FocusCell row column ->
     ( model, Klar.focus (Grid.cellId Ids.string model.grid row column) NoOp )"""
+
+
+rowSaveCode : String
+rowSaveCode =
+    """-- model: saves : Dict String (Remote ()), by SKU, beside grid and products
+type Msg
+    = GridMsg Grid.Msg
+    | SaveRows
+    | RetrySave String
+    | RowSaved String (Result Remote.Problem Product)
+
+-- in the grid's attributes
+, Grid.saves (\\sku -> Dict.get sku model.saves |> Maybe.withDefault Remote.NotAsked)
+, Grid.onRetrySave RetrySave
+
+SaveRows ->
+    let
+        -- a row whose save is on its way is not sent twice
+        onItsWay save =
+            Remote.isLoading save || Remote.isRefreshing save
+
+        edited =
+            Grid.changes (attributes model) model.grid
+                |> List.filter (\\change -> not (Dict.get change.id model.saves |> Maybe.map onItsWay |> Maybe.withDefault False))
+    in
+    -- a new save starts afresh: only the saves on their way are kept
+    ( { model | saves = List.foldl (\\change -> Dict.insert change.id Remote.Loading) (Dict.filter (\\_ save -> onItsWay save) model.saves) edited }
+    , Cmd.batch (List.map (\\change -> saveRow change.after) edited)
+    )
+
+RetrySave sku ->
+    -- the grid has moved the focus to the row's first cell
+    case List.filter (\\change -> change.id == sku) (Grid.changes (attributes model) model.grid) of
+        [] ->
+            -- the old values were typed back: nothing is left to save
+            ( { model | saves = Dict.remove sku model.saves }, Cmd.none )
+
+        edited ->
+            ( { model | saves = Dict.update sku (Maybe.map Remote.refresh) model.saves }
+            , Cmd.batch (List.map (\\change -> saveRow change.after) edited)
+            )
+
+RowSaved sku (Ok saved) ->
+    let
+        next =
+            { model
+                | saves = Dict.update sku (Maybe.map (\\save -> Remote.settle save (Ok ()))) model.saves
+                , products = List.map (\\p -> if p.sku == sku then saved else p) model.products
+            }
+    in
+    -- the row holds the saved values now: the grid forgets its typed text
+    ( { next | grid = Grid.accept (attributes next) next.grid }, Cmd.none )
+
+RowSaved sku (Err problem) ->
+    -- the server's message as Remote.withDetail; the typed text stays
+    ( { model | saves = Dict.update sku (Maybe.map (\\save -> Remote.settle save (Err problem))) model.saves }, Cmd.none )"""
 
 
 longGridCode : String

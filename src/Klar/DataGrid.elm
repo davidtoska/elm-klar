@@ -5,6 +5,7 @@ module Klar.DataGrid exposing
     , Attribute, rowId, remote, onRetry, columns, virtual, ariaLabel, settings
     , Column, ColumnId, columnId, columnName, text, number, money, date, choice, readOnly, required, range, whole
     , changes, Change, problems, Problem, canSave, accept
+    , saves, onRetrySave
     , cellId, inputId, focus, focusAfterRemoval
     )
 
@@ -132,6 +133,76 @@ listed by `problems` and left out of `after`.
 @docs changes, Change, problems, Problem, canSave, accept
 
 
+## Saving row by row
+
+An application that sends each edited row to the server on its own tells the grid how
+each save stands with `saves`: a [Klar.Remote](Klar-Remote) `()` per row id. The row's
+first cell shows it (a clock while saving, a check mark when saved, a warning mark
+when not saved, each with a word for screen readers), a polite status line counts the
+rows, and a row that was not saved is listed under the grid with the server's problem
+(the first cell's description) and a "Try again" button that sends `onRetrySave`.
+
+    -- model: { saves : Dict String (Remote ()) } (by SKU), beside grid and products
+    SaveClicked ->
+        let
+            -- a row whose save is on its way is not sent twice
+            onItsWay save =
+                Remote.isLoading save || Remote.isRefreshing save
+
+            edited =
+                Grid.changes (gridAttributes model) model.grid
+                    |> List.filter (\change -> not (Dict.get change.id model.saves |> Maybe.map onItsWay |> Maybe.withDefault False))
+        in
+        -- a new save starts afresh: only the saves on their way are kept
+        ( { model | saves = List.foldl (\change -> Dict.insert change.id Remote.Loading) (Dict.filter (\_ save -> onItsWay save) model.saves) edited }
+        , Cmd.batch (List.map (\change -> saveProduct change.after) edited)
+        )
+
+    RetrySave sku ->
+        -- the grid has moved the focus to the row's first cell
+        case List.filter (\change -> change.id == sku) (Grid.changes (gridAttributes model) model.grid) of
+            [] ->
+                -- the user typed the old values back: nothing is left to save
+                ( { model | saves = Dict.remove sku model.saves }, Cmd.none )
+
+            edited ->
+                ( { model | saves = Dict.update sku (Maybe.map Remote.refresh) model.saves }
+                , Cmd.batch (List.map (\change -> saveProduct change.after) edited)
+                )
+
+    ProductSaved sku (Ok saved) ->
+        -- the row now holds the saved values: forget its typed text
+        let
+            next =
+                { model
+                    | saves = Dict.update sku (Maybe.map (\save -> Remote.settle save (Ok ()))) model.saves
+                    , products = Remote.map (List.map (\p -> if p.sku == sku then saved else p)) model.products
+                }
+        in
+        ( { next | grid = Grid.accept (gridAttributes next) next.grid }, Cmd.none )
+
+    ProductSaved sku (Err problem) ->
+        -- problem : Klar.Remote.Problem, with the server's message as its detail
+        ( { model | saves = Dict.update sku (Maybe.map (\save -> Remote.settle save (Err problem))) model.saves }, Cmd.none )
+
+    -- in gridAttributes:
+    , Grid.saves (\sku -> Dict.get sku model.saves |> Maybe.withDefault Remote.NotAsked)
+    , Grid.onRetrySave RetrySave
+
+The typed text stays in the grid until `accept`, so a row that was not saved keeps
+what the user typed; editing it again and saving sends it again. A saved row that is
+edited again shows its "changed" marks and no longer "saved". Drop the saves of the
+last round (`Dict.remove`, or back to `NotAsked`) when a new save starts, as
+`SaveClicked` does, so "saved" and the count speak of the latest save. `accept`
+forgets the undo history, so with rows saved one by one each answer ends what can be
+undone.
+
+"Try again" moves the focus to the row's first cell and sends `onRetrySave`, so the
+focus is not lost when the line goes away after the save succeeds.
+
+@docs saves, onRetrySave
+
+
 # Focus
 
 @docs cellId, inputId, focus, focusAfterRemoval
@@ -206,11 +277,13 @@ import Html.Attributes as Attr
 import Html.Keyed as Keyed
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
+import Klar.Button as Button
 import Klar.Calendar.Parse as Parse
 import Klar.DataGrid.Chunks as Chunks
 import Klar.Date exposing (Date)
 import Klar.ErrorState as ErrorState
 import Klar.Format as Format
+import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
@@ -1001,6 +1074,8 @@ type alias Config id row msg =
     , settings : Settings
     , today : Maybe Date
     , virtual : Bool
+    , saves : Maybe (id -> Remote ())
+    , onRetrySave : Maybe (id -> msg)
     }
 
 
@@ -1009,6 +1084,8 @@ defaults =
     { rowKey = \index _ -> String.fromInt index
     , toId = Nothing
     , remote = Remote.Loading
+    , saves = Nothing
+    , onRetrySave = Nothing
     , onRetry = Nothing
     , columns = []
     , ariaLabel = ""
@@ -1729,6 +1806,111 @@ acceptRows config s =
     State { s | typed = List.foldl forget kept (keyed config), past = [], future = [], said = Nothing }
 
 
+{-| The save of each row, for an application that saves rows one by one: the same
+[Klar.Remote](Klar-Remote) vocabulary as the rows themselves, with `()` for "the
+server took it". Give the grid a function from a row id to its save; a row whose save
+is `NotAsked` (the default for every row) shows nothing.
+
+  - `Loading`, or `Remote.refresh` of an earlier save: **saving**. The row's first cell
+    shows a clock and says "(saving)" to a screen reader.
+  - `Loaded ()` (and a fresh `Kept`): **saved**, a check mark and "(saved)", while the
+    row has no typed text that differs from it (a saved row edited again shows only
+    its "changed" marks).
+  - `Failed problem` (and a `Kept` whose last save failed, as `Remote.settle` leaves an
+    `Err` after an earlier success): **not saved**. The first cell shows a warning mark
+    and is described (`aria-describedby`) by a line under the grid that names the row
+    and the problem's `Remote.title` and `Remote.detail` (the server's message, from
+    `Remote.withDetail`), with a "Try again" button (named "Try again: Hammer", the
+    row's first column) that moves the focus to the row's first cell and sends
+    `onRetrySave`. It is left out when `Remote.isRetryable` says the same request would
+    fail the same way, as a conflict or a validation problem. `Remote.refresh` of the
+    failure keeps the line, with its button busy, while the row is sent again.
+
+A polite status line under the grid counts the rows: "Saving 2 rows", "1 row not
+saved", "Saved 3 rows" (the saved rows only once nothing is saving, so a batch is
+announced as it starts and when it ends, not at each answer). The grid keeps no copy:
+start a save with `Remote.refresh` (or `Loading`), end it with `Remote.settle`, and
+call `accept` when a row's values come back, as for a save of the whole grid. Drop a
+row's save (`NotAsked`) when it no longer matters, at the latest when the next save
+starts.
+
+-}
+saves : (id -> Remote ()) -> Attribute id row msg
+saves saveOf =
+    Attribute (\config -> { config | saves = Just saveOf })
+
+
+{-| The message of "Try again" on a row that was not saved (see `saves`), with the
+row's id. Without it a failed row shows its problem and no button.
+-}
+onRetrySave : (id -> msg) -> Attribute id row msg
+onRetrySave toMsg =
+    Attribute (\config -> { config | onRetrySave = Just toMsg })
+
+
+{-| Where a row's save stands, read from its `Remote ()` (see `saves`).
+-}
+type RowSave
+    = Saving
+    | Saved
+    | NotSaved { problem : Remote.Problem, retrying : Bool }
+
+
+rowSaveOf : Remote () -> Maybe RowSave
+rowSaveOf save =
+    case save of
+        Remote.NotAsked ->
+            Nothing
+
+        Remote.Loading ->
+            Just Saving
+
+        Remote.Loaded () ->
+            Just Saved
+
+        Remote.Failed problem ->
+            Just (NotSaved { problem = problem, retrying = Remote.isRefreshing save })
+
+        Remote.Kept _ ->
+            case Remote.staleProblem save of
+                Just problem ->
+                    Just (NotSaved { problem = problem, retrying = Remote.isRefreshing save })
+
+                Nothing ->
+                    if Remote.isRefreshing save then
+                        Just Saving
+
+                    else
+                        Just Saved
+
+
+{-| The save a row shows, with the row's id: none without `saves` or `rowId`. A row
+that was saved and has typed text again (`edited`: a cell whose text differs from the
+row) shows no "saved", which would say the opposite of its "changed" marks.
+-}
+shownSave : Config id row msg -> Bool -> row -> Maybe ( id, RowSave )
+shownSave config edited row =
+    case ( config.saves, config.toId ) of
+        ( Just saveOf, Just toId ) ->
+            let
+                id =
+                    toId row
+            in
+            case rowSaveOf (saveOf id) of
+                Just Saved ->
+                    if edited then
+                        Nothing
+
+                    else
+                        Just ( id, Saved )
+
+                other ->
+                    Maybe.map (Tuple.pair id) other
+
+        _ ->
+            Nothing
+
+
 
 -- IDS
 
@@ -1886,8 +2068,12 @@ view toMsg attributes (State s) =
         config =
             configure attributes
 
+        -- the rows with their keys, worked out once per view
+        rows =
+            keyed config
+
         keys =
-            List.map Tuple.first (keyed config)
+            List.map Tuple.first rows
 
         columnIds =
             List.map columnKey config.columns
@@ -1950,7 +2136,7 @@ view toMsg attributes (State s) =
             selectedRange s keys columnIds
 
         rowArray =
-            Array.fromList (List.map Tuple.second (keyed config))
+            Array.fromList (List.map Tuple.second rows)
 
         columnArray =
             Array.fromList config.columns
@@ -1963,8 +2149,57 @@ view toMsg attributes (State s) =
                 _ ->
                     ""
 
+        -- one pass over every row: the cells that need attention and the rows' saves
+        -- (counted for the status lines, and the failed ones listed under the grid)
+        tally =
+            List.foldl
+                (\( key, row ) t ->
+                    let
+                        edited =
+                            editedCells config s key row
+
+                        problemsHere =
+                            List.length (List.filter (\e -> isErr e.verdict) edited)
+
+                        counted =
+                            { t | problems = t.problems + problemsHere, index = t.index + 1 }
+                    in
+                    case shownSave config (not (List.isEmpty edited)) row of
+                        Just ( _, Saving ) ->
+                            { counted | saving = t.saving + 1 }
+
+                        Just ( _, Saved ) ->
+                            { counted | saved = t.saved + 1 }
+
+                        Just ( id, NotSaved f ) ->
+                            { counted
+                                | saving =
+                                    t.saving
+                                        + (if f.retrying then
+                                            1
+
+                                           else
+                                            0
+                                          )
+                                , failed =
+                                    t.failed
+                                        + (if f.retrying then
+                                            0
+
+                                           else
+                                            1
+                                          )
+                                , failures = { key = key, id = id, row = row, index = t.index, problem = f.problem, retrying = f.retrying } :: t.failures
+                            }
+
+                        Nothing ->
+                            counted
+                )
+                { problems = 0, saving = 0, saved = 0, failed = 0, failures = [], index = 0 }
+                rows
+
         problemCount =
-            List.foldl (\( key, row ) n -> n + List.length (List.filter (\e -> isErr e.verdict) (editedCells config s key row))) 0 (keyed config)
+            tally.problems
     in
     Freshness.region s.id
         [ Internal.cls [ "klar-data-grid" ] ]
@@ -1979,13 +2214,14 @@ view toMsg attributes (State s) =
                 -- no rows: the header stays (the grid keeps its Tab stop) and a line says so
                 [ fresh config
                     freshness
-                    (viewTable env config (bodyLayout drawn stop keys rowCount) rowCount colCount
+                    (viewTable env config (Array.fromList rows) (bodyLayout drawn stop keys rowCount) rowCount colCount
                         :: (if List.isEmpty loaded then
                                 [ viewEmpty config ]
 
                             else
                                 []
                            )
+                        ++ [ viewSaveProblems env config (List.reverse tally.failures) ]
                     )
                 ]
 
@@ -2004,7 +2240,9 @@ view toMsg attributes (State s) =
             _ ->
                 [ viewSkeleton config ]
          )
-            ++ [ viewStatus config s.said problemCount ]
+            ++ [ viewStatus config s.said problemCount
+               , viewSaveStatus config tally
+               ]
         )
 
 
@@ -2066,6 +2304,200 @@ viewStatus config said problemCount =
                     }
                 )
         ]
+
+
+{-| The polite line that counts the rows' saves (`saves`): "Saving 2 rows. 1 row not
+saved." Always drawn (empty without saves), so a change of its text is announced. A
+failed row sent again counts as saving. The saved rows are counted only when nothing
+is saving: while a batch of rows comes back one by one the line only counts down
+("Saving 3 rows"), and "Saved 10 rows" is said once, at the end.
+-}
+viewSaveStatus : Config id row msg -> { a | saving : Int, failed : Int, saved : Int } -> Html msg
+viewSaveStatus config { saving, failed, saved } =
+    let
+        part n words =
+            if n == 0 then
+                Nothing
+
+            else
+                Just (Locale.pick config.locale (words (String.fromInt n) (n == 1)))
+
+        rows one many isOne =
+            if isOne then
+                one
+
+            else
+                many
+
+        parts =
+            List.filterMap identity
+                [ part saving (\n isOne -> { en = "Saving " ++ n ++ rows " row" " rows" isOne, nb = "Lagrer " ++ n ++ rows " rad" " rader" isOne })
+                , part failed (\n isOne -> { en = n ++ rows " row" " rows" isOne ++ " not saved", nb = n ++ rows " rad" " rader" isOne ++ " ikke lagret" })
+                , part
+                    (if saving > 0 then
+                        0
+
+                     else
+                        saved
+                    )
+                    (\n isOne -> { en = "Saved " ++ n ++ rows " row" " rows" isOne, nb = "Lagret " ++ n ++ rows " rad" " rader" isOne })
+                ]
+    in
+    Html.div [ Internal.cls [ "klar-data-grid__save-status" ], Attr.attribute "role" "status" ]
+        [ Html.text
+            (if List.isEmpty parts then
+                ""
+
+             else
+                String.join ". " parts ++ "."
+            )
+        ]
+
+
+{-| The rows that were not saved, under the grid: each names its row and the problem
+(the description of the row's first cell) and has "Try again" when `onRetrySave` is
+given and the problem is retryable. Not a live region (the status line counts).
+
+Try again sends two messages: the button's own click is the application's
+`onRetrySave`, and the click bubbles to the line, whose handler (only for a click on
+the button, and not while it is busy) sends the grid's `Moved` to the row's first cell.
+So the focus goes to the row at once, and is not lost when the line goes away after a
+successful save. The grid's `update` cannot send the application's message (it has no
+`msg`), and `Msg` holds no functions, so the bubbling click is the way to send both.
+
+-}
+viewSaveProblems : Env msg -> Config id row msg -> List { key : String, id : id, row : row, index : Int, problem : Remote.Problem, retrying : Bool } -> Html msg
+viewSaveProblems env config failed =
+    let
+        gridId =
+            env.state.id
+
+        item f =
+            let
+                buttonId =
+                    saveDomId gridId f.key ++ "_-_retry"
+
+                rowName =
+                    rowNameOf config f.key f.row
+
+                -- the click on the button, or on its label or icon inside it
+                -- (every element has an id, "" when it has none, so each level is read)
+                idAt path =
+                    Decode.oneOf [ Decode.at (path ++ [ "id" ]) Decode.string, Decode.succeed "" ]
+
+                onButton =
+                    Decode.map3 (\a b c -> List.member buttonId [ a, b, c ])
+                        (idAt [ "target" ])
+                        (idAt [ "target", "parentElement" ])
+                        (idAt [ "target", "parentElement", "parentElement" ])
+                        |> Decode.andThen
+                            (\clicked ->
+                                case ( clicked, target env f.index 0 ) of
+                                    ( True, Just t ) ->
+                                        Decode.succeed (env.toMsg (Moved t))
+
+                                    _ ->
+                                        Decode.fail "not the button"
+                            )
+
+                retry =
+                    case ( config.onRetrySave, Remote.isRetryable f.problem ) of
+                        ( Just toMsg, True ) ->
+                            Just toMsg
+
+                        _ ->
+                            Nothing
+            in
+            ( f.key
+            , Html.li
+                [ Internal.cls [ "klar-data-grid__save-problem" ]
+                , case retry of
+                    Just _ ->
+                        Internal.attrIf (not f.retrying) (Event.on "click" onButton)
+
+                    Nothing ->
+                        Internal.attrIf False (Event.on "click" onButton)
+                ]
+                [ Icon.view Icon.errorCircle
+                , Html.span [ Internal.cls [ "klar-data-grid__save-text" ], Attr.id (saveDomId gridId f.key) ] [ Html.text (saveProblemText config f.key f.row f.problem) ]
+                , case retry of
+                    Just toMsg ->
+                        Button.view
+                            [ Button.small
+                            , Button.secondary
+                            , Button.id buttonId
+                            , Button.loading f.retrying
+                            , Button.onClick (toMsg f.id)
+
+                            -- the buttons of several rows are told apart by name
+                            , Button.ariaLabel (Locale.pick config.locale { en = "Try again: ", nb = "Prøv igjen: " } ++ rowName)
+                            , Button.htmlAttrs [ Attr.attribute "aria-describedby" (saveDomId gridId f.key) ]
+                            ]
+                            (Locale.pick config.locale { en = "Try again", nb = "Prøv igjen" })
+
+                    Nothing ->
+                        Html.text ""
+                ]
+            )
+    in
+    if List.isEmpty failed then
+        Html.text ""
+
+    else
+        Keyed.ul
+            [ Internal.cls [ "klar-data-grid__save-problems" ]
+            , Attr.attribute "aria-label" (Locale.pick config.locale { en = "Rows not saved", nb = "Rader som ikke er lagret" })
+            ]
+            (List.map item failed)
+
+
+{-| "Hammer: not saved. Something went wrong on our side. The server hit an internal
+error ...": the row, then the problem's title and detail.
+-}
+saveProblemText : Config id row msg -> String -> row -> Remote.Problem -> String
+saveProblemText config key row problem =
+    let
+        sentence words =
+            if List.any (\end -> String.endsWith end words) [ ".", "!", "?" ] then
+                words
+
+            else
+                words ++ "."
+    in
+    [ rowNameOf config key row ++ ":"
+    , Locale.pick config.locale { en = "not saved.", nb = "ikke lagret." }
+    , sentence (Remote.title config.locale problem)
+    , Maybe.withDefault "" (Remote.detail config.locale problem)
+    ]
+        |> List.filter (\words -> words /= "" && words /= ".")
+        |> String.join " "
+
+
+{-| The DOM id of the line that says why a row was not saved (`viewSaveProblems`).
+-}
+saveDomId : String -> String -> String
+saveDomId gridId key =
+    gridId ++ "_-_save_-_" ++ Internal.sanitizeId key
+
+
+{-| A row named for the user: the text of its first column, else its key.
+-}
+rowNameOf : Config id row msg -> String -> row -> String
+rowNameOf config key row =
+    case config.columns of
+        (Column firstColumn) :: _ ->
+            let
+                shown =
+                    shownOf config.locale firstColumn row
+            in
+            if shown == "" then
+                key
+
+            else
+                shown
+
+        [] ->
+            key
 
 
 {-| "Undone: Price of Hammer": the row is named by the text of its first column. A
@@ -2207,19 +2639,11 @@ stepText config { undone, cell, scope } =
             headerOf config cell.column
 
         rowName =
-            case ( config.columns, List.filter (\( k, _ ) -> k == cell.row) (keyed config) ) of
-                ( (Column firstColumn) :: _, ( _, row ) :: _ ) ->
-                    let
-                        shown =
-                            shownOf config.locale firstColumn row
-                    in
-                    if shown == "" then
-                        cell.row
+            case List.filter (\( k, _ ) -> k == cell.row) (keyed config) of
+                ( _, row ) :: _ ->
+                    rowNameOf config cell.row row
 
-                    else
-                        shown
-
-                _ ->
+                [] ->
                     cell.row
 
         what =
@@ -2278,8 +2702,8 @@ isErr result =
             False
 
 
-viewTable : Env msg -> Config id row msg -> Chunks.Layout -> Int -> Int -> Html msg
-viewTable env config layout rowCount colCount =
+viewTable : Env msg -> Config id row msg -> Array ( String, row ) -> Chunks.Layout -> Int -> Int -> Html msg
+viewTable env config rows layout rowCount colCount =
     let
         noRowId =
             case config.toId of
@@ -2323,7 +2747,30 @@ viewTable env config layout rowCount colCount =
                             -- a grid with no cell keeps a Tab stop on its first header
                             , Internal.attrIf (env.stop == Nothing && ci == 0) (Attr.tabindex 0)
                             ]
-                            [ Html.text c.header ]
+                            (if c.editable then
+                                [ Html.text c.header ]
+
+                             else
+                                -- a lock, a shape and not a colour alone; screen readers hear
+                                -- "read only" from the cells' aria-readonly, so the header
+                                -- has no hidden word of its own (it would be said twice). The
+                                -- lock stays on the line of the header's last word.
+                                let
+                                    ( leading, lastWord ) =
+                                        case List.head (List.reverse (String.indexes " " c.header)) of
+                                            Just at ->
+                                                ( String.left (at + 1) c.header, String.dropLeft (at + 1) c.header )
+
+                                            Nothing ->
+                                                ( "", c.header )
+                                in
+                                [ Html.text leading
+                                , Html.span [ Internal.cls [ "klar-data-grid__header-end" ] ]
+                                    [ Html.text lastWord
+                                    , Html.span [ Internal.cls [ "klar-data-grid__read-only-mark" ] ] [ Icon.sized Icon.Small Icon.lock ]
+                                    ]
+                                ]
+                            )
                     )
                     config.columns
                 )
@@ -2332,7 +2779,7 @@ viewTable env config layout rowCount colCount =
             [ Internal.cls [ "klar-data-grid__body" ], Attr.attribute "role" "rowgroup" ]
             (let
                 all =
-                    Array.fromList (keyed config)
+                    rows
 
                 -- a row, or (outside the window, in the chunk of the Tab stop's row) its
                 -- room; keyed by the row either way, so a room the window reaches is
@@ -2354,7 +2801,16 @@ viewTable env config layout rowCount colCount =
                                     , Attr.attribute "role" "row"
                                     , Attr.attribute "aria-rowindex" (String.fromInt (ri + 2))
                                     ]
-                                    (List.indexedMap (viewCell env ri key row) config.columns)
+                                    -- the row's save is read for drawn rows only
+                                    (List.indexedMap
+                                        (viewCell env
+                                            ri
+                                            key
+                                            row
+                                            (shownSave config (not (List.isEmpty (editedCells config env.state key row))) row |> Maybe.map Tuple.second)
+                                        )
+                                        config.columns
+                                    )
                                 )
 
                             else
@@ -2732,8 +3188,8 @@ first keys columnIds =
     Maybe.map2 Tuple.pair (List.head keys) (List.head columnIds)
 
 
-viewCell : Env msg -> Int -> String -> row -> Int -> Column row -> Html msg
-viewCell env ri key row ci (Column c) =
+viewCell : Env msg -> Int -> String -> row -> Maybe RowSave -> Int -> Column row -> Html msg
+viewCell env ri key row shownRowSave ci (Column c) =
     let
         s =
             env.state
@@ -2821,12 +3277,60 @@ viewCell env ri key row ci (Column c) =
                 Nothing ->
                     Html.text ""
 
-        invalidAttributes =
-            if problem /= Nothing then
-                [ Attr.attribute "aria-invalid" "true", Attr.attribute "aria-describedby" problemId ]
+        -- the row's save, marked on its first cell: an icon, a hidden word and, when it
+        -- was not saved, the line under the grid that says why as its description
+        rowSave =
+            if ci == 0 then
+                shownRowSave
 
             else
-                []
+                Nothing
+
+        saveMarkId =
+            domId ++ "_-_save"
+
+        saveWhy =
+            case rowSave of
+                Just (NotSaved _) ->
+                    [ saveDomId s.id key ]
+
+                _ ->
+                    []
+
+        saveMark =
+            case rowSave of
+                Just save ->
+                    let
+                        ( modifier, icon, word ) =
+                            case save of
+                                Saving ->
+                                    ( "saving", Icon.clock, { en = "saving", nb = "lagrer" } )
+
+                                Saved ->
+                                    ( "saved", Icon.checkCircle, { en = "saved", nb = "lagret" } )
+
+                                NotSaved _ ->
+                                    ( "not-saved", Icon.errorCircle, { en = "not saved", nb = "ikke lagret" } )
+                    in
+                    { icon = [ Html.span [ Internal.cls [ "klar-data-grid__save-mark", "klar-data-grid__save-mark--" ++ modifier ] ] [ Icon.view icon ] ]
+                    , word = Html.span [ Internal.cls [ "klar-sr-only" ], Attr.id saveMarkId, Internal.attrIf here (Attr.attribute "aria-hidden" "true") ] [ Html.text (" (" ++ Locale.pick env.locale word ++ ")") ]
+                    , ids = saveMarkId :: saveWhy
+                    }
+
+                Nothing ->
+                    { icon = [], word = Html.text "", ids = [] }
+
+        describedBy =
+            List.filterMap identity [ Maybe.map (\_ -> problemId) problem ] ++ saveWhy
+
+        invalidAttributes =
+            Internal.attrIf (problem /= Nothing) (Attr.attribute "aria-invalid" "true")
+                :: (if List.isEmpty describedBy then
+                        []
+
+                    else
+                        [ Attr.attribute "aria-describedby" (String.join " " describedBy) ]
+                   )
     in
     Html.div
         ([ Internal.cls
@@ -2851,6 +3355,11 @@ viewCell env ri key row ci (Column c) =
 
               else
                 ""
+            , if c.editable then
+                ""
+
+              else
+                "klar-data-grid__cell--read-only"
             , if selected then
                 "klar-data-grid__cell--selected"
 
@@ -2921,42 +3430,48 @@ viewCell env ri key row ci (Column c) =
             ]
 
          else
-            [ -- in the focused cell the clipboard box speaks for the cell (its value is the
-              -- text, its description the changed mark and the problem), so they are read once
-              if here then
-                Html.span [ Attr.attribute "aria-hidden" "true" ] [ Html.text shown ]
+            -- the save mark comes first only when there is one: the cell's first child is
+            -- its text otherwise
+            saveMark.icon
+                ++ [ -- in the focused cell the clipboard box speaks for the cell (its value
+                     -- is the text, its description the changed mark, the problem and the
+                     -- row's save), so they are read once
+                     if here then
+                        Html.span [ Attr.attribute "aria-hidden" "true" ] [ Html.text shown ]
 
-              else
-                Html.text shown
-            , if changed then
-                Html.span [ Internal.cls [ "klar-sr-only" ], Attr.id changedId, Internal.attrIf here (Attr.attribute "aria-hidden" "true") ] [ Html.text (" (" ++ env.changedText ++ ")") ]
+                     else
+                        Html.text shown
+                   , if changed then
+                        Html.span [ Internal.cls [ "klar-sr-only" ], Attr.id changedId, Internal.attrIf here (Attr.attribute "aria-hidden" "true") ] [ Html.text (" (" ++ env.changedText ++ ")") ]
 
-              else
-                Html.text ""
-            , problemView
-            , if here then
-                viewProxy env
-                    ri
-                    ci
-                    key
-                    (Column c)
-                    { shown = shown
-                    , own = own
-                    , described =
-                        List.filterMap identity
-                            [ if changed then
-                                Just changedId
+                     else
+                        Html.text ""
+                   , saveMark.word
+                   , problemView
+                   , if here then
+                        viewProxy env
+                            ri
+                            ci
+                            key
+                            (Column c)
+                            { shown = shown
+                            , own = own
+                            , described =
+                                List.filterMap identity
+                                    [ if changed then
+                                        Just changedId
 
-                              else
-                                Nothing
-                            , Maybe.map (\_ -> problemId) problem
-                            ]
-                    , invalid = problem /= Nothing
-                    }
+                                      else
+                                        Nothing
+                                    , Maybe.map (\_ -> problemId) problem
+                                    ]
+                                    ++ saveMark.ids
+                            , invalid = problem /= Nothing
+                            }
 
-              else
-                Html.text ""
-            ]
+                     else
+                        Html.text ""
+                   ]
         )
 
 

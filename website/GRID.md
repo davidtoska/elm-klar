@@ -65,6 +65,52 @@ The grid is for typing into cells. One way for each job.
    the arrows belong to the text box. Keys of an input method composition are left alone.
 6. **Dates are typed in slice 1** (ISO and the order of the language); the picker popup
    comes in slice 2. Money has one currency per column.
+7. **A save per row is the application's, shown by the grid.** An application that sends
+   each edited row on its own tells the grid how each save stands with
+   `Grid.saves : (id -> Remote ()) -> Attribute`, the `Klar.Remote` vocabulary of the rows
+   themselves (`Loading` or `Remote.refresh`: saving; `Loaded ()`: saved; `Failed` or a
+   `Kept` whose last save failed: not saved), and `Grid.onRetrySave : (id -> msg)` for its
+   "Try again" (the shape of `Tree.onRetryChildren`). The grid keeps no copy and needs no
+   new state; `accept` still forgets the typed text a saved row now holds.
+
+## Keys added after slice 4
+
+- **Mod+D / Mod+R** fill down / right: the top row (left column) of the range is written
+  into the rest of it; a range of one row (or a lone cell) takes the row above (the column
+  to the left). Read-only cells are skipped and counted ("Filled 4 of 6 cells"), one undo
+  step. The key is the grid's while a cell has focus (no browser bookmark or reload).
+- **Shift+Space** selects the row; the focus goes to its first cell.
+- A key that would edit a **read-only** cell says why in the status line ("SKU is read-only.").
+
+## Row saves
+
+The first cell of a row with a save shows it: a clock (saving), a check mark (saved) or
+a warning mark (not saved), each with a hidden word ("(saving)", "(saved)", "(not
+saved)"), so the state is a shape and a word, never a colour alone. A row that was not
+saved is listed under the grid: the row's name (its first column), the problem's title
+and detail (the server's message) and a "Try again" button named by its row ("Try
+again: Hammer"), left out when `Remote.isRetryable` says the request would fail the
+same way. That line is the `aria-describedby` of the row's first cell (of the clipboard
+box when the cell has the focus). Try again moves the focus to the row's first cell and
+sends `onRetrySave`: the button's click is the application's message and bubbles to the
+line, whose handler sends the grid's own move (the grid's `update` has no `msg`, and
+`Msg` holds no functions). So the focus is not lost when the line goes away after the
+save succeeds. `Remote.refresh` of a failed save keeps the line with its button busy.
+
+A saved row that is edited again shows only its "changed" marks, not "saved". A second
+always-drawn polite status line counts the rows ("Saving 2 rows. 1 row not saved."); the
+saved rows are counted only once nothing is saving ("Saved 10 rows."), so a batch is
+announced when it starts and when it ends, not at each answer. The grid's own status
+line stays for its own announcements, as `role=status` reads a whole line again on
+every change. The application drops the saves of the last round when a new save
+starts, and does not send a row whose save is still on its way. `accept` forgets the
+undo history, so with rows saved one by one each answer ends what can be undone.
+
+## Read-only columns
+
+The header of a read-only column has a lock on the line of its last word (no hidden
+word: the cells' `aria-readonly` says it, and saying it in the header too would make a
+screen reader say it twice); its cells have muted text and `aria-readonly`.
 
 ## Accessibility
 
@@ -123,5 +169,6 @@ rule 8 (one way, `label`/`ariaLabel`, `onChange`).
   (ARIA, message, bubble, status line); tests in both languages.
 - S4: date and choice columns; 10 000-row window (only the drawn rows in the DOM,
   Ctrl+End draws the last row); price-list example on the website; generated docs.
-- Later: ranges, copy and paste as tab-separated text, fill down, undo with `Klar.History`,
-  a date picker, pinned columns.
+- Since built: ranges, copy and paste as tab-separated text, undo, fill down and right
+  (Mod+D, Mod+R), Shift+Space, row saves (`saves`, `onRetrySave`), the read-only marker.
+- Later: a date picker, pinned columns, a drag fill handle, Mod+Space for a column.
