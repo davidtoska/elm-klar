@@ -20,6 +20,7 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
+import Klar.MarkdownEditor as MarkdownEditor
 import Klar.MultiSelect as MultiSelect
 import Klar.NumberInput as NumberInput
 import Klar.Remote as Remote
@@ -76,6 +77,7 @@ type alias Customer =
     , minimumOrder : Maybe Float
     , shipsTo : List CountryId
     , notes : Maybe String
+    , packing : Maybe String
     }
 
 
@@ -165,6 +167,7 @@ savedCustomer =
     , minimumOrder = Just 500
     , shipsTo = [ CountryId "no", CountryId "se" ]
     , notes = Just "Deliver to the back door."
+    , packing = Just "## Packing\n\n- Pack **fragile** items on top\n- One pallet per order"
     }
 
 
@@ -264,6 +267,7 @@ type alias Fields =
     , minimumOrder : Form.Field (Maybe Float)
     , shipsTo : Form.Field (List CountryId)
     , notes : Form.Field String
+    , packing : Form.Field String
     }
 
 
@@ -291,6 +295,7 @@ form =
         |> Spec.with (Spec.number "Minimum order")
         |> Spec.with (Spec.choices countryIds "Ships to" |> Spec.atLeast 1)
         |> Spec.with (Spec.text "Notes" |> Spec.rules [ Validate.maxLength 500 ])
+        |> Spec.with (Spec.text "Packing instructions" |> Spec.hint "Markdown. The warehouse reads this on every order." |> Spec.rules [ Validate.maxLength 2000 ])
         |> Spec.step Review "Review"
         |> Spec.build
 
@@ -334,6 +339,7 @@ fill c =
         >> Form.set f.minimumOrder c.minimumOrder
         >> Form.set f.shipsTo c.shipsTo
         >> Form.set f.notes (Maybe.withDefault "" c.notes)
+        >> Form.set f.packing (Maybe.withDefault "" c.packing)
 
 
 fillContact : Contact -> ContactFields -> Form.State Step -> Form.State Step
@@ -628,6 +634,7 @@ viewDelivery playground v =
                 , Form.numberInput v f.minimumOrder (Options.klarNumberInput playground (List.concat [ Config.keep playground "NumberInput" "prefixText" (NumberInput.prefixText "NOK"), Config.keep playground "NumberInput" "grouped" NumberInput.grouped ]))
                 , FormLayout.fullRow (Form.multiSelect v f.shipsTo (Remote.Loaded countryOptions) [])
                 , FormLayout.fullRow (Form.textArea v f.notes (Options.klarTextArea playground (List.concat [ Config.keep playground "TextArea" "rows" (TextArea.rows 3) ])))
+                , FormLayout.fullRow (Form.markdownEditor v f.packing [ MarkdownEditor.rows 8, MarkdownEditor.maxLength 2000 ])
                 ]
             ]
         ]
