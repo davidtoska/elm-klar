@@ -190,6 +190,7 @@ type View msg
         , anchor : Maybe String
         , hidden : Set String
         , submitting : Bool
+        , askedNote : String
         }
 
 
@@ -204,6 +205,7 @@ type alias Listed =
 type Origin
     = FromRule
     | FromServer
+    | FromAwaiting
     | FromOutside
 
 
@@ -1462,6 +1464,7 @@ init (Form form) =
         , baseline = Dict.map (\_ slot -> stable (rawOf slot)) slots
         , touched = Set.empty
         , server = Dict.empty
+        , asked = Dict.empty
         , outside = []
         , current = 0
         , attempted = Set.empty
@@ -1644,6 +1647,7 @@ fillRows ((Field field) as handle) fill items (State data) =
                                     |> Dict.insert field.key (SRows { order = ids, next = next + List.length items })
                             , touched = Set.filter (not << under) data.touched
                             , server = Dict.filter (\key _ -> not (under key)) data.server
+                            , asked = Dict.filter (\key _ -> not (under key)) data.asked
                         }
             in
             List.map2 fill items (rowFields handle emptied)
@@ -1712,6 +1716,7 @@ revert (Form form) (State data) =
             | slots = rebuild data.baseline data.slots (form.defsAt form.prefix)
             , touched = Set.empty
             , server = Dict.empty
+            , asked = Dict.empty
             , attempted = Set.empty
             , submission = Submission.reset data.submission
             , submitted = Nothing
@@ -2062,16 +2067,25 @@ updateReady declared msg ((State data) as current) =
 
 {-| Puts the new slot in place. When the value changed, the field is touched
 and its server problem is dropped (also when the old value is typed again: the
-server said no to a value the user has since changed).
+server said no to a value the user has since changed). A question to the server
+(`awaiting`) goes only when the value it was about changed: a trailing space does
+not change the text the form saves.
 -}
 moved : String -> Slot -> Slot -> State step -> State step
 moved key before after (State data) =
     let
         next =
             { data | slots = Dict.insert key after data.slots }
+
+        asked =
+            if askedKey (rawOf before) == askedKey (rawOf after) then
+                next.asked
+
+            else
+                Dict.remove key next.asked
     in
     if stable (rawOf before) /= stable (rawOf after) then
-        State { next | touched = touchedBy after key next.touched, server = Dict.remove key next.server, submission = Submission.edited key next.submission }
+        State { next | touched = touchedBy after key next.touched, server = Dict.remove key next.server, asked = asked, submission = Submission.edited key next.submission }
 
     else
         State next
@@ -2194,6 +2208,7 @@ removeRowFrom declared key id (State data) =
                             |> Dict.insert key (SRows { group | order = remaining })
                     , touched = Set.filter (not << under) data.touched
                     , server = Dict.filter (\k _ -> not (under k)) data.server
+                    , asked = Dict.filter (\k _ -> not (under k)) data.asked
                     , rowNotes = Dict.insert key (RowRemoved (position + 1)) data.rowNotes
                 }
             , focusOn target
@@ -2412,6 +2427,23 @@ diagnose locale ((Form form) as declared) data defs =
                             |> Maybe.map (\message -> { field = def.key, target = entryOf def, label = def.label, message = message, step = def.step, origin = FromServer })
                     )
 
+        -- a refusal is the server's answer for this very value; a question still open holds Save back
+        asked =
+            defs
+                |> List.filter visible
+                |> List.filterMap
+                    (\def ->
+                        case liveAsked def.key data of
+                            Just (Refused _ message) ->
+                                Just { field = def.key, target = entryOf def, label = def.label, message = message, step = def.step, origin = FromServer }
+
+                            Just (Awaiting _) ->
+                                Just { field = def.key, target = entryOf def, label = def.label, message = FormText.stillAwaitingText locale, step = def.step, origin = FromAwaiting }
+
+                            Nothing ->
+                                Nothing
+                    )
+
         fromOutside =
             data.outside
                 |> List.map
@@ -2424,6 +2456,7 @@ diagnose locale ((Form form) as declared) data defs =
         ++ bounded
         ++ live
         ++ server
+        ++ asked
         ++ (submissionProblems data defs
                 |> List.map
                     (\d ->
@@ -2706,8 +2739,9 @@ standing found defs =
 
 
 {-| A rule's problem shows once the field was left or edited, a server problem
-always (until its field is edited), and a problem from outside once its step was
-tried.
+always (until its field is edited), and a problem from outside or a check that is
+still running once its step was tried (the field itself says "Checking ..." in its
+hint, never as an error).
 -}
 isShown : Data -> Diagnosis -> Bool
 isShown data d =
@@ -2717,6 +2751,9 @@ isShown data d =
 
         FromServer ->
             True
+
+        FromAwaiting ->
+            Set.member d.step data.attempted
 
         FromOutside ->
             Set.member d.step data.attempted
@@ -2887,6 +2924,90 @@ rejected found ((Form form) as declared) (State data) =
     ( State (revealSteps (allSteps declared) defs landed)
     , FormLayout.focusSummary form.prefix NoOp
     )
+
+
+{-| The value a question to the server is about: the value the form will save,
+so a text is trimmed as `Spec.text` trims it ("alice " is asked as "alice").
+-}
+askedKey : Raw -> Raw
+askedKey raw =
+    case stable raw of
+        RText typed ->
+            RText (String.trim typed)
+
+        other ->
+            other
+
+
+{-| The open question or the refusal of a field while the field holds the value
+it was about; one for a value the user has since changed (or `set` over) counts
+as none until that value comes back.
+-}
+liveAsked : String -> Data -> Maybe Asked
+liveAsked key data =
+    let
+        about found =
+            case found of
+                Awaiting raw ->
+                    raw
+
+                Refused raw _ ->
+                    raw
+    in
+    Dict.get key data.asked
+        |> Maybe.andThen
+            (\found ->
+                if Just (about found) == Maybe.map askedKey (lookup key data) then
+                    Just found
+
+                else
+                    Nothing
+            )
+
+
+{-| Marks the field's current value as asked about; see Klar.Form.awaiting. Text
+that is no value yet (a number that does not parse) is not asked about.
+-}
+awaiting : Field c -> State step -> State step
+awaiting (Field field) (State data) =
+    case Maybe.map askedKey (lookup field.key data) of
+        Just RUnreadable ->
+            State data
+
+        Just raw ->
+            State { data | asked = Dict.insert field.key (Awaiting raw) data.asked }
+
+        Nothing ->
+            State data
+
+
+{-| Settles the question about one value; see Klar.Form.answered. The question
+asked about that value is settled whatever the field holds now, so that it does
+not come back unanswered when the value does; an answer about a value that was
+neither asked about nor is in the field changes nothing.
+-}
+answered : Field c -> c -> Result String () -> State step -> State step
+answered (Field field) value result (State data) =
+    let
+        raw =
+            askedKey (field.toRaw value)
+
+        wasAsked =
+            Dict.get field.key data.asked == Just (Awaiting raw)
+
+        isNow =
+            Maybe.map askedKey (lookup field.key data) == Just raw
+    in
+    if wasAsked || isNow then
+        case result of
+            Ok () ->
+                State { data | asked = Dict.remove field.key data.asked }
+
+            Err message ->
+                State { data | asked = Dict.insert field.key (Refused raw message) data.asked }
+
+    else
+        State data
 
 
 reveal : Form step fields values -> State step -> ( State step, Cmd Msg )
@@ -3212,7 +3333,19 @@ bind locale toMsg ((Form form) as declared) (State data) =
         drawn =
             defs
                 |> List.filter (\def -> not (Set.member def.key hidden))
-                |> List.map (\def -> { def | required = def.required || Set.member def.key wanted })
+                |> List.map
+                    (\def ->
+                        { def
+                            | required = def.required || Set.member def.key wanted
+                            , hint =
+                                case liveAsked def.key data of
+                                    Just (Awaiting _) ->
+                                        Just (FormText.awaitingText locale)
+
+                                    _ ->
+                                        def.hint
+                        }
+                    )
 
         found =
             diagnose locale declared data defs
@@ -3226,7 +3359,9 @@ bind locale toMsg ((Form form) as declared) (State data) =
                 |> List.foldr (\d all -> Dict.insert d.field d all) Dict.empty
 
         byField =
-            Dict.map (\_ d -> d.message) winners
+            winners
+                |> Dict.filter (\_ d -> d.origin /= FromAwaiting)
+                |> Dict.map (\_ d -> d.message)
 
         ofFields =
             defs
@@ -3286,6 +3421,21 @@ bind locale toMsg ((Form form) as declared) (State data) =
                 Nothing
         , hidden = hidden
         , submitting = Submission.status data.submission == FormLayout.Submitting
+        , askedNote =
+            drawn
+                |> List.filterMap
+                    (\def ->
+                        case liveAsked def.key data of
+                            Just (Awaiting _) ->
+                                Just (FormText.awaitingNote locale def.label)
+
+                            Just (Refused _ message) ->
+                                Just (def.label ++ ": " ++ message)
+
+                            Nothing ->
+                                Nothing
+                    )
+                |> String.join " "
         }
 
 
@@ -4123,8 +4273,25 @@ stepKeys (View view) children =
         children
 
 
+{-| The summary and, always drawn after it, the form's polite status line, which
+says what the server is being asked and what it refused (`awaiting`, `answered`).
+The wrapper is `display: contents`, so the form's layout sees only the summary.
+-}
 summary : View msg -> Html msg
-summary (View view) =
+summary ((View view) as bound) =
+    Html.div [ Internal.cls [ "klar-form-status-slot" ] ]
+        [ problemSummary bound
+        , Html.p
+            [ Internal.cls [ "klar-sr-only" ]
+            , Attr.id (view.prefix ++ "-asked")
+            , Attr.attribute "role" "status"
+            ]
+            [ Html.text view.askedNote ]
+        ]
+
+
+problemSummary : View msg -> Html msg
+problemSummary (View view) =
     if List.isEmpty view.listed then
         case view.anchor of
             Just label ->

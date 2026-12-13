@@ -1488,10 +1488,14 @@ css =
   border-top: 1px solid var(--klar-border);
 }
 
-.klar-form-section:first-child {
+.klar-form-section:first-child,
+.klar-form-status-slot:first-child:not(:has(> :not(.klar-sr-only))) + .klar-form-section {
   padding-top: 0;
   border-top: 0;
 }
+
+/* Form.summary: the summary and the form's sr-only status line; only the summary takes part in the layout */
+.klar-form-status-slot { display: contents; }
 
 @media (min-width: 880px) {
   .klar-form-section {

@@ -28,6 +28,7 @@ import Klar.TextInput as TextInput
 import Klar.Validate as Validate
 import Page.Gallery.FormModel.Options as OptionStates
 import Page.Gallery.FormModel.Terms as Terms
+import Page.Gallery.FormModel.UserName as UserName
 import Page.Gallery.FormModel.Wizard as Wizard
 import Showcase.Config as Config
 import Showcase.Doc as Doc
@@ -241,6 +242,7 @@ type alias Model =
     , wizard : Wizard.Model
     , terms : Terms.Model
     , options : OptionStates.Model
+    , userName : UserName.Model
     }
 
 
@@ -252,11 +254,12 @@ type Msg
     | WizardMsg Wizard.Msg
     | TermsMsg Terms.Msg
     | OptionsMsg OptionStates.Msg
+    | UserNameMsg UserName.Msg
 
 
 init : ( Model, Cmd Msg )
 init =
-    ( { form = Form.init form, saved = Nothing, wizard = Wizard.init, terms = Terms.init, options = OptionStates.init }, Cmd.none )
+    ( { form = Form.init form, saved = Nothing, wizard = Wizard.init, terms = Terms.init, options = OptionStates.init, userName = UserName.init }, Cmd.none )
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -273,6 +276,10 @@ update msg model =
         OptionsMsg inner ->
             OptionStates.update inner model.options
                 |> Tuple.mapBoth (\options -> { model | options = options }) (Cmd.map OptionsMsg)
+
+        UserNameMsg inner ->
+            UserName.update inner model.userName
+                |> Tuple.mapBoth (\userName -> { model | userName = userName }) (Cmd.map UserNameMsg)
 
         FormMsg inner ->
             Form.update form inner model.form |> Tuple.mapBoth (\s -> { model | form = s }) (Cmd.map FormMsg)
@@ -412,6 +419,17 @@ view playground locale model =
                 , code = Just termsCode
                 }
                 (Html.map TermsMsg (Terms.view playground locale model.terms))
+            ]
+        , Doc.configuredSection playground
+            [ "Form", "Form.Spec" ]
+            "Asking the server while the user types"
+            "A user name must be free, and only the server knows. The application sends the request when the name changes and tells the form with Form.awaiting (the field's hint says “Checking ...”) and Form.answered (the answer, for the name it was about). Type aurora and wait; type quickly past it (the answer about the older text is dropped); press Create account while the question is open (the form refuses and says the name is still being checked; this page remembers the press and creates the account when the name turns out free)."
+            [ Doc.example
+                { title = "A user name that must be free"
+                , description = Just "The library sends nothing: the request is the application's, here a pause of 800 ms."
+                , code = Just UserName.code
+                }
+                (Html.map UserNameMsg (UserName.view locale model.userName))
             ]
         , Doc.configuredSection playground
             [ "Form", "Form.Spec", "Select", "MultiSelect", "Remote" ]

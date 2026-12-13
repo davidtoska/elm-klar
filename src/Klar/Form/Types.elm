@@ -49,6 +49,7 @@ type alias Data =
     , baseline : Dict String Raw
     , touched : Set String
     , server : Dict String String
+    , asked : Dict String Asked
     , outside : List Outside
     , current : Int
     , attempted : Set Int
@@ -67,6 +68,16 @@ type RowNote
     = RowAdded Int
     | RowRemoved Int
     | RowMoved Int
+
+
+{-| A question the application asks the server about one field (`Form.awaiting`,
+`Form.answered`), with the value it was for (text trimmed, as `Spec.text` saves
+it). It counts only while the field holds that value, so an answer that comes
+after the user typed on is never shown for the new text.
+-}
+type Asked
+    = Awaiting Raw
+    | Refused Raw String
 
 
 type alias Outside =

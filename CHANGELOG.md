@@ -17,17 +17,18 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
 - Actions, feedback, inputs, choosing (Select, MultiSelect, Autocomplete, TreeSelect,
   Cascader, Transfer, VirtualList), overlays (Modal, Drawer, Popover, Tooltip,
   CommandPalette), navigation (AppShell, SideNav, Menubar, Tabs, Stepper), structure,
-  Sortable, Splitter and Kanban.
+  Sortable, Splitter and Kanban (with columns that load and fail on their own).
 - Dates and time: Date, DatePicker, DateRangePicker, TimePicker, DateTimePicker,
   Calendar, Recurrence and RecurrencePicker.
 - `Klar.TimeGrid`: a day, work week or week of hours with events placed by their time and
-  optional resource columns; create, move and resize by keyboard or pointer, overlap
+  optional resource columns, and a month of events with multi-day bars and "+n more"; create, move and resize by keyboard or pointer, overlap
   layout, remote states and a typed `Change` the application applies.
 - Exact money: Money, MoneyInput and Budget.
 - Text and change: Markdown, MarkdownEditor, Diff, Compare, AuditLog,
   ConflictResolver, CodeBlock and CommentThread.
-- Charts: line, bar, combo, scatter, heat map, donut and sparkline; a time axis and
-  keyboard walking of points.
+- Charts: line, bar, combo, scatter, heat map, donut and sparkline; a time axis,
+  keyboard walking of points, series told apart by marker shape, and lines of many
+  thousand points drawn from buckets that keep every peak.
 - Review, rules, AI and workflow: PermissionMatrix, ApprovalFlow, Rule, RuleBuilder,
   FilterBar, SavedViews, AiReview, AiChat, Workflow (with Engine and Codec),
   WorkflowNode, WorkflowBuilder, WorkflowRun, StateMachine and UploadQueue.
@@ -39,14 +40,15 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   `Table.virtual`, `Table.serverScroll` (millions of server rows) and saved views.
 - ServerList (server paging, filters and saved views, reply tickets), Pagination and
   a virtual Tree.
-- `Klar.DataGrid`: editable cells, range selection, copy, cut, paste and clear,
-  undo and redo, and virtual scrolling.
+- `Klar.DataGrid`: editable cells, range selection by keyboard or mouse drag, Tab and
+  Enter inside a range, copy, cut, paste and clear, fill down and right, per-row save
+  states, undo and redo, tap to edit on touch, and virtual scrolling.
 
 ### Forms
 
 - Form with Form.Spec, Layout, Submission and Check; Field and Validate. One
   submission lifecycle (`Form.submit` and `finish`), stable row keys and server
-  problems mapped by `Spec.serverKey`. MaskedInput, QuantityInput, TagInput and FileDrop.
+  problems mapped by `Spec.serverKey`, and server checks of a value while it is typed. MaskedInput, QuantityInput, TagInput and FileDrop.
 - Remote and RemoteView: data kept across loading, failure and refresh, with every
   state shown in the gallery.
 

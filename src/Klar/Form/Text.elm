@@ -1,5 +1,7 @@
 module Klar.Form.Text exposing
-    ( formatNumber
+    ( awaitingNote
+    , awaitingText
+    , formatNumber
     , indexOf
     , latestProblem
     , nextAfter
@@ -7,6 +9,7 @@ module Klar.Form.Text exposing
     , rowLabel
     , rowPrefix
     , slug
+    , stillAwaitingText
     , uniqueLocal
     , writtenAmount
     )
@@ -144,3 +147,27 @@ indexOf wanted list =
 requiredText : Locale -> String
 requiredText locale =
     Locale.pick locale { nb = "Må fylles ut", en = "Required" }
+
+
+{-| The hint of a field while the server is asked about its value (`Form.awaiting`).
+-}
+awaitingText : Locale -> String
+awaitingText locale =
+    Locale.pick locale { nb = "Kontrollerer ...", en = "Checking ..." }
+
+
+{-| The form's status line while the server is asked about a field's value.
+-}
+awaitingNote : Locale -> String -> String
+awaitingNote locale label =
+    Locale.pick locale { nb = "Kontrollerer " ++ label ++ " ...", en = "Checking " ++ label ++ " ..." }
+
+
+{-| The problem of a field whose answer has not come when the user saves.
+-}
+stillAwaitingText : Locale -> String
+stillAwaitingText locale =
+    Locale.pick locale
+        { nb = "Kontrolleres fortsatt. Prøv igjen om et øyeblikk."
+        , en = "Still being checked. Try again in a moment."
+        }
