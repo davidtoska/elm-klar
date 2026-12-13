@@ -9,7 +9,6 @@ module Klar.TimeGrid.Core exposing
     , EventAttribute(..)
     , Extra
     , Finished
-    , Gesture(..)
     , Grab
     , GrabMsg(..)
     , LayoutMsg(..)
@@ -20,6 +19,7 @@ module Klar.TimeGrid.Core exposing
     , Placement(..)
     , Point
     , Press
+    , Sample
     , Selection
     , SlotMsg(..)
     , Spot
@@ -40,6 +40,7 @@ module Klar.TimeGrid.Core exposing
     , gridId
     , helpId
     , init
+    , liveText
     , noteText
     , reveal
     , rootId
@@ -88,11 +89,13 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme exposing (Tone)
+import Klar.TimeGrid.Drag as Drag
 import Klar.TimeGrid.Grab as Grab
 import Klar.TimeGrid.Layout as Layout
 import Klar.TimeGrid.Slots as Slots
 import Klar.TimeGrid.Span as Span exposing (Span)
 import Klar.TimeGrid.Wall as Wall
+import Process
 import Task
 import Time
 
@@ -201,45 +204,31 @@ type alias Grab =
 
 
 {-| The pointer gesture: nothing, pressed (under the 4 px threshold or waiting for the
-long press), or dragging with the pointer at `x`, `y`.
+long press), or dragging with the pointer at `at` and where it would land (`target`,
+`Nothing` when the pressed column is gone). See `Klar.TimeGrid.Drag`.
 -}
 type Drag
     = Idle
     | Pressed Press
-    | Dragging { press : Press, at : Point }
+    | Dragging { press : Press, at : Sample, target : Maybe Drag.Target }
 
 
-{-| A pointer position in CSS pixels (`clientX`, `clientY`).
+{-| A position in CSS pixels.
 -}
 type alias Point =
-    { x : Float, y : Float }
+    Drag.Point
 
 
-{-| What a press knows, decoded in the view: what it does, the pointer type (`"mouse"`,
-`"touch"`, `"pen"`), where it was, the cell under it, the size of a column and of a
-slot in pixels, the event's place (move and resize), and what turns a position back
-into a moment (the columns, the slot length and the zone).
+{-| A pointer event: the pointer in the window, the body's scroll, the buttons down.
+-}
+type alias Sample =
+    Drag.Sample
+
+
+{-| What a press knows, decoded in the view (`Klar.TimeGrid.Drag.Press`).
 -}
 type alias Press =
-    { gesture : Gesture
-    , pointer : String
-    , at : Point
-    , cell : Cell
-    , columnWidth : Float
-    , slotHeight : Float
-    , place : Maybe Place
-    , columns : List Column
-    , slot : Int
-    , zone : Time.Zone
-    }
-
-
-{-| What a press does: create in empty slots, move an event, resize an event's end.
--}
-type Gesture
-    = Creating
-    | Moving String
-    | Resizing String
+    Drag.Press
 
 
 {-| What the live region says about the last step. The text is made in `noteText`.
@@ -339,13 +328,15 @@ type GrabMsg
 
 
 {-| The pointer (S5): a press, the long-press timer of a counter, a move and a
-release over the window layer, and a cancel (Escape, or a release outside the window).
+release over the body (and the window layer during a mouse drag), the body scrolled
+under a drag, and a cancel (Escape, `pointercancel`).
 -}
 type DragMsg
     = DragPress Press
     | DragLongPress Int
-    | DragMove Point
-    | DragRelease Point
+    | DragMove Sample
+    | DragRelease Sample
+    | DragScroll Point
     | DragCancel
 
 
@@ -497,7 +488,8 @@ updateSlots msg model =
         SlotCancel ->
             case model.selection of
                 Just _ ->
-                    ( { model | selection = Nothing, note = NoteSelectionCancelled }, Cmd.none )
+                    -- also a pointer drag that is creating it
+                    ( { model | selection = Nothing, drag = Idle, note = NoteSelectionCancelled }, Cmd.none )
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -580,30 +572,164 @@ leaveGrab model =
             ( model, Cmd.none )
 
 
-{-| S5 fills the branches marked "S5".
+{-| The pointer, with the rules of `Klar.TimeGrid.Drag`. A press takes the place of
+a keyboard grab. While a drag creates, its selection is the state's `selection`, so
+the cells draw it as the keyboard's does. A drop that lands where the event already
+is, or a release before the drag started, finishes nothing; a real drop finishes a
+`Change` (focusing a moved event again, as the keyboard does) and is announced.
 -}
 updateDrag : DragMsg -> Model -> ( Model, Cmd Msg )
 updateDrag msg model =
     case msg of
-        DragPress _ ->
-            -- S5
-            ( model, Cmd.none )
+        DragPress press ->
+            let
+                timer =
+                    model.dragTimer + 1
+            in
+            ( { model | drag = Pressed press, dragTimer = timer, grab = Nothing }
+            , if Drag.waitsForLongPress press then
+                Process.sleep Drag.longPressMs |> Task.perform (\_ -> DragMsg (DragLongPress timer))
 
-        DragLongPress _ ->
-            -- S5
-            ( model, Cmd.none )
+              else
+                Cmd.none
+            )
 
-        DragMove _ ->
-            -- S5
-            ( model, Cmd.none )
+        DragLongPress timer ->
+            case model.drag of
+                Pressed press ->
+                    if timer == model.dragTimer && Drag.waitsForLongPress press then
+                        ( lift press press.at model, Cmd.none )
 
-        DragRelease _ ->
-            -- S5
-            ( model, Cmd.none )
+                    else
+                        ( model, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        DragMove sample ->
+            case model.drag of
+                Pressed press ->
+                    if press.pointer == "mouse" && sample.buttons == 0 then
+                        -- the button was let go where the grid could not see it
+                        ( { model | drag = Idle }, Cmd.none )
+
+                    else if Drag.passed press sample then
+                        if Drag.waitsForLongPress press then
+                            -- a finger that moves before the long press scrolls
+                            ( { model | drag = Idle }, Cmd.none )
+
+                        else
+                            ( lift press sample model, Cmd.none )
+
+                    else
+                        ( model, Cmd.none )
+
+                Dragging d ->
+                    if d.press.pointer == "mouse" && sample.buttons == 0 then
+                        ( cancelDrag model, Cmd.none )
+
+                    else
+                        ( lift d.press sample model, Cmd.none )
+
+                Idle ->
+                    ( model, Cmd.none )
+
+        DragScroll scroll ->
+            case model.drag of
+                Dragging d ->
+                    let
+                        at =
+                            d.at
+                    in
+                    ( lift d.press { at | scroll = scroll } model, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        DragRelease sample ->
+            case model.drag of
+                Dragging d ->
+                    dropDrag d.press (Drag.target d.press sample) { model | drag = Idle }
+
+                _ ->
+                    ( { model | drag = Idle }, Cmd.none )
 
         DragCancel ->
-            -- S5
-            ( { model | drag = Idle }, Cmd.none )
+            ( cancelDrag model, Cmd.none )
+
+
+{-| The drag with the pointer at a sample: where it would land, and for create the
+selection the cells draw.
+-}
+lift : Press -> Sample -> Model -> Model
+lift press sample model =
+    let
+        target =
+            Drag.target press sample
+    in
+    { model
+        | drag = Dragging { press = press, at = sample, target = target }
+        , selection =
+            case target of
+                Just (Drag.Selecting selection) ->
+                    Just selection
+
+                _ ->
+                    model.selection
+        , note = Quiet
+    }
+
+
+dropDrag : Press -> Maybe Drag.Target -> Model -> ( Model, Cmd Msg )
+dropDrag press target model =
+    case ( press.gesture, target ) of
+        ( Drag.Creating, Just (Drag.Selecting selection) ) ->
+            ( finish { event = Nothing, when = TimedAt (Drag.when press (Drag.Selecting selection)), resource = selection.anchor.resource }
+                { model | selection = Nothing, cell = Just selection.end, surface = Slots, note = NoteCreated }
+            , Cmd.none
+            )
+
+        ( Drag.Moving key, Just (Drag.Placing place) ) ->
+            dropPlace press key place model
+
+        ( Drag.Resizing key, Just (Drag.Placing place) ) ->
+            dropPlace press key place model
+
+        ( Drag.Creating, _ ) ->
+            ( { model | selection = Nothing }, Cmd.none )
+
+        _ ->
+            ( model, Cmd.none )
+
+
+dropPlace : Press -> String -> Place -> Model -> ( Model, Cmd Msg )
+dropPlace press key place model =
+    if Just place == press.place then
+        ( model, Cmd.none )
+
+    else
+        ( finish { event = Just key, when = TimedAt (Drag.when press (Drag.Placing place)), resource = place.resource }
+            { model | event = Just key, surface = Events, note = NoteDropped }
+        , Internal.focusFirst [ eventDomId model.id key, model.id ] NoOp
+        )
+
+
+{-| Ends a pointer gesture without a change: a drag that was creating takes its
+selection with it, and a drag that had started says it was cancelled.
+-}
+cancelDrag : Model -> Model
+cancelDrag model =
+    case model.drag of
+        Dragging d ->
+            case d.press.gesture of
+                Drag.Creating ->
+                    { model | drag = Idle, selection = Nothing, note = NoteSelectionCancelled }
+
+                _ ->
+                    { model | drag = Idle, note = NoteGrabCancelled }
+
+        _ ->
+            { model | drag = Idle }
 
 
 updateLayout : LayoutMsg -> Model -> ( Model, Cmd Msg )
@@ -1074,6 +1200,34 @@ eventTabStop context model =
 
         Nothing ->
             List.head keys
+
+
+{-| What the root's live region says, given the state of the events in words
+(`""` for data, else "Loading events", the failure, "No events in this period"):
+a step of a gesture alone (the keyboard's steps come one after the other, and the
+events cannot change state under a gesture without saying so in their own notice);
+otherwise the period just shown, if it moved, and then the state of its events, so a
+new page that loads, fails or is empty is said together with the dates it shows.
+-}
+liveText : Locale -> Settings -> Model -> String -> String
+liveText locale settings model remote =
+    let
+        note =
+            noteText locale settings model
+    in
+    case model.note of
+        Quiet ->
+            remote
+
+        NotePeriod ->
+            String.trim (note ++ " " ++ remote)
+
+        _ ->
+            if note == "" then
+                remote
+
+            else
+                note
 
 
 {-| What the live region says about the last step, or `""`. Each slice writes the

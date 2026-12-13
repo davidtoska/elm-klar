@@ -59,6 +59,57 @@ css =
   min-inline-size: calc(var(--klar-time-grid-gutter-w) + var(--klar-time-grid-columns) * var(--klar-time-grid-column-min-w));
 }
 .klar-time-grid__canvas > * { grid-area: 1 / 1; min-inline-size: 0; }
+/* a press may become a drag: no text selection, no callout on a long press */
+.klar-time-grid__canvas {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* ---- Pointer drag ---------------------------------------------------------- */
+
+/* While a mouse drags, a transparent layer over the window takes the moves and the
+   release (they bubble to the body's handlers) and gives the page one cursor. */
+.klar-time-grid__layer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--klar-z-tooltip);
+  background: transparent;
+  cursor: grabbing;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.klar-time-grid__layer--create { cursor: cell; }
+.klar-time-grid__layer--resize { cursor: ns-resize; }
+.klar-time-grid--dragging .klar-time-grid__event--dragged { opacity: 0.4; }
+.klar-time-grid__preview {
+  position: absolute;
+  inset-inline: 0 var(--klar-space-1);
+  inset-block-start: calc(var(--klar-time-grid-top) * var(--klar-time-grid-slot-h));
+  block-size: calc(var(--klar-time-grid-size) * var(--klar-time-grid-slot-h));
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 0 var(--klar-space-1);
+  border: 2px dashed var(--klar-primary);
+  border-radius: var(--klar-radius-sm);
+  background: var(--klar-primary-subtle);
+  box-shadow: var(--klar-shadow-md);
+  font-size: var(--klar-text-xs);
+  line-height: var(--klar-leading-tight);
+  pointer-events: none;
+}
+/* the bottom edge that resizes an event's end with the pointer */
+.klar-time-grid__handle {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  block-size: var(--klar-space-2);
+  cursor: ns-resize;
+}
+@media (pointer: coarse) {
+  /* a finger's target, but never the whole of a short event */
+  .klar-time-grid__handle { block-size: min(var(--klar-space-6), 50%); }
+}
 
 /* ---- Slot grid ------------------------------------------------------------- */
 
@@ -248,6 +299,7 @@ css =
     forced-color-adjust: none;
     background-image: repeating-linear-gradient(135deg, transparent 0 4px, GrayText 4px 5px);
   }
+  .klar-time-grid__preview { forced-color-adjust: none; border-color: Highlight; background: Canvas; color: CanvasText; }
   .klar-time-grid__now { border-block-start-color: Highlight; }
   .klar-time-grid__now-label { color: Highlight; }
 }

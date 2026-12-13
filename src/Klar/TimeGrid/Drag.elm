@@ -1,0 +1,361 @@
+module Klar.TimeGrid.Drag exposing
+    ( Press, Gesture(..), Point, Sample, Target(..)
+    , threshold, longPressMs, waitsForLongPress
+    , offset, passed, columnAt, target, when
+    )
+
+{-| The time grid's pointer, as pure functions: when a press becomes a drag, and
+where a drag would create, move or resize an event. Not exposed; `Klar.TimeGrid.Core`
+keeps the gesture in its state (`updateDrag`) and the view decodes the presses and
+draws the preview. The technique is `Klar.Sortable`'s.
+
+Invariants:
+
+  - A mouse press becomes a drag once the pointer has moved `threshold` (4) CSS
+    pixels; until then a release is a plain click (it opens an event, or focuses a
+    slot). A finger or a pen becomes a drag after a long press (`longPressMs`, 500 ms,
+    a `Process.sleep` with a counter); moving first is a scroll, so the press is
+    dropped. A tap on a slot creates nothing; a tap on an event opens it.
+  - Positions are in the coordinates of the scrolling body's content: the pointer's
+    `clientX`/`clientY` plus the body's `scrollLeft`/`scrollTop`, decoded with every
+    sample and on the body's `scroll` event. A drag therefore stays under the pointer
+    when the body scrolls under it (a mouse wheel during a drag). There is no
+    auto-scroll at the edges (as `Klar.Sortable`); a finger's drag does not scroll
+    (the view prevents `touchmove` while it lasts).
+  - The column under the pointer is the pressed column plus whole column widths from
+    where the pointer was in it; the rows move in whole slots (half a slot rounds).
+    Create stays in its column, from the slot pressed to the slot under the pointer;
+    a slot that does not exist (the hour the clock is put forward) is never an end.
+  - A move keeps the event's wall length (and, on the drop, its true length: see
+    `Grab.target`); a start that moved snaps to the slot boundaries and stays inside
+    the shown hours of its day. A resize moves the end in slots, never closer than one
+    slot to the start and never past the shown hours of the start's day. A press that
+    has not moved a whole slot or column changes nothing.
+
+@docs Press, Gesture, Point, Sample, Target
+@docs threshold, longPressMs, waitsForLongPress
+@docs offset, passed, columnAt, target, when
+
+-}
+
+import Klar.Date as Date exposing (Date)
+import Klar.TimeGrid.Grab as Grab
+import Klar.TimeGrid.Layout as Layout
+import Klar.TimeGrid.Slots as Slots
+import Klar.TimeGrid.Wall as Wall
+import Time
+
+
+{-| A position in CSS pixels.
+-}
+type alias Point =
+    { x : Float, y : Float }
+
+
+{-| What a pointer event tells: where the pointer is in the window (`clientX`,
+`clientY`), how far the body is scrolled, and which buttons are down (0 for a mouse
+let go where the grid could not see it).
+-}
+type alias Sample =
+    { client : Point, scroll : Point, buttons : Int }
+
+
+{-| What a press knows, decoded by the view:
+
+  - `gesture`: create in empty slots, move an event, resize an event's end;
+  - `pointer`: `"mouse"`, `"touch"` or `"pen"`;
+  - `at`: the pointer and the body's scroll at the press;
+  - `column`: the index of the pressed column, `inColumn` the pointer inside it in
+    pixels (`y` from the top of the first shown row), `columnWidth` and `slotHeight`
+    its sizes;
+  - `place`, `length`: the event's place (wall minutes) and true length in
+    milliseconds (a move or resize; `Nothing` and 0 for create);
+  - `columns`, `slot`, `hours`, `zone`: the grid as drawn, so a position turns into a
+    time without the view.
+
+-}
+type alias Press =
+    { gesture : Gesture
+    , pointer : String
+    , at : Sample
+    , column : Int
+    , inColumn : Point
+    , columnWidth : Float
+    , slotHeight : Float
+    , place : Maybe { resource : Maybe String, start : Int, end : Int }
+    , length : Int
+    , columns : List { date : Date, resource : Maybe String }
+    , slot : Int
+    , hours : Layout.Hours
+    , zone : Time.Zone
+    }
+
+
+{-| What a press does, with the key of the event it holds.
+-}
+type Gesture
+    = Creating
+    | Moving String
+    | Resizing String
+
+
+{-| Where a drag would land: a new-event selection (create), or the event's place
+(move and resize).
+-}
+type Target
+    = Selecting { anchor : Slots.Cell, end : Slots.Cell, slot : Int }
+    | Placing { resource : Maybe String, start : Int, end : Int }
+
+
+{-| How far (CSS pixels) a mouse moves before a press is a drag.
+-}
+threshold : Float
+threshold =
+    4
+
+
+{-| How long (milliseconds) a finger or a pen holds still before a press is a drag.
+-}
+longPressMs : Float
+longPressMs =
+    500
+
+
+{-| Whether a press waits for a long press (a finger or a pen) rather than for the
+threshold (a mouse).
+-}
+waitsForLongPress : Press -> Bool
+waitsForLongPress press =
+    press.pointer /= "mouse"
+
+
+{-| How far the pointer is from the press, in the body's content (scroll included).
+-}
+offset : Press -> Sample -> Point
+offset press sample =
+    { x = (sample.client.x + sample.scroll.x) - (press.at.client.x + press.at.scroll.x)
+    , y = (sample.client.y + sample.scroll.y) - (press.at.client.y + press.at.scroll.y)
+    }
+
+
+{-| Whether the pointer has gone `threshold` pixels from the press.
+-}
+passed : Press -> Sample -> Bool
+passed press sample =
+    let
+        d =
+            offset press sample
+    in
+    d.x * d.x + d.y * d.y >= threshold * threshold
+
+
+{-| The index of the column under the pointer, `dx` pixels from the press, kept
+inside the shown columns.
+-}
+columnAt : Press -> Float -> Int
+columnAt press dx =
+    if press.columnWidth <= 0 then
+        press.column
+
+    else
+        clamp 0
+            (max 0 (List.length press.columns - 1))
+            (press.column + floor ((press.inColumn.x + dx) / press.columnWidth))
+
+
+{-| Where the drag lands with the pointer at a sample; `Nothing` when the pressed
+column is not drawn any more.
+-}
+target : Press -> Sample -> Maybe Target
+target press sample =
+    let
+        d =
+            offset press sample
+    in
+    case press.gesture of
+        Creating ->
+            creating press d
+
+        Moving _ ->
+            Maybe.map Placing (moving press d)
+
+        Resizing _ ->
+            Maybe.map Placing (resizing press d)
+
+
+creating : Press -> Point -> Maybe Target
+creating press d =
+    columnOf press press.column
+        |> Maybe.map
+            (\col ->
+                let
+                    anchorMinute =
+                        rowMinute press press.inColumn.y
+
+                    endMinute =
+                        existingToward press col.date anchorMinute (rowMinute press (press.inColumn.y + d.y))
+                in
+                Selecting
+                    { anchor = { date = col.date, resource = col.resource, minute = anchorMinute }
+                    , end = { date = col.date, resource = col.resource, minute = endMinute }
+                    , slot = slotOf press
+                    }
+            )
+
+
+{-| The minute of the day of the row at `y` pixels from the first shown row, kept in
+the shown rows.
+-}
+rowMinute : Press -> Float -> Int
+rowMinute press y =
+    let
+        slot =
+            slotOf press
+
+        rows =
+            (press.hours.to - press.hours.from) // slot
+
+        row =
+            if press.slotHeight <= 0 then
+                0
+
+            else
+                floor (y / press.slotHeight)
+    in
+    press.hours.from + clamp 0 (max 0 (rows - 1)) row * slot
+
+
+{-| The minute itself when its cell exists, else the nearest cell toward the anchor
+that does (the anchor exists: a press on a skipped cell is not taken).
+-}
+existingToward : Press -> Date -> Int -> Int -> Int
+existingToward press date anchor minute =
+    let
+        slot =
+            slotOf press
+
+        go m guard =
+            if guard <= 0 || m == anchor || Slots.exists press.zone date m then
+                m
+
+            else if m > anchor then
+                go (m - slot) (guard - 1)
+
+            else
+                go (m + slot) (guard - 1)
+    in
+    go minute (1440 // slot)
+
+
+moving : Press -> Point -> Maybe { resource : Maybe String, start : Int, end : Int }
+moving press d =
+    Maybe.map3
+        (\place from to ->
+            let
+                slot =
+                    slotOf press
+
+                steps =
+                    slotSteps press d.y
+
+                withResources =
+                    List.any (\col -> col.resource /= Nothing) press.columns
+
+                shifted =
+                    place.start + (Date.toEpochDay to.date - Date.toEpochDay from.date) * 1440
+
+                base =
+                    Wall.dayStart (Wall.dayOf shifted)
+
+                start =
+                    if steps == 0 then
+                        shifted
+
+                    else
+                        clamp (base + press.hours.from) (base + press.hours.to - slot) (Wall.snapNearest slot (shifted + steps * slot))
+            in
+            { resource =
+                if withResources then
+                    to.resource
+
+                else
+                    place.resource
+            , start = start
+            , end = start + (place.end - place.start)
+            }
+        )
+        press.place
+        (columnOf press press.column)
+        (columnOf press (columnAt press d.x))
+
+
+resizing : Press -> Point -> Maybe { resource : Maybe String, start : Int, end : Int }
+resizing press d =
+    press.place
+        |> Maybe.map
+            (\place ->
+                let
+                    slot =
+                        slotOf press
+
+                    steps =
+                        slotSteps press d.y
+
+                    limit =
+                        Wall.dayStart (Wall.dayOf place.start) + press.hours.to
+                in
+                if steps == 0 then
+                    place
+
+                else
+                    { place | end = max (place.start + slot) (min limit (Wall.snapNearest slot (place.end + steps * slot))) }
+            )
+
+
+{-| Whole slots in `dy` pixels, half a slot rounding away from zero.
+-}
+slotSteps : Press -> Float -> Int
+slotSteps press dy =
+    if press.slotHeight <= 0 then
+        0
+
+    else
+        round (dy / press.slotHeight)
+
+
+slotOf : Press -> Int
+slotOf press =
+    max 1 press.slot
+
+
+columnOf : Press -> Int -> Maybe { date : Date, resource : Maybe String }
+columnOf press index =
+    if index < 0 then
+        Nothing
+
+    else
+        List.drop index press.columns |> List.head
+
+
+{-| The time a drop gives, as moments: a selection from the start of its first slot
+to the end of its last (`Slots.selectionTimes`), a place by `Grab.target` (a start in
+the skipped hour moves to its end; a move keeps the true length).
+-}
+when : Press -> Target -> { start : Time.Posix, end : Time.Posix }
+when press landing =
+    case landing of
+        Selecting selection ->
+            Slots.selectionTimes press.zone (slotOf press) selection
+
+        Placing place ->
+            let
+                from =
+                    Maybe.withDefault place press.place
+            in
+            case Grab.target press.zone { from = from, to = place, length = press.length, allDay = False } of
+                Grab.TimedTarget t ->
+                    t
+
+                Grab.DaysTarget _ ->
+                    -- not reached: a pointer moves timed events only
+                    { start = Wall.toMoment press.zone place.start, end = Wall.toMoment press.zone place.end }

@@ -22,7 +22,21 @@ The events layer is positioned over the slot grid; both use the same column temp
 (the gutter, then equal columns) and the same row heights from tokens, so an event's
 place is `top` and `size` in slots and `x` and `w` as fractions of its column.
 
-Pointer hooks (S5) and the remote states (S6) each have their own function here.
+The pointer (`Klar.TimeGrid.Drag`) has one delegated `pointerdown` handler on the
+body, which walks up from the target to a slot cell or an event button and reads
+their data attributes and offsets (`pressDecoder`); while a press or a drag goes on,
+the body also follows the moves, the release, its own scroll and Escape
+(`pointerHooks`). A mouse drag adds a transparent window layer as the body's last
+child (`viewLayer`), so the canvas is never rebuilt; a move or resize draws its
+preview in the column it would land in (`viewPreview`) and dims the event, and a
+create draws its selection on the cells, as the keyboard's.
+
+The events' state is drawn the same way in every state of the `Remote`: loading
+(said, the events layer busy), failed (said, the status line with Try again from
+`onRetry`), empty (said quietly), and the data fresh, refreshing or old inside
+`Freshness.wrap`. Data for another range than the one shown is loading
+(`remoteFor`). The root's live region says the state with the period when it just
+moved, or a gesture's step (`Core.liveText`).
 
 -}
 
@@ -42,6 +56,7 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.TimeGrid.Core as Core exposing (Config, Context, Event(..), Extra, Model, Msg(..), Placement(..), Spot, State(..))
+import Klar.TimeGrid.Drag as Drag
 import Klar.TimeGrid.Layout as Layout
 import Klar.TimeGrid.Slots as Slots
 import Klar.TimeGrid.Span as Span
@@ -219,7 +234,7 @@ view toMsg config (State model) =
             }
     in
     Freshness.region (Core.rootId model.id)
-        [ Internal.cls [ "klar-time-grid" ]
+        [ Internal.cls [ "klar-time-grid", flag (dragging model) "klar-time-grid--dragging" ]
         , Internal.styleVars
             ([ ( "--klar-time-grid-columns", String.fromInt (max 1 (List.length columns)) )
              , ( "--klar-time-grid-rows", String.fromInt (List.length rows) )
@@ -251,11 +266,16 @@ view toMsg config (State model) =
                     [ Internal.cls [ "klar-time-grid__frame" ] ]
                     freshness
                     [ viewStatus frame settled
-                    , Html.div [ Attr.id (Core.bodyId model.id), Internal.cls [ "klar-time-grid__body" ] ]
+                    , Html.div
+                        (Attr.id (Core.bodyId model.id)
+                            :: Internal.cls [ "klar-time-grid__body" ]
+                            :: pointerHooks frame
+                        )
                         [ Html.div [ Internal.cls [ "klar-time-grid__canvas" ] ]
                             [ viewEvents frame settled freshness
                             , viewGrid frame
                             ]
+                        , viewLayer frame
                         ]
                     ]
                ]
@@ -563,15 +583,7 @@ the events (S6).
 -}
 spokenText : Frame id msg -> Remote (List (Event id)) -> String
 spokenText frame settled =
-    let
-        note =
-            Core.noteText frame.locale frame.settings frame.model
-    in
-    if note /= "" then
-        note
-
-    else
-        remoteText frame settled
+    Core.liveText frame.locale frame.settings frame.model (remoteText frame settled)
 
 
 {-| The state of the events in words (S6).
@@ -685,7 +697,7 @@ viewColumn frame c col =
                     Nothing
             )
             frame.placed
-            ++ [ viewNow frame c col ]
+            ++ [ viewPreview frame c, viewNow frame c col ]
         )
 
 
@@ -765,7 +777,14 @@ viewPiece frame pl =
                                 pieceTime frame p piece
                 in
                 if piece.first then
-                    eventButton frame p (classes ++ [ "klar-time-grid__event--timed" ]) position (piece.continuesAfter || piece.continuesBefore) shownTime
+                    eventButton frame
+                        p
+                        (classes ++ [ "klar-time-grid__event--timed" ])
+                        position
+                        (piece.continuesAfter || piece.continuesBefore)
+                        -- the end is in this piece and can be taken by its handle
+                        (not piece.continuesAfter && not piece.cutBottom && piece.edge == Layout.Inside)
+                        shownTime
 
                 else
                     Html.div
@@ -827,7 +846,7 @@ viewSegment frame segment =
                                ]
                 in
                 if segment.head then
-                    eventButton frame p classes position (segment.continuesAfter || segment.continuesBefore) ""
+                    eventButton frame p classes position (segment.continuesAfter || segment.continuesBefore) False ""
 
                 else
                     Html.div
@@ -840,14 +859,22 @@ viewSegment frame segment =
             )
 
 
-eventButton : Frame id msg -> Prepared id -> List String -> Html.Attribute msg -> Bool -> String -> Html msg
-eventButton frame p classes position continues shownTime =
+eventButton : Frame id msg -> Prepared id -> List String -> Html.Attribute msg -> Bool -> Bool -> String -> Html msg
+eventButton frame p classes position continues endShown shownTime =
     let
         model =
             frame.model
 
         spot =
             List.filter (\s -> s.key == p.key) frame.context.spots |> List.head
+
+        handle =
+            -- the pointer's resize handle (a press on it is read by the body's handler)
+            if endShown && (Maybe.map .movable spot == Just True) then
+                [ Html.span [ Internal.cls [ "klar-time-grid__handle" ], Attr.attribute "aria-hidden" "true" ] [] ]
+
+            else
+                []
 
         internalKeys =
             case spot of
@@ -886,7 +913,7 @@ eventButton frame p classes position continues shownTime =
         , Internal.attrMaybe (\open -> Events.onClick (open p.id)) frame.config.onOpen
         , Internal.onKeys (internalKeys ++ openKeys)
         ]
-        (eventContent frame p shownTime)
+        (eventContent frame p shownTime ++ handle)
 
 
 {-| Where the keyboard holds an event (its first piece only): its place and the index
@@ -954,6 +981,7 @@ eventClasses frame p =
     , flag p.extra.pending "klar-time-grid__event--pending"
     , flag (p.extra.locked || frame.config.readOnly) "klar-time-grid__event--locked"
     , flag (Maybe.map .key frame.model.grab == Just p.key) "klar-time-grid__event--grabbed"
+    , flag (draggedKey frame.model == Just p.key) "klar-time-grid__event--dragged"
     ]
 
 
@@ -1092,6 +1120,388 @@ viewNow frame c col =
                 Html.text ""
 
         Nothing ->
+            Html.text ""
+
+
+
+-- POINTER
+
+
+dragging : Model -> Bool
+dragging model =
+    case model.drag of
+        Core.Dragging _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| The event a pointer drag holds, drawn dimmed where it was.
+-}
+draggedKey : Model -> Maybe String
+draggedKey model =
+    case model.drag of
+        Core.Dragging d ->
+            case d.press.gesture of
+                Drag.Moving key ->
+                    Just key
+
+                Drag.Resizing key ->
+                    Just key
+
+                Drag.Creating ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| The body's pointer handlers: one delegated `pointerdown` always, and while a
+press or a drag goes on the moves, the release, the scroll of the body (so the drag
+stays under the pointer), Escape and `pointercancel`. A finger's or a pen's press
+also keeps the long press from opening a context menu, and once it drags, keeps the
+finger from scrolling (the `touchmove` handler is there from the press on, so the
+browser knows of it before the finger moves).
+-}
+pointerHooks : Frame id msg -> List (Html.Attribute msg)
+pointerHooks frame =
+    let
+        toMsg =
+            frame.toMsg
+
+        send m =
+            toMsg (DragMsg m)
+    in
+    Event.on "pointerdown" (pressDecoder frame |> Decode.map toMsg)
+        :: (case frame.model.drag of
+                Core.Idle ->
+                    []
+
+                Core.Pressed press ->
+                    tracking send ++ touchHooks frame press False
+
+                Core.Dragging d ->
+                    tracking send ++ touchHooks frame d.press True
+           )
+
+
+tracking : (Core.DragMsg -> msg) -> List (Html.Attribute msg)
+tracking send =
+    [ Event.on "pointermove" (Decode.map (send << Core.DragMove) sampleDecoder)
+    , Event.on "pointerup" (Decode.map (send << Core.DragRelease) sampleDecoder)
+    , Event.on "pointercancel" (Decode.succeed (send Core.DragCancel))
+    , Event.on "scroll" (Decode.map (send << Core.DragScroll) scrollDecoder)
+    , Internal.onKeys [ ( "Escape", send Core.DragCancel ) ]
+    ]
+
+
+touchHooks : Frame id msg -> Drag.Press -> Bool -> List (Html.Attribute msg)
+touchHooks frame press lifted =
+    if Drag.waitsForLongPress press then
+        [ Event.preventDefaultOn "contextmenu" (Decode.succeed ( frame.toMsg NoOp, True ))
+        , Event.preventDefaultOn "touchmove"
+            (if lifted then
+                Decode.succeed ( frame.toMsg NoOp, True )
+
+             else
+                Decode.fail "a finger that has not been held still scrolls"
+            )
+        ]
+
+    else
+        []
+
+
+{-| Where the pointer is and how far the body is scrolled (`currentTarget` is the
+body, which holds the handlers).
+-}
+sampleDecoder : Decoder Drag.Sample
+sampleDecoder =
+    Decode.map3 Drag.Sample
+        (Decode.map2 Drag.Point (Decode.field "clientX" Decode.float) (Decode.field "clientY" Decode.float))
+        (Decode.oneOf [ Decode.field "currentTarget" scrollDecoderOf, Decode.succeed { x = 0, y = 0 } ])
+        (Decode.oneOf [ Decode.field "buttons" Decode.int, Decode.succeed 1 ])
+
+
+scrollDecoder : Decoder Drag.Point
+scrollDecoder =
+    Decode.field "currentTarget" scrollDecoderOf
+
+
+scrollDecoderOf : Decoder Drag.Point
+scrollDecoderOf =
+    Decode.map2 Drag.Point (Decode.field "scrollLeft" Decode.float) (Decode.field "scrollTop" Decode.float)
+
+
+{-| What a press landed on, read by walking up from its target.
+-}
+type Hit
+    = HitCell { column : Int, minute : Int, width : Float, height : Float }
+    | HitEvent { key : String, handle : Bool, x : Float, y : Float, column : Int, width : Float, height : Float }
+
+
+{-| A press of the primary button on a slot cell (create), on an event (move) or on
+its handle (resize). Anything else fails, so its click does what it always does: an
+all-day bar, a piece of an event that began on an earlier day, a mark at the edge of
+the shown hours, a skipped slot, an event that may not be moved, any slot when the
+grid is read only.
+-}
+pressDecoder : Frame id msg -> Decoder Msg
+pressDecoder frame =
+    Decode.map5
+        (\pointer primary sample offset hit ->
+            if primary then
+                pressOf frame pointer sample offset hit
+
+            else
+                Nothing
+        )
+        (Decode.field "pointerType" Decode.string)
+        (Decode.map2 (\button primary -> button == 0 && primary)
+            (Decode.field "button" Decode.int)
+            (Decode.oneOf [ Decode.field "isPrimary" Decode.bool, Decode.succeed True ])
+        )
+        sampleDecoder
+        (Decode.map2 Drag.Point (Decode.field "offsetX" Decode.float) (Decode.field "offsetY" Decode.float))
+        (Decode.field "target" (hitDecoder 0 { x = 0, y = 0 } False))
+        |> Decode.andThen
+            (\press ->
+                case press of
+                    Just p ->
+                        Decode.succeed (DragMsg (Core.DragPress p))
+
+                    Nothing ->
+                        Decode.fail "not a press the grid takes"
+            )
+
+
+{-| Walks up from the pressed element to a slot cell (only the cell itself: its
+`offsetX`/`offsetY` are the press's) or an event button, adding up the offsets of the
+elements passed (each one's `offsetParent` is the next: the button is positioned), so
+the press's place inside the column is known without measuring the page.
+-}
+hitDecoder : Int -> Drag.Point -> Bool -> Decoder Hit
+hitDecoder depth acc handle =
+    Decode.map2 Tuple.pair
+        (Decode.oneOf [ Decode.field "className" Decode.string, Decode.succeed "" ] |> Decode.map String.words)
+        (Decode.map2 Drag.Point (numberField "offsetLeft") (numberField "offsetTop"))
+        |> Decode.andThen
+            (\( classes, own ) ->
+                let
+                    has name =
+                        List.member name classes
+                in
+                if has "klar-time-grid__cell" then
+                    if depth == 0 then
+                        Decode.map4 (\column minute width height -> HitCell { column = column, minute = minute, width = width, height = height })
+                            (intData "column")
+                            (intData "minute")
+                            (Decode.field "offsetWidth" Decode.float)
+                            (Decode.field "offsetHeight" Decode.float)
+
+                    else
+                        Decode.fail "inside a cell"
+
+                else if has "klar-time-grid__event" then
+                    if List.any has [ "klar-time-grid__event--piece", "klar-time-grid__event--mark", "klar-time-grid__event--bar" ] then
+                        Decode.fail "not an event the pointer moves"
+
+                    else
+                        Decode.map4
+                            (\key column width height ->
+                                HitEvent
+                                    { key = key
+                                    , handle = handle
+                                    , x = acc.x + own.x
+                                    , y = acc.y + own.y
+                                    , column = column
+                                    , width = width
+                                    , height = height
+                                    }
+                            )
+                            (Decode.at [ "dataset", "key" ] Decode.string)
+                            (Decode.field "parentElement" (intData "column"))
+                            (Decode.at [ "parentElement", "offsetWidth" ] Decode.float)
+                            (Decode.at [ "parentElement", "offsetHeight" ] Decode.float)
+
+                else if depth < 4 then
+                    Decode.field "parentElement"
+                        (Decode.lazy (\_ -> hitDecoder (depth + 1) { x = acc.x + own.x, y = acc.y + own.y } (handle || has "klar-time-grid__handle")))
+
+                else
+                    Decode.fail "not in the grid"
+            )
+
+
+numberField : String -> Decoder Float
+numberField name =
+    Decode.oneOf [ Decode.field name Decode.float, Decode.succeed 0 ]
+
+
+intData : String -> Decoder Int
+intData name =
+    Decode.at [ "dataset", name ] Decode.string
+        |> Decode.andThen
+            (\text ->
+                case String.toInt text of
+                    Just n ->
+                        Decode.succeed n
+
+                    Nothing ->
+                        Decode.fail ("data-" ++ name ++ " is not a number")
+            )
+
+
+pressOf : Frame id msg -> String -> Drag.Sample -> Drag.Point -> Hit -> Maybe Drag.Press
+pressOf frame pointer sample offset hit =
+    let
+        press gesture column within width height place length =
+            { gesture = gesture
+            , pointer = pointer
+            , at = sample
+            , column = column
+            , inColumn = within
+            , columnWidth = width
+            , slotHeight = height
+            , place = place
+            , length = length
+            , columns = frame.context.columns
+            , slot = frame.slot
+            , hours = frame.hours
+            , zone = frame.zone
+            }
+    in
+    case hit of
+        HitCell cell ->
+            if frame.config.readOnly || frame.context.skipped cell.column cell.minute || cell.column >= List.length frame.columns then
+                Nothing
+
+            else
+                Just
+                    (press Drag.Creating
+                        cell.column
+                        { x = offset.x, y = toFloat ((cell.minute - frame.hours.from) // frame.slot) * cell.height + offset.y }
+                        cell.width
+                        cell.height
+                        Nothing
+                        0
+                    )
+
+        HitEvent event ->
+            frame.context.spots
+                |> List.filter (\s -> s.key == event.key && s.movable && not s.allDay && s.column == event.column)
+                |> List.head
+                |> Maybe.map
+                    (\spot ->
+                        press
+                            (if event.handle then
+                                Drag.Resizing spot.key
+
+                             else
+                                Drag.Moving spot.key
+                            )
+                            event.column
+                            { x = event.x + offset.x, y = event.y + offset.y }
+                            event.width
+                            (event.height / toFloat (max 1 (List.length frame.rows)))
+                            (Just spot.place)
+                            (case spot.when of
+                                TimedAt w ->
+                                    Time.posixToMillis w.end - Time.posixToMillis w.start
+
+                                AllDayOn _ ->
+                                    0
+                            )
+                    )
+
+
+{-| The window layer of a mouse drag: one cursor and no text selection over the whole
+page, and the moves and the release over it reach the body's handlers. A finger keeps
+its events on the element it touched, so it has no layer. Always a child of the body
+(an empty text when not dragging), so the canvas before it is never rebuilt.
+-}
+viewLayer : Frame id msg -> Html msg
+viewLayer frame =
+    case frame.model.drag of
+        Core.Dragging d ->
+            if Drag.waitsForLongPress d.press then
+                Html.text ""
+
+            else
+                Html.div
+                    [ Internal.cls
+                        [ "klar-time-grid__layer"
+                        , case d.press.gesture of
+                            Drag.Creating ->
+                                "klar-time-grid__layer--create"
+
+                            Drag.Moving _ ->
+                                ""
+
+                            Drag.Resizing _ ->
+                                "klar-time-grid__layer--resize"
+                        ]
+                    , Attr.attribute "aria-hidden" "true"
+                    ]
+                    []
+
+        _ ->
+            Html.text ""
+
+
+{-| Where a pointer move or resize would land, in the column it would land in, with
+its time; the event itself stays dimmed where it is until the application moves it.
+Create needs none: its selection is drawn on the cells.
+-}
+viewPreview : Frame id msg -> Int -> Html msg
+viewPreview frame c =
+    case frame.model.drag of
+        Core.Dragging d ->
+            case d.target of
+                Just (Drag.Placing place) ->
+                    let
+                        day =
+                            Wall.dayOf place.start
+
+                        withResources =
+                            frame.config.resources /= []
+
+                        here =
+                            List.drop c frame.columns
+                                |> List.head
+                                |> Maybe.map (\col -> col.date == day && (not withResources || col.resource == place.resource))
+                                |> Maybe.withDefault False
+
+                        top =
+                            clamp frame.hours.from frame.hours.to (Wall.minuteOfDay place.start)
+
+                        bottom =
+                            clamp top frame.hours.to (top + (place.end - place.start))
+
+                        times =
+                            Drag.when d.press (Drag.Placing place)
+                    in
+                    if here then
+                        Html.div
+                            [ Internal.cls [ "klar-time-grid__preview" ]
+                            , Attr.attribute "aria-hidden" "true"
+                            , Internal.styleVars
+                                [ ( "--klar-time-grid-top", slots frame (top - frame.hours.from) )
+                                , ( "--klar-time-grid-size", slots frame (max frame.slot (bottom - top)) )
+                                ]
+                            ]
+                            [ Html.span [ Internal.cls [ "klar-time-grid__event-time" ] ]
+                                [ Html.text (Core.timeText frame.settings times.start ++ "–" ++ Core.timeText frame.settings times.end) ]
+                            ]
+
+                    else
+                        Html.text ""
+
+                _ ->
+                    Html.text ""
+
+        _ ->
             Html.text ""
 
 
