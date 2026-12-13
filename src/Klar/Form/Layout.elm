@@ -275,6 +275,7 @@ import Klar.Button as Button
 import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Internal as Internal
+import Klar.Internal.QuietAlert as QuietAlert
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Problem)
 import Klar.Theme exposing (Tone(..))
@@ -673,6 +674,7 @@ errorSummary attributes problems =
         Html.text ""
 
     else
+        -- klar-live: one-shot the error summary is inserted on a rejected submit and then given the focus (GOV.UK pattern)
         Html.div
             [ Internal.cls [ "klar-form-summary" ]
             , Attr.id (summaryId formId)
@@ -832,6 +834,7 @@ status attributes current =
                         Html.text ""
                 )
 
+        -- klar-live: one-shot the failed save is spoken once, when it is inserted (rule of T201a: field errors stay silent)
         Failed problem ->
             -- an alert (`role="alert"`), which is announced when it is inserted
             region ""
@@ -947,14 +950,16 @@ unsavedChanges attributes dirty =
                     ""
                 ]
             ]
-            [ Alert.viewWith
-                [ Alert.tone Warning
-                , Alert.compact
-                , Alert.polite
-                , Alert.locale config.locale
-                , Alert.title (Locale.pick config.locale { nb = "Du har ulagrede endringer", en = "You have unsaved changes" })
-                , Alert.actions buttons
-                ]
+            [ -- A quiet warning, with no live role. The banner appears when the first key is typed, and a
+              -- region inserted with its text is announced unreliably (AGENTS.md rule 4); the person who
+              -- is typing needs no announcement of the thing they are doing. The one that speaks is
+              -- `unsavedFlag`, whose live region is always drawn.
+              QuietAlert.view
+                { tone = Warning
+                , icon = Icon.warning
+                , title = Just (Locale.pick config.locale { nb = "Du har ulagrede endringer", en = "You have unsaved changes" })
+                , actions = buttons
+                }
                 [ Html.text
                     (Locale.pick config.locale
                         { nb = "Endringene går tapt hvis du forlater siden uten å lagre."

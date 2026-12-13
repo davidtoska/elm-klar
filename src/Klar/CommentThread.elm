@@ -572,12 +572,16 @@ view toMsg attributes data ((State state) as original) =
                               else
                                 Button.view [ Button.small, Button.ghost, Button.onClick (toMsg StartNew) ] (pick "Start a new comment instead" "Skriv en ny kommentar i stedet")
                             ]
-                        , case c.error of
-                            Just message ->
-                                Html.div [ Attr.attribute "role" "alert", Internal.cls [ "klar-comment-thread__error" ] ] [ Html.text message ]
+                        , -- the alert region is drawn from the first view, empty without an error, so that a
+                          -- failure that arrives is announced (AGENTS.md rule 4); the box is inside it
+                          Html.div [ Attr.attribute "role" "alert" ]
+                            [ case c.error of
+                                Just message ->
+                                    Html.div [ Internal.cls [ "klar-comment-thread__error" ] ] [ Html.text message ]
 
-                            Nothing ->
-                                Html.text ""
+                                Nothing ->
+                                    Html.text ""
+                            ]
                         , Html.div [ Internal.cls [ "klar-comment-thread__actions" ] ]
                             [ Button.view [ Button.small, Button.pressed (not state.preview), Button.onClick (toMsg (Preview False)) ] (pick "Write" "Skriv")
                             , Button.view [ Button.small, Button.pressed state.preview, Button.onClick (toMsg (Preview True)) ] (pick "Preview" "Forhåndsvis")

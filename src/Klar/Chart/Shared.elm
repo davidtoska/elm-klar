@@ -13,9 +13,11 @@ import Klar.Chart.Texts exposing (summaryLine, texts)
 import Klar.Chart.Types exposing (Attribute(..), Axis, Config, Data(..), LegendItem, PSeries, Piece, Prepared, Segment(..), Series(..), Slice, State(..), Texts)
 import Klar.EmptyState as EmptyState
 import Klar.ErrorState as ErrorState
+import Klar.ErrorState.Setup as ErrorStateSetup
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
+import Klar.Remote as Remote
 import Klar.Skeleton as Skeleton
 
 
@@ -70,12 +72,32 @@ stateOf config =
 
 withState : Config msg -> String -> Int -> Bool -> (() -> Html msg) -> Html msg
 withState config kind placeholderHeight hasData body =
-    case config.id of
-        Just domId ->
-            Html.div [ Attr.id domId, Attr.tabindex -1 ] [ withStateInside config kind placeholderHeight hasData body ]
+    let
+        t =
+            texts config.locale
 
-        Nothing ->
-            withStateInside config kind placeholderHeight hasData body
+        -- the one status region of the chart, drawn in every state: it says the
+        -- loading or the failure title and is empty otherwise (AGENTS.md rule 4)
+        live =
+            case stateOf config of
+                Busy ->
+                    t.loading
+
+                Failed problem ->
+                    Remote.title config.locale problem
+
+                Ready ->
+                    ""
+    in
+    -- the same root in every state, with the status region as its first child
+    Html.div
+        [ Internal.cls [ "klar-chart-state" ]
+        , Internal.attrMaybe Attr.id config.id
+        , Internal.attrIf (config.id /= Nothing) (Attr.tabindex -1)
+        ]
+        [ Html.span [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ] [ Html.text live ]
+        , withStateInside config kind placeholderHeight hasData body
+        ]
 
 
 withStateInside : Config msg -> String -> Int -> Bool -> (() -> Html msg) -> Html msg
@@ -90,7 +112,6 @@ withStateInside config kind placeholderHeight hasData body =
                 kind
                 [ ( "aria-busy", "true" ) ]
                 [ header config
-                , Html.span [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ] [ Html.text t.loading ]
                 , Skeleton.block placeholderHeight
                 ]
 
@@ -102,6 +123,7 @@ withStateInside config kind placeholderHeight hasData body =
                 , ErrorState.view
                     (List.filterMap identity
                         [ Just ErrorState.compact
+                        , Just ErrorStateSetup.silent
                         , Just (ErrorState.locale config.locale)
                         , Maybe.map ErrorState.onRetry config.onRetry
                         ]

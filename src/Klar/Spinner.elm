@@ -143,6 +143,7 @@ view attributes =
             Html.text ""
 
     else
+        -- klar-live: verified the label is set by the application: a spinner with one always draws the region, without one it is decoration
         -- The region is the same element whether the spinner turns or not, so
         -- that its text, and not the region, is what comes and goes. While idle
         -- it stays in the page, empty and out of sight.

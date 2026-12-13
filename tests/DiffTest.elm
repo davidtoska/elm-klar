@@ -1078,6 +1078,21 @@ staticViewTests =
                 Diff.viewStatic [] (Diff.fields [])
                     |> Query.fromHtml
                     |> Query.has [ Selector.text "No changes" ]
+        , test "the status region is drawn with no text while there are changes, and says No changes in the same place when there are none" <|
+            \_ ->
+                let
+                    statuses diff =
+                        Diff.viewStatic [] diff
+                            |> Query.fromHtml
+                            |> Query.findAll [ Selector.attribute (Attr.attribute "role" "status") ]
+                in
+                Expect.all
+                    [ \_ -> statuses (Diff.lines [] manyOld manyNew) |> Query.count (Expect.equal 1)
+                    , \_ -> statuses (Diff.lines [] manyOld manyNew) |> Query.each (Query.hasNot [ Selector.text "No changes" ])
+                    , \_ -> statuses (Diff.fields []) |> Query.count (Expect.equal 1)
+                    , \_ -> statuses (Diff.fields []) |> Query.each (Query.has [ Selector.text "No changes" ])
+                    ]
+                    ()
         ]
 
 

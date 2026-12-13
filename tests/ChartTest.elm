@@ -212,6 +212,18 @@ remoteTests =
                     |> Query.find [ Selector.tag "button", Selector.containing [ Selector.text "Try again" ] ]
                     |> Event.simulate Event.click
                     |> Event.expect Retry
+        , test "the status element is drawn before the failure and carries the failure title after it" <|
+            \_ ->
+                let
+                    live data =
+                        Chart.lineRemote [] data |> Query.fromHtml |> Query.children [] |> Query.first
+                in
+                Expect.all
+                    [ \_ -> live Remote.Loading |> Query.has [ Selector.attribute (Attr.attribute "role" "status"), Selector.text "Loading" ]
+                    , \_ -> live (Remote.Loaded (Chart.byCategory [ "Jan" ] [ Chart.series "Orders" [ 3 ] ])) |> Query.has [ Selector.attribute (Attr.attribute "role" "status") ]
+                    , \_ -> live (Remote.Failed (Remote.problem Remote.server)) |> Query.has [ Selector.attribute (Attr.attribute "role" "status"), Selector.text (Remote.title Locale.en (Remote.problem Remote.server)) ]
+                    ]
+                    ()
         , test "the categories travel with the series in byCategory and replace those of the attributes" <|
             \_ ->
                 Chart.lineRemote [ Chart.categories [ "Elsewhere" ] ]
@@ -228,11 +240,12 @@ remoteTests =
                     loaded =
                         Remote.Loaded (Chart.byCategory [] [ Chart.series "a" [ 1, 2 ] ])
 
-                    -- the outermost element is the same wrapper in both
+                    -- the same wrapper in both, inside the root of the chart
                     wrappers data =
                         Chart.lineRemote [] data
                             |> Query.fromHtml
-                            |> Query.has [ Selector.tag "div", Selector.class "klar-chart-fresh" ]
+                            |> Query.find [ Selector.tag "div", Selector.class "klar-chart-fresh" ]
+                            |> Query.has [ Selector.tag "div" ]
                 in
                 Expect.all
                     [ \_ -> wrappers loaded
@@ -336,7 +349,7 @@ statTests =
                         ]
         , test "and in Norwegian" <|
             \_ ->
-                Stat.view [ Stat.decimal 1 3.5, Stat.deltaPoints 0.3, Stat.locale Locale.nb ]
+                Stat.view [ Stat.decimal 1 3.5, Stat.deltaPoints 0.3, Stat.settings (Settings.withLocale Locale.nb Settings.default) ]
                     |> Query.fromHtml
                     |> Query.has [ Selector.text "+0,3\u{00A0}p.p." ]
         , test "the last of delta, deltaBy and deltaPoints wins" <|

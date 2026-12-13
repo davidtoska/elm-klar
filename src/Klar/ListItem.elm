@@ -98,6 +98,7 @@ import Json.Decode as Decode
 import Klar.Avatar as Avatar
 import Klar.EmptyState as EmptyState
 import Klar.ErrorState as ErrorState
+import Klar.ErrorState.Setup as ErrorStateSetup
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Internal.Freshness as Freshness
@@ -808,11 +809,22 @@ viewRemote attributes data =
           -- klar-rules: verified the list frame is the same element in every freshness
           Freshness.noticeSaying
             { locale = config.locale, settings = config.settings, onRetry = config.onRetry, inline = False }
-            (if Freshness.waiting settled then
-                Locale.pick config.locale { nb = "Laster", en = "Loading" }
+            (case settled of
+                Remote.Failed problem ->
+                    -- The failure is said here, as the error state below is silent; a
+                    -- second failure that looks the same is heard after "Loading".
+                    if Remote.isRefreshing settled then
+                        Locale.pick config.locale { nb = "Laster", en = "Loading" }
 
-             else
-                Freshness.announcement config.locale config.settings freshness
+                    else
+                        Remote.title config.locale problem
+
+                _ ->
+                    if Freshness.waiting settled then
+                        Locale.pick config.locale { nb = "Laster", en = "Loading" }
+
+                    else
+                        Freshness.announcement config.locale config.settings freshness
             )
             freshness
         , case settled of
@@ -885,6 +897,7 @@ failureView config problem =
     ErrorState.view
         (List.filterMap identity
             [ Just ErrorState.compact
+            , Just ErrorStateSetup.silent
             , Just (ErrorState.locale config.locale)
             , Maybe.map ErrorState.onRetry config.onRetry
             ]

@@ -239,6 +239,22 @@ suite =
             , test "a board with empty stages preserves those stages" <| \_ -> remoteWidget (Remote.Loaded [ Kanban.column Todo "To do" [] ]) |> Query.fromHtml |> Expect.all [ Query.has [ S.text "To do" ], Query.has [ S.text "No cards" ] ]
             , test "refresh keeps all cards while disabling movement" <| \_ -> remoteWidget (Remote.refresh (Remote.Loaded board)) |> Query.fromHtml |> Expect.all [ Query.findAll [ S.class "klar-kanban__card" ] >> Query.count (Expect.equal 3), Query.findAll [ S.class "klar-kanban__handle", S.disabled True ] >> Query.count (Expect.equal 3) ]
             , test "stale data shows a retry and disables movement" <| \_ -> remoteWidget (Remote.refreshWith (Remote.Loaded board) (Err (Remote.problem Remote.network)) (Time.millisToPosix 0)) |> Query.fromHtml |> Expect.all [ Query.has [ S.text "Old data" ], Query.findAll [ S.class "klar-kanban__handle", S.disabled True ] >> Query.count (Expect.equal 3) ]
+            , test "the alert and status regions exist while loading, before any message" <|
+                \_ ->
+                    remoteWidget Remote.Loading
+                        |> Query.fromHtml
+                        |> Expect.all
+                            [ Query.findAll [ S.attribute (Attr.attribute "role" "alert") ] >> Query.count (Expect.equal 1)
+                            , Query.findAll [ S.attribute (Attr.attribute "role" "alert"), S.containing [ S.text "unique" ] ] >> Query.count (Expect.equal 0)
+                            ]
+            , test "the same alert element carries the text of an invalid board" <|
+                \_ ->
+                    widget [ Kanban.column Todo "To do" [ first, first ] ] (Kanban.init "board")
+                        |> Query.fromHtml
+                        |> Expect.all
+                            [ Query.findAll [ S.attribute (Attr.attribute "role" "alert") ] >> Query.count (Expect.equal 1)
+                            , Query.findAll [ S.attribute (Attr.attribute "role" "alert"), S.containing [ S.text "Column and card ids must be unique" ] ] >> Query.count (Expect.equal 1)
+                            ]
             , test "retained empty data still shows old-data status" <| \_ -> remoteWidget (Remote.refreshWith (Remote.Loaded []) (Err (Remote.problem Remote.network)) (Time.millisToPosix 0)) |> Query.fromHtml |> Expect.all [ Query.has [ S.text "No stages" ], Query.has [ S.text "Old data" ] ]
             ]
         ]

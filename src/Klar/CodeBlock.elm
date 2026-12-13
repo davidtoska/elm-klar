@@ -242,9 +242,11 @@ view attributes data =
             , Html.pre [ Internal.cls [ "klar-source__source" ] ] [ Html.code [] renderedSource ]
             ]
         , if truncated then
+            -- klar-live: verified a note about the source it was given, drawn with it (read as content, not as an event)
             Html.div [ Internal.cls [ "klar-source__notice" ], Attr.attribute "role" "status" ] [ Html.text (counts ++ pick " — preview truncated" " — forhåndsvisningen er avkortet") ]
 
           else if data.source == "" then
+            -- klar-live: verified a note about the source it was given, drawn with it (read as content, not as an event)
             Html.div [ Internal.cls [ "klar-source__notice" ], Attr.attribute "role" "status" ] [ Html.text (pick "Empty source" "Tom kilde") ]
 
           else

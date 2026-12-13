@@ -19,6 +19,7 @@ import Klar.Diff.Myers as Myers
 import Klar.Format as Format
 import Klar.Ids as Ids
 import Klar.Locale as Locale
+import Klar.Settings as Settings
 import Set
 import Test exposing (Test, describe, fuzz, fuzz2, fuzz3, test)
 import Test.Html.Event as Event
@@ -854,7 +855,7 @@ compareTests =
                         ]
         , test "in Norwegian" <|
             \_ ->
-                Compare.view [ Compare.locale Locale.nb ]
+                Compare.view [ Compare.settings (Settings.withLocale Locale.nb Settings.default) ]
                     { ariaLabel = "Sammenlign"
                     , ids = Ids.int
                     , id = .id

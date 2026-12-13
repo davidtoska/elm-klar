@@ -867,6 +867,7 @@ view toMsg attributes (State state) =
     in
     case config.maxLength of
         Just limit ->
+            -- klar-live: verified maxLength is set by the application and does not change while the editor is on screen
             Field.viewWithAside field (viewCounter words builtInError length limit) box
 
         Nothing ->

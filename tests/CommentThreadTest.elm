@@ -156,6 +156,19 @@ suite =
                             [ Query.has [ S.attribute (Attr.attribute "role" "alert"), S.containing [ S.text "Please retry" ] ]
                             , Query.has [ S.tag "textarea", S.attribute (Attr.value "Original") ]
                             ]
+            , test "the alert element is drawn before the failure and carries the text after it" <|
+                \_ ->
+                    let
+                        alertOf attributes =
+                            widget attributes (Remote.Loaded comments) (withDraft "Original")
+                                |> Query.fromHtml
+                                |> Query.find [ S.attribute (Attr.attribute "role" "alert") ]
+                    in
+                    Expect.all
+                        [ \_ -> alertOf [] |> Query.hasNot [ S.text "Please retry" ]
+                        , \_ -> alertOf [ Thread.errorMaybe (Just "Please retry") ] |> Query.has [ S.text "Please retry" ]
+                        ]
+                        ()
             , test "no composer is drawn for a read-only thread" <|
                 \_ ->
                     Thread.view ThreadMsg [] { label = "Read only", ids = ids, comments = Remote.Loaded comments } (Thread.init "readonly") |> Query.fromHtml |> Query.findAll [ S.tag "textarea" ] |> Query.count (Expect.equal 0)

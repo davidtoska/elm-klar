@@ -219,6 +219,7 @@ import Klar.Button as Button
 import Klar.Date as Date
 import Klar.EmptyState as EmptyState
 import Klar.ErrorState as ErrorState
+import Klar.ErrorState.Setup as ErrorStateSetup
 import Klar.Format as Format
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
@@ -1031,10 +1032,11 @@ viewRemote person attributes data =
 
         Remote.Failed problem ->
             wrap config
-                { modifiers = [ "klar-approval--failed" ], freshness = freshness, busy = False }
+                { modifiers = [ "klar-approval--failed" ], freshness = freshness, busy = False, live = Remote.title config.locale problem }
                 [ ErrorState.view
                     (List.filterMap identity
                         [ Just ErrorState.compact
+                        , Just ErrorStateSetup.silent
                         , Just (ErrorState.locale config.locale)
                         , Maybe.map ErrorState.onRetry config.onRetry
                         ]
@@ -1044,25 +1046,29 @@ viewRemote person attributes data =
 
         _ ->
             wrap config
-                { modifiers = [ "klar-approval--skeleton" ], freshness = freshness, busy = True }
-                (Html.span [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ] [ Html.text t.loading ]
-                    :: List.map
-                        (\width ->
-                            Html.div [ Internal.cls [ "klar-approval__skeleton-step" ], Attr.attribute "aria-hidden" "true" ]
-                                [ Skeleton.circle 24
-                                , Html.div [ Internal.cls [ "klar-approval__skeleton-text" ] ]
-                                    [ Skeleton.line width, Skeleton.line 70 ]
-                                ]
-                        )
-                        [ 40, 55, 35 ]
+                { modifiers = [ "klar-approval--skeleton" ], freshness = freshness, busy = True, live = t.loading }
+                (List.map
+                    (\width ->
+                        Html.div [ Internal.cls [ "klar-approval__skeleton-step" ], Attr.attribute "aria-hidden" "true" ]
+                            [ Skeleton.circle 24
+                            , Html.div [ Internal.cls [ "klar-approval__skeleton-text" ] ]
+                                [ Skeleton.line width, Skeleton.line 70 ]
+                            ]
+                    )
+                    [ 40, 55, 35 ]
                 )
 
 
 {-| The root of the flow, the same element in every state: a named group with the `id`,
 which can then take focus, so `Klar.focus` finds the flow while it loads, after a failure,
 when it is empty and when it has steps.
+
+The first child is the one status region of the flow, drawn in every state: it says the
+loading, the failure title, or the summary of the steps ("Step 2 of 3 ..."), and is empty
+otherwise. Only its text changes, so a screen reader announces it (AGENTS.md rule 4).
+
 -}
-wrap : Config approver msg -> { modifiers : List String, freshness : Freshness, busy : Bool } -> List (Html msg) -> Html msg
+wrap : Config approver msg -> { modifiers : List String, freshness : Freshness, busy : Bool, live : String } -> List (Html msg) -> Html msg
 wrap config options children =
     Html.div
         [ Internal.cls
@@ -1086,7 +1092,10 @@ wrap config options children =
           else
             Freshness.busyAttr options.freshness
         ]
-        children
+        -- klar-live: verified the first child of the one root every state draws through wrap
+        (Html.span [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ] [ Html.text options.live ]
+            :: children
+        )
 
 
 viewFlow : (approver -> Avatar.Entry) -> Config approver msg -> Freshness -> Flow approver -> Html msg
@@ -1102,7 +1111,7 @@ viewFlow person config freshness theFlow =
     case theFlow of
         Flow [] ->
             wrap config
-                { modifiers = [ "klar-approval--empty" ], freshness = freshness, busy = False }
+                { modifiers = [ "klar-approval--empty" ], freshness = freshness, busy = False, live = "" }
                 [ notice
                 , EmptyState.view
                     [ EmptyState.compact
@@ -1112,9 +1121,13 @@ viewFlow person config freshness theFlow =
                 ]
 
         Flow steps ->
+            let
+                ( summary, children ) =
+                    viewSteps person config t freshness theFlow steps
+            in
             wrap config
-                { modifiers = [], freshness = freshness, busy = False }
-                (notice :: viewSteps person config t freshness theFlow steps)
+                { modifiers = [], freshness = freshness, busy = False, live = summary }
+                (notice :: children)
 
 
 type alias Env approver msg =
@@ -1130,7 +1143,7 @@ type alias Env approver msg =
     }
 
 
-viewSteps : (approver -> Avatar.Entry) -> Config approver msg -> Texts -> Freshness -> Flow approver -> List (Step approver) -> List (Html msg)
+viewSteps : (approver -> Avatar.Entry) -> Config approver msg -> Texts -> Freshness -> Flow approver -> List (Step approver) -> ( String, List (Html msg) )
 viewSteps person config t freshness theFlow steps =
     let
         current =
@@ -1225,26 +1238,27 @@ viewSteps person config t freshness theFlow steps =
                 _ ->
                     Icon.clock
     in
-    [ Html.p
-        [ Internal.cls [ "klar-approval__summary", "klar-approval__summary--" ++ flowSuffix (status theFlow) ]
-        , Attr.attribute "role" "status"
-        ]
-        [ Icon.view summaryIcon
-        , Html.span [] [ Html.text summaryText ]
-        ]
-    , Html.ol
-        [ Internal.cls [ "klar-approval__steps" ]
-        , Attr.attribute "role" "list"
+    ( summaryText
+    , [ Html.p
+            [ Internal.cls [ "klar-approval__summary", "klar-approval__summary--" ++ flowSuffix (status theFlow) ]
+            ]
+            [ Icon.view summaryIcon
+            , Html.span [] [ Html.text summaryText ]
+            ]
+      , Html.ol
+            [ Internal.cls [ "klar-approval__steps" ]
+            , Attr.attribute "role" "list"
 
-        -- a strip that scrolls sideways can be scrolled from the keyboard, also without a button
-        -- in it; a stop needs a name
-        , Internal.attrIf config.horizontal (Attr.tabindex 0)
-        , Internal.attrIf config.horizontal (Attr.attribute "aria-label" (Maybe.withDefault t.label config.label))
-        ]
-        (List.map2 Tuple.pair steps (stepStatuses theFlow)
-            |> List.indexedMap (\index ( each, state ) -> viewStep env index each state)
-        )
-    ]
+            -- a strip that scrolls sideways can be scrolled from the keyboard, also without a button
+            -- in it; a stop needs a name
+            , Internal.attrIf config.horizontal (Attr.tabindex 0)
+            , Internal.attrIf config.horizontal (Attr.attribute "aria-label" (Maybe.withDefault t.label config.label))
+            ]
+            (List.map2 Tuple.pair steps (stepStatuses theFlow)
+                |> List.indexedMap (\index ( each, state ) -> viewStep env index each state)
+            )
+      ]
+    )
 
 
 flowSuffix : Status -> String

@@ -418,6 +418,21 @@ announcementTests =
     describe "what screen readers hear"
         [ test "Saving ... while the save is on its way" <|
             \_ -> status saving |> Query.has [ Selector.text "Saving ..." ]
+        , test "a failed save is said by the same region, and the failure shown has no role of its own" <|
+            \_ ->
+                let
+                    failedSave =
+                        InlineEdit.failed (Remote.problem Remote.network) saving
+                in
+                Expect.all
+                    [ \_ -> status failedSave |> Query.has [ Selector.class "klar-sr-only", Selector.text "Could not save." ]
+                    , \_ ->
+                        InlineEdit.view Edit [] failedSave
+                            |> Query.fromHtml
+                            |> Query.findAll [ Selector.attribute (Html.Attributes.attribute "role" "alert") ]
+                            |> Query.count (Expect.equal 0)
+                    ]
+                    ()
         , test "Saved after it" <|
             \_ -> status (InlineEdit.saved saving) |> Query.has [ Selector.text "Saved" ]
         , test "the live region is there before anything happens" <|

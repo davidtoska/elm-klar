@@ -24,6 +24,7 @@ import Json.Encode as Encode
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
+import Klar.Settings as Settings
 import Klar.Workflow as Workflow
 import Klar.Workflow.Engine as Engine exposing (Run, Status(..))
 import Klar.WorkflowNode as Node
@@ -89,7 +90,7 @@ viewRemote attributes remote =
     in
     Html.div []
         (RemoteView.view
-            ([ RemoteView.locale c.locale ]
+            ([ RemoteView.settings (Settings.withLocale c.locale Settings.default) ]
                 ++ (c.id |> Maybe.map RemoteView.id |> Maybe.map List.singleton |> Maybe.withDefault [])
                 ++ (c.onRetry |> Maybe.map RemoteView.onRetry |> Maybe.map List.singleton |> Maybe.withDefault [])
             )
@@ -230,12 +231,8 @@ render c run =
                 , Html.div [] (run.nodeStates |> List.filter (\s -> target == Just s.node) |> List.map (\s -> json (Encode.object [ ( "initial", s.config ), ( "output", s.output |> Maybe.withDefault Encode.null ) ])))
                 , Html.h3 [] [ Html.text (tr "Process context" "Prosessens kontekst") ]
                 , json (Encode.object (Dict.toList run.context))
-                , case run.error of
-                    Just message ->
-                        Html.p [ Attr.attribute "role" "alert" ] [ Html.text message ]
-
-                    Nothing ->
-                        Html.text ""
+                , -- Always drawn; only its text comes and goes, so the error is announced.
+                  Html.div [ Attr.attribute "role" "alert" ] [ Html.text (Maybe.withDefault "" run.error) ]
                 ]
             ]
         ]

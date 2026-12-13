@@ -619,63 +619,90 @@ view toMsg attributes ((State state) as current) value =
 
         t =
             texts config.locale
+
+        decoded =
+            Decode.decodeValue nodeDecoder value
+
+        body =
+            case decoded of
+                Err _ ->
+                    []
+
+                Ok root ->
+                    viewTree toMsg config current t root
     in
-    case Decode.decodeValue nodeDecoder value of
-        Err _ ->
-            Html.div [ Internal.cls [ "klar-json", "klar-json--error" ], Attr.attribute "role" "alert" ] [ Html.text t.cannotShow ]
+    -- The alert is the first child in both states, with no text while the value can be shown.
+    Html.div
+        (case decoded of
+            Err _ ->
+                [ Internal.cls [ "klar-json", "klar-json--error" ] ]
 
-        Ok root ->
-            let
-                rows =
-                    rowsOf config state "" 0 Nothing root
+            Ok _ ->
+                [ Internal.cls [ "klar-json" ], Attr.id state.id ]
+        )
+        (Html.div [ Attr.attribute "role" "alert" ]
+            [ Html.text
+                (case decoded of
+                    Err _ ->
+                        t.cannotShow
 
-                -- The row that had the focus stays the tab stop while it is
-                -- there; otherwise the first row is.
-                stop =
-                    case state.focused of
-                        Just key ->
-                            if List.any (\row -> row.key == key) rows then
-                                key
+                    Ok _ ->
+                        ""
+                )
+            ]
+            :: body
+        )
 
-                            else
-                                ""
 
-                        Nothing ->
-                            ""
+viewTree : (Msg -> msg) -> Config -> State -> Texts -> Node -> List (Html msg)
+viewTree toMsg config ((State state) as current) t root =
+    let
+        rows =
+            rowsOf config state "" 0 Nothing root
 
-                context =
-                    { toMsg = toMsg, state = current, config = config, t = t, stop = stop }
-            in
-            Html.div
-                [ Internal.cls [ "klar-json" ]
-                , Attr.id state.id
-                ]
-                [ if config.toolbar then
-                    Html.div [ Internal.cls [ "klar-json__toolbar" ] ]
-                        [ Button.view [ Button.small, Button.ghost, Button.icon Icon.maximize, Button.onClick (toMsg ExpandAll) ] t.expandAll
-                        , Button.view [ Button.small, Button.ghost, Button.icon Icon.minimize, Button.onClick (toMsg CollapseAll) ] t.collapseAll
-                        ]
+        -- The row that had the focus stays the tab stop while it is
+        -- there; otherwise the first row is.
+        stop =
+            case state.focused of
+                Just key ->
+                    if List.any (\row -> row.key == key) rows then
+                        key
 
-                  else
-                    Html.text ""
-                , Html.div
-                    [ Internal.cls [ "klar-json__scroll" ]
-                    , case config.maxHeight of
-                        Just pixels ->
-                            Internal.styleVars [ ( "max-height", Internal.px pixels ) ]
+                    else
+                        ""
 
-                        Nothing ->
-                            Internal.noAttr
-                    ]
-                    [ Html.ul
-                        [ Internal.cls [ "klar-json__tree" ]
-                        , Attr.attribute "role" "tree"
-                        , Attr.attribute "aria-label" (Maybe.withDefault t.json config.ariaLabel)
-                        , keyHandler toMsg state.id rows
-                        ]
-                        [ viewNode context "" 0 (Maybe.map (\label -> ( label, False )) config.rootLabel) True root ]
-                    ]
-                ]
+                Nothing ->
+                    ""
+
+        context =
+            { toMsg = toMsg, state = current, config = config, t = t, stop = stop }
+    in
+    [ if config.toolbar then
+        Html.div [ Internal.cls [ "klar-json__toolbar" ] ]
+            [ Button.view [ Button.small, Button.ghost, Button.icon Icon.maximize, Button.onClick (toMsg ExpandAll) ] t.expandAll
+            , Button.view [ Button.small, Button.ghost, Button.icon Icon.minimize, Button.onClick (toMsg CollapseAll) ] t.collapseAll
+            ]
+
+      else
+        Html.text ""
+    , Html.div
+        [ Internal.cls [ "klar-json__scroll" ]
+        , case config.maxHeight of
+            Just pixels ->
+                Internal.styleVars [ ( "max-height", Internal.px pixels ) ]
+
+            Nothing ->
+                Internal.noAttr
+        ]
+        [ Html.ul
+            [ Internal.cls [ "klar-json__tree" ]
+            , Attr.attribute "role" "tree"
+            , Attr.attribute "aria-label" (Maybe.withDefault t.json config.ariaLabel)
+            , keyHandler toMsg state.id rows
+            ]
+            [ viewNode context "" 0 (Maybe.map (\label -> ( label, False )) config.rootLabel) True root ]
+        ]
+    ]
 
 
 

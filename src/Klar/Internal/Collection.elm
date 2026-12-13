@@ -30,18 +30,31 @@ view config emptyTitle remote render =
         ( settled, freshness ) =
             Freshness.settle remote
 
+        -- The status is the first node of every state; only its text comes and goes, so
+        -- the empty message is announced as a change and not as an inserted region.
+        announced =
+            case settled of
+                Remote.Loaded [] ->
+                    emptyTitle
+
+                _ ->
+                    ""
+
+        status =
+            Html.span [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ] [ Html.text announced ]
+
         body =
             case settled of
                 Remote.Loaded items ->
                     if List.isEmpty items then
-                        [ empty emptyTitle, more config.locale config.onLoadMore ]
+                        [ EmptyState.view [ EmptyState.compact, EmptyState.title emptyTitle ], more config.locale config.onLoadMore ]
 
                     else
                         [ render items ]
 
                 _ ->
                     RemoteView.view
-                        ([ RemoteView.locale config.locale, RemoteView.settings config.settings ]
+                        ([ RemoteView.settings config.settings ]
                             ++ List.filterMap (Maybe.map RemoteView.onRetry) [ config.onRetry ]
                         )
                         settled
@@ -52,7 +65,7 @@ view config emptyTitle remote render =
         , Freshness.busyAttr freshness
         ]
         -- klar-rules: verified the body div is the same element in every freshness (as wrap)
-        (Freshness.notice { locale = config.locale, settings = config.settings, onRetry = config.onRetry, inline = False } freshness :: body)
+        (status :: Freshness.notice { locale = config.locale, settings = config.settings, onRetry = config.onRetry, inline = False } freshness :: body)
     ]
 
 

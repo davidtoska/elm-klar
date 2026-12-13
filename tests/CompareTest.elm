@@ -227,10 +227,11 @@ statesTests =
                                     |> Query.fromHtml
                                     |> Query.children []
                                     |> Expect.all
-                                        [ Query.count (Expect.equal 2)
-                                        , Query.index 0 >> Query.has [ byClass "klar-compare__toolbar" ]
-                                        , Query.index 1 >> Query.has [ byClass "klar-compare__frame" ]
-                                        , Query.index 1 >> Query.children [] >> Query.first >> Query.has [ byClass "klar-compare__scroll" ]
+                                        [ Query.count (Expect.equal 3)
+                                        , Query.index 0 >> Query.has [ Selector.attribute (Attr.attribute "role" "status") ]
+                                        , Query.index 1 >> Query.has [ byClass "klar-compare__toolbar" ]
+                                        , Query.index 2 >> Query.has [ byClass "klar-compare__frame" ]
+                                        , Query.index 2 >> Query.children [] >> Query.first >> Query.has [ byClass "klar-compare__scroll" ]
                                         ]
                         )
                         [ Loaded products, Remote.refresh (Loaded products), stale, Remote.refresh stale ]
@@ -407,11 +408,25 @@ marksTests =
             \_ ->
                 shown [] products
                     |> Query.has [ Selector.text "4 of 5 fields differ from the baseline" ]
-        , test "the summary is a status that screen readers hear" <|
+        , test "the summary is said by the status region, the first child of the comparison" <|
             \_ ->
                 shown [] products
-                    |> Query.find [ byClass "klar-compare__summary" ]
-                    |> Query.has [ Selector.attribute (Attr.attribute "role" "status") ]
+                    |> Query.children []
+                    |> Query.first
+                    |> Query.has [ Selector.attribute (Attr.attribute "role" "status"), Selector.text "4 of 5 fields differ from the baseline" ]
+        , test "the status element is drawn before the failure and carries the failure title after it" <|
+            \_ ->
+                let
+                    live data =
+                        compare [] data |> Query.fromHtml |> Query.children [] |> Query.first
+                in
+                Expect.all
+                    [ \_ -> live Loading |> Query.has [ Selector.attribute (Attr.attribute "role" "status"), Selector.text "Loading ..." ]
+                    , \_ -> live (Loaded products) |> Query.has [ Selector.attribute (Attr.attribute "role" "status") ]
+                    , \_ -> live (Loaded []) |> Query.has [ Selector.attribute (Attr.attribute "role" "status") ]
+                    , \_ -> live (Failed (Remote.problem Remote.server)) |> Query.has [ Selector.attribute (Attr.attribute "role" "status"), Selector.text (Remote.title Locale.en (Remote.problem Remote.server)) ]
+                    ]
+                    ()
         , test "two records with exactly the same texts are the same, and a trailing space is a difference" <|
             \_ ->
                 shown [] [ widget, { gadget | sku = "W-100" }, { gizmo | sku = "W-100 " } ]

@@ -1390,6 +1390,22 @@ remoteTests =
                             |> Query.has [ H.attr "role" "group", H.attr "aria-label" "Tilganger" ]
                     ]
                     ()
+        , test "the status is the first child of the frame in Loading, Failed and Loaded: empty at first, the failure said by the same element, no alert" <|
+            \_ ->
+                let
+                    first data =
+                        remote data |> Query.fromHtml |> Query.children [] |> Query.index 0
+
+                    failed =
+                        Remote.Failed (Remote.problem Remote.network)
+                in
+                Expect.all
+                    [ \_ -> first Remote.Loading |> Query.has [ H.attr "role" "status", Selector.text "Loading permissions" ]
+                    , \_ -> first failed |> Query.has [ H.attr "role" "status", Selector.text (Remote.title Locale.en (Remote.problem Remote.network)) ]
+                    , \_ -> first (Remote.Loaded (theMatrix (cellOf grants))) |> Query.has [ H.attr "role" "status", H.attr "aria-live" "polite" ]
+                    , \_ -> remote failed |> Query.fromHtml |> Query.findAll [ H.attr "role" "alert" ] |> Query.count (Expect.equal 0)
+                    ]
+                    ()
         , test "the frame holds the same slots in Loaded, while refreshing and with old data: toolbar, grid, notes" <|
             \_ ->
                 let
@@ -1398,8 +1414,9 @@ remoteTests =
 
                     shape data =
                         Expect.all
-                            [ \_ -> slots data |> Query.index 0 |> Query.has [ Selector.class "klar-permissions__toolbar" ]
-                            , \_ -> slots data |> Query.index 1 |> Query.has [ Selector.class "klar-permissions__scroll" ]
+                            [ \_ -> slots data |> Query.index 0 |> Query.has [ H.attr "role" "status" ]
+                            , \_ -> slots data |> Query.index 1 |> Query.has [ Selector.class "klar-permissions__toolbar" ]
+                            , \_ -> slots data |> Query.index 2 |> Query.has [ Selector.class "klar-permissions__scroll" ]
                             , \_ -> slots data |> Query.count (\n -> slots (Remote.Loaded (theMatrix (cellOf grants))) |> Query.count (Expect.equal n))
                             , \_ -> remote data |> Query.fromHtml |> Query.find [ Selector.class "klar-permissions__toolbar" ] |> Query.children [] |> Query.index 0 |> Query.has [ Selector.class "klar-permissions__filter" ]
                             ]

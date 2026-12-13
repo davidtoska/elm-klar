@@ -663,6 +663,33 @@ view toMsg attributes data (State state) =
                 Changed ->
                     problemText c.locale BoardChanged
 
+        -- What the always-drawn alert says: the board is not valid, or the board changed under
+        -- a move in progress. Empty text while there is nothing to say (or no board yet).
+        boardAlert =
+            case Remote.toMaybe data.columns of
+                Nothing ->
+                    ""
+
+                Just columns ->
+                    let
+                        current =
+                            snapshot data.cardIds data.columnIds data.cardId columns
+                    in
+                    if not (valid current) then
+                        problemText c.locale InvalidBoard
+
+                    else
+                        case state.session of
+                            Just session ->
+                                if current /= session.snapshot then
+                                    problemText c.locale BoardChanged
+
+                                else
+                                    ""
+
+                            Nothing ->
+                                ""
+
         render columns =
             let
                 current =
@@ -712,7 +739,7 @@ view toMsg attributes data (State state) =
                                     Html.text ""
 
                                   else
-                                    Html.p [ Attr.attribute "role" "alert" ] [ Html.text (problemText c.locale BoardChanged) ]
+                                    Html.p [] [ Html.text (problemText c.locale BoardChanged) ]
                                 , Html.label [ Internal.cls [ "klar-kanban__control" ] ]
                                     [ Html.span [] [ Html.text (pick "Destination" "Mål") ]
                                     , Html.select [ Attr.value session.target, Attr.disabled (not safe), Events.onInput (SelectColumn >> toMsg) ]
@@ -882,7 +909,7 @@ view toMsg attributes data (State state) =
                     Html.text ""
 
                   else
-                    Html.p [ Internal.cls [ "klar-kanban__warning" ], Attr.attribute "role" "alert" ] [ Html.text (problemText c.locale InvalidBoard) ]
+                    Html.p [ Internal.cls [ "klar-kanban__warning" ] ] [ Html.text (problemText c.locale InvalidBoard) ]
                 , panel
                 , Keyed.node "div" [ Internal.cls [ "klar-kanban__columns" ], Attr.tabindex 0, Attr.attribute "role" "region", Attr.attribute "aria-label" (pick "Work stages" "Arbeidskolonner") ] (List.indexedMap drawColumn columns)
                 ]
@@ -890,5 +917,6 @@ view toMsg attributes data (State state) =
     Html.section [ Attr.id state.id, Attr.tabindex -1, Attr.attribute "aria-label" data.label, Internal.cls [ "klar-kanban" ] ]
         [ Html.p [ Attr.id helpId, Internal.cls [ "klar-kanban__help" ] ] [ Html.text (pick "Choose a move button. Arrow keys choose a stage and position; Enter confirms, Escape or Tab cancels. Destination controls also work with a pointer." "Velg en flytteknapp. Piltastene velger kolonne og plassering; Enter bekrefter, Escape eller Tab avbryter. Mål og plassering kan også velges med pekeren.") ]
         , Html.div [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status", Attr.attribute "aria-live" "polite", Attr.attribute "aria-atomic" "true" ] [ Html.text announce ]
+        , Html.div [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "alert" ] [ Html.text boardAlert ]
         , Html.div [] (Collection.view { locale = c.locale, settings = c.settings, onRetry = c.onRetry, onLoadMore = Nothing } (pick "No stages" "Ingen kolonner") data.columns render)
         ]

@@ -121,6 +121,7 @@ import Klar.Button as Button
 import Klar.Date as Date exposing (Date)
 import Klar.EmptyState as EmptyState
 import Klar.ErrorState as ErrorState
+import Klar.ErrorState.Setup as ErrorStateSetup
 import Klar.Format as Format
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
@@ -742,7 +743,8 @@ view attributes events =
                 ]
 
         Failed problem ->
-            wrap [ status "", failureView config problem ]
+            -- The status says the failure; the error state itself is silent.
+            wrap [ status (Remote.title config.locale problem), failureView config problem ]
 
         Ready ->
             if List.isEmpty events then
@@ -787,6 +789,7 @@ failureView config problem =
     ErrorState.view
         (List.filterMap identity
             [ Just ErrorState.compact
+            , Just ErrorStateSetup.silent
             , Just (ErrorState.locale config.locale)
             , Maybe.map ErrorState.onRetry config.onRetry
             ]
@@ -1064,6 +1067,7 @@ viewFooter config count =
             Html.text ""
 
         Just paging ->
+            -- klar-live: verified paging is set by the application; the region is drawn in every phase of it
             -- Always a button followed by a status text, in every state: the
             -- button that was pressed stays in the page (it only changes), so
             -- the keyboard focus is not thrown away while the next page loads,

@@ -288,5 +288,12 @@ suite =
                         |> Event.toResult
                         |> Result.map (\msg -> step msg (JsonViewer.init "v") |> JsonViewer.isExpanded "/owner")
                         |> Expect.equal (Ok False)
+            , test "the alert is drawn with no text while the value can be shown" <|
+                \_ ->
+                    render (JsonViewer.init "v")
+                        |> Expect.all
+                            [ Query.findAll [ Selector.attribute (Attr.attribute "role" "alert") ] >> Query.count (Expect.equal 1)
+                            , Query.find [ Selector.attribute (Attr.attribute "role" "alert") ] >> Query.hasNot [ Selector.containing [ Selector.text "cannot" ] ]
+                            ]
             ]
         ]

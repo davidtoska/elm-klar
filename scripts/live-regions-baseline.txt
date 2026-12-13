@@ -1,0 +1,2 @@
+# Known inserted live regions (true findings of scripts/check-live-regions.mjs), listed so that check:quick passes while they are fixed.
+# One `file | text of the region line` per line. Fix the code, then delete the line (a line that matches nothing fails the check).

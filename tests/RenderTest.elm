@@ -1603,8 +1603,14 @@ tableTests =
                 \_ -> expectWellWired (table [ Table.remote Loading ])
             ]
         , describe "when the rows could not be fetched"
-            [ test "shows the problem as an alert" <|
-                \_ -> inTable [ Selector.class "klar-state--error" ] [ attr "role" "alert" ] (table [ Table.remote (failure Remote.network), withRetry ])
+            [ test "says the problem once, in the status line the table always draws" <|
+                \_ ->
+                    table [ Table.remote (failure Remote.network), withRetry ]
+                        |> Query.fromHtml
+                        |> Expect.all
+                            [ Query.find [ Selector.class "klar-state--error" ] >> Query.hasNot [ attr "role" "alert" ]
+                            , Query.findAll [ attr "role" "status", Selector.text (Remote.title Locale.en (Remote.problem Remote.network)) ] >> Query.count (Expect.equal 1)
+                            ]
             , test "with its title and its detail" <|
                 \_ ->
                     let

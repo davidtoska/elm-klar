@@ -150,10 +150,10 @@ typed-confirmation field) follow `locale`.
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
-import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
+import Klar.Internal.QuietAlert as QuietAlert
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Modal.Config as Config
@@ -689,6 +689,18 @@ view toMsg attributes (State state) question =
 
                     Nothing ->
                         Html.text ""
+                , -- Drawn with the dialog in every phase, empty until a request fails: the
+                  -- failure below is shown silently and this region says it.
+                  Html.div [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "alert" ]
+                    [ Html.text
+                        (case state.phase of
+                            Failed found ->
+                                String.join ". " (Remote.title config.locale found :: List.filterMap identity [ Remote.detail config.locale found ])
+
+                            _ ->
+                                ""
+                        )
+                    ]
                 , case state.phase of
                     Failed found ->
                         viewFailure toMsg state.id texts.retry config found
@@ -725,13 +737,12 @@ describedBy id config =
 
 viewFailure : (Msg -> msg) -> String -> String -> Config msg -> Problem -> Html msg
 viewFailure toMsg id retryLabel config found =
-    Alert.viewWith
-        [ Alert.tone Danger
-        , Alert.title (Remote.title config.locale found)
-        , Alert.compact
-        , Alert.locale config.locale
-        , Alert.actions
-            (case ( config.onConfirm, Remote.isRetryable found ) of
+    QuietAlert.view
+        { tone = Danger
+        , icon = Icon.errorCircle
+        , title = Just (Remote.title config.locale found)
+        , actions =
+            case ( config.onConfirm, Remote.isRetryable found ) of
                 ( Just msg, True ) ->
                     -- The failure goes away while the request runs, and the button
                     -- with it: the click (it bubbles up here) hands focus to the
@@ -742,8 +753,7 @@ viewFailure toMsg id retryLabel config found =
 
                 _ ->
                     []
-            )
-        ]
+        }
         (List.filterMap identity
             [ Maybe.map Text.text (Remote.detail config.locale found)
             , Maybe.map (\code -> Text.mono ("  " ++ code)) (Remote.code found)

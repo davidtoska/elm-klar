@@ -238,6 +238,7 @@ noticeSaying config spoken freshness =
             Html.text ""
 
           else
+            -- klar-live: verified config.inline is set by the component and does not change while it is on screen
             Html.span
                 [ Internal.cls [ "klar-sr-only" ]
                 , Attr.attribute "role" "status"

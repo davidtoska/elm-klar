@@ -12,6 +12,7 @@ import Klar.Button as Button
 import Klar.Checkbox as Checkbox
 import Klar.EmptyState as EmptyState
 import Klar.ErrorState as ErrorState
+import Klar.ErrorState.Setup as ErrorStateSetup
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Window as Window
@@ -46,6 +47,9 @@ viewBody ctx =
                             [ ErrorState.view
                                 (List.filterMap identity
                                     [ Just ErrorState.compact
+
+                                    -- the table's own status region says the failure
+                                    , Just ErrorStateSetup.silent
                                     , Just (ErrorState.locale ctx.loc)
                                     , Maybe.map ErrorState.onRetry ctx.config.onRetry
                                     ]

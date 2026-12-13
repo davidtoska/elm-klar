@@ -150,9 +150,18 @@ suite =
                         [ Timeline.viewRemote [] Remote.Loading
                         , Timeline.viewRemote [] (Remote.Loaded events)
                         , Timeline.viewRemote [] (Remote.Loaded [])
+                        , Timeline.viewRemote [] (Remote.Failed (Remote.problem Remote.network))
                         ]
                     )
                     ()
+        , test "a failure is said by that status, and the error state has no role of its own" <|
+            \_ ->
+                Timeline.viewRemote [] (Remote.Failed (Remote.problem Remote.network))
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.findAll [ Selector.attribute (Html.Attributes.attribute "role" "alert") ] >> Query.count (Expect.equal 0)
+                        , Query.find [ Selector.attribute (Html.Attributes.attribute "role" "status") ] >> Query.has [ Selector.text (Remote.title Locale.en (Remote.problem Remote.network)) ]
+                        ]
         , test "the day headings are h3 by default" <|
             \_ -> timeline [] |> Query.has [ Selector.tag "h3", Selector.class "klar-timeline__day-title" ]
         , test "headingLevel changes them" <|

@@ -12,6 +12,7 @@ import Json.Decode as Decode
 import Klar.Internal as Internal
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Pagination as Pagination
+import Klar.Remote as Remote
 import Klar.Table.Body exposing (retryClicked, viewBodies)
 import Klar.Table.ColumnLogic exposing (findColumn, visibleColumns)
 import Klar.Table.Config exposing (configure, locale, onRetry, settings)
@@ -252,8 +253,8 @@ liveSummary ctx =
         Waiting ->
             ctx.t.loading
 
-        Failed _ ->
-            ""
+        Failed problem ->
+            Remote.title ctx.loc problem
 
         Ready ->
             if ctx.config.refreshing then

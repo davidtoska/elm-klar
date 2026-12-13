@@ -346,6 +346,25 @@ suite =
                     in
                     Builder.view Ids.string [ Builder.selected (Just "ai") ] d |> Query.fromHtml |> Query.has [ S.tag "textarea", S.attribute (Attr.value "{unfinished") ]
             , test "runner marks the active step" <| \_ -> withRun (\run -> Runner.view [] (review run) |> Query.fromHtml |> Query.has [ S.attribute (Attr.attribute "aria-current" "step"), S.containing [ S.text "Review" ] ])
+            , test "the runner draws its alert before an error and says the error in the same element" <|
+                \_ ->
+                    withRun
+                        (\run ->
+                            let
+                                failed =
+                                    { run | context = Dict.empty } |> E.complete Encode.null |> E.complete Encode.null
+
+                                alerts r =
+                                    Runner.view [] r |> Query.fromHtml |> Query.findAll [ S.attribute (Attr.attribute "role" "alert") ]
+                            in
+                            Expect.all
+                                [ \_ -> alerts run |> Query.count (Expect.equal 1)
+                                , \_ -> alerts run |> Query.each (Query.hasNot [ S.text "Missing input" ])
+                                , \_ -> alerts failed |> Query.count (Expect.equal 1)
+                                , \_ -> alerts failed |> Query.each (Query.has [ S.text "Missing input: brief" ])
+                                ]
+                                ()
+                        )
             , test "remote failure offers retry" <| \_ -> Runner.viewRemote [ Runner.onRetry "retry" ] (Remote.Failed (Remote.problem Remote.network)) |> Query.fromHtml |> Query.find [ S.tag "button" ] |> Event.simulate Event.click |> Event.expect "retry"
             , test "remote focus id occurs once in a loaded run" <| \_ -> withRun (\run -> Runner.viewRemote [ Runner.id "run-view" ] (Remote.Loaded run) |> Query.fromHtml |> Query.findAll [ S.id "run-view" ] |> Query.count (Expect.equal 1))
             , test "choosing a worker branch preserves its produced output" <|

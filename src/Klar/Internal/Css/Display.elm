@@ -367,6 +367,8 @@ css =
   initial-value: 0;
 }
 
+/* the one root of a chart in every state: it holds the status region and the chart */
+.klar-chart-state { min-width: 0; }
 .klar-chart-s0, .klar-chart-t-primary, .klar-chart-t-info { --_c: var(--klar-chart-1); --_t: var(--klar-blue-100); }
 .klar-chart-s1 { --_c: var(--klar-chart-2); --_t: var(--klar-green-100); }
 .klar-chart-s2 { --_c: var(--klar-chart-3); --_t: var(--klar-blue-100); }

@@ -213,6 +213,7 @@ import Klar.Button as Button
 import Klar.Checkbox as Checkbox
 import Klar.EmptyState as EmptyState
 import Klar.ErrorState as ErrorState
+import Klar.ErrorState.Setup as ErrorStateSetup
 import Klar.Format as Format
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Ids as Ids exposing (Ids)
@@ -1570,6 +1571,9 @@ type alias Row id =
     , open : Bool
     , load : Bool
     , waiting : Bool
+
+    -- the failure of the children of an open branch, for the live region
+    , failure : Maybe String
     , forced : Bool
     , disabled : Bool
     }
@@ -1718,7 +1722,32 @@ walk s config filtering forcedIds depth parent nodes =
                         , expandable = expandable
                         , open = open
                         , load = isUnloaded n.children
-                        , waiting = open && (n.children == Lazy Remote.Loading || n.children == Lazy Remote.NotAsked)
+                        , waiting =
+                            open
+                                && (case n.children of
+                                        Lazy Remote.Loading ->
+                                            True
+
+                                        Lazy Remote.NotAsked ->
+                                            True
+
+                                        Lazy ((Remote.Failed _) as failed) ->
+                                            Remote.isRefreshing failed
+
+                                        _ ->
+                                            False
+                                   )
+                        , failure =
+                            case ( open, n.children ) of
+                                ( True, Lazy ((Remote.Failed problem) as failed) ) ->
+                                    if Remote.isRefreshing failed then
+                                        Nothing
+
+                                    else
+                                        Just (Remote.title config.locale problem)
+
+                                _ ->
+                                    Nothing
                         , forced = forced
                         , disabled = n.disabled
                         }
@@ -1970,11 +1999,33 @@ render toMsg config s data =
         -- One live region that is always there, so that screen readers hear
         -- what it says: the loading (of the tree, or of an open branch), and
         -- how many nodes the filter finds.
+        treeRefreshing =
+            case settled of
+                Remote.Failed _ ->
+                    Remote.isRefreshing settled
+
+                _ ->
+                    False
+
+        treeFailure =
+            case settled of
+                Remote.Failed problem ->
+                    Remote.title config.locale problem
+
+                _ ->
+                    ""
+
         live =
             Html.span [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ]
                 [ Html.text
-                    (if Freshness.waiting settled || List.any .waiting rows then
+                    (if Freshness.waiting settled || List.any .waiting rows || treeRefreshing then
                         t.loading
+
+                     else if treeFailure /= "" then
+                        treeFailure
+
+                     else if List.any (\row -> row.failure /= Nothing) rows then
+                        rows |> List.filterMap .failure |> String.join ". "
 
                      else if not filtering then
                         ""
@@ -2015,6 +2066,7 @@ render toMsg config s data =
                         [ ErrorState.view
                             (List.filterMap identity
                                 [ Just ErrorState.compact
+                                , Just ErrorStateSetup.silent
                                 , Just (ErrorState.locale config.locale)
                                 , Maybe.map ErrorState.onRetry config.onRetry
                                 ]
@@ -2568,7 +2620,7 @@ viewChildren env depth parentId parentValue children =
         Lazy (Remote.Failed problem) ->
             group
                 [ status "s:status"
-                    [ Html.span [ Internal.cls [ "klar-tree__status-text", "klar-tree__status-text--error" ], Attr.attribute "role" "alert" ]
+                    [ Html.span [ Internal.cls [ "klar-tree__status-text", "klar-tree__status-text--error" ] ]
                         [ Icon.view Icon.errorCircle
                         , Html.span [ Attr.title (Maybe.withDefault (Remote.title env.config.locale problem) (Remote.detail env.config.locale problem)) ] [ Html.text (Remote.title env.config.locale problem) ]
                         , case ( retryChildren, Remote.isRetryable problem ) of

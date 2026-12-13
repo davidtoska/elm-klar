@@ -970,6 +970,8 @@ view toMsg attributes (State state) =
                 ]
             , Html.span [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ]
                 [ Html.text notice ]
+
+            -- klar-live: verified strengthMeter is set by the application and does not change while the field is on screen
             , if config.strengthMeter then
                 Html.span [ Internal.cls [ "klar-sr-only" ], Attr.id strengthId, Attr.attribute "role" "status" ]
                     [ Html.text strengthText ]

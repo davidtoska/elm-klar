@@ -240,6 +240,7 @@ import Json.Decode as Decode exposing (Decoder)
 import Klar.Checkbox as Checkbox
 import Klar.EmptyState as EmptyState
 import Klar.ErrorState as ErrorState
+import Klar.ErrorState.Setup as ErrorStateSetup
 import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Internal as Internal
@@ -1663,10 +1664,19 @@ viewRemote toMsg attributes state data =
         Remote.Failed problem ->
             frame config
                 state
-                { modifiers = [ "klar-permissions--failed" ], freshness = freshness }
+                { modifiers = [ "klar-permissions--failed" ]
+                , freshness = freshness
+                , spoken =
+                    if Remote.isRefreshing settled then
+                        t.loading
+
+                    else
+                        Remote.title config.locale problem
+                }
                 [ ErrorState.view
                     (List.filterMap identity
                         [ Just ErrorState.compact
+                        , Just ErrorStateSetup.silent
                         , Just (ErrorState.locale config.locale)
                         , Maybe.map ErrorState.onRetry config.onRetry
                         ]
@@ -1677,10 +1687,9 @@ viewRemote toMsg attributes state data =
         _ ->
             frame config
                 state
-                { modifiers = [ "klar-permissions--skeleton" ], freshness = freshness }
-                (Html.span [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ] [ Html.text t.loading ]
-                    :: Html.div [ Internal.cls [ "klar-permissions__skeleton-row", "klar-permissions__skeleton-row--head" ], Attr.attribute "aria-hidden" "true" ]
-                        (Skeleton.line 40 :: List.map (\_ -> Skeleton.line 60) (List.range 1 4))
+                { modifiers = [ "klar-permissions--skeleton" ], freshness = freshness, spoken = t.loading }
+                (Html.div [ Internal.cls [ "klar-permissions__skeleton-row", "klar-permissions__skeleton-row--head" ], Attr.attribute "aria-hidden" "true" ]
+                    (Skeleton.line 40 :: List.map (\_ -> Skeleton.line 60) (List.range 1 4))
                     :: List.map
                         (\width ->
                             Html.div [ Internal.cls [ "klar-permissions__skeleton-row" ], Attr.attribute "aria-hidden" "true" ]
@@ -1698,7 +1707,7 @@ a group named like the grid, so a screen reader says where the focus landed.
 frame :
     Config role permission msg
     -> State
-    -> { modifiers : List String, freshness : Freshness }
+    -> { modifiers : List String, freshness : Freshness, spoken : String }
     -> List (Html msg)
     -> Html msg
 frame config (State state) options children =
@@ -1731,7 +1740,16 @@ frame config (State state) options children =
           else
             Freshness.busyAttr options.freshness
         ]
-        children
+        -- The one live region, first in every state: it says "Loading", the failure, and what
+        -- changed in the grid, so what it says is announced as a change of its text.
+        (Html.div
+            [ Internal.cls [ "klar-sr-only" ]
+            , Attr.attribute "role" "status"
+            , Attr.attribute "aria-live" "polite"
+            ]
+            [ Html.text options.spoken ]
+            :: children
+        )
 
 
 viewMatrix : (Msg -> msg) -> Config role permission msg -> State -> Freshness -> Matrix role permission -> Html msg
@@ -1757,28 +1775,22 @@ viewMatrix toMsg config ((State state) as wrapped) freshness theMatrix =
     if Array.isEmpty env.roles then
         frame config
             wrapped
-            { modifiers = [ "klar-permissions--empty", readonly ], freshness = freshness }
+            { modifiers = [ "klar-permissions--empty", readonly ], freshness = freshness, spoken = "" }
             [ notice, EmptyState.view [ EmptyState.compact, EmptyState.icon Icon.users, EmptyState.title t.noRoles ] ]
 
     else if Array.isEmpty env.permissions then
         frame config
             wrapped
-            { modifiers = [ "klar-permissions--empty", readonly ], freshness = freshness }
+            { modifiers = [ "klar-permissions--empty", readonly ], freshness = freshness, spoken = "" }
             [ notice, EmptyState.view [ EmptyState.compact, EmptyState.icon Icon.shieldCheck, EmptyState.title t.noPermissions ] ]
 
     else
         frame config
             wrapped
-            { modifiers = [ readonly ], freshness = freshness }
+            { modifiers = [ readonly ], freshness = freshness, spoken = liveText env }
             [ viewToolbar env
             , viewBody env
             , viewNotes env
-            , Html.div
-                [ Internal.cls [ "klar-sr-only" ]
-                , Attr.attribute "role" "status"
-                , Attr.attribute "aria-live" "polite"
-                ]
-                [ Html.text (liveText env) ]
 
             -- what the keys do, the description of an editable grid
             , Internal.viewIf env.editable

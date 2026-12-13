@@ -17,6 +17,7 @@ import Html.Attributes as Attr
 import Json.Encode as Encode
 import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
+import Klar.Locale as Locale
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Tree as Tree
 import Test exposing (Test, describe, fuzz2, test)
@@ -429,6 +430,27 @@ loadRequestTests =
                     |> Query.find [ Selector.class "klar-tree__status" ]
                     |> Query.findAll [ role "status" ]
                     |> Query.count (Expect.equal 0)
+        , test "a failed branch is said by the same live region of the tree, and shown with no alert role" <|
+            \_ ->
+                render [] (Tree.expand Ids.string "box" start) [ Tree.lazy Ids.string "box" "Box" (Remote.Failed retryable) ]
+                    |> Expect.all
+                        [ Query.findAll [ role "alert" ] >> Query.count (Expect.equal 0)
+                        , Query.find [ Selector.class "klar-tree-wrap" ]
+                            >> Query.children [ role "status", Selector.class "klar-sr-only" ]
+                            >> Query.first
+                            >> Query.hasNot [ Selector.text "Loading ..." ]
+                        , Query.find [ Selector.class "klar-tree-wrap" ]
+                            >> Query.children [ role "status", Selector.class "klar-sr-only" ]
+                            >> Query.first
+                            >> Query.has [ Selector.text (Remote.title Locale.en retryable) ]
+                        ]
+        , test "a failed tree is said by the same live region, not by an alert" <|
+            \_ ->
+                renderRemote [] start (Remote.Failed retryable)
+                    |> Expect.all
+                        [ Query.findAll [ role "alert" ] >> Query.count (Expect.equal 0)
+                        , Query.findAll [ role "status", Selector.class "klar-sr-only" ] >> Query.first >> Query.has [ Selector.text (Remote.title Locale.en retryable) ]
+                        ]
         ]
 
 

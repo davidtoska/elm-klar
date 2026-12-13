@@ -766,7 +766,8 @@ view toMsg attributes (State state) =
 
 
 {-| "Saving ..." while a save is on its way and "Saved" after it, for screen
-readers. A failure is announced by its own alert.
+readers, and the failure when the save did not work: one region that is drawn in
+every mode, so the failure that is shown below it is not a region of its own.
 -}
 viewAnnouncement : Config -> Fields -> Html msg
 viewAnnouncement config state =
@@ -785,6 +786,9 @@ viewAnnouncement config state =
 
                     else
                         ""
+
+                Failed ->
+                    failureMessage config state
 
                 _ ->
                     ""
@@ -1020,16 +1024,10 @@ viewFailure toMsg config state =
     in
     [ viewDisplay toMsg config state (Maybe.withDefault state.value state.pending)
     , Html.div
-        [ Internal.cls [ "klar-inline-edit__failure" ]
-        , Attr.attribute "role" "alert"
-        ]
+        [ Internal.cls [ "klar-inline-edit__failure" ] ]
         [ Html.span [ Internal.cls [ "klar-inline-edit__failure-icon" ] ] [ Icon.view Icon.errorCircle ]
         , Html.span [ Internal.cls [ "klar-inline-edit__failure-text" ] ]
-            [ Html.text
-                (couldNotSave config.locale
-                    ++ (state.problem |> Maybe.map (failureText config.locale) |> Maybe.withDefault "")
-                )
-            ]
+            [ Html.text (failureMessage config state) ]
         , if retryable then
             Button.view [ Button.small, Button.disabled config.disabled, Button.onClick (toMsg Retry) ]
                 (Locale.pick config.locale { nb = "Prøv igjen", en = "Try again" })
@@ -1040,6 +1038,12 @@ viewFailure toMsg config state =
             (Locale.pick config.locale { nb = "Avbryt", en = "Cancel" })
         ]
     ]
+
+
+failureMessage : Config -> Fields -> String
+failureMessage config state =
+    couldNotSave config.locale
+        ++ (state.problem |> Maybe.map (failureText config.locale) |> Maybe.withDefault "")
 
 
 couldNotSave : Locale -> String

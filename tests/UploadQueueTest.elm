@@ -155,7 +155,7 @@ suite =
                         Ok state ->
                             Expect.all
                                 [ Upload.files >> Expect.equal [ sample ]
-                                , \staging -> view [ Upload.maxSize 1199 ] [] staging |> Query.fromHtml |> Query.findAll [ S.attribute (Attr.attribute "role" "alert") ] |> Query.count (Expect.equal 1)
+                                , \staging -> view [ Upload.maxSize 1199 ] [] staging |> Query.fromHtml |> Query.findAll [ S.attribute (Attr.attribute "role" "alert"), S.containing [ S.text "File rules changed" ] ] |> Query.count (Expect.equal 1)
                                 , \staging -> view [ Upload.maxSize 1199 ] [] staging |> Query.fromHtml |> button "Add files to queue" |> Query.has [ S.disabled True ]
                                 ]
                                 state
@@ -189,7 +189,7 @@ suite =
                             Expect.fail message
 
                         Ok state ->
-                            view [ Upload.accept [ "image/*", ".pdf", ".pdf" ] ] [] state |> Query.fromHtml |> Query.findAll [ S.attribute (Attr.attribute "role" "alert") ] |> Query.count (Expect.equal 0)
+                            view [ Upload.accept [ "image/*", ".pdf", ".pdf" ] ] [] state |> Query.fromHtml |> Query.findAll [ S.attribute (Attr.attribute "role" "alert"), S.containing [ S.text "File rules changed" ] ] |> Query.count (Expect.equal 0)
             , test "clearing staging allows a fresh batch under the new rules" <|
                 \_ ->
                     let
@@ -204,7 +204,19 @@ suite =
                             Expect.fail message
 
                         Ok state ->
-                            view [ Upload.accept [ "image/*" ] ] [] state |> Query.fromHtml |> Query.findAll [ S.attribute (Attr.attribute "role" "alert") ] |> Query.count (Expect.equal 0)
+                            view [ Upload.accept [ "image/*" ] ] [] state |> Query.fromHtml |> Query.findAll [ S.attribute (Attr.attribute "role" "alert"), S.containing [ S.text "File rules changed" ] ] |> Query.count (Expect.equal 0)
+            , test "the alert and status regions are drawn before their messages" <|
+                \_ ->
+                    let
+                        regions html =
+                            html |> Query.fromHtml |> Expect.all [ Query.findAll [ S.attribute (Attr.attribute "role" "alert") ] >> Query.count (Expect.equal 2), Query.findAll [ S.attribute (Attr.attribute "role" "status") ] >> Query.count (Expect.atLeast 2) ]
+                    in
+                    Expect.all
+                        [ \_ -> regions (view [] [] (Upload.init "uploads"))
+                        , \_ -> regions (view [] [ entry (Upload.failed (Remote.problem Remote.network)) ] (Upload.init "uploads"))
+                        , \_ -> view [] [ entry (Upload.transferring { sent = 5, total = Just 1 }) ] (Upload.init "uploads") |> Query.fromHtml |> Query.has [ S.class "klar-sr-only", S.containing [ S.text "Invalid progress report" ] ]
+                        ]
+                        ()
             ]
         , describe "Transport actions carry application ids"
             [ test "pending start carries a custom id" <|

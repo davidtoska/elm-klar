@@ -128,6 +128,19 @@ suite =
                             |> Query.has [ Selector.text "Old data. Refresh failed" ]
                     ]
                     ()
+        , test "a failure is said by the status that Loading used, and the error state is silent" <|
+            \_ ->
+                let
+                    failed =
+                        ListItem.viewRemote [] (Failed (Remote.problem Remote.network)) |> Query.fromHtml
+                in
+                Expect.all
+                    [ Query.findAll [ Selector.attribute (Attr.attribute "role" "status") ] >> Query.count (Expect.equal 1)
+                    , Query.findAll [ Selector.attribute (Attr.attribute "role" "alert") ] >> Query.count (Expect.equal 0)
+                    , Query.find [ Selector.attribute (Attr.attribute "role" "status") ] >> Query.hasNot [ Selector.text "Loading" ]
+                    , Query.find [ Selector.attribute (Attr.attribute "role" "status") ] >> Query.has [ Selector.class "klar-sr-only", Selector.text (Remote.title Locale.en (Remote.problem Remote.network)) ]
+                    ]
+                    failed
         , test "without listId the element has no id and takes no focus" <|
             \_ ->
                 ListItem.viewRemote [] (Loaded rows)

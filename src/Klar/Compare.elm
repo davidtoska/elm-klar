@@ -117,6 +117,7 @@ import Klar.Compare.Rows as Rows exposing (Mark(..), Value(..))
 import Klar.Diff.Inline as Inline
 import Klar.EmptyState as EmptyState
 import Klar.ErrorState as ErrorState
+import Klar.ErrorState.Setup as ErrorStateSetup
 import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
@@ -520,6 +521,7 @@ viewRemote attributes columns data =
     case settled of
         Remote.Loaded [] ->
             frame config
+                ""
                 [ Freshness.className freshness ]
                 [ Freshness.busyAttr freshness ]
                 [ staleNotice config freshness False
@@ -538,11 +540,13 @@ viewRemote attributes columns data =
 
         Remote.Failed problem ->
             frame config
+                (Remote.title config.locale problem)
                 []
                 []
                 [ ErrorState.view
                     (List.filterMap identity
                         [ Just ErrorState.compact
+                        , Just ErrorStateSetup.silent
                         , Just (ErrorState.locale config.locale)
                         , Maybe.map ErrorState.onRetry config.onRetry
                         ]
@@ -556,9 +560,12 @@ viewRemote attributes columns data =
 
 {-| The element of the comparison, the same in every state: its classes, and its id
 when the application gave one (with `tabindex="-1"`, so `Klar.focus` can land on it).
+Its first child is the one status region of the comparison, drawn in every state: `live`
+is the loading, the failure title or the summary of the fields, and "" when there is
+nothing to say (AGENTS.md rule 4).
 -}
-frame : Config id msg -> List String -> List (Html.Attribute msg) -> List (Html msg) -> Html msg
-frame config modifiers attributes content =
+frame : Config id msg -> String -> List String -> List (Html.Attribute msg) -> List (Html msg) -> Html msg
+frame config live modifiers attributes content =
     Html.div
         ([ Internal.cls
             ([ "klar-compare", "klar-compare--" ++ Internal.densitySuffix config.density ]
@@ -569,7 +576,10 @@ frame config modifiers attributes content =
          ]
             ++ attributes
         )
-        content
+        -- klar-live: verified the first child of the one root every state draws through frame
+        (Html.div [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ] [ Html.text live ]
+            :: content
+        )
 
 
 staleNotice : Config id msg -> Freshness -> Bool -> Html msg
@@ -593,6 +603,7 @@ viewLoading config t =
                 )
     in
     frame config
+        t.loading
         [ "klar-compare--loading" ]
         [ Attr.attribute "aria-busy" "true" ]
         [ Html.div [ Internal.cls [ "klar-compare__frame" ] ]
@@ -616,7 +627,6 @@ viewLoading config t =
                     ]
                 ]
             ]
-        , Html.div [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ] [ Html.text t.loading ]
         ]
 
 
@@ -752,11 +762,7 @@ viewRecords config t columns freshness records =
                     Nothing ->
                         Html.text ""
                 , staleNotice config freshness True
-                , Html.span
-                    [ Internal.cls [ "klar-compare__summary", "klar-tabular" ]
-                    , Attr.attribute "role" "status"
-                    ]
-                    [ Html.text summary ]
+                , Html.span [ Internal.cls [ "klar-compare__summary", "klar-tabular" ] ] [ Html.text summary ]
                 ]
 
         env =
@@ -878,6 +884,7 @@ viewRecords config t columns freshness records =
                 List.map (viewGroup env) (groupByHeading shown)
     in
     frame config
+        summary
         [ if busy then
             "klar-compare--refreshing"
 

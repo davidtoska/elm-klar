@@ -89,15 +89,15 @@ auditTests =
         , test "the summary says how far the current all step is, so a first approval changes what is announced" <|
             \_ ->
                 Expect.all
-                    [ \_ -> viewIt [] (build [ everyoneOf [ P, P ] ]) |> H.has [ H.attr "role" "status", Selector.text "In progress: step 1 of 1 (Step 0), 0 of 2 approved" ]
-                    , \_ -> viewIt [] (build [ everyoneOf [ Y, P ] ]) |> H.has [ H.attr "role" "status", Selector.text "In progress: step 1 of 1 (Step 0), 1 of 2 approved" ]
+                    [ \_ -> viewIt [] (build [ everyoneOf [ P, P ] ]) |> liveOf |> Query.has [ H.attr "role" "status", Selector.text "In progress: step 1 of 1 (Step 0), 0 of 2 approved" ]
+                    , \_ -> viewIt [] (build [ everyoneOf [ Y, P ] ]) |> liveOf |> Query.has [ H.attr "role" "status", Selector.text "In progress: step 1 of 1 (Step 0), 1 of 2 approved" ]
                     ]
                     ()
         , test "the summary of an any step says how many rejected, so a rejection while others are pending is announced" <|
             \_ ->
                 Expect.all
-                    [ \_ -> viewIt [] (build [ anyOf [ P, P ] ]) |> Query.fromHtml |> Query.find [ Selector.class "klar-approval__summary", H.attr "role" "status" ] |> Query.hasNot [ Selector.text "rejected" ]
-                    , \_ -> viewIt [] (build [ anyOf [ N, P ] ]) |> H.has [ H.attr "role" "status", Selector.text "In progress: step 1 of 1 (Step 0), 1 of 2 rejected" ]
+                    [ \_ -> viewIt [] (build [ anyOf [ P, P ] ]) |> liveOf |> Query.hasNot [ Selector.text "rejected" ]
+                    , \_ -> viewIt [] (build [ anyOf [ N, P ] ]) |> liveOf |> Query.has [ H.attr "role" "status", Selector.text "In progress: step 1 of 1 (Step 0), 1 of 2 rejected" ]
                     ]
                     ()
         , test "a person listed twice in a step counts once: the first entry is kept" <|
@@ -169,7 +169,7 @@ auditTests =
                     , \_ -> ApprovalFlow.isApproved (statusOf [ Y, N, Y ]) |> Expect.equal True
                     , \_ -> ApprovalFlow.pendingApprovers (board [ Y, N, P ]) |> Expect.equal [ 2 ]
                     , \_ -> viewIt [] (board [ Y, P, P ]) |> H.has [ Selector.text "2 of 3 must approve" ]
-                    , \_ -> viewIt [] (board [ Y, N, P ]) |> H.has [ H.attr "role" "status", Selector.text "In progress: step 1 of 1 (Board), 1 of 3 approved, 1 of 3 rejected" ]
+                    , \_ -> viewIt [] (board [ Y, N, P ]) |> liveOf |> Query.has [ H.attr "role" "status", Selector.text "In progress: step 1 of 1 (Board), 1 of 3 approved, 1 of 3 rejected" ]
                     , \_ -> viewIt [ ApprovalFlow.settings (Settings.withLocale Locale.nb Settings.default) ] (board [ Y, P, P ]) |> H.has [ Selector.text "2 av 3 må godkjenne" ]
                     ]
                     ()
@@ -202,12 +202,11 @@ auditTests =
                             [] ->
                                 ApprovalFlow.flow []
 
-                    -- The summary, a live region of its own; the slot of the marker of
-                    -- old data (Freshness) is the other one.
+                    -- The summary is the text of the status region of the flow; the slot of the
+                    -- marker of old data (Freshness) is the other one.
                     summary quorum decisions =
                         viewIt [] (board quorum decisions)
-                            |> Query.fromHtml
-                            |> Query.find [ Selector.class "klar-approval__summary", H.attr "role" "status" ]
+                            |> liveOf
                 in
                 Expect.all
                     [ \_ -> viewIt [] (board (ApprovalFlow.atLeast 1) [ P, P, P ]) |> H.has [ Selector.text "Any one of 3 must approve" ]
@@ -758,6 +757,13 @@ approvedNote =
     build [ everyoneOf [ Y ], anyOf [ Y, P ] ]
 
 
+{-| The one status region of the flow: the first child of its root, drawn in every state.
+-}
+liveOf : Html Msg -> Query.Single Msg
+liveOf html =
+    html |> Query.fromHtml |> Query.children [] |> Query.first
+
+
 viewIt : List (ApprovalFlow.Attribute Int Msg) -> ApprovalFlow.Flow Int -> Html Msg
 viewIt attributes theFlow =
     ApprovalFlow.view person attributes theFlow
@@ -889,7 +895,8 @@ wordsTests =
         , test "the line above says where the flow stands, as a polite status" <|
             \_ ->
                 Expect.all
-                    [ \_ -> viewIt [] creditNote |> H.inside [ Selector.class "klar-approval__summary" ] [ H.attr "role" "status", Selector.text "In progress: step 2 of 3 (Finance)" ]
+                    [ \_ -> viewIt [] creditNote |> liveOf |> Query.has [ H.attr "role" "status", Selector.text "In progress: step 2 of 3 (Finance)" ]
+                    , \_ -> viewIt [] creditNote |> H.inside [ Selector.class "klar-approval__summary" ] [ Selector.text "In progress: step 2 of 3 (Finance)" ]
                     , \_ -> viewIt [] rejectedNote |> H.inside [ Selector.class "klar-approval__summary" ] [ Selector.text "Rejected at step 2 (Finance)" ]
                     , \_ -> viewIt [] approvedNote |> H.inside [ Selector.class "klar-approval__summary" ] [ Selector.text "Approved" ]
                     ]
@@ -1139,6 +1146,16 @@ remoteTests =
                         [ Remote.NotAsked, Remote.Loading ]
                     )
                     ()
+        , test "the status element is drawn before the failure and carries the failure title after it" <|
+            \_ ->
+                Expect.all
+                    [ \_ -> remote Remote.Loading |> liveOf |> Query.has [ H.attr "role" "status", Selector.text "Loading the approval" ]
+                    , \_ -> remote (Remote.Loaded creditNote) |> liveOf |> Query.has [ H.attr "role" "status" ]
+                    , \_ -> remote (Remote.Loaded (ApprovalFlow.flow [])) |> liveOf |> Query.has [ H.attr "role" "status" ]
+                    , \_ -> remote (Remote.Failed (Remote.problem Remote.network)) |> liveOf |> Query.has [ H.attr "role" "status", Selector.text (Remote.title Locale.en (Remote.problem Remote.network)) ]
+                    , \_ -> remote (Remote.Failed (Remote.problem Remote.network)) |> H.none [ H.attr "role" "alert" ]
+                    ]
+                    ()
         , test "a failure shows the problem and a retry button that sends the message" <|
             \_ ->
                 let
@@ -1212,14 +1229,14 @@ remoteTests =
                     , \_ -> H.sends [ Selector.class "klar-stale", Selector.tag "button" ] ( "click", Encode.object [] ) html |> Expect.equal (Ok Retry)
                     ]
                     ()
-        , test "the old data marker is a slot of its own: the summary and the steps are the same elements" <|
+        , test "the status line and the old data marker are slots of their own: the summary and the steps are the same elements" <|
             \_ ->
                 let
                     childClasses data =
                         remote data
                             |> Query.fromHtml
                             |> Query.children []
-                            |> Query.index 1
+                            |> Query.index 2
                             |> Query.has [ Selector.class "klar-approval__summary" ]
                 in
                 Expect.all

@@ -555,6 +555,7 @@ view toMsg attributes data ((State state) as staging) =
                         ]
                     ]
                 , viewStatus c.locale item.file.name item.status
+                , viewStatusLive c.locale item.file.name item.status
                 , Html.div [ Internal.cls [ "klar-upload-queue__actions" ] ] actions
                 ]
             )
@@ -573,12 +574,9 @@ view toMsg attributes data ((State state) as staging) =
               else
                 Html.text ""
             ]
-        , if policyChanged then
-            Html.p [ Internal.cls [ "klar-upload-queue__invalid" ], Attr.attribute "role" "alert" ]
-                [ Html.text (pick "File rules changed. Clear the selection and choose files again before adding them." "Filreglene er endret. Tøm utvalget og velg filene på nytt før du legger dem til.") ]
-
-          else
-            Html.text ""
+        , -- The same element in every state; only its text and look come and go.
+          viewNotice policyChanged
+            (pick "File rules changed. Clear the selection and choose files again before adding them." "Filreglene er endret. Tøm utvalget og velg filene på nytt før du legger dem til.")
         , Html.div [ Internal.cls [ "klar-upload-queue__bar" ] ]
             [ Html.span [ Attr.attribute "role" "status" ] [ Html.text summary ]
             , case c.onStartAll of
@@ -588,18 +586,84 @@ view toMsg attributes data ((State state) as staging) =
                 Nothing ->
                     Html.text ""
             ]
-        , if ambiguousIds then
-            Html.p [ Internal.cls [ "klar-upload-queue__invalid" ], Attr.attribute "role" "alert" ]
-                [ Html.text (pick "Duplicate upload ids: transfer actions are unavailable. Every upload needs a unique id." "Dupliserte opplastings-ID-er: overføringshandlinger er utilgjengelige. Hver opplasting må ha en unik ID.") ]
+        , viewNotice ambiguousIds
+            (pick "Duplicate upload ids: transfer actions are unavailable. Every upload needs a unique id." "Dupliserte opplastings-ID-er: overføringshandlinger er utilgjengelige. Hver opplasting må ha en unik ID.")
+        , -- The empty text is a status that is always in the page, empty while there are files.
+          Html.div
+            [ Internal.cls
+                (if List.isEmpty data.uploads then
+                    [ "klar-upload-queue__empty" ]
 
-          else
-            Html.text ""
+                 else
+                    []
+                )
+            , Attr.attribute "role" "status"
+            ]
+            [ Html.text
+                (if List.isEmpty data.uploads then
+                    pick "No files in the queue" "Ingen filer i køen"
+
+                 else
+                    ""
+                )
+            ]
         , if List.isEmpty data.uploads then
-            Html.p [ Internal.cls [ "klar-upload-queue__empty" ], Attr.attribute "role" "status" ] [ Html.text (pick "No files in the queue" "Ingen filer i køen") ]
+            Html.text ""
 
           else
             Keyed.ul [ Internal.cls [ "klar-upload-queue__list" ], Attr.attribute "aria-label" (pick "Transfer queue" "Overføringskø") ] (List.indexedMap row data.uploads)
         ]
+
+
+{-| A message that is always in the page: an alert whose text is empty while there is nothing to say.
+-}
+viewNotice : Bool -> String -> Html msg
+viewNotice show message =
+    Html.div
+        [ Internal.cls
+            (if show then
+                [ "klar-upload-queue__invalid" ]
+
+             else
+                []
+            )
+        , Attr.attribute "role" "alert"
+        ]
+        [ Html.text
+            (if show then
+                message
+
+             else
+                ""
+            )
+        ]
+
+
+{-| The announcement of a row: one sr-only status that is in every row from its first view. Only a failure
+and an invalid report are said; progress ticks are not.
+-}
+viewStatusLive : Locale -> String -> Status -> Html msg
+viewStatusLive lang fileName status =
+    let
+        pick en nb =
+            Locale.pick lang { en = en, nb = nb }
+
+        said =
+            case status of
+                Failed problem ->
+                    fileName ++ ": " ++ pick "Failed: " "Feilet: " ++ Remote.title lang problem
+
+                Transferring report ->
+                    if report.sent < 0 || Maybe.map (\total -> total < 0 || report.sent > total) report.total == Just True then
+                        fileName ++ ": " ++ pick "Invalid progress report" "Ugyldig fremdriftsrapport"
+
+                    else
+                        ""
+
+                _ ->
+                    ""
+    in
+    Html.span [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ] [ Html.text said ]
 
 
 viewStatus : Locale -> String -> Status -> Html msg
@@ -622,7 +686,7 @@ viewStatus lang fileName status =
             text (pick "Cancelled" "Avbrutt")
 
         Failed problem ->
-            Html.div [ Internal.cls [ "klar-upload-queue__status", "klar-upload-queue__status--failed" ], Attr.attribute "role" "alert" ]
+            Html.div [ Internal.cls [ "klar-upload-queue__status", "klar-upload-queue__status--failed" ] ]
                 [ Html.strong [] [ Html.text (pick "Failed: " "Feilet: " ++ Remote.title lang problem) ]
                 , Html.span [] [ Html.text (Remote.detail lang problem |> Maybe.withDefault "") ]
                 ]
@@ -656,7 +720,7 @@ viewStatus lang fileName status =
                                     Nothing
                             )
             in
-            Html.div [ Internal.cls [ "klar-upload-queue__transfer" ], Internal.attrIf invalid (Attr.attribute "role" "alert") ]
+            Html.div [ Internal.cls [ "klar-upload-queue__transfer" ] ]
                 [ Html.strong []
                     [ Html.text
                         (if invalid then
