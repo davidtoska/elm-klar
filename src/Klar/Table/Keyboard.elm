@@ -249,7 +249,11 @@ groupRowKeys ctx index domId expanded toggle =
                             }
 
                         answer =
-                            if event.command || event.alt then
+                            if event.command && not event.alt && String.toLower event.key == "a" && ctx.hasSelect then
+                                -- Ctrl+A (Cmd+A) as on a data row
+                                Just (ctx.toMsg (RowsSelected (rangeKeys ctx) True))
+
+                            else if event.command || event.alt then
                                 Nothing
 
                             else

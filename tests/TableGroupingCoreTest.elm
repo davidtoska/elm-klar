@@ -159,7 +159,7 @@ suite =
                         Update.update (GroupToggled "open") (State collapsed)
                 in
                 Expect.equal ( Set.fromList [ "open" ], Set.empty ) ( collapsed.collapsedGroups, opened.collapsedGroups )
-        , test "a page counts visual rows, and a page that starts inside a group repeats its group row" <|
+        , test "a page counts data rows; a group row goes with the first row of its group, never alone at the end of a page" <|
             \_ ->
                 let
                     page n model =
@@ -170,17 +170,72 @@ suite =
 
                     second =
                         run grouped (page 2)
-
-                    third =
-                        run grouped (page 3)
                 in
                 Expect.equal
-                    ( ( [ "# done (2)", "b", "e" ], [ "# late (1)", "d", "# open (3)" ], [ "# open (3)", "c", "f", "a" ] )
-                    , ( 3, [ "b", "e" ], [ "c", "f", "a" ] )
+                    ( ( [ "# done (2)", "b", "e", "# late (1)", "d" ], [ "# open (3)", "c", "f", "a" ] )
+                    , ( 2, 6, 6 )
+                    , ( [ 0, 3 ], [ 0, 5 ] )
                     )
-                    ( ( shape first, shape second, shape third )
-                    , ( first.pageCount, names first, names third )
+                    ( ( shape first, shape second )
+                    , ( first.pageCount, first.pagedTotal, first.total )
+                    , ( [ first.offset, second.offset ], [ first.visualOffset, second.visualOffset ] )
                     )
+        , test "a page that starts inside a group repeats its group row, and the positions stay true" <|
+            \_ ->
+                let
+                    page n model =
+                        { model | pageSize = 2, page = n } |> sorted "qty" Ascending
+
+                    pages =
+                        List.map (\n -> run grouped (page n)) [ 1, 2, 3 ]
+                in
+                Expect.equal
+                    ( [ [ "# done (2)", "b", "e" ], [ "# late (1)", "d", "# open (3)", "c" ], [ "# open (3)", "f", "a" ] ]
+                    , [ 0, 2, 4 ]
+                    , [ 0, 3, 6 ]
+                    )
+                    ( List.map shape pages
+                    , List.map .offset pages
+                    , List.map .visualOffset pages
+                    )
+        , test "with a group collapsed the pages count only the rows of the open groups" <|
+            \_ ->
+                let
+                    page n model =
+                        { model | pageSize = 2, page = n, collapsedGroups = Set.fromList [ "done" ] } |> sorted "qty" Ascending
+
+                    first =
+                        run grouped (page 1)
+
+                    second =
+                        run grouped (page 2)
+                in
+                Expect.equal
+                    ( ( [ "# done (2)", "# late (1)", "d", "# open (3)", "c" ], [ "# open (3)", "f", "a" ] )
+                    , ( 2, 4, 6 )
+                    , 7
+                    )
+                    ( ( shape first, shape second )
+                    , ( first.pageCount, first.pagedTotal, first.total )
+                    , first.allRows
+                    )
+        , test "with every group collapsed there is one page of group rows" <|
+            \_ ->
+                let
+                    data =
+                        run grouped (\model -> { model | pageSize = 2, page = 2, collapsedGroups = Set.fromList [ "done", "late", "open" ] })
+                in
+                Expect.equal
+                    ( [ "# done (2)", "# late (1)", "# open (3)" ], ( 1, 0, 6 ) )
+                    ( shape data, ( data.pageCount, data.pagedTotal, data.total ) )
+        , test "dataBefore says a visual position as the number of data rows before it" <|
+            \_ ->
+                let
+                    data =
+                        run grouped (sorted "qty" Ascending)
+                in
+                -- # done, b, e, # late, d, # open, c, f, a
+                Expect.equal [ 0, 0, 1, 2, 2, 3, 3, 4, 5, 6 ] (List.map data.dataBefore (List.range 0 9))
         , describe "without grouping"
             [ test "nothing is grouped and the data is what it was" <|
                 \_ ->

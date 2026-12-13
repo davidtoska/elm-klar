@@ -28,7 +28,7 @@ import Klar.Table.Selection exposing (selectionTotal)
 import Klar.Table.State exposing (page, pageSize)
 import Klar.Table.Texts as Texts exposing (Texts)
 import Klar.Table.Toolbar exposing (viewToolbar)
-import Klar.Table.Types exposing (Attribute(..), Column(..), Ctx, DataStatus(..), Direction(..), Msg(..), State(..))
+import Klar.Table.Types exposing (Attribute(..), Column(..), Ctx, DataStatus(..), Direction(..), Msg(..), State(..), VisualRow(..))
 import Klar.Table.Window exposing (virtualGeometry)
 
 
@@ -99,9 +99,27 @@ view toMsg attributes (State model) =
                 Nothing ->
                     False
 
+        -- the place each row of the page is known by (see Data.keyPosition)
+        places =
+            if Array.isEmpty data.visual then
+                List.indexedMap (\i _ -> data.offset + i) data.pageAll
+
+            else
+                data.visual
+                    |> Array.toIndexedList
+                    |> List.filterMap
+                        (\( i, item ) ->
+                            case item of
+                                DataRow _ ->
+                                    Just (data.keyPosition (data.visualOffset + i))
+
+                                GroupRow _ ->
+                                    Nothing
+                        )
+
         pageKeys =
-            data.pageAll
-                |> List.indexedMap (\i row -> ( keyOf (data.offset + i) row, isDisabled row ))
+            List.map2 Tuple.pair places data.pageAll
+                |> List.map (\( place, row ) -> ( keyOf place row, isDisabled row ))
                 |> List.filter (\( _, disabled ) -> not disabled)
                 |> List.map Tuple.first
 
@@ -264,19 +282,24 @@ liveSummary ctx =
 
             else
                 let
+                    -- the pages count the data rows of open groups (pagedTotal)
                     ( first, last ) =
                         if ctx.config.paged then
-                            Pagination.range { page = ctx.data.page, pageSize = ctx.model.pageSize, total = ctx.data.total }
+                            Pagination.range { page = ctx.data.page, pageSize = ctx.model.pageSize, total = ctx.data.pagedTotal }
 
                         else
-                            ( min 1 ctx.data.total, ctx.data.total )
+                            ( min 1 ctx.data.pagedTotal, ctx.data.pagedTotal )
 
                     counted =
                         if ctx.data.total == 0 then
                             ctx.t.noRows
 
+                        else if ctx.data.pagedTotal == 0 then
+                            -- every group collapsed: no range to say
+                            ctx.t.groupRows ctx.data.total ++ "."
+
                         else
-                            ctx.t.summary first last ctx.data.total
+                            ctx.t.summary first last ctx.data.pagedTotal
 
                     sorted =
                         case ctx.model.sort of
@@ -369,7 +392,7 @@ viewFrame ctx =
                     , Internal.attrMaybe (Attr.attribute "aria-label") config.label
                     , Attr.attribute "aria-rowcount"
                         (if ctx.data.status == Ready then
-                            String.fromInt (ctx.data.total + 1)
+                            String.fromInt (ctx.data.allRows + 1)
 
                          else
                             "-1"

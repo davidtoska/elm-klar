@@ -226,6 +226,10 @@ viewFooter ctx =
                     -- nothing at all: no pagination to show
                     Html.text ""
 
+                else if ctx.data.total > 0 && ctx.data.pagedTotal == 0 then
+                    -- every group collapsed: the group rows are on one page
+                    Html.text ""
+
                 else
                     viewPagination ctx Nothing
 
@@ -236,7 +240,7 @@ user scrolls, and every row says its place (`aria-rowindex`).
 -}
 viewRange : Ctx row msg -> Html msg
 viewRange ctx =
-    if ctx.data.status /= Ready || ctx.data.total == 0 then
+    if ctx.data.status /= Ready || ctx.data.pagedTotal == 0 then
         Html.text ""
 
     else
@@ -244,16 +248,26 @@ viewRange ctx =
             top =
                 Window.clampScroll ctx.geometry ctx.model.scroll
 
-            -- the rows that are in view in full
+            -- the rows that are in view in full, as positions among all the rows
+            -- (group rows counted), then said as data rows (group rows not counted)
+            fromRow =
+                clamp 0 ctx.data.allRows (ceiling (top / toFloat ctx.geometry.rowHeight))
+
+            toRow =
+                clamp fromRow ctx.data.allRows (floor ((top + toFloat ctx.geometry.viewport) / toFloat ctx.geometry.rowHeight))
+
+            total =
+                ctx.data.pagedTotal
+
             first =
-                clamp 1 ctx.data.total (ceiling (top / toFloat ctx.geometry.rowHeight) + 1)
+                clamp 1 total (ctx.data.dataBefore fromRow + 1)
 
             last =
-                clamp first ctx.data.total (floor ((top + toFloat ctx.geometry.viewport) / toFloat ctx.geometry.rowHeight))
+                clamp first total (ctx.data.dataBefore toRow)
         in
         Html.div [ Internal.cls [ "klar-table__footer" ], Attr.attribute "aria-hidden" "true" ]
             [ Html.span [ Internal.cls [ "klar-table__footer-range", "klar-tabular" ] ]
-                [ Html.text (Maybe.withDefault ctx.t.summary ctx.config.rangeText first last ctx.data.total) ]
+                [ Html.text (Maybe.withDefault ctx.t.summary ctx.config.rangeText first last total) ]
             ]
 
 
@@ -276,5 +290,5 @@ viewPagination ctx summary =
                 , Maybe.map Pagination.summary summary
                 ]
             )
-            { page = ctx.data.page, pageSize = ctx.model.pageSize, total = ctx.data.total }
+            { page = ctx.data.page, pageSize = ctx.model.pageSize, total = ctx.data.pagedTotal }
         ]

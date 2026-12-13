@@ -42,6 +42,12 @@ process config model allColumns visible =
             , page = max 1 model.page
             , pageCount = 1
             , offset = 0
+            , pagedTotal = Maybe.withDefault 0 config.server
+            , dataBefore = identity
+            , keyPosition = identity
+            , visualOffset = 0
+            , pageStartOf = \_ -> 0
+            , allRows = Maybe.withDefault 0 config.server
             , visual = Array.empty
             }
     in
@@ -85,6 +91,12 @@ process config model allColumns visible =
                     , page = current
                     , pageCount = count
                     , offset = offset
+                    , pagedTotal = total
+                    , dataBefore = identity
+                    , keyPosition = identity
+                    , visualOffset = offset
+                    , pageStartOf = \_ -> 0
+                    , allRows = total
                     , visual = Array.empty
                     }
 
@@ -130,6 +142,13 @@ processClient config model allColumns visible source =
                 , page = grouped.page
                 , pageCount = grouped.pageCount
                 , offset = grouped.offset
+                , pagedTotal = grouped.pagedTotal
+                , dataBefore = grouped.dataBefore
+                , keyPosition = grouped.keyPosition
+                , matchingRows = grouped.matchingRows
+                , visualOffset = grouped.visualOffset
+                , pageStartOf = grouped.pageStartOf
+                , allRows = grouped.allRows
                 , visual = grouped.visual
             }
 
@@ -145,10 +164,13 @@ direction), otherwise by the group key ascending, compared as the table's text
 sort does. The rows of a group keep the order of the user's sort. A collapsed group
 keeps its group row only.
 
-Paging counts visual rows (group rows and data rows). When the first visual row of
-a page is a data row, the group row of its group is put in front of it, so the
-page has one more row than the page size and always starts with a group row.
-`virtual` shows the exact window of visual rows, without that repeated row.
+Paging counts data rows of open groups (`pagedTotal`), as people read a page:
+a page holds `pageSize` data rows and the group rows among them. A page starts
+at the group row of its first data row when that row opens its group; when it
+starts inside a group, the group row comes again in front of it. Collapsed groups
+(a group row alone) stay on the page of the rows before them; on the first page
+also those at the top. With every group collapsed there is one page of group
+rows. `virtual` shows the exact window of visual rows, without that repeated row.
 `total` and `matchingRows` stay what they are without grouping: the rows that
 match, in the order of the sort.
 
@@ -159,7 +181,7 @@ groupedPage :
     -> ColumnConfig row msg
     -> Array row
     -> Index.Matches
-    -> { pageRows : List row, first : Int, rowCount : Int, page : Int, pageCount : Int, offset : Int, visual : Array VisualRow }
+    -> { pageRows : List row, first : Int, rowCount : Int, page : Int, pageCount : Int, offset : Int, pagedTotal : Int, dataBefore : Int -> Int, keyPosition : Int -> Int, matchingRows : () -> List row, visualOffset : Int, pageStartOf : Int -> Int, allRows : Int, visual : Array VisualRow }
 groupedPage config model col array matches =
     let
         loc =
@@ -201,38 +223,90 @@ groupedPage config model col array matches =
                     |> List.sortWith (\( a, _ ) ( b, _ ) -> Sorting.compareKeys False a b)
                     |> List.map Tuple.second
 
-        groupRows key =
-            let
-                members =
-                    Dict.get key byKey |> Maybe.withDefault [] |> List.reverse
+        membersOf key =
+            Dict.get key byKey |> Maybe.withDefault [] |> List.reverse
 
-                collapsed =
-                    Set.member key model.collapsedGroups
-            in
-            GroupRow { key = key, title = key, count = List.length members, collapsed = collapsed }
-                :: (if collapsed then
-                        []
+        -- The visual rows, and for each the place of its row among all the matching
+        -- rows in group order (collapsed groups counted): the position a row without
+        -- a `rowId` is known by, which stays when a group is collapsed. A group row
+        -- has the place of its first row.
+        ( visualList, keyPositionList ) =
+            List.foldl
+                (\key acc ->
+                    let
+                        members =
+                            membersOf key
+
+                        size =
+                            List.length members
+
+                        collapsed =
+                            Set.member key model.collapsedGroups
+
+                        header =
+                            GroupRow { key = key, title = key, count = size, collapsed = collapsed, repeatedFrom = Nothing }
+                    in
+                    if collapsed then
+                        { rows = header :: acc.rows, places = acc.place :: acc.places, place = acc.place + size }
 
                     else
-                        List.map DataRow members
-                   )
+                        { rows = List.foldl (\position rows -> DataRow position :: rows) (header :: acc.rows) members
+                        , places = List.foldl (\i places -> (acc.place + i) :: places) (acc.place :: acc.places) (List.range 0 (size - 1))
+                        , place = acc.place + size
+                        }
+                )
+                { rows = [], places = [], place = 0 }
+                keys
+                |> (\acc -> ( List.reverse acc.rows, List.reverse acc.places ))
 
         everything =
-            Array.fromList (List.concatMap groupRows keys)
+            Array.fromList visualList
+
+        keyPositions =
+            Array.fromList keyPositionList
 
         total =
             Array.length everything
 
+        -- before.(i): the data rows at visual positions below i (one more entry than
+        -- there are visual rows); the visual positions of the data rows, in order
+        { beforeList, dataPositions } =
+            Array.foldl
+                (\item acc ->
+                    case item of
+                        DataRow _ ->
+                            { index = acc.index + 1
+                            , here = acc.here + 1
+                            , beforeList = (acc.here + 1) :: acc.beforeList
+                            , dataPositions = acc.index :: acc.dataPositions
+                            }
+
+                        GroupRow _ ->
+                            { acc | index = acc.index + 1, beforeList = acc.here :: acc.beforeList }
+                )
+                { index = 0, here = 0, beforeList = [ 0 ], dataPositions = [] }
+                everything
+
+        before =
+            Array.fromList (List.reverse beforeList)
+
+        dataAt =
+            Array.fromList (List.reverse dataPositions)
+
+        pagedTotal =
+            Array.length dataAt
+
         ( current, count, offset ) =
-            pageWindow config model total
+            pageWindow config model pagedTotal
 
         shown =
             Window.window virtualWindow (virtualGeometry config model total) model.scroll
 
+        -- the group row of the group a data row is in, marked as drawn again
         headerBefore index =
             case Array.get index everything of
                 Just (GroupRow header) ->
-                    Just (GroupRow header)
+                    Just (GroupRow { header | repeatedFrom = Just index })
 
                 Just (DataRow _) ->
                     headerBefore (index - 1)
@@ -240,29 +314,69 @@ groupedPage config model col array matches =
                 Nothing ->
                     Nothing
 
-        visual =
+        -- Where page n (0-based) starts among the visual rows: at its first data row,
+        -- or at that row's group row when the row opens its group. Collapsed groups
+        -- before it stay on the page before. Page 0 starts at the top.
+        pageStart n =
+            if n <= 0 then
+                0
+
+            else
+                case Array.get (n * max 1 model.pageSize) dataAt of
+                    Just at ->
+                        case Array.get (at - 1) everything of
+                            Just (GroupRow _) ->
+                                at - 1
+
+                            _ ->
+                                at
+
+                    Nothing ->
+                        total
+
+        dataBefore index =
+            Array.get index before |> Maybe.withDefault pagedTotal
+
+        ( visual, visualOffset ) =
             if config.virtual then
-                Array.slice shown.first shown.end everything
+                ( Array.slice shown.first shown.end everything, 0 )
 
             else if config.paged then
                 let
+                    start =
+                        pageStart (current - 1)
+
                     slice =
-                        Array.slice offset (offset + max 1 model.pageSize) everything
+                        Array.slice start (pageStart current) everything
                 in
                 case Array.get 0 slice of
                     Just (DataRow _) ->
-                        case headerBefore (offset - 1) of
+                        -- the page starts inside a group: its group row comes again
+                        case headerBefore (start - 1) of
                             Just header ->
-                                Array.append (Array.fromList [ header ]) slice
+                                ( Array.append (Array.fromList [ header ]) slice, start - 1 )
 
                             Nothing ->
-                                slice
+                                ( slice, start )
 
                     _ ->
-                        slice
+                        ( slice, start )
 
             else
-                everything
+                ( everything, 0 )
+
+        -- the visual position of the row drawn first on page n (1-based)
+        pageStartOf n =
+            let
+                start =
+                    pageStart (n - 1)
+            in
+            case ( Array.get start everything, headerBefore (start - 1) ) of
+                ( Just (DataRow _), Just _ ) ->
+                    start - 1
+
+                _ ->
+                    start
 
         rowAtVisual item =
             case item of
@@ -287,7 +401,19 @@ groupedPage config model col array matches =
             Array.length visual
     , page = current
     , pageCount = count
-    , offset = offset
+    , offset =
+        if config.virtual then
+            dataBefore shown.first
+
+        else
+            offset
+    , pagedTotal = pagedTotal
+    , dataBefore = dataBefore
+    , keyPosition = \index -> Array.get index keyPositions |> Maybe.withDefault index
+    , matchingRows = \_ -> List.filterMap (\position -> Array.get position array) (List.concatMap membersOf keys)
+    , visualOffset = visualOffset
+    , pageStartOf = pageStartOf
+    , allRows = total
     , visual = visual
     }
 
@@ -442,6 +568,12 @@ processMatches config model allColumns visible source =
       , page = current
       , pageCount = count
       , offset = offset
+      , pagedTotal = total
+      , dataBefore = identity
+      , keyPosition = identity
+      , visualOffset = offset
+      , pageStartOf = \_ -> 0
+      , allRows = total
       , visual = Array.empty
       }
     , matches

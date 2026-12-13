@@ -168,6 +168,9 @@ type Msg
     | SelectionCleared String
     | ExpandToggled String
     | GroupToggled String
+      -- a group collapsed from the group row repeated at the top of a later page:
+      -- go to the page that holds the group row and focus it there
+    | GroupCollapsedAway { key : String, page : Int, row : Int }
     | DensityChanged Density
     | ColumnToggled String Bool
     | ColumnMenu String Menu.Msg
@@ -363,6 +366,34 @@ type alias Data row =
     , pageCount : Int
     , offset : Int
 
+    -- The rows the pages are counted over: `total`, except in a grouped table, where
+    -- it is the data rows of the open groups (group rows and the rows of collapsed
+    -- groups are not counted). The pagination and the range texts use it.
+    , pagedTotal : Int
+
+    -- In a grouped table: the number of data rows before a visual position (counted
+    -- over all the visual rows, not only the drawn ones), so a range of visual rows
+    -- can be said as a range of data rows. Without grouping the position itself.
+    , dataBefore : Int -> Int
+
+    -- The position a row without a `rowId` is known by, for a visual position: its
+    -- place among all the matching rows in the order `matchingRows` gives them (in a
+    -- grouped table group order, collapsed groups counted). Without grouping the
+    -- position itself.
+    , keyPosition : Int -> Int
+
+    -- The visual position (among all the rows of the table, header not counted) of
+    -- the row drawn at index 0 of the page; `offset` without grouping. A drawn row at
+    -- index i is row `visualOffset + i + 2` for `aria-rowindex`.
+    , visualOffset : Int
+
+    -- The visual position of the row drawn first on a page (1-based page number)
+    , pageStartOf : Int -> Int
+
+    -- The rows of the table, group rows counted (header not): `total` without
+    -- grouping. `aria-rowcount` is one more.
+    , allRows : Int
+
     -- The rows of the page (or of the scrolled window) as the table draws them when
     -- it groups its rows: group rows between the data rows. Empty when the table
     -- does not group. The `DataRow` entries come in the order of `pageRows`, so
@@ -373,10 +404,12 @@ type alias Data row =
 
 
 {-| A row as drawn in a grouped table. `count` is the number of rows in the group
-that match, also when the group is collapsed.
+that match, also when the group is collapsed. `repeatedFrom` is set on the group
+row drawn again at the top of a page that starts inside its group: the visual
+position of the group row itself.
 -}
 type VisualRow
-    = GroupRow { key : String, title : String, count : Int, collapsed : Bool }
+    = GroupRow { key : String, title : String, count : Int, collapsed : Bool, repeatedFrom : Maybe Int }
     | DataRow Int
 
 

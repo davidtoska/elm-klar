@@ -12,9 +12,10 @@ import Klar.Remote as Remote
 import Klar.Table.Columns as Columns
 import Klar.Table.Config as Config
 import Klar.Table.State as State
-import Klar.Table.Types exposing (ColumnId(..), Msg, State)
+import Klar.Table.Types exposing (Attribute, ColumnId(..), Msg, Picked(..), State(..))
 import Klar.Table.Update as Update
 import Klar.Table.View as View
+import Set
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -31,18 +32,51 @@ orders =
 
 
 view : State String -> Html Msg
-view state =
+view =
+    viewWith []
+
+
+viewWith : List (Attribute String Order Msg) -> State String -> Html Msg
+viewWith extra state =
     View.view identity
-        [ Config.columns
-            [ Columns.text (ColumnId "id") "Order" .id []
-            , Columns.text (ColumnId "status") "Status" .status []
-            ]
-        , Config.remote (Remote.Loaded orders)
-        , Config.rowId Ids.string .id
-        , Config.ariaLabel "Orders"
-        , Config.groupBy (ColumnId "status")
-        ]
+        (extra
+            ++ [ Config.columns
+                    [ Columns.text (ColumnId "id") "Order" .id []
+                    , Columns.text (ColumnId "status") "Status" .status []
+                    ]
+               , Config.remote (Remote.Loaded orders)
+               , Config.rowId Ids.string .id
+               , Config.ariaLabel "Orders"
+               , Config.groupBy (ColumnId "status")
+               ]
+        )
         state
+
+
+{-| Pages of two rows: # Late, o4, # Open, o1 | # Open (again), o3, # Shipped, o2 (7 rows and the header).
+-}
+onPage : Int -> State String
+onPage n =
+    let
+        (State model) =
+            start
+    in
+    State { model | pageSize = 2, page = n }
+
+
+ctrlA : ( String, Encode.Value )
+ctrlA =
+    Event.custom "keydown"
+        (Encode.object
+            [ ( "key", Encode.string "a" )
+            , ( "ctrlKey", Encode.bool True )
+            , ( "metaKey", Encode.bool False )
+            , ( "altKey", Encode.bool False )
+            , ( "shiftKey", Encode.bool False )
+            , ( "isComposing", Encode.bool False )
+            , ( "keyCode", Encode.int 0 )
+            ]
+        )
 
 
 start : State String
@@ -151,4 +185,45 @@ suite =
                     |> Event.toResult
                     |> Result.map (always True)
                     |> Expect.equal (Ok True)
+        , test "a page that starts inside a group repeats its group row; positions and the row count are true" <|
+            \_ ->
+                let
+                    html =
+                        view (onPage 2) |> Query.fromHtml
+                in
+                Expect.all
+                    [ \_ -> html |> Query.find [ S.attribute (Attr.attribute "role" "treegrid") ] |> Query.has [ S.attribute (Attr.attribute "aria-rowcount" "8") ]
+                    , \_ ->
+                        html
+                            |> Query.findAll [ S.tag "tr", S.attribute (Attr.attribute "aria-level" "2") ]
+                            |> Query.first
+                            |> Query.has [ S.attribute (Attr.attribute "aria-rowindex" "6"), S.text "o3" ]
+                    , \_ -> groupRows (onPage 2) |> Query.first |> Query.has [ S.text "Open" ]
+                    ]
+                    ()
+        , test "collapsing the repeated group row goes to the page of the group and keeps it focused" <|
+            \_ ->
+                pressOnFirstGroup "Enter" (onPage 2)
+                    |> Result.map
+                        (\(State model) ->
+                            Expect.all
+                                [ \_ -> Expect.equal ( 1, 2, True ) ( model.page, model.activeRow, Set.member "Open" model.collapsedGroups )
+                                , \_ ->
+                                    groupRows (State model)
+                                        |> Query.index 1
+                                        |> Query.has [ S.text "Open", S.attribute (Attr.attribute "aria-expanded" "false"), S.attribute (Attr.tabindex 0) ]
+                                ]
+                                ()
+                        )
+                    |> Result.withDefault (Expect.fail "no message")
+        , test "Ctrl+A on a group row selects the rows of the page, as on a data row" <|
+            \_ ->
+                viewWith [ Config.selectable ] (onPage 1)
+                    |> Query.fromHtml
+                    |> Query.findAll [ S.class "klar-table__group-row" ]
+                    |> Query.first
+                    |> Event.simulate ctrlA
+                    |> Event.toResult
+                    |> Result.map (\msg -> (\(State model) -> model.selection) (Tuple.first (Update.update msg (onPage 1))))
+                    |> Expect.equal (Ok (Picked (Set.fromList [ "o4", "o1" ])))
         ]

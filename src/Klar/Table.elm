@@ -1129,6 +1129,7 @@ type Msg
     | SelectionCleared String
     | ExpandToggled String
     | GroupToggled String
+    | GroupCollapsedAway { key : String, page : Int, row : Int }
     | DensityChanged Density
     | ColumnToggled String Bool
     | ColumnMenu String Menu.Msg
@@ -2452,6 +2453,9 @@ unwrapMsg msg =
         GroupToggled arg1 ->
             Types.GroupToggled arg1
 
+        GroupCollapsedAway arg1 ->
+            Types.GroupCollapsedAway arg1
+
         DensityChanged arg1 ->
             Types.DensityChanged arg1
 
@@ -2599,6 +2603,9 @@ fromCoreMsg msg =
 
         Types.GroupToggled arg1 ->
             GroupToggled arg1
+
+        Types.GroupCollapsedAway arg1 ->
+            GroupCollapsedAway arg1
 
         Types.DensityChanged arg1 ->
             DensityChanged arg1

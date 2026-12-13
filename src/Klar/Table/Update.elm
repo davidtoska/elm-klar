@@ -9,7 +9,7 @@ import File.Download as Download
 import Klar.Internal as Internal
 import Klar.Internal.Window as Window
 import Klar.Menu as Menu
-import Klar.Table.DomIds exposing (bulkDomId, columnMenuDomId, filterInputId, popupDomId, resizeDomId, scrollDomId, triggerDomId)
+import Klar.Table.DomIds exposing (bulkDomId, columnMenuDomId, filterInputId, popupDomId, resizeDomId, rowDomId, scrollDomId, triggerDomId)
 import Klar.Table.Filter exposing (activeDrafts, choicesOf, toFilter)
 import Klar.Table.Identity exposing (lookup, toggled)
 import Klar.Table.Resize as Resize
@@ -292,6 +292,17 @@ step msg model =
             -- itself, and rows below it come and go (the table falls back to the first
             -- row when the index is past the end)
             ( { model | collapsedGroups = toggled key model.collapsedGroups }, Cmd.none )
+
+        GroupCollapsedAway target ->
+            ( { model
+                | collapsedGroups = Set.insert target.key model.collapsedGroups
+                , page = max 1 target.page
+                , activeRow = max 0 target.row
+                , scroll = 0
+                , rowMenu = Nothing
+              }
+            , Internal.focus (rowDomId model.id (max 0 target.row)) NoOp
+            )
 
         DensityChanged value ->
             ( { model | density = value }, Cmd.none )

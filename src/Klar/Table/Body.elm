@@ -117,14 +117,32 @@ and expands it. In the tree grid it is a row of level 1 that says whether it is
 expanded; the data rows under it are of level 2. ArrowRight and ArrowLeft, Enter and
 Space expand and collapse it.
 -}
-viewGroupRow : Ctx row msg -> Int -> { key : String, title : String, count : Int, collapsed : Bool } -> ( String, Html msg )
+viewGroupRow : Ctx row msg -> Int -> { key : String, title : String, count : Int, collapsed : Bool, repeatedFrom : Maybe Int } -> ( String, Html msg )
 viewGroupRow ctx index group =
     let
         domId =
             rowDomId ctx.model.id index
 
         toggle =
-            ctx.toMsg (GroupToggled group.key)
+            case ( group.repeatedFrom, group.collapsed ) of
+                ( Just at, False ) ->
+                    -- drawn again at the top of a later page: once collapsed, the group
+                    -- row lives on the page of the rows before it, so go there with it
+                    let
+                        before =
+                            ctx.data.dataBefore at
+
+                        targetPage =
+                            if before == 0 then
+                                1
+
+                            else
+                                (before - 1) // max 1 ctx.model.pageSize + 1
+                    in
+                    ctx.toMsg (GroupCollapsedAway { key = group.key, page = targetPage, row = at - ctx.data.pageStartOf targetPage })
+
+                _ ->
+                    ctx.toMsg (GroupToggled group.key)
 
         title =
             if String.isEmpty (String.trim group.title) then
@@ -145,7 +163,7 @@ viewGroupRow ctx index group =
                 ""
             ]
         , Attr.id domId
-        , Attr.attribute "aria-rowindex" (String.fromInt (ctx.data.offset + index + 2))
+        , Attr.attribute "aria-rowindex" (String.fromInt (ctx.data.visualOffset + index + 2))
         , gridPart ctx "row"
         , Attr.attribute "aria-level" "1"
         , Attr.attribute "aria-expanded"
@@ -379,7 +397,8 @@ viewRowAndDetail : Ctx row msg -> Int -> row -> List ( String, Html msg )
 viewRowAndDetail ctx index row =
     let
         key =
-            ctx.keyOf (ctx.data.offset + index) row
+            -- in a grouped table the place of the row in group order (Data.keyPosition)
+            ctx.keyOf (ctx.data.keyPosition (ctx.data.visualOffset + index)) row
 
         expanded =
             ctx.hasExpand && Set.member key ctx.model.expanded
@@ -729,7 +748,7 @@ viewRow ctx index row key expanded =
                                 ""
                         ]
                   , Attr.id domId
-                  , Attr.attribute "aria-rowindex" (String.fromInt (ctx.data.offset + index + 2))
+                  , Attr.attribute "aria-rowindex" (String.fromInt (ctx.data.visualOffset + index + 2))
                   , Internal.attrIf ctx.hasSelect
                         (Attr.attribute "aria-selected"
                             (if selected then
