@@ -99,21 +99,25 @@ state =
     TimeGrid.init "bookings" |> TimeGrid.showDate tuesday
 
 
+timed : String -> { title : String, start : Time.Posix, end : Time.Posix } -> List TimeGrid.EventAttribute -> TimeGrid.Event String
+timed id data =
+    TimeGrid.event id { title = data.title, when = TimeGrid.Timed { start = data.start, end = data.end } }
+
+
 planning : TimeGrid.Event String
 planning =
-    TimeGrid.timed "a" { title = "Planning", start = utc tuesday 10 0, end = utc tuesday 11 30 } []
+    timed "a" { title = "Planning", start = utc tuesday 10 0, end = utc tuesday 11 30 } []
 
 
 fixed : TimeGrid.Event String
 fixed =
-    TimeGrid.timed "b" { title = "Audit", start = utc monday 9 0, end = utc monday 10 0 } [ TimeGrid.locked ]
+    timed "b" { title = "Audit", start = utc monday 9 0, end = utc monday 10 0 } [ TimeGrid.locked ]
 
 
 grid : List (TimeGrid.Attribute String Msg)
 grid =
     [ TimeGrid.settings settings
-    , TimeGrid.eventIds ids
-    , TimeGrid.events (TimeGrid.visibleRange state) (Remote.Loaded [ planning, fixed ])
+    , TimeGrid.remote ids (TimeGrid.visibleRange state) (Remote.Loaded [ planning, fixed ])
     , TimeGrid.hours { from = 8, to = 12 }
     , TimeGrid.slotMinutes 30
     , TimeGrid.onOpen Open
@@ -267,6 +271,21 @@ machineTests =
         , test "a release before the threshold finishes nothing (the click opens or focuses)" <|
             \_ ->
                 changeAfter [ Core.DragPress movePlanning, Core.DragMove (sample 1 1), Core.DragRelease (sample 1 1) ] state
+                    |> Expect.equal Nothing
+        , test "a mouse click on an empty slot creates an event of one slot there" <|
+            \_ ->
+                changeAfter [ Core.DragPress createAt9, Core.DragMove (sample 1 1), Core.DragRelease (sample 1 1) ] state
+                    |> timedChange Nothing (utc tuesday 9 0) (utc tuesday 9 30)
+        , test "after a mouse click on a slot the grid is idle with no selection" <|
+            \_ ->
+                steps [ Core.DragPress createAt9, Core.DragRelease (sample 0 0) ] state
+                    |> Expect.all
+                        [ isIdle >> Expect.equal True
+                        , model >> .selection >> Expect.equal Nothing
+                        ]
+        , test "a tap of a finger on a slot creates nothing" <|
+            \_ ->
+                changeAfter [ Core.DragPress { createAt9 | pointer = "touch" }, Core.DragRelease (sample 0 0) ] state
                     |> Expect.equal Nothing
         , test "a release after the press is idle again" <|
             \_ ->

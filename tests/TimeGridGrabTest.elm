@@ -98,31 +98,40 @@ state =
     TimeGrid.init "bookings" |> TimeGrid.showDate tuesday
 
 
+timed : String -> { title : String, start : Time.Posix, end : Time.Posix } -> List TimeGrid.EventAttribute -> TimeGrid.Event String
+timed id data =
+    TimeGrid.event id { title = data.title, when = TimeGrid.Timed { start = data.start, end = data.end } }
+
+
+allDay : String -> { title : String, from : Date, to : Date } -> List TimeGrid.EventAttribute -> TimeGrid.Event String
+allDay id data =
+    TimeGrid.event id { title = data.title, when = TimeGrid.AllDay { from = data.from, to = data.to } }
+
+
 call : TimeGrid.Event String
 call =
-    TimeGrid.timed "d" { title = "Call", start = utc monday 10 30, end = utc monday 11 0 } []
+    timed "d" { title = "Call", start = utc monday 10 30, end = utc monday 11 0 } []
 
 
 planning : TimeGrid.Event String
 planning =
-    TimeGrid.timed "a" { title = "Planning", start = utc tuesday 10 0, end = utc tuesday 11 30 } []
+    timed "a" { title = "Planning", start = utc tuesday 10 0, end = utc tuesday 11 30 } []
 
 
 review : TimeGrid.Event String
 review =
-    TimeGrid.timed "b" { title = "Review", start = utc tuesday 11 0, end = utc tuesday 12 0 } []
+    timed "b" { title = "Review", start = utc tuesday 11 0, end = utc tuesday 12 0 } []
 
 
 standup : TimeGrid.Event String
 standup =
-    TimeGrid.timed "c" { title = "Standup", start = utc wednesday 9 0, end = utc wednesday 10 0 } []
+    timed "c" { title = "Standup", start = utc wednesday 9 0, end = utc wednesday 10 0 } []
 
 
 grid : List (TimeGrid.Event String) -> List (TimeGrid.Attribute String Msg)
 grid list =
     [ TimeGrid.settings settings
-    , TimeGrid.eventIds ids
-    , TimeGrid.events (TimeGrid.visibleRange state) (Remote.Loaded list)
+    , TimeGrid.remote ids (TimeGrid.visibleRange state) (Remote.Loaded list)
     , TimeGrid.hours { from = 8, to = 12 }
     , TimeGrid.slotMinutes 30
     , TimeGrid.onOpen Open
@@ -332,6 +341,35 @@ grabTests =
                     |> Result.andThen (press week (key "Enter"))
                     |> Result.map (\( after, cmd ) -> ( cmd /= Cmd.none, (model after).event, (model after).grab ))
                     |> Expect.equal (Ok ( True, Just "a", Nothing ))
+        , test "a grab still works after the data changes under it (an earlier event inserted)" <|
+            \_ ->
+                let
+                    early =
+                        timed "e" { title = "Early", start = utc tuesday 8 0, end = utc tuesday 9 0 } []
+
+                    changed =
+                        grid [ call, early, planning, review, standup ]
+                in
+                presses week [ key "ArrowRight", key " " ] state
+                    |> Result.andThen
+                        (\held ->
+                            presses changed [ key "ArrowDown" ] held
+                                |> Result.andThen
+                                    (\before ->
+                                        press changed (key "Enter") before
+                                            |> Result.map (\( after, _ ) -> TimeGrid.change ids before after)
+                                    )
+                        )
+                    |> expectMoved "a" (TimeGrid.Timed { start = utc tuesday 10 30, end = utc tuesday 12 0 })
+        , test "after an earlier event is inserted, the focused event's element is still the held one" <|
+            \_ ->
+                let
+                    early =
+                        timed "e" { title = "Early", start = utc tuesday 8 0, end = utc tuesday 9 0 } []
+                in
+                presses week [ key "ArrowRight", key " " ] state
+                    |> Result.map (render (grid [ call, early, planning, review, standup ]) >> Query.find [ stopEvent ] >> Query.has [ S.id "bookings-event-a", S.class "klar-time-grid__event--grabbed" ])
+                    |> Result.withDefault (Expect.fail "the grab was not taken")
         , test "Space drops too" <|
             \_ ->
                 changeAfter week [ key "ArrowRight", key " ", key "ArrowUp", key " " ] state
@@ -394,7 +432,7 @@ grabTests =
                     |> Expect.err
         , test "a locked event is not picked up" <|
             \_ ->
-                presses (grid [ TimeGrid.timed "d" { title = "Call", start = utc monday 10 30, end = utc monday 11 0 } [ TimeGrid.locked ] ]) [ key " " ] state
+                presses (grid [ timed "d" { title = "Call", start = utc monday 10 30, end = utc monday 11 0 } [ TimeGrid.locked ] ]) [ key " " ] state
                     |> Result.map (always ())
                     |> Expect.err
         , test "a held event is drawn where it would land, with that time" <|
@@ -413,7 +451,7 @@ grabTests =
                         Expect.fail problem
         , test "an all-day event moves by a day" <|
             \_ ->
-                changeAfter (grid [ TimeGrid.allDay "e" { title = "Offsite", from = tuesday, to = wednesday } [] ]) [ key " ", key "ArrowRight", key "Enter" ] state
+                changeAfter (grid [ allDay "e" { title = "Offsite", from = tuesday, to = wednesday } [] ]) [ key " ", key "ArrowRight", key "Enter" ] state
                     |> expectMoved "e" (TimeGrid.AllDay { from = wednesday, to = date 2026 12 17 })
         , test "with resources Right moves to the next resource and the change says it" <|
             \_ ->
@@ -422,7 +460,7 @@ grabTests =
                         TimeGrid.resources Ids.string [ { id = "r1", label = "Room 1" }, { id = "r2", label = "Room 2" } ]
 
                     booking =
-                        TimeGrid.timed "r" { title = "Booking", start = utc tuesday 10 0, end = utc tuesday 11 0 } [ TimeGrid.resource Ids.string "r1" ]
+                        timed "r" { title = "Booking", start = utc tuesday 10 0, end = utc tuesday 11 0 } [ TimeGrid.resource Ids.string "r1" ]
                 in
                 case changeAfter (rooms :: grid [ booking ]) [ key " ", key "ArrowRight", key "Enter" ] state of
                     Ok (Just c) ->
@@ -452,8 +490,7 @@ spring =
 night : List (TimeGrid.Event String) -> List (TimeGrid.Attribute String Msg)
 night list =
     [ TimeGrid.settings (Settings.default |> Settings.withZone oslo)
-    , TimeGrid.eventIds ids
-    , TimeGrid.events (TimeGrid.visibleRange nightState) (Remote.Loaded list)
+    , TimeGrid.remote ids (TimeGrid.visibleRange nightState) (Remote.Loaded list)
     , TimeGrid.hours { from = 0, to = 6 }
     , TimeGrid.slotMinutes 30
     ]
@@ -468,7 +505,7 @@ nightState =
 -}
 nightJob : TimeGrid.Event String
 nightJob =
-    TimeGrid.timed "x" { title = "Night job", start = utc (date 2026 3 28) 1 0, end = utc (date 2026 3 28) 2 0 } []
+    timed "x" { title = "Night job", start = utc (date 2026 3 28) 1 0, end = utc (date 2026 3 28) 2 0 } []
 
 
 clockTests : Test
@@ -484,7 +521,7 @@ clockTests =
                 let
                     early =
                         -- Sunday 01:00 to 01:30 UTC+1
-                        TimeGrid.timed "y" { title = "Early", start = utc spring 0 0, end = utc spring 0 30 } []
+                        timed "y" { title = "Early", start = utc spring 0 0, end = utc spring 0 30 } []
                 in
                 changeAfter (night [ early ]) [ key " ", key "ArrowDown", key "ArrowDown", key "Enter" ] nightState
                     |> expectMoved "y" (TimeGrid.Timed { start = utc spring 1 0, end = utc spring 1 30 })

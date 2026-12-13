@@ -97,7 +97,6 @@ state =
 morning : List (TimeGrid.Attribute String Msg)
 morning =
     [ TimeGrid.settings settings
-    , TimeGrid.eventIds ids
     , TimeGrid.ariaLabel "Room bookings"
     , TimeGrid.hours { from = 8, to = 12 }
     , TimeGrid.slotMinutes 30
@@ -449,7 +448,6 @@ spring =
 night : List (TimeGrid.Attribute String Msg)
 night =
     [ TimeGrid.settings (Settings.default |> Settings.withZone oslo)
-    , TimeGrid.eventIds ids
     , TimeGrid.hours { from = 0, to = 6 }
     , TimeGrid.slotMinutes 30
     ]
@@ -507,10 +505,10 @@ textTests =
             morning ++ [ TimeGrid.settings (Settings.withLocale Locale.nb settings) ]
 
         planning =
-            TimeGrid.timed "a" { title = "Planning", start = utc tuesday 10 0, end = utc tuesday 11 30 } []
+            TimeGrid.event "a" { title = "Planning", when = TimeGrid.Timed { start = utc tuesday 10 0, end = utc tuesday 11 30 } } []
 
         withPlanning =
-            TimeGrid.events (TimeGrid.visibleRange state) (Remote.Loaded [ planning ]) :: morning
+            TimeGrid.remote ids (TimeGrid.visibleRange state) (Remote.Loaded [ planning ]) :: morning
     in
     describe "what is said"
         [ test "the focused cell says its day, time and how many events cover it" <|

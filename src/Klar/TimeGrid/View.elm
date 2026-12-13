@@ -44,6 +44,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
+import Html.Keyed as Keyed
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Button as Button
 import Klar.Date as Date exposing (Date)
@@ -302,7 +303,7 @@ view toMsg config (State model) =
                 )
             ]
             :: List.map (\w -> Html.p [ Internal.cls [ "klar-time-grid__warning" ] ] [ Html.text w ])
-                (warnings frame (List.length prepared /= Dict.size events))
+                (warnings frame (List.length prepared /= Dict.size events) (unplacedCount config.resources unique))
             ++ [ Freshness.wrap
                     { locale = locale, settings = settings, onRetry = config.onRetry, inline = False }
                     [ Internal.cls [ "klar-time-grid__frame" ] ]
@@ -332,8 +333,10 @@ remoteFor : Config id msg -> { from : Date, to : Date } -> Remote (List (Event i
 remoteFor config range =
     case config.events of
         Just given ->
-            -- Data for another range than the one shown is never drawn on it.
-            if given.range == range then
+            -- Data for a range that does not cover the one shown is never drawn on it;
+            -- data for a wider range (the month, for a week) is, as only the shown
+            -- columns are drawn anyway.
+            if covers given.range range then
                 given.remote
 
             else
@@ -343,12 +346,22 @@ remoteFor config range =
             Remote.Loaded []
 
 
+{-| Whether a range of dates holds all of another (both inclusive).
+-}
+covers : { from : Date, to : Date } -> { from : Date, to : Date } -> Bool
+covers outer inner =
+    Date.toEpochDay outer.from
+        <= Date.toEpochDay inner.from
+        && Date.toEpochDay inner.to
+        <= Date.toEpochDay outer.to
+
+
 prepare : Config id msg -> List (Event id) -> List (Prepared id)
 prepare config list =
-    case config.eventIds of
-        Just ids ->
+    case config.events of
+        Just given ->
             List.map
-                (\(Event e) -> { key = Ids.toKey ids e.id, id = e.id, title = e.title, when = e.when, extra = e.extra })
+                (\(Event e) -> { key = Ids.toKey given.ids e.id, id = e.id, title = e.title, when = e.when, extra = e.extra })
                 list
 
         Nothing ->
@@ -363,6 +376,33 @@ columnsOf resources dates =
 
         _ ->
             List.concatMap (\d -> List.map (\r -> { date = d, resource = Just r.key, label = Just r.label }) resources) dates
+
+
+{-| The events that belong in no column: with resources, those with no resource or
+one that is not among them (M3). They are not drawn, so the view warns.
+-}
+unplacedCount : List { key : String, label : String } -> List (Prepared id) -> Int
+unplacedCount resources list =
+    case resources of
+        [] ->
+            0
+
+        _ ->
+            let
+                keys =
+                    Set.fromList (List.map .key resources)
+            in
+            List.filter
+                (\p ->
+                    case p.extra.resource of
+                        Just key ->
+                            not (Set.member key keys)
+
+                        Nothing ->
+                            True
+                )
+                list
+                |> List.length
 
 
 {-| Whether an event belongs in a column: always without resources, else when its
@@ -649,8 +689,8 @@ orderSpots spots =
 
 {-| Configuration that is wrong is shown, never guessed silently.
 -}
-warnings : Frame id msg -> Bool -> List String
-warnings frame duplicates =
+warnings : Frame id msg -> Bool -> Int -> List String
+warnings frame duplicates unplaced =
     let
         config =
             frame.config
@@ -672,12 +712,11 @@ warnings frame duplicates =
 
           else
             Nothing
-        , case ( config.events, config.eventIds ) of
-            ( Just _, Nothing ) ->
-                Just t.noIds
+        , if unplaced > 0 then
+            Just (t.noResource (Format.int frame.locale unplaced))
 
-            _ ->
-                Nothing
+          else
+            Nothing
         , if duplicates then
             Just t.duplicates
 
@@ -782,17 +821,30 @@ viewEvents frame settled _ =
         [ Internal.cls [ "klar-time-grid__events" ]
         , Internal.attrIf (Freshness.waiting settled) (Attr.attribute "aria-busy" "true")
         ]
-        [ Html.div
+        [ Keyed.node "div"
             [ Internal.cls [ "klar-time-grid__all-day" ]
             , Attr.attribute "role" "group"
             , Attr.attribute "aria-label" frame.t.allDayEvents
             ]
             -- the toggle first, so it stays the same element when lanes come and go
-            -- and keeps the focus
-            (viewAllDayToggle frame :: List.filterMap (viewSegment frame) frame.segments)
+            -- and keeps the focus; the bars are keyed by their event (and column, a bar
+            -- of a resource being drawn once per day), so the focused one stays itself
+            -- when the data changes around it
+            (( "\u{0001}toggle", viewAllDayToggle frame )
+                :: List.filterMap
+                    (\s -> viewSegment frame s |> Maybe.map (\html -> ( segmentKey s, html )))
+                    frame.segments
+            )
         , Html.div [ Internal.cls [ "klar-time-grid__columns" ] ]
             (List.indexedMap (viewColumn frame) frame.columns)
         ]
+
+
+{-| The key of an all-day bar in its keyed group.
+-}
+segmentKey : Segment -> String
+segmentKey s =
+    s.key ++ "\u{0001}" ++ String.fromInt s.first
 
 
 {-| The lanes the all-day row shows before "+n more".
@@ -837,9 +889,14 @@ viewAllDayToggle frame =
             Html.text ""
 
 
+{-| A column's events, keyed by their event key (H1): when the application's data
+changes (an event inserted earlier, a poll, a pending draft), the focused event stays
+the same element instead of being patched into its neighbour, so focus and a keyboard
+grab stay on the held event. The preview and the now line have fixed keys.
+-}
 viewColumn : Frame id msg -> Int -> Shown -> Html msg
 viewColumn frame c col =
-    Html.div
+    Keyed.node "div"
         [ Internal.cls [ "klar-time-grid__column" ]
         , Attr.attribute "role" "group"
         , Attr.attribute "aria-label" (columnLabel frame col)
@@ -848,7 +905,7 @@ viewColumn frame c col =
         (List.filterMap
             (\pl ->
                 if pl.piece.day == c then
-                    viewPiece frame pl
+                    viewPiece frame pl |> Maybe.map (\html -> ( pl.piece.key, html ))
 
                 else
                     Nothing
@@ -857,13 +914,13 @@ viewColumn frame c col =
             ++ List.filterMap
                 (\m ->
                     if m.day == c then
-                        Just (viewMore frame col m)
+                        Just ( Core.moreKey (moreCell col m), viewMore frame col m )
 
                     else
                         Nothing
                 )
                 frame.more
-            ++ [ viewPreview frame c, viewNow frame c col ]
+            ++ [ ( "\u{0001}preview", viewPreview frame c ), ( "\u{0001}now", viewNow frame c col ) ]
         )
 
 
@@ -962,7 +1019,7 @@ viewMore frame col m =
                                 Html.li []
                                     [ Html.button
                                         [ Attr.type_ "button"
-                                        , Internal.cls [ "klar-time-grid__more-item", flag p.extra.muted "klar-time-grid__more-item--muted" ]
+                                        , Internal.cls [ "klar-time-grid__more-item", flag p.extra.cancelled "klar-time-grid__more-item--cancelled" ]
                                         , Attr.attribute "aria-label" (eventLabel frame p False)
                                         , Internal.attrMaybe (\o -> Events.onClick (o p.id)) frame.config.onOpen
                                         ]
@@ -1285,7 +1342,7 @@ eventClasses frame p =
         Nothing ->
             ""
     , flag p.extra.tentative "klar-time-grid__event--tentative"
-    , flag p.extra.muted "klar-time-grid__event--muted"
+    , flag p.extra.cancelled "klar-time-grid__event--cancelled"
     , flag p.extra.pending "klar-time-grid__event--pending"
     , flag (p.extra.locked || frame.config.readOnly) "klar-time-grid__event--locked"
     , flag (Maybe.map .key frame.model.grab == Just p.key) "klar-time-grid__event--grabbed"
@@ -1379,7 +1436,7 @@ eventLabel frame p continues =
     , resource
     , Maybe.withDefault "" p.extra.detail
     , flag p.extra.tentative t.tentative
-    , flag p.extra.muted t.cancelled
+    , flag p.extra.cancelled t.cancelled
     , flag p.extra.locked t.readOnly
     , flag p.extra.pending t.saving
     , flag continues t.continues
@@ -2108,7 +2165,7 @@ type alias Texts =
     , helpReadOnly : String
     , badSlot : String -> String
     , badHours : String
-    , noIds : String
+    , noResource : String -> String
     , duplicates : String
     , tooManyCells : String -> String
     }
@@ -2158,7 +2215,10 @@ texts locale =
             pick ("TimeGrid.slotMinutes takes 5, 10, 15, 20, 30 or 60, not " ++ given ++ ": drawing 30.")
                 ("TimeGrid.slotMinutes tar 5, 10, 15, 20, 30 eller 60, ikke " ++ given ++ ": tegner 30.")
     , badHours = pick "TimeGrid.hours takes whole hours with 0 <= from < to <= 24: drawing 0 to 24." "TimeGrid.hours tar hele timer med 0 <= from < to <= 24: tegner 0 til 24."
-    , noIds = pick "TimeGrid.events needs TimeGrid.eventIds: no events are drawn." "TimeGrid.events trenger TimeGrid.eventIds: ingen hendelser tegnes."
+    , noResource =
+        \n ->
+            pick (n ++ " events have no resource of TimeGrid.resources: they are not drawn.")
+                (n ++ " hendelser har ingen ressurs fra TimeGrid.resources: de tegnes ikke.")
     , duplicates = pick "Two events have the same id: only the first is drawn." "To hendelser har samme id: bare den første tegnes."
     , tooManyCells =
         \n ->

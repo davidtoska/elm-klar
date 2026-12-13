@@ -12,10 +12,12 @@ draws the preview. The technique is `Klar.Sortable`'s.
 Invariants:
 
   - A mouse press becomes a drag once the pointer has moved `threshold` (4) CSS
-    pixels; until then a release is a plain click (it opens an event, or focuses a
-    slot). A finger or a pen becomes a drag after a long press (`longPressMs`, 500 ms,
-    a `Process.sleep` with a counter); moving first is a scroll, so the press is
-    dropped. A tap on a slot creates nothing; a tap on an event opens it.
+    pixels; until then a release is a plain click (it opens an event, or creates an
+    event of one slot on the slot clicked: `Core.updateDrag`). A finger or a pen
+    becomes a drag after a long press (`longPressMs`, 500 ms, a `Process.sleep` with a
+    counter); moving first is a scroll, so the press is dropped. A tap on a slot
+    creates nothing (it would make an event of every scroll that stops); a tap on an
+    event opens it.
   - Positions are in the coordinates of the scrolling body's content: the pointer's
     `clientX`/`clientY` plus the body's `scrollLeft`/`scrollTop`, decoded with every
     sample and on the body's `scroll` event. A drag therefore stays under the pointer

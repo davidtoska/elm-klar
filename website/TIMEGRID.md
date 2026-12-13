@@ -72,13 +72,13 @@ events never jump: a gesture is a proposal the application accepts.
    DOM id, the shown date and span, the keyboard focus, and the gesture in progress
    (create selection, keyboard grab, pointer drag) as keys and slot numbers, never
    functions or records of the application (AGENTS.md). A finished gesture is read with
-   `TimeGrid.change eventIds before after : Maybe (Change id)` exactly like
+   `TimeGrid.change ids before after : Maybe (Change id)` exactly like
    `Kanban.move`. If the application does nothing, the event springs back (like
    `Sortable`). Reason: the save, the conflict policy and the undo are the application's;
    an optimistic "pending" draft is one option on its own event (`pending`), drawn dashed
    with a hidden "Saving" text. Pending drafts are app-held: the grid never invents an event.
 2. **Typed ids through `Klar.Ids`.** Events carry the application's own id type (`Ids id`
-   given once with `eventIds`); resources their own (`resources : Ids r -> List { id : r,
+   given once with `remote`); resources their own (`resources : Ids r -> List { id : r,
    label : String }`). `State` and `Msg` hold the keys as text. A `Change` gives the event
    id back typed (`Nothing` for a new event) and the resource through
    `changeResource : Ids r -> Change id -> Maybe r`, so an app without resources never
@@ -105,9 +105,10 @@ events never jump: a gesture is a proposal the application accepts.
    recipe). Spans are an opaque `Span` (`day`, `days n`, `workWeek`, `week firstWeekday`)
    so more can be added without a major release. `workWeek` is Monday to Friday; `week`
    takes the first weekday because `visibleRange` must not depend on the view's settings.
-5. **Remote per range.** `events : { from : Date, to : Date } -> Remote (List (Event id)) -> Attribute`.
-   Data whose range is not the visible range is treated as loading, so last week's events
-   are never drawn on this week. The grid itself (slots, headers, create) works in every
+5. **Remote per range.** `remote : Ids id -> { from : Date, to : Date } -> Remote (List (Event id)) -> Attribute`
+   (the `Ids` and the data in one attribute, as `Transfer.remote`).
+   Data whose range does not cover the visible range is treated as loading, so last week's
+   events are never drawn on this week; a wider range (the month for a week) is drawn. The grid itself (slots, headers, create) works in every
    state; only the event layer changes: loading (polite "Loading events", `aria-busy`),
    failed (an inline error bar with Try again from `onRetry`, inside `Freshness.region`
    with the root id so `Klar.focus` lands), empty (a quiet "No events in this period" line,
@@ -173,7 +174,7 @@ events never jump: a gesture is a proposal the application accepts.
     (already the Settings recipe). No clock read by the library.
 12. **Look on tokens; colour is never the only sign.** Event colour is a `Theme.Tone` or a
     categorical slot (`category 0..7`, the chart palette), never a hex value. Tentative
-    (`tentative`) is outlined with a pattern, declined/cancelled (`muted`) is struck through,
+    (`tentative`) is outlined with a pattern, declined/cancelled (`cancelled`) is struck through,
     `pending` is dashed with "Saving", `readOnly` has no resize handle and says "read only".
     Density from `Settings`: the slot height is a token (`--klar-timegrid-slot-h`, smaller in
     compact, larger in comfortable). Forced colors: events get a `CanvasText` border, the focused
@@ -209,6 +210,7 @@ TimeGrid.update : Msg -> State -> ( State, Cmd Msg )
 TimeGrid.view : (Msg -> msg) -> List (Attribute id msg) -> State -> Html msg
 
 TimeGrid.showDate : Date -> State -> State           -- usually Settings.today at init
+TimeGrid.showNext, TimeGrid.showPrevious : State -> State  -- the step of PageDown/PageUp
 TimeGrid.setSpan : Span -> State -> State
 TimeGrid.day, TimeGrid.workWeek : Span
 TimeGrid.days : Int -> Span                          -- 1..14
@@ -219,17 +221,15 @@ TimeGrid.reveal : Int -> State -> Cmd Msg            -- scroll to a minute of th
 TimeGrid.focusEvent : Ids id -> id -> State -> Cmd Msg
 
 -- events
-TimeGrid.timed : id -> { title : String, start : Time.Posix, end : Time.Posix } -> List (Option r) -> Event id
-TimeGrid.allDay : id -> { title : String, from : Date, to : Date } -> List (Option r) -> Event id
-TimeGrid.resource : Ids r -> r -> Option r
-TimeGrid.detail : String -> Option r
-TimeGrid.tone : Tone -> Option r
-TimeGrid.category : Int -> Option r
-TimeGrid.tentative, TimeGrid.muted, TimeGrid.pending, TimeGrid.readOnly : Option r
+TimeGrid.event : id -> { title : String, when : When } -> List EventAttribute -> Event id
+TimeGrid.resource : Ids r -> r -> EventAttribute
+TimeGrid.detail : String -> EventAttribute
+TimeGrid.tone : Tone -> EventAttribute
+TimeGrid.category : Int -> EventAttribute
+TimeGrid.tentative, TimeGrid.cancelled, TimeGrid.pending, TimeGrid.locked : EventAttribute
 
 -- attributes
-TimeGrid.eventIds : Ids id -> Attribute id msg
-TimeGrid.events : { from : Date, to : Date } -> Remote (List (Event id)) -> Attribute id msg
+TimeGrid.remote : Ids id -> { from : Date, to : Date } -> Remote (List (Event id)) -> Attribute id msg
 TimeGrid.resources : Ids r -> List { id : r, label : String } -> Attribute id msg
 TimeGrid.hours : { from : Int, to : Int } -> Attribute id msg
 TimeGrid.slotMinutes : Int -> Attribute id msg
@@ -248,30 +248,30 @@ TimeGrid.changeResource : Ids r -> Change id -> Maybe r
 type When = Timed { start : Time.Posix, end : Time.Posix } | AllDay { from : Date, to : Date }
 ```
 
-`Option r` carries the resource type only for `resource`; `Event id` erases it to its key
-(so the list type does not need it). `update` needs no events: messages carry keys, slot
+`resource` erases the resource type to its key (so the list type does not need it). One
+constructor takes `When`, so the `When` of a `Change` goes back in as a pending draft
+with no `case`. `update` needs no events: messages carry keys, slot
 numbers and the neighbour key computed by the handlers in `view` (the DataGrid / Table rule).
 `When` is an exposed closed union (two shapes of time, which will not grow). Names are
 provisional; `Change` mirrors DataGrid's word and `Kanban.move`'s reading pattern.
 
-Wiring (module doc example, S8):
+Wiring (the module doc example of `Klar.TimeGrid` is the full version, with the save,
+`focusEvent` after it, `Klar.focus` after Try again and `showNext`):
 
 ```elm
 -- model: grid : TimeGrid.State, bookings : { range : { from : Date, to : Date }, data : Remote (List Booking) }
 GridMsg m ->
     let
         ( grid, cmd ) = TimeGrid.update m model.grid
-        next = { model | grid = grid }
     in
     case TimeGrid.change bookingIds model.grid grid of
-        Just c -> applyAsPending c next |> saveWith c (Cmd.map GridMsg cmd)
-        Nothing -> refetchIfRangeChanged model next (Cmd.map GridMsg cmd)
+        Just c -> ( { model | grid = grid, saving = Just c }, Cmd.batch [ Cmd.map GridMsg cmd, saveBooking (TimeGrid.changeEvent c) (TimeGrid.changeWhen c) (TimeGrid.changeResource roomIds c) ] )
+        Nothing -> ( { model | grid = grid }, Cmd.map GridMsg cmd ) -- and fetch when visibleRange changed
 
 TimeGrid.view GridMsg
     [ TimeGrid.ariaLabel "Room bookings"
     , TimeGrid.settings model.settings
-    , TimeGrid.eventIds bookingIds
-    , TimeGrid.events model.bookings.range (Remote.map (List.map toEvent) model.bookings.data)
+    , TimeGrid.remote bookingIds model.bookings.range (Remote.map (List.map toEvent) model.bookings.data)
     , TimeGrid.hours { from = 7, to = 19 }
     , TimeGrid.slotMinutes 15
     , TimeGrid.onOpen OpenBooking
@@ -324,7 +324,7 @@ from `src` directly); the website can only use exposed modules, so its section c
   state, `check:rules` clean (no `Freshness.Fresh` branch).
 - **S7 Resources, overflow, polish.** Day-major resource columns (headers in two rows,
   `aria-colcount`), "+n" overflow popover, all-day "+n more" toggle, cut markers outside
-  bounded hours, `pending`/`tentative`/`muted`/`readOnly` looks, `maxHeight`, `reveal`,
+  bounded hours, `pending`/`tentative`/`cancelled`/`readOnly` looks, `maxHeight`, `reveal`,
   horizontal scroll with sticky gutter past a minimum column width. Done: tests for resource
   moves (Left/Right step through day x resource), overflow counts, cut texts, look classes.
 - **S8 Expose, document, show.** `exposed-modules`, module doc (Use when / Do not use when /
@@ -374,7 +374,7 @@ Built December 2026: `src/Klar/TimeGrid/Wall.elm`, `Layout.elm`, `Span.elm` (not
 - **A whole day on a change day is not "long".** Midnight to midnight is 23 hours on
   29 March and 25 on 25 October; `Wall.isLong` counts true time, so the first stays in the
   timed grid (drawn 00:00 to 24:00) and the second goes to the all-day row. Applications that
-  mean "all day" should use `allDay`, which has no such edge.
+  mean "all day" should use an `AllDay` time, which has no such edge.
 - **Marks at the edges are not laid out** against the events of the column (they have no
   height); an event that ends exactly at the first shown hour is a mark, a zero-length event
   exactly at it is inside.
@@ -422,7 +422,7 @@ Built December 2026: `src/Klar/TimeGrid/Wall.elm`, `Layout.elm`, `Span.elm` (not
 - **Already done by S2-S6** and kept: resource columns (day-major, resource label in the
   header), moves between resources (Left/Right with the keyboard, across columns with the
   pointer; tested in `TimeGridGrabTest`), cut texts "starts 06:30" / "ends 20:00", edge
-  marks, the look classes (tone, category 0-7, tentative, muted, pending, locked) on
+  marks, the look classes (tone, category 0-7, tentative, cancelled, pending, locked) on
   tokens, `maxHeight` and `reveal`.
 - **Open:** headers in two rows for resources (day once over its resources), horizontal
   scroll with a sticky gutter past a minimum column width, a browser pass of the "+n" popup

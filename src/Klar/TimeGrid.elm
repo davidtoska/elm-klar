@@ -1,11 +1,11 @@
 module Klar.TimeGrid exposing
     ( view
     , State, init, Msg, update
-    , Span, day, days, workWeek, week, showDate, setSpan, visibleRange
+    , Span, day, days, workWeek, week, showDate, showNext, showPrevious, setSpan, visibleRange
     , focus, reveal, focusEvent
-    , Event, timed, allDay
-    , EventAttribute, resource, detail, tone, category, tentative, muted, pending, locked
-    , Attribute, eventIds, events, resources, hours, slotMinutes, maxHeight, onOpen, onRetry, readOnly, ariaLabel, settings
+    , Event, event
+    , EventAttribute, resource, detail, tone, category, tentative, cancelled, pending, locked
+    , Attribute, remote, resources, hours, slotMinutes, maxHeight, onOpen, onRetry, readOnly, ariaLabel, settings
     , Change, change, changeEvent, changeWhen, changeResource, When(..)
     )
 
@@ -15,33 +15,70 @@ booking, staffing or meeting application.
 
 Use when: people see what is booked by the hour, open an event, and create, move or resize one.
 Do not use when: you choose a day or a period, or mark days of a month; use `Klar.Calendar`.
-Quick path: `init`, `showDate`, `update`, `change`, `view` with `events`
+Quick path: `init`, `showDate`, `update`, `change`, `view` with `remote`
 
+    import Klar
     import Klar.TimeGrid as TimeGrid
 
-    -- model: grid : TimeGrid.State, bookings : { range : { from : Date, to : Date }, data : Remote (List Booking) }
-    -- init: TimeGrid.init "room-bookings" |> TimeGrid.showDate today
+    -- model: grid : TimeGrid.State
+    --        bookings : { range : { from : Date, to : Date }, data : Remote (List Booking) }
+    --        saving : Maybe (TimeGrid.Change BookingId)
+    -- init:  TimeGrid.init "room-bookings" |> TimeGrid.showDate today
+    toEvent : Booking -> TimeGrid.Event BookingId
+    toEvent b =
+        TimeGrid.event b.id
+            { title = b.title, when = TimeGrid.Timed { start = b.start, end = b.end } }
+            [ TimeGrid.resource roomIds b.room, TimeGrid.detail b.organiser ]
+
+    -- update
     GridMsg m ->
         let
             ( grid, cmd ) =
                 TimeGrid.update m model.grid
 
-            next =
-                { model | grid = grid }
+            gridCmd =
+                Cmd.map GridMsg cmd
         in
         case TimeGrid.change bookingIds model.grid grid of
             Just c ->
-                applyAsPending c next |> saveWith c (Cmd.map GridMsg cmd)
+                -- changeEvent is Nothing for a new event; changeWhen is a When,
+                -- drawn back as a pending draft with TimeGrid.event until saved
+                ( { model | grid = grid, saving = Just c }
+                , Cmd.batch
+                    [ gridCmd
+                    , saveBooking (TimeGrid.changeEvent c) (TimeGrid.changeWhen c) (TimeGrid.changeResource roomIds c)
+                    ]
+                )
 
             Nothing ->
-                refetchIfRangeChanged model next (Cmd.map GridMsg cmd)
+                ( { model | grid = grid }
+                , if TimeGrid.visibleRange grid /= TimeGrid.visibleRange model.grid then
+                    Cmd.batch [ gridCmd, fetchBookings (TimeGrid.visibleRange grid) ]
+
+                  else
+                    gridCmd
+                )
+
+    Saved (Ok booking) ->
+        ( { model | saving = Nothing }, Cmd.map GridMsg (TimeGrid.focusEvent bookingIds booking.id model.grid) )
+
+    RetryBookings ->
+        -- Try again goes away with the failure: put the focus back on the grid
+        ( model, Cmd.batch [ fetchBookings (TimeGrid.visibleRange model.grid), Klar.focus "room-bookings" NoOp ] )
+
+    NextWeek ->
+        let
+            grid =
+                TimeGrid.showNext model.grid
+        in
+        ( { model | grid = grid }, fetchBookings (TimeGrid.visibleRange grid) )
 
     -- view
     TimeGrid.view GridMsg
         [ TimeGrid.ariaLabel "Room bookings"
         , TimeGrid.settings model.settings
-        , TimeGrid.eventIds bookingIds
-        , TimeGrid.events model.bookings.range (Remote.map (List.map toEvent) model.bookings.data)
+        , TimeGrid.remote bookingIds model.bookings.range (Remote.map (List.map toEvent) model.bookings.data)
+        , TimeGrid.resources roomIds [ { id = Oak, label = "Oak" }, { id = Elm, label = "Elm" } ]
         , TimeGrid.hours { from = 7, to = 19 }
         , TimeGrid.slotMinutes 15
         , TimeGrid.onOpen OpenBooking
@@ -49,11 +86,20 @@ Quick path: `init`, `showDate`, `update`, `change`, `view` with `events`
         ]
         model.grid
 
+`saveBooking` and `fetchBookings` are the application's own requests. A draft of the
+change being saved is the same constructor with the change's time:
+`TimeGrid.event id { title = b.title, when = TimeGrid.changeWhen c } [ TimeGrid.pending ]`,
+drawn in place of the booking it moves.
+
 The grid never owns the events: they stay the application's records, and the state
 holds only what the user is doing (the shown days, the focus, a gesture in progress).
 A finished gesture is a `Change`, read by comparing the states before and after
 `update`; the application applies it (usually as a `pending` draft) and saves it. If
 it does nothing, the event springs back.
+
+A gesture is made with the keyboard, by dragging with a mouse, finger or pen, or by
+a mouse click on an empty slot, which makes an event of one slot there (a tap of a
+finger does not, so a scroll that stops makes nothing).
 
 Times are moments in and moments out; the grid lays them out on the wall clock of the
 zone in the settings. Give it a zone with its changes of the clock (`Time.customZone`
@@ -73,7 +119,7 @@ changes would be drawn with one offset.
 
 # Shown days
 
-@docs Span, day, days, workWeek, week, showDate, setSpan, visibleRange
+@docs Span, day, days, workWeek, week, showDate, showNext, showPrevious, setSpan, visibleRange
 
 
 # Focus and scroll
@@ -83,13 +129,13 @@ changes would be drawn with one offset.
 
 # Events
 
-@docs Event, timed, allDay
-@docs EventAttribute, resource, detail, tone, category, tentative, muted, pending, locked
+@docs Event, event
+@docs EventAttribute, resource, detail, tone, category, tentative, cancelled, pending, locked
 
 
 # Attributes
 
-@docs Attribute, eventIds, events, resources, hours, slotMinutes, maxHeight, onOpen, onRetry, readOnly, ariaLabel, settings
+@docs Attribute, remote, resources, hours, slotMinutes, maxHeight, onOpen, onRetry, readOnly, ariaLabel, settings
 
 
 # Reading a finished gesture
@@ -181,7 +227,8 @@ days =
     Span.days
 
 
-{-| Monday to Friday of the week that holds the shown date. The default.
+{-| Monday to Friday of the week that holds the shown date. The default. On a
+Saturday or Sunday that is the week before, so a weekend today is not on screen.
 -}
 workWeek : Span
 workWeek =
@@ -195,14 +242,31 @@ week =
     Span.week
 
 
-{-| Shows the period that holds a date. Leaves a gesture in progress.
+{-| Shows the period that holds a date. Cancels a gesture in progress.
 -}
 showDate : Date -> State -> State
 showDate =
     Core.showDate
 
 
-{-| Shows another span around the shown date. Leaves a gesture in progress.
+{-| Shows the next period, for a "Next" button of the application: the same step as
+PageDown (one day for `day`, the number of days for `days`, a week for the weeks).
+Cancels a gesture in progress. Fetch the events of the new `visibleRange`.
+-}
+showNext : State -> State
+showNext =
+    Core.showNext
+
+
+{-| Shows the previous period, for a "Previous" button: the same step as PageUp.
+Cancels a gesture in progress. Fetch the events of the new `visibleRange`.
+-}
+showPrevious : State -> State
+showPrevious =
+    Core.showPrevious
+
+
+{-| Shows another span around the shown date. Cancels a gesture in progress.
 -}
 setSpan : Span -> State -> State
 setSpan =
@@ -231,7 +295,8 @@ focus =
 
 {-| Scrolls the body so the hour that holds a minute of the day (0 to 1439) is at
 its top, for "open at 08:00": `TimeGrid.reveal 480 grid`. Nothing happens when that
-hour is not shown.
+hour is not shown, or without `maxHeight` (then the grid is as tall as its hours and
+the body does not scroll; the page does).
 -}
 reveal : Int -> State -> Cmd Msg
 reveal =
@@ -249,25 +314,32 @@ focusEvent ids id =
 -- EVENTS
 
 
-{-| An event of the application, made with `timed` or `allDay`.
+{-| An event of the application, made with `event`.
 -}
 type alias Event id =
     Core.Event id
 
 
-{-| An event at a time: from `start` to `end`. One of 24 hours or more is drawn in
-the all-day row.
+{-| An event of the application: its id, title and time. `Timed { start, end }` is
+at a time (one of 24 hours or more is drawn in the all-day row); `AllDay { from, to }`
+is over whole days, `to` inclusive, drawn in the all-day row. The `When` of a `Change`
+goes back in as it is, for a pending draft:
+`TimeGrid.event id { title = title, when = TimeGrid.changeWhen c } [ TimeGrid.pending ]`.
 -}
-timed : id -> { title : String, start : Time.Posix, end : Time.Posix } -> List EventAttribute -> Event id
-timed id data attributes =
-    Core.Event { id = id, title = data.title, when = Core.TimedAt { start = data.start, end = data.end }, extra = extra attributes }
+event : id -> { title : String, when : When } -> List EventAttribute -> Event id
+event id data attributes =
+    Core.Event
+        { id = id
+        , title = data.title
+        , when =
+            case data.when of
+                Timed w ->
+                    Core.TimedAt w
 
-
-{-| An event over whole days, from `from` to `to` inclusive, drawn in the all-day row.
--}
-allDay : id -> { title : String, from : Date, to : Date } -> List EventAttribute -> Event id
-allDay id data attributes =
-    Core.Event { id = id, title = data.title, when = Core.AllDayOn { from = data.from, to = data.to }, extra = extra attributes }
+                AllDay d ->
+                    Core.AllDayOn d
+        , extra = extra attributes
+        }
 
 
 extra : List EventAttribute -> Core.Extra
@@ -282,7 +354,8 @@ type alias EventAttribute =
 
 
 {-| The resource (room, person, machine) the event belongs to, with the `Ids` of the
-resources. Only used with `resources`.
+resources. Only used with `resources`; there, an event with no resource or one that
+is not among them is not drawn, and the grid shows a warning with how many.
 -}
 resource : Ids r -> r -> EventAttribute
 resource ids value =
@@ -320,9 +393,9 @@ tentative =
 
 {-| Declined or cancelled: drawn struck through, and said.
 -}
-muted : EventAttribute
-muted =
-    Core.EventAttribute (\e -> { e | muted = True })
+cancelled : EventAttribute
+cancelled =
+    Core.EventAttribute (\e -> { e | cancelled = True })
 
 
 {-| A change of the application that is being saved: drawn dashed, and said.
@@ -349,24 +422,19 @@ type Attribute id msg
     = Attribute (Core.Config id msg -> Core.Config id msg)
 
 
-{-| The `Ids` of the events, which turn their ids into keys and back. Needed to draw
-events.
+{-| The events: the `Ids` of their ids, the range of dates they were fetched for
+(inclusive) and the data. Data for a range that covers `visibleRange` is drawn (the
+month for a week is fine); data for a range that does not cover it is drawn as
+loading, so last week's events are never drawn on this week. Without it the grid has
+no events and says nothing about them.
 -}
-eventIds : Ids id -> Attribute id msg
-eventIds ids =
-    Attribute (\c -> { c | eventIds = Just ids })
+remote : Ids id -> { from : Date, to : Date } -> Remote (List (Event id)) -> Attribute id msg
+remote ids range data =
+    Attribute (\c -> { c | events = Just { ids = ids, range = range, remote = data } })
 
 
-{-| The events and the range of dates they were fetched for. Data for another range
-than `visibleRange` is drawn as loading, so last week's events are never drawn on
-this week. Without it the grid has no events and says nothing about them.
--}
-events : { from : Date, to : Date } -> Remote (List (Event id)) -> Attribute id msg
-events range remote =
-    Attribute (\c -> { c | events = Just { range = range, remote = remote } })
-
-
-{-| Splits each day into one column per resource, in the order given.
+{-| Splits each day into one column per resource, in the order given. Every event
+then needs a `resource` of these; the others are not drawn, with a warning.
 -}
 resources : Ids r -> List { id : r, label : String } -> Attribute id msg
 resources ids list =
@@ -390,7 +458,7 @@ slotMinutes value =
 
 
 {-| The height in pixels inside which the hours scroll. By default the grid is as tall
-as its hours.
+as its hours and the page scrolls; `reveal` needs a `maxHeight` to scroll.
 -}
 maxHeight : Int -> Attribute id msg
 maxHeight value =
@@ -419,6 +487,7 @@ readOnly value =
 
 
 {-| The accessible name of the slot grid, such as "Room bookings". Never shown.
+Default "Schedule" (in the language of the settings).
 -}
 ariaLabel : String -> Attribute id msg
 ariaLabel value =

@@ -255,8 +255,8 @@ css =
   background-color: var(--klar-surface);
   background-image: repeating-linear-gradient(135deg, transparent 0 6px, var(--klar-tint-hover) 6px 8px);
 }
-.klar-time-grid__event--muted { color: var(--klar-text-secondary); }
-.klar-time-grid__event--muted .klar-time-grid__event-title { text-decoration: line-through; }
+.klar-time-grid__event--cancelled { color: var(--klar-text-secondary); }
+.klar-time-grid__event--cancelled .klar-time-grid__event-title { text-decoration: line-through; }
 .klar-time-grid__event--pending { border-style: dashed; }
 .klar-time-grid__event--locked { touch-action: auto; }
 .klar-time-grid__event--grabbed { outline: 2px solid var(--klar-primary); outline-offset: 1px; box-shadow: var(--klar-shadow-md); }
@@ -321,7 +321,7 @@ css =
 }
 .klar-time-grid__more-item:hover { background: var(--klar-tint-hover); }
 .klar-time-grid__more-item:focus-visible { outline: 2px solid var(--klar-focus-color); outline-offset: -2px; }
-.klar-time-grid__more-item--muted .klar-time-grid__event-title { text-decoration: line-through; }
+.klar-time-grid__more-item--cancelled.klar-time-grid__event-title { text-decoration: line-through; }
 .klar-time-grid__all-day-toggle {
   pointer-events: auto;
   grid-column: 1 / -1;

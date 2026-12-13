@@ -68,11 +68,10 @@ render : List (TimeGrid.Event String) -> TimeGrid.State -> Query.Single Msg
 render list current =
     TimeGrid.view GridMsg
         [ TimeGrid.settings settings
-        , TimeGrid.eventIds Ids.string
         , TimeGrid.ariaLabel "Room bookings"
         , TimeGrid.hours { from = 8, to = 14 }
         , TimeGrid.onOpen Open
-        , TimeGrid.events (TimeGrid.visibleRange current) (Remote.Loaded list)
+        , TimeGrid.remote Ids.string (TimeGrid.visibleRange current) (Remote.Loaded list)
         ]
         current
         |> Query.fromHtml
@@ -86,8 +85,8 @@ crowd =
     List.range 1 6
         |> List.map
             (\i ->
-                TimeGrid.timed ("e" ++ String.fromInt i)
-                    { title = "Booking " ++ String.fromInt i, start = utc tuesday 10 0, end = utc tuesday 11 (i * 5) }
+                TimeGrid.event ("e" ++ String.fromInt i)
+                    { title = "Booking " ++ String.fromInt i, when = TimeGrid.Timed { start = utc tuesday 10 0, end = utc tuesday 11 (i * 5) } }
                     []
             )
 
@@ -95,7 +94,7 @@ crowd =
 allDays : Int -> List (TimeGrid.Event String)
 allDays n =
     List.range 1 n
-        |> List.map (\i -> TimeGrid.allDay ("d" ++ String.fromInt i) { title = "Offsite " ++ String.fromInt i, from = tuesday, to = tuesday } [])
+        |> List.map (\i -> TimeGrid.event ("d" ++ String.fromInt i) { title = "Offsite " ++ String.fromInt i, when = TimeGrid.AllDay { from = tuesday, to = tuesday } } [])
 
 
 cls : String -> Selector
@@ -384,8 +383,7 @@ allDayTests =
             \_ ->
                 TimeGrid.view GridMsg
                     [ TimeGrid.settings (Settings.withLocale Locale.nb settings)
-                    , TimeGrid.eventIds Ids.string
-                    , TimeGrid.events (TimeGrid.visibleRange state) (Remote.Loaded (allDays 5 ++ crowd))
+                    , TimeGrid.remote Ids.string (TimeGrid.visibleRange state) (Remote.Loaded (allDays 5 ++ crowd))
                     ]
                     state
                     |> Query.fromHtml

@@ -76,7 +76,7 @@ state =
 
 planning : TimeGrid.Event String
 planning =
-    TimeGrid.timed "a" { title = "Planning", start = utc tuesday 10 0, end = utc tuesday 11 30 } []
+    TimeGrid.event "a" { title = "Planning", when = TimeGrid.Timed { start = utc tuesday 10 0, end = utc tuesday 11 30 } } []
 
 
 network : Remote.Problem
@@ -124,8 +124,7 @@ everyState =
 attributes : Settings -> { from : Date, to : Date } -> Remote (List (TimeGrid.Event String)) -> List (TimeGrid.Attribute String Msg)
 attributes given range remote =
     [ TimeGrid.settings given
-    , TimeGrid.eventIds ids
-    , TimeGrid.events range remote
+    , TimeGrid.remote ids range remote
     , TimeGrid.hours { from = 8, to = 12 }
     , TimeGrid.slotMinutes 30
     , TimeGrid.onRetry Retry
@@ -311,9 +310,16 @@ rangeTests =
                         [ Query.findAll [ S.tag "button", S.containing [ S.text "Try again" ] ] >> Query.count (Expect.equal 0)
                         , spoken >> Query.has [ S.text "Loading events" ]
                         ]
-        , test "a range that holds this week is still another range" <|
+        , test "a range that holds this week (the whole week) is drawn" <|
             \_ ->
                 renderIn settings { from = date 2026 12 14, to = date 2026 12 20 } data state
+                    |> Expect.all
+                        [ Query.findAll [ eventButtons ] >> Query.count (Expect.equal 1)
+                        , spoken >> Query.hasNot [ S.text "Loading events" ]
+                        ]
+        , test "a range that misses the last shown day is drawn as loading" <|
+            \_ ->
+                renderIn settings { from = date 2026 12 14, to = date 2026 12 17 } data state
                     |> Query.findAll [ eventButtons ]
                     |> Query.count (Expect.equal 0)
         ]

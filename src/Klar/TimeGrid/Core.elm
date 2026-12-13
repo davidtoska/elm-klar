@@ -50,6 +50,8 @@ module Klar.TimeGrid.Core exposing
     , rowId
     , setSpan
     , showDate
+    , showNext
+    , showPrevious
     , slotKeys
     , slotTabStop
     , timeText
@@ -579,7 +581,8 @@ leaveGrab model =
 {-| The pointer, with the rules of `Klar.TimeGrid.Drag`. A press takes the place of
 a keyboard grab. While a drag creates, its selection is the state's `selection`, so
 the cells draw it as the keyboard's does. A drop that lands where the event already
-is, or a release before the drag started, finishes nothing; a real drop finishes a
+is, or a release before the drag started, finishes nothing, except a mouse click on a
+slot, which creates an event of one slot there (a touch or pen tap does not); a real drop finishes a
 `Change` (focusing a moved event again, as the keyboard does) and is announced.
 -}
 updateDrag : DragMsg -> Model -> ( Model, Cmd Msg )
@@ -655,8 +658,18 @@ updateDrag msg model =
                 Dragging d ->
                     dropDrag d.press (Drag.target d.press sample) { model | drag = Idle }
 
-                _ ->
-                    ( { model | drag = Idle }, Cmd.none )
+                Pressed press ->
+                    case ( press.pointer, press.gesture ) of
+                        ( "mouse", Drag.Creating ) ->
+                            -- a mouse click on a slot (under the threshold) creates an
+                            -- event of one slot there, as Enter and Enter; a tap does not
+                            dropDrag press (Drag.target press press.at) { model | drag = Idle }
+
+                        _ ->
+                            ( { model | drag = Idle }, Cmd.none )
+
+                Idle ->
+                    ( model, Cmd.none )
 
         DragCancel ->
             ( cancelDrag model, Cmd.none )
@@ -784,7 +797,7 @@ type alias Extra =
     , tone : Maybe Tone
     , category : Maybe Int
     , tentative : Bool
-    , muted : Bool
+    , cancelled : Bool
     , pending : Bool
     , locked : Bool
     }
@@ -799,7 +812,7 @@ defaultExtra =
     , tone = Nothing
     , category = Nothing
     , tentative = False
-    , muted = False
+    , cancelled = False
     , pending = False
     , locked = False
     }
@@ -819,8 +832,7 @@ type EventAttribute
 `slotMinutes` as given (the view checks them).
 -}
 type alias Config id msg =
-    { eventIds : Maybe (Ids id)
-    , events : Maybe { range : { from : Date, to : Date }, remote : Remote (List (Event id)) }
+    { events : Maybe { ids : Ids id, range : { from : Date, to : Date }, remote : Remote (List (Event id)) }
     , resources : List { key : String, label : String }
     , hours : { from : Int, to : Int }
     , slotMinutes : Int
@@ -837,8 +849,7 @@ type alias Config id msg =
 -}
 defaultConfig : Config id msg
 defaultConfig =
-    { eventIds = Nothing
-    , events = Nothing
+    { events = Nothing
     , resources = []
     , hours = { from = 0, to = 24 }
     , slotMinutes = 30
@@ -1366,6 +1377,20 @@ noteText locale settings model =
 showDate : Date -> State -> State
 showDate date (State model) =
     State { model | shown = date, selection = Nothing, grab = Nothing, drag = Idle, overflow = Nothing }
+
+
+{-| Shows the next period: the same step as PageDown.
+-}
+showNext : State -> State
+showNext (State model) =
+    showDate (Span.next model.span model.shown) (State model)
+
+
+{-| Shows the previous period: the same step as PageUp.
+-}
+showPrevious : State -> State
+showPrevious (State model) =
+    showDate (Span.previous model.span model.shown) (State model)
 
 
 {-| Shows another span around the same date.

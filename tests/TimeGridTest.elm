@@ -94,13 +94,23 @@ state =
 
 render : List (TimeGrid.Attribute String Msg) -> TimeGrid.State -> Query.Single Msg
 render attributes current =
-    TimeGrid.view GridMsg (TimeGrid.settings settings :: TimeGrid.eventIds ids :: attributes) current
+    TimeGrid.view GridMsg (TimeGrid.settings settings :: attributes) current
         |> Query.fromHtml
 
 
 loaded : List (TimeGrid.Event String) -> TimeGrid.Attribute String Msg
 loaded list =
-    TimeGrid.events (TimeGrid.visibleRange state) (Remote.Loaded list)
+    TimeGrid.remote ids (TimeGrid.visibleRange state) (Remote.Loaded list)
+
+
+timed : String -> { title : String, start : Time.Posix, end : Time.Posix } -> List TimeGrid.EventAttribute -> TimeGrid.Event String
+timed id data =
+    TimeGrid.event id { title = data.title, when = TimeGrid.Timed { start = data.start, end = data.end } }
+
+
+allDay : String -> { title : String, from : Date, to : Date } -> List TimeGrid.EventAttribute -> TimeGrid.Event String
+allDay id data =
+    TimeGrid.event id { title = data.title, when = TimeGrid.AllDay { from = data.from, to = data.to } }
 
 
 morning : List (TimeGrid.Attribute String Msg)
@@ -120,12 +130,12 @@ attr name value =
 
 planning : TimeGrid.Event String
 planning =
-    TimeGrid.timed "a" { title = "Planning", start = utc tuesday 10 0, end = utc tuesday 11 30 } []
+    timed "a" { title = "Planning", start = utc tuesday 10 0, end = utc tuesday 11 30 } []
 
 
 review : TimeGrid.Event String
 review =
-    TimeGrid.timed "b" { title = "Review", start = utc tuesday 11 0, end = utc tuesday 12 0 } [ TimeGrid.detail "Room 4", TimeGrid.tentative ]
+    timed "b" { title = "Review", start = utc tuesday 11 0, end = utc tuesday 12 0 } [ TimeGrid.detail "Room 4", TimeGrid.tentative ]
 
 
 tabStop : Selector
@@ -255,7 +265,7 @@ eventTests =
                     |> Event.expect (Open "a")
         , test "an all-day event is a bar over its days" <|
             \_ ->
-                render (loaded [ TimeGrid.allDay "c" { title = "Offsite", from = tuesday, to = date 2026 12 17 } [] ] :: morning) state
+                render (loaded [ allDay "c" { title = "Offsite", from = tuesday, to = date 2026 12 17 } [] ] :: morning) state
                     |> Query.find [ S.id "bookings-event-c" ]
                     |> Query.has
                         [ attr "aria-label" "Offsite, Tuesday 15 December to Thursday 17 December, all day"
@@ -263,12 +273,12 @@ eventTests =
                         ]
         , test "a timed event of a whole day or more goes to the all-day row" <|
             \_ ->
-                render (loaded [ TimeGrid.timed "d" { title = "Audit", start = utc tuesday 6 0, end = utc (date 2026 12 16) 6 0 } [] ] :: morning) state
+                render (loaded [ timed "d" { title = "Audit", start = utc tuesday 6 0, end = utc (date 2026 12 16) 6 0 } [] ] :: morning) state
                     |> Query.find [ S.id "bookings-event-d" ]
                     |> Query.has [ S.class "klar-time-grid__event--bar" ]
         , test "an event across midnight is one button and a hidden piece" <|
             \_ ->
-                render (loaded [ TimeGrid.timed "e" { title = "Night run", start = utc tuesday 22 0, end = utc (date 2026 12 16) 2 0 } [] ] :: []) state
+                render (loaded [ timed "e" { title = "Night run", start = utc tuesday 22 0, end = utc (date 2026 12 16) 2 0 } [] ] :: []) state
                     |> Expect.all
                         [ Query.findAll [ S.tag "button", eventButtons ] >> Query.count (Expect.equal 1)
                         , Query.findAll [ S.class "klar-time-grid__event--piece", attr "aria-hidden" "true" ] >> Query.count (Expect.equal 1)
@@ -276,20 +286,20 @@ eventTests =
                         ]
         , test "an event before the shown hours is a mark at the top edge" <|
             \_ ->
-                render (loaded [ TimeGrid.timed "f" { title = "Early", start = utc tuesday 6 0, end = utc tuesday 7 0 } [] ] :: morning) state
+                render (loaded [ timed "f" { title = "Early", start = utc tuesday 6 0, end = utc tuesday 7 0 } [] ] :: morning) state
                     |> Query.find [ S.id "bookings-event-f" ]
                     |> Query.has [ S.class "klar-time-grid__event--above" ]
         , test "an event cut at the shown hours says where it starts" <|
             \_ ->
-                render (loaded [ TimeGrid.timed "g" { title = "Setup", start = utc tuesday 7 30, end = utc tuesday 9 0 } [] ] :: morning) state
+                render (loaded [ timed "g" { title = "Setup", start = utc tuesday 7 30, end = utc tuesday 9 0 } [] ] :: morning) state
                     |> Query.find [ S.id "bookings-event-g" ]
                     |> Query.has [ S.text "starts 07:30", S.class "klar-time-grid__event--cut-top" ]
         , test "a tone and a category are classes" <|
             \_ ->
                 render
                     (loaded
-                        [ TimeGrid.timed "h" { title = "A", start = utc tuesday 8 0, end = utc tuesday 9 0 } [ TimeGrid.tone Warning ]
-                        , TimeGrid.timed "i" { title = "B", start = utc tuesday 9 0, end = utc tuesday 10 0 } [ TimeGrid.category 3 ]
+                        [ timed "h" { title = "A", start = utc tuesday 8 0, end = utc tuesday 9 0 } [ TimeGrid.tone Warning ]
+                        , timed "i" { title = "B", start = utc tuesday 9 0, end = utc tuesday 10 0 } [ TimeGrid.category 3 ]
                         ]
                         :: morning
                     )
@@ -323,15 +333,14 @@ clockTests =
                         TimeGrid.init "bookings" |> TimeGrid.setSpan TimeGrid.day |> TimeGrid.showDate autumn
 
                     first =
-                        TimeGrid.timed "first" { title = "First", start = utc autumn 0 30, end = utc autumn 0 45 } []
+                        timed "first" { title = "First", start = utc autumn 0 30, end = utc autumn 0 45 } []
 
                     second =
-                        TimeGrid.timed "second" { title = "Second", start = utc autumn 1 30, end = utc autumn 1 45 } []
+                        timed "second" { title = "Second", start = utc autumn 1 30, end = utc autumn 1 45 } []
                 in
                 TimeGrid.view GridMsg
                     [ TimeGrid.settings osloSettings
-                    , TimeGrid.eventIds ids
-                    , TimeGrid.events (TimeGrid.visibleRange shown) (Remote.Loaded [ first, second ])
+                    , TimeGrid.remote ids (TimeGrid.visibleRange shown) (Remote.Loaded [ first, second ])
                     ]
                     shown
                     |> Query.fromHtml
@@ -354,7 +363,7 @@ clockTests =
                         ]
         , test "without a zone the times say UTC" <|
             \_ ->
-                TimeGrid.view GridMsg [ TimeGrid.eventIds ids, loaded [ planning ] ] state
+                TimeGrid.view GridMsg [ loaded [ planning ] ] state
                     |> Query.fromHtml
                     |> Query.find [ S.id "bookings-event-a" ]
                     |> Query.has [ attr "aria-label" "Planning, Tuesday 15 December, 10:00 UTC to 11:30 UTC" ]
@@ -367,7 +376,7 @@ clockTests =
 
 withRemote : Remote (List (TimeGrid.Event String)) -> Query.Single Msg
 withRemote remote =
-    render (TimeGrid.onRetry Retry :: TimeGrid.events (TimeGrid.visibleRange state) remote :: morning) state
+    render (TimeGrid.onRetry Retry :: TimeGrid.remote ids (TimeGrid.visibleRange state) remote :: morning) state
 
 
 remoteTests : Test
@@ -390,11 +399,27 @@ remoteTests =
         , test "data for another range is drawn as loading" <|
             \_ ->
                 render
-                    (TimeGrid.events { from = date 2026 12 7, to = date 2026 12 11 } (Remote.Loaded [ planning ]) :: morning)
+                    (TimeGrid.remote ids { from = date 2026 12 7, to = date 2026 12 11 } (Remote.Loaded [ planning ]) :: morning)
                     state
                     |> Expect.all
                         [ Query.findAll [ eventButtons ] >> Query.count (Expect.equal 0)
                         , Query.find [ S.class "klar-time-grid__status" ] >> Query.has [ S.text "Loading events" ]
+                        ]
+        , test "data for a range that only partly covers the shown one is drawn as loading" <|
+            \_ ->
+                render
+                    (TimeGrid.remote ids { from = date 2026 12 15, to = date 2026 12 31 } (Remote.Loaded [ planning ]) :: morning)
+                    state
+                    |> Query.findAll [ eventButtons ]
+                    |> Query.count (Expect.equal 0)
+        , test "data for a range that covers the shown one (the month) is drawn" <|
+            \_ ->
+                render
+                    (TimeGrid.remote ids { from = date 2026 12 1, to = date 2026 12 31 } (Remote.Loaded [ planning ]) :: morning)
+                    state
+                    |> Expect.all
+                        [ Query.findAll [ eventButtons ] >> Query.count (Expect.equal 1)
+                        , Query.find [ S.class "klar-time-grid__status" ] >> Query.hasNot [ S.text "Loading events" ]
                         ]
         , test "a failure has Try again, which sends onRetry" <|
             \_ ->
@@ -436,14 +461,27 @@ warningTests =
                         [ Query.findAll [ S.class "klar-time-grid__warning" ] >> Query.count (Expect.equal 1)
                         , Query.findAll [ role "rowheader" ] >> Query.count (Expect.equal 25)
                         ]
-        , test "events without eventIds are not drawn, with a warning" <|
+        , test "with resources, events with no resource or an unknown one are not drawn, with a warning" <|
             \_ ->
-                TimeGrid.view GridMsg [ TimeGrid.settings settings, loaded [ planning ] ] state
-                    |> Query.fromHtml
+                render
+                    (TimeGrid.resources Ids.string [ { id = "r1", label = "Oak" } ]
+                        :: loaded
+                            [ planning
+                            , timed "k" { title = "Known", start = utc tuesday 8 0, end = utc tuesday 9 0 } [ TimeGrid.resource Ids.string "r1" ]
+                            , timed "u" { title = "Unknown", start = utc tuesday 9 0, end = utc tuesday 10 0 } [ TimeGrid.resource Ids.string "r9" ]
+                            ]
+                        :: morning
+                    )
+                    state
                     |> Expect.all
-                        [ Query.findAll [ eventButtons ] >> Query.count (Expect.equal 0)
-                        , Query.find [ S.class "klar-time-grid__warning" ] >> Query.has [ S.text "TimeGrid.eventIds" ]
+                        [ Query.findAll [ eventButtons ] >> Query.count (Expect.equal 1)
+                        , Query.find [ S.class "klar-time-grid__warning" ] >> Query.has [ S.text "2 events have no resource of TimeGrid.resources" ]
                         ]
+        , test "without resources an event's resource gives no warning" <|
+            \_ ->
+                render (loaded [ timed "u" { title = "Unknown", start = utc tuesday 9 0, end = utc tuesday 10 0 } [ TimeGrid.resource Ids.string "r9" ] ] :: morning) state
+                    |> Query.findAll [ S.class "klar-time-grid__warning" ]
+                    |> Query.count (Expect.equal 0)
         , test "a second event with the same id is not drawn, with a warning" <|
             \_ ->
                 render (loaded [ planning, planning ] :: morning) state
@@ -482,7 +520,7 @@ norwegianTests =
             \_ ->
                 Expect.all
                     [ \_ ->
-                        render (nb :: TimeGrid.events (TimeGrid.visibleRange state) Remote.Loading :: morning) state
+                        render (nb :: TimeGrid.remote ids (TimeGrid.visibleRange state) Remote.Loading :: morning) state
                             |> Query.find [ S.class "klar-time-grid__status" ]
                             |> Query.has [ S.text "Laster hendelser" ]
                     , \_ ->
@@ -505,6 +543,25 @@ stateTests =
             \_ ->
                 TimeGrid.visibleRange state
                     |> Expect.equal { from = date 2026 12 14, to = date 2026 12 18 }
+        , test "showNext and showPrevious step by the span" <|
+            \_ ->
+                Expect.all
+                    [ \_ -> TimeGrid.showNext state |> TimeGrid.visibleRange |> Expect.equal { from = date 2026 12 21, to = date 2026 12 25 }
+                    , \_ -> TimeGrid.showPrevious state |> TimeGrid.visibleRange |> Expect.equal { from = date 2026 12 7, to = date 2026 12 11 }
+                    , \_ -> state |> TimeGrid.setSpan (TimeGrid.days 3) |> TimeGrid.showNext |> TimeGrid.visibleRange |> Expect.equal { from = date 2026 12 18, to = date 2026 12 20 }
+                    , \_ -> state |> TimeGrid.setSpan TimeGrid.day |> TimeGrid.showPrevious |> TimeGrid.visibleRange |> Expect.equal { from = date 2026 12 14, to = date 2026 12 14 }
+                    ]
+                    ()
+        , test "showNext cancels a gesture in progress" <|
+            \_ ->
+                let
+                    (Core.State before) =
+                        state
+
+                    (Core.State after) =
+                        TimeGrid.showNext (Core.State { before | selection = Just { anchor = { date = tuesday, resource = Nothing, minute = 600 }, end = { date = tuesday, resource = Nothing, minute = 600 }, slot = 30 } })
+                in
+                after.selection |> Expect.equal Nothing
         , test "no change without a finished gesture" <|
             \_ ->
                 TimeGrid.change ids state state
