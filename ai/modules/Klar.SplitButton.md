@@ -83,8 +83,8 @@ Quick path: `init`, `update`, `view`, `isOpen`
 The main part sends `onClick`, the one message that every split button must
 have. The arrow opens a [Klar.Menu](Klar.Menu.md): the items are made with
 `Menu.item`, `Menu.separator`, `Menu.withIcon`, `Menu.danger` and the other
-functions of that module, and picking one sends its own message and closes the
-menu. The menu is the menu of that module, so it opens below the button with its
+functions of that module (`Menu.checkItem`, `Menu.radioItem` and `Menu.submenu`
+too), and picking one sends its own message and closes the menu. The menu is the menu of that module, so it opens below the button with its
 right edge level with the button's (it flips above when there is no room), is
 never cut off by a table or a dialog, and shuts when the user clicks outside it.
 A split button without items has no arrow and looks like an ordinary button, and
