@@ -268,7 +268,7 @@ view playground settings _ model =
         [ Doc.configuredSection playground
             [ "DataGrid" ]
             "A price list"
-            "Edit a price, a stock count, a date or a status, and use Save. Text that is not valid (an empty product, a stock of 1.5 or 200000) stays as typed and is listed below the grid."
+            "Edit a price, a stock count, a date or a status, and use Save. Hold Shift with an arrow key, or Shift+click a cell, to select a range; Mod+A selects every cell and Escape ends the range. Text that is not valid (an empty product, a stock of 1.5 or 200000) stays as typed and is listed below the grid."
             [ Doc.configuredExample playground
                 [ "DataGrid" ]
                 { title = "Price list"
@@ -281,6 +281,8 @@ view playground settings _ model =
                         [ Button.view [ Button.primary, Button.disabled (not (Grid.canSave attrs model.grid) || List.isEmpty edited), Button.onClick (Save settings) ] "Save"
                         , Button.view [ Button.secondary, Button.disabled (List.isEmpty edited && List.isEmpty problems), Button.onClick RevertAll ] "Revert all"
                         ]
+                    , Text.strong "Selected range"
+                    , Text.muted (selectionText (Grid.selection Ids.string model.grid))
                     , Text.strong "Pending changes"
                     , if List.isEmpty edited then
                         Text.muted
@@ -328,15 +330,77 @@ view playground settings _ model =
             ]
         , Doc.configuredSection playground
             [ "DataGrid" ]
+            "States"
+            "The grid draws what the Remote says: a skeleton while loading, the error with Try again (sent as onRetry) when the request failed, a message when there are no rows, and the rows dimmed and busy while they are refreshed. What the user typed stays in the grid through all of them."
+            [ Doc.configuredExample playground
+                [ "DataGrid" ]
+                { title = "Loading"
+                , description = Just "Remote.Loading (and NotAsked) draw a skeleton of a few rows."
+                , code = Just "Grid.remote Remote.Loading"
+                }
+                (stateGrid settings "loading-grid" Remote.Loading)
+            , Doc.configuredExample playground
+                [ "DataGrid" ]
+                { title = "Failed"
+                , description = Just "Remote.Failed draws the error and a Try again button that sends the message given to Grid.onRetry."
+                , code = Just "Grid.remote (Remote.Failed (Remote.problem Remote.network))\nGrid.onRetry Retry"
+                }
+                (stateGrid settings "failed-grid" (Remote.Failed (Remote.problem Remote.network)))
+            , Doc.configuredExample playground
+                [ "DataGrid" ]
+                { title = "Empty"
+                , description = Just "Remote.Loaded [] says that there are no rows."
+                , code = Just "Grid.remote (Remote.Loaded [])"
+                }
+                (stateGrid settings "empty-grid" (Remote.Loaded []))
+            , Doc.configuredExample playground
+                [ "DataGrid" ]
+                { title = "Refreshing"
+                , description = Just "Remote.refresh of loaded rows keeps them on screen, dimmed and busy, while the new answer is on its way."
+                , code = Just "Grid.remote (Remote.refresh (Remote.Loaded rows))"
+                }
+                (stateGrid settings "refreshing-grid" (Remote.refresh (Remote.Loaded (List.take 4 products))))
+            ]
+        , Doc.configuredSection playground
+            [ "DataGrid" ]
             "Keys"
             ""
             [ Layout.stack [ Layout.gap 2 ]
                 [ Text.paragraph "On a cell: the arrows move, Home and End go to the first and last cell of the row, Mod+Arrow to the edge of the grid, Mod+Home and Mod+End to the first and last cell, PageUp and PageDown ten rows."
                 , Text.paragraph "Enter or F2 (or a double click) edits the cell's text; a printable key starts with that key; Backspace starts with an empty text; Delete empties the cell at once. Read-only cells do not edit."
+                , Text.paragraph "Shift+Arrow extends a range of cells from the cell where it started, and so does Shift+click; Mod+A selects every cell. Escape, a plain arrow, a plain click or editing ends the range."
                 , Text.paragraph "While editing: Enter keeps the text and moves down (Shift+Enter up), Tab keeps it and moves right (Shift+Tab left), Escape puts back the text the cell had when editing started. Leaving the text box with the pointer keeps the text."
                 ]
             ]
         ]
+
+
+selectionText : Maybe { from : { row : String, column : String }, to : { row : String, column : String } } -> String
+selectionText range =
+    case range of
+        Nothing ->
+            "No range"
+
+        Just { from, to } ->
+            from.row ++ " / " ++ from.column ++ " to " ++ to.row ++ " / " ++ to.column
+
+
+stateGrid : Settings -> String -> Remote.Remote (List Product) -> Html Msg
+stateGrid settings id data =
+    Grid.view (\_ -> NoOp)
+        [ Grid.ariaLabel ("Price list, " ++ id)
+        , Grid.settings settings
+        , Grid.rowId Ids.string .sku
+        , Grid.remote data
+        , Grid.onRetry NoOp
+        , Grid.columns
+            [ Grid.text "sku" { header = "SKU", get = .sku, set = \value row -> { row | sku = value } }
+                |> Grid.readOnly
+            , Grid.text "name" { header = "Product", get = .name, set = \value row -> { row | name = value } }
+            , Grid.money "price" { header = "Price (NOK)", currency = Money.nok, get = .price, set = \value row -> { row | price = value } }
+            ]
+        ]
+        (Grid.init id)
 
 
 gridCode : String
