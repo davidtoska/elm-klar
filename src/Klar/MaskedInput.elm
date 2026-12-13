@@ -112,7 +112,9 @@ identifier in its groups and still lets a surrounding form submit; the Enter tha
 an IME composition only picks the characters. Errors are read with the input (`aria-describedby`), not announced on their own,
 and a message does not change while the user types on (a value that is too long says
 how long it should be, not how long it is now). A counter such as `6/9` next to the
-field (hidden from screen readers) shows how far the user has come.
+field shows how far the user has come; it is hidden from screen readers, who get the same
+count as text in the input's `aria-describedby` ("6 of 9 characters entered"), read with
+the field and not announced at every key.
 
 The built-in texts (the errors) follow `settings`.
 
@@ -167,6 +169,7 @@ import Klar.Field.Config as FieldConfig
 import Klar.Internal as Internal
 import Klar.Internal.Composition as Composition
 import Klar.Internal.Event as Event
+import Klar.Internal.TextField as TextField
 import Klar.Locale as Locale exposing (Locale)
 import Klar.MaskedInput.Shape as Shape exposing (Checksum(..), Shape(..), Slot(..))
 import Klar.Settings as Settings exposing (Settings)
@@ -765,18 +768,47 @@ view toMsg attributes (State state) =
         inactive =
             config.disabled || config.readOnly
 
-        counter =
+        progressId =
+            state.id ++ "-progress"
+
+        -- The count: `6/9` for the eye, and "6 of 9 characters entered" for the
+        -- input's `aria-describedby`, read with the field and never announced on its own.
+        progress =
             case Shape.expectedLength shape reading.value of
                 Just want ->
                     if reading.value == "" then
-                        Html.text ""
+                        Nothing
 
                     else
-                        Html.span
-                            [ Internal.cls [ "klar-input__counter" ]
-                            , Attr.attribute "aria-hidden" "true"
-                            ]
-                            [ Html.text (String.fromInt (String.length reading.value) ++ "/" ++ String.fromInt want) ]
+                        Just ( String.length reading.value, want )
+
+                Nothing ->
+                    Nothing
+
+        counter =
+            case progress of
+                Just ( have, want ) ->
+                    Html.span
+                        [ Internal.cls [ "klar-input__counter" ]
+                        , Attr.attribute "aria-hidden" "true"
+                        ]
+                        [ Html.text (String.fromInt have ++ "/" ++ String.fromInt want) ]
+
+                Nothing ->
+                    Html.text ""
+
+        progressText =
+            case progress of
+                Just ( have, want ) ->
+                    Html.span
+                        [ Attr.id progressId, Internal.cls [ "klar-sr-only" ] ]
+                        [ Html.text
+                            (Locale.pick config.locale
+                                { en = String.fromInt have ++ " of " ++ String.fromInt want ++ " characters entered"
+                                , nb = String.fromInt have ++ " av " ++ String.fromInt want ++ " tegn skrevet"
+                                }
+                            )
+                        ]
 
                 Nothing ->
                     Html.text ""
@@ -806,7 +838,7 @@ view toMsg attributes (State state) =
                 ]
             ]
             [ Html.input
-                (Field.controlAttributes field
+                (TextField.controlAttributes field { describedBy = [ Maybe.map (\_ -> progressId) progress |> Maybe.withDefault "" ], invalid = False }
                     ++ [ Internal.cls [ "klar-input__control", "klar-masked__control" ]
                        , Attr.type_ "text"
                        , Internal.attrMaybe (Attr.attribute "inputmode") (Shape.keyboard shape)
@@ -829,6 +861,7 @@ view toMsg attributes (State state) =
                 )
                 []
             , counter
+            , progressText
             ]
         )
 

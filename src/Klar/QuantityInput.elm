@@ -43,7 +43,12 @@ It returns `Ok Nothing` for a blank optional quantity, a complete typed quantity
 for valid input, and a localized `Err` for incomplete, invalid, out-of-range or
 unavailable-unit input. A trailing decimal separator is incomplete, not silently
 accepted as a whole number. Numeric parsing otherwise follows `Klar.NumberInput.parse`.
-The number is a finite Float; use `Klar.MoneyInput` for exact currency arithmetic.
+The number may carry the symbol of the selected unit, as typed or pasted: `12 kg`,
+`12kg` and `12 KG` all read as 12 in kilograms (the text itself is never changed). The
+symbol of another unit in the catalogue is refused with a message naming that unit, so a
+pasted `12 lb` is never read as kilograms; the unit select is the only way to change unit.
+Limits in the range message are written like `Klar.NumberInput` does, with the grouping
+and the minus sign of the language. The number is a finite Float; use `Klar.MoneyInput` for exact currency arithmetic.
 
 Validation is shown after blur or `touch`; `value` is strict immediately, also
 before the first blur. Built-in errors are delayed during IME composition, and composing
@@ -83,6 +88,7 @@ import Html.Events as Events
 import Json.Decode as Decode
 import Klar.Field as Field
 import Klar.Field.Config as FieldConfig
+import Klar.Format as Format
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
@@ -385,6 +391,81 @@ value attributes catalogue state =
     validate (configure attributes) catalogue state
 
 
+type SymbolReading
+    = NoSymbol
+    | SelectedUnit String
+    | OtherUnit { label : String, symbol : String }
+
+
+{-| Reads a unit symbol written around the number (`12 kg`, `12kg`, `12 KG`, `kg 12`).
+The longest symbol the text starts or ends with wins, so `g` never eats the end of
+`kg`. The selected unit's symbol is taken away; another unit's is refused, because
+the number would silently change its meaning.
+-}
+readSymbol : List { label : String, symbol : String, selected : Bool } -> State -> SymbolReading
+readSymbol units (Quantity.State state) =
+    let
+        text =
+            String.trim state.raw
+
+        lower =
+            String.toLower text
+
+        matching =
+            units
+                |> List.filter (\option -> String.trim option.symbol /= "")
+                |> List.filterMap
+                    (\option ->
+                        let
+                            mark =
+                                String.toLower (String.trim option.symbol)
+
+                            size =
+                                String.length mark
+                        in
+                        if String.endsWith mark lower && String.length text > size then
+                            Just ( size, option, String.trim (String.dropRight size text) )
+
+                        else if String.startsWith mark lower && String.length text > size then
+                            Just ( size, option, String.trim (String.dropLeft size text) )
+
+                        else
+                            Nothing
+                    )
+                -- What is left must hold a digit, so a lone "kg" is not read as "k" in grams.
+                |> List.filter (\( _, _, rest ) -> String.any Char.isDigit rest)
+                |> List.sortBy (\( size, _, _ ) -> negate size)
+    in
+    if state.composing then
+        NoSymbol
+
+    else
+        case matching of
+            ( _, option, rest ) :: _ ->
+                if option.selected then
+                    SelectedUnit rest
+
+                else
+                    OtherUnit { label = option.label, symbol = option.symbol }
+
+            [] ->
+                NoSymbol
+
+
+decimalPlaces : Float -> Int
+decimalPlaces number =
+    case String.split "." (String.fromFloat (abs number)) of
+        [ _, fraction ] ->
+            if String.contains "e" fraction then
+                10
+
+            else
+                Basics.min 10 (String.length fraction)
+
+        _ ->
+            0
+
+
 validate : Config -> { ids : Ids id, units : List (Unit id) } -> State -> Result String (Maybe { amount : Float, unit : id })
 validate c catalogue state_ =
     let
@@ -410,8 +491,8 @@ validate c catalogue state_ =
                         highBad =
                             Maybe.map (\high -> amount > high) bounds.maximum |> Maybe.withDefault False
 
-                        number =
-                            String.fromFloat >> String.replace "." (Locale.decimalSeparator c.locale)
+                        number value_ =
+                            Format.decimal c.locale (decimalPlaces value_) value_
                     in
                     if lowBad || highBad then
                         Just
@@ -431,6 +512,27 @@ validate c catalogue state_ =
 
                     else
                         Nothing
+    in
+    case readSymbol (List.map (\(Quantity.Unit option) -> { label = option.label, symbol = option.symbol, selected = Just (Ids.toKey catalogue.ids option.id) == state.unit }) catalogue.units) state_ of
+        OtherUnit other ->
+            Err
+                (pick
+                    ("The number is written in " ++ other.label ++ " (" ++ other.symbol ++ "): choose that unit, or write the number without a unit")
+                    ("Tallet er skrevet i " ++ other.label ++ " (" ++ other.symbol ++ "): velg den enheten, eller skriv tallet uten enhet")
+                )
+
+        SelectedUnit stripped ->
+            validateAmount c (Quantity.State { state | raw = stripped }) chosen rangeError
+
+        NoSymbol ->
+            validateAmount c state_ chosen rangeError
+
+
+validateAmount : Config -> State -> Maybe (Unit id) -> (Float -> Maybe String) -> Result String (Maybe { amount : Float, unit : id })
+validateAmount c state_ chosen rangeError =
+    let
+        (Quantity.State state) =
+            state_
     in
     case Quantity.amount c.locale state_ of
         Err message ->

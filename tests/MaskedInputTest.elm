@@ -990,7 +990,8 @@ renderTests =
                         (\state ->
                             viewOf attributes state
                                 |> Expect.all
-                                    [ Query.find inputOf >> Query.has [ Selector.attribute (Attr.attribute "aria-describedby" "orgnr-hint orgnr-error") ]
+                                    [ Query.find inputOf >> Query.has [ Selector.attribute (Attr.attribute "aria-describedby" "orgnr-hint orgnr-error orgnr-progress") ]
+                                    , Query.find [ Selector.id "orgnr-progress" ] >> Query.has [ Selector.text "9 of 9 characters entered" ]
                                     , Query.find [ Selector.id "orgnr-hint" ] >> Query.has [ Selector.text "Nine digits." ]
                                     , Query.find [ Selector.id "orgnr-error" ] >> Query.has [ Selector.text "The check digit is wrong" ]
                                     , Query.find inputOf >> Query.has [ Selector.attribute (Attr.attribute "aria-invalid" "true") ]
@@ -1062,6 +1063,27 @@ renderTests =
                                 |> Query.has [ Selector.text "5/9", Selector.attribute (Attr.attribute "aria-hidden" "true") ]
                         )
                     |> Result.withDefault (Expect.fail "the steps failed")
+        , test "the input is described by a progress text, in both languages, and not by a live region" <|
+            \_ ->
+                after [ typeIn plain "974 76" ] orgnr
+                    |> Result.map
+                        (\state ->
+                            Expect.all
+                                [ \_ -> viewOf plain state |> Query.find inputOf |> Query.has [ Selector.attribute (Attr.attribute "aria-describedby" "orgnr-progress") ]
+                                , \_ -> viewOf plain state |> Query.find [ Selector.id "orgnr-progress" ] |> Query.has [ Selector.text "5 of 9 characters entered" ]
+                                , \_ -> viewOf norwegian state |> Query.find [ Selector.id "orgnr-progress" ] |> Query.has [ Selector.text "5 av 9 tegn skrevet" ]
+                                , \_ -> viewOf plain state |> Query.find [ Selector.id "orgnr-progress" ] |> Query.hasNot [ Selector.attribute (Attr.attribute "aria-live" "polite") ]
+                                ]
+                                ()
+                        )
+                    |> Result.withDefault (Expect.fail "the steps failed")
+        , test "an empty field names no progress text" <|
+            \_ ->
+                viewOf plain orgnr
+                    |> Expect.all
+                        [ Query.hasNot [ Selector.id "orgnr-progress" ]
+                        , Query.find inputOf >> Query.hasNot [ Selector.attribute (Attr.attribute "aria-describedby" "orgnr-progress") ]
+                        ]
         , test "the counter of an IBAN waits for the country, and then counts to its length" <|
             \_ ->
                 Expect.all
