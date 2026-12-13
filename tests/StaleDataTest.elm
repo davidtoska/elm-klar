@@ -326,7 +326,7 @@ components =
         , test "a sparkline says it in its label" <|
             \_ ->
                 html (Chart.sparklineRemote [] (Remote.map (\_ -> [ 1, 2, 3 ]) stale))
-                    |> Query.has [ Selector.attribute (Attr.attribute "aria-label" "Trend: 3 points, low 1, high 3, last 3. Old data from 14:05 UTC") ]
+                    |> Query.has [ Selector.attribute (Attr.attribute "aria-label" "Trend: 3 points, low 1, high 3, from 1 to 3. Old data from 14:05 UTC") ]
         , test "a timeline marks old data" <|
             \_ ->
                 html (history [ Timeline.onRetry Retry ])

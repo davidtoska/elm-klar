@@ -14,7 +14,7 @@ import Klar.Chart.Config exposing (configure, heightOf)
 import Klar.Chart.Keys as Keys exposing (Keys)
 import Klar.Chart.Numbers exposing (formatLabel, formatValue, pct)
 import Klar.Chart.Preparation exposing (labelledIndexes)
-import Klar.Chart.Shared exposing (dataTable, header, plotFrame, shell, trendNote, withState, xLabel)
+import Klar.Chart.Shared exposing (dataTable, header, plotFrameWithTrend, shell, trendNote, withState, xLabel)
 import Klar.Chart.Texts exposing (gridSummaryLine, texts, trendSentence, valueIn)
 import Klar.Chart.Types exposing (Attribute, Config, Grid(..))
 import Klar.Internal as Internal
@@ -307,6 +307,9 @@ heatmapBody config (Grid value) =
                     cells
                 ]
 
+        trends =
+            List.filterMap identity [ gridTrend config (Grid value) ]
+
         legend =
             if config.legend == Just False then
                 Html.text ""
@@ -322,8 +325,9 @@ heatmapBody config (Grid value) =
         "heatmap"
         []
         [ header config
-        , plotFrame config
+        , plotFrameWithTrend config
             keys
+            trends
             (heightOf config 220)
             gutter
             (gridSummaryLine config rowCount columnCount)
@@ -331,7 +335,7 @@ heatmapBody config (Grid value) =
             rowLabels
             columnLabels
         , legend
-        , trendNote (List.filterMap identity [ gridTrend config (Grid value) ])
+        , trendNote config keys trends
         , dataTable config (t.row :: value.columns) rows
         ]
 

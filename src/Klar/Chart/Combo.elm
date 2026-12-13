@@ -19,7 +19,7 @@ import Klar.Chart.Keys as Keys exposing (Keys)
 import Klar.Chart.Masks exposing (maskUrl, polylineShape)
 import Klar.Chart.Numbers exposing (formatTick, formatValue, num, pct)
 import Klar.Chart.Preparation exposing (categoryAt, hasAnyValue, labelledIndexes, prepare, runs, shortAt, trendOf, valueAt)
-import Klar.Chart.Shared exposing (categoryElement, dataTable, gridLine, header, maskLayer, shell, trendNote, withState, xLabel, yLabel)
+import Klar.Chart.Shared exposing (categoryElement, dataTable, describedByTrend, gridLine, header, maskLayer, shell, trendNote, withState, xLabel, yLabel)
 import Klar.Chart.Texts exposing (summaryLine, texts)
 import Klar.Chart.Types exposing (Attribute, Axis, Config, PSeries, Prepared, Series(..), SeriesKind(..))
 import Klar.Internal as Internal
@@ -256,14 +256,18 @@ comboBody config roles prepared =
         leftGutter =
             gutterOf (List.map (\tick -> leftTick tick) leftAxis.ticks)
 
+        trends =
+            List.filterMap (\e -> trendOf config True (valueText e.role.secondary) prepared e.series) (List.take 8 entries)
+
         frame =
             case rightAxis of
                 Nothing ->
-                    comboFrame config keys heightPx leftGutter Nothing label plot leftLabels [] xLabels
+                    comboFrame config keys trends heightPx leftGutter Nothing label plot leftLabels [] xLabels
 
                 Just axis ->
                     comboFrame config
                         keys
+                        trends
                         heightPx
                         leftGutter
                         (Just (gutterOf (List.map (secondaryTick axis) axis.ticks)))
@@ -283,7 +287,7 @@ comboBody config roles prepared =
 
           else
             Html.text ""
-        , trendNote (List.filterMap (\e -> trendOf config True (valueText e.role.secondary) prepared e.series) (List.take 8 entries))
+        , trendNote config keys trends
         , dataTable config headers rows
         ]
 
@@ -291,8 +295,8 @@ comboBody config roles prepared =
 {-| The plot frame of `plotFrame` with a third column for the right-hand axis
 when there is one.
 -}
-comboFrame : Config msg -> Keys -> Int -> Int -> Maybe Int -> String -> Html msg -> List (Html msg) -> List (Html msg) -> List (Html msg) -> Html msg
-comboFrame config keys heightPx leftGutter rightGutter label plot leftLabels rightLabels xLabels =
+comboFrame : Config msg -> Keys -> List String -> Int -> Int -> Maybe Int -> String -> Html msg -> List (Html msg) -> List (Html msg) -> List (Html msg) -> Html msg
+comboFrame config keys trends heightPx leftGutter rightGutter label plot leftLabels rightLabels xLabels =
     Html.div
         [ Internal.cls
             [ "klar-chart__frame"
@@ -320,6 +324,7 @@ comboFrame config keys heightPx leftGutter rightGutter label plot leftLabels rig
                 "img"
             )
         , Attr.attribute "aria-label" (Keys.frameLabel config keys label)
+        , describedByTrend config keys trends
         ]
         ([ Html.div [ Internal.cls [ "klar-chart__y" ], Attr.attribute "aria-hidden" "true" ] leftLabels
          , plot

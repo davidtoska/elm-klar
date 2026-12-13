@@ -383,13 +383,34 @@ the data table, so a screen reader hears the shape of the data (where each serie
 starts and ends, its lowest and highest value) before it walks the table row by row.
 Nothing when there are no sentences.
 -}
-trendNote : List String -> Html msg
-trendNote sentences =
+trendNote : Config msg -> Keys -> List String -> Html msg
+trendNote config k sentences =
     if List.isEmpty sentences then
         Html.text ""
 
     else
-        Html.p [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (String.join " " sentences) ]
+        Html.p
+            [ Internal.cls [ "klar-sr-only" ]
+            , Internal.attrMaybe Attr.id (trendId config k)
+            ]
+            [ Html.text (String.join " " sentences) ]
+
+
+{-| The id of the trend note, so the plot can point at it with `aria-describedby`:
+`<id>-trend` with a chart `id`. Nothing without one: a derived id would repeat when
+the same chart is drawn twice on a page, and an id must be unique.
+-}
+trendId : Config msg -> Keys -> Maybe String
+trendId config _ =
+    Maybe.map (\domId -> domId ++ "-trend") config.id
+
+
+{-| `aria-describedby` for the plot frame: the trend note, when there is one.
+-}
+describedByTrend : Config msg -> Keys -> List String -> Html.Attribute msg
+describedByTrend config k sentences =
+    Internal.attrIf (not (List.isEmpty sentences))
+        (Internal.attrMaybe (Attr.attribute "aria-describedby") (trendId config k))
 
 
 {-| The plot with its axes. It is a picture (`role="img"`) unless it holds something
@@ -397,7 +418,15 @@ to reach: keys (`Klar.Chart.Keys`, two categories or more) or buttons (`onSelect
 Then it is a group, so that they are reachable.
 -}
 plotFrame : Config msg -> Keys -> Int -> Int -> String -> Html msg -> List (Html msg) -> List (Html msg) -> Html msg
-plotFrame config k heightPx gutterPx label plot yLabels xLabels =
+plotFrame config k =
+    plotFrameWithTrend config k []
+
+
+{-| `plotFrame` for a chart with a trend note: with sentences, the frame is described
+by the note (`aria-describedby`), so focus mode reads it too.
+-}
+plotFrameWithTrend : Config msg -> Keys -> List String -> Int -> Int -> String -> Html msg -> List (Html msg) -> List (Html msg) -> Html msg
+plotFrameWithTrend config k sentences heightPx gutterPx label plot yLabels xLabels =
     Html.div
         [ Internal.cls [ "klar-chart__frame" ]
         , Internal.styleVars [ ( "--klar-chart-h", Internal.px heightPx ), ( "--klar-chart-gutter", Internal.px gutterPx ) ]
@@ -409,6 +438,7 @@ plotFrame config k heightPx gutterPx label plot yLabels xLabels =
                 "img"
             )
         , Attr.attribute "aria-label" (Keys.frameLabel config k label)
+        , describedByTrend config k sentences
         ]
         [ Html.div [ Internal.cls [ "klar-chart__y" ], Attr.attribute "aria-hidden" "true" ] yLabels
         , plot

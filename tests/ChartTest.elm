@@ -155,17 +155,17 @@ sparklineTests =
             \_ ->
                 Chart.sparkline [ Chart.ariaLabel "Orders, last 7 days" ] [ 3, 5, 12 ]
                     |> Query.fromHtml
-                    |> Query.has [ ariaLabel "Orders, last 7 days. 3 points, low 3, high 12, last 12" ]
+                    |> Query.has [ ariaLabel "Orders, last 7 days. 3 points, low 3, high 12, from 3 to 12" ]
         , test "in Norwegian" <|
             \_ ->
                 Chart.sparkline [ Chart.ariaLabel "Ordrer", Chart.settings (Settings.withLocale Locale.nb Settings.default) ] [ 3, 5, 12 ]
                     |> Query.fromHtml
-                    |> Query.has [ ariaLabel "Ordrer. 3 punkter, lavest 3, høyest 12, siste 12" ]
+                    |> Query.has [ ariaLabel "Ordrer. 3 punkter, lavest 3, høyest 12, fra 3 til 12" ]
         , test "the trend of a tile reaches a screen reader with its numbers" <|
             \_ ->
                 Stat.view [ Stat.label "Open orders", Stat.int 21, Stat.trend [ 12, 14, 21 ] ]
                     |> Query.fromHtml
-                    |> Query.has [ ariaLabel "Open orders: trend. 3 points, low 12, high 21, last 21" ]
+                    |> Query.has [ ariaLabel "Open orders: trend. 3 points, low 12, high 21, from 12 to 21" ]
         , test "a sparkline takes its id" <|
             \_ ->
                 Chart.sparkline [ Chart.id "spark" ] [ 1, 2 ]

@@ -18,8 +18,8 @@ import Klar.Chart.Config exposing (configure, heightOf, showLegend)
 import Klar.Chart.Data exposing (drawablePoints)
 import Klar.Chart.Keys as Keys
 import Klar.Chart.Numbers exposing (formatTick, formatValue, num, pct, smartFormat, tickGutter)
-import Klar.Chart.Shared exposing (dataTable, gridLine, header, legendView, plotFrame, shell, withState, xTick, yLabel)
-import Klar.Chart.Texts exposing (summaryLine, texts)
+import Klar.Chart.Shared exposing (dataTable, gridLine, header, legendView, plotFrameWithTrend, shell, trendNote, withState, xTick, yLabel)
+import Klar.Chart.Texts exposing (summaryLine, texts, trendSentence)
 import Klar.Chart.Types exposing (Attribute, Config, Point(..), PointSeries(..))
 import Klar.Internal as Internal
 
@@ -252,6 +252,29 @@ scatterBody config seriesList =
             else
                 Html.text ""
 
+        -- the range of each axis in words: "X: low 1, high 9. Y: low 2, high 8."
+        rangeOf name format values =
+            case ( List.minimum values, List.maximum values ) of
+                ( Just low, Just high ) ->
+                    Just
+                        (trendSentence config.locale
+                            { name = name
+                            , ends = Nothing
+                            , low = format low
+                            , high = format high
+                            , single = List.length values == 1
+                            }
+                        )
+
+                _ ->
+                    Nothing
+
+        trends =
+            List.filterMap identity
+                [ rangeOf xName formatX xs
+                , rangeOf yName (formatValue config) ys
+                ]
+
         rows =
             drawn
                 |> List.map
@@ -273,8 +296,9 @@ scatterBody config seriesList =
         []
         [ header config
         , axisTitle "y" config.yAxisLabel
-        , plotFrame config
+        , plotFrameWithTrend config
             keys
+            trends
             height
             (tickGutter config yAxis)
             (summaryLine config t.scatter (List.length seriesList) (pointCount seriesList))
@@ -283,6 +307,7 @@ scatterBody config seriesList =
             xLabels
         , axisTitle "x" config.xAxisLabel
         , legend
+        , trendNote config keys trends
         , dataTable config
             [ t.series, t.label, xName, yName, sizeName ]
             rows

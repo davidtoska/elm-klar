@@ -11,7 +11,7 @@ import Klar.Chart.Config exposing (area, ariaLabel, categories, centerCaption, c
 import Klar.Chart.Keys as Keys exposing (Keys)
 import Klar.Chart.Numbers exposing (compact, dropTrailingZeros, firstJust, formatLabel, formatTick, formatValue, isWhole, missingOr, num, pct, percentText, roundTo, sanitize, smartFormat, stepDecimals, tickGutter, trimFraction)
 import Klar.Chart.Preparation exposing (Placement, barTableRows, barTip, categoryAt, hasAnyValue, horizontalHeight, labelledIndexes, piecesOf, placement, prepare, runs, seriesTrends, shortAt, slotTip, tableRows, tickRoom, valueAt, xAtIndex)
-import Klar.Chart.Shared exposing (categoryElementAt, dataTable, gridLine, header, legendIfWanted, legendView, maskLayer, plotFrame, shell, slotAt, stateOf, trendNote, withState, withStateInside, xLabel, xTick, yLabel)
+import Klar.Chart.Shared exposing (categoryElementAt, dataTable, gridLine, header, legendIfWanted, legendView, maskLayer, plotFrameWithTrend, shell, slotAt, stateOf, trendNote, withState, withStateInside, xLabel, xTick, yLabel)
 import Klar.Chart.Texts exposing (summaryLine, texts)
 import Klar.Chart.Types exposing (Attribute(..), Axis, Config, Data(..), LegendItem, PSeries, Piece, Prepared, Segment(..), Series(..), Slice, State(..), Texts)
 import Klar.Internal as Internal
@@ -169,13 +169,17 @@ barBody config prepared =
 
             else
                 []
+
+        trends =
+            seriesTrends config (not (List.isEmpty config.dates)) prepared
     in
     shell config
         "bar"
         []
         [ header config
-        , plotFrame config
+        , plotFrameWithTrend config
             keys
+            trends
             heightPx
             gutter
             label
@@ -183,7 +187,7 @@ barBody config prepared =
             yLabels
             xLabels
         , legendIfWanted config "bar" prepared
-        , trendNote (seriesTrends config (not (List.isEmpty config.dates)) prepared)
+        , trendNote config keys trends
         , dataTable config
             (t.category :: List.map .name prepared.series ++ totalHeader)
             (barTableRows config prepared)

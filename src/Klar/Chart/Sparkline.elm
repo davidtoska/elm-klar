@@ -69,6 +69,9 @@ sparkline attributes rawValues =
                 Nothing ->
                     "klar-chart-s0"
 
+        firstValue =
+            List.head values |> Maybe.withDefault 0
+
         lastValue =
             List.reverse values |> List.head |> Maybe.withDefault 0
 
@@ -110,7 +113,11 @@ sparkline attributes rawValues =
                 ++ " "
                 ++ formatValue config high
                 ++ ", "
-                ++ t.last
+                ++ t.from_
+                ++ " "
+                ++ formatValue config firstValue
+                ++ " "
+                ++ t.to_
                 ++ " "
                 ++ formatValue config lastValue
 

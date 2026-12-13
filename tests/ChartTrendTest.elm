@@ -195,4 +195,75 @@ suite =
                         |> Query.fromHtml
                         |> note "Low 2 (Tue · Morning), high 9 (Mon · Noon)."
             ]
+        , describe "scatter"
+            [ test "the range of x and of y" <|
+                \_ ->
+                    Chart.scatter []
+                        [ Chart.pointSeries "A" [ Chart.point 1 8, Chart.point 9 2 ]
+                        , Chart.pointSeries "B" [ Chart.point 4 5 ]
+                        ]
+                        |> Query.fromHtml
+                        |> note "X: low 1, high 9. Y: low 2, high 8."
+            , test "the axis labels name the ranges" <|
+                \_ ->
+                    Chart.scatter [ Chart.xAxisLabel "Price", Chart.yAxisLabel "Sales" ]
+                        [ Chart.pointSeries "A" [ Chart.point 1 8, Chart.point 9 2 ] ]
+                        |> Query.fromHtml
+                        |> note "Price: low 1, high 9. Sales: low 2, high 8."
+            , test "Norwegian words" <|
+                \_ ->
+                    Chart.scatter [ Chart.settings (Settings.withLocale Locale.nb Settings.default) ]
+                        [ Chart.pointSeries "A" [ Chart.point 1 8, Chart.point 9 2 ] ]
+                        |> Query.fromHtml
+                        |> note "X: lavest 1, høyest 9. Y: lavest 2, høyest 8."
+            , test "one point is only its two values" <|
+                \_ ->
+                    Chart.scatter [] [ Chart.pointSeries "A" [ Chart.point 3 5 ] ]
+                        |> Query.fromHtml
+                        |> note "X: 3. Y: 5."
+            , test "no points, no note" <|
+                \_ ->
+                    Chart.scatter [] []
+                        |> Query.fromHtml
+                        |> Query.findAll [ Selector.tag "p", Selector.class "klar-sr-only" ]
+                        |> Query.count (Expect.equal 0)
+            ]
+        , describe "aria-describedby"
+            [ test "with an id, the plot is described by <id>-trend" <|
+                \_ ->
+                    let
+                        html =
+                            Chart.line [ Chart.id "rev", Chart.categories months ]
+                                [ Chart.series "Revenue" [ 12, 18, 9, 25 ] ]
+                                |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \h -> h |> Query.find [ Selector.class "klar-chart__frame" ] |> Query.has [ Selector.attribute (Attr.attribute "aria-describedby" "rev-trend") ]
+                        , \h -> h |> Query.find [ Selector.tag "p", Selector.class "klar-sr-only" ] |> Query.has [ Selector.id "rev-trend" ]
+                        ]
+                        html
+            , test "scatter and heat map are described too" <|
+                \_ ->
+                    Expect.all
+                        [ \_ ->
+                            Chart.scatter [ Chart.id "sc" ] [ Chart.pointSeries "A" [ Chart.point 1 2, Chart.point 3 4 ] ]
+                                |> Query.fromHtml
+                                |> Query.find [ Selector.class "klar-chart__frame" ]
+                                |> Query.has [ Selector.attribute (Attr.attribute "aria-describedby" "sc-trend") ]
+                        , \_ ->
+                            Chart.heatmap [ Chart.id "hm" ]
+                                (Chart.grid { rows = [ "Mon" ], columns = [ "A", "B" ], cells = [ [ Just 1, Just 2 ] ] })
+                                |> Query.fromHtml
+                                |> Query.find [ Selector.class "klar-chart__frame" ]
+                                |> Query.has [ Selector.attribute (Attr.attribute "aria-describedby" "hm-trend") ]
+                        ]
+                        ()
+            , test "a chart with no note does not point at one" <|
+                \_ ->
+                    Chart.line [ Chart.id "none", Chart.categories [ "A", "B" ] ]
+                        [ Chart.seriesMaybe "Empty" [ Nothing, Nothing ] ]
+                        |> Query.fromHtml
+                        |> Query.findAll [ Selector.attribute (Attr.attribute "aria-describedby" "none-trend") ]
+                        |> Query.count (Expect.equal 0)
+            ]
         ]
