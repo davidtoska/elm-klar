@@ -355,3 +355,31 @@ from `src` directly); the website can only use exposed modules, so its section c
   reviewed against rule 8 at the end of S2 before S3-S5 build on them.
 - **Parallel lanes on Core.** If S2 misses a Msg variant, S3-S5 collide in `Core.elm`.
   Mitigation: S2's done criteria include the full Msg list from this document.
+
+## S1 notes
+
+Built December 2026: `src/Klar/TimeGrid/Wall.elm`, `Layout.elm`, `Span.elm` (not exposed) and
+`tests/TimeGridCoreTest.elm`. Where the code differs from or sharpens the design above:
+
+- **Skipped hour: the end of the gap, not RFC 5545.** Decision 3 says a time in the skipped
+  hour "snaps forward to the first wall time that exists (the RFC 5545 rule; the same rule as
+  `Date.toPosix`)". Those are two different rules: RFC 5545 moves the time by the length of
+  the gap (02:30 becomes 03:30, which `DateTimePicker.toPosix` does), `Date.toPosix` takes the
+  first time that exists (03:00). `Wall.toMoment` takes the first time that exists, because a
+  grid row inside the gap has no meaning of its own; S3/S4 keep an event's true duration
+  from there. `DateTimePicker` is unchanged.
+- **Backwards on the wall.** An event from 02:45 UTC+2 to 02:15 UTC+1 (30 real minutes)
+  ends before it starts in wall time. `Layout` takes such an end as the start, so it is drawn
+  one slot tall at its start; its text (S2) says the true times.
+- **A whole day on a change day is not "long".** Midnight to midnight is 23 hours on
+  29 March and 25 on 25 October; `Wall.isLong` counts true time, so the first stays in the
+  timed grid (drawn 00:00 to 24:00) and the second goes to the all-day row. Applications that
+  mean "all day" should use `allDay`, which has no such edge.
+- **Marks at the edges are not laid out** against the events of the column (they have no
+  height); an event that ends exactly at the first shown hour is a mark, a zero-length event
+  exactly at it is inside.
+- **A minimum-height piece at the bottom edge** moves up to stay one slot tall inside the
+  shown hours rather than draw past them.
+- `Span.days n` starts at the shown date; `workWeek` is Monday to Friday of the week that
+  holds it (a Saturday shows the week before it); `next`/`previous` move `days n` by n days and
+  the weeks by 7.
