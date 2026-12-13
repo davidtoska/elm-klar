@@ -2,7 +2,7 @@ module Klar.Markdown exposing
     ( view, viewDocument
     , Document, parse, plainText
     , Heading, headings, headingLevel, headingText, headingId
-    , Attribute, locale, headingOffset, idPrefix, images, ImageHost, imageHost, imagesFrom, customLink, customCodeBlock
+    , Attribute, settings, headingOffset, idPrefix, images, ImageHost, imageHost, imagesFrom, customLink, customCodeBlock
     )
 
 {-| Markdown as safe, calm HTML: for the text of a note, a description, a help
@@ -108,7 +108,7 @@ one before it, so the outline has no gaps.
 wider scrolls inside its own box, never the page; one that may scroll is a stop
 for the Tab key, so it can be scrolled with the keyboard. Each paragraph picks its
 own direction (`dir="auto"`), so a text in Arabic or Hebrew reads right to left.
-The only built-in text is a few labels for screen readers; `locale` sets their
+The only built-in text is a few labels for screen readers; `settings` sets their
 language.
 
 **Your own links and code.** `customLink` and `customCodeBlock` let the application
@@ -149,7 +149,7 @@ text area and this view side by side.
 
 # Attributes
 
-@docs Attribute, locale, headingOffset, idPrefix, images, ImageHost, imageHost, imagesFrom, customLink, customCodeBlock
+@docs Attribute, settings, headingOffset, idPrefix, images, ImageHost, imageHost, imagesFrom, customLink, customCodeBlock
 
 -}
 
@@ -163,6 +163,7 @@ import Klar.Markdown.Inline as Inline exposing (Inline(..))
 import Klar.Markdown.Parse as Parse exposing (Align(..), Block(..))
 import Klar.Markdown.Url as Url
 import Klar.Markdown.Utf16 as Utf16
+import Klar.Settings as Settings exposing (Settings)
 import Set exposing (Set)
 
 
@@ -326,9 +327,9 @@ configure attributes =
 {-| The language of the few labels that are not part of the text: "Code", "Table",
 "Image". Default `Locale.default`, which is English.
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 {-| Moves every heading down by this many levels (0 to 5), for a document that is
@@ -511,12 +512,12 @@ view attributes text =
 viewDocument : List (Attribute msg) -> Document -> Html msg
 viewDocument attributes (Document document) =
     let
-        settings =
+        base =
             configure attributes
 
         -- the ids of the headings without the prefix, for links inside the text
         config =
-            { settings
+            { base
                 | anchors =
                     collectHeadings "" document.blocks []
                         |> List.map headingId

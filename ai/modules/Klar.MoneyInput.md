@@ -57,7 +57,7 @@ readOnly : Bool -> Attribute msg
 name : String -> Attribute msg
 
 -- Language
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -118,7 +118,7 @@ end of the field, so the person typing always sees which currency is meant, and 
 screen reader reads it as the description of the field.
 
 **Typing.** The field reads the text like `Money.parse` does, in the language of
-the field (`locale`). `.` and `,` both work as the decimal separator, `1 234,50` and
+the field (`settings`). `.` and `,` both work as the decimal separator, `1 234,50` and
 `1,234.50` are both 1234.50, and the text may come with the currency (`NOK 1 234`,
 `1 234,50 kr`), a minus sign or parentheses for a negative amount (`(100)`), and the
 Norwegian `1 234,-`. In English `1,234` is 1234 and in Norwegian it is 1.234. In
@@ -165,7 +165,7 @@ characters. The input is a text field with a numeric keyboard hint
 `allowNegative` leaves the hint out, because the numeric keypad of a phone has no
 minus key). Errors are read with the input, not announced on their own.
 
-The built-in texts (the errors) and the number format follow `locale`.
+The built-in texts (the errors) and the number format follow `settings`.
 
 ## View
 
@@ -579,13 +579,13 @@ Default: none.
 
 ## Language
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in texts and of the number format: the error messages,
+The settings of the application (`Klar.Settings`), which give the language of the built-in texts and of the number format: the error messages,
 the separators the amount is written with (`1,234.50` in English, `1 234,50` in
 Norwegian) and the way what the user types is read (see `Money.parse`). Default
 `Locale.default`, which is English. Texts you pass in yourself are shown as they are.

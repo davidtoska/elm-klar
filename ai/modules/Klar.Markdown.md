@@ -28,7 +28,7 @@ headingId : Heading -> String
 -- Attributes
 type Attribute msg  -- opaque: no constructors are exposed
 type ImageHost  -- opaque: no constructors are exposed
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 headingOffset : Int -> Attribute msg
 idPrefix : String -> Attribute msg
 images : Attribute msg
@@ -145,7 +145,7 @@ one before it, so the outline has no gaps.
 wider scrolls inside its own box, never the page; one that may scroll is a stop
 for the Tab key, so it can be scrolled with the keyboard. Each paragraph picks its
 own direction (`dir="auto"`), so a text in Arabic or Hebrew reads right to left.
-The only built-in text is a few labels for screen readers; `locale` sets their
+The only built-in text is a few labels for screen readers; `settings` sets their
 language.
 
 **Your own links and code.** `customLink` and `customCodeBlock` let the application
@@ -304,10 +304,10 @@ type ImageHost  -- opaque: no constructors are exposed
 A host that images may come from: a name such as `cdn.example.com`. Make one with
 `imageHost`.
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 The language of the few labels that are not part of the text: "Code", "Table",

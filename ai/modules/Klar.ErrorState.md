@@ -19,7 +19,7 @@ actions : List (Html msg) -> Attribute msg
 compact : Attribute msg
 headingLevel : Int -> Attribute msg
 polite : Attribute msg
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -166,13 +166,13 @@ a screen reader finishes what it is reading first. Use it for the small regions
 of a dashboard, which tend to fail together: one assertive message for the page
 is enough.
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text, which is the label of the retry button
+The settings of the application (`Klar.Settings`), which give the language of the built-in text, which is the label of the retry button
 ("Try again" in English). The default is `Locale.default`, which is English. The
 title and the detail come from the `Problem`: the texts the problem has of its
 own, or the ready-made ones for its kind in this language.

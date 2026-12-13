@@ -11,6 +11,7 @@ import Klar.Date as Date
 import Klar.JsonViewer as JsonViewer
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
+import Klar.Settings as Settings
 import Showcase.Config as Config
 import Showcase.Doc as Doc
 import Showcase.Fixture.Types as Types exposing (Order, OrderStatus(..))
@@ -80,7 +81,7 @@ view : Config.Config -> Locale -> Model -> Html Msg
 view playground locale model =
     let
         root id value =
-            JsonViewer.view RootMsg (Options.klarJsonViewer playground (List.concat [ Config.keep playground "JsonViewer" "locale" (JsonViewer.locale locale) ])) (JsonViewer.init id) value
+            JsonViewer.view RootMsg (Options.klarJsonViewer playground (List.concat [ Config.keep playground "JsonViewer" "settings" (JsonViewer.settings (Settings.default |> Settings.withLocale locale)) ])) (JsonViewer.init id) value
     in
     Doc.configuredSection playground
         [ "JsonViewer" ]
@@ -108,7 +109,7 @@ JsonMsg m ->
                         [ Config.keep playground "JsonViewer" "toolbar" JsonViewer.toolbar
                         , Config.keep playground "JsonViewer" "rootLabel" (JsonViewer.rootLabel "response")
                         , Config.keep playground "JsonViewer" "ariaLabel" (JsonViewer.ariaLabel "Response from the order service")
-                        , Config.keep playground "JsonViewer" "locale" (JsonViewer.locale locale)
+                        , Config.keep playground "JsonViewer" "settings" (JsonViewer.settings (Settings.default |> Settings.withLocale locale))
                         ]
                     )
                 )
@@ -158,7 +159,7 @@ bigViewer playground locale state =
                 , Config.keep playground "JsonViewer" "maxDepth" (JsonViewer.maxDepth 12)
                 , Config.keep playground "JsonViewer" "maxHeight" (JsonViewer.maxHeight 380)
                 , Config.keep playground "JsonViewer" "ariaLabel" (JsonViewer.ariaLabel "Large response")
-                , Config.keep playground "JsonViewer" "locale" (JsonViewer.locale locale)
+                , Config.keep playground "JsonViewer" "settings" (JsonViewer.settings (Settings.default |> Settings.withLocale locale))
                 ]
             )
         )
@@ -175,7 +176,7 @@ hugeViewer playground locale state =
                 , Config.keep playground "JsonViewer" "maxItems" (JsonViewer.maxItems 50)
                 , Config.keep playground "JsonViewer" "maxHeight" (JsonViewer.maxHeight 380)
                 , Config.keep playground "JsonViewer" "ariaLabel" (JsonViewer.ariaLabel "Three thousand orders")
-                , Config.keep playground "JsonViewer" "locale" (JsonViewer.locale locale)
+                , Config.keep playground "JsonViewer" "settings" (JsonViewer.settings (Settings.default |> Settings.withLocale locale))
                 ]
             )
         )

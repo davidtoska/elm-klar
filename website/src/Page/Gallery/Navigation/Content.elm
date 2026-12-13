@@ -341,7 +341,7 @@ toolbarSection playground locale model =
                             , Config.keep playground "TextInput" "value" (TextInput.value model.search)
                             , Config.keep playground "TextInput" "onInput" (TextInput.onInput SearchChanged)
                             , Config.keep playground "TextInput" "id" (TextInput.id "nav-toolbar-search")
-                            , Config.keep playground "TextInput" "locale" (TextInput.locale locale)
+                            , Config.keep playground "TextInput" "settings" (TextInput.settings (Settings.withLocale locale Settings.default))
                             ]
                         )
                     )
@@ -623,11 +623,11 @@ stepperSection playground locale model =
             , code = Just stepperCode
             }
             (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 4) ]))
-                [ Stepper.view (Options.klarStepper playground (List.concat [ Config.keep playground "Stepper" "current" (Stepper.current model.step), Config.keep playground "Stepper" "onSelect" (Stepper.onSelect SetStep), Config.keep playground "Stepper" "locale" (Stepper.locale locale) ])) steps
+                [ Stepper.view (Options.klarStepper playground (List.concat [ Config.keep playground "Stepper" "current" (Stepper.current model.step), Config.keep playground "Stepper" "onSelect" (Stepper.onSelect SetStep), Config.keep playground "Stepper" "settings" (Stepper.settings (Settings.withLocale locale Settings.default)) ])) steps
                 , Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3), Config.keep playground "Layout" "alignCenter" Layout.alignCenter ]))
                     [ Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "icon" (Button.icon Icon.arrowLeft), Config.keep playground "Button" "disabled" (Button.disabled (model.step <= 0)), Config.keep playground "Button" "onClick" (Button.onClick (SetStep (model.step - 1))) ])) "Previous"
                     , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "primary" Button.primary, Config.keep playground "Button" "iconRight" (Button.iconRight Icon.arrowRight), Config.keep playground "Button" "disabled" (Button.disabled (model.step >= count - 1)), Config.keep playground "Button" "onClick" (Button.onClick (SetStep (model.step + 1))) ])) "Next"
-                    , Stepper.progress (Options.klarStepper playground (List.concat [ Config.keep playground "Stepper" "current" (Stepper.current model.step), Config.keep playground "Stepper" "locale" (Stepper.locale locale) ])) steps
+                    , Stepper.progress (Options.klarStepper playground (List.concat [ Config.keep playground "Stepper" "current" (Stepper.current model.step), Config.keep playground "Stepper" "settings" (Stepper.settings (Settings.withLocale locale Settings.default)) ])) steps
                     ]
                 ]
             )
@@ -637,7 +637,7 @@ stepperSection playground locale model =
             , description = Just "Complete, current, upcoming, with errors and unavailable."
             , code = Just stepperStatesCode
             }
-            (Stepper.view (Options.klarStepper playground (List.concat [ Config.keep playground "Stepper" "current" (Stepper.current 2), Config.keep playground "Stepper" "locale" (Stepper.locale locale) ]))
+            (Stepper.view (Options.klarStepper playground (List.concat [ Config.keep playground "Stepper" "current" (Stepper.current 2), Config.keep playground "Stepper" "settings" (Stepper.settings (Settings.withLocale locale Settings.default)) ]))
                 [ Stepper.step "Complete"
                 , Stepper.step "Also complete"
                 , Stepper.step "Current"
@@ -653,8 +653,8 @@ stepperSection playground locale model =
             , code = Just "Stepper.view [ Stepper.vertical, Stepper.current 1 ] steps"
             }
             (Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "columns" (Layout.columns 2), Config.keep playground "Layout" "gap" (Layout.gap 8), Config.keep playground "Layout" "alignStart" Layout.alignStart ]))
-                [ Stepper.view (Options.klarStepper playground (List.concat [ Config.keep playground "Stepper" "vertical" Stepper.vertical, Config.keep playground "Stepper" "current" (Stepper.current model.step), Config.keep playground "Stepper" "onSelect" (Stepper.onSelect SetStep), Config.keep playground "Stepper" "locale" (Stepper.locale locale) ])) steps
-                , Stepper.view (Options.klarStepper playground (List.concat [ Config.keep playground "Stepper" "vertical" Stepper.vertical, Config.keep playground "Stepper" "small" Stepper.small, Config.keep playground "Stepper" "current" (Stepper.current model.step), Config.keep playground "Stepper" "locale" (Stepper.locale locale) ])) steps
+                [ Stepper.view (Options.klarStepper playground (List.concat [ Config.keep playground "Stepper" "vertical" Stepper.vertical, Config.keep playground "Stepper" "current" (Stepper.current model.step), Config.keep playground "Stepper" "onSelect" (Stepper.onSelect SetStep), Config.keep playground "Stepper" "settings" (Stepper.settings (Settings.withLocale locale Settings.default)) ])) steps
+                , Stepper.view (Options.klarStepper playground (List.concat [ Config.keep playground "Stepper" "vertical" Stepper.vertical, Config.keep playground "Stepper" "small" Stepper.small, Config.keep playground "Stepper" "current" (Stepper.current model.step), Config.keep playground "Stepper" "settings" (Stepper.settings (Settings.withLocale locale Settings.default)) ])) steps
                 ]
             )
         , Doc.configuredExample playground
@@ -665,8 +665,8 @@ stepperSection playground locale model =
             }
             (Layout.container (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "maxWidth" (Layout.maxWidth 420), Config.keep playground "Layout" "alignStart" Layout.alignStart ]))
                 [ Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
-                    [ Stepper.view (Options.klarStepper playground (List.concat [ Config.keep playground "Stepper" "current" (Stepper.current 1), Config.keep playground "Stepper" "locale" (Stepper.locale locale) ])) narrowSteps
-                    , Stepper.progress (Options.klarStepper playground (List.concat [ Config.keep playground "Stepper" "current" (Stepper.current 1), Config.keep playground "Stepper" "locale" (Stepper.locale locale) ])) narrowSteps
+                    [ Stepper.view (Options.klarStepper playground (List.concat [ Config.keep playground "Stepper" "current" (Stepper.current 1), Config.keep playground "Stepper" "settings" (Stepper.settings (Settings.withLocale locale Settings.default)) ])) narrowSteps
+                    , Stepper.progress (Options.klarStepper playground (List.concat [ Config.keep playground "Stepper" "current" (Stepper.current 1), Config.keep playground "Stepper" "settings" (Stepper.settings (Settings.withLocale locale Settings.default)) ])) narrowSteps
                     ]
                 ]
             )

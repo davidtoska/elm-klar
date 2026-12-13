@@ -61,7 +61,7 @@ readOnly : Bool -> Attribute msg
 name : String -> Attribute msg
 
 -- Language
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -122,7 +122,7 @@ field is always inside the wrapper, so it does not move when an error comes and
 goes.
 
 **Typing.** The field reads what is typed in the language of the field
-(`locale`), the way `Klar.Format` writes numbers. In English a point is the
+(`settings`), the way `Klar.Format` writes numbers. In English a point is the
 decimal point and a comma groups thousands: `1,234.5` and `1234.5` are both
 1234.5, and `1,234` is 1234. In Norwegian a comma is the decimal comma, and a
 space or a point groups thousands, as people write them: `1 234,5`, `1.234,5`
@@ -194,7 +194,7 @@ shows it and not "1234.5".
 
 The built-in texts (the errors, the names of the + and - buttons) and the number
 format (the decimal and thousands separators, in what is shown and what is read)
-follow `locale`.
+follow `settings`.
 
 ## View
 
@@ -286,7 +286,7 @@ setValue : Maybe Float -> State -> State
 Shows a number, or an empty field for `Nothing`, and throws away any text
 that was being typed. The number is not moved into `min` and `max`: `isValid`
 tells whether it is inside the limits the field knows (see `setLimits`). It is
-shown as the attributes of the view say (`decimals`, `grouped`, `locale`), so
+shown as the attributes of the view say (`decimals`, `grouped`, `settings`), so
 the decimal separator matches the language.
 
 ### `setLimits`
@@ -639,13 +639,13 @@ native form sends the value under this name. Default: none.
 
 ## Language
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in texts and of the number format: the error
+The settings of the application (`Klar.Settings`), which give the language of the built-in texts and of the number format: the error
 messages, the names of the stepper buttons ("Increase value" and "Decrease
 value"), the separators the number is written with (`12.5` in English, `12,5` in
 Norwegian; with `grouped`, `1,234.5` and `1 234,5`) and the way what the user

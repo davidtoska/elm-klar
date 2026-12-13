@@ -359,7 +359,7 @@ view playground locale model =
                         (List.concat
                             [ Config.keep playground "SearchInput" "placeholder" (SearchInput.placeholder "Search 50,000 items ...")
                             , Config.keep playground "SearchInput" "ariaLabel" (SearchInput.ariaLabel "Search the items")
-                            , Config.keep playground "SearchInput" "locale" (SearchInput.locale locale)
+                            , Config.keep playground "SearchInput" "settings" (SearchInput.settings (Settings.withLocale locale Settings.default))
                             ]
                         )
                     )

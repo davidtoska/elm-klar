@@ -1,7 +1,7 @@
 module Klar.Stepper exposing
     ( view, progress
     , Step, step, withDescription, failed, disabledStep
-    , Attribute, current, onSelect, nonLinear, vertical, small, ariaLabel, locale
+    , Attribute, current, onSelect, nonLinear, vertical, small, ariaLabel, settings
     )
 
 {-| The steps of a wizard or a checkout flow, laid out horizontally or vertically.
@@ -50,7 +50,7 @@ narrow screens or above a form:
 
     Stepper.progress [ Stepper.current model.step ] steps
 
-The built-in text follows `locale` (English by default).
+The built-in text follows `settings` (English by default).
 
 
 # Views
@@ -65,7 +65,7 @@ The built-in text follows `locale` (English by default).
 
 # Attributes
 
-@docs Attribute, current, onSelect, nonLinear, vertical, small, ariaLabel, locale
+@docs Attribute, current, onSelect, nonLinear, vertical, small, ariaLabel, settings
 
 -}
 
@@ -75,6 +75,7 @@ import Html.Events as Events
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 
 
 
@@ -219,20 +220,20 @@ nonLinear =
 
 
 {-| The accessible name of the list of steps. Default "Progress" (in the language
-of `locale`).
+of `settings`).
 -}
 ariaLabel : String -> Attribute msg
 ariaLabel value =
     Attribute (\config -> { config | ariaLabel = Just value })
 
 
-{-| The language of the built-in text: the name of the list, the status read out
+{-| The settings of the application (`Klar.Settings`), which give the language of the built-in text: the name of the list, the status read out
 for a step ("completed", "has errors", "unavailable") and the "Step 2 of 5"
-summary of `progress`. Default `Locale.en`.
+summary of `progress`. English by default.
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 
@@ -462,7 +463,7 @@ clickable toMsg index isCurrent headClasses label marker text isDisabled =
 
 {-| A one-line summary such as "Step 2 of 5", followed by the label of the current
 step, as a polite live region so that screen readers announce the change. Takes
-the same attributes and steps as `view`, but only `current` and `locale` matter;
+the same attributes and steps as `view`, but only `current` and `settings` matter;
 a `current` outside the list is moved to the nearest step.
 
     Stepper.progress [ Stepper.current model.step ] steps

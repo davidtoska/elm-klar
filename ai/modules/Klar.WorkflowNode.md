@@ -11,7 +11,7 @@ Types: `Attribute`
 ```elm
 type Attribute msg  -- opaque: no constructors are exposed
 view : List (Attribute msg) -> Workflow.Node id -> Html msg
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 onSelect : msg -> Attribute msg
 selected : Bool -> Attribute msg
 status : String -> Attribute msg
@@ -47,13 +47,13 @@ view : List (Attribute msg) -> Workflow.Node id -> Html msg
 
 Render a node. Kind and status are written in words as well as shown visually.
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-Built-in language, English by default.
+The settings of the application (`Klar.Settings`): the language of the built-in text and numbers, English by default.
 
 ### `onSelect`
 

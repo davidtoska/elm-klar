@@ -8,6 +8,7 @@ import Expect
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.Locale as Locale
+import Klar.Settings as Settings
 import Klar.Stepper as Stepper
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
@@ -94,7 +95,7 @@ suite =
                     |> Query.hasNot [ Selector.attribute (Attr.tabindex 0) ]
         , test "the status of a step is said in words, in Norwegian too" <|
             \_ ->
-                Stepper.view [ Stepper.current 2, Stepper.locale Locale.nb ] (steps ++ [ Stepper.step "Extra" |> Stepper.failed ])
+                Stepper.view [ Stepper.current 2, Stepper.settings (Settings.withLocale Locale.nb Settings.default) ] (steps ++ [ Stepper.step "Extra" |> Stepper.failed ])
                     |> Query.fromHtml
                     |> Expect.all
                         [ Query.has [ Selector.text " (fullført)" ]

@@ -364,4 +364,4 @@ default, see [Klar.Locale](Klar-Locale).
 -}
 settings : Settings -> Attribute msg
 settings given =
-    Modal.locale (Settings.locale given)
+    Modal.settings given

@@ -1,6 +1,6 @@
 module Klar.ErrorState exposing
     ( view
-    , Attribute, onRetry, actions, compact, headingLevel, polite, locale
+    , Attribute, onRetry, actions, compact, headingLevel, polite, settings
     )
 
 {-| What to show when a request failed: a clear title, the reason, and a
@@ -73,7 +73,7 @@ or a page use [Klar.RemoteView](Klar-RemoteView), which has a body that keeps fo
 
 # Attributes
 
-@docs Attribute, onRetry, actions, compact, headingLevel, polite, locale
+@docs Attribute, onRetry, actions, compact, headingLevel, polite, settings
 
 -}
 
@@ -85,6 +85,7 @@ import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Kind, Problem)
+import Klar.Settings as Settings exposing (Settings)
 
 
 {-| A setting of an error state. Make them with the functions below and pass a
@@ -163,14 +164,14 @@ polite =
     Setup.Attribute (\config -> { config | polite = True })
 
 
-{-| The language of the built-in text, which is the label of the retry button
+{-| The settings of the application (`Klar.Settings`), which give the language of the built-in text, which is the label of the retry button
 ("Try again" in English). The default is `Locale.default`, which is English. The
 title and the detail come from the `Problem`: the texts the problem has of its
 own, or the ready-made ones for its kind in this language.
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Setup.Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Setup.Attribute (\config -> { config | locale = Settings.locale given })
 
 
 {-| An error state for a `Problem`: an icon for its kind, its title, its detail

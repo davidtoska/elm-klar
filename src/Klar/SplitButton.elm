@@ -1,7 +1,7 @@
 module Klar.SplitButton exposing
     ( view
     , State, init, Msg, update, isOpen, open, close, mainId, triggerId
-    , Attribute, primary, secondary, ghost, danger, small, large, size, icon, loading, disabled, menuLabel, locale, settings
+    , Attribute, primary, secondary, ghost, danger, small, large, size, icon, loading, disabled, menuLabel, settings
     )
 
 {-| A main action with a few alternatives: a button joined to a small arrow that
@@ -71,7 +71,7 @@ items go away while the menu is open, the empty menu stays until it is closed,
 and focus then goes to the main part. The look (`primary`, `secondary`, `ghost`,
 `danger`, the sizes) is the look of a [Klar.Button](Klar-Button), and the same for
 both parts. Each split button needs a `State` and an id of its own. The built-in
-text ("More options for") follows `locale`.
+text ("More options for") follows `settings`.
 
 A dialog opened from the main part or from an item names its opener, so that
 focus goes back there when it closes: `mainId` for the main part, `triggerId`
@@ -94,7 +94,7 @@ For two buttons that are separate actions, side by side, use a
 
 # Attributes
 
-@docs Attribute, primary, secondary, ghost, danger, small, large, size, icon, loading, disabled, menuLabel, locale, settings
+@docs Attribute, primary, secondary, ghost, danger, small, large, size, icon, loading, disabled, menuLabel, settings
 
 -}
 
@@ -264,7 +264,6 @@ type alias Config =
     , loading : Bool
     , disabled : Bool
     , menuLabel : Maybe String
-    , locale : Locale
     , settings : Settings
     }
 
@@ -279,7 +278,6 @@ configure attributes =
         , loading = False
         , disabled = False
         , menuLabel = Nothing
-        , locale = Locale.default
         , settings = Settings.default
         }
         attributes
@@ -369,22 +367,15 @@ disabled value =
 
 {-| The accessible name of the arrow, which has no text. The default is "More
 options for" and the text of the main part ("More options for Save"), in the
-language of `locale`. Set it when the default does not fit, for example "Save options".
+language of `settings`. Set it when the default does not fit, for example "Save options".
 -}
 menuLabel : String -> Attribute msg
 menuLabel value =
     Attribute (\config -> { config | menuLabel = Just value })
 
 
-{-| The language of the built-in text, the accessible name of the arrow. The
-default is `Locale.default`, which is `Locale.en`.
--}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
-
-
-{-| The settings of the application (`Klar.Settings`): the keyboard that the
+{-| The settings of the application (`Klar.Settings`): the language of the built-in
+text (the accessible name of the arrow) and the keyboard that the
 shortcuts of the menu items (`Menu.withShortcut`) are drawn and announced for
 (`Settings.withPlatform`: a PC by default, with Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).
 
@@ -461,7 +452,7 @@ view toMsg attributes content (State state) =
                     name
 
                 Nothing ->
-                    Locale.pick config.locale { nb = "Flere valg for ", en = "More options for " } ++ content.label
+                    Locale.pick (Settings.locale config.settings) { nb = "Flere valg for ", en = "More options for " } ++ content.label
     in
     -- The same element whatever the items are, with the main button first, so that
     -- items that arrive later do not make Elm build the main button again (a

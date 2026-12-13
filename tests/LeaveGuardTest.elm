@@ -13,6 +13,7 @@ import Json.Encode as Encode
 import Klar.LeaveGuard as LeaveGuard exposing (Answer(..))
 import Klar.Locale as Locale
 import Klar.Overlay as Overlay
+import Klar.Settings as Settings
 import Support.FlowHtml as H
 import Test exposing (Test, describe, fuzz, test)
 import Test.Html.Event as Event
@@ -600,21 +601,21 @@ textTests =
     describe "in Norwegian"
         [ test "the question and the sentence" <|
             \_ ->
-                dialog [ LeaveGuard.locale Locale.nb ] open
+                dialog [ LeaveGuard.settings (Settings.default |> Settings.withLocale Locale.nb) ] open
                     |> Expect.all
                         [ H.inside [ Selector.id "leave-title" ] [ Selector.text "Forlate siden uten å lagre?" ]
                         , H.inside [ Selector.id "leave-message" ] [ Selector.text "Du har ulagrede endringer. Forlater du siden nå, går de tapt." ]
                         ]
         , test "the buttons" <|
             \_ ->
-                dialog [ LeaveGuard.locale Locale.nb, LeaveGuard.saveAndLeave ] open
+                dialog [ LeaveGuard.settings (Settings.default |> Settings.withLocale Locale.nb), LeaveGuard.saveAndLeave ] open
                     |> Expect.all
                         [ H.inside [ Selector.id "leave-leave" ] [ Selector.text "Forlat" ]
                         , H.inside [ Selector.id "leave-stay" ] [ Selector.text "Bli her" ]
                         , H.inside [ Selector.id "leave-save" ] [ Selector.text "Lagre og forlat" ]
                         ]
         , test "the close button" <|
-            \_ -> dialog [ LeaveGuard.locale Locale.nb ] open |> H.inside [ Selector.id "leave-close" ] [ H.attr "aria-label" "Lukk" ]
+            \_ -> dialog [ LeaveGuard.settings (Settings.default |> Settings.withLocale Locale.nb) ] open |> H.inside [ Selector.id "leave-close" ] [ H.attr "aria-label" "Lukk" ]
         ]
 
 

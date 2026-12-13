@@ -18,6 +18,7 @@ import Klar.NumberInput as NumberInput
 import Klar.Radio as Radio
 import Klar.Remote as Remote
 import Klar.SegmentedControl as SegmentedControl
+import Klar.Settings as Settings
 import Klar.Slider as Slider
 import Klar.Switch as Switch
 import Klar.TagInput as TagInput
@@ -647,7 +648,7 @@ FormLayout.view [ FormLayout.id "new-order-form", FormLayout.onSubmit Submit ]
                                 , Config.keep playground "Slider" "onInput" (Slider.onInput DiscountChanged)
                                 , Config.keep playground "Slider" "unit" (Slider.unit "%")
                                 , Config.keep playground "Slider" "marks" (Slider.marks [ ( 0, "None" ), ( 25, "25 %" ), ( 50, "Maximum" ) ])
-                                , Config.keep playground "Slider" "locale" (Slider.locale lang)
+                                , Config.keep playground "Slider" "settings" (Slider.settings (Settings.withLocale lang Settings.default))
                                 ]
                             )
                         )
@@ -674,7 +675,7 @@ FormLayout.view [ FormLayout.id "new-order-form", FormLayout.onSubmit Submit ]
                                             Nothing
                                         )
                                     )
-                                , Config.keep playground "NumberInput" "locale" (NumberInput.locale lang)
+                                , Config.keep playground "NumberInput" "settings" (NumberInput.settings (Settings.default |> Settings.withLocale lang))
                                 ]
                             )
                         )
@@ -720,7 +721,7 @@ FormLayout.view [ FormLayout.id "new-order-form", FormLayout.onSubmit Submit ]
                                 , Config.keep playground "TagInput" "maxTags" (TagInput.maxTags 8)
                                 , Config.keep playground "TagInput" "validate" (TagInput.validate (Validate.run lang (Validate.minLength 2)))
                                 , Config.keep playground "TagInput" "optionalText" (TagInput.optionalText "(optional)")
-                                , Config.keep playground "TagInput" "locale" (TagInput.locale lang)
+                                , Config.keep playground "TagInput" "settings" (TagInput.settings (Settings.withLocale lang Settings.default))
                                 ]
                             )
                         )
@@ -736,7 +737,7 @@ FormLayout.view [ FormLayout.id "new-order-form", FormLayout.onSubmit Submit ]
                                 , Config.keep playground "TextArea" "maxLength" (TextArea.maxLength 500)
                                 , Config.keep playground "TextArea" "value" (TextArea.value order.note)
                                 , Config.keep playground "TextArea" "onInput" (TextArea.onInput NoteChanged)
-                                , Config.keep playground "TextArea" "locale" (TextArea.locale lang)
+                                , Config.keep playground "TextArea" "settings" (TextArea.settings (Settings.withLocale lang Settings.default))
                                 ]
                             )
                         )
@@ -752,7 +753,7 @@ FormLayout.view [ FormLayout.id "new-order-form", FormLayout.onSubmit Submit ]
                                 , Config.keep playground "FileDrop" "maxFiles" (FileDrop.maxFiles 3)
                                 , Config.keep playground "FileDrop" "optionalText" (FileDrop.optionalText "(optional)")
                                 , Config.keep playground "FileDrop" "errorMaybe" (FileDrop.errorMaybe (shown attachmentsId))
-                                , Config.keep playground "FileDrop" "locale" (FileDrop.locale lang)
+                                , Config.keep playground "FileDrop" "settings" (FileDrop.settings (Settings.default |> Settings.withLocale lang))
                                 ]
                             )
                         )

@@ -38,7 +38,7 @@ small : Attribute key msg
 fill : Attribute key msg
 vertical : Attribute key msg
 manual : Attribute key msg
-locale : Locale.Locale -> Attribute key msg
+settings : Settings.Settings -> Attribute key msg
 ```
 
 ## Documentation
@@ -243,7 +243,7 @@ withCount : Int -> Tab key msg -> Tab key msg
 ```
 
 A small number after the label, such as the number of items behind the tab. It is
-shown whole, grouped the way the language of `locale` writes numbers ("12 345" in
+shown whole, grouped the way the language of `settings` writes numbers ("12 345" in
 Norwegian).
 
 ### `withTitle`
@@ -346,11 +346,11 @@ selects the focused tab. Without it the arrows move and select in one go, which
 is right when switching is cheap. Use `manual` when switching is expensive, such
 as a tab that loads data. The active tab stays the one in the Tab order.
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute key msg
+settings : Settings.Settings -> Attribute key msg
 ```
 
-The language the counts of `withCount` are written in (digit grouping). Default
-`Locale.en`.
+The settings of the application (`Klar.Settings`), which give the language the counts of `withCount` are written in (digit grouping). English
+by default.

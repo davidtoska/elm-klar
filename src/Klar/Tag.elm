@@ -1,7 +1,7 @@
 module Klar.Tag exposing
     ( view
     , Attribute, tone, color, outline, size, icon
-    , onRemove, removeId, removeLabel, nextFocus, locale
+    , onRemove, removeId, removeLabel, nextFocus, settings
     )
 
 {-| A chip: a short label for a value, a filter or a selection, optionally
@@ -43,7 +43,7 @@ whole text as a tooltip.
 
 # Removing
 
-@docs onRemove, removeId, removeLabel, nextFocus, locale
+@docs onRemove, removeId, removeLabel, nextFocus, settings
 
 -}
 
@@ -56,6 +56,7 @@ import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme exposing (Size(..), Tone(..))
 
 
@@ -240,13 +241,12 @@ size value =
     Attribute (\config -> { config | size = value })
 
 
-{-| The language of the built-in text, which is the accessible name and the
-tooltip of the remove button ("Remove Warehouse A" in English). The default is
-`Locale.default`, which is English.
+{-| The settings of the application (`Klar.Settings`), which give the language of the built-in text, which is the accessible name and the
+tooltip of the remove button ("Remove Warehouse A" in English). English by default.
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 {-| A tag with the given label. Add `onRemove` to make it removable.

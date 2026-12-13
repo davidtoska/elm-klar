@@ -19,6 +19,7 @@ One file per exposed module, generated from the doc comments by `npm run gen:ai-
 
 - [Klar.Button](Klar.Button.md): Buttons and button-looking links.
 - [Klar.Menu](Klar.Menu.md): A dropdown menu opened from a button.
+- [Klar.Menubar](Klar.Menubar.md): A row of menus, as at the top of a desktop application: "File", "Edit", "View".
 - [Klar.ButtonGroup](Klar.ButtonGroup.md): Buttons that belong together, joined into one block: shared borders, only the outer corners rounded, and one focus ring per button that always stays in view.
 - [Klar.ToggleGroup](Klar.ToggleGroup.md): A row of toggle buttons for choices that can be on or off: "Bold / Italic / Underline", the statuses to show in a list, the days of the week.
 - [Klar.SplitButton](Klar.SplitButton.md): A main action with a few alternatives: a button joined to a small arrow that opens a menu. "Save" with "Save and close" and "Save as draft" behind the arrow.

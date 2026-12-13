@@ -460,6 +460,48 @@
       "reference": "ai/modules/Klar.Menu.md"
     },
     {
+      "name": "Klar.Menubar",
+      "import": "import Klar.Menubar as Menubar",
+      "group": "Actions",
+      "purpose": "A row of menus, as at the top of a desktop application: \"File\", \"Edit\", \"View\".",
+      "whenToUse": "a screen has many commands that belong in a few named groups, as in an editor or a designer.",
+      "whenNot": "there are a few actions (use `Klar.Menu` or buttons), or the row is navigation between pages (use `Klar.Tabs` or `Klar.SideNav`).",
+      "state": [
+        "State"
+      ],
+      "msg": [
+        "Msg"
+      ],
+      "ids": [],
+      "stateful": true,
+      "quickPath": [
+        "init",
+        "update",
+        "view",
+        "menu"
+      ],
+      "mainFunctions": [
+        "view",
+        "init",
+        "update",
+        "isOpen",
+        "close",
+        "triggerId",
+        "menu"
+      ],
+      "related": [
+        "Klar.Menu"
+      ],
+      "keywords": [
+        "menubar",
+        "actions",
+        "menus",
+        "desktop",
+        "application"
+      ],
+      "reference": "ai/modules/Klar.Menubar.md"
+    },
+    {
       "name": "Klar.ButtonGroup",
       "import": "import Klar.ButtonGroup as ButtonGroup",
       "group": "Actions",
@@ -3356,7 +3398,6 @@
       "related": [
         "Klar.Overlay",
         "Klar.Shortcut",
-        "Klar.Locale",
         "Klar.Theme"
       ],
       "keywords": [
@@ -6210,7 +6251,7 @@
       "quickPath": [],
       "mainFunctions": [
         "view",
-        "locale",
+        "settings",
         "selected",
         "onSelect",
         "onAdd",
@@ -6246,7 +6287,7 @@
       "mainFunctions": [
         "view",
         "viewRemote",
-        "locale",
+        "settings",
         "selected",
         "onSelect",
         "onRetry",

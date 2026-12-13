@@ -6,6 +6,7 @@ import Html.Attributes as Attr
 import Json.Encode as Encode
 import Klar
 import Klar.Locale as Locale
+import Klar.Settings as Settings
 import Klar.Splitter as Splitter
 import Support.Css as Css
 import Test exposing (Test, describe, test)
@@ -307,7 +308,7 @@ structureTests =
                     model
         , test "Norwegian Bokmål" <|
             \_ ->
-                { twoPanes | attributes = [ Splitter.locale Locale.nb ] }
+                { twoPanes | attributes = [ Splitter.settings (Settings.withLocale Locale.nb Settings.default) ] }
                     |> rendered
                     |> Query.find (separator 0)
                     |> Query.has [ Selector.attribute (Attr.attribute "aria-label" "Endre størrelse på Orders"), Selector.attribute (Attr.attribute "aria-valuetext" "40 prosent") ]

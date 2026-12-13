@@ -9,6 +9,7 @@ import Json.Encode as Encode
 import Klar.InlineEdit as InlineEdit
 import Klar.Locale as Locale
 import Klar.Remote as Remote
+import Klar.Settings as Settings
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -80,6 +81,6 @@ suite =
         , test "the detail follows the language when it is not set" <|
             \_ ->
                 failedWith (Remote.problem Remote.validation)
-                    |> failureText [ InlineEdit.locale Locale.nb ]
+                    |> failureText [ InlineEdit.settings (Settings.default |> Settings.withLocale Locale.nb) ]
                     |> Query.hasNot [ Selector.text ":" ]
         ]

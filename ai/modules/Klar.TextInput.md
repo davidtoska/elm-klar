@@ -56,7 +56,7 @@ inputMode : String -> Attribute msg
 name : String -> Attribute msg
 
 -- Language
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -112,7 +112,7 @@ and screen readers are told. Check the length when the form is sent, with
 `Validate.maxLength` from [Klar.Validate](Klar.Validate.md).
 
 The only texts the input brings itself are the name of the clear button ("Clear
-field") and what the counter tells screen readers; `locale` changes their
+field") and what the counter tells screen readers; `settings` changes their
 language.
 
 ## View
@@ -387,7 +387,7 @@ clearable : Attribute msg
 Shows a small clear button at the end of the field while there is text. The
 button sends an empty string through `onInput`, once for each use, so it needs
 `onInput`. It is not in the Tab order, its accessible name is "Clear field" (see
-`locale`), and it is hidden while the field is `disabled` or `readOnly`.
+`settings`), and it is hidden while the field is `disabled` or `readOnly`.
 
 ### `maxLength`
 
@@ -480,13 +480,13 @@ native form sends the value under this name. Default: none.
 
 ## Language
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text: the name of the clear button ("Clear
+The settings of the application (`Klar.Settings`), which give the language of the built-in text: the name of the clear button ("Clear
 field" in English) and what the counter of `maxLength` tells screen readers ("12
-of 200 characters"). Default `Locale.default`, which is English. Texts you pass
+of 200 characters"). English by default. Texts you pass
 in yourself are shown as they are.

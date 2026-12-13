@@ -10,6 +10,7 @@ import Klar.Internal as Internal
 import Klar.Internal.Window as Window
 import Klar.Money as Money exposing (Money)
 import Klar.Pagination as Pagination
+import Klar.Settings as Settings
 import Klar.Spinner as Spinner
 import Klar.Table.ColumnLogic exposing (hasFooter)
 import Klar.Table.Layout exposing (dataCellClasses, gridPart, isFiltered, pinStyle, systemCells)
@@ -222,7 +223,7 @@ viewPagination ctx summary =
                 , Just (Pagination.onPageSize (\n -> ctx.toMsg (PageSizeChanged n)))
                 , Just (Pagination.pageSizes ctx.config.pageSizes)
                 , Just Pagination.jumpToPage
-                , Just (Pagination.locale ctx.loc)
+                , Just (Pagination.settings (Settings.default |> Settings.withLocale ctx.loc))
                 , Maybe.map Pagination.rangeText ctx.config.rangeText
                 , -- the landmark is named after the table, so that two tables on a page are told apart
                   Maybe.map (\name -> Pagination.ariaLabel (ctx.t.pagination name)) (Internal.nonEmpty (Maybe.withDefault "" ctx.config.label))

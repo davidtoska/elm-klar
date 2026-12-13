@@ -674,7 +674,7 @@ overlays playground settings locale model =
     , Modal.view ModalMsg
         (Options.klarModal playground
             (List.concat
-                [ Config.keep playground "Modal" "locale" (Modal.locale locale)
+                [ Config.keep playground "Modal" "settings" (Modal.settings (Settings.default |> Settings.withLocale locale))
                 , Config.keep playground "Modal" "footer" (Modal.footer [ Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "onClick" (Button.onClick CloseModal) ])) "Close" ])
                 ]
             )

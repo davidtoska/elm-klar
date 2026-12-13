@@ -49,7 +49,7 @@ Quick path: `Settings.withLocale`, `Settings.locale`, `fromCode`, `pick`
     Locale.pick (Settings.locale model.settings) { nb = "Neste", en = "Next" }
 
 Every component that has built-in text of its own takes the language from its
-`settings` attribute (a few still have a `locale` attribute); the default is
+`settings` attribute; the default is
 `Locale.default`, which is English:
 
     Select.view CountryMsg [ Select.settings model.settings ] model.country
@@ -63,9 +63,9 @@ application, and `pick` is just a convenient way to choose between two of them.
 Switch the language of a whole page by keeping it in the [Klar.Settings](Klar.Settings.md)
 of your model (`Settings.withLocale`). `AppShell.settings` gives it to the shell (its own
 text and the `lang` attribute of the page content, which screen readers use to choose
-the voice) and `Settings.scope` sets that `lang` too. The other components do not read
-it from their `settings` attribute: pass `Settings.locale model.settings` to the
-`locale` attribute of every component with built-in text.
+the voice) and `Settings.scope` sets that `lang` too. Every other component with built-in
+text reads it from its `settings` attribute: pass `model.settings` to the
+`settings` attribute of each.
 
 ## Choosing a language
 

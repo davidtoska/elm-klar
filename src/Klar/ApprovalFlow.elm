@@ -1037,7 +1037,7 @@ viewRemote person attributes data =
                     (List.filterMap identity
                         [ Just ErrorState.compact
                         , Just ErrorStateSetup.silent
-                        , Just (ErrorState.locale config.locale)
+                        , Just (ErrorState.settings (Settings.default |> Settings.withLocale config.locale))
                         , Maybe.map ErrorState.onRetry config.onRetry
                         ]
                     )

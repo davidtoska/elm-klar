@@ -50,7 +50,7 @@ autocomplete : String -> Attribute msg
 name : String -> Attribute msg
 
 -- Language
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -113,7 +113,7 @@ the application shows an error while the user is typing. The wrapper of a text
 area with nothing to draw adds no space and no width of its own.
 
 The only built-in text is what the counter tells screen readers ("12 of 500
-characters"); `locale` changes its language.
+characters"); `settings` changes its language.
 
 ## View
 
@@ -416,12 +416,11 @@ and a native form sends the value under this name. Default: none.
 
 ## Language
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text, which here is what the counter tells
-screen readers ("12 of 500 characters" in English). Default `Locale.default`,
-which is English. Texts you pass in yourself are shown as they are.
+The settings of the application (`Klar.Settings`), which give the language of the built-in text, which here is what the counter tells
+screen readers ("12 of 500 characters" in English). English by default. Texts you pass in yourself are shown as they are.

@@ -863,7 +863,7 @@ calendars playground locale model =
                                 , Config.keep playground "Switch" "hint" (Switch.hint "Requests sent while it is on fail. Turn it off and press Try again.")
                                 , Config.keep playground "Switch" "checked" (Switch.checked model.outage)
                                 , Config.keep playground "Switch" "onCheck" (Switch.onCheck OutageToggled)
-                                , Config.keep playground "Switch" "locale" (Switch.locale locale)
+                                , Config.keep playground "Switch" "settings" (Switch.settings (Settings.withLocale locale Settings.default))
                                 ]
                             )
                         )
@@ -1149,7 +1149,7 @@ timePicker playground pageLocale model key =
                     lookup TimePicker.init key model.times
             in
             Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 1) ]))
-                [ TimePicker.view (TimeMsg key) (TimePicker.locale lang :: demo.attributes) state
+                [ TimePicker.view (TimeMsg key) (TimePicker.settings (Settings.withLocale lang Settings.default) :: demo.attributes) state
                 , Text.caption (describeTime state)
                 ]
 
@@ -1670,7 +1670,7 @@ timeStatesCode =
 
 TimePicker.view PickupMsg [ TimePicker.label "Pick-up time", TimePicker.readOnly True ] model.pickup
 
-TimePicker.view PickupMsg [ TimePicker.label "Norwegian locale", TimePicker.locale Locale.nb ] model.pickup"""
+TimePicker.view PickupMsg [ TimePicker.label "Norwegian locale", TimePicker.settings (Settings.withLocale Locale.nb Settings.default) ] model.pickup"""
 
 
 dateTimeCode : String

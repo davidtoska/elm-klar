@@ -284,7 +284,7 @@ tableTests =
 drawSearch : List (SearchInput.Attribute Msg) -> Html Msg
 drawSearch attributes =
     SearchInput.view Search
-        (SearchInput.locale Locale.en :: SearchInput.shortcut (Shortcut.mod (Shortcut.char 'k')) :: attributes)
+        (SearchInput.settings (Settings.withLocale Locale.en Settings.default) :: SearchInput.shortcut (Shortcut.mod (Shortcut.char 'k')) :: attributes)
         (SearchInput.init "order-search")
 
 

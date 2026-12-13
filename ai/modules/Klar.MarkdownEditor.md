@@ -45,7 +45,7 @@ tabbed : Attribute msg
 sideBySide : Attribute msg
 preview : List (Markdown.Attribute msg) -> Attribute msg
 syntaxHelp : Attribute msg
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -143,7 +143,7 @@ each time, not at every key.
 
 The accessible name of the text area is its label; the preview is a group named
 "Preview" and takes the Tab key, so that it can be scrolled. All built-in text comes
-in English and Norwegian Bokmål (`locale`).
+in English and Norwegian Bokmål (`settings`).
 
 ## View
 
@@ -406,9 +406,9 @@ preview : List (Markdown.Attribute msg) -> Attribute msg
 
 Attributes for the preview, which is a [Klar.Markdown](Klar.Markdown.md) view:
 `Markdown.images`, `Markdown.imagesFrom`, `Markdown.headingOffset` and the others.
-The `locale` and the `idPrefix` of the preview are the editor's own, and its headings
+The `settings` and the `idPrefix` of the preview are the editor's own, and its headings
 are moved down two levels (`Markdown.headingOffset 2`: a `#` is an `h3`), because the
-preview is part of a form on a page that has headings of its own. A `Markdown.locale`,
+preview is part of a form on a page that has headings of its own. A `Markdown.settings`,
 `Markdown.idPrefix` or `Markdown.headingOffset` in this list wins over them. The
 offset changes only the elements, not the look (a heading is drawn by its level in the
 text), so the preview looks like the result at any offset. Define
@@ -426,12 +426,12 @@ syntaxHelp : Attribute msg
 A line under the editor, "Markdown is supported", that opens a short list of the
 syntax. Off by default.
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text: the buttons, the tabs, the preview, the count
+The settings of the application (`Klar.Settings`), which give the language of the built-in text: the buttons, the tabs, the preview, the count
 and the error of the limit. Default `Locale.default`, which is English. Texts you
 give yourself are shown as they are.

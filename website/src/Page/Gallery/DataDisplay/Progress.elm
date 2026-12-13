@@ -8,6 +8,7 @@ import Klar.Button as Button
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Progress as Progress
+import Klar.Settings as Settings
 import Klar.Theme exposing (Size(..), Tone(..))
 import Showcase.Config as Config
 import Showcase.Doc as Doc
@@ -39,10 +40,10 @@ view : Config.Config -> Locale -> Model -> Html Msg
 view playground locale model =
     let
         bar attributes =
-            Progress.view (Progress.locale locale :: attributes)
+            Progress.view (Progress.settings (Settings.withLocale locale Settings.default) :: attributes)
 
         ring attributes =
-            Progress.ring (Progress.locale locale :: attributes)
+            Progress.ring (Progress.settings (Settings.withLocale locale Settings.default) :: attributes)
     in
     Doc.configuredSection playground
         [ "Progress" ]

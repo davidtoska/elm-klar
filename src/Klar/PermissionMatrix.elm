@@ -1670,7 +1670,7 @@ viewRemote toMsg attributes state data =
                     (List.filterMap identity
                         [ Just ErrorState.compact
                         , Just ErrorStateSetup.silent
-                        , Just (ErrorState.locale config.locale)
+                        , Just (ErrorState.settings (Settings.default |> Settings.withLocale config.locale))
                         , Maybe.map ErrorState.onRetry config.onRetry
                         ]
                     )
@@ -1833,7 +1833,7 @@ viewToolbar env =
                 , TextInput.placeholder t.filterPlaceholder
                 , TextInput.value env.state.query
                 , TextInput.onInput (\text -> env.toMsg (QueryChanged text))
-                , TextInput.locale env.config.locale
+                , TextInput.settings env.config.settings
                 ]
             ]
         , if hasSaved then

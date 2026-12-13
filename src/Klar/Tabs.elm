@@ -2,7 +2,7 @@ module Klar.Tabs exposing
     ( view
     , State, init, active, setActive, Msg, update
     , Tab, tab, withPanel, withIcon, withCount, withTitle, disabledTab
-    , Attribute, tabs, ariaLabel, boxed, small, fill, vertical, manual, locale
+    , Attribute, tabs, ariaLabel, boxed, small, fill, vertical, manual, settings
     )
 
 {-| Tabs that switch between views of the same thing: the overview of an order,
@@ -95,7 +95,7 @@ Name the strip with `ariaLabel`. A strip wider than its container scrolls sidewa
 
 # Attributes
 
-@docs Attribute, tabs, ariaLabel, boxed, small, fill, vertical, manual, locale
+@docs Attribute, tabs, ariaLabel, boxed, small, fill, vertical, manual, settings
 
 -}
 
@@ -106,6 +106,7 @@ import Klar.Format as Format
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 
 
 
@@ -163,7 +164,7 @@ withIcon icon (Tab data) =
 
 
 {-| A small number after the label, such as the number of items behind the tab. It is
-shown whole, grouped the way the language of `locale` writes numbers ("12 345" in
+shown whole, grouped the way the language of `settings` writes numbers ("12 345" in
 Norwegian).
 -}
 withCount : Int -> Tab key msg -> Tab key msg
@@ -290,12 +291,12 @@ ariaLabel value =
     Attribute (\config -> { config | ariaLabel = Just value })
 
 
-{-| The language the counts of `withCount` are written in (digit grouping). Default
-`Locale.en`.
+{-| The settings of the application (`Klar.Settings`), which give the language the counts of `withCount` are written in (digit grouping). English
+by default.
 -}
-locale : Locale -> Attribute key msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute key msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 

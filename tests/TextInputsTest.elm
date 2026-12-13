@@ -22,6 +22,7 @@ import Klar.NumberInput as NumberInput
 import Klar.PasswordInput as PasswordInput
 import Klar.Remote as Remote
 import Klar.SearchInput as SearchInput
+import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.TagInput as TagInput
 import Klar.TextArea as TextArea
@@ -440,9 +441,9 @@ tagInputTests =
             \_ -> TagInput.view Tags [] (withTags [ "a" ]) |> sends input (blurWith "red" "tags-tag-0") |> sendsNothing
         , test "the live region says what was added, in Norwegian too" <|
             \_ ->
-                case afterTags [ tagEvent [ TagInput.locale Locale.nb ] input (paste "rød, blå") ] tagField of
+                case afterTags [ tagEvent [ TagInput.settings (Settings.withLocale Locale.nb Settings.default) ] input (paste "rød, blå") ] tagField of
                     Ok state ->
-                        has [ attr "role" "status" ] [ Selector.text "2 verdier lagt til" ] (TagInput.view Tags [ TagInput.locale Locale.nb ] state)
+                        has [ attr "role" "status" ] [ Selector.text "2 verdier lagt til" ] (TagInput.view Tags [ TagInput.settings (Settings.withLocale Locale.nb Settings.default) ] state)
 
                     Err problem ->
                         Expect.fail problem
@@ -533,7 +534,7 @@ counterTests =
                         ]
         , test "the texts are in Norwegian too" <|
             \_ ->
-                TextArea.view [ TextArea.id "x", TextArea.value (textOf 25), TextArea.maxLength 20, TextArea.locale Locale.nb ]
+                TextArea.view [ TextArea.id "x", TextArea.value (textOf 25), TextArea.maxLength 20, TextArea.settings (Settings.withLocale Locale.nb Settings.default) ]
                     |> Expect.all
                         [ has [ Selector.id "x-counter" ] [ Selector.text "25 av 20 tegn, 5 for mange" ]
                         , has [ attr "role" "status" ] [ Selector.text "Over grensen på 20 tegn" ]
@@ -877,7 +878,7 @@ numberInputTests =
                     ]
                     ()
         , test "in Norwegian 10.000 is unclear (ten or ten thousand) and gives no number" <|
-            \_ -> typedAndLeft [ NumberInput.locale Locale.nb ] "10.000" |> Result.map NumberInput.value |> Expect.equal (Ok Nothing)
+            \_ -> typedAndLeft [ NumberInput.settings (Settings.default |> Settings.withLocale Locale.nb) ] "10.000" |> Result.map NumberInput.value |> Expect.equal (Ok Nothing)
         , test "a computed number is shown without the noise of floating point" <|
             \_ ->
                 Expect.all
@@ -898,7 +899,7 @@ numberInputTests =
             \_ ->
                 has input
                     [ attr "aria-valuetext" "1234,5" ]
-                    (NumberInput.view Number [ NumberInput.locale Locale.nb ] (NumberInput.setValue (Just 1234.5) (NumberInput.init "n")))
+                    (NumberInput.view Number [ NumberInput.settings (Settings.default |> Settings.withLocale Locale.nb) ] (NumberInput.setValue (Just 1234.5) (NumberInput.init "n")))
         , test "noSteppers takes the buttons away" <|
             \_ -> none [ Selector.class "klar-number__steps" ] (NumberInput.view Number [ NumberInput.noSteppers ] (NumberInput.init "n"))
         , test "a pasted number with the unit of the field is read without it" <|
@@ -906,7 +907,7 @@ numberInputTests =
                 Expect.all
                     [ \_ -> typedAndLeft [ NumberInput.suffixText "kg" ] "12 kg" |> Result.map NumberInput.value |> Expect.equal (Ok (Just 12))
                     , \_ -> typedAndLeft [ NumberInput.prefixText "USD" ] "usd 1,250.50" |> Result.map NumberInput.value |> Expect.equal (Ok (Just 1250.5))
-                    , \_ -> typedAndLeft [ NumberInput.suffixText "%", NumberInput.locale Locale.nb ] "55 %" |> Result.map NumberInput.value |> Expect.equal (Ok (Just 55))
+                    , \_ -> typedAndLeft [ NumberInput.suffixText "%", NumberInput.settings (Settings.default |> Settings.withLocale Locale.nb) ] "55 %" |> Result.map NumberInput.value |> Expect.equal (Ok (Just 55))
                     , \_ -> typedAndLeft [ NumberInput.suffixText "kg" ] "12 lb" |> Result.map NumberInput.value |> Expect.equal (Ok Nothing)
                     ]
                     ()

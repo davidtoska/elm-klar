@@ -11,6 +11,7 @@ import Klar.Link as Link
 import Klar.Link.Address as Address
 import Klar.Link.Click as Click
 import Klar.Locale as Locale
+import Klar.Settings as Settings
 import Support.ActionsQuery as ActionsQuery
 import Test exposing (Test, describe, fuzz, test)
 import Test.Html.Event as Event
@@ -412,7 +413,7 @@ renderTests =
                         ]
         , test "the text for screen readers follows the locale" <|
             \_ ->
-                link [ Link.locale Locale.nb ] website
+                link [ Link.settings (Settings.default |> Settings.withLocale Locale.nb) ] website
                     |> Query.fromHtml
                     |> Query.find [ Selector.class "klar-sr-only" ]
                     |> Query.has [ Selector.exactText " (åpnes i en ny fane)" ]

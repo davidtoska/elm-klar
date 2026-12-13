@@ -9,6 +9,7 @@ import Klar.FileDrop as FileDrop
 import Klar.Ids as Ids
 import Klar.Locale as Locale
 import Klar.Remote as Remote
+import Klar.Settings as Settings
 import Klar.UploadQueue as Upload
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
@@ -302,7 +303,7 @@ suite =
                     shown [] (Upload.transferring { sent = 1, total = Just 3 }) |> Query.find [ S.tag "progress" ] |> Query.has [ S.attribute (Attr.attribute "aria-label" "Bytes sent: order.pdf") ]
             , test "Norwegian status and control text is built in" <|
                 \_ ->
-                    shown [ Upload.locale Locale.nb, Upload.onCancel Cancel ] (Upload.transferring { sent = 1200, total = Just 1200 })
+                    shown [ Upload.settings (Settings.withLocale Locale.nb Settings.default), Upload.onCancel Cancel ] (Upload.transferring { sent = 1200, total = Just 1200 })
                         |> Expect.all
                             [ Query.has [ S.text "Venter på bekreftelse" ], Query.has [ S.tag "button", S.containing [ S.text "Avbryt" ] ] ]
             ]

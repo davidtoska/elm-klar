@@ -28,7 +28,7 @@ nonLinear : Attribute msg
 vertical : Attribute msg
 small : Attribute msg
 ariaLabel : String -> Attribute msg
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -79,7 +79,7 @@ narrow screens or above a form:
 
     Stepper.progress [ Stepper.current model.step ] steps
 
-The built-in text follows `locale` (English by default).
+The built-in text follows `settings` (English by default).
 
 ## Views
 
@@ -103,7 +103,7 @@ progress : List (Attribute msg) -> List Step -> Html msg
 
 A one-line summary such as "Step 2 of 5", followed by the label of the current
 step, as a polite live region so that screen readers announce the change. Takes
-the same attributes and steps as `view`, but only `current` and `locale` matter;
+the same attributes and steps as `view`, but only `current` and `settings` matter;
 a `current` outside the list is moved to the nearest step.
 
     Stepper.progress [ Stepper.current model.step ] steps
@@ -233,14 +233,14 @@ ariaLabel : String -> Attribute msg
 ```
 
 The accessible name of the list of steps. Default "Progress" (in the language
-of `locale`).
+of `settings`).
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text: the name of the list, the status read out
+The settings of the application (`Klar.Settings`), which give the language of the built-in text: the name of the list, the status read out
 for a step ("completed", "has errors", "unavailable") and the "Step 2 of 5"
-summary of `progress`. Default `Locale.en`.
+summary of `progress`. English by default.

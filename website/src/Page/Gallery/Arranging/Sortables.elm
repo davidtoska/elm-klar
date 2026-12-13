@@ -13,6 +13,7 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
+import Klar.Settings as Settings
 import Klar.Sortable as Sortable
 import Klar.Switch as Switch
 import Klar.Text as Text
@@ -254,7 +255,7 @@ Sortable.view StepsMsg
         }
         (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
             [ Sortable.view StepsMsg
-                (Options.klarSortable playground (List.concat [ Config.keep playground "Sortable" "ariaLabel" (Sortable.ariaLabel "Pick sequence"), Config.keep playground "Sortable" "locale" (Sortable.locale locale) ]))
+                (Options.klarSortable playground (List.concat [ Config.keep playground "Sortable" "ariaLabel" (Sortable.ariaLabel "Pick sequence"), Config.keep playground "Sortable" "settings" (Sortable.settings (Settings.withLocale locale Settings.default)) ]))
                 model.stepList
                 (List.map (\step -> Sortable.item stepIds step.id step.title (stepRow playground step)) model.steps)
             , Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2), Config.keep playground "Layout" "alignCenter" Layout.alignCenter, Config.keep playground "Layout" "wrap" Layout.wrap ]))
@@ -308,7 +309,7 @@ ChipsMsg inner ->
         }
         (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
             [ Sortable.view ChipsMsg
-                (Options.klarSortable playground (List.concat [ Config.keep playground "Sortable" "horizontal" Sortable.horizontal, Config.keep playground "Sortable" "ariaLabel" (Sortable.ariaLabel "Preferred warehouses"), Config.keep playground "Sortable" "locale" (Sortable.locale locale) ]))
+                (Options.klarSortable playground (List.concat [ Config.keep playground "Sortable" "horizontal" Sortable.horizontal, Config.keep playground "Sortable" "ariaLabel" (Sortable.ariaLabel "Preferred warehouses"), Config.keep playground "Sortable" "settings" (Sortable.settings (Settings.withLocale locale Settings.default)) ]))
                 model.chipList
                 (List.map (\name -> Sortable.item Ids.string name name (Html.text name)) model.chips)
             , Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2), Config.keep playground "Layout" "alignCenter" Layout.alignCenter ]))
@@ -360,7 +361,7 @@ planExample playground locale model =
                         , Config.keep playground "Sortable" "moveButtons" Sortable.moveButtons
                         , Config.keep playground "Sortable" "disabled" (Sortable.disabled model.locked)
                         , Config.keep playground "Sortable" "emptyText" (Sortable.emptyText "No steps in the plan.")
-                        , Config.keep playground "Sortable" "locale" (Sortable.locale locale)
+                        , Config.keep playground "Sortable" "settings" (Sortable.settings (Settings.withLocale locale Settings.default))
                         ]
                     )
                 )
@@ -397,7 +398,7 @@ shipmentsExample playground locale model =
         }
         (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
             [ Sortable.view ShipmentsMsg
-                (Options.klarSortable playground (List.concat [ Config.keep playground "Sortable" "wholeItem" Sortable.wholeItem, Config.keep playground "Sortable" "moveButtons" Sortable.moveButtons, Config.keep playground "Sortable" "ariaLabel" (Sortable.ariaLabel "Shipments"), Config.keep playground "Sortable" "locale" (Sortable.locale locale) ]))
+                (Options.klarSortable playground (List.concat [ Config.keep playground "Sortable" "wholeItem" Sortable.wholeItem, Config.keep playground "Sortable" "moveButtons" Sortable.moveButtons, Config.keep playground "Sortable" "ariaLabel" (Sortable.ariaLabel "Shipments"), Config.keep playground "Sortable" "settings" (Sortable.settings (Settings.withLocale locale Settings.default)) ]))
                 model.shipmentList
                 (List.map (\number -> Sortable.item Ids.string number number (shipmentRow playground number)) model.shipments)
             , Text.caption ("Order: " ++ order model.shipments)

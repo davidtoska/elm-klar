@@ -3,7 +3,7 @@ module Klar.MarkdownEditor exposing
     , State, init, value, setValue, focus, Msg, update
     , Attribute, label, labelHidden, hint, error, errorMaybe, required, optionalText
     , rows, placeholder, maxLength, disabled, readOnly, onFocus, onBlur
-    , tabbed, sideBySide, preview, syntaxHelp, locale
+    , tabbed, sideBySide, preview, syntaxHelp, settings
     )
 
 {-| A text area for Markdown with a toolbar and a live preview: the editor of a
@@ -99,7 +99,7 @@ each time, not at every key.
 
 The accessible name of the text area is its label; the preview is a group named
 "Preview" and takes the Tab key, so that it can be scrolled. All built-in text comes
-in English and Norwegian Bokmål (`locale`).
+in English and Norwegian Bokmål (`settings`).
 
 
 # View
@@ -124,7 +124,7 @@ in English and Norwegian Bokmål (`locale`).
 
 # Layout and preview
 
-@docs tabbed, sideBySide, preview, syntaxHelp, locale
+@docs tabbed, sideBySide, preview, syntaxHelp, settings
 
 -}
 
@@ -144,6 +144,7 @@ import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Markdown as Markdown
 import Klar.MarkdownEditor.Edit as Edit exposing (Action(..), Selection)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Tabs as Tabs
 import Klar.Toolbar as Toolbar
 import Process
@@ -655,9 +656,9 @@ sideBySide =
 
 {-| Attributes for the preview, which is a [Klar.Markdown](Klar-Markdown) view:
 `Markdown.images`, `Markdown.imagesFrom`, `Markdown.headingOffset` and the others.
-The `locale` and the `idPrefix` of the preview are the editor's own, and its headings
+The `settings` and the `idPrefix` of the preview are the editor's own, and its headings
 are moved down two levels (`Markdown.headingOffset 2`: a `#` is an `h3`), because the
-preview is part of a form on a page that has headings of its own. A `Markdown.locale`,
+preview is part of a form on a page that has headings of its own. A `Markdown.settings`,
 `Markdown.idPrefix` or `Markdown.headingOffset` in this list wins over them. The
 offset changes only the elements, not the look (a heading is drawn by its level in the
 text), so the preview looks like the result at any offset. Define
@@ -680,13 +681,13 @@ syntaxHelp =
     Attribute (\config -> { config | syntaxHelp = True })
 
 
-{-| The language of the built-in text: the buttons, the tabs, the preview, the count
+{-| The settings of the application (`Klar.Settings`), which give the language of the built-in text: the buttons, the tabs, the preview, the count
 and the error of the limit. Default `Locale.default`, which is English. Texts you
 give yourself are shown as they are.
 -}
-locale : Locale -> Attribute msg
-locale value_ =
-    Attribute (\config -> { config | locale = value_ })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 
@@ -1245,7 +1246,7 @@ attributes of the application come later and so win.
 -}
 previewOf : Locale -> String -> List (Markdown.Attribute msg) -> Markdown.Document -> Html msg
 previewOf lang prefix attributes document =
-    Markdown.viewDocument (Markdown.idPrefix prefix :: Markdown.locale lang :: Markdown.headingOffset previewHeadingOffset :: attributes) document
+    Markdown.viewDocument (Markdown.idPrefix prefix :: Markdown.settings (Settings.default |> Settings.withLocale lang) :: Markdown.headingOffset previewHeadingOffset :: attributes) document
 
 
 {-| How many levels the headings of the preview are moved down by default.

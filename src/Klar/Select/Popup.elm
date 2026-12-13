@@ -84,7 +84,7 @@ import Klar.Remote as Remote
 import Klar.Search as Search
 import Klar.Select.Match as Match
 import Klar.Select.Option as Option exposing (Option)
-import Klar.Settings exposing (Settings)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.VirtualList as VirtualList
 
 
@@ -1368,7 +1368,7 @@ viewFailure config problem =
             [ ErrorState.view
                 (List.filterMap identity
                     [ Just ErrorState.compact
-                    , Just (ErrorState.locale config.locale)
+                    , Just (ErrorState.settings (Settings.default |> Settings.withLocale config.locale))
                     , Maybe.map ErrorState.onRetry retry
                     ]
                 )
@@ -1376,7 +1376,7 @@ viewFailure config problem =
             ]
 
          else
-            [ ErrorState.view [ ErrorState.compact, ErrorState.locale config.locale ] problem
+            [ ErrorState.view [ ErrorState.compact, ErrorState.settings (Settings.default |> Settings.withLocale config.locale) ] problem
             , Internal.viewMaybe
                 (\msg ->
                     Html.div [ Internal.cls [ "klar-select__retry" ] ]

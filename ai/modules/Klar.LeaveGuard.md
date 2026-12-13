@@ -44,7 +44,7 @@ type Attribute msg  -- opaque: no constructors are exposed
 title : String -> Attribute msg
 message : String -> Attribute msg
 saveAndLeave : Attribute msg
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -776,11 +776,11 @@ Adds a third button, "Save and leave", for the application that can save from
 here. Pressing it closes the dialog and `update` gives you a `Decision` for which `savesFirst` is `True`. It is the
 primary button of the dialog; focus still starts on "Stay".
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text: the question, the sentence and the
+The settings of the application (`Klar.Settings`), which give the language of the built-in text: the question, the sentence and the
 buttons. The default is [`Locale.default`](Klar.Locale.md#default), which is English.

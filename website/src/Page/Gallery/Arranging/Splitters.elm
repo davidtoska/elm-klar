@@ -167,7 +167,7 @@ masterDetailExample playground locale model =
         { title = "A master and its detail"
         , description = Just "The orders cannot be narrower than 220 pixels and the detail not narrower than 280. The sizes are kept in the state: save the layout, move the separator, and restore it, as an application would with the layout of a user. Resize the window and the panes keep their shares."
         , code = Just """Splitter.view MasterDetailMsg
-    [ Splitter.height 360, Splitter.locale locale ]
+    [ Splitter.height 360, Splitter.settings (Settings.withLocale locale Settings.default) ]
     model.masterDetail
     [ Splitter.pane "Orders" (viewOrderList model)
         |> Splitter.minPixels 220
@@ -191,7 +191,7 @@ RestoreLayout ->
         (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
             [ framed playground
                 (Splitter.view MasterDetailMsg
-                    (Options.klarSplitter playground (List.concat [ Config.keep playground "Splitter" "height" (Splitter.height 360), Config.keep playground "Splitter" "locale" (Splitter.locale locale) ]))
+                    (Options.klarSplitter playground (List.concat [ Config.keep playground "Splitter" "height" (Splitter.height 360), Config.keep playground "Splitter" "settings" (Splitter.settings (Settings.withLocale locale Settings.default)) ]))
                     model.masterDetail
                     [ Splitter.pane "Orders" (orderList playground model.selected) |> Splitter.minPixels 220
                     , Splitter.pane "Details" (orderDetail playground locale selected) |> Splitter.minPixels 280
@@ -297,12 +297,12 @@ workspaceExample playground locale model =
         }
         (framed playground
             (Splitter.view WorkspaceMsg
-                (Options.klarSplitter playground (List.concat [ Config.keep playground "Splitter" "height" (Splitter.height 420), Config.keep playground "Splitter" "locale" (Splitter.locale locale) ]))
+                (Options.klarSplitter playground (List.concat [ Config.keep playground "Splitter" "height" (Splitter.height 420), Config.keep playground "Splitter" "settings" (Splitter.settings (Settings.withLocale locale Settings.default)) ]))
                 model.workspace
                 [ Splitter.pane "Warehouses" (warehouseList playground) |> Splitter.minPixels 140
                 , Splitter.pane "Orders"
                     (Splitter.view CenterMsg
-                        (Options.klarSplitter playground (List.concat [ Config.keep playground "Splitter" "stacked" Splitter.stacked, Config.keep playground "Splitter" "locale" (Splitter.locale locale) ]))
+                        (Options.klarSplitter playground (List.concat [ Config.keep playground "Splitter" "stacked" Splitter.stacked, Config.keep playground "Splitter" "settings" (Splitter.settings (Settings.withLocale locale Settings.default)) ]))
                         model.center
                         [ Splitter.pane "Order list" (orderList playground model.selected) |> Splitter.minPixels 120
                         , Splitter.pane "Preview" (orderPreview playground selected) |> Splitter.minPixels 80
@@ -377,7 +377,7 @@ FiltersToggled ->
                 ]
             , framed playground
                 (Splitter.view FiltersMsg
-                    (Options.klarSplitter playground (List.concat [ Config.keep playground "Splitter" "height" (Splitter.height 220), Config.keep playground "Splitter" "locale" (Splitter.locale locale) ]))
+                    (Options.klarSplitter playground (List.concat [ Config.keep playground "Splitter" "height" (Splitter.height 220), Config.keep playground "Splitter" "settings" (Splitter.settings (Settings.withLocale locale Settings.default)) ]))
                     model.filters
                     [ Splitter.pane "Filters" (filterPanel playground) |> Splitter.minPixels 180 |> Splitter.collapsible
                     , Splitter.pane "Results" (resultList playground locale)

@@ -622,7 +622,7 @@ view toMsg attributes (State state) question =
         ([ Modal.small
          , Config.Attribute (\modal -> { modal | role = Config.AlertDialog })
          , Modal.busy isBusy_
-         , Modal.locale config.locale
+         , Modal.settings (Settings.default |> Settings.withLocale config.locale)
          , Modal.lastFocus
             (if confirmEnabled then
                 confirmId state.id

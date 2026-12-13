@@ -60,7 +60,7 @@ compact : Attribute msg
 disabled : Bool -> Attribute msg
 
 -- Language
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -161,7 +161,7 @@ wrapper, also when there is no `label` or `error` to draw, so it stays where it
 is when the application shows an error.
 
 The built-in texts (the button, the drop zone, the rules and the messages) and
-the file sizes follow `locale`.
+the file sizes follow `settings`.
 
 ## View
 
@@ -548,13 +548,13 @@ during an upload that starts right after a choice, keeps the focus.
 
 ## Language
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text: the button and the drop zone ("Choose
+The settings of the application (`Klar.Settings`), which give the language of the built-in text: the button and the drop zone ("Choose
 files", "Drag and drop files here", "or"), the text built from the rules, the
 messages of refused files ("File type not allowed", "File is too large (max
 5.0 MB)", "Too many files (max 3)", "File already added"), the names of the

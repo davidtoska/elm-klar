@@ -1,4 +1,4 @@
-module Klar.StateMachine exposing (Machine, State, Transition, transition, view, Attribute, locale, onTransition)
+module Klar.StateMachine exposing (Machine, State, Transition, transition, view, Attribute, settings, onTransition)
 
 {-| A small state machine diagram with enabled event buttons and explicit returns.
 
@@ -22,7 +22,7 @@ current nonterminal state with exactly one matching transition to a known state.
 and writes, for example to store the machine with your own encoder. Adding a field is a
 major release.
 
-@docs Machine, State, Transition, transition, view, Attribute, locale, onTransition
+@docs Machine, State, Transition, transition, view, Attribute, settings, onTransition
 
 -}
 
@@ -30,6 +30,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.Button as Button
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 
 
 {-| Application-owned states, transitions and the current state identifier.
@@ -80,11 +81,11 @@ type alias Config msg =
     { locale : Locale, onTransition : Maybe (String -> msg) }
 
 
-{-| Built-in language, English by default.
+{-| The settings of the application (`Klar.Settings`): the language of the built-in text and numbers, English by default.
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\c -> { c | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\c -> { c | locale = Settings.locale given })
 
 
 {-| Receive an enabled event name. The host validates and applies it.

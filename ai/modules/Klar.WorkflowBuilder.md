@@ -11,7 +11,7 @@ Types: `Attribute`
 ```elm
 type Attribute id msg  -- opaque: no constructors are exposed
 view : Ids.Ids id -> List (Attribute id msg) -> Workflow.Definition id -> Html msg
-locale : Locale.Locale -> Attribute id msg
+settings : Settings.Settings -> Attribute id msg
 selected : Maybe id -> Attribute id msg
 onSelect : (id -> msg) -> Attribute id msg
 onAdd : (Workflow.Kind -> msg) -> Attribute id msg
@@ -61,13 +61,13 @@ view : Ids.Ids id -> List (Attribute id msg) -> Workflow.Definition id -> Html m
 The editor. Each node is an ordinary button; all edits work with a keyboard.
 The supplied `Ids` writes/reads the application's own node identifiers.
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute id msg
+settings : Settings.Settings -> Attribute id msg
 ```
 
-Built-in language, English by default.
+The settings of the application (`Klar.Settings`): the language of the built-in text and numbers, English by default.
 
 ### `selected`
 

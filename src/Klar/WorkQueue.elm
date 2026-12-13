@@ -265,7 +265,7 @@ view toMsg attributes data (State state) =
             Html.div []
                 [ Html.div [ Internal.cls [ "klar-workbench__bar" ] ]
                     [ if c.searchable then
-                        TextInput.view [ TextInput.id (state.id ++ "-search"), TextInput.label (pick "Search loaded queue" "Søk i innlastet kø"), TextInput.value state.query, TextInput.onInput (Search >> toMsg), TextInput.search, TextInput.locale c.locale ]
+                        TextInput.view [ TextInput.id (state.id ++ "-search"), TextInput.label (pick "Search loaded queue" "Søk i innlastet kø"), TextInput.value state.query, TextInput.onInput (Search >> toMsg), TextInput.search, TextInput.settings (Settings.withLocale c.locale Settings.default) ]
 
                       else
                         Html.text ""

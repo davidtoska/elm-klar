@@ -30,7 +30,7 @@ current : key -> Attribute key msg
 collapsed : Bool -> Attribute key msg
 ariaLabel : String -> Attribute key msg
 onSelect : (key -> msg) -> Attribute key msg
-locale : Locale.Locale -> Attribute key msg
+settings : Settings.Settings -> Attribute key msg
 
 -- State
 type State key  -- opaque: no constructors are exposed
@@ -224,7 +224,7 @@ withCount : Int -> Entry key msg -> Entry key msg
 
 A number pill after the label of a link or a group, such as the number of open
 orders; any other entry is left unchanged. It reads "99+" above 99, and the exact
-number is in the tooltip, grouped the way the language of `locale` writes numbers. In the collapsed menu it becomes a small dot.
+number is in the tooltip, grouped the way the language of `settings` writes numbers. In the collapsed menu it becomes a small dot.
 
 ### `withBadge`
 
@@ -296,7 +296,7 @@ ariaLabel : String -> Attribute key msg
 ```
 
 The accessible name of the `nav` landmark. Default "Main menu" (in the language
-of `locale`).
+of `settings`).
 
 ### `onSelect`
 
@@ -313,14 +313,14 @@ decide what is current.
 
     SideNav.onSelect PageSelected
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute key msg
+settings : Settings.Settings -> Attribute key msg
 ```
 
-The language of the built-in text, which is the default name of the `nav`
-landmark, and of the numbers of `withCount`. Default `Locale.en`.
+The settings of the application (`Klar.Settings`), which give the language of the built-in text, which is the default name of the `nav`
+landmark, and of the numbers of `withCount`. English by default.
 
 ## State
 

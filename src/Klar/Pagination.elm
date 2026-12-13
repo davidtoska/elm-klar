@@ -1,6 +1,6 @@
 module Klar.Pagination exposing
     ( view
-    , Attribute, onPage, onPageSize, pageSizes, compact, jumpToPage, siblings, summary, rangeText, disabled, id, ariaLabel, locale
+    , Attribute, onPage, onPageSize, pageSizes, compact, jumpToPage, siblings, summary, rangeText, disabled, id, ariaLabel, settings
     , pageCount, range, Item(..), pageItems
     )
 
@@ -50,7 +50,7 @@ not available at the first or last page stay in the tab order, so the keyboard
 focus is not lost when the user reaches that page. A page button keeps the focus
 when the row of numbers moves under it, and the range ("26–50 of 3,000") is a polite
 live region, so a screen reader hears where the list stands after paging. The built-in texts ("Rows per
-page", "Next page" ...) follow `locale` and are English by default (see
+page", "Next page" ...) follow `settings` and are English by default (see
 [Klar.Locale](Klar-Locale)).
 
 
@@ -61,7 +61,7 @@ page", "Next page" ...) follow `locale` and are English by default (see
 
 # Attributes
 
-@docs Attribute, onPage, onPageSize, pageSizes, compact, jumpToPage, siblings, summary, rangeText, disabled, id, ariaLabel, locale
+@docs Attribute, onPage, onPageSize, pageSizes, compact, jumpToPage, siblings, summary, rangeText, disabled, id, ariaLabel, settings
 
 
 # Page math
@@ -83,6 +83,7 @@ import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 
 
 {-| A setting of a pagination. Make them with the functions below and pass a list
@@ -216,7 +217,7 @@ id value =
 
 
 {-| The accessible name of the navigation landmark, heard by screen readers only. The
-default is "Pagination" (in the language of `locale`). Name it more closely when a page
+default is "Pagination" (in the language of `settings`). Name it more closely when a page
 has several paginations, such as "Orders pages".
 -}
 ariaLabel : String -> Attribute msg
@@ -224,16 +225,16 @@ ariaLabel value =
     Attribute (\config -> { config | ariaLabel = Just value })
 
 
-{-| The language of the built-in text: the range, "Rows per page", the button
+{-| The settings of the application (`Klar.Settings`), which give the language of the built-in text: the range, "Rows per page", the button
 labels and "Go to page", with numbers grouped the way the language does it. The
 default is `Locale.default`, which is English. See [Klar.Locale](Klar-Locale).
 
-    Pagination.locale Locale.nb
+    Pagination.settings model.settings
 
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 {-| Replaces the range text ("1–25 of 3,000") with your own content, for

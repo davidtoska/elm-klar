@@ -3,7 +3,7 @@ module Klar.UploadQueue exposing
     , State, init, Msg, update, files, rawFiles, rejected, canAdd, clear
     , Upload, upload, withStatus, FileInfo
     , Status, pending, transferring, completed, failed, cancelled
-    , Attribute, accept, maxSize, maxFiles, disabled, onStart, onStartAll, onRetry, onCancel, onRemove, locale
+    , Attribute, accept, maxSize, maxFiles, disabled, onStart, onStartAll, onRetry, onCancel, onRemove, settings
     )
 
 {-| A local file-transfer workbench: validated file staging, an explicit add
@@ -93,7 +93,7 @@ the pure `clear` function does not move focus.
 
 # Attributes
 
-@docs Attribute, accept, maxSize, maxFiles, disabled, onStart, onStartAll, onRetry, onCancel, onRemove, locale
+@docs Attribute, accept, maxSize, maxFiles, disabled, onStart, onStartAll, onRetry, onCancel, onRemove, settings
 
 -}
 
@@ -109,6 +109,7 @@ import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote
+import Klar.Settings as Settings exposing (Settings)
 import Set
 
 
@@ -419,11 +420,11 @@ onRemove toMsg =
     Attribute (\c -> { c | onRemove = Just toMsg })
 
 
-{-| Built-in text and number language. Defaults to English.
+{-| The settings of the application (`Klar.Settings`): the language of the built-in text and numbers, English by default.
 -}
-locale : Locale -> Attribute id msg
-locale value =
-    Attribute (\c -> { c | locale = value })
+settings : Settings -> Attribute id msg
+settings given =
+    Attribute (\c -> { c | locale = Settings.locale given })
 
 
 {-| Draws validated staging and the controlled queue. `label` names the region;
@@ -562,7 +563,7 @@ view toMsg attributes data ((State state) as staging) =
     in
     Html.section [ Attr.id state.id, Attr.tabindex -1, Attr.attribute "aria-label" data.label, Internal.cls [ "klar-upload-queue" ] ]
         [ FileDrop.view (Picker (policyOf c) >> toMsg)
-            ([ FileDrop.label (pick "Add files" "Legg til filer"), FileDrop.multiple, FileDrop.accept c.accept, FileDrop.disabled c.disabled, FileDrop.locale c.locale ]
+            ([ FileDrop.label (pick "Add files" "Legg til filer"), FileDrop.multiple, FileDrop.accept c.accept, FileDrop.disabled c.disabled, FileDrop.settings (Settings.default |> Settings.withLocale c.locale) ]
                 ++ List.filterMap identity [ Maybe.map FileDrop.maxSize c.maxSize, Maybe.map FileDrop.maxFiles c.maxFiles ]
             )
             state.picker

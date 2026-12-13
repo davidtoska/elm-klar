@@ -40,7 +40,7 @@ alignEnd : Attribute msg
 noPadding : Attribute msg
 
 -- Texts
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -107,7 +107,7 @@ shared by all popups and dialogs, in one place.
 The label (`"Filter"` above) is a required argument of `view`: it is the text of
 the button, or the name of an `iconOnly` button, and it names the panel when the
 panel has no `title`. The panel is announced as a dialog. The only built-in text
-is the label of the close button; it follows `locale`.
+is the label of the close button; it follows `settings`.
 If a button in the panel opens a dialog, give the dialog to
 [`Overlay.host`](Klar.Overlay.md#host): the page is then `inert`, so closing the panel,
 which gives focus back to its button, cannot take focus away from the dialog.
@@ -291,7 +291,7 @@ of the label.
 closeButton : Attribute msg
 ```
 
-A close button in the header of the panel. Its label follows `locale`. The
+A close button in the header of the panel. Its label follows `settings`. The
 header is shown when the panel has a `title` or a close button.
 
 ### `width`
@@ -324,12 +324,12 @@ Content taller than 70% of the window (at most 520px) scrolls.
 
 ## Texts
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text, which is the label of the close button
+The settings of the application (`Klar.Settings`), which give the language of the built-in text, which is the label of the close button
 ("Close" by default). The default language is
 [`Locale.default`](Klar.Locale.md#default), which is English.

@@ -6,7 +6,7 @@ module Klar.TimePicker exposing
     , isOpen, open, close
     , Attribute, min, max, step
     , label, labelHidden, hint, error, errorMaybe, required, optionalText
-    , placeholder, size, locale, disabled, readOnly, clearable, alignEnd, name
+    , placeholder, size, settings, disabled, readOnly, clearable, alignEnd, name
     )
 
 {-| A 24-hour time field: type `14:30` or pick a time from a list.
@@ -81,7 +81,7 @@ enclosing [Klar.Modal](Klar-Modal). It is placed like the calendar of
 [Klar.DatePicker](Klar-DatePicker): CSS anchor positioning keeps it from being
 clipped by a scrolling parent, and without it such a parent can clip it. The
 built-in text (placeholder, button label and error messages) comes from
-`locale`; the default is English. To work with the chosen time, `toString`,
+`settings`; the default is English. To work with the chosen time, `toString`,
 `toMinutes` and `fromMinutes` convert between a `Time` and text or minutes.
 
 
@@ -122,7 +122,7 @@ built-in text (placeholder, button label and error messages) comes from
 
 # Look and behavior
 
-@docs placeholder, size, locale, disabled, readOnly, clearable, alignEnd, name
+@docs placeholder, size, settings, disabled, readOnly, clearable, alignEnd, name
 
 -}
 
@@ -139,6 +139,7 @@ import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme exposing (Size(..))
 import Klar.TimePicker.Setup as Setup
 import Task
@@ -951,14 +952,14 @@ size given =
     Setup.Attribute (\config -> { config | size = given })
 
 
-{-| The language of the built-in text: placeholder, button and list labels, the
+{-| The settings of the application (`Klar.Settings`), which give the language of the built-in text: placeholder, button and list labels, the
 "No times to choose" notice and the error messages. The time format is always
-24-hour `hh:mm`. The default is `Locale.default`, which is English; see
+24-hour `hh:mm`. English by default; see
 [Klar.Locale](Klar-Locale).
 -}
-locale : Locale -> Attribute msg
-locale given =
-    Setup.Attribute (\config -> { config | locale = given })
+settings : Settings -> Attribute msg
+settings given =
+    Setup.Attribute (\config -> { config | locale = Settings.locale given })
 
 
 {-| The earliest time that can be chosen or typed. The list starts at the first

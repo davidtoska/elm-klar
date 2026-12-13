@@ -6,6 +6,7 @@ import Json.Encode as Encode
 import Klar.Ids as Ids
 import Klar.Locale as Locale
 import Klar.QuantityInput as Quantity
+import Klar.Settings as Settings
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -71,11 +72,11 @@ suite =
         [ test "blank optional quantity has no value" <| \_ -> Quantity.value [] catalogue (Quantity.init "q") |> Expect.equal (Ok Nothing)
         , test "required blank quantity is rejected before blur" <| \_ -> read [ Quantity.required ] "" |> Expect.equal (Err "Enter a quantity")
         , test "a complete quantity carries the application's unit type" <| \_ -> read [] "12.5" |> Expect.equal (Ok (Just { amount = 12.5, unit = Kilograms }))
-        , test "English comma grouping matches NumberInput" <| \_ -> read [ Quantity.locale Locale.en ] "1,234" |> Expect.equal (Ok (Just { amount = 1234, unit = Kilograms }))
-        , test "Norwegian comma decimal matches NumberInput" <| \_ -> read [ Quantity.locale Locale.nb ] "1,234" |> Expect.equal (Ok (Just { amount = 1.234, unit = Kilograms }))
+        , test "English comma grouping matches NumberInput" <| \_ -> read [ Quantity.settings (Settings.withLocale Locale.en Settings.default) ] "1,234" |> Expect.equal (Ok (Just { amount = 1234, unit = Kilograms }))
+        , test "Norwegian comma decimal matches NumberInput" <| \_ -> read [ Quantity.settings (Settings.withLocale Locale.nb Settings.default) ] "1,234" |> Expect.equal (Ok (Just { amount = 1.234, unit = Kilograms }))
         , test "invalid input remains exact" <| \_ -> edit " 12 bananas " (state "1") |> Result.map Quantity.raw |> Expect.equal (Ok " 12 bananas ")
         , test "a trailing decimal separator is not accepted as a whole number" <| \_ -> read [] "12." |> Expect.equal (Err "Finish entering the number")
-        , test "a trailing decimal comma remains incomplete" <| \_ -> read [ Quantity.locale Locale.nb ] "12," |> Expect.equal (Err "Skriv ferdig tallet")
+        , test "a trailing decimal comma remains incomplete" <| \_ -> read [ Quantity.settings (Settings.withLocale Locale.nb Settings.default) ] "12," |> Expect.equal (Err "Skriv ferdig tallet")
         , test "sign-only input is rejected without being changed" <| \_ -> edit "-" (state "1") |> Result.map (Quantity.value [] catalogue) |> Expect.equal (Ok (Err "Must be a number"))
         , test "limits include their boundary values" <| \_ -> Expect.equal [ Ok (Just { amount = 0, unit = Kilograms }), Ok (Just { amount = 10, unit = Kilograms }) ] [ read (limit 0 10) "0", read (limit 0 10) "10" ]
         , test "out-of-range values are rejected rather than clamped" <| \_ -> read (limit 0 10) "11" |> Expect.equal (Err "Must be between 0 and 10")
@@ -131,6 +132,6 @@ suite =
                         state "1"
                 in
                 render [] input |> Query.find [ S.tag "input" ] |> Event.simulate (Event.custom "compositionend" (Encode.object [ ( "target", Encode.object [ ( "value", Encode.string "12.50" ) ] ) ])) |> Event.toResult |> Result.map (\msg -> Quantity.update msg input |> Tuple.first |> Quantity.value [] catalogue) |> Expect.equal (Ok (Ok (Just { amount = 12.5, unit = Kilograms })))
-        , test "the default label is localized" <| \_ -> render [ Quantity.locale Locale.nb ] (state "2") |> Query.has [ S.tag "label", S.containing [ S.text "Mengde" ] ]
+        , test "the default label is localized" <| \_ -> render [ Quantity.settings (Settings.withLocale Locale.nb Settings.default) ] (state "2") |> Query.has [ S.tag "label", S.containing [ S.text "Mengde" ] ]
         , test "reset clears values and preserves the DOM id" <| \_ -> state "2" |> Quantity.reset |> render [] |> Query.has [ S.id "weight", S.attribute (Attr.value "") ]
         ]

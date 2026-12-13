@@ -52,7 +52,7 @@ onStartAll : (List id -> msg) -> Attribute id msg
 onRetry : (id -> msg) -> Attribute id msg
 onCancel : (id -> msg) -> Attribute id msg
 onRemove : (id -> msg) -> Attribute id msg
-locale : Locale.Locale -> Attribute id msg
+settings : Settings.Settings -> Attribute id msg
 ```
 
 ## Documentation
@@ -400,10 +400,10 @@ onRemove : (id -> msg) -> Attribute id msg
 Adds removal to pending and terminal transfers. Active transfers must be
 cancelled before removal, so no running request is silently forgotten.
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute id msg
+settings : Settings.Settings -> Attribute id msg
 ```
 
-Built-in text and number language. Defaults to English.
+The settings of the application (`Klar.Settings`): the language of the built-in text and numbers, English by default.

@@ -28,7 +28,7 @@ truncate : Attribute msg
 icon : Icon.Icon -> Attribute msg
 id : String -> Attribute msg
 onClick : msg -> Attribute msg
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -106,7 +106,7 @@ is `standalone`: no underline until the pointer is over it, and no visited
 color. `truncate` keeps the text on one line and ends it with an ellipsis when
 the link is wider than the room it has; the whole text is the native tooltip.
 
-The built-in text ("opens in a new tab") follows `locale` (English by default).
+The built-in text ("opens in a new tab") follows `settings` (English by default).
 
 ## View
 
@@ -306,12 +306,12 @@ new tab (a page on another site) ignores `onClick`: taking the click over would
 keep the browser from opening the tab, which is the point of the link. Such a link,
 and a `download` link, is always left to the browser.
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text, "(opens in a new tab)", which screen
+The settings of the application (`Klar.Settings`), which give the language of the built-in text, "(opens in a new tab)", which screen
 readers read after the text of a link to another site. The default is
 `Locale.default`, which is `Locale.en`.

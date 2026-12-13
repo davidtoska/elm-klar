@@ -12,7 +12,7 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote
-import Klar.Settings exposing (Settings)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Klar.UploadQueue as Upload
 import Showcase.Config as Config
@@ -191,7 +191,7 @@ view playground _ locale model =
                 , Upload.view Picker
                     (Options.klarUploadQueue playground
                         (List.concat
-                            [ Config.keep playground "UploadQueue" "locale" (Upload.locale locale)
+                            [ Config.keep playground "UploadQueue" "settings" (Upload.settings (Settings.withLocale locale Settings.default))
                             , Config.keep playground "UploadQueue" "accept" (Upload.accept [ ".pdf", ".csv", ".zip", "image/*" ])
                             , Config.keep playground "UploadQueue" "maxSize" (Upload.maxSize 10000000)
                             , Config.keep playground "UploadQueue" "maxFiles" (Upload.maxFiles 3)

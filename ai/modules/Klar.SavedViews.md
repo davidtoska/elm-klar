@@ -66,7 +66,7 @@ currentLayout : Table.Layout -> Attribute msg
 remote : Remote.Remote a -> Attribute msg
 onRetry : msg -> Attribute msg
 label : String -> Attribute msg
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 size : Theme.Size -> Attribute msg
 alignEnd : Attribute msg
 ```
@@ -202,7 +202,7 @@ practice) with the list open, with a deletion to confirm, a rename and the save 
 `Home` and `End` move between the views, `Enter` applies the view that has focus,
 and `Escape` cancels a rename, a deletion or a save and otherwise closes the
 list. Names must not be empty and must be unique, ignoring case. The built-in
-text follows `locale`, which is English by default.
+text follows `settings`, which is English by default.
 
 ## View
 
@@ -631,14 +631,14 @@ label : String -> Attribute msg
 The button text when no view is active. The default is "Views". While a view
 is active the button shows its name instead.
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the component's own text: the button, the list and its
-messages. The default is `Locale.default`, which is `Locale.en`. The names and notes of
+The settings of the application (`Klar.Settings`), which give the language of the component's own text: the button, the list and its
+messages. English by default. The names and notes of
 the views come from the application.
 
 ### `size`

@@ -94,8 +94,7 @@ inside a view, so each value goes where it is used:
     `Tree.compact`) keeps it.
   - The language is read from the settings by `AppShell.settings` (the text of the shell
     and its `lang`), by `scope` (its `lang`) and by `dateTime`. Every other component
-    with built-in text takes it from its `settings` attribute (a few still take it with
-    their own `locale` attribute):
+    with built-in text takes it from its `settings` attribute:
     `Select.view SelectMsg [ Select.settings model.settings, ... ] model.country`.
     Reading it from the settings, and not from a second field of the model, keeps one
     language on the page.
@@ -254,8 +253,8 @@ locale : Settings -> Locale.Locale
 ```
 
 The language in the settings: `Locale.default` (English) until `withLocale`. This is
-the value to give to the `locale` attribute of a component that still has one:
-`Toast.locale (Settings.locale model.settings)`.
+the value to give to `Locale.pick` and to `Format`, for the text the application
+writes itself: `Format.int (Settings.locale model.settings) 1234`.
 
 ### `zone`
 
@@ -383,7 +382,7 @@ A box that carries the density of the settings to everything inside it, for
 a page that is not inside `AppShell` (the shell does the same when it is given
 `AppShell.settings`). When the settings have a language (`withLocale`), the box also
 has its `lang` attribute, as the shell does. The components inside still take the
-language with their own `locale` attribute.
+settings with their own `settings` attribute.
 
     Settings.scope model.settings
         [ Overlay.host { attributes = [], page = [ Card.view [] [ Table.view TableMsg [ ... ] model.table ] ], overlays = overlays } ]

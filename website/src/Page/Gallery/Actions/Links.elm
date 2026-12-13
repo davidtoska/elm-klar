@@ -16,6 +16,7 @@ import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
+import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.Tooltip as Tooltip
 import Showcase.Config as Config
@@ -95,9 +96,9 @@ section playground locale model =
                     (List.map (pageLink playground locale model) [ Overview, Orders, Customers ])
                 , Text.paragraphWith
                     [ Html.text "A link in a sentence is "
-                    , Link.view (Options.klarLink playground (List.concat [ Config.keep playground "Link" "locale" (Link.locale locale) ])) (Link.internal "#/components/actions") "underlined"
+                    , Link.view (Options.klarLink playground (List.concat [ Config.keep playground "Link" "settings" (Link.settings (Settings.default |> Settings.withLocale locale)) ])) (Link.internal "#/components/actions") "underlined"
                     , Html.text ", and has another color once it has been visited. A real page of this showcase: "
-                    , Link.view (Options.klarLink playground (List.concat [ Config.keep playground "Link" "locale" (Link.locale locale) ])) (Link.internal "#/orders") "all orders"
+                    , Link.view (Options.klarLink playground (List.concat [ Config.keep playground "Link" "settings" (Link.settings (Settings.default |> Settings.withLocale locale)) ])) (Link.internal "#/orders") "all orders"
                     , Html.text "."
                     ]
                 ]
@@ -140,8 +141,8 @@ section playground locale model =
             }
             (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
                 [ Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 5), Config.keep playground "Layout" "alignCenter" Layout.alignCenter, Config.keep playground "Layout" "wrap" Layout.wrap ]))
-                    [ Link.view (Options.klarLink playground (List.concat [ Config.keep playground "Link" "locale" (Link.locale locale) ])) (Link.internal "#links/inline") "Inline"
-                    , Link.view (Options.klarLink playground (List.concat [ Config.keep playground "Link" "standalone" Link.standalone, Config.keep playground "Link" "locale" (Link.locale locale) ])) (Link.internal "#links/standalone") "Standalone"
+                    [ Link.view (Options.klarLink playground (List.concat [ Config.keep playground "Link" "settings" (Link.settings (Settings.default |> Settings.withLocale locale)) ])) (Link.internal "#links/inline") "Inline"
+                    , Link.view (Options.klarLink playground (List.concat [ Config.keep playground "Link" "standalone" Link.standalone, Config.keep playground "Link" "settings" (Link.settings (Settings.default |> Settings.withLocale locale)) ])) (Link.internal "#links/standalone") "Standalone"
                     , Link.view (Options.klarLink playground (List.concat [ Config.keep playground "Link" "standalone" Link.standalone, Config.keep playground "Link" "icon" (Link.icon Icon.fileText) ])) (Link.internal "#links/invoice") "With an icon"
                     , Tooltip.wrap [ Tooltip.focusable, Tooltip.id "actions-link-disabled-tip" ]
                         "Only the owner of the order can open the invoice"
@@ -177,7 +178,7 @@ pageLink playground locale model page =
                 [ Config.keep playground "Link" "standalone" Link.standalone
                 , Config.keep playground "Link" "current" (Link.current (model.page == page))
                 , Config.keep playground "Link" "onClick" (Link.onClick (Opened page))
-                , Config.keep playground "Link" "locale" (Link.locale locale)
+                , Config.keep playground "Link" "settings" (Link.settings (Settings.default |> Settings.withLocale locale))
                 ]
             )
         )
@@ -189,7 +190,7 @@ external : Locale -> List (Link.Attribute msg) -> String -> String -> Html msg
 external locale attributes address label =
     case Link.external address of
         Just target ->
-            Link.view (Link.locale locale :: attributes) target label
+            Link.view (Link.settings (Settings.default |> Settings.withLocale locale) :: attributes) target label
 
         Nothing ->
             Html.text label
@@ -201,7 +202,7 @@ customerWebsite playground locale ( customer, website ) =
         [ Text.strong customer
         , case Link.external website of
             Just target ->
-                Link.view (Options.klarLink playground (List.concat [ Config.keep playground "Link" "locale" (Link.locale locale) ])) target (String.trim website)
+                Link.view (Options.klarLink playground (List.concat [ Config.keep playground "Link" "settings" (Link.settings (Settings.default |> Settings.withLocale locale)) ])) target (String.trim website)
 
             Nothing ->
                 Text.muted (printable website ++ "  (not a link)")

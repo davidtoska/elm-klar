@@ -2,7 +2,7 @@ module Klar.Sortable exposing
     ( view, Item, item, fixed
     , State, Msg, init, update, lifted
     , reorder
-    , Attribute, ariaLabel, horizontal, wholeItem, moveButtons, disabled, emptyText, locale
+    , Attribute, ariaLabel, horizontal, wholeItem, moveButtons, disabled, emptyText, settings
     )
 
 {-| A list the user can put in a new order: by dragging an item by its handle, or
@@ -85,7 +85,7 @@ Screen readers: the handle is named after the item (the label you give to `item`
 described as "sortable item" and told how to use it. A live region owned by the
 component says what happens: "Scan the tote picked up, position 2 of 5", "Moved to
 position 3 of 5", "Scan the tote dropped at position 3 of 5", "Cancelled". The text is
-English or Norwegian Bokmål (see `locale`).
+English or Norwegian Bokmål (see `settings`).
 
 What the state remembers: the item that is held, the list as it was when the user
 picked it up, where it would land, and, until the next drop, where the last drop put
@@ -126,7 +126,7 @@ every id its own key; a list that holds the same key twice shows the first item 
 
 # Attributes
 
-@docs Attribute, ariaLabel, horizontal, wholeItem, moveButtons, disabled, emptyText, locale
+@docs Attribute, ariaLabel, horizontal, wholeItem, moveButtons, disabled, emptyText, settings
 
 -}
 
@@ -140,6 +140,7 @@ import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Sortable.Machine as Machine exposing (Note(..))
 import Klar.Sortable.Order as Order
 import Klar.Sortable.Session exposing (Device(..), Input(..), Layout, Point, Session)
@@ -308,13 +309,13 @@ emptyText text =
     Attribute (\config -> { config | emptyText = Just text })
 
 
-{-| The language of the built-in text: the description of the handle, the
+{-| The settings of the application (`Klar.Settings`), which give the language of the built-in text: the description of the handle, the
 announcements, "Fixed position", the names of the `moveButtons` and the empty text.
-The default is `Locale.default`, which is English. See [Klar.Locale](Klar-Locale).
+English by default. See [Klar.Locale](Klar-Locale).
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 

@@ -2268,7 +2268,7 @@ viewMultipleControl toMsg config t data controlClasses triggerAttributes openMsg
                 Labelled text ->
                     Html.span [ Internal.cls [ "klar-select__chip" ], Attr.title (Maybe.withDefault text (pathOf config data key)) ]
                         [ Tag.view
-                            ([ Tag.size tagSize, Tag.locale config.locale ]
+                            ([ Tag.size tagSize, Tag.settings (Settings.withLocale config.locale Settings.default) ]
                                 ++ (if interactive then
                                         [ Tag.onRemove (toMsg (Remove key)) ]
 
@@ -2281,7 +2281,7 @@ viewMultipleControl toMsg config t data controlClasses triggerAttributes openMsg
 
                 _ ->
                     Html.span [ Internal.cls [ "klar-select__chip", "klar-select__chip--unknown" ] ]
-                        [ Tag.view [ Tag.size tagSize, Tag.outline, Tag.locale config.locale ] (shownText t status) ]
+                        [ Tag.view [ Tag.size tagSize, Tag.outline, Tag.settings (Settings.withLocale config.locale Settings.default) ] (shownText t status) ]
 
         -- the same chip as a Tag draws, with a remove button that is named for
         -- what it does ("Clear the selection"), not "Remove 40 selected"

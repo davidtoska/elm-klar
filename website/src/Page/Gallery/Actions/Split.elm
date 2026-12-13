@@ -18,6 +18,7 @@ import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
+import Klar.Settings as Settings
 import Klar.SplitButton as SplitButton
 import Process
 import Showcase.Config as Config
@@ -87,7 +88,7 @@ section : Config.Config -> Locale -> Model -> Html Msg
 section playground locale model =
     let
         split id attributes content =
-            SplitButton.view (SplitMsg id) (SplitButton.locale locale :: attributes) content (stateOf id model)
+            SplitButton.view (SplitMsg id) (SplitButton.settings (Settings.withLocale locale Settings.default) :: attributes) content (stateOf id model)
     in
     Doc.configuredSection playground
         [ "SplitButton" ]

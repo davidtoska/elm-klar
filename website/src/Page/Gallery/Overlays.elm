@@ -1358,7 +1358,7 @@ popoverSection playground locale model =
                             , Config.keep playground "Popover" "title" (Popover.title "Priority levels")
                             , Config.keep playground "Popover" "closeButton" Popover.closeButton
                             , Config.keep playground "Popover" "width" (Popover.width 280)
-                            , Config.keep playground "Popover" "locale" (Popover.locale locale)
+                            , Config.keep playground "Popover" "settings" (Popover.settings (Settings.default |> Settings.withLocale locale))
                             ]
                         )
                     )
@@ -1377,7 +1377,7 @@ filterPopover playground locale model =
     Popover.view FilterPopoverMsg
         (Options.klarPopover playground
             (List.concat
-                [ Config.keep playground "Popover" "locale" (Popover.locale locale)
+                [ Config.keep playground "Popover" "settings" (Popover.settings (Settings.default |> Settings.withLocale locale))
                 , Config.keep playground "Popover" "icon" (Popover.icon Icon.filter)
                 , Config.keep playground "Popover" "title" (Popover.title "Quick filter")
                 , Config.keep playground "Popover" "closeButton" Popover.closeButton
@@ -1396,7 +1396,7 @@ filterPopover playground locale model =
                     , Config.keep playground "TextInput" "onInput" (TextInput.onInput FilterCustomerChanged)
                     , Config.keep playground "TextInput" "onEnter" (TextInput.onEnter ApplyFilter)
                     , Config.keep playground "TextInput" "clearable" TextInput.clearable
-                    , Config.keep playground "TextInput" "locale" (TextInput.locale locale)
+                    , Config.keep playground "TextInput" "settings" (TextInput.settings (Settings.withLocale locale Settings.default))
                     ]
                 )
             )
@@ -1653,7 +1653,7 @@ overlays playground locale model =
             )
         )
         model.palette
-    , Toast.view ToastMsg (Options.klarToast playground (List.concat [ Config.keep playground "Toast" "locale" (Toast.locale locale) ])) model.toasts
+    , Toast.view ToastMsg (Options.klarToast playground (List.concat [ Config.keep playground "Toast" "settings" (Toast.settings (Settings.withLocale locale Settings.default)) ])) model.toasts
     ]
 
 
@@ -1710,7 +1710,7 @@ sizeModal playground locale model =
             ++ Options.klarModal playground
                 (List.concat
                     [ Config.keep playground "Modal" "subtitle" (Modal.subtitle subtitle)
-                    , Config.keep playground "Modal" "locale" (Modal.locale locale)
+                    , Config.keep playground "Modal" "settings" (Modal.settings (Settings.default |> Settings.withLocale locale))
                     , Config.keep playground "Modal" "footer" (Modal.footer [ Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "primary" Button.primary, Config.keep playground "Button" "onClick" (Button.onClick CloseSize) ])) "Done" ])
                     ]
                 )
@@ -1753,7 +1753,7 @@ formModal playground locale model =
                 [ Config.keep playground "Modal" "subtitle" (Modal.subtitle "Fields marked * are required")
                 , Config.keep playground "Modal" "static" Modal.static
                 , Config.keep playground "Modal" "onRequestClose" (Modal.onRequestClose FormRequestClose)
-                , Config.keep playground "Modal" "locale" (Modal.locale locale)
+                , Config.keep playground "Modal" "settings" (Modal.settings (Settings.default |> Settings.withLocale locale))
                 , Config.keep playground "Modal" "footerStart" (Modal.footerStart [ Text.caption "Escape and a click outside do not close this dialog." ])
                 , Config.keep playground
                     "Modal"
@@ -1859,7 +1859,7 @@ menuModal playground locale model =
     Modal.view MenuModalMsg
         (Options.klarModal playground
             (List.concat
-                [ Config.keep playground "Modal" "locale" (Modal.locale locale)
+                [ Config.keep playground "Modal" "settings" (Modal.settings (Settings.default |> Settings.withLocale locale))
                 , Config.keep playground "Modal" "footer" (Modal.footer [ Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "primary" Button.primary, Config.keep playground "Button" "onClick" (Button.onClick CloseMenuModal) ])) "Done" ])
                 ]
             )
@@ -1890,7 +1890,7 @@ menuModal playground locale model =
                 , Popover.view NestedPopoverMsg
                     (Options.klarPopover playground
                         (List.concat
-                            [ Config.keep playground "Popover" "locale" (Popover.locale locale)
+                            [ Config.keep playground "Popover" "settings" (Popover.settings (Settings.default |> Settings.withLocale locale))
                             , Config.keep playground "Popover" "icon" (Popover.icon Icon.sliders)
                             , Config.keep playground "Popover" "title" (Popover.title "Settings")
                             , Config.keep playground "Popover" "closeButton" Popover.closeButton
@@ -2269,7 +2269,7 @@ drawerLeftView playground locale model =
                         , Config.keep playground "TextInput" "value" (TextInput.value model.drawerCity)
                         , Config.keep playground "TextInput" "onInput" (TextInput.onInput DrawerCityChanged)
                         , Config.keep playground "TextInput" "clearable" TextInput.clearable
-                        , Config.keep playground "TextInput" "locale" (TextInput.locale locale)
+                        , Config.keep playground "TextInput" "settings" (TextInput.settings (Settings.withLocale locale Settings.default))
                         ]
                     )
                 )

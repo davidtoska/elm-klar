@@ -3,7 +3,7 @@ module Klar.Splitter exposing
     , State, Msg, init, update, sizes, setSizes, isDragging
     , fold, unfold, isFolded, separatorId
     , Share, percent, toPercent
-    , Attribute, stacked, height, fillRest, locale
+    , Attribute, stacked, height, fillRest, settings
     )
 
 {-| Two or more panes side by side (or one above the other) that the user can make
@@ -126,7 +126,7 @@ the focus to the separator in the same `update`, with
 
 # Attributes
 
-@docs Attribute, stacked, height, fillRest, locale
+@docs Attribute, stacked, height, fillRest, settings
 
 -}
 
@@ -137,6 +137,7 @@ import Json.Decode as Decode exposing (Decoder)
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Splitter.Layout as Layout exposing (Request)
 import Klar.Splitter.Machine as Machine exposing (Device(..))
 
@@ -322,13 +323,13 @@ fillRest =
     Attribute (\config -> { config | fillRest = True })
 
 
-{-| The language of the built-in text: "Resize" in the name of a separator and the
-value ("40 percent"). The default is `Locale.default`, which is English. See
+{-| The settings of the application (`Klar.Settings`), which give the language of the built-in text: "Resize" in the name of a separator and the
+value ("40 percent"). English by default. See
 [Klar.Locale](Klar-Locale).
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 

@@ -12,7 +12,7 @@ Types: `Attribute`
 type Attribute id msg  -- opaque: no constructors are exposed
 view : List (Attribute id msg) -> Workflow.Engine.Run id -> Html msg
 viewRemote : List (Attribute id msg) -> Remote.Remote (Workflow.Engine.Run id) -> Html msg
-locale : Locale.Locale -> Attribute id msg
+settings : Settings.Settings -> Attribute id msg
 selected : Maybe id -> Attribute id msg
 onSelect : (id -> msg) -> Attribute id msg
 onRetry : msg -> Attribute id msg
@@ -58,13 +58,13 @@ viewRemote : List (Attribute id msg) -> Remote.Remote (Workflow.Engine.Run id) -
 
 A remote run, with loading, failure, data, refreshing and old-data states.
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute id msg
+settings : Settings.Settings -> Attribute id msg
 ```
 
-Built-in language, English by default.
+The settings of the application (`Klar.Settings`): the language of the built-in text and numbers, English by default.
 
 ### `selected`
 

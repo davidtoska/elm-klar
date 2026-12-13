@@ -10,7 +10,7 @@ import Klar.Button as Button
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
-import Klar.Settings exposing (Settings)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.StateMachine as Machine
 import Klar.Text as Text
 import Klar.Workflow as Workflow
@@ -75,7 +75,7 @@ view config _ locale model =
             [ "Workflow", "Workflow.Codec", "Workflow.Engine", "WorkflowBuilder" ]
             "Workflow builder"
             "Select and edit nodes. Starting a run freezes the definition."
-            [ Builder.view Ids.string (Options.klarWorkflowBuilder config [ Builder.locale locale, Builder.selected model.selected, Builder.onSelect Select, Builder.onChange Change ]) model.definition
+            [ Builder.view Ids.string (Options.klarWorkflowBuilder config [ Builder.settings (Settings.withLocale locale Settings.default), Builder.selected model.selected, Builder.onSelect Select, Builder.onChange Change ]) model.definition
             , Button.view [ Button.onClick Start ] "Start local run"
             , Text.codeBlock (Encode.encode 2 (Codec.encode Ids.string model.definition))
             ]
@@ -90,7 +90,7 @@ view config _ locale model =
 
                 Just run ->
                     Layout.stack [ Layout.gap 3 ]
-                        [ Runner.view (Options.klarWorkflowRun config [ Runner.locale locale, Runner.onSelect Select ]) run
+                        [ Runner.view (Options.klarWorkflowRun config [ Runner.settings (Settings.withLocale locale Settings.default), Runner.onSelect Select ]) run
                         , Button.view [ Button.onClick Complete ] "Complete current step"
                         , Layout.row [ Layout.gap 2, Layout.wrap ] (List.map (\edge -> Button.view [ Button.onClick (Choose edge.label) ] edge.label) (Engine.available run))
                         ]
@@ -99,12 +99,12 @@ view config _ locale model =
             [ "WorkflowNode" ]
             "Node vocabulary"
             "The standard workflow node kinds."
-            [ Layout.grid [ Layout.minColumn 220, Layout.gap 3 ] (List.map (\kind -> Node.view (Options.klarWorkflowNode config [ Node.locale locale ]) (Workflow.node (Workflow.kindKey kind) kind (Workflow.kindLabel locale kind))) Workflow.kinds) ]
+            [ Layout.grid [ Layout.minColumn 220, Layout.gap 3 ] (List.map (\kind -> Node.view (Options.klarWorkflowNode config [ Node.settings (Settings.withLocale locale Settings.default) ]) (Workflow.node (Workflow.kindKey kind) kind (Workflow.kindLabel locale kind))) Workflow.kinds) ]
         , componentSection config
             [ "StateMachine" ]
             "State machine"
             "Only valid events advance the state."
-            [ Machine.view (Options.klarStateMachine config [ Machine.locale locale, Machine.onTransition Event ]) model.machine ]
+            [ Machine.view (Options.klarStateMachine config [ Machine.settings (Settings.withLocale locale Settings.default), Machine.onTransition Event ]) model.machine ]
         ]
 
 

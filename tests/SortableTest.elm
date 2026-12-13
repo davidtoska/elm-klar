@@ -6,6 +6,7 @@ import Html.Attributes as Attr
 import Json.Encode as Encode
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Locale as Locale
+import Klar.Settings as Settings
 import Klar.Sortable as Sortable
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
@@ -309,7 +310,7 @@ structureTests =
             \_ ->
                 let
                     model =
-                        withAttributes [ Sortable.locale Locale.nb ] five
+                        withAttributes [ Sortable.settings (Settings.withLocale Locale.nb Settings.default) ] five
                 in
                 Expect.all
                     [ \m -> rendered m |> Query.find (handleOf "a") |> Query.has [ Selector.attribute (Attr.attribute "aria-roledescription" "sorterbart element") ]
@@ -1121,7 +1122,7 @@ moveButtonTests =
                     |> Query.has [ Selector.attribute (Attr.attribute "aria-label" "Move Step b left") ]
         , test "the names are in Norwegian with the Norwegian locale" <|
             \_ ->
-                rendered (withAttributes [ Sortable.moveButtons, Sortable.locale Locale.nb ] five)
+                rendered (withAttributes [ Sortable.moveButtons, Sortable.settings (Settings.withLocale Locale.nb Settings.default) ] five)
                     |> Query.find (moveDown "b")
                     |> Query.has [ Selector.attribute (Attr.attribute "aria-label" "Flytt Step b ned") ]
         ]

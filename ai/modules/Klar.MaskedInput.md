@@ -64,7 +64,7 @@ readOnly : Bool -> Attribute msg
 name : String -> Attribute msg
 
 -- Language
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -174,7 +174,7 @@ and a message does not change while the user types on (a value that is too long 
 how long it should be, not how long it is now). A counter such as `6/9` next to the
 field (hidden from screen readers) shows how far the user has come.
 
-The built-in texts (the errors) follow `locale`.
+The built-in texts (the errors) follow `settings`.
 
 ## View
 
@@ -662,11 +662,11 @@ Default: none.
 
 ## Language
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in texts, which are the error messages. Default
+The settings of the application (`Klar.Settings`), which give the language of the built-in texts, which are the error messages. Default
 `Locale.default`, which is English. Texts you pass in yourself are shown as they are.

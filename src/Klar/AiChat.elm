@@ -323,7 +323,7 @@ view toMsg attributes data (State state) =
                 String.fromInt index
             , Html.article [ Internal.classes [ ( "klar-ai-chat__message", True ), ( "klar-ai-chat__message--assistant", m.role == Assistant ) ], Attr.attribute "aria-labelledby" domId ]
                 [ Html.h3 [ Attr.id domId ] [ Html.text (m.author ++ " · " ++ role) ]
-                , Markdown.view [ Markdown.locale c.locale, Markdown.headingOffset 3, Markdown.idPrefix domId ] m.body
+                , Markdown.view [ Markdown.settings (Settings.default |> Settings.withLocale c.locale), Markdown.headingOffset 3, Markdown.idPrefix domId ] m.body
                 , Maybe.map (\render -> render m.id) c.content |> Maybe.withDefault (Html.text "")
                 ]
             )

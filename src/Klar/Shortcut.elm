@@ -145,6 +145,7 @@ import Json.Decode as Decode exposing (Decoder)
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Internal.Keys as Notation
+import Klar.Settings as Settings
 
 
 {-| One keyboard shortcut: keys, a group and a label for the help sheet, and the
@@ -252,7 +253,7 @@ that begins with the keys of another shortcut (`g` alone hides `g o`). An empty
 list means that every shortcut can fire, which a test of the application can
 check when it puts lists together:
 
-    Shortcut.conflicts (History.shortcuts [ History.locale Locale.en ] historyMessages ++ shortcuts) == []
+    Shortcut.conflicts (History.shortcuts [ History.settings (Settings.default |> Settings.withLocale Locale.en) ] historyMessages ++ shortcuts) == []
 
 -}
 conflicts : List (Shortcut msg) -> List { keys : Keys, label : String, hiddenBy : String }

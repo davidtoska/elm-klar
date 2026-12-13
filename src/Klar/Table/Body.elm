@@ -19,6 +19,7 @@ import Klar.Internal.Event as Event
 import Klar.Internal.Window as Window
 import Klar.Menu as Menu
 import Klar.Search as Search
+import Klar.Settings as Settings
 import Klar.Skeleton as Skeleton
 import Klar.Table.DomIds exposing (detailDomId, rowDomId, scrollDomId)
 import Klar.Table.Identity exposing (isJust)
@@ -51,7 +52,7 @@ viewBody ctx =
 
                                     -- the table's own status region says the failure
                                     , Just ErrorStateSetup.silent
-                                    , Just (ErrorState.locale ctx.loc)
+                                    , Just (ErrorState.settings (Settings.default |> Settings.withLocale ctx.loc))
                                     , Maybe.map ErrorState.onRetry ctx.config.onRetry
                                     ]
                                 )

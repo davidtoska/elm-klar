@@ -547,7 +547,7 @@ viewRemote attributes columns data =
                     (List.filterMap identity
                         [ Just ErrorState.compact
                         , Just ErrorStateSetup.silent
-                        , Just (ErrorState.locale config.locale)
+                        , Just (ErrorState.settings (Settings.default |> Settings.withLocale config.locale))
                         , Maybe.map ErrorState.onRetry config.onRetry
                         ]
                     )
@@ -756,7 +756,7 @@ viewRecords config t columns freshness records =
                             , Switch.onCheck toMsg
                             , Switch.size Small
                             , Switch.disabled (recordCount < 2)
-                            , Switch.locale config.locale
+                            , Switch.settings (Settings.withLocale config.locale Settings.default)
                             ]
 
                     Nothing ->

@@ -46,7 +46,7 @@ multiline : Attribute msg
 disabled : Bool -> Attribute msg
 
 -- Language
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -147,7 +147,7 @@ wrapper ([Klar.Field](Klar.Field.md)), so it has no visible label, hint, require
 marker or `error` attribute. `ariaLabel` is the name screen readers hear, and the
 message of `validate` is shown under the input.
 
-The built-in texts (the buttons, "Click to add", "Saving ...") follow `locale`.
+The built-in texts (the buttons, "Click to add", "Saving ...") follow `settings`.
 
 ## View
 
@@ -370,7 +370,7 @@ emptyText : String -> Attribute msg
 ```
 
 Shown in gray in reading mode when the text is empty. Default "Click to add"
-(see `locale`).
+(see `settings`).
 
     InlineEdit.emptyText "No reference"
 
@@ -436,13 +436,13 @@ save are inactive as well while it is disabled.
 
 ## Language
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text: "Click to add", the accessible name "Edit
+The settings of the application (`Klar.Settings`), which give the language of the built-in text: "Click to add", the accessible name "Edit
 ...", the "Save" and "Cancel" buttons, "Saving ...", "Saved", "Could not save."
 and "Try again". Default `Locale.default`, which is English. Texts you pass in
 yourself are shown as they are.

@@ -57,7 +57,7 @@ placeholder : String -> Attribute msg
 disabled : Bool -> Attribute msg
 readOnly : Bool -> Attribute msg
 name : String -> Attribute msg
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -379,10 +379,10 @@ name : String -> Attribute msg
 Native form field name for the raw number; the unit uses `<name>-unit`.
 Neither name is set by default. Application submission should use `value`.
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-Numeric parsing and built-in error language. Defaults to English.
+The settings of the application (`Klar.Settings`): the language of number parsing and the built-in error texts, English by default.

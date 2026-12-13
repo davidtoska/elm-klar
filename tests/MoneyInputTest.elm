@@ -15,6 +15,7 @@ import Json.Encode as Encode exposing (Value)
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money exposing (Currency, Money)
 import Klar.MoneyInput as MoneyInput
+import Klar.Settings as Settings
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -313,7 +314,7 @@ limited =
 
 norwegian : Attributes
 norwegian =
-    [ MoneyInput.label "Pris", MoneyInput.locale Locale.nb ]
+    [ MoneyInput.label "Pris", MoneyInput.settings (Settings.default |> Settings.withLocale Locale.nb) ]
 
 
 
@@ -343,7 +344,7 @@ typingTests =
                     ]
         , test "English reads 1,234 as one thousand two hundred and thirty-four" <|
             \_ ->
-                after (typing [ MoneyInput.locale Locale.en ] "1,234") fresh
+                after (typing [ MoneyInput.settings (Settings.default |> Settings.withLocale Locale.en) ] "1,234") fresh
                     |> expectValue (Just 123400)
         , test "Norwegian reads 1,234 as one and 234 thousandths, which NOK does not have" <|
             \_ ->
@@ -456,11 +457,11 @@ decimalsTests =
                     |> expectError norwegian (Just "NOK har 2 desimaler")
         , test "an amount that English reads with a comma for thousands in KWD is refused as unclear" <|
             \_ ->
-                after (typedAndLeft [ MoneyInput.locale Locale.en ] "1,234") (MoneyInput.init "price" kwd)
+                after (typedAndLeft [ MoneyInput.settings (Settings.default |> Settings.withLocale Locale.en) ] "1,234") (MoneyInput.init "price" kwd)
                     |> Expect.all
                         [ expectValue Nothing
                         , expectValid False
-                        , expectError [ MoneyInput.locale Locale.en ] (Just "The separators are unclear: write the amount with one decimal separator")
+                        , expectError [ MoneyInput.settings (Settings.default |> Settings.withLocale Locale.en) ] (Just "The separators are unclear: write the amount with one decimal separator")
                         ]
         ]
 

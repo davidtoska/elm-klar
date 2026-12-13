@@ -31,7 +31,7 @@ controlAtEnd : Attribute msg
 disabled : Bool -> Attribute msg
 readOnly : Bool -> Attribute msg
 id : String -> Attribute msg
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -274,12 +274,11 @@ set by default. The label, the hint and the error message get the ids
 from the label (or the `ariaLabel`), so give switches that share a text and show
 a hint or an error (the rows of a table) an id each.
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text, which is the "Saving ..." that screen
-readers hear while the switch is `loading`. The default is `Locale.default`,
-which is English.
+The settings of the application (`Klar.Settings`), which give the language of the built-in text, which is the "Saving ..." that screen
+readers hear while the switch is `loading`. English by default.

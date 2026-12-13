@@ -321,7 +321,7 @@ view toMsg attributes shortcuts (State state) =
     Modal.view (\inner -> toMsg (ModalMsg inner))
         [ Modal.medium
         , Modal.fullHeight
-        , Modal.locale config.locale
+        , Modal.settings (Settings.default |> Settings.withLocale config.locale)
         , Modal.lastFocus (closeButtonId state.id)
         , Modal.footerStart [ Text.caption language.note ]
         , Modal.footer
@@ -346,7 +346,7 @@ view toMsg attributes shortcuts (State state) =
                     , TextInput.value state.filter
                     , TextInput.onInput (\text -> toMsg (Filter text))
                     , TextInput.autocomplete "off"
-                    , TextInput.locale config.locale
+                    , TextInput.settings (Settings.withLocale config.locale Settings.default)
                     ]
                 ]
             , if List.isEmpty groups then

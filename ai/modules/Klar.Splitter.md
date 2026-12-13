@@ -44,7 +44,7 @@ type Attribute msg  -- opaque: no constructors are exposed
 stacked : Attribute msg
 height : Int -> Attribute msg
 fillRest : Attribute msg
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -453,12 +453,12 @@ area fills the window under the page header with no pixel height; see
         , Splitter.view SplitterMsg [ Splitter.fillRest ] model.split panes
         ]
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text: "Resize" in the name of a separator and the
-value ("40 percent"). The default is `Locale.default`, which is English. See
+The settings of the application (`Klar.Settings`), which give the language of the built-in text: "Resize" in the name of a separator and the
+value ("40 percent"). English by default. See
 [Klar.Locale](Klar.Locale.md).

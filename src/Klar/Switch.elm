@@ -2,7 +2,7 @@ module Klar.Switch exposing
     ( view, Attribute
     , checked, onCheck, loading
     , label, hint, error, errorMaybe, ariaLabel
-    , size, controlAtEnd, disabled, readOnly, id, locale
+    , size, controlAtEnd, disabled, readOnly, id, settings
     )
 
 {-| An on/off switch for a setting that takes effect at once ("Email
@@ -76,7 +76,7 @@ fields, and `ariaLabel` instead of `labelHidden`.
 
 # Look and behavior
 
-@docs size, controlAtEnd, disabled, readOnly, id, locale
+@docs size, controlAtEnd, disabled, readOnly, id, settings
 
 -}
 
@@ -87,6 +87,7 @@ import Json.Decode as Decode
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme exposing (Size(..))
 
 
@@ -281,13 +282,12 @@ controlAtEnd =
     Attribute (\config -> { config | controlAtEnd = True })
 
 
-{-| The language of the built-in text, which is the "Saving ..." that screen
-readers hear while the switch is `loading`. The default is `Locale.default`,
-which is English.
+{-| The settings of the application (`Klar.Settings`), which give the language of the built-in text, which is the "Saving ..." that screen
+readers hear while the switch is `loading`. English by default.
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 {-| A switch with its label, hint and error message, or bare. See the module

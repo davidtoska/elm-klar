@@ -18,6 +18,7 @@ import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Markdown as Markdown
 import Klar.MarkdownEditor as MarkdownEditor
+import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Page.Gallery.Markdown.Sample as Sample
@@ -266,7 +267,7 @@ headingLink link =
                     , Attr.style "overflow" "auto"
                     , Attr.style "padding-right" "12px"
                     ]
-                    [ Markdown.viewDocument (Options.klarMarkdown playground (List.concat [ Config.keep playground "Markdown" "locale" (Markdown.locale locale), Config.keep playground "Markdown" "idPrefix" (Markdown.idPrefix idPrefix), Config.keep playground "Markdown" "customLink" (Markdown.customLink headingLink) ])) model.document ]
+                    [ Markdown.viewDocument (Options.klarMarkdown playground (List.concat [ Config.keep playground "Markdown" "settings" (Markdown.settings (Settings.default |> Settings.withLocale locale)), Config.keep playground "Markdown" "idPrefix" (Markdown.idPrefix idPrefix), Config.keep playground "Markdown" "customLink" (Markdown.customLink headingLink) ])) model.document ]
                 ]
             )
         , Doc.configuredExample playground
@@ -283,7 +284,7 @@ citation link =
         Nothing"""
             }
             (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
-                [ Markdown.view (Options.klarMarkdown playground (List.concat [ Config.keep playground "Markdown" "locale" (Markdown.locale locale), Config.keep playground "Markdown" "customLink" (Markdown.customLink (citation playground)) ])) Sample.cited
+                [ Markdown.view (Options.klarMarkdown playground (List.concat [ Config.keep playground "Markdown" "settings" (Markdown.settings (Settings.default |> Settings.withLocale locale)), Config.keep playground "Markdown" "customLink" (Markdown.customLink (citation playground)) ])) Sample.cited
                 , Text.caption
                     (case model.cited of
                         Just "1" ->
@@ -403,7 +404,7 @@ Markdown.view [] (String.left model.shown answer)"""
                         ]
                     , Html.div []
                         [ Text.overline "As it is read"
-                        , Markdown.view (Options.klarMarkdown playground (List.concat [ Config.keep playground "Markdown" "locale" (Markdown.locale locale) ])) shown
+                        , Markdown.view (Options.klarMarkdown playground (List.concat [ Config.keep playground "Markdown" "settings" (Markdown.settings (Settings.default |> Settings.withLocale locale)) ])) shown
                         ]
                     ]
                 ]
@@ -443,7 +444,7 @@ Markdown.view [ Markdown.imagesFrom (List.filterMap Markdown.imageHost [ "cdn.ex
                     , Html.div []
                         [ Text.overline "As it is read"
                         , Markdown.view
-                            (Markdown.locale locale
+                            (Markdown.settings (Settings.default |> Settings.withLocale locale)
                                 :: (if model.loadImages then
                                         Options.klarMarkdown playground (List.concat [ Config.keep playground "Markdown" "images" Markdown.images ])
 
@@ -513,7 +514,7 @@ editorSection playground locale model =
             }
             (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 4) ]))
                 [ MarkdownEditor.view LockedMsg
-                    (Options.klarMarkdownEditor playground (List.concat [ Config.keep playground "MarkdownEditor" "label" (MarkdownEditor.label "Read only"), Config.keep playground "MarkdownEditor" "readOnly" (MarkdownEditor.readOnly True), Config.keep playground "MarkdownEditor" "rows" (MarkdownEditor.rows 4), Config.keep playground "MarkdownEditor" "locale" (MarkdownEditor.locale locale) ]))
+                    (Options.klarMarkdownEditor playground (List.concat [ Config.keep playground "MarkdownEditor" "label" (MarkdownEditor.label "Read only"), Config.keep playground "MarkdownEditor" "readOnly" (MarkdownEditor.readOnly True), Config.keep playground "MarkdownEditor" "rows" (MarkdownEditor.rows 4), Config.keep playground "MarkdownEditor" "settings" (MarkdownEditor.settings (Settings.default |> Settings.withLocale locale)) ]))
                     model.locked
                 , MarkdownEditor.view ErroredMsg
                     (Options.klarMarkdownEditor playground
@@ -533,7 +534,7 @@ editorSection playground locale model =
                             , Config.keep playground "MarkdownEditor" "required" MarkdownEditor.required
                             , Config.keep playground "MarkdownEditor" "rows" (MarkdownEditor.rows 4)
                             , Config.keep playground "MarkdownEditor" "sideBySide" MarkdownEditor.sideBySide
-                            , Config.keep playground "MarkdownEditor" "locale" (MarkdownEditor.locale locale)
+                            , Config.keep playground "MarkdownEditor" "settings" (MarkdownEditor.settings (Settings.default |> Settings.withLocale locale))
                             ]
                         )
                     )
@@ -552,7 +553,7 @@ editorAttributes playground locale =
             , Config.keep playground "MarkdownEditor" "maxLength" (MarkdownEditor.maxLength 400)
             , Config.keep playground "MarkdownEditor" "rows" (MarkdownEditor.rows 9)
             , Config.keep playground "MarkdownEditor" "syntaxHelp" MarkdownEditor.syntaxHelp
-            , Config.keep playground "MarkdownEditor" "locale" (MarkdownEditor.locale locale)
+            , Config.keep playground "MarkdownEditor" "settings" (MarkdownEditor.settings (Settings.default |> Settings.withLocale locale))
             ]
         )
 

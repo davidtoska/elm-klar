@@ -1,7 +1,7 @@
 module Klar.SideNav exposing
     ( view
     , Entry, item, group, section, rule, withIcon, withCount, withBadge, disabledItem
-    , Attribute, entries, current, collapsed, ariaLabel, onSelect, locale
+    , Attribute, entries, current, collapsed, ariaLabel, onSelect, settings
     , State, init, isExpanded, expandGroup, collapseGroup, reveal, focusLink, focusCurrent, Msg, update
     )
 
@@ -108,7 +108,7 @@ its own text.
 
 # Attributes
 
-@docs Attribute, entries, current, collapsed, ariaLabel, onSelect, locale
+@docs Attribute, entries, current, collapsed, ariaLabel, onSelect, settings
 
 
 # State
@@ -128,6 +128,7 @@ import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 
 
 textOf : Ids key -> key -> String
@@ -254,7 +255,7 @@ withIcon icon entry =
 
 {-| A number pill after the label of a link or a group, such as the number of open
 orders; any other entry is left unchanged. It reads "99+" above 99, and the exact
-number is in the tooltip, grouped the way the language of `locale` writes numbers. In the collapsed menu it becomes a small dot.
+number is in the tooltip, grouped the way the language of `settings` writes numbers. In the collapsed menu it becomes a small dot.
 -}
 withCount : Int -> Entry key msg -> Entry key msg
 withCount n entry =
@@ -364,7 +365,7 @@ collapsed value =
 
 
 {-| The accessible name of the `nav` landmark. Default "Main menu" (in the language
-of `locale`).
+of `settings`).
 -}
 ariaLabel : String -> Attribute key msg
 ariaLabel value =
@@ -386,12 +387,12 @@ onSelect toMsg =
     Attribute (\config -> { config | onSelect = Just toMsg })
 
 
-{-| The language of the built-in text, which is the default name of the `nav`
-landmark, and of the numbers of `withCount`. Default `Locale.en`.
+{-| The settings of the application (`Klar.Settings`), which give the language of the built-in text, which is the default name of the `nav`
+landmark, and of the numbers of `withCount`. English by default.
 -}
-locale : Locale -> Attribute key msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute key msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 

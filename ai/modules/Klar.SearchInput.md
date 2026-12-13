@@ -48,9 +48,6 @@ size : Theme.Size -> Attribute msg
 disabled : Bool -> Attribute msg
 name : String -> Attribute msg
 settings : Settings.Settings -> Attribute msg
-
--- Language
-locale : Locale.Locale -> Attribute msg
 ```
 
 ## Documentation
@@ -149,7 +146,7 @@ application shows an error while the user is typing. A wrapper with nothing to
 draw takes the place and the width of the field alone.
 
 The built-in texts (the default accessible name, the clear button and the
-spinner) follow `locale`.
+spinner) follow `settings`.
 
 ## View
 
@@ -310,7 +307,7 @@ ariaLabel : String -> Attribute msg
 ```
 
 The accessible name of the input when the field has no `label`. It is not
-shown. Default "Search" (see `locale`). It is ignored when there is a `label`.
+shown. Default "Search" (see `settings`). It is ignored when there is a `label`.
 
     SearchInput.ariaLabel "Search products"
 
@@ -425,21 +422,11 @@ native form sends the value under this name. Default: none.
 settings : Settings.Settings -> Attribute msg
 ```
 
-The settings of the application (`Klar.Settings`): the keyboard that the key
-caps of `shortcut` are drawn for (`Settings.withPlatform`: a PC by default, with
-Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).
+The settings of the application (`Klar.Settings`): the language of the built-in text
+(the default accessible name "Search", "Clear search" and "Searching ...") and the
+keyboard that the key caps of `shortcut` are drawn for (`Settings.withPlatform`: a PC
+by default, with Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).
 
     SearchInput.settings model.settings
 
 ## Language
-
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute msg
-```
-
-The language of the built-in text: the default accessible name ("Search"),
-the clear button ("Clear search") and what screen readers hear while the search
-runs ("Searching ..."). Default `Locale.default`, which is English. Texts you
-pass in yourself are shown as they are.

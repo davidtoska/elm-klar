@@ -174,7 +174,7 @@ tagTests =
             \_ ->
                 Expect.all
                     [ \_ -> Tag.view [ Tag.onRemove Removed ] "Warehouse A" |> howMany (button ++ [ attr "aria-label" "Remove Warehouse A", Selector.attribute (Attr.title "Remove Warehouse A") ]) 1
-                    , \_ -> Tag.view [ Tag.onRemove Removed, Tag.locale Locale.nb ] "Lager A" |> howMany (button ++ [ attr "aria-label" "Fjern Lager A" ]) 1
+                    , \_ -> Tag.view [ Tag.onRemove Removed, Tag.settings (Settings.withLocale Locale.nb Settings.default) ] "Lager A" |> howMany (button ++ [ attr "aria-label" "Fjern Lager A" ]) 1
                     ]
                     ()
         , test "removeLabel names the button and its tooltip" <|
@@ -485,7 +485,7 @@ emptyStateTests =
             \_ ->
                 Expect.all
                     [ \_ -> EmptyState.view [] |> howMany [ title, Selector.exactText "Nothing to show" ] 1
-                    , \_ -> EmptyState.view [ EmptyState.locale Locale.nb ] |> howMany [ title, Selector.exactText "Ingenting å vise" ] 1
+                    , \_ -> EmptyState.view [ EmptyState.settings (Settings.default |> Settings.withLocale Locale.nb) ] |> howMany [ title, Selector.exactText "Ingenting å vise" ] 1
                     ]
                     ()
         , test "actions are shown in order" <|

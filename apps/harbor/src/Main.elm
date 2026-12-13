@@ -1223,7 +1223,7 @@ view model =
                          else
                             "Cove Equipment"
                         )
-                    , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation model), SideNav.locale (Settings.locale model.settings) ] model.shell)
+                    , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation model), SideNav.settings model.settings ] model.shell)
                     , AppShell.pageTitle (t model (Copy.label model.route.kind))
                     , AppShell.banner
                         (Text.caption
@@ -1262,7 +1262,7 @@ view model =
                             )
                         , Button.view [ Button.ghost, Button.small, Button.onClick Logout, Button.disabled (LeaveGuard.isDirty model.guard || model.pending /= Nothing) ] (t model "Sign out")
                         ]
-                    , AppShell.overlays [ LeaveGuard.view GuardMsg [ LeaveGuard.locale (Settings.locale model.settings) ] model.guard ]
+                    , AppShell.overlays [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard ]
                     , AppShell.onStrayDrop NoOp
                     ]
                     [ Layout.stack [ Layout.gap 6 ]
@@ -1586,7 +1586,7 @@ detailView model detail =
                                         keyLabel key
                                     )
                                 ]
-                                [ Markdown.view [ Markdown.headingOffset 2, Markdown.locale (Settings.locale model.settings) ] value ]
+                                [ Markdown.view [ Markdown.headingOffset 2, Markdown.settings model.settings ] value ]
                             )
                 )
         )
@@ -1674,7 +1674,7 @@ fieldView model editor field =
 
     else if field.key == "nodes" then
         FormLayout.fullRow
-            (WorkflowBuilder.view Ids.string [ WorkflowBuilder.id "process-builder", WorkflowBuilder.selected editor.selectedNode, WorkflowBuilder.onSelect ProcessSelected, WorkflowBuilder.onChange ProcessChanged, WorkflowBuilder.onAdd ProcessAdded, WorkflowBuilder.locale locale ] (Process.decode value (Dict.get "edges" editor.fields |> Maybe.withDefault "")))
+            (WorkflowBuilder.view Ids.string [ WorkflowBuilder.id "process-builder", WorkflowBuilder.selected editor.selectedNode, WorkflowBuilder.onSelect ProcessSelected, WorkflowBuilder.onChange ProcessChanged, WorkflowBuilder.onAdd ProcessAdded, WorkflowBuilder.settings (Settings.withLocale locale Settings.default) ] (Process.decode value (Dict.get "edges" editor.fields |> Maybe.withDefault "")))
 
     else if not (List.isEmpty field.options) then
         Select.view (Choice field.key)
@@ -1682,10 +1682,10 @@ fieldView model editor field =
             (Dict.get field.key editor.selects |> Maybe.withDefault (Select.init ("field-" ++ field.key)))
 
     else if field.multiline then
-        FormLayout.fullRow (TextArea.view [ TextArea.id ("field-" ++ field.key), TextArea.label field.label, TextArea.hint field.hint, TextArea.value value, TextArea.onInput (Edit field.key), TextArea.errorMaybe problem, TextArea.rows 5, TextArea.locale locale ])
+        FormLayout.fullRow (TextArea.view [ TextArea.id ("field-" ++ field.key), TextArea.label field.label, TextArea.hint field.hint, TextArea.value value, TextArea.onInput (Edit field.key), TextArea.errorMaybe problem, TextArea.rows 5, TextArea.settings (Settings.withLocale locale Settings.default) ])
 
     else
-        TextInput.view [ TextInput.id ("field-" ++ field.key), TextInput.label field.label, TextInput.hint field.hint, TextInput.value value, TextInput.onInput (Edit field.key), TextInput.errorMaybe problem, TextInput.locale locale ]
+        TextInput.view [ TextInput.id ("field-" ++ field.key), TextInput.label field.label, TextInput.hint field.hint, TextInput.value value, TextInput.onInput (Edit field.key), TextInput.errorMaybe problem, TextInput.settings (Settings.withLocale locale Settings.default) ]
 
 
 statusTone : String -> Theme.Tone

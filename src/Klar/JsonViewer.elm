@@ -2,7 +2,7 @@ module Klar.JsonViewer exposing
     ( view
     , State, init, Msg, update
     , isExpanded, expand, collapse, toggle, expandAll, collapseAll, expandedIds, setExpandedIds, path
-    , Attribute, toolbar, rootLabel, ariaLabel, maxHeight, maxDepth, maxItems, maxStringLength, locale
+    , Attribute, toolbar, rootLabel, ariaLabel, maxHeight, maxDepth, maxItems, maxStringLength, settings
     )
 
 {-| A collapsible tree for looking at JSON: an API response, a stored document,
@@ -80,7 +80,7 @@ server sent byte for byte, show that text with `codeBlock` instead.
 
 # Attributes
 
-@docs Attribute, toolbar, rootLabel, ariaLabel, maxHeight, maxDepth, maxItems, maxStringLength, locale
+@docs Attribute, toolbar, rootLabel, ariaLabel, maxHeight, maxDepth, maxItems, maxStringLength, settings
 
 -}
 
@@ -98,6 +98,7 @@ import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 import Set exposing (Set)
 
 
@@ -545,13 +546,13 @@ ariaLabel text =
     Attribute (\config -> { config | ariaLabel = Just text })
 
 
-{-| The language of the built-in text: the toolbar buttons, the "Show N more"
+{-| The settings of the application (`Klar.Settings`), which give the language of the built-in text: the toolbar buttons, the "Show N more"
 row, the counts of keys and items, and the messages. The default is
 `Locale.default`, which is English.
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 

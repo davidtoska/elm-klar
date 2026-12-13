@@ -1425,7 +1425,7 @@ viewProgress playground locale o =
         (Options.klarProgress playground
             (List.concat
                 [ Config.keep playground "Progress" "ariaLabel" (Progress.ariaLabel ("Progress of " ++ orderIdText o.id))
-                , Config.keep playground "Progress" "locale" (Progress.locale locale)
+                , Config.keep playground "Progress" "settings" (Progress.settings (Settings.withLocale locale Settings.default))
                 , Config.keep playground "Progress" "outOf" (Progress.outOf (steps o) 4)
                 , Config.keep playground "Progress" "segments" (Progress.segments 4)
                 , Config.keep playground "Progress" "size" (Progress.size Theme.Small)
@@ -2749,7 +2749,7 @@ paginationSection playground locale pagers =
                             , Config.keep playground "Pagination" "onPage" (Pagination.onPage FullPage)
                             , Config.keep playground "Pagination" "onPageSize" (Pagination.onPageSize FullPageSize)
                             , Config.keep playground "Pagination" "jumpToPage" Pagination.jumpToPage
-                            , Config.keep playground "Pagination" "locale" (Pagination.locale locale)
+                            , Config.keep playground "Pagination" "settings" (Pagination.settings (Settings.default |> Settings.withLocale locale))
                             ]
                         )
                     )
@@ -2770,7 +2770,7 @@ paginationSection playground locale pagers =
                         , Config.keep playground "Pagination" "ariaLabel" (Pagination.ariaLabel "Compact order pages")
                         , Config.keep playground "Pagination" "compact" Pagination.compact
                         , Config.keep playground "Pagination" "onPage" (Pagination.onPage CompactPage)
-                        , Config.keep playground "Pagination" "locale" (Pagination.locale locale)
+                        , Config.keep playground "Pagination" "settings" (Pagination.settings (Settings.default |> Settings.withLocale locale))
                         ]
                     )
                 )
@@ -2789,7 +2789,7 @@ paginationSection playground locale pagers =
                             [ Config.keep playground "Pagination" "id" (Pagination.id "pager-few")
                             , Config.keep playground "Pagination" "ariaLabel" (Pagination.ariaLabel "Few order pages")
                             , Config.keep playground "Pagination" "onPage" (Pagination.onPage FewPage)
-                            , Config.keep playground "Pagination" "locale" (Pagination.locale locale)
+                            , Config.keep playground "Pagination" "settings" (Pagination.settings (Settings.default |> Settings.withLocale locale))
                             ]
                         )
                     )
@@ -2802,7 +2802,7 @@ paginationSection playground locale pagers =
                             , Config.keep playground "Pagination" "onPage" (Pagination.onPage ManyPage)
                             , Config.keep playground "Pagination" "siblings" (Pagination.siblings 2)
                             , Config.keep playground "Pagination" "jumpToPage" Pagination.jumpToPage
-                            , Config.keep playground "Pagination" "locale" (Pagination.locale locale)
+                            , Config.keep playground "Pagination" "settings" (Pagination.settings (Settings.default |> Settings.withLocale locale))
                             ]
                         )
                     )
@@ -2823,7 +2823,7 @@ paginationSection playground locale pagers =
                             , Config.keep playground "Pagination" "ariaLabel" (Pagination.ariaLabel "Empty order pages")
                             , Config.keep playground "Pagination" "onPage" (Pagination.onPage (\_ -> NoOp))
                             , Config.keep playground "Pagination" "onPageSize" (Pagination.onPageSize (\_ -> NoOp))
-                            , Config.keep playground "Pagination" "locale" (Pagination.locale locale)
+                            , Config.keep playground "Pagination" "settings" (Pagination.settings (Settings.default |> Settings.withLocale locale))
                             ]
                         )
                     )
@@ -2838,7 +2838,7 @@ paginationSection playground locale pagers =
                             , Config.keep playground "Pagination" "onPage" (Pagination.onPage (\_ -> NoOp))
                             , Config.keep playground "Pagination" "onPageSize" (Pagination.onPageSize (\_ -> NoOp))
                             , Config.keep playground "Pagination" "jumpToPage" Pagination.jumpToPage
-                            , Config.keep playground "Pagination" "locale" (Pagination.locale locale)
+                            , Config.keep playground "Pagination" "settings" (Pagination.settings (Settings.default |> Settings.withLocale locale))
                             ]
                         )
                     )

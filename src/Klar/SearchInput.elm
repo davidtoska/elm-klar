@@ -6,7 +6,6 @@ module Klar.SearchInput exposing
     , debounce
     , label, labelHidden, ariaLabel, hint, error, errorMaybe, optionalText
     , placeholder, shortcut, remote, size, disabled, name, settings
-    , locale
     )
 
 {-| A search field that waits until the user stops typing.
@@ -103,7 +102,7 @@ application shows an error while the user is typing. A wrapper with nothing to
 draw takes the place and the width of the field alone.
 
 The built-in texts (the default accessible name, the clear button and the
-spinner) follow `locale`.
+spinner) follow `settings`.
 
 
 # View
@@ -142,8 +141,6 @@ spinner) follow `locale`.
 
 
 # Language
-
-@docs locale
 
 -}
 
@@ -316,7 +313,6 @@ type alias Config =
     , disabled : Bool
     , size : Size
     , name : Maybe String
-    , locale : Locale
     , settings : Settings
     }
 
@@ -333,7 +329,6 @@ configure attributes =
         , disabled = False
         , size = Medium
         , name = Nothing
-        , locale = Locale.default
         , settings = Settings.default
         }
         attributes
@@ -363,7 +358,7 @@ labelHidden =
 
 
 {-| The accessible name of the input when the field has no `label`. It is not
-shown. Default "Search" (see `locale`). It is ignored when there is a `label`.
+shown. Default "Search" (see `settings`). It is ignored when there is a `label`.
 
     SearchInput.ariaLabel "Search products"
 
@@ -479,9 +474,10 @@ name given =
     Attribute (\config -> { config | name = Just given })
 
 
-{-| The settings of the application (`Klar.Settings`): the keyboard that the key
-caps of `shortcut` are drawn for (`Settings.withPlatform`: a PC by default, with
-Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).
+{-| The settings of the application (`Klar.Settings`): the language of the built-in text
+(the default accessible name "Search", "Clear search" and "Searching ...") and the
+keyboard that the key caps of `shortcut` are drawn for (`Settings.withPlatform`: a PC
+by default, with Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).
 
     SearchInput.settings model.settings
 
@@ -489,16 +485,6 @@ Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).
 settings : Settings -> Attribute msg
 settings value_ =
     Attribute (\config -> { config | settings = value_ })
-
-
-{-| The language of the built-in text: the default accessible name ("Search"),
-the clear button ("Clear search") and what screen readers hear while the search
-runs ("Searching ..."). Default `Locale.default`, which is English. Texts you
-pass in yourself are shown as they are.
--}
-locale : Locale -> Attribute msg
-locale given =
-    Attribute (\config -> { config | locale = given })
 
 
 
@@ -545,7 +531,7 @@ view toMsg attributes (State state) =
                     Just given
 
                 ( Nothing, Nothing ) ->
-                    Just (Locale.pick config.locale { nb = "Søk", en = "Search" })
+                    Just (Locale.pick (Settings.locale config.settings) { nb = "Søk", en = "Search" })
 
                 _ ->
                     Nothing
@@ -601,8 +587,8 @@ view toMsg attributes (State state) =
                     [ Internal.cls [ "klar-input__clear" ]
                     , Attr.type_ "button"
                     , Attr.tabindex -1
-                    , Attr.attribute "aria-label" (Locale.pick config.locale { nb = "Tøm søket", en = "Clear search" })
-                    , Attr.title (Locale.pick config.locale { nb = "Tøm søket", en = "Clear search" })
+                    , Attr.attribute "aria-label" (Locale.pick (Settings.locale config.settings) { nb = "Tøm søket", en = "Clear search" })
+                    , Attr.title (Locale.pick (Settings.locale config.settings) { nb = "Tøm søket", en = "Clear search" })
                     , Internal.onMouseDownPrevent (toMsg Noop)
                     , Events.onClick (toMsg Cleared)
                     ]
@@ -613,7 +599,7 @@ view toMsg attributes (State state) =
             , case ( showKeys, config.shortcut ) of
                 ( True, Just keys ) ->
                     Html.span [ Internal.cls [ "klar-search__keys" ], Attr.attribute "aria-hidden" "true" ]
-                        [ Kbd.view [ Kbd.small, Kbd.settings (Settings.withLocale config.locale config.settings) ] keys ]
+                        [ Kbd.view [ Kbd.small, Kbd.settings config.settings ] keys ]
 
                 _ ->
                     Html.text ""
@@ -622,7 +608,7 @@ view toMsg attributes (State state) =
             , Html.span [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ]
                 [ Html.text
                     (if config.busy then
-                        Locale.pick config.locale { nb = "Søker ...", en = "Searching ..." }
+                        Locale.pick (Settings.locale config.settings) { nb = "Søker ...", en = "Searching ..." }
 
                      else
                         ""

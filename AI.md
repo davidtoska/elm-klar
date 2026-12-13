@@ -45,8 +45,7 @@ request tickets, multipart progress, cancellation and persistence to that code.
 - Dates are `Klar.Date`, money is `Klar.Money`, presentation is `Klar.Format`.
   Read the language, time zone and current time into `Settings`; pass
   `X.settings model.settings` to every component that has built-in text or needs the
-  zone or today (migration in progress: a component that still has `X.locale` takes
-  the language with it).
+  zone or today; no component has a `locale` attribute of its own.
 
 ## Requests, forms and overlays
 

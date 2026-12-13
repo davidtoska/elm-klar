@@ -1,4 +1,4 @@
-module Klar.WorkflowNode exposing (view, Attribute, locale, onSelect, selected, status, detail)
+module Klar.WorkflowNode exposing (view, Attribute, settings, onSelect, selected, status, detail)
 
 {-| A compact, selectable workflow step with a kind, status and input/output ports.
 
@@ -11,7 +11,7 @@ Do not use when: editing a whole workflow; use `Klar.WorkflowBuilder`.
     Node.view [ Node.onSelect SelectStep ]
         (Workflow.node "draw" Workflow.ai "Generate illustrations")
 
-@docs view, Attribute, locale, onSelect, selected, status, detail
+@docs view, Attribute, settings, onSelect, selected, status, detail
 
 -}
 
@@ -20,6 +20,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Klar.Icon as Icon
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Workflow as Workflow exposing (Node)
 
 
@@ -30,14 +31,14 @@ type Attribute msg
 
 
 type alias Config msg =
-    { locale : Locale, onSelect : Maybe msg, selected : Bool, status : String, detail : String }
+    { settings : Settings, onSelect : Maybe msg, selected : Bool, status : String, detail : String }
 
 
-{-| Built-in language, English by default.
+{-| The settings of the application (`Klar.Settings`): the language of the built-in text and numbers, English by default.
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\c -> { c | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\c -> { c | settings = given })
 
 
 {-| Make the node a keyboard-accessible button that sends this message.
@@ -74,7 +75,7 @@ view : List (Attribute msg) -> Node id -> Html msg
 view attributes n =
     let
         c =
-            List.foldl (\(Attribute f) acc -> f acc) { locale = Locale.default, onSelect = Nothing, selected = False, status = "", detail = "" } attributes
+            List.foldl (\(Attribute f) acc -> f acc) { settings = Settings.default, onSelect = Nothing, selected = False, status = "", detail = "" } attributes
 
         tag =
             if c.onSelect == Nothing then
@@ -109,11 +110,11 @@ view attributes n =
         )
         [ Html.span [ Attr.class "klar-workflow-node__icon" ] [ Icon.view (Workflow.kindIcon n.kind) ]
         , Html.span [ Attr.class "klar-workflow-node__body" ]
-            [ Html.span [ Attr.class "klar-workflow-node__kind" ] [ Html.text (Workflow.kindLabel c.locale n.kind) ]
+            [ Html.span [ Attr.class "klar-workflow-node__kind" ] [ Html.text (Workflow.kindLabel (Settings.locale c.settings) n.kind) ]
             , Html.strong [] [ Html.text n.title ]
             , Html.span [ Attr.class "klar-workflow-node__detail" ]
                 [ Html.text
-                    (Locale.pick c.locale { en = "Role: ", nb = "Rolle: " }
+                    (Locale.pick (Settings.locale c.settings) { en = "Role: ", nb = "Rolle: " }
                         ++ (if n.kind == Workflow.human then
                                 n.approverRole
 

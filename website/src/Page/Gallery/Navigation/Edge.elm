@@ -189,7 +189,7 @@ section playground locale model =
                                 (List.concat
                                     [ Config.keep playground "SideNav" "entries" (SideNav.entries (longMenu playground))
                                     , Config.keep playground "SideNav" "current" (SideNav.current "b")
-                                    , Config.keep playground "SideNav" "locale" (SideNav.locale locale)
+                                    , Config.keep playground "SideNav" "settings" (SideNav.settings (Settings.withLocale locale Settings.default))
                                     , Config.keep playground "SideNav" "ariaLabel" (SideNav.ariaLabel "Menu with long names")
                                     ]
                                 )
@@ -205,7 +205,7 @@ section playground locale model =
             , code = Nothing
             }
             (Layout.container (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "maxWidth" (Layout.maxWidth 560), Config.keep playground "Layout" "alignStart" Layout.alignStart ]))
-                [ Stepper.view (Options.klarStepper playground (List.concat [ Config.keep playground "Stepper" "current" (Stepper.current 4), Config.keep playground "Stepper" "locale" (Stepper.locale locale) ])) manySteps ]
+                [ Stepper.view (Options.klarStepper playground (List.concat [ Config.keep playground "Stepper" "current" (Stepper.current 4), Config.keep playground "Stepper" "settings" (Stepper.settings (Settings.withLocale locale Settings.default)) ])) manySteps ]
             )
         , Doc.example
             { title = "Long values in the description list"

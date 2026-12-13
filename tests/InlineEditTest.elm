@@ -11,6 +11,7 @@ import Json.Encode as Encode exposing (Value)
 import Klar.InlineEdit as InlineEdit
 import Klar.Locale as Locale
 import Klar.Remote as Remote
+import Klar.Settings as Settings
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -439,7 +440,7 @@ announcementTests =
             \_ -> status customer |> Query.has [ Selector.class "klar-sr-only" ]
         , test "in Norwegian" <|
             \_ ->
-                InlineEdit.view Edit [ InlineEdit.locale Locale.nb ] (InlineEdit.saved saving)
+                InlineEdit.view Edit [ InlineEdit.settings (Settings.default |> Settings.withLocale Locale.nb) ] (InlineEdit.saved saving)
                     |> Query.fromHtml
                     |> Query.has [ Selector.text "Lagret" ]
         ]

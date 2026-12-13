@@ -10,6 +10,7 @@ import Klar.Button as Button
 import Klar.Checkbox as Checkbox
 import Klar.Icon as Icon
 import Klar.Internal as Internal
+import Klar.Settings as Settings
 import Klar.Table.Bulk exposing (viewBulkBar)
 import Klar.Table.ColumnLogic exposing (findColumn)
 import Klar.Table.DomIds exposing (triggerDomId)
@@ -148,7 +149,7 @@ viewSearch ctx =
             , TextInput.labelHidden
             , TextInput.search
             , TextInput.clearable
-            , TextInput.locale ctx.loc
+            , TextInput.settings (Settings.withLocale ctx.loc Settings.default)
             , TextInput.placeholder
                 (case ctx.config.searchPlaceholder of
                     Just value ->
@@ -204,7 +205,7 @@ viewFilterSummary ctx activeCount =
                                                     Html.li []
                                                         [ Tag.view
                                                             [ Tag.tone Theme.Primary
-                                                            , Tag.locale ctx.loc
+                                                            , Tag.settings (Settings.withLocale ctx.loc Settings.default)
                                                             , Tag.onRemove (ctx.toMsg (FilterCleared colId))
                                                             ]
                                                             (describeDraft ctx col draft)

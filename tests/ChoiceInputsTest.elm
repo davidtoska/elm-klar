@@ -16,6 +16,7 @@ import Klar.Internal.Choice as Choice
 import Klar.Locale as Locale
 import Klar.Radio as Radio
 import Klar.SegmentedControl as SegmentedControl
+import Klar.Settings as Settings
 import Klar.Slider as Slider
 import Klar.Switch as Switch
 import Klar.Theme exposing (Size(..))
@@ -613,7 +614,7 @@ sliderTests =
                     |> Query.has [ Selector.text "20 – 65\u{00A0}pcs" ]
         , test "the decimal separator follows the locale" <|
             \_ ->
-                Slider.view [ Slider.id "s", Slider.label "Weight", Slider.step 0.5, Slider.value 2.5, Slider.locale Locale.nb ]
+                Slider.view [ Slider.id "s", Slider.label "Weight", Slider.step 0.5, Slider.value 2.5, Slider.settings (Settings.withLocale Locale.nb Settings.default) ]
                     |> Query.fromHtml
                     |> Query.find [ Selector.tag "input" ]
                     |> Query.has [ aria "aria-valuetext" "2,5" ]

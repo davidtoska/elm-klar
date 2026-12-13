@@ -3,7 +3,7 @@ module Klar.QuantityInput exposing
     , Unit, unit
     , State, Msg, init, update, raw, selected, setValue, setUnit, touch, reset, value
     , Limits, between, atLeast, atMost
-    , Attribute, label, labelHidden, hint, error, errorMaybe, required, optionalText, limits, placeholder, disabled, readOnly, name, locale
+    , Attribute, label, labelHidden, hint, error, errorMaybe, required, optionalText, limits, placeholder, disabled, readOnly, name, settings
     )
 
 {-| A quantity with an application's own unit type, keeping exactly the number
@@ -71,7 +71,7 @@ unit; supply different attributes when different units have different bounds.
 
 # Attributes
 
-@docs Attribute, label, labelHidden, hint, error, errorMaybe, required, optionalText, limits, placeholder, disabled, readOnly, name, locale
+@docs Attribute, label, labelHidden, hint, error, errorMaybe, required, optionalText, limits, placeholder, disabled, readOnly, name, settings
 
 -}
 
@@ -86,6 +86,7 @@ import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.NumberInput as NumberInput
+import Klar.Settings as Settings exposing (Settings)
 
 
 {-| A unit with your own id, a human label and a compact symbol. Ids must be unique.
@@ -352,11 +353,11 @@ name text =
     Attribute (\c -> { c | name = Just text })
 
 
-{-| Numeric parsing and built-in error language. Defaults to English.
+{-| The settings of the application (`Klar.Settings`): the language of number parsing and the built-in error texts, English by default.
 -}
-locale : Locale -> Attribute msg
-locale value_ =
-    Attribute (\c -> { c | locale = value_ })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\c -> { c | locale = Settings.locale given })
 
 
 {-| Reads and validates using the current settings and unit catalogue. Returns

@@ -2,7 +2,7 @@ module Klar.LeaveGuard exposing
     ( Guard, init, initAt, setDirty, isDirty, dirtySources
     , request, Answer(..), onUrlChange, Change(..), dismiss
     , Msg, update, Decision, destination, savesFirst, follow, view, isOpen, pending
-    , Attribute, title, message, saveAndLeave, locale
+    , Attribute, title, message, saveAndLeave, settings
     )
 
 {-| Asks "Leave without saving?" when the user leaves a page with unsaved work: by a
@@ -389,7 +389,7 @@ example at the top.
 
 # Attributes
 
-@docs Attribute, title, message, saveAndLeave, locale
+@docs Attribute, title, message, saveAndLeave, settings
 
 -}
 
@@ -403,6 +403,7 @@ import Klar.Internal.Leave as Leave
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
+import Klar.Settings as Settings exposing (Settings)
 import Url exposing (Url)
 
 
@@ -948,12 +949,12 @@ saveAndLeave =
     Attribute (\config -> { config | save = True })
 
 
-{-| The language of the built-in text: the question, the sentence and the
+{-| The settings of the application (`Klar.Settings`), which give the language of the built-in text: the question, the sentence and the
 buttons. The default is [`Locale.default`](Klar-Locale#default), which is English.
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 
@@ -1019,7 +1020,7 @@ view toMsg attributes (Guard state) =
     in
     Modal.view (\inner -> toMsg (ModalMsg inner))
         [ Modal.small
-        , Modal.locale config.locale
+        , Modal.settings (Settings.default |> Settings.withLocale config.locale)
         , Modal.onRequestClose (toMsg StayPressed)
         , Modal.ariaDescribedBy (messageId state.id)
         , Modal.lastFocus

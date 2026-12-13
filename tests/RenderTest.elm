@@ -771,7 +771,7 @@ textInputTests =
             [ test "is there while there is text and the input can be changed" <|
                 \_ -> inside [ Selector.class "klar-input__clear" ] [ attr "aria-label" "Clear field" ] (TextInput.view [ TextInput.id "x", TextInput.value "a", TextInput.clearable, TextInput.onInput Changed ])
             , test "is named in the language of the input" <|
-                \_ -> inside [ Selector.class "klar-input__clear" ] [ attr "aria-label" "Tøm feltet" ] (TextInput.view [ TextInput.id "x", TextInput.value "a", TextInput.clearable, TextInput.onInput Changed, TextInput.locale Locale.nb ])
+                \_ -> inside [ Selector.class "klar-input__clear" ] [ attr "aria-label" "Tøm feltet" ] (TextInput.view [ TextInput.id "x", TextInput.value "a", TextInput.clearable, TextInput.onInput Changed, TextInput.settings (Settings.withLocale Locale.nb Settings.default) ])
             , test "is not in the tab order" <|
                 \_ -> inside [ Selector.class "klar-input__clear" ] [ Selector.attribute (Attr.tabindex -1), Selector.attribute (Attr.type_ "button") ] (TextInput.view [ TextInput.id "x", TextInput.value "a", TextInput.clearable, TextInput.onInput Changed ])
             , test "is not there without text" <|
@@ -1164,7 +1164,7 @@ tabsTests =
             \_ -> inside (tab 1) [ Selector.containing [ Selector.class "klar-tabs__count", Selector.text "12" ] ] (page [] start)
         , test "a count is grouped the way the language writes numbers" <|
             \_ ->
-                Tabs.view TabsMsg [ Tabs.locale Locale.nb, Tabs.tabs [ Tabs.tab OverviewTab "Notes" |> Tabs.withCount 12345 ] ] start
+                Tabs.view TabsMsg [ Tabs.settings (Settings.withLocale Locale.nb Settings.default), Tabs.tabs [ Tabs.tab OverviewTab "Notes" |> Tabs.withCount 12345 ] ] start
                     |> inside (tab 0) [ Selector.containing [ Selector.class "klar-tabs__count", Selector.text "12\u{00A0}345" ] ]
         , test "an icon" <|
             \_ -> inside (tab 2) [ Selector.containing [ Selector.class "klar-icon--paperclip" ] ] (page [] start)
@@ -1274,7 +1274,7 @@ paginationTests =
             \_ -> inside [ Selector.class "klar-pagination__summary" ] [ Selector.text "126–150 of 3,000" ] (pages [] middle)
         , test "in Norwegian" <|
             \_ ->
-                pages [ Pagination.locale Locale.nb ] middle
+                pages [ Pagination.settings (Settings.default |> Settings.withLocale Locale.nb) ] middle
                     |> Expect.all
                         [ inside [ Selector.class "klar-pagination__summary" ] [ Selector.text "126–150 av 3\u{00A0}000" ]
                         , rootHas [ attr "aria-label" "Sidenavigering" ]

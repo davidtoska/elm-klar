@@ -25,7 +25,7 @@ onRemove : msg -> Attribute msg
 removeId : String -> Attribute msg
 removeLabel : String -> Attribute msg
 nextFocus : { removed : a, tags : List a, toId : a -> String, otherwise : String } -> String
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -204,12 +204,11 @@ values the first one is taken as the removed one.
             NoOp
         )
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text, which is the accessible name and the
-tooltip of the remove button ("Remove Warehouse A" in English). The default is
-`Locale.default`, which is English.
+The settings of the application (`Klar.Settings`), which give the language of the built-in text, which is the accessible name and the
+tooltip of the remove button ("Remove Warehouse A" in English). English by default.

@@ -320,7 +320,7 @@ shell playground locale model =
                                     , Config.keep playground "SideNav" "current" (SideNav.current model.page)
                                     , Config.keep playground "SideNav" "collapsed" (SideNav.collapsed model.collapsed)
                                     , Config.keep playground "SideNav" "onSelect" (SideNav.onSelect PageSelected)
-                                    , Config.keep playground "SideNav" "locale" (SideNav.locale locale)
+                                    , Config.keep playground "SideNav" "settings" (SideNav.settings (Settings.withLocale locale Settings.default))
                                     ]
                                 )
                             )
@@ -613,7 +613,7 @@ sideNavSection playground locale model =
                                 [ Config.keep playground "SideNav" "entries" (SideNav.entries (Demo.menu playground))
                                 , Config.keep playground "SideNav" "current" (SideNav.current model.navPage)
                                 , Config.keep playground "SideNav" "onSelect" (SideNav.onSelect LinkSelected)
-                                , Config.keep playground "SideNav" "locale" (SideNav.locale locale)
+                                , Config.keep playground "SideNav" "settings" (SideNav.settings (Settings.withLocale locale Settings.default))
                                 , Config.keep playground "SideNav" "ariaLabel" (SideNav.ariaLabel "Expanded menu")
                                 ]
                             )
@@ -629,7 +629,7 @@ sideNavSection playground locale model =
                                 , Config.keep playground "SideNav" "current" (SideNav.current model.navPage)
                                 , Config.keep playground "SideNav" "collapsed" (SideNav.collapsed True)
                                 , Config.keep playground "SideNav" "onSelect" (SideNav.onSelect LinkSelected)
-                                , Config.keep playground "SideNav" "locale" (SideNav.locale locale)
+                                , Config.keep playground "SideNav" "settings" (SideNav.settings (Settings.withLocale locale Settings.default))
                                 , Config.keep playground "SideNav" "ariaLabel" (SideNav.ariaLabel "Collapsed menu")
                                 ]
                             )

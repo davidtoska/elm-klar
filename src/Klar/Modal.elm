@@ -6,7 +6,7 @@ module Klar.Modal exposing
     , small, medium, large, size, fullHeight
     , static, busy, onRequestClose
     , lastFocus, closeButtonId
-    , locale
+    , settings
     )
 
 {-| A dialog on top of the page, for work that needs the user's full attention:
@@ -187,7 +187,7 @@ overlays. Focus returns to the button that opened it, inside the lower dialog.
 
 # Texts
 
-@docs locale
+@docs settings
 
 -}
 
@@ -204,6 +204,7 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.Modal.Config as Config exposing (Config, Role(..), Side(..))
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Overlay.Focus as Focus
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme exposing (Size(..))
 import Task
 
@@ -593,13 +594,13 @@ lastFocus value =
     Config.Attribute (\config -> { config | lastFocus = Just value })
 
 
-{-| The language of the built-in text, which is the label of the close button
+{-| The settings of the application (`Klar.Settings`), which give the language of the built-in text, which is the label of the close button
 ("Close" by default). The default language is
 [`Locale.default`](Klar-Locale#default), which is English.
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Config.Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Config.Attribute (\config -> { config | locale = Settings.locale given })
 
 
 

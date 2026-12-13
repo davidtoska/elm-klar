@@ -309,7 +309,7 @@ view toMsg attributes data state =
             Html.li []
                 [ case Link.external s.url of
                     Just target ->
-                        Link.view [ Link.locale c.locale ] target s.label
+                        Link.view [ Link.settings (Settings.default |> Settings.withLocale c.locale) ] target s.label
 
                     Nothing ->
                         Html.span [] [ Html.text (s.label ++ " · " ++ s.url) ]

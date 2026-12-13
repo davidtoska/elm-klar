@@ -38,7 +38,7 @@ maxHeight : Int -> Attribute msg
 maxDepth : Int -> Attribute msg
 maxItems : Int -> Attribute msg
 maxStringLength : Int -> Attribute msg
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -333,12 +333,12 @@ by "Show all": a click on it, or Enter on the row, shows the whole string. The
 tooltip has the start of the whole string (at most 4000 characters). The default
 is 140, and the value is kept between 10 and 5000.
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text: the toolbar buttons, the "Show N more"
+The settings of the application (`Klar.Settings`), which give the language of the built-in text: the toolbar buttons, the "Show N more"
 row, the counts of keys and items, and the messages. The default is
 `Locale.default`, which is English.

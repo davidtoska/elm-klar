@@ -11,6 +11,7 @@ import Klar.InlineEdit as InlineEdit
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote
+import Klar.Settings as Settings
 import Klar.Switch as Switch
 import Klar.TagInput as TagInput
 import Klar.Text as Text
@@ -259,7 +260,7 @@ TagInput.values model.labels -- List String"""
                             , Config.keep playground "TagInput" "placeholder" (TagInput.placeholder "Type and press Enter")
                             , Config.keep playground "TagInput" "maxTags" (TagInput.maxTags 6)
                             , Config.keep playground "TagInput" "validate" (TagInput.validate (Validate.run lang (Validate.minLength 2)))
-                            , Config.keep playground "TagInput" "locale" (TagInput.locale lang)
+                            , Config.keep playground "TagInput" "settings" (TagInput.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )
@@ -280,7 +281,7 @@ TagInput.values model.labels -- List String"""
                         (List.concat
                             [ Config.keep playground "TagInput" "label" (TagInput.label "Handling notes")
                             , Config.keep playground "TagInput" "hint" (TagInput.hint "Long tags fit by wrapping to the next line.")
-                            , Config.keep playground "TagInput" "locale" (TagInput.locale lang)
+                            , Config.keep playground "TagInput" "settings" (TagInput.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )
@@ -290,7 +291,7 @@ TagInput.values model.labels -- List String"""
                         (List.concat
                             [ Config.keep playground "TagInput" "label" (TagInput.label "Disabled")
                             , Config.keep playground "TagInput" "disabled" (TagInput.disabled True)
-                            , Config.keep playground "TagInput" "locale" (TagInput.locale lang)
+                            , Config.keep playground "TagInput" "settings" (TagInput.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )
@@ -300,7 +301,7 @@ TagInput.values model.labels -- List String"""
                         (List.concat
                             [ Config.keep playground "TagInput" "label" (TagInput.label "Read-only")
                             , Config.keep playground "TagInput" "readOnly" (TagInput.readOnly True)
-                            , Config.keep playground "TagInput" "locale" (TagInput.locale lang)
+                            , Config.keep playground "TagInput" "settings" (TagInput.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )
@@ -321,7 +322,7 @@ TagInput.values model.labels -- List String"""
                                         Nothing
                                     )
                                 )
-                            , Config.keep playground "TagInput" "locale" (TagInput.locale lang)
+                            , Config.keep playground "TagInput" "settings" (TagInput.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )
@@ -346,7 +347,7 @@ TagInput.values model.labels -- List String"""
                         , Config.keep playground "TagInput" "hint" (TagInput.hint "Comma or semicolon ends a code. Enter adds it too.")
                         , Config.keep playground "TagInput" "delimiters" (TagInput.delimiters [ ',', ';' ])
                         , Config.keep playground "TagInput" "keepDraftOnBlur" TagInput.keepDraftOnBlur
-                        , Config.keep playground "TagInput" "locale" (TagInput.locale lang)
+                        , Config.keep playground "TagInput" "settings" (TagInput.settings (Settings.withLocale lang Settings.default))
                         ]
                     )
                 )
@@ -391,7 +392,7 @@ FileDrop.values model.attachments -- List FileInfo, only the accepted ones"""
                             , Config.keep playground "FileDrop" "accept" (FileDrop.accept [ ".pdf", "image/*" ])
                             , Config.keep playground "FileDrop" "maxSize" (FileDrop.maxSize 5000000)
                             , Config.keep playground "FileDrop" "maxFiles" (FileDrop.maxFiles 3)
-                            , Config.keep playground "FileDrop" "locale" (FileDrop.locale lang)
+                            , Config.keep playground "FileDrop" "settings" (FileDrop.settings (Settings.default |> Settings.withLocale lang))
                             ]
                         )
                     )
@@ -419,7 +420,7 @@ FileDrop.values model.attachments -- List FileInfo, only the accepted ones"""
                             , Config.keep playground "FileDrop" "accept" (FileDrop.accept [ "image/*" ])
                             , Config.keep playground "FileDrop" "maxSize" (FileDrop.maxSize 2000000)
                             , Config.keep playground "FileDrop" "compact" FileDrop.compact
-                            , Config.keep playground "FileDrop" "locale" (FileDrop.locale lang)
+                            , Config.keep playground "FileDrop" "settings" (FileDrop.settings (Settings.default |> Settings.withLocale lang))
                             ]
                         )
                     )
@@ -429,7 +430,7 @@ FileDrop.values model.attachments -- List FileInfo, only the accepted ones"""
                         (List.concat
                             [ Config.keep playground "FileDrop" "label" (FileDrop.label "Disabled")
                             , Config.keep playground "FileDrop" "disabled" (FileDrop.disabled True)
-                            , Config.keep playground "FileDrop" "locale" (FileDrop.locale lang)
+                            , Config.keep playground "FileDrop" "settings" (FileDrop.settings (Settings.default |> Settings.withLocale lang))
                             ]
                         )
                     )
@@ -451,7 +452,7 @@ FileDrop.values model.attachments -- List FileInfo, only the accepted ones"""
                                     )
                                 )
                             , Config.keep playground "FileDrop" "accept" (FileDrop.accept [ ".pdf" ])
-                            , Config.keep playground "FileDrop" "locale" (FileDrop.locale lang)
+                            , Config.keep playground "FileDrop" "settings" (FileDrop.settings (Settings.default |> Settings.withLocale lang))
                             ]
                         )
                     )
@@ -493,7 +494,7 @@ inlineEdits playground lang model =
                                 [ Config.keep playground "InlineEdit" "ariaLabel" (InlineEdit.ariaLabel "Contact")
                                 , Config.keep playground "InlineEdit" "validate" (InlineEdit.validate (Validate.run lang (Validate.all [ Validate.required, Validate.maxLength 30 ])))
                                 , Config.keep playground "InlineEdit" "maxLength" (InlineEdit.maxLength 40)
-                                , Config.keep playground "InlineEdit" "locale" (InlineEdit.locale lang)
+                                , Config.keep playground "InlineEdit" "settings" (InlineEdit.settings (Settings.default |> Settings.withLocale lang))
                                 ]
                             )
                         )
@@ -507,7 +508,7 @@ inlineEdits playground lang model =
                                 [ Config.keep playground "InlineEdit" "ariaLabel" (InlineEdit.ariaLabel "Reference")
                                 , Config.keep playground "InlineEdit" "emptyText" (InlineEdit.emptyText "Add reference")
                                 , Config.keep playground "InlineEdit" "placeholder" (InlineEdit.placeholder "For example PO-2041")
-                                , Config.keep playground "InlineEdit" "locale" (InlineEdit.locale lang)
+                                , Config.keep playground "InlineEdit" "settings" (InlineEdit.settings (Settings.default |> Settings.withLocale lang))
                                 ]
                             )
                         )
@@ -521,7 +522,7 @@ inlineEdits playground lang model =
                                 [ Config.keep playground "InlineEdit" "ariaLabel" (InlineEdit.ariaLabel "Delivery note")
                                 , Config.keep playground "InlineEdit" "multiline" InlineEdit.multiline
                                 , Config.keep playground "InlineEdit" "emptyText" (InlineEdit.emptyText "Add a delivery note (Enter is a new line, Ctrl+Enter saves)")
-                                , Config.keep playground "InlineEdit" "locale" (InlineEdit.locale lang)
+                                , Config.keep playground "InlineEdit" "settings" (InlineEdit.settings (Settings.default |> Settings.withLocale lang))
                                 ]
                             )
                         )
@@ -534,7 +535,7 @@ inlineEdits playground lang model =
                             (List.concat
                                 [ Config.keep playground "InlineEdit" "ariaLabel" (InlineEdit.ariaLabel "Warehouse")
                                 , Config.keep playground "InlineEdit" "disabled" (InlineEdit.disabled True)
-                                , Config.keep playground "InlineEdit" "locale" (InlineEdit.locale lang)
+                                , Config.keep playground "InlineEdit" "settings" (InlineEdit.settings (Settings.default |> Settings.withLocale lang))
                                 ]
                             )
                         )
@@ -547,7 +548,7 @@ inlineEdits playground lang model =
                             , Config.keep playground "Switch" "id" (Switch.id "inline-fails")
                             , Config.keep playground "Switch" "checked" (Switch.checked model.inlineFails)
                             , Config.keep playground "Switch" "onCheck" (Switch.onCheck InlineFailsToggled)
-                            , Config.keep playground "Switch" "locale" (Switch.locale lang)
+                            , Config.keep playground "Switch" "settings" (Switch.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )
@@ -565,7 +566,7 @@ inlineEdits playground lang model =
                     (Options.klarInlineEdit playground
                         (List.concat
                             [ Config.keep playground "InlineEdit" "ariaLabel" (InlineEdit.ariaLabel "Note")
-                            , Config.keep playground "InlineEdit" "locale" (InlineEdit.locale lang)
+                            , Config.keep playground "InlineEdit" "settings" (InlineEdit.settings (Settings.default |> Settings.withLocale lang))
                             ]
                         )
                     )

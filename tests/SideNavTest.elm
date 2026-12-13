@@ -11,6 +11,7 @@ import Html.Attributes as Attr
 import Json.Encode as Encode
 import Klar.Ids as Ids
 import Klar.Locale as Locale
+import Klar.Settings as Settings
 import Klar.SideNav as SideNav
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
@@ -147,7 +148,7 @@ suite =
             [ test "a count above 99 reads 99+, with the number in the tooltip in the language of the menu" <|
                 \_ ->
                     SideNav.view identity
-                        [ SideNav.locale Locale.nb
+                        [ SideNav.settings (Settings.withLocale Locale.nb Settings.default)
                         , SideNav.entries [ SideNav.item Ids.string { key = "orders", label = "Orders", href = "#/orders" } |> SideNav.withCount 12345 ]
                         ]
                         closed

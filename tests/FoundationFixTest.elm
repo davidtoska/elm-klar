@@ -451,7 +451,7 @@ jsonScrollTests =
                         ]
         , test "and in Norwegian" <|
             \_ ->
-                viewer [ JsonViewer.toolbar, JsonViewer.locale Locale.nb ]
+                viewer [ JsonViewer.toolbar, JsonViewer.settings (Settings.default |> Settings.withLocale Locale.nb) ]
                     |> Expect.all
                         [ howMany [ Selector.text "Utvid alle" ] 1
                         , howMany [ Selector.text "Skjul alle" ] 1

@@ -11,6 +11,7 @@ import Html.Events as Events
 import Json.Encode as Encode
 import Klar.Locale as Locale
 import Klar.Markdown as Markdown
+import Klar.Settings as Settings
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -523,7 +524,7 @@ documentTests =
         , describe "in Norwegian"
             [ test "the labels" <|
                 \_ ->
-                    query [ Markdown.locale Locale.nb ] "```python\nx\n```\n\n| a |\n|---|\n| 1 |\n\n![alt](/a.png) ![](/b.png)"
+                    query [ Markdown.settings (Settings.default |> Settings.withLocale Locale.nb) ] "```python\nx\n```\n\n| a |\n|---|\n| 1 |\n\n![alt](/a.png) ![](/b.png)"
                         |> Expect.all
                             [ Query.has [ Selector.attribute (Attr.attribute "aria-label" "Kode: python") ]
                             , Query.has [ Selector.attribute (Attr.attribute "aria-label" "Tabell") ]
@@ -532,7 +533,7 @@ documentTests =
                             ]
             , test "the notice" <|
                 \_ ->
-                    query [ Markdown.locale Locale.nb ] (String.repeat 150000 "a")
+                    query [ Markdown.settings (Settings.default |> Settings.withLocale Locale.nb) ] (String.repeat 150000 "a")
                         |> Query.has [ Selector.text "Bare de første 100\u{00A0}000 av 150\u{00A0}000 tegnene vises." ]
             ]
         ]

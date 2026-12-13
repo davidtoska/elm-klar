@@ -7,7 +7,7 @@ module Klar.FileDrop exposing
     , accept, maxSize, maxFiles, multiple
     , label, labelHidden, hint, error, errorMaybe, required, optionalText
     , compact, disabled
-    , locale
+    , settings
     )
 
 {-| Choose files by dropping them on a zone or with a "Choose files" button.
@@ -106,7 +106,7 @@ wrapper, also when there is no `label` or `error` to draw, so it stays where it
 is when the application shows an error.
 
 The built-in texts (the button, the drop zone, the rules and the messages) and
-the file sizes follow `locale`.
+the file sizes follow `settings`.
 
 
 # View
@@ -151,7 +151,7 @@ the file sizes follow `locale`.
 
 # Language
 
-@docs locale
+@docs settings
 
 -}
 
@@ -169,6 +169,7 @@ import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 
 
 
@@ -945,7 +946,7 @@ disabled value =
     Attribute (\config -> { config | disabled = value })
 
 
-{-| The language of the built-in text: the button and the drop zone ("Choose
+{-| The settings of the application (`Klar.Settings`), which give the language of the built-in text: the button and the drop zone ("Choose
 files", "Drag and drop files here", "or"), the text built from the rules, the
 messages of refused files ("File type not allowed", "File is too large (max
 5.0 MB)", "Too many files (max 3)", "File already added"), the names of the
@@ -953,9 +954,9 @@ remove buttons and of the list ("Selected files"), and the format of the file
 sizes. Default `Locale.default`, which is English. Texts you pass in yourself are
 shown as they are.
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 

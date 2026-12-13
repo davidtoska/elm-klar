@@ -1509,7 +1509,7 @@ viewControl toMsg config field t env (State state) =
                 Labelled opt ->
                     Html.span [ Internal.cls [ "klar-select__chip" ] ]
                         [ Tag.view
-                            ([ Tag.size tagSize, Tag.locale config.locale ]
+                            ([ Tag.size tagSize, Tag.settings config.settings ]
                                 ++ chipMark opt
                                 ++ (if interactive then
                                         [ Tag.onRemove (toMsg (Remove opt)) ]
@@ -1525,11 +1525,11 @@ viewControl toMsg config field t env (State state) =
                     -- no label to name a remove button after: the chip is only a
                     -- place holder until the options arrive
                     Html.span [ Internal.cls [ "klar-select__chip", "klar-select__chip--unknown" ] ]
-                        [ Tag.view [ Tag.size tagSize, Tag.outline, Tag.locale config.locale ] (chipText t item) ]
+                        [ Tag.view [ Tag.size tagSize, Tag.outline, Tag.settings config.settings ] (chipText t item) ]
 
                 Unlisted ->
                     Html.span [ Internal.cls [ "klar-select__chip", "klar-select__chip--unknown" ] ]
-                        [ Tag.view [ Tag.size tagSize, Tag.outline, Tag.locale config.locale ] (chipText t item) ]
+                        [ Tag.view [ Tag.size tagSize, Tag.outline, Tag.settings config.settings ] (chipText t item) ]
 
         more =
             if hiddenCount > 0 then

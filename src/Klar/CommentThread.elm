@@ -512,7 +512,7 @@ view toMsg attributes data ((State state) as original) =
                                 Html.p [ Internal.cls [ "klar-comment-thread__removed" ] ] [ Html.text (pick "This comment was removed" "Denne kommentaren er fjernet") ]
 
                               else
-                                Markdown.view [ Markdown.locale c.locale, Markdown.idPrefix (domId ++ "-md-"), Markdown.headingOffset 2 ] item.body
+                                Markdown.view [ Markdown.settings (Settings.default |> Settings.withLocale c.locale), Markdown.idPrefix (domId ++ "-md-"), Markdown.headingOffset 2 ] item.body
                             , Html.div [ Internal.cls [ "klar-comment-thread__actions" ] ]
                                 (if placed.link == Structure.Duplicate then
                                     []
@@ -595,7 +595,7 @@ view toMsg attributes data ((State state) as original) =
                                 , TextArea.onInput (Draft >> toMsg)
                                 , TextArea.minRows 3
                                 , TextArea.maxRows 10
-                                , TextArea.locale c.locale
+                                , TextArea.settings (Settings.withLocale c.locale Settings.default)
                                 , TextArea.errorMaybe
                                     (if excessive then
                                         Just (pick "Comment exceeds the character limit" "Kommentaren overskrider tegngrensen")
@@ -613,7 +613,7 @@ view toMsg attributes data ((State state) as original) =
                                 Html.text (pick "Nothing to preview" "Ingenting å forhåndsvise")
 
                               else
-                                Markdown.view [ Markdown.locale c.locale, Markdown.idPrefix (state.id ++ "-preview-md-"), Markdown.headingOffset 2 ] state.draft
+                                Markdown.view [ Markdown.settings (Settings.default |> Settings.withLocale c.locale), Markdown.idPrefix (state.id ++ "-preview-md-"), Markdown.headingOffset 2 ] state.draft
                             ]
                         , Html.div [ Internal.cls [ "klar-comment-thread__footer" ] ]
                             [ Html.span

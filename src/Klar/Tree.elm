@@ -2224,7 +2224,7 @@ render toMsg config s data =
                         , TextInput.placeholder (Maybe.withDefault t.filterPlaceholder config.filterPlaceholder)
                         , TextInput.value s.query
                         , TextInput.onInput (\text -> toMsg (QueryChanged text))
-                        , TextInput.locale config.locale
+                        , TextInput.settings (Settings.withLocale config.locale Settings.default)
                         ]
                     ]
 
@@ -2307,7 +2307,7 @@ render toMsg config s data =
                             (List.filterMap identity
                                 [ Just ErrorState.compact
                                 , Just ErrorStateSetup.silent
-                                , Just (ErrorState.locale config.locale)
+                                , Just (ErrorState.settings (Settings.default |> Settings.withLocale config.locale))
                                 , Maybe.map ErrorState.onRetry config.onRetry
                                 ]
                             )

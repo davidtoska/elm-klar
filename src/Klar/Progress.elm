@@ -1,7 +1,7 @@
 module Klar.Progress exposing
     ( view, ring
     , Attribute, value, outOf, indeterminate
-    , label, ariaLabel, showValue, valueText, locale
+    , label, ariaLabel, showValue, valueText, settings
     , tone, size, striped, segments
     )
 
@@ -63,7 +63,7 @@ measure, a [Klar.Spinner](Klar-Spinner) is the lighter choice.
 
 # Text and accessibility
 
-@docs label, ariaLabel, showValue, valueText, locale
+@docs label, ariaLabel, showValue, valueText, settings
 
 
 # Look
@@ -77,6 +77,7 @@ import Html.Attributes as Attr
 import Klar.Format as Format
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme exposing (Size(..), Tone(..))
 
 
@@ -248,13 +249,13 @@ segments n =
     Attribute (\config -> { config | segments = Just (clamp 2 40 n) })
 
 
-{-| The language of the built-in text: the word "of" in the text of `outOf`, the
-accessible name "Progress", and the number format ("62%" in English). The
-default is `Locale.default`, which is English.
+{-| The settings of the application (`Klar.Settings`), which give the language of the built-in text: the word "of" in the text of `outOf`, the
+accessible name "Progress", and the number format ("62%" in English). English
+by default.
 -}
-locale : Locale -> Attribute
-locale value_ =
-    Attribute (\config -> { config | locale = value_ })
+settings : Settings -> Attribute
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 
@@ -350,7 +351,7 @@ view attributes =
 
 {-| A circular ring with the value in the middle, for dashboards and other tight
 spaces. It uses `value`, `outOf`, `valueText`, `indeterminate`, `tone`, `size`,
-`label`, `ariaLabel` and `locale`.
+`label`, `ariaLabel` and `settings`.
 -}
 ring : List Attribute -> Html msg
 ring attributes =

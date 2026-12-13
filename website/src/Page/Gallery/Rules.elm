@@ -846,7 +846,7 @@ viewDialog playground locale model =
         (Options.klarModal playground
             (List.concat
                 [ Config.keep playground "Modal" "subtitle" (Modal.subtitle "Orders to review this week")
-                , Config.keep playground "Modal" "locale" (Modal.locale locale)
+                , Config.keep playground "Modal" "settings" (Modal.settings (Settings.default |> Settings.withLocale locale))
                 , Config.keep playground
                     "Modal"
                     "footer"
@@ -899,7 +899,7 @@ viewBench playground options bench =
                         (List.concat
                             [ Config.keep playground "SavedViews" "currentRule" (SavedViews.currentRule bench.rule)
                             , Config.keep playground "SavedViews" "size" (SavedViews.size Theme.Small)
-                            , Config.keep playground "SavedViews" "locale" (SavedViews.locale options.locale)
+                            , Config.keep playground "SavedViews" "settings" (SavedViews.settings (Settings.withLocale options.locale Settings.default))
                             ]
                         )
                     )
@@ -1380,7 +1380,7 @@ savedViews playground locale model =
                     (Options.klarSavedViews playground
                         (List.concat
                             [ Config.keep playground "SavedViews" "currentRule" (SavedViews.currentRule (FilterBar.rule model.quick))
-                            , Config.keep playground "SavedViews" "locale" (SavedViews.locale locale)
+                            , Config.keep playground "SavedViews" "settings" (SavedViews.settings (Settings.withLocale locale Settings.default))
                             ]
                         )
                     )

@@ -18,6 +18,7 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Search as Search
+import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.Tag as Tag
 import Klar.Text as Text
@@ -444,7 +445,7 @@ Layout.row [ Layout.gap 4 ]
                             , Config.keep playground "TextInput" "labelHidden" TextInput.labelHidden
                             , Config.keep playground "TextInput" "search" TextInput.search
                             , Config.keep playground "TextInput" "clearable" TextInput.clearable
-                            , Config.keep playground "TextInput" "locale" (TextInput.locale locale)
+                            , Config.keep playground "TextInput" "settings" (TextInput.settings (Settings.withLocale locale Settings.default))
                             , Config.keep playground "TextInput" "placeholder" (TextInput.placeholder "Search icons, for example \"arrow\" ...")
                             , Config.keep playground "TextInput" "value" (TextInput.value query)
                             , Config.keep playground "TextInput" "onInput" (TextInput.onInput IconQueryChanged)

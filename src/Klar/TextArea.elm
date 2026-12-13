@@ -5,7 +5,7 @@ module Klar.TextArea exposing
     , rows, minRows, maxRows, noResize
     , maxLength, placeholder, size
     , disabled, readOnly, autofocus, verbatim, autocomplete, name
-    , locale
+    , settings
     )
 
 {-| A multi-line text field with a label, a hint and an error message.
@@ -66,7 +66,7 @@ the application shows an error while the user is typing. The wrapper of a text
 area with nothing to draw adds no space and no width of its own.
 
 The only built-in text is what the counter tells screen readers ("12 of 500
-characters"); `locale` changes its language.
+characters"); `settings` changes its language.
 
 
 # View
@@ -101,7 +101,7 @@ characters"); `locale` changes its language.
 
 # Language
 
-@docs locale
+@docs settings
 
 -}
 
@@ -115,6 +115,7 @@ import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Internal.TextField as TextField
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme exposing (Size(..))
 
 
@@ -426,13 +427,12 @@ name value_ =
     Attribute (\config -> { config | name = Just value_ })
 
 
-{-| The language of the built-in text, which here is what the counter tells
-screen readers ("12 of 500 characters" in English). Default `Locale.default`,
-which is English. Texts you pass in yourself are shown as they are.
+{-| The settings of the application (`Klar.Settings`), which give the language of the built-in text, which here is what the counter tells
+screen readers ("12 of 500 characters" in English). English by default. Texts you pass in yourself are shown as they are.
 -}
-locale : Locale -> Attribute msg
-locale value_ =
-    Attribute (\config -> { config | locale = value_ })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 

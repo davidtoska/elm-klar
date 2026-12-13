@@ -41,7 +41,6 @@ icon : Icon.Icon -> Attribute msg
 loading : Bool -> Attribute msg
 disabled : Bool -> Attribute msg
 menuLabel : String -> Attribute msg
-locale : Locale.Locale -> Attribute msg
 settings : Settings.Settings -> Attribute msg
 ```
 
@@ -114,7 +113,7 @@ items go away while the menu is open, the empty menu stays until it is closed,
 and focus then goes to the main part. The look (`primary`, `secondary`, `ghost`,
 `danger`, the sizes) is the look of a [Klar.Button](Klar.Button.md), and the same for
 both parts. Each split button needs a `State` and an id of its own. The built-in
-text ("More options for") follows `locale`.
+text ("More options for") follows `settings`.
 
 A dialog opened from the main part or from an item names its opener, so that
 focus goes back there when it closes: `mainId` for the main part, `triggerId`
@@ -342,16 +341,7 @@ menuLabel : String -> Attribute msg
 
 The accessible name of the arrow, which has no text. The default is "More
 options for" and the text of the main part ("More options for Save"), in the
-language of `locale`. Set it when the default does not fit, for example "Save options".
-
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute msg
-```
-
-The language of the built-in text, the accessible name of the arrow. The
-default is `Locale.default`, which is `Locale.en`.
+language of `settings`. Set it when the default does not fit, for example "Save options".
 
 ### `settings`
 
@@ -359,7 +349,8 @@ default is `Locale.default`, which is `Locale.en`.
 settings : Settings.Settings -> Attribute msg
 ```
 
-The settings of the application (`Klar.Settings`): the keyboard that the
+The settings of the application (`Klar.Settings`): the language of the built-in
+text (the accessible name of the arrow) and the keyboard that the
 shortcuts of the menu items (`Menu.withShortcut`) are drawn and announced for
 (`Settings.withPlatform`: a PC by default, with Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).
 

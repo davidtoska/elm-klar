@@ -56,7 +56,7 @@ lastFocus : String -> Attribute msg
 closeButtonId : State -> String
 
 -- Texts
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -498,12 +498,12 @@ overlays. Focus returns to the button that opened it, inside the lower dialog.
 
 ## Texts
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text, which is the label of the close button
+The settings of the application (`Klar.Settings`), which give the language of the built-in text, which is the label of the close button
 ("Close" by default). The default language is
 [`Locale.default`](Klar.Locale.md#default), which is English.

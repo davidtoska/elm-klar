@@ -56,7 +56,7 @@ optionalText : String -> Attribute msg
 -- Look and behavior
 placeholder : String -> Attribute msg
 size : Theme.Size -> Attribute msg
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 disabled : Bool -> Attribute msg
 readOnly : Bool -> Attribute msg
 clearable : Attribute msg
@@ -138,7 +138,7 @@ enclosing [Klar.Modal](Klar.Modal.md). It is placed like the calendar of
 [Klar.DatePicker](Klar.DatePicker.md): CSS anchor positioning keeps it from being
 clipped by a scrolling parent, and without it such a parent can clip it. The
 built-in text (placeholder, button label and error messages) comes from
-`locale`; the default is English. To work with the chosen time, `toString`,
+`settings`; the default is English. To work with the chosen time, `toString`,
 `toMinutes` and `fromMinutes` convert between a `Time` and text or minutes.
 
 ## View
@@ -522,15 +522,15 @@ size : Theme.Size -> Attribute msg
 The size of the field, a `Size` from [Klar.Theme](Klar.Theme.md).
 Default: `Medium`.
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text: placeholder, button and list labels, the
+The settings of the application (`Klar.Settings`), which give the language of the built-in text: placeholder, button and list labels, the
 "No times to choose" notice and the error messages. The time format is always
-24-hour `hh:mm`. The default is `Locale.default`, which is English; see
+24-hour `hh:mm`. English by default; see
 [Klar.Locale](Klar.Locale.md).
 
 ### `disabled`

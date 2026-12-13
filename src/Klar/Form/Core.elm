@@ -1189,7 +1189,7 @@ controlProblem : Locale -> Slot -> Maybe String
 controlProblem locale slot =
     case slot of
         SNumber state ->
-            NumberInput.problem [ NumberInput.locale locale ] state
+            NumberInput.problem [ NumberInput.settings (Settings.default |> Settings.withLocale locale) ] state
 
         SDate state ->
             DatePicker.problem [ DatePicker.settings (Settings.withLocale locale Settings.default) ] state
@@ -1198,10 +1198,10 @@ controlProblem locale slot =
             DateRangePicker.problem [ DateRangePicker.settings (Settings.withLocale locale Settings.default) ] state
 
         SMoney state ->
-            MoneyInput.problem [ MoneyInput.locale locale, MoneyInput.allowNegative ] state
+            MoneyInput.problem [ MoneyInput.settings (Settings.default |> Settings.withLocale locale), MoneyInput.allowNegative ] state
 
         SMasked state ->
-            MaskedInput.problem [ MaskedInput.locale locale ] (MaskedInput.touch state)
+            MaskedInput.problem [ MaskedInput.settings (Settings.default |> Settings.withLocale locale) ] (MaskedInput.touch state)
 
         _ ->
             Nothing
@@ -3958,7 +3958,7 @@ textInput ((View view) as bound) field attributes =
                 (attributes
                     ++ declaredAttributes def TextInput.hint TextInput.required
                     ++ locking bound TextInput.readOnly
-                    ++ [ TextInput.locale view.locale
+                    ++ [ TextInput.settings (Settings.withLocale view.locale Settings.default)
                        , TextInput.id def.key
                        , TextInput.label def.label
                        , TextInput.errorMaybe (problemOf bound def)
@@ -3980,7 +3980,7 @@ textArea ((View view) as bound) field attributes =
                 (attributes
                     ++ declaredAttributes def TextArea.hint TextArea.required
                     ++ locking bound TextArea.readOnly
-                    ++ [ TextArea.locale view.locale
+                    ++ [ TextArea.settings (Settings.withLocale view.locale Settings.default)
                        , TextArea.id def.key
                        , TextArea.label def.label
                        , TextArea.errorMaybe (problemOf bound def)
@@ -4002,7 +4002,7 @@ numberInput ((View view) as bound) field attributes =
                 (attributes
                     ++ declaredAttributes def NumberInput.hint NumberInput.required
                     ++ locking bound NumberInput.readOnly
-                    ++ [ NumberInput.locale view.locale
+                    ++ [ NumberInput.settings (Settings.default |> Settings.withLocale view.locale)
                        , NumberInput.label def.label
                        , NumberInput.errorMaybe (problemOf bound def)
                        ]
@@ -4110,7 +4110,7 @@ markdownEditor ((View view) as bound) field attributes =
                 (attributes
                     ++ declaredAttributes def MarkdownEditor.hint MarkdownEditor.required
                     ++ locking bound MarkdownEditor.readOnly
-                    ++ [ MarkdownEditor.locale view.locale
+                    ++ [ MarkdownEditor.settings (Settings.default |> Settings.withLocale view.locale)
                        , MarkdownEditor.label def.label
                        , MarkdownEditor.errorMaybe (problemOf bound def)
                        , MarkdownEditor.onBlur (view.toMsg (Left def.key))
@@ -4137,7 +4137,7 @@ tagInput ((View view) as bound) field attributes =
                 (attributes
                     ++ declaredAttributes def TagInput.hint TagInput.required
                     ++ locking bound TagInput.readOnly
-                    ++ [ TagInput.locale view.locale
+                    ++ [ TagInput.settings (Settings.withLocale view.locale Settings.default)
                        , TagInput.label def.label
                        , TagInput.errorMaybe (problemOf bound def)
                        ]
@@ -4156,7 +4156,7 @@ fileDrop ((View view) as bound) field attributes =
                 (attributes
                     ++ declaredAttributes def FileDrop.hint FileDrop.required
                     ++ locking bound FileDrop.disabled
-                    ++ [ FileDrop.locale view.locale
+                    ++ [ FileDrop.settings (Settings.default |> Settings.withLocale view.locale)
                        , FileDrop.label def.label
                        , FileDrop.errorMaybe (problemOf bound def)
                        ]
@@ -4212,7 +4212,7 @@ switch ((View view) as bound) field attributes =
                         [ Maybe.map Switch.hint def.hint
                         , Maybe.map Switch.error (problemOf bound def)
                         ]
-                    ++ [ Switch.locale view.locale
+                    ++ [ Switch.settings (Settings.withLocale view.locale Settings.default)
                        , Switch.id def.key
                        , Switch.label def.label
                        , Switch.checked value
@@ -4320,7 +4320,7 @@ slider ((View view) as bound) field attributes =
                     ++ declaredAttributes def Slider.hint Slider.required
                     ++ locking bound Slider.readOnly
                     ++ [ Slider.id def.key
-                       , Slider.locale view.locale
+                       , Slider.settings (Settings.withLocale view.locale Settings.default)
                        , Slider.label def.label
                        , Slider.errorMaybe (problemOf bound def)
                        , Slider.onInput (\value -> view.toMsg (Slid def.key value))
@@ -4389,7 +4389,7 @@ timePicker ((View view) as bound) field attributes =
                 (attributes
                     ++ declaredAttributes def TimePicker.hint TimePicker.required
                     ++ locking bound TimePicker.readOnly
-                    ++ [ TimePicker.locale view.locale
+                    ++ [ TimePicker.settings (Settings.withLocale view.locale Settings.default)
                        , TimePicker.label def.label
                        , TimePicker.errorMaybe (problemOf bound def)
                        ]
@@ -4450,7 +4450,7 @@ moneyInput ((View view) as bound) field attributes =
                 (attributes
                     ++ declaredAttributes def MoneyInput.hint MoneyInput.required
                     ++ locking bound MoneyInput.readOnly
-                    ++ [ MoneyInput.locale view.locale
+                    ++ [ MoneyInput.settings (Settings.default |> Settings.withLocale view.locale)
                        , MoneyInput.label def.label
                        , MoneyInput.errorMaybe (problemOf bound def)
                        ]
@@ -4473,7 +4473,7 @@ maskedInput ((View view) as bound) field attributes =
                 (attributes
                     ++ declaredAttributes def MaskedInput.hint MaskedInput.required
                     ++ locking bound MaskedInput.readOnly
-                    ++ [ MaskedInput.locale view.locale
+                    ++ [ MaskedInput.settings (Settings.default |> Settings.withLocale view.locale)
                        , MaskedInput.label def.label
                        , MaskedInput.errorMaybe (problemOf bound def)
                        ]
@@ -4662,7 +4662,7 @@ stepper (View view) attributes =
 
                    -- going forward checks the steps on the way (see `GoStep`)
                    , Stepper.nonLinear
-                   , Stepper.locale view.locale
+                   , Stepper.settings (Settings.withLocale view.locale Settings.default)
                    ]
             )
             (List.map

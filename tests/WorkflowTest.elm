@@ -10,6 +10,7 @@ import Json.Encode as Encode
 import Klar.Ids as Ids
 import Klar.Locale as Locale
 import Klar.Remote as Remote
+import Klar.Settings as Settings
 import Klar.StateMachine as Machine
 import Klar.Workflow as W
 import Klar.Workflow.Codec as Codec
@@ -392,6 +393,6 @@ suite =
                             }
                     in
                     E.start "manual" d (Dict.singleton "brief" Encode.null) |> Result.map (review >> E.complete Encode.null >> .status) |> Expect.equal (Ok AwaitingInput)
-            , test "Norwegian palette is localized" <| \_ -> Node.view [ Node.locale Locale.nb ] (W.node "a" W.human "Review") |> Query.fromHtml |> Query.has [ S.text "Menneskelig vurdering" ]
+            , test "Norwegian palette is localized" <| \_ -> Node.view [ Node.settings (Settings.withLocale Locale.nb Settings.default) ] (W.node "a" W.human "Review") |> Query.fromHtml |> Query.has [ S.text "Menneskelig vurdering" ]
             ]
         ]

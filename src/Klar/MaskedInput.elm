@@ -6,7 +6,7 @@ module Klar.MaskedInput exposing
     , value, text, problem, setValue, clear, touch, isComplete, isValid, isTouched
     , label, labelHidden, hint, error, errorMaybe, required, optionalText
     , placeholder, size, disabled, readOnly, name
-    , locale
+    , settings
     )
 
 {-| A field for an identifier that has a fixed shape and, often, a check digit: an
@@ -114,7 +114,7 @@ and a message does not change while the user types on (a value that is too long 
 how long it should be, not how long it is now). A counter such as `6/9` next to the
 field (hidden from screen readers) shows how far the user has come.
 
-The built-in texts (the errors) follow `locale`.
+The built-in texts (the errors) follow `settings`.
 
 
 # View
@@ -154,7 +154,7 @@ The built-in texts (the errors) follow `locale`.
 
 # Language
 
-@docs locale
+@docs settings
 
 -}
 
@@ -169,6 +169,7 @@ import Klar.Internal.Composition as Composition
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.MaskedInput.Shape as Shape exposing (Checksum(..), Shape(..), Slot(..))
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme exposing (Size(..))
 
 
@@ -708,12 +709,12 @@ name value_ =
     Attribute (\config -> { config | name = Just value_ })
 
 
-{-| The language of the built-in texts, which are the error messages. Default
+{-| The settings of the application (`Klar.Settings`), which give the language of the built-in texts, which are the error messages. Default
 `Locale.default`, which is English. Texts you pass in yourself are shown as they are.
 -}
-locale : Locale -> Attribute msg
-locale value_ =
-    Attribute (\config -> { config | locale = value_ })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 

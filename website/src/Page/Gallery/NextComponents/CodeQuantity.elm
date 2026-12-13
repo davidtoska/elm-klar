@@ -83,7 +83,7 @@ attributes playground locale =
             [ Config.keep playground "QuantityInput" "label" (Quantity.label "Shipment mass")
             , Config.keep playground "QuantityInput" "required" Quantity.required
             , Config.keep playground "QuantityInput" "hint" (Quantity.hint "Change kg to g: the number stays exactly as typed. Conversion is a separate business decision.")
-            , Config.keep playground "QuantityInput" "locale" (Quantity.locale locale)
+            , Config.keep playground "QuantityInput" "settings" (Quantity.settings (Settings.withLocale locale Settings.default))
             ]
         )
         ++ (Quantity.between 0 500 |> Maybe.map (Quantity.limits >> List.singleton) |> Maybe.withDefault [])
@@ -159,7 +159,7 @@ view playground _ locale model =
             { ids = unitIds, units = [ Quantity.unit Percent "Percent" "%" ] }
 
         discountAttributes =
-            Options.klarQuantityInput playground (List.concat [ Config.keep playground "QuantityInput" "label" (Quantity.label "Discount"), Config.keep playground "QuantityInput" "locale" (Quantity.locale locale), Config.keep playground "QuantityInput" "required" Quantity.required ]) ++ (Quantity.between 0 100 |> Maybe.map (Quantity.limits >> List.singleton) |> Maybe.withDefault [])
+            Options.klarQuantityInput playground (List.concat [ Config.keep playground "QuantityInput" "label" (Quantity.label "Discount"), Config.keep playground "QuantityInput" "settings" (Quantity.settings (Settings.withLocale locale Settings.default)), Config.keep playground "QuantityInput" "required" Quantity.required ]) ++ (Quantity.between 0 100 |> Maybe.map (Quantity.limits >> List.singleton) |> Maybe.withDefault [])
     in
     Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 6) ]))
         [ Config.only playground

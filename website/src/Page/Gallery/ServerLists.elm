@@ -413,7 +413,7 @@ view playground locale model =
                 , Doc.configuredSection playground [] "A page that is one RemoteView" "" [ supplier playground locale model ]
                 ]
             ]
-        , overlays = [ Toast.view ToastMsg (Options.klarToast playground (List.concat [ Config.keep playground "Toast" "locale" (Toast.locale locale) ])) model.toasts ]
+        , overlays = [ Toast.view ToastMsg (Options.klarToast playground (List.concat [ Config.keep playground "Toast" "settings" (Toast.settings (Settings.withLocale locale Settings.default)) ])) model.toasts ]
         }
 
 
@@ -436,7 +436,7 @@ inbox playground locale model =
             , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "secondary" Button.secondary, Config.keep playground "Button" "onClick" (Button.onClick SaveView) ])) "Save view ..."
             ]
         , Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2), Config.keep playground "Layout" "alignStart" Layout.alignStart ]))
-            [ ServerList.viewSavedViews OrdersMsg (Options.klarSavedViews playground (List.concat [ Config.keep playground "SavedViews" "locale" (SavedViews.locale locale) ])) model.orders
+            [ ServerList.viewSavedViews OrdersMsg (Options.klarSavedViews playground (List.concat [ Config.keep playground "SavedViews" "settings" (SavedViews.settings (Settings.withLocale locale Settings.default)) ])) model.orders
             , Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "grow" Layout.grow ]))
                 [ ServerList.viewFilterBar OrdersMsg
                     (Options.klarFilterBar playground

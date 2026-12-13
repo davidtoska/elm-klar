@@ -24,7 +24,7 @@ label : String -> Attribute
 ariaLabel : String -> Attribute
 showValue : Attribute
 valueText : String -> Attribute
-locale : Locale.Locale -> Attribute
+settings : Settings.Settings -> Attribute
 
 -- Look
 tone : Theme.Tone -> Attribute
@@ -99,7 +99,7 @@ ring : List Attribute -> Html msg
 
 A circular ring with the value in the middle, for dashboards and other tight
 spaces. It uses `value`, `outOf`, `valueText`, `indeterminate`, `tone`, `size`,
-`label`, `ariaLabel` and `locale`.
+`label`, `ariaLabel` and `settings`.
 
 ## Value
 
@@ -191,15 +191,15 @@ turns `showValue` on. Screen readers get the same text as `aria-valuetext`.
 
     Progress.view [ Progress.value 30, Progress.valueText "12 of 40 hours" ]
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute
+settings : Settings.Settings -> Attribute
 ```
 
-The language of the built-in text: the word "of" in the text of `outOf`, the
-accessible name "Progress", and the number format ("62%" in English). The
-default is `Locale.default`, which is English.
+The settings of the application (`Klar.Settings`), which give the language of the built-in text: the word "of" in the text of `outOf`, the
+accessible name "Progress", and the number format ("62%" in English). English
+by default.
 
 ## Look
 

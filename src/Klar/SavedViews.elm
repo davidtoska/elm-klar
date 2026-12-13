@@ -5,7 +5,7 @@ module Klar.SavedViews exposing
     , Change(..), changes
     , encode, decoder
     , views, active, defaultView, revision, isOpen, setViews, setActive, apply, startSave
-    , Attribute, currentRule, currentQuery, currentLayout, remote, onRetry, label, locale, size, alignEnd
+    , Attribute, currentRule, currentQuery, currentLayout, remote, onRetry, label, settings, size, alignEnd
     )
 
 {-| Named, saved filters ("views"): a dropdown button that lists the saved
@@ -138,7 +138,7 @@ practice) with the list open, with a deletion to confirm, a rename and the save 
 `Home` and `End` move between the views, `Enter` applies the view that has focus,
 and `Escape` cancels a rename, a deletion or a save and otherwise closes the
 list. Names must not be empty and must be unique, ignoring case. The built-in
-text follows `locale`, which is English by default.
+text follows `settings`, which is English by default.
 
 
 # View
@@ -185,7 +185,7 @@ address, a cookie that it sets through a port of its own.
 
 # Attributes
 
-@docs Attribute, currentRule, currentQuery, currentLayout, remote, onRetry, label, locale, size, alignEnd
+@docs Attribute, currentRule, currentQuery, currentLayout, remote, onRetry, label, settings, size, alignEnd
 
 -}
 
@@ -204,7 +204,7 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule exposing (Rule)
 import Klar.RuleBuilder.Support as Support
-import Klar.Settings as Settings
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.TextInput as TextInput
 import Klar.Theme exposing (Size(..), Tone(..))
@@ -1133,7 +1133,7 @@ type alias Config msg =
     { current : Maybe Rule
     , currentQuery : Maybe Table.Query
     , currentLayout : Maybe Table.Layout
-    , locale : Locale
+    , settings : Settings
     , label : Maybe String
     , alignEnd : Bool
     , size : Size
@@ -1156,7 +1156,7 @@ configure attributes =
         { current = Nothing
         , currentQuery = Nothing
         , currentLayout = Nothing
-        , locale = Locale.default
+        , settings = Settings.default
         , label = Nothing
         , alignEnd = False
         , size = Medium
@@ -1250,13 +1250,13 @@ currentLayout layout =
     Attribute (\config -> { config | currentLayout = Just layout })
 
 
-{-| The language of the component's own text: the button, the list and its
-messages. The default is `Locale.default`, which is `Locale.en`. The names and notes of
+{-| The settings of the application (`Klar.Settings`), which give the language of the component's own text: the button, the list and its
+messages. English by default. The names and notes of
 the views come from the application.
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | settings = given })
 
 
 {-| The button text when no view is active. The default is "Views". While a view
@@ -1311,7 +1311,7 @@ view toMsg attributes (State s) =
             configure attributes
 
         t =
-            texts config.locale
+            texts (Settings.locale config.settings)
 
         activeView =
             s.active |> Maybe.andThen (\name -> find name s.views)
@@ -1462,7 +1462,7 @@ viewViews ctx =
                     ( t.loading, Nothing )
 
                 ( FailedWith problem, [] ) ->
-                    ( Remote.title ctx.config.locale problem
+                    ( Remote.title (Settings.locale ctx.config.settings) problem
                     , if Remote.isRetryable problem then
                         ctx.config.onRetry
 
@@ -1523,8 +1523,8 @@ viewViews ctx =
                 [ status
                 , -- klar-rules: verified the empty states keep placeholders at the same child positions
                   Freshness.notice
-                    { locale = ctx.config.locale
-                    , settings = Settings.default
+                    { locale = Settings.locale ctx.config.settings
+                    , settings = ctx.config.settings
                     , onRetry = ctx.config.onRetry
                     , inline = True
                     }
@@ -1813,7 +1813,7 @@ viewForm ctx options =
             , TextInput.onInput (\text -> ctx.toMsg (NameTyped text))
             , TextInput.onEnter options.confirm
             , TextInput.errorMaybe problem
-            , TextInput.locale ctx.config.locale
+            , TextInput.settings ctx.config.settings
             ]
         , if options.withNote then
             TextInput.view
@@ -1825,7 +1825,7 @@ viewForm ctx options =
                 , TextInput.autocomplete "off"
                 , TextInput.onInput (\text -> ctx.toMsg (NoteTyped text))
                 , TextInput.onEnter options.confirm
-                , TextInput.locale ctx.config.locale
+                , TextInput.settings ctx.config.settings
                 ]
 
           else

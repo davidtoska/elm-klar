@@ -85,7 +85,7 @@ view locale model =
                 , TextInput.labelHidden
                 , TextInput.search
                 , TextInput.clearable
-                , TextInput.locale locale
+                , TextInput.settings (Settings.withLocale locale Settings.default)
                 , TextInput.placeholder "Search components, for example \"table\" ..."
                 , TextInput.value model.query
                 , TextInput.onInput QueryChanged

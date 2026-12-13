@@ -7,6 +7,7 @@ import Json.Encode as Encode
 import Klar.Icon as Icon
 import Klar.Locale as Locale
 import Klar.Menu as Menu
+import Klar.Settings as Settings
 import Klar.SplitButton as SplitButton
 import Klar.Theme exposing (Size(..))
 import Support.ActionsQuery as ActionsQuery
@@ -168,7 +169,7 @@ closedTests =
         , test "the name follows the locale, or is given" <|
             \_ ->
                 Expect.all
-                    [ \_ -> split [ SplitButton.locale Locale.nb ] closed |> Query.fromHtml |> arrow |> Query.has [ attribute "aria-label" "Flere valg for Save" ]
+                    [ \_ -> split [ SplitButton.settings (Settings.withLocale Locale.nb Settings.default) ] closed |> Query.fromHtml |> arrow |> Query.has [ attribute "aria-label" "Flere valg for Save" ]
                     , \_ -> split [ SplitButton.menuLabel "Save options" ] closed |> Query.fromHtml |> arrow |> Query.has [ attribute "aria-label" "Save options" ]
                     ]
                     ()

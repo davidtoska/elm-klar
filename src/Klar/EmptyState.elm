@@ -1,7 +1,7 @@
 module Klar.EmptyState exposing
     ( view
     , Attribute, icon, title, description, actions
-    , compact, headingLevel, locale
+    , compact, headingLevel, settings
     )
 
 {-| What to show when there is nothing to show: an empty list, no search
@@ -49,7 +49,7 @@ result count of the search, rather than in the empty state.
 
 # Look and text
 
-@docs compact, headingLevel, locale
+@docs compact, headingLevel, settings
 
 -}
 
@@ -57,6 +57,7 @@ import Html exposing (Html)
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 
 
 {-| A setting of an empty state. Make them with the functions below and pass a
@@ -99,7 +100,7 @@ icon value =
 
 
 {-| The headline, such as "No orders yet": say what is missing. Without one the
-state says "Nothing to show" (in the `locale`), so it is never only an icon. An
+state says "Nothing to show" (in the `settings`), so it is never only an icon. An
 empty title (or one of spaces only) renders no headline element at all.
 -}
 title : String -> Attribute msg
@@ -142,12 +143,12 @@ headingLevel level =
     Attribute (\config -> { config | headingLevel = Just level })
 
 
-{-| The language of the built-in text, which is the default title ("Nothing to
+{-| The settings of the application (`Klar.Settings`), which give the language of the built-in text, which is the default title ("Nothing to
 show" in English). The default is `Locale.default`, which is English.
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 {-| A centered block with an icon, a title, an optional description and

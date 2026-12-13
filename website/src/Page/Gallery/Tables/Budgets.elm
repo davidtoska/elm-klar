@@ -136,7 +136,7 @@ view playground locale model =
                                 (String.fromInt count ++ " columns")
                         )
                         [ 3, 4, 5, 6 ]
-                        ++ [ Switch.view (Options.klarSwitch playground (List.concat [ Config.keep playground "Switch" "label" (Switch.label "Read only"), Config.keep playground "Switch" "checked" (Switch.checked model.readOnly), Config.keep playground "Switch" "onCheck" (Switch.onCheck ReadOnly), Config.keep playground "Switch" "locale" (Switch.locale locale) ]))
+                        ++ [ Switch.view (Options.klarSwitch playground (List.concat [ Config.keep playground "Switch" "label" (Switch.label "Read only"), Config.keep playground "Switch" "checked" (Switch.checked model.readOnly), Config.keep playground "Switch" "onCheck" (Switch.onCheck ReadOnly), Config.keep playground "Switch" "settings" (Switch.settings (Settings.withLocale locale Settings.default)) ]))
                            , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "onClick" (Button.onClick Reset) ])) "Reset example"
                            ]
                     )

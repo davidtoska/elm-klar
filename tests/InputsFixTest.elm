@@ -32,6 +32,7 @@ import Klar.NumberInput as NumberInput
 import Klar.PasswordInput as PasswordInput
 import Klar.Remote as Remote
 import Klar.SearchInput as SearchInput
+import Klar.Settings as Settings
 import Klar.TagInput as TagInput
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
@@ -451,12 +452,12 @@ numberLimitsTests =
 
 english : List (NumberInput.Attribute Msg)
 english =
-    [ NumberInput.locale Locale.en, NumberInput.grouped ]
+    [ NumberInput.settings (Settings.default |> Settings.withLocale Locale.en), NumberInput.grouped ]
 
 
 norwegian : List (NumberInput.Attribute Msg)
 norwegian =
-    [ NumberInput.locale Locale.nb, NumberInput.grouped ]
+    [ NumberInput.settings (Settings.default |> Settings.withLocale Locale.nb), NumberInput.grouped ]
 
 
 nbsp : String
@@ -503,8 +504,8 @@ reads lang text expected =
         \_ ->
             Expect.all
                 [ \_ -> Expect.equal (Just expected) (NumberInput.parse lang text)
-                , \_ -> after [ typeIn [ NumberInput.locale lang ] text ] fresh |> expectNumber (Just expected)
-                , \_ -> after [ typeIn [ NumberInput.locale lang ] text, leave [ NumberInput.locale lang ] ] fresh |> expectNumber (Just expected)
+                , \_ -> after [ typeIn [ NumberInput.settings (Settings.default |> Settings.withLocale lang) ] text ] fresh |> expectNumber (Just expected)
+                , \_ -> after [ typeIn [ NumberInput.settings (Settings.default |> Settings.withLocale lang) ] text, leave [ NumberInput.settings (Settings.default |> Settings.withLocale lang) ] ] fresh |> expectNumber (Just expected)
                 ]
                 ()
 
@@ -542,20 +543,20 @@ numberFormatTests =
             ]
         , describe "without grouped there are no thousands separators"
             [ describe "English"
-                [ shows [ NumberInput.locale Locale.en ] 100000 "100000"
-                , shows [ NumberInput.locale Locale.en ] 1234.5 "1234.5"
-                , shows [ NumberInput.locale Locale.en, NumberInput.decimals 2 ] 1234.5 "1234.50"
+                [ shows [ NumberInput.settings (Settings.default |> Settings.withLocale Locale.en) ] 100000 "100000"
+                , shows [ NumberInput.settings (Settings.default |> Settings.withLocale Locale.en) ] 1234.5 "1234.5"
+                , shows [ NumberInput.settings (Settings.default |> Settings.withLocale Locale.en), NumberInput.decimals 2 ] 1234.5 "1234.50"
                 ]
             , describe "Norwegian"
-                [ shows [ NumberInput.locale Locale.nb ] 100000 "100000"
-                , shows [ NumberInput.locale Locale.nb ] 1234.5 "1234,5"
-                , shows [ NumberInput.locale Locale.nb, NumberInput.decimals 2 ] 1234.5 "1234,50"
+                [ shows [ NumberInput.settings (Settings.default |> Settings.withLocale Locale.nb) ] 100000 "100000"
+                , shows [ NumberInput.settings (Settings.default |> Settings.withLocale Locale.nb) ] 1234.5 "1234,5"
+                , shows [ NumberInput.settings (Settings.default |> Settings.withLocale Locale.nb), NumberInput.decimals 2 ] 1234.5 "1234,50"
                 ]
             ]
         , describe "a negative number begins with the minus sign of the keyboard"
             [ shows english -1234.5 "-1,234.5"
             , shows norwegian -1234.5 ("-1" ++ nbsp ++ "234,5")
-            , shows [ NumberInput.locale Locale.en ] -5 "-5"
+            , shows [ NumberInput.settings (Settings.default |> Settings.withLocale Locale.en) ] -5 "-5"
             , shows (english ++ decimals2) -0.001 "0.00"
             ]
         , describe "the field writes what Klar.Format writes"
@@ -581,8 +582,8 @@ numberFormatTests =
             , saysAbout (english ++ [ NumberInput.max 100000, NumberInput.suffixText "pcs" ]) 150000 ("Must be at most 100,000" ++ nbsp ++ "pcs")
             , saysAbout (english ++ [ NumberInput.min 0.5, NumberInput.max 1234.5 ]) 5000 "Must be between 0.5 and 1,234.5"
             , saysAbout (norwegian ++ [ NumberInput.min 0.5, NumberInput.max 1234.5 ]) 5000 ("Må være mellom 0,5 og 1" ++ nbsp ++ "234,5")
-            , saysAbout [ NumberInput.locale Locale.en, NumberInput.max 100000 ] 150000 "Must be at most 100000"
-            , saysAbout [ NumberInput.locale Locale.nb, NumberInput.max 100000 ] 150000 "Må være høyst 100000"
+            , saysAbout [ NumberInput.settings (Settings.default |> Settings.withLocale Locale.en), NumberInput.max 100000 ] 150000 "Must be at most 100000"
+            , saysAbout [ NumberInput.settings (Settings.default |> Settings.withLocale Locale.nb), NumberInput.max 100000 ] 150000 "Må være høyst 100000"
             , saysAbout (english ++ [ NumberInput.min -50, NumberInput.max 50 ]) 60 ("Must be between " ++ minus ++ "50 and 50")
             ]
         , describe "what is typed is read in the language of the field"
@@ -633,11 +634,11 @@ numberFormatTests =
                 \_ -> Expect.equal [ Nothing, Nothing, Just 10 ] [ NumberInput.parse Locale.nb "10.000", NumberInput.parse Locale.nb "1.234", NumberInput.parse Locale.en "10.000" ]
             , test "the field says how to write it once it is left" <|
                 \_ ->
-                    after [ typeIn [ NumberInput.locale Locale.nb ] "10.000", leave [ NumberInput.locale Locale.nb ] ] fresh
-                        |> expectShown [ Selector.class "klar-field__error" ] (Query.has [ Selector.text "Uklart skilletegn: skriv tusener som 10\u{00A0}000 og desimaler som 10,50" ]) [ NumberInput.locale Locale.nb ]
+                    after [ typeIn [ NumberInput.settings (Settings.default |> Settings.withLocale Locale.nb) ] "10.000", leave [ NumberInput.settings (Settings.default |> Settings.withLocale Locale.nb) ] ] fresh
+                        |> expectShown [ Selector.class "klar-field__error" ] (Query.has [ Selector.text "Uklart skilletegn: skriv tusener som 10\u{00A0}000 og desimaler som 10,50" ]) [ NumberInput.settings (Settings.default |> Settings.withLocale Locale.nb) ]
             , test "the text the user typed is kept" <|
                 \_ ->
-                    after [ typeIn [ NumberInput.locale Locale.nb ] "10.000", leave [ NumberInput.locale Locale.nb ] ] fresh
+                    after [ typeIn [ NumberInput.settings (Settings.default |> Settings.withLocale Locale.nb) ] "10.000", leave [ NumberInput.settings (Settings.default |> Settings.withLocale Locale.nb) ] ] fresh
                         |> expectNumber Nothing
             ]
         , describe "what Klar.Format writes, the field reads back"

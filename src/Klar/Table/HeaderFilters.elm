@@ -16,6 +16,7 @@ import Klar.Internal as Internal
 import Klar.Money as Money exposing (Money)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Search as Search
+import Klar.Settings as Settings
 import Klar.Table.DomIds exposing (filterInputId, triggerDomId)
 import Klar.Table.Filter exposing (boundIsBlank, boundProblem, boundText, canonicalChoice, choiceLabels, choiceOf, choicesOf, toFilter)
 import Klar.Table.Layout exposing (usableFilter)
@@ -180,7 +181,7 @@ viewFilterContent ctx col =
                     [ TextInput.id (filterInputId ctx.model.id col.id "text")
                     , TextInput.label t.contains
                     , TextInput.clearable
-                    , TextInput.locale ctx.loc
+                    , TextInput.settings (Settings.withLocale ctx.loc Settings.default)
                     , TextInput.value
                         (case draft of
                             Just (TextDraft value) ->
@@ -242,7 +243,7 @@ viewFilterContent ctx col =
                                 t.to
                             )
                         , TextInput.inputMode "decimal"
-                        , TextInput.locale ctx.loc
+                        , TextInput.settings (Settings.withLocale ctx.loc Settings.default)
                         , TextInput.value value
                         , TextInput.onInput (\raw -> ctx.toMsg (FilterRangeChanged col.id isFrom ctx.loc raw ctx.delay))
                         , TextInput.onEnter (ctx.toMsg PopupClosed)
@@ -365,7 +366,7 @@ viewChoiceFilter ctx col =
                 , TextInput.clearable
                 , TextInput.size Theme.Small
                 , TextInput.placeholder t.searchValues
-                , TextInput.locale ctx.loc
+                , TextInput.settings (Settings.withLocale ctx.loc Settings.default)
                 , TextInput.value ctx.model.optionQuery
                 , TextInput.onInput (\value -> ctx.toMsg (OptionQueryChanged value))
                 ]

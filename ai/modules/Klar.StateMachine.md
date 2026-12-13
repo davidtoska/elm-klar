@@ -19,7 +19,7 @@ type alias Transition id = { from : id, to : id, event : String }
 type Attribute msg  -- opaque: no constructors are exposed
 transition : String -> Machine id -> Maybe (Machine id)
 view : List (Attribute msg) -> Machine id -> Html msg
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 onTransition : (String -> msg) -> Attribute msg
 ```
 
@@ -100,13 +100,13 @@ view : List (Attribute msg) -> Machine id -> Html msg
 Draw the states in a wrapping strip, outgoing arrows and enabled events.
 State names, arrow destinations and current/terminal markers are visible text.
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-Built-in language, English by default.
+The settings of the application (`Klar.Settings`): the language of the built-in text and numbers, English by default.
 
 ### `onTransition`
 

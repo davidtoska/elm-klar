@@ -562,7 +562,7 @@ Slider.view [ Slider.label "Discount", Slider.readOnly model.locked, ... ]"""
                             , Config.keep playground "Switch" "id" (Switch.id "readonly-toggle")
                             , Config.keep playground "Switch" "checked" (Switch.checked model.readOnly)
                             , Config.keep playground "Switch" "onCheck" (Switch.onCheck ReadOnlyChecked)
-                            , Config.keep playground "Switch" "locale" (Switch.locale lang)
+                            , Config.keep playground "Switch" "settings" (Switch.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )
@@ -628,7 +628,7 @@ Slider.view [ Slider.label "Discount", Slider.readOnly model.locked, ... ]"""
                                     , Config.keep playground "Switch" "readOnly" (Switch.readOnly model.readOnly)
                                     , Config.keep playground "Switch" "checked" (Switch.checked (flagOf "sw-readonly" model))
                                     , Config.keep playground "Switch" "onCheck" (Switch.onCheck (FlagChanged "sw-readonly"))
-                                    , Config.keep playground "Switch" "locale" (Switch.locale lang)
+                                    , Config.keep playground "Switch" "settings" (Switch.settings (Settings.withLocale lang Settings.default))
                                     ]
                                 )
                             )
@@ -767,7 +767,7 @@ NotifyChecked value ->
                                 , Config.keep playground "Switch" "hint" (Switch.hint "You get an email when an order changes status.")
                                 , Config.keep playground "Switch" "checked" (Switch.checked (flagOf "sw-email" model))
                                 , Config.keep playground "Switch" "onCheck" (Switch.onCheck (FlagChanged "sw-email"))
-                                , Config.keep playground "Switch" "locale" (Switch.locale lang)
+                                , Config.keep playground "Switch" "settings" (Switch.settings (Settings.withLocale lang Settings.default))
                                 ]
                             )
                         )
@@ -779,7 +779,7 @@ NotifyChecked value ->
                                 , Config.keep playground "Switch" "checked" (Switch.checked (flagOf "sw-sms" model))
                                 , Config.keep playground "Switch" "onCheck" (Switch.onCheck (FlagChanged "sw-sms"))
                                 , Config.keep playground "Switch" "size" (Switch.size Small)
-                                , Config.keep playground "Switch" "locale" (Switch.locale lang)
+                                , Config.keep playground "Switch" "settings" (Switch.settings (Settings.withLocale lang Settings.default))
                                 ]
                             )
                         )
@@ -791,7 +791,7 @@ NotifyChecked value ->
                                 , Config.keep playground "Switch" "checked" (Switch.checked (flagOf "sw-large" model))
                                 , Config.keep playground "Switch" "onCheck" (Switch.onCheck (FlagChanged "sw-large"))
                                 , Config.keep playground "Switch" "size" (Switch.size Large)
-                                , Config.keep playground "Switch" "locale" (Switch.locale lang)
+                                , Config.keep playground "Switch" "settings" (Switch.settings (Settings.withLocale lang Settings.default))
                                 ]
                             )
                         )
@@ -834,7 +834,7 @@ NotifyChecked value ->
                                             Just "Prices for consumers must include tax"
                                         )
                                     )
-                                , Config.keep playground "Switch" "locale" (Switch.locale lang)
+                                , Config.keep playground "Switch" "settings" (Switch.settings (Settings.withLocale lang Settings.default))
                                 ]
                             )
                         )
@@ -847,7 +847,7 @@ NotifyChecked value ->
                                 , Config.keep playground "Switch" "checked" (Switch.checked (flagOf "sw-saving" model))
                                 , Config.keep playground "Switch" "loading" (Switch.loading model.saving)
                                 , Config.keep playground "Switch" "onCheck" (Switch.onCheck SavingChecked)
-                                , Config.keep playground "Switch" "locale" (Switch.locale lang)
+                                , Config.keep playground "Switch" "settings" (Switch.settings (Settings.withLocale lang Settings.default))
                                 ]
                             )
                         )
@@ -1179,7 +1179,7 @@ sliders playground lang model =
                             , Config.keep playground "Slider" "unit" (Slider.unit "%")
                             , Config.keep playground "Slider" "bubble" Slider.bubble
                             , Config.keep playground "Slider" "ticks" (Slider.ticks 10)
-                            , Config.keep playground "Slider" "locale" (Slider.locale lang)
+                            , Config.keep playground "Slider" "settings" (Slider.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )
@@ -1195,7 +1195,7 @@ sliders playground lang model =
                             , Config.keep playground "Slider" "onInput" (Slider.onInput (LevelChanged "slider-urgency"))
                             , Config.keep playground "Slider" "marks" (Slider.marks [ ( 0, "Low" ), ( 50, "Normal" ), ( 100, "Urgent" ) ])
                             , Config.keep playground "Slider" "valueFormat" (Slider.valueFormat (\v -> String.fromInt (round (v / 10)) ++ " of 10"))
-                            , Config.keep playground "Slider" "locale" (Slider.locale lang)
+                            , Config.keep playground "Slider" "settings" (Slider.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )
@@ -1228,7 +1228,7 @@ sliders playground lang model =
                                 , Config.keep playground "Slider" "onInput" (Slider.onInput (LevelChanged "slider-price"))
                                 , Config.keep playground "Slider" "onCommit" (Slider.onCommit PriceChosen)
                                 , Config.keep playground "Slider" "unit" (Slider.unit "USD")
-                                , Config.keep playground "Slider" "locale" (Slider.locale lang)
+                                , Config.keep playground "Slider" "settings" (Slider.settings (Settings.withLocale lang Settings.default))
                                 ]
                             )
                         )
@@ -1272,7 +1272,7 @@ sliders playground lang model =
                             , Config.keep playground "Slider" "unit" (Slider.unit "pcs")
                             , Config.keep playground "Slider" "bubble" Slider.bubble
                             , Config.keep playground "Slider" "ticks" (Slider.ticks 50)
-                            , Config.keep playground "Slider" "locale" (Slider.locale lang)
+                            , Config.keep playground "Slider" "settings" (Slider.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )
@@ -1283,7 +1283,7 @@ sliders playground lang model =
                             , Config.keep playground "Slider" "id" (Slider.id "range-disabled")
                             , Config.keep playground "Slider" "disabled" (Slider.disabled True)
                             , Config.keep playground "Slider" "range" (Slider.range 30 70)
-                            , Config.keep playground "Slider" "locale" (Slider.locale lang)
+                            , Config.keep playground "Slider" "settings" (Slider.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )
@@ -1305,7 +1305,7 @@ sliders playground lang model =
                             , Config.keep playground "Slider" "disabled" (Slider.disabled True)
                             , Config.keep playground "Slider" "value" (Slider.value 40)
                             , Config.keep playground "Slider" "unit" (Slider.unit "%")
-                            , Config.keep playground "Slider" "locale" (Slider.locale lang)
+                            , Config.keep playground "Slider" "settings" (Slider.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )
@@ -1329,7 +1329,7 @@ sliders playground lang model =
                             , Config.keep playground "Slider" "value" (Slider.value (levelOf "slider-service" model))
                             , Config.keep playground "Slider" "onInput" (Slider.onInput (LevelChanged "slider-service"))
                             , Config.keep playground "Slider" "unit" (Slider.unit "%")
-                            , Config.keep playground "Slider" "locale" (Slider.locale lang)
+                            , Config.keep playground "Slider" "settings" (Slider.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )

@@ -13,6 +13,7 @@ import Klar.MaskedInput as MaskedInput
 import Klar.Money as Money exposing (Currency, Money)
 import Klar.MoneyInput as MoneyInput
 import Klar.NumberInput as NumberInput
+import Klar.Settings as Settings
 import Klar.Text as Text
 import Showcase.Config as Config
 import Showcase.Doc as Doc
@@ -264,7 +265,7 @@ viewIdentifiers playground locale model =
                         (List.concat
                             [ Config.keep playground "MaskedInput" "label" (MaskedInput.label "IBAN")
                             , Config.keep playground "MaskedInput" "hint" (MaskedInput.hint "For example NO93 8601 1117 947 or DE89 3704 0044 0532 0130 00.")
-                            , Config.keep playground "MaskedInput" "locale" (MaskedInput.locale locale)
+                            , Config.keep playground "MaskedInput" "settings" (MaskedInput.settings (Settings.default |> Settings.withLocale locale))
                             ]
                         )
                     )
@@ -280,11 +281,11 @@ viewIdentifiers playground locale model =
             }
             (grid playground
                 [ Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
-                    [ MaskedInput.view OrgnrMsg (Options.klarMaskedInput playground (List.concat [ Config.keep playground "MaskedInput" "label" (MaskedInput.label "Organisation number"), Config.keep playground "MaskedInput" "required" MaskedInput.required, Config.keep playground "MaskedInput" "locale" (MaskedInput.locale locale) ])) model.orgnr
+                    [ MaskedInput.view OrgnrMsg (Options.klarMaskedInput playground (List.concat [ Config.keep playground "MaskedInput" "label" (MaskedInput.label "Organisation number"), Config.keep playground "MaskedInput" "required" MaskedInput.required, Config.keep playground "MaskedInput" "settings" (MaskedInput.settings (Settings.default |> Settings.withLocale locale)) ])) model.orgnr
                     , readout model.orgnr
                     ]
                 , Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
-                    [ MaskedInput.view AccountMsg (Options.klarMaskedInput playground (List.concat [ Config.keep playground "MaskedInput" "label" (MaskedInput.label "Bank account"), Config.keep playground "MaskedInput" "hint" (MaskedInput.hint "For example 8601.11.17947."), Config.keep playground "MaskedInput" "locale" (MaskedInput.locale locale) ])) model.account
+                    [ MaskedInput.view AccountMsg (Options.klarMaskedInput playground (List.concat [ Config.keep playground "MaskedInput" "label" (MaskedInput.label "Bank account"), Config.keep playground "MaskedInput" "hint" (MaskedInput.hint "For example 8601.11.17947."), Config.keep playground "MaskedInput" "settings" (MaskedInput.settings (Settings.default |> Settings.withLocale locale)) ])) model.account
                     , readout model.account
                     ]
                 ]
@@ -297,15 +298,15 @@ viewIdentifiers playground locale model =
             }
             (grid playground
                 [ Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
-                    [ MaskedInput.view SwedishMsg (Options.klarMaskedInput playground (List.concat [ Config.keep playground "MaskedInput" "label" (MaskedInput.label "Organisationsnummer (Sweden)"), Config.keep playground "MaskedInput" "locale" (MaskedInput.locale locale) ])) model.nordic.se
+                    [ MaskedInput.view SwedishMsg (Options.klarMaskedInput playground (List.concat [ Config.keep playground "MaskedInput" "label" (MaskedInput.label "Organisationsnummer (Sweden)"), Config.keep playground "MaskedInput" "settings" (MaskedInput.settings (Settings.default |> Settings.withLocale locale)) ])) model.nordic.se
                     , readout model.nordic.se
                     ]
                 , Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
-                    [ MaskedInput.view DanishMsg (Options.klarMaskedInput playground (List.concat [ Config.keep playground "MaskedInput" "label" (MaskedInput.label "CVR number (Denmark)"), Config.keep playground "MaskedInput" "locale" (MaskedInput.locale locale) ])) model.nordic.dk
+                    [ MaskedInput.view DanishMsg (Options.klarMaskedInput playground (List.concat [ Config.keep playground "MaskedInput" "label" (MaskedInput.label "CVR number (Denmark)"), Config.keep playground "MaskedInput" "settings" (MaskedInput.settings (Settings.default |> Settings.withLocale locale)) ])) model.nordic.dk
                     , readout model.nordic.dk
                     ]
                 , Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
-                    [ MaskedInput.view FinnishMsg (Options.klarMaskedInput playground (List.concat [ Config.keep playground "MaskedInput" "label" (MaskedInput.label "Y-tunnus (Finland)"), Config.keep playground "MaskedInput" "locale" (MaskedInput.locale locale) ])) model.nordic.fi
+                    [ MaskedInput.view FinnishMsg (Options.klarMaskedInput playground (List.concat [ Config.keep playground "MaskedInput" "label" (MaskedInput.label "Y-tunnus (Finland)"), Config.keep playground "MaskedInput" "settings" (MaskedInput.settings (Settings.default |> Settings.withLocale locale)) ])) model.nordic.fi
                     , readout model.nordic.fi
                     ]
                 ]
@@ -317,7 +318,7 @@ viewIdentifiers playground locale model =
             , code = Just "MaskedInput.init \"article-gtin\" MaskedInput.ean13"
             }
             (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
-                [ MaskedInput.view GtinMsg (Options.klarMaskedInput playground (List.concat [ Config.keep playground "MaskedInput" "label" (MaskedInput.label "EAN-13"), Config.keep playground "MaskedInput" "locale" (MaskedInput.locale locale) ])) model.gtin
+                [ MaskedInput.view GtinMsg (Options.klarMaskedInput playground (List.concat [ Config.keep playground "MaskedInput" "label" (MaskedInput.label "EAN-13"), Config.keep playground "MaskedInput" "settings" (MaskedInput.settings (Settings.default |> Settings.withLocale locale)) ])) model.gtin
                 , readout model.gtin
                 ]
             )
@@ -366,7 +367,7 @@ viewCodes playground locale model =
             }
             (grid playground
                 [ Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
-                    [ MaskedInput.view PostalNoMsg (Options.klarMaskedInput playground (List.concat [ Config.keep playground "MaskedInput" "label" (MaskedInput.label "Postal code (Norway)"), Config.keep playground "MaskedInput" "locale" (MaskedInput.locale locale) ])) model.postalNo
+                    [ MaskedInput.view PostalNoMsg (Options.klarMaskedInput playground (List.concat [ Config.keep playground "MaskedInput" "label" (MaskedInput.label "Postal code (Norway)"), Config.keep playground "MaskedInput" "settings" (MaskedInput.settings (Settings.default |> Settings.withLocale locale)) ])) model.postalNo
                     , readout model.postalNo
                     ]
                 , Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
@@ -386,7 +387,7 @@ viewCodes playground locale model =
                             )
                             [ ( "NO", "Norway" ), ( "SE", "Sweden" ), ( "NL", "The Netherlands" ) ]
                         )
-                    , MaskedInput.view PostalNlMsg (Options.klarMaskedInput playground (List.concat [ Config.keep playground "MaskedInput" "label" (MaskedInput.label "Postal code of the address"), Config.keep playground "MaskedInput" "locale" (MaskedInput.locale locale) ])) model.postalNl
+                    , MaskedInput.view PostalNlMsg (Options.klarMaskedInput playground (List.concat [ Config.keep playground "MaskedInput" "label" (MaskedInput.label "Postal code of the address"), Config.keep playground "MaskedInput" "settings" (MaskedInput.settings (Settings.default |> Settings.withLocale locale)) ])) model.postalNl
                     , readout model.postalNl
                     ]
                 ]
@@ -398,7 +399,7 @@ viewCodes playground locale model =
             , code = Just phoneCode
             }
             (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
-                [ MaskedInput.view PhoneMsg (Options.klarMaskedInput playground (List.concat [ Config.keep playground "MaskedInput" "label" (MaskedInput.label "Phone"), Config.keep playground "MaskedInput" "hint" (MaskedInput.hint "With the country code, like +47."), Config.keep playground "MaskedInput" "locale" (MaskedInput.locale locale) ])) model.phone
+                [ MaskedInput.view PhoneMsg (Options.klarMaskedInput playground (List.concat [ Config.keep playground "MaskedInput" "label" (MaskedInput.label "Phone"), Config.keep playground "MaskedInput" "hint" (MaskedInput.hint "With the country code, like +47."), Config.keep playground "MaskedInput" "settings" (MaskedInput.settings (Settings.default |> Settings.withLocale locale)) ])) model.phone
                 , readout model.phone
                 ]
             )
@@ -409,7 +410,7 @@ viewCodes playground locale model =
             , code = Just skuCode
             }
             (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
-                [ MaskedInput.view SkuMsg (Options.klarMaskedInput playground (List.concat [ Config.keep playground "MaskedInput" "label" (MaskedInput.label "SKU"), Config.keep playground "MaskedInput" "hint" (MaskedInput.hint "Two letters, a hyphen and four digits."), Config.keep playground "MaskedInput" "locale" (MaskedInput.locale locale) ])) model.sku
+                [ MaskedInput.view SkuMsg (Options.klarMaskedInput playground (List.concat [ Config.keep playground "MaskedInput" "label" (MaskedInput.label "SKU"), Config.keep playground "MaskedInput" "hint" (MaskedInput.hint "Two letters, a hyphen and four digits."), Config.keep playground "MaskedInput" "settings" (MaskedInput.settings (Settings.default |> Settings.withLocale locale)) ])) model.sku
                 , readout model.sku
                 , Text.caption ("Text: " ++ MaskedInput.text model.sku)
                 ]
@@ -489,7 +490,7 @@ viewMoney playground locale model =
                             [ Config.keep playground "MoneyInput" "label" (MoneyInput.label "Credit note")
                             , Config.keep playground "MoneyInput" "allowNegative" MoneyInput.allowNegative
                             , Config.keep playground "MoneyInput" "alignRight" MoneyInput.alignRight
-                            , Config.keep playground "MoneyInput" "locale" (MoneyInput.locale locale)
+                            , Config.keep playground "MoneyInput" "settings" (MoneyInput.settings (Settings.default |> Settings.withLocale locale))
                             ]
                         )
                     )
@@ -519,7 +520,7 @@ moneyField playground locale toMsg state label ( low, high ) =
                     , Config.keep playground "MoneyInput" "min" (MoneyInput.min low)
                     , Config.keep playground "MoneyInput" "max" (MoneyInput.max high)
                     , Config.keep playground "MoneyInput" "alignRight" MoneyInput.alignRight
-                    , Config.keep playground "MoneyInput" "locale" (MoneyInput.locale locale)
+                    , Config.keep playground "MoneyInput" "settings" (MoneyInput.settings (Settings.default |> Settings.withLocale locale))
                     ]
                 )
             )
@@ -601,7 +602,7 @@ viewSharing playground locale model =
                             (List.concat
                                 [ Config.keep playground "MoneyInput" "label" (MoneyInput.label "Amount")
                                 , Config.keep playground "MoneyInput" "alignRight" MoneyInput.alignRight
-                                , Config.keep playground "MoneyInput" "locale" (MoneyInput.locale locale)
+                                , Config.keep playground "MoneyInput" "settings" (MoneyInput.settings (Settings.default |> Settings.withLocale locale))
                                 ]
                             )
                         )
@@ -613,7 +614,7 @@ viewSharing playground locale model =
                                 , Config.keep playground "NumberInput" "min" (NumberInput.min 1)
                                 , Config.keep playground "NumberInput" "max" (NumberInput.max 12)
                                 , Config.keep playground "NumberInput" "decimals" (NumberInput.decimals 0)
-                                , Config.keep playground "NumberInput" "locale" (NumberInput.locale locale)
+                                , Config.keep playground "NumberInput" "settings" (NumberInput.settings (Settings.default |> Settings.withLocale locale))
                                 ]
                             )
                         )

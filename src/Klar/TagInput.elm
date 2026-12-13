@@ -5,7 +5,7 @@ module Klar.TagInput exposing
     , delimiters, maxTags, validate, keepDraftOnBlur
     , label, labelHidden, hint, error, errorMaybe, required, optionalText
     , placeholder, size, disabled, readOnly
-    , locale
+    , settings
     )
 
 {-| Free-form tags: type a word, press Enter or comma, get a chip.
@@ -88,7 +88,7 @@ field is always inside the wrapper, so the text input does not move, and keeps
 the keyboard focus, when its own refusal messages come and go.
 
 The built-in texts (the refusal messages, what screen readers are told, the
-name of each remove button) follow `locale`.
+name of each remove button) follow `settings`.
 
 
 # View
@@ -123,7 +123,7 @@ name of each remove button) follow `locale`.
 
 # Language
 
-@docs locale
+@docs settings
 
 -}
 
@@ -139,6 +139,7 @@ import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Internal.TextField as TextField
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme exposing (Size(..))
 
 
@@ -748,15 +749,15 @@ size value =
     Attribute (\config -> { config | size = value })
 
 
-{-| The language of the built-in text: the refusal messages ("... has already
+{-| The settings of the application (`Klar.Settings`), which give the language of the built-in text: the refusal messages ("... has already
 been added", "You can only add 8 values"), what screen readers are told ("...
 added", "... removed", "2 values: red, blue") and the name of each remove button
-("Remove ..."). Default `Locale.default`, which is English. Texts you pass in
+("Remove ..."). English by default. Texts you pass in
 yourself are shown as they are.
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 

@@ -53,7 +53,7 @@ import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Internal.Window as Window
 import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote
-import Klar.Settings exposing (Settings)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.VirtualList as VirtualList
 
 
@@ -558,7 +558,7 @@ viewFailure config problem =
         [ ErrorState.view
             (List.filterMap identity
                 [ Just ErrorState.compact
-                , Just (ErrorState.locale config.locale)
+                , Just (ErrorState.settings (Settings.default |> Settings.withLocale config.locale))
                 , Maybe.map ErrorState.onRetry retry
                 ]
             )

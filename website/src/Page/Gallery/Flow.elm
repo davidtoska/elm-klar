@@ -230,7 +230,7 @@ history, not the text of one field.
 -}
 pageShortcuts : Config.Config -> Locale -> List (Shortcut Msg)
 pageShortcuts playground locale =
-    History.shortcuts (Options.klarHistory playground (List.concat [ Config.keep playground "History" "locale" (History.locale locale) ])) { onUndo = UndoPressed, onRedo = RedoPressed }
+    History.shortcuts (Options.klarHistory playground (List.concat [ Config.keep playground "History" "settings" (History.settings (Settings.default |> Settings.withLocale locale)) ])) { onUndo = UndoPressed, onRedo = RedoPressed }
         |> List.map Shortcut.inInputs
 
 
@@ -628,7 +628,7 @@ statusSection playground locale model =
                                         , Config.keep playground "TextInput" "value" (TextInput.value model.customer)
                                         , Config.keep playground "TextInput" "onInput" (TextInput.onInput CustomerTyped)
                                         , Config.keep playground "TextInput" "onEnter" (TextInput.onEnter CreateOrder)
-                                        , Config.keep playground "TextInput" "locale" (TextInput.locale locale)
+                                        , Config.keep playground "TextInput" "settings" (TextInput.settings (Settings.withLocale locale Settings.default))
                                         ]
                                     )
                                 )
@@ -719,7 +719,7 @@ bulkSection playground locale model =
                                         , Config.keep playground "TextInput" "placeholder" (TextInput.placeholder "Search orders")
                                         , Config.keep playground "TextInput" "value" (TextInput.value model.search)
                                         , Config.keep playground "TextInput" "onInput" (TextInput.onInput SearchTyped)
-                                        , Config.keep playground "TextInput" "locale" (TextInput.locale locale)
+                                        , Config.keep playground "TextInput" "settings" (TextInput.settings (Settings.withLocale locale Settings.default))
                                         ]
                                     )
                                 )
@@ -810,7 +810,7 @@ orderRow playground locale model order =
 
 guardAttributes : Config.Config -> Locale -> Model -> List (LeaveGuard.Attribute Msg)
 guardAttributes playground locale model =
-    LeaveGuard.locale locale
+    LeaveGuard.settings (Settings.default |> Settings.withLocale locale)
         :: (if model.offerSave then
                 Options.klarLeaveGuard playground (List.concat [ Config.keep playground "LeaveGuard" "saveAndLeave" LeaveGuard.saveAndLeave ])
 
@@ -867,7 +867,7 @@ guardSection playground locale model =
                                                     , Config.keep playground "TextArea" "value" (TextArea.value model.note)
                                                     , Config.keep playground "TextArea" "rows" (TextArea.rows 3)
                                                     , Config.keep playground "TextArea" "onInput" (TextArea.onInput NoteTyped)
-                                                    , Config.keep playground "TextArea" "locale" (TextArea.locale locale)
+                                                    , Config.keep playground "TextArea" "settings" (TextArea.settings (Settings.withLocale locale Settings.default))
                                                     ]
                                                 )
                                             )
@@ -884,7 +884,7 @@ guardSection playground locale model =
                                                     , Config.keep playground "TextInput" "label" (TextInput.label "Shipping address")
                                                     , Config.keep playground "TextInput" "value" (TextInput.value model.address)
                                                     , Config.keep playground "TextInput" "onInput" (TextInput.onInput AddressTyped)
-                                                    , Config.keep playground "TextInput" "locale" (TextInput.locale locale)
+                                                    , Config.keep playground "TextInput" "settings" (TextInput.settings (Settings.withLocale locale Settings.default))
                                                     ]
                                                 )
                                             )
@@ -1009,7 +1009,7 @@ historySection playground locale model =
             }
             (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
                 [ Toolbar.view (Options.klarToolbar playground (List.concat [ Config.keep playground "Toolbar" "ariaLabel" (Toolbar.ariaLabel "Edit") ]))
-                    [ History.controls (Options.klarHistory playground (List.concat [ Config.keep playground "History" "locale" (History.locale locale), Config.keep playground "History" "showShortcuts" History.showShortcuts ]))
+                    [ History.controls (Options.klarHistory playground (List.concat [ Config.keep playground "History" "settings" (History.settings (Settings.default |> Settings.withLocale locale)), Config.keep playground "History" "showShortcuts" History.showShortcuts ]))
                         { onUndo = UndoPressed, onRedo = RedoPressed }
                         model.history
                     , Toolbar.separator
@@ -1027,7 +1027,7 @@ historySection playground locale model =
                                 , Config.keep playground "TextInput" "value" (TextInput.value draft.quantity)
                                 , Config.keep playground "TextInput" "onInput" (TextInput.onInput QuantityTyped)
                                 , Config.keep playground "TextInput" "onBlur" (TextInput.onBlur FieldLeft)
-                                , Config.keep playground "TextInput" "locale" (TextInput.locale locale)
+                                , Config.keep playground "TextInput" "settings" (TextInput.settings (Settings.withLocale locale Settings.default))
                                 ]
                             )
                         )
@@ -1040,7 +1040,7 @@ historySection playground locale model =
                                 , Config.keep playground "TextArea" "rows" (TextArea.rows 3)
                                 , Config.keep playground "TextArea" "onInput" (TextArea.onInput HistoryNoteTyped)
                                 , Config.keep playground "TextArea" "onBlur" (TextArea.onBlur FieldLeft)
-                                , Config.keep playground "TextArea" "locale" (TextArea.locale locale)
+                                , Config.keep playground "TextArea" "settings" (TextArea.settings (Settings.withLocale locale Settings.default))
                                 ]
                             )
                         )

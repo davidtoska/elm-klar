@@ -48,7 +48,7 @@ disabled : Bool -> Attribute msg
 readOnly : Bool -> Attribute msg
 
 -- Language
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -133,7 +133,7 @@ field is always inside the wrapper, so the text input does not move, and keeps
 the keyboard focus, when its own refusal messages come and go.
 
 The built-in texts (the refusal messages, what screen readers are told, the
-name of each remove button) follow `locale`.
+name of each remove button) follow `settings`.
 
 ## View
 
@@ -417,14 +417,14 @@ chips lose their remove buttons, and Backspace removes nothing. Default `False`.
 
 ## Language
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text: the refusal messages ("... has already
+The settings of the application (`Klar.Settings`), which give the language of the built-in text: the refusal messages ("... has already
 been added", "You can only add 8 values"), what screen readers are told ("...
 added", "... removed", "2 values: red, blue") and the name of each remove button
-("Remove ..."). Default `Locale.default`, which is English. Texts you pass in
+("Remove ..."). English by default. Texts you pass in
 yourself are shown as they are.

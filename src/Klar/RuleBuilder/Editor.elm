@@ -780,7 +780,7 @@ viewText settings condition index options =
                 , Just (TextInput.onInput (\text -> settings.toMsg (ValueTyped condition.id index text)))
                 , Just (TextInput.onBlur (settings.toMsg (ValueLeft condition.id)))
                 , Just (TextInput.autocomplete "off")
-                , Just (TextInput.locale settings.locale)
+                , Just (TextInput.settings (AppSettings.withLocale settings.locale settings.appSettings))
                 , Just (TextInput.errorMaybe (issueFor BlameValues settings condition))
                 , Maybe.map TextInput.inputMode options.numeric
                 , Maybe.map TextInput.suffixText options.suffix

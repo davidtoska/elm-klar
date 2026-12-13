@@ -22,7 +22,7 @@ actions : List (Html msg) -> Attribute msg
 -- Look and text
 compact : Attribute msg
 headingLevel : Int -> Attribute msg
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -98,7 +98,7 @@ title : String -> Attribute msg
 ```
 
 The headline, such as "No orders yet": say what is missing. Without one the
-state says "Nothing to show" (in the `locale`), so it is never only an icon. An
+state says "Nothing to show" (in the `settings`), so it is never only an icon. An
 empty title (or one of spaces only) renders no headline element at all.
 
 ### `description`
@@ -142,11 +142,11 @@ the main content of a page or a section, so that screen reader users find it by
 its heading. The default is no heading: a plain line, right inside a table cell
 or a popup.
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text, which is the default title ("Nothing to
+The settings of the application (`Klar.Settings`), which give the language of the built-in text, which is the default title ("Nothing to
 show" in English). The default is `Locale.default`, which is English.

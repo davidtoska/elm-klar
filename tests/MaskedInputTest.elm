@@ -13,6 +13,7 @@ import Html.Attributes as Attr
 import Json.Encode as Encode exposing (Value)
 import Klar.Locale as Locale
 import Klar.MaskedInput as MaskedInput exposing (Mask)
+import Klar.Settings as Settings
 import Klar.Theme as Theme
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
@@ -321,7 +322,7 @@ plain =
 
 norwegian : Attributes
 norwegian =
-    [ MaskedInput.label "Organisasjonsnummer", MaskedInput.locale Locale.nb ]
+    [ MaskedInput.label "Organisasjonsnummer", MaskedInput.settings (Settings.default |> Settings.withLocale Locale.nb) ]
 
 
 expectText : String -> Result String MaskedInput.State -> Expectation

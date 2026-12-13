@@ -1,4 +1,4 @@
-module Klar.WorkflowBuilder exposing (view, Attribute, locale, selected, onSelect, onAdd, onChange, readOnly, id)
+module Klar.WorkflowBuilder exposing (view, Attribute, settings, selected, onSelect, onAdd, onChange, readOnly, id)
 
 {-| A controlled, vertical workflow editor with a node palette, explicit branches,
 bounded return arrows and an inspector for the selected node.
@@ -22,7 +22,7 @@ emitted as a complete proposed definition. The editor never repairs invalid
 input; validation remains visible and execution can be blocked by the host.
 Connection labels, endpoints and loop budgets are editable in the inspector.
 
-@docs view, Attribute, locale, selected, onSelect, onAdd, onChange, readOnly, id
+@docs view, Attribute, settings, selected, onSelect, onAdd, onChange, readOnly, id
 
 -}
 
@@ -33,6 +33,7 @@ import Klar.Button as Button
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Workflow as Workflow exposing (Definition, Kind, Node)
@@ -46,14 +47,14 @@ type Attribute id msg
 
 
 type alias Config id msg =
-    { locale : Locale, selected : Maybe id, onSelect : Maybe (id -> msg), onAdd : Maybe (Kind -> msg), onChange : Maybe (Definition id -> msg), readOnly : Bool, namespace : String }
+    { settings : Settings, selected : Maybe id, onSelect : Maybe (id -> msg), onAdd : Maybe (Kind -> msg), onChange : Maybe (Definition id -> msg), readOnly : Bool, namespace : String }
 
 
-{-| Built-in language, English by default.
+{-| The settings of the application (`Klar.Settings`): the language of the built-in text and numbers, English by default.
 -}
-locale : Locale -> Attribute id msg
-locale value =
-    Attribute (\c -> { c | locale = value })
+settings : Settings -> Attribute id msg
+settings given =
+    Attribute (\c -> { c | settings = given })
 
 
 {-| Identifier of the inspected step, absent by default.
@@ -106,10 +107,10 @@ view : Ids id -> List (Attribute id msg) -> Definition id -> Html msg
 view ids attributes definition =
     let
         c =
-            List.foldl (\(Attribute f) acc -> f acc) { locale = Locale.default, selected = Nothing, onSelect = Nothing, onAdd = Nothing, onChange = Nothing, readOnly = False, namespace = "workflow-builder" } attributes
+            List.foldl (\(Attribute f) acc -> f acc) { settings = Settings.default, selected = Nothing, onSelect = Nothing, onAdd = Nothing, onChange = Nothing, readOnly = False, namespace = "workflow-builder" } attributes
 
         tr en nb =
-            Locale.pick c.locale { en = en, nb = nb }
+            Locale.pick (Settings.locale c.settings) { en = en, nb = nb }
 
         editable =
             not c.readOnly && c.onChange /= Nothing
@@ -133,7 +134,7 @@ view ids attributes definition =
 
         nodeRow index n =
             Html.li [ Attr.class "klar-workflow-builder__step", Internal.styleVars [ ( "--klar-workflow-row", String.fromInt (index + 1) ) ] ]
-                [ WorkflowNode.view ([ WorkflowNode.locale c.locale, WorkflowNode.selected (c.selected == Just n.id) ] ++ selectNode n) n
+                [ WorkflowNode.view ([ WorkflowNode.settings c.settings, WorkflowNode.selected (c.selected == Just n.id) ] ++ selectNode n) n
                 , Html.div [ Attr.class "klar-workflow-builder__edges" ]
                     (List.map
                         (\e ->
@@ -184,7 +185,7 @@ view ids attributes definition =
                                             []
                                    )
                             )
-                            (Workflow.kindLabel c.locale kind)
+                            (Workflow.kindLabel (Settings.locale c.settings) kind)
                     )
                     Workflow.kinds
                 )
@@ -204,7 +205,7 @@ view ids attributes definition =
                     [ Html.h3 [] [ Html.text (tr "Step inspector" "Steginspektør") ], Html.p [] [ Html.text (tr "Select a node to begin." "Velg et steg for å begynne.") ] ]
             )
         , Html.div [ Attr.class "klar-workflow-builder__validation", Attr.attribute "role" "status" ]
-            [ Html.ul [] (List.map (\issue -> Html.li [] [ Html.text (Workflow.issueText c.locale definition issue) ]) (Workflow.validate definition)) ]
+            [ Html.ul [] (List.map (\issue -> Html.li [] [ Html.text (Workflow.issueText (Settings.locale c.settings) definition issue) ]) (Workflow.validate definition)) ]
         ]
 
 
@@ -212,7 +213,7 @@ inspector : Ids id -> Config id msg -> Bool -> Definition id -> Node id -> List 
 inspector ids c editable definition n =
     let
         tr en nb =
-            Locale.pick c.locale { en = en, nb = nb }
+            Locale.pick (Settings.locale c.settings) { en = en, nb = nb }
 
         emit transform =
             c.onChange |> Maybe.map (\send -> send (transform definition))
@@ -360,7 +361,7 @@ inspector ids c editable definition n =
                                 }
                         )
                     ]
-                    (List.map (\kind -> Html.option [ Attr.value (Workflow.kindKey kind), Attr.selected (n.kind == kind) ] [ Html.text (Workflow.kindLabel c.locale kind) ]) Workflow.kinds)
+                    (List.map (\kind -> Html.option [ Attr.value (Workflow.kindKey kind), Attr.selected (n.kind == kind) ] [ Html.text (Workflow.kindLabel (Settings.locale c.settings) kind) ]) Workflow.kinds)
                 ]
 
         Nothing ->
@@ -431,7 +432,7 @@ connectionEditor : Ids id -> Config id msg -> Bool -> Definition id -> Int -> Wo
 connectionEditor ids c editable definition index e =
     let
         tr en nb =
-            Locale.pick c.locale { en = en, nb = nb }
+            Locale.pick (Settings.locale c.settings) { en = en, nb = nb }
 
         editor send =
             let

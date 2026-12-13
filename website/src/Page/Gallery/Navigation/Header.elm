@@ -258,7 +258,7 @@ pageHeaderSection playground locale model =
                                     (Options.klarTabs playground
                                         (List.concat
                                             [ Config.keep playground "Tabs" "ariaLabel" (Tabs.ariaLabel "Order")
-                                            , Config.keep playground "Tabs" "locale" (Tabs.locale locale)
+                                            , Config.keep playground "Tabs" "settings" (Tabs.settings (Settings.withLocale locale Settings.default))
                                             , Config.keep playground
                                                 "Tabs"
                                                 "tabs"
@@ -510,7 +510,7 @@ tabsSection playground locale model =
                 (Options.klarTabs playground
                     (List.concat
                         [ Config.keep playground "Tabs" "ariaLabel" (Tabs.ariaLabel "Order sections")
-                        , Config.keep playground "Tabs" "locale" (Tabs.locale locale)
+                        , Config.keep playground "Tabs" "settings" (Tabs.settings (Settings.withLocale locale Settings.default))
                         , Config.keep playground
                             "Tabs"
                             "tabs"
@@ -550,7 +550,7 @@ tabsSection playground locale model =
                     (List.concat
                         [ Config.keep playground "Tabs" "boxed" Tabs.boxed
                         , Config.keep playground "Tabs" "ariaLabel" (Tabs.ariaLabel "Order details")
-                        , Config.keep playground "Tabs" "locale" (Tabs.locale locale)
+                        , Config.keep playground "Tabs" "settings" (Tabs.settings (Settings.withLocale locale Settings.default))
                         , Config.keep playground
                             "Tabs"
                             "tabs"

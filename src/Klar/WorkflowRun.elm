@@ -1,4 +1,4 @@
-module Klar.WorkflowRun exposing (view, viewRemote, Attribute, locale, selected, onSelect, onRetry, id)
+module Klar.WorkflowRun exposing (view, viewRemote, Attribute, settings, selected, onSelect, onRetry, id)
 
 {-| Live execution diagram, context and attempt history for a workflow snapshot.
 
@@ -12,7 +12,7 @@ Do not use when: editing a definition; use `Klar.WorkflowBuilder`.
 The host owns decisions and server commands. This component only inspects data.
 `viewRemote` also retains existing nodes through refreshing and failed refreshes.
 
-@docs view, viewRemote, Attribute, locale, selected, onSelect, onRetry, id
+@docs view, viewRemote, Attribute, settings, selected, onSelect, onRetry, id
 
 -}
 
@@ -24,7 +24,7 @@ import Json.Encode as Encode
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
-import Klar.Settings as Settings
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Workflow as Workflow
 import Klar.Workflow.Engine as Engine exposing (Run, Status(..))
 import Klar.WorkflowNode as Node
@@ -37,19 +37,19 @@ type Attribute id msg
 
 
 type alias Config id msg =
-    { locale : Locale, selected : Maybe id, onSelect : Maybe (id -> msg), onRetry : Maybe msg, id : Maybe String }
+    { settings : Settings, selected : Maybe id, onSelect : Maybe (id -> msg), onRetry : Maybe msg, id : Maybe String }
 
 
 configure : List (Attribute id msg) -> Config id msg
 configure attributes =
-    List.foldl (\(Attribute f) c -> f c) { locale = Locale.default, selected = Nothing, onSelect = Nothing, onRetry = Nothing, id = Nothing } attributes
+    List.foldl (\(Attribute f) c -> f c) { settings = Settings.default, selected = Nothing, onSelect = Nothing, onRetry = Nothing, id = Nothing } attributes
 
 
-{-| Built-in language, English by default.
+{-| The settings of the application (`Klar.Settings`): the language of the built-in text and numbers, English by default.
 -}
-locale : Locale -> Attribute id msg
-locale value =
-    Attribute (\c -> { c | locale = value })
+settings : Settings -> Attribute id msg
+settings given =
+    Attribute (\c -> { c | settings = given })
 
 
 {-| Node whose attempt results are expanded. The active node is used by default.
@@ -90,7 +90,7 @@ viewRemote attributes remote =
     in
     Html.div []
         (RemoteView.view
-            ([ RemoteView.settings (Settings.withLocale c.locale Settings.default) ]
+            ([ RemoteView.settings c.settings ]
                 ++ (c.id |> Maybe.map RemoteView.id |> Maybe.map List.singleton |> Maybe.withDefault [])
                 ++ (c.onRetry |> Maybe.map RemoteView.onRetry |> Maybe.map List.singleton |> Maybe.withDefault [])
             )
@@ -138,7 +138,7 @@ render : Config id msg -> Run id -> Html msg
 render c run =
     let
         tr en nb =
-            Locale.pick c.locale { en = en, nb = nb }
+            Locale.pick (Settings.locale c.settings) { en = en, nb = nb }
 
         target =
             case c.selected of
@@ -158,7 +158,7 @@ render c run =
 
                 status =
                     if active then
-                        statusText c.locale run.status
+                        statusText (Settings.locale c.settings) run.status
 
                     else if List.isEmpty attempts then
                         tr "Not reached" "Ikke nådd"
@@ -179,7 +179,7 @@ render c run =
                        )
                 )
                 [ Node.view
-                    ([ Node.locale c.locale, Node.selected (target == Just n.id), Node.status status, Node.detail (String.fromInt (List.length attempts) ++ tr " recorded attempts" " registrerte forsøk") ]
+                    ([ Node.settings c.settings, Node.selected (target == Just n.id), Node.status status, Node.detail (String.fromInt (List.length attempts) ++ tr " recorded attempts" " registrerte forsøk") ]
                         ++ (c.onSelect |> Maybe.map (\send -> Node.onSelect (send n.id)) |> Maybe.map List.singleton |> Maybe.withDefault [])
                     )
                     n
@@ -215,7 +215,7 @@ render c run =
         ([ Attr.class "klar-workflow-run" ] ++ (c.id |> Maybe.map (\value -> [ Attr.id value, Attr.tabindex -1 ]) |> Maybe.withDefault []))
         [ Html.header [ Attr.class "klar-workflow-run__header" ]
             [ Html.strong [] [ Html.text run.definition.title ]
-            , Html.span [ Attr.attribute "role" "status", Attr.attribute "aria-live" "polite" ] [ Html.text (run.id ++ " · " ++ statusText c.locale run.status) ]
+            , Html.span [ Attr.attribute "role" "status", Attr.attribute "aria-live" "polite" ] [ Html.text (run.id ++ " · " ++ statusText (Settings.locale c.settings) run.status) ]
             ]
         , Html.div [ Attr.class "klar-workflow-run__layout" ]
             [ Html.ol [ Attr.class "klar-workflow-run__steps", Attr.attribute "aria-label" (tr "Execution steps" "Steg i kjøringen") ] (List.map nodeView run.definition.nodes)

@@ -11,6 +11,7 @@ import Klar.Badge as Badge
 import Klar.Field as Field
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme exposing (Tone(..))
@@ -200,7 +201,7 @@ Validate.collect Locale.en
                             , Config.keep playground "TextInput" "value" (TextInput.value model.tryValue)
                             , Config.keep playground "TextInput" "onInput" (TextInput.onInput TryChanged)
                             , Config.keep playground "TextInput" "clearable" TextInput.clearable
-                            , Config.keep playground "TextInput" "locale" (TextInput.locale lang)
+                            , Config.keep playground "TextInput" "settings" (TextInput.settings (Settings.withLocale lang Settings.default))
                             , Config.keep playground "TextInput" "placeholder" (TextInput.placeholder "Type something, for example an email address")
                             ]
                         )

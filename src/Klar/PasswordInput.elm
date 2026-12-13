@@ -7,7 +7,7 @@ module Klar.PasswordInput exposing
     , currentPassword, newPassword, autocomplete
     , strengthMeter, strength
     , placeholder, size, disabled, readOnly, name
-    , locale
+    , settings
     )
 
 {-| A password field with a "show password" button, a Caps Lock warning and an
@@ -88,10 +88,10 @@ of characters, obvious patterns and the most common passwords), not a security
 guarantee: the application should still enforce its own rules, and can use
 `strength` for that. Long passphrases are strong without digits or symbols. It
 counts the letters of every script as letters, and it knows the common
-passwords of English and Norwegian whatever the `locale`.
+passwords of English and Norwegian whatever the `settings`.
 
 The built-in texts (the name of the button, the Caps Lock warning and the
-strength meter) follow `locale`.
+strength meter) follow `settings`.
 
 
 # View
@@ -136,7 +136,7 @@ strength meter) follow `locale`.
 
 # Language
 
-@docs locale
+@docs settings
 
 -}
 
@@ -151,6 +151,7 @@ import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Internal.TextField as TextField
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme exposing (Size(..))
 import Set
 
@@ -481,16 +482,16 @@ strengthMeter =
     Attribute (\config -> { config | strengthMeter = True })
 
 
-{-| The language of the built-in text: the name of the show/hide button ("Show
+{-| The settings of the application (`Klar.Settings`), which give the language of the built-in text: the name of the show/hide button ("Show
 password" and "Hide password") and what screen readers are told when it is
 used, the Caps Lock warning ("Caps Lock is on") and the strength meter
 ("Password strength:" and the words "Weak", "Fair", "Good" and "Strong").
 Default `Locale.default`, which is English. Texts you pass in yourself are
 shown as they are.
 -}
-locale : Locale -> Attribute msg
-locale value_ =
-    Attribute (\config -> { config | locale = value_ })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 

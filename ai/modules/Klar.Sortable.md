@@ -33,7 +33,7 @@ wholeItem : Attribute msg
 moveButtons : Attribute msg
 disabled : Bool -> Attribute msg
 emptyText : String -> Attribute msg
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -118,7 +118,7 @@ Screen readers: the handle is named after the item (the label you give to `item`
 described as "sortable item" and told how to use it. A live region owned by the
 component says what happens: "Scan the tote picked up, position 2 of 5", "Moved to
 position 3 of 5", "Scan the tote dropped at position 3 of 5", "Cancelled". The text is
-English or Norwegian Bokmål (see `locale`).
+English or Norwegian Bokmål (see `settings`).
 
 What the state remembers: the item that is held, the list as it was when the user
 picked it up, where it would land, and, until the next drop, where the last drop put
@@ -356,12 +356,12 @@ emptyText : String -> Attribute msg
 
 The text drawn when there are no items. The default is "No items".
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text: the description of the handle, the
+The settings of the application (`Klar.Settings`), which give the language of the built-in text: the description of the handle, the
 announcements, "Fixed position", the names of the `moveButtons` and the empty text.
-The default is `Locale.default`, which is English. See [Klar.Locale](Klar.Locale.md).
+English by default. See [Klar.Locale](Klar.Locale.md).

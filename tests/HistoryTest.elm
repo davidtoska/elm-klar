@@ -13,6 +13,7 @@ import Json.Encode as Encode
 import Klar.History as History exposing (History)
 import Klar.Internal.Keys as KeyWords
 import Klar.Locale as Locale
+import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Support.FlowHtml as H
 import Test exposing (Test, describe, fuzz, fuzz2, test)
@@ -993,7 +994,7 @@ controlsTests =
                         |> H.none [ Selector.class "klar-history__live", Selector.containing [ Selector.text "Undid" ] ]
             , test "in Norwegian" <|
                 \_ ->
-                    controls [ History.locale Locale.nb ] (History.undo labelled)
+                    controls [ History.settings (Settings.default |> Settings.withLocale Locale.nb) ] (History.undo labelled)
                         |> Expect.all
                             [ H.inside live [ Selector.text "Angret: Changed note" ]
                             , H.inside undoButton [ H.attr "aria-label" "Angre: Changed quantity" ]
@@ -1002,7 +1003,7 @@ controlsTests =
                             ]
             , test "in Norwegian, with no labels" <|
                 \_ ->
-                    controls [ History.locale Locale.nb ] (History.record [] 1 fresh |> History.undo)
+                    controls [ History.settings (Settings.default |> Settings.withLocale Locale.nb) ] (History.record [] 1 fresh |> History.undo)
                         |> H.inside live [ Selector.text "Angret siste endring" ]
             , test "the announcement is a keyed child, so that the same text twice is heard twice" <|
                 \_ ->
@@ -1095,7 +1096,7 @@ shortcutTests =
             \_ ->
                 let
                     norwegian =
-                        History.shortcuts [ History.locale Locale.nb ] { onUndo = Undo, onRedo = Redo }
+                        History.shortcuts [ History.settings (Settings.default |> Settings.withLocale Locale.nb) ] { onUndo = Undo, onRedo = Redo }
                 in
                 Expect.all
                     [ \_ -> Expect.equal [ "Angre", "Gjør om", "Gjør om" ] (List.map Shortcut.labelOf norwegian)

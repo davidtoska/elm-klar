@@ -4,7 +4,7 @@ module Klar.Toast exposing
     , push, dismiss, dismissAll
     , Attribute, title, message, action, key
     , tone, duration, sticky
-    , locale
+    , settings
     )
 
 {-| Short notifications that appear in a corner of the window, stack up and go
@@ -114,7 +114,7 @@ it, and starts over when the pointer leaves.
 
 # Texts
 
-@docs locale
+@docs settings
 
 -}
 
@@ -130,6 +130,7 @@ import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Overlay.Focus as Focus
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme exposing (Tone(..))
 import Process
 import Task
@@ -693,7 +694,7 @@ actionId stackId id =
 
 {-| A setting of a toast. Make them with the functions below and pass a list to
 `push`; later attributes win over earlier ones. `view` takes the same list type
-but only reads `locale`.
+but only reads `settings`.
 -}
 type Attribute msg
     = Attribute (Config msg -> Config msg)
@@ -795,14 +796,14 @@ sticky =
     Attribute (\config -> { config | duration = Just Nothing })
 
 
-{-| For `view`: the language of the built-in text, which is the label of the
+{-| For `view`, the settings of the application (`Klar.Settings`): the language of the built-in text, which is the label of the
 stack for screen readers ("Notifications"), the note "+ 2 more waiting" and the
-label of the close buttons ("Dismiss notification"). `push` ignores it. The
-default is [`Locale.default`](Klar-Locale#default), which is English.
+label of the close buttons ("Dismiss notification"). `push` ignores it. English
+by default.
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 
@@ -812,7 +813,7 @@ locale value =
 {-| The stack of toasts, fixed in the bottom right corner above everything else.
 Put it in the list of overlays of [`Overlay.host`](Klar-Overlay#host) (or
 `AppShell.overlays`), always, even when there are no toasts: it is the live region
-screen readers listen to. Of the attributes only `locale` has an effect here.
+screen readers listen to. Of the attributes only `settings` has an effect here.
 
 While a dialog is open the stack moves to the top of the window, so that it never
 covers the footer buttons; beside a drawer it goes to the bottom of the other side of

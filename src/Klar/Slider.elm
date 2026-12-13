@@ -3,7 +3,7 @@ module Klar.Slider exposing
     , min, max, step, value, onInput, onCommit, range, onRangeInput, onRangeCommit, minGap
     , unit, valueFormat, hideValue, bubble, ticks, marks
     , label, labelHidden, hint, error, errorMaybe, required, optionalText, id
-    , disabled, readOnly, locale
+    , disabled, readOnly, settings
     )
 
 {-| A slider for a number in a range, and a range slider with two thumbs.
@@ -53,7 +53,7 @@ level with the label. It is not beside the track, so the tracks of sliders
 stacked in a form are all as long as their field, however wide the text of
 their value is (`15 %`, `20 – 65 pcs`), and a track does not change length while
 the thumb is dragged. The text has as many decimals as `step` (or `min`) has, in
-the number format of the `locale`, followed by the `unit`; `valueFormat` replaces
+the number format of the `settings`, followed by the `unit`; `valueFormat` replaces
 all of that. A screen reader reads the written value as well (`aria-valuetext`),
 for a range slider one thumb at a time. A value that is not on the grid of
 `step` (counted from `min`) is drawn and written where the browser puts the
@@ -96,7 +96,7 @@ typed rather than dragged, use [Klar.NumberInput](Klar-NumberInput).
 
 # Behavior and language
 
-@docs disabled, readOnly, locale
+@docs disabled, readOnly, settings
 
 -}
 
@@ -110,6 +110,7 @@ import Klar.Format as Format
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 
 
 {-| A setting of a slider. Make them with the functions below and pass a list to
@@ -453,13 +454,13 @@ readOnly value_ =
     Attribute (\config -> { config | readOnly = value_ })
 
 
-{-| The language of the built-in text: the "from" and "to" that name the thumbs
+{-| The settings of the application (`Klar.Settings`), which give the language of the built-in text: the "from" and "to" that name the thumbs
 of a range slider for screen readers, and the decimal and thousands separators
-of the written value. The default is `Locale.default`, which is English.
+of the written value. English by default.
 -}
-locale : Locale -> Attribute msg
-locale value_ =
-    Attribute (\config -> { config | locale = value_ })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 

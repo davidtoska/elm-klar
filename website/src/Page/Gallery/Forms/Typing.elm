@@ -13,6 +13,7 @@ import Klar.PasswordInput as PasswordInput
 import Klar.Remote as Remote
 import Klar.Search as Search
 import Klar.SearchInput as SearchInput
+import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.TextArea as TextArea
 import Klar.Theme exposing (Size(..))
@@ -256,7 +257,7 @@ textAreas playground lang model =
                     [ Config.keep playground "TextArea" "id" (TextArea.id key)
                     , Config.keep playground "TextArea" "value" (TextArea.value (textOf key model))
                     , Config.keep playground "TextArea" "onInput" (TextArea.onInput (TextChanged key))
-                    , Config.keep playground "TextArea" "locale" (TextArea.locale lang)
+                    , Config.keep playground "TextArea" "settings" (TextArea.settings (Settings.withLocale lang Settings.default))
                     ]
                 )
     in
@@ -360,7 +361,7 @@ TextArea.view [ TextArea.label "Fixed", TextArea.rows 3, TextArea.noResize ]"""
                             , Config.keep playground "TextArea" "readOnly" (TextArea.readOnly True)
                             , Config.keep playground "TextArea" "rows" (TextArea.rows 4)
                             , Config.keep playground "TextArea" "value" (TextArea.value longNote)
-                            , Config.keep playground "TextArea" "locale" (TextArea.locale lang)
+                            , Config.keep playground "TextArea" "settings" (TextArea.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )
@@ -371,7 +372,7 @@ TextArea.view [ TextArea.label "Fixed", TextArea.rows 3, TextArea.noResize ]"""
                             , Config.keep playground "TextArea" "id" (TextArea.id "ta-disabled")
                             , Config.keep playground "TextArea" "disabled" (TextArea.disabled True)
                             , Config.keep playground "TextArea" "value" (TextArea.value "This field cannot be changed.")
-                            , Config.keep playground "TextArea" "locale" (TextArea.locale lang)
+                            , Config.keep playground "TextArea" "settings" (TextArea.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )
@@ -460,7 +461,7 @@ NumberInput.isValid model.total -- False when the number is outside min and max"
                                 , Config.keep playground "NumberInput" "grouped" NumberInput.grouped
                                 , Config.keep playground "NumberInput" "prefixText" (NumberInput.prefixText "$")
                                 , Config.keep playground "NumberInput" "alignRight" NumberInput.alignRight
-                                , Config.keep playground "NumberInput" "locale" (NumberInput.locale lang)
+                                , Config.keep playground "NumberInput" "settings" (NumberInput.settings (Settings.default |> Settings.withLocale lang))
                                 ]
                             )
                         )
@@ -479,7 +480,7 @@ NumberInput.isValid model.total -- False when the number is outside min and max"
                                 , Config.keep playground "NumberInput" "decimals" (NumberInput.decimals 1)
                                 , Config.keep playground "NumberInput" "suffixText" (NumberInput.suffixText "%")
                                 , Config.keep playground "NumberInput" "required" NumberInput.required
-                                , Config.keep playground "NumberInput" "locale" (NumberInput.locale lang)
+                                , Config.keep playground "NumberInput" "settings" (NumberInput.settings (Settings.default |> Settings.withLocale lang))
                                 ]
                             )
                         )
@@ -498,7 +499,7 @@ NumberInput.isValid model.total -- False when the number is outside min and max"
                                 , Config.keep playground "NumberInput" "suffixText" (NumberInput.suffixText "pcs")
                                 , Config.keep playground "NumberInput" "placeholder" (NumberInput.placeholder "1–20")
                                 , Config.keep playground "NumberInput" "optionalText" (NumberInput.optionalText "(optional)")
-                                , Config.keep playground "NumberInput" "locale" (NumberInput.locale lang)
+                                , Config.keep playground "NumberInput" "settings" (NumberInput.settings (Settings.default |> Settings.withLocale lang))
                                 ]
                             )
                         )
@@ -533,7 +534,7 @@ NumberInput.view PriceMsg [ NumberInput.noSteppers, NumberInput.prefixText "USD"
                                         Nothing
                                     )
                                 )
-                            , Config.keep playground "NumberInput" "locale" (NumberInput.locale lang)
+                            , Config.keep playground "NumberInput" "settings" (NumberInput.settings (Settings.default |> Settings.withLocale lang))
                             ]
                         )
                     )
@@ -544,7 +545,7 @@ NumberInput.view PriceMsg [ NumberInput.noSteppers, NumberInput.prefixText "USD"
                             [ Config.keep playground "NumberInput" "label" (NumberInput.label "Disabled")
                             , Config.keep playground "NumberInput" "disabled" (NumberInput.disabled True)
                             , Config.keep playground "NumberInput" "suffixText" (NumberInput.suffixText "kg")
-                            , Config.keep playground "NumberInput" "locale" (NumberInput.locale lang)
+                            , Config.keep playground "NumberInput" "settings" (NumberInput.settings (Settings.default |> Settings.withLocale lang))
                             ]
                         )
                     )
@@ -555,7 +556,7 @@ NumberInput.view PriceMsg [ NumberInput.noSteppers, NumberInput.prefixText "USD"
                             [ Config.keep playground "NumberInput" "label" (NumberInput.label "Read-only")
                             , Config.keep playground "NumberInput" "readOnly" (NumberInput.readOnly True)
                             , Config.keep playground "NumberInput" "suffixText" (NumberInput.suffixText "cm")
-                            , Config.keep playground "NumberInput" "locale" (NumberInput.locale lang)
+                            , Config.keep playground "NumberInput" "settings" (NumberInput.settings (Settings.default |> Settings.withLocale lang))
                             ]
                         )
                     )
@@ -566,7 +567,7 @@ NumberInput.view PriceMsg [ NumberInput.noSteppers, NumberInput.prefixText "USD"
                             [ Config.keep playground "NumberInput" "label" (NumberInput.label "Small")
                             , Config.keep playground "NumberInput" "size" (NumberInput.size Small)
                             , Config.keep playground "NumberInput" "suffixText" (NumberInput.suffixText "%")
-                            , Config.keep playground "NumberInput" "locale" (NumberInput.locale lang)
+                            , Config.keep playground "NumberInput" "settings" (NumberInput.settings (Settings.default |> Settings.withLocale lang))
                             ]
                         )
                     )
@@ -578,7 +579,7 @@ NumberInput.view PriceMsg [ NumberInput.noSteppers, NumberInput.prefixText "USD"
                             , Config.keep playground "NumberInput" "size" (NumberInput.size Large)
                             , Config.keep playground "NumberInput" "suffixText" (NumberInput.suffixText "m³")
                             , Config.keep playground "NumberInput" "decimals" (NumberInput.decimals 1)
-                            , Config.keep playground "NumberInput" "locale" (NumberInput.locale lang)
+                            , Config.keep playground "NumberInput" "settings" (NumberInput.settings (Settings.default |> Settings.withLocale lang))
                             ]
                         )
                     )
@@ -590,7 +591,7 @@ NumberInput.view PriceMsg [ NumberInput.noSteppers, NumberInput.prefixText "USD"
                             , Config.keep playground "NumberInput" "prefixText" (NumberInput.prefixText "USD")
                             , Config.keep playground "NumberInput" "noSteppers" NumberInput.noSteppers
                             , Config.keep playground "NumberInput" "grouped" NumberInput.grouped
-                            , Config.keep playground "NumberInput" "locale" (NumberInput.locale lang)
+                            , Config.keep playground "NumberInput" "settings" (NumberInput.settings (Settings.default |> Settings.withLocale lang))
                             ]
                         )
                     )
@@ -605,7 +606,7 @@ NumberInput.view PriceMsg [ NumberInput.noSteppers, NumberInput.prefixText "USD"
     [ NumberInput.label "Price"
     , NumberInput.decimals 2
     , NumberInput.grouped
-    , NumberInput.locale Locale.nb
+    , NumberInput.settings (Settings.default |> Settings.withLocale Locale.nb)
     ]
     model.price -- shows 1 234,50 for 1234.5"""
             }
@@ -617,7 +618,7 @@ NumberInput.view PriceMsg [ NumberInput.noSteppers, NumberInput.prefixText "USD"
                             [ Config.keep playground "NumberInput" "label" (NumberInput.label "English format")
                             , Config.keep playground "NumberInput" "decimals" (NumberInput.decimals 2)
                             , Config.keep playground "NumberInput" "grouped" NumberInput.grouped
-                            , Config.keep playground "NumberInput" "locale" (NumberInput.locale Locale.en)
+                            , Config.keep playground "NumberInput" "settings" (NumberInput.settings (Settings.default |> Settings.withLocale Locale.en))
                             ]
                         )
                     )
@@ -628,7 +629,7 @@ NumberInput.view PriceMsg [ NumberInput.noSteppers, NumberInput.prefixText "USD"
                             [ Config.keep playground "NumberInput" "label" (NumberInput.label "Norwegian format")
                             , Config.keep playground "NumberInput" "decimals" (NumberInput.decimals 2)
                             , Config.keep playground "NumberInput" "grouped" NumberInput.grouped
-                            , Config.keep playground "NumberInput" "locale" (NumberInput.locale Locale.nb)
+                            , Config.keep playground "NumberInput" "settings" (NumberInput.settings (Settings.default |> Settings.withLocale Locale.nb))
                             ]
                         )
                     )
@@ -694,7 +695,7 @@ PasswordInput.value model.password -- String"""
                             [ Config.keep playground "PasswordInput" "label" (PasswordInput.label "Password")
                             , Config.keep playground "PasswordInput" "currentPassword" PasswordInput.currentPassword
                             , Config.keep playground "PasswordInput" "hint" (PasswordInput.hint "The password of your account.")
-                            , Config.keep playground "PasswordInput" "locale" (PasswordInput.locale lang)
+                            , Config.keep playground "PasswordInput" "settings" (PasswordInput.settings (Settings.default |> Settings.withLocale lang))
                             ]
                         )
                     )
@@ -706,7 +707,7 @@ PasswordInput.value model.password -- String"""
                             , Config.keep playground "PasswordInput" "newPassword" PasswordInput.newPassword
                             , Config.keep playground "PasswordInput" "required" PasswordInput.required
                             , Config.keep playground "PasswordInput" "strengthMeter" PasswordInput.strengthMeter
-                            , Config.keep playground "PasswordInput" "locale" (PasswordInput.locale lang)
+                            , Config.keep playground "PasswordInput" "settings" (PasswordInput.settings (Settings.default |> Settings.withLocale lang))
                             ]
                         )
                     )
@@ -747,7 +748,7 @@ PasswordInput.value model.password -- String"""
                                         Nothing
                                     )
                                 )
-                            , Config.keep playground "PasswordInput" "locale" (PasswordInput.locale lang)
+                            , Config.keep playground "PasswordInput" "settings" (PasswordInput.settings (Settings.default |> Settings.withLocale lang))
                             ]
                         )
                     )
@@ -757,7 +758,7 @@ PasswordInput.value model.password -- String"""
                         (List.concat
                             [ Config.keep playground "PasswordInput" "label" (PasswordInput.label "Disabled")
                             , Config.keep playground "PasswordInput" "disabled" (PasswordInput.disabled True)
-                            , Config.keep playground "PasswordInput" "locale" (PasswordInput.locale lang)
+                            , Config.keep playground "PasswordInput" "settings" (PasswordInput.settings (Settings.default |> Settings.withLocale lang))
                             ]
                         )
                     )
@@ -767,7 +768,7 @@ PasswordInput.value model.password -- String"""
                         (List.concat
                             [ Config.keep playground "PasswordInput" "label" (PasswordInput.label "Small")
                             , Config.keep playground "PasswordInput" "size" (PasswordInput.size Small)
-                            , Config.keep playground "PasswordInput" "locale" (PasswordInput.locale lang)
+                            , Config.keep playground "PasswordInput" "settings" (PasswordInput.settings (Settings.default |> Settings.withLocale lang))
                             ]
                         )
                     )
@@ -840,7 +841,7 @@ searchChanged =
                                         )
                                     )
                                 )
-                            , Config.keep playground "SearchInput" "locale" (SearchInput.locale lang)
+                            , Config.keep playground "SearchInput" "settings" (SearchInput.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )
@@ -875,7 +876,7 @@ searchChanged =
                             [ Config.keep playground "SearchInput" "size" (SearchInput.size Small)
                             , Config.keep playground "SearchInput" "placeholder" (SearchInput.placeholder "Filter ...")
                             , Config.keep playground "SearchInput" "ariaLabel" (SearchInput.ariaLabel "Filter the list")
-                            , Config.keep playground "SearchInput" "locale" (SearchInput.locale lang)
+                            , Config.keep playground "SearchInput" "settings" (SearchInput.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )
@@ -885,7 +886,7 @@ searchChanged =
                         (List.concat
                             [ Config.keep playground "SearchInput" "placeholder" (SearchInput.placeholder "Search is switched off")
                             , Config.keep playground "SearchInput" "disabled" (SearchInput.disabled True)
-                            , Config.keep playground "SearchInput" "locale" (SearchInput.locale lang)
+                            , Config.keep playground "SearchInput" "settings" (SearchInput.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )
@@ -896,7 +897,7 @@ searchChanged =
                             [ Config.keep playground "SearchInput" "label" (SearchInput.label "Search orders")
                             , Config.keep playground "SearchInput" "hint" (SearchInput.hint "Searches the customer names.")
                             , Config.keep playground "SearchInput" "placeholder" (SearchInput.placeholder "For example \"logistics\"")
-                            , Config.keep playground "SearchInput" "locale" (SearchInput.locale lang)
+                            , Config.keep playground "SearchInput" "settings" (SearchInput.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )
@@ -906,7 +907,7 @@ searchChanged =
                         (List.concat
                             [ Config.keep playground "SearchInput" "placeholder" (SearchInput.placeholder "Loading ...")
                             , Config.keep playground "SearchInput" "remote" (SearchInput.remote (Config.remote playground "SearchInput" "remote" Remote.Loading))
-                            , Config.keep playground "SearchInput" "locale" (SearchInput.locale lang)
+                            , Config.keep playground "SearchInput" "settings" (SearchInput.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )
@@ -932,7 +933,7 @@ SearchInput.isPending model.search -- True until the pause is over"""
                             [ Config.keep playground "SearchInput" "ariaLabel" (SearchInput.ariaLabel "Search with a long delay")
                             , Config.keep playground "SearchInput" "placeholder" (SearchInput.placeholder "Waits one second ...")
                             , Config.keep playground "SearchInput" "debounce" (SearchInput.debounce 1000)
-                            , Config.keep playground "SearchInput" "locale" (SearchInput.locale lang)
+                            , Config.keep playground "SearchInput" "settings" (SearchInput.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )

@@ -14,6 +14,7 @@ import Json.Encode as Encode
 import Klar.Locale as Locale
 import Klar.Markdown as Markdown
 import Klar.MarkdownEditor as Editor exposing (Msg, State)
+import Klar.Settings as Settings
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -781,7 +782,7 @@ textTests =
                     |> Query.hasNot [ Selector.class "klar-textarea__counter--over" ]
         , test "everything in Norwegian" <|
             \_ ->
-                render [ Editor.locale Locale.nb, Editor.maxLength 5, Editor.syntaxHelp ] (start "too long")
+                render [ Editor.settings (Settings.withLocale Locale.nb Settings.default), Editor.maxLength 5, Editor.syntaxHelp ] (start "too long")
                     |> Expect.all
                         [ Query.has [ Selector.attribute (Attr.attribute "aria-label" "Formatering") ]
                         , Query.has [ Selector.attribute (Attr.attribute "aria-label" "Fet") ]
@@ -799,7 +800,7 @@ textTests =
                         start "a"
 
                     viewNb =
-                        Query.fromHtml (Editor.view identity [ Editor.locale Locale.nb ] state)
+                        Query.fromHtml (Editor.view identity [ Editor.settings (Settings.withLocale Locale.nb Settings.default) ] state)
 
                     click =
                         Encode.object [ ( "target", Encode.object [ ( "ownerDocument", Encode.object [ ( "activeElement", Encode.object [ ( "id", Encode.string "note" ), ( "value", Encode.string "a" ), ( "selectionStart", Encode.int 1 ), ( "selectionEnd", Encode.int 1 ) ] ) ] ) ] ) ]

@@ -1063,7 +1063,7 @@ norwegianShortcuts =
         , test "kl before a time is ignored in a Norwegian field" <|
             \_ ->
                 Expect.equal (Just { hour = 14, minute = 30 })
-                    (readTime [ TimePicker.locale Locale.nb ] "kl 14:30")
+                    (readTime [ TimePicker.settings (Settings.withLocale Locale.nb Settings.default) ] "kl 14:30")
         , test "the English forms work in a Norwegian field and the other way round" <|
             \_ ->
                 Expect.equal

@@ -860,7 +860,7 @@ viewBadges playground locale model =
         , Doc.configuredExample playground
             [ "Tag" ]
             { title = "Tags"
-            , description = Just "For example selected filters. The × removes the tag; the text and tooltip of the × come from Tag.locale. When a tag is removed with the keyboard, the focus moves to the next tag: Tag.removeId gives the × an id, and Tag.nextFocus picks the id to focus (the next tag, the one before, or a fallback). Tag.removeLabel names the × when the label is a value, as on the filter chip."
+            , description = Just "For example selected filters. The × removes the tag; the text and tooltip of the × come from Tag.settings. When a tag is removed with the keyboard, the focus moves to the next tag: Tag.removeId gives the × an id, and Tag.nextFocus picks the id to focus (the next tag, the one before, or a fallback). Tag.removeLabel names the × when the label is a value, as on the filter chip."
             , code = Just tagCode
             }
             (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
@@ -879,7 +879,7 @@ viewBadges playground locale model =
                     , Options.tagView playground (Options.klarTag playground (List.concat [ Config.keep playground "Tag" "outline" Tag.outline ])) "Outline"
                     , Options.tagView playground (Options.klarTag playground (List.concat [ Config.keep playground "Tag" "size" (Tag.size Small) ])) "Small"
                     , Options.tagView playground (Options.klarTag playground (List.concat [ Config.keep playground "Tag" "size" (Tag.size Large) ])) "Large"
-                    , Options.tagView playground (Options.klarTag playground (List.concat [ Config.keep playground "Tag" "locale" (Tag.locale locale), Config.keep playground "Tag" "onRemove" (Tag.onRemove NoOp), Config.keep playground "Tag" "removeLabel" (Tag.removeLabel "Remove filter Amount > 100") ])) "Amount > 100"
+                    , Options.tagView playground (Options.klarTag playground (List.concat [ Config.keep playground "Tag" "settings" (Tag.settings (Settings.withLocale locale Settings.default)), Config.keep playground "Tag" "onRemove" (Tag.onRemove NoOp), Config.keep playground "Tag" "removeLabel" (Tag.removeLabel "Remove filter Amount > 100") ])) "Amount > 100"
                     ]
                 ]
             )
@@ -906,7 +906,7 @@ viewRemovableTag playground locale warehouse =
         (Options.klarTag playground
             (List.concat
                 [ Config.keep playground "Tag" "tone" (Tag.tone Primary)
-                , Config.keep playground "Tag" "locale" (Tag.locale locale)
+                , Config.keep playground "Tag" "settings" (Tag.settings (Settings.withLocale locale Settings.default))
                 , Config.keep playground "Tag" "removeId" (Tag.removeId (tagRemoveId warehouse))
                 , Config.keep playground "Tag" "onRemove" (Tag.onRemove (TagRemoved (Types.warehouseIdText warehouse.id)))
                 ]
@@ -1096,7 +1096,7 @@ viewStates playground locale model =
                                     , Config.keep playground "ErrorState" "polite" ErrorState.polite
                                     , Config.keep playground "ErrorState" "onRetry" (ErrorState.onRetry (KindRetried kind))
                                     , Config.keep playground "ErrorState" "actions" (ErrorState.actions (wayForward playground kind))
-                                    , Config.keep playground "ErrorState" "locale" (ErrorState.locale locale)
+                                    , Config.keep playground "ErrorState" "settings" (ErrorState.settings (Settings.default |> Settings.withLocale locale))
                                     ]
                                 )
                             )
@@ -1182,7 +1182,7 @@ viewProductSearch playground locale model =
             (Options.klarTextInput playground
                 (List.concat
                     [ Config.keep playground "TextInput" "label" (TextInput.label "Search products")
-                    , Config.keep playground "TextInput" "locale" (TextInput.locale locale)
+                    , Config.keep playground "TextInput" "settings" (TextInput.settings (Settings.withLocale locale Settings.default))
                     , Config.keep playground "TextInput" "search" TextInput.search
                     , Config.keep playground "TextInput" "clearable" TextInput.clearable
                     , Config.keep playground "TextInput" "value" (TextInput.value model.productSearch)
@@ -1347,7 +1347,7 @@ viewInputs playground locale model =
                     (Options.klarTextInput playground
                         (List.concat
                             [ Config.keep playground "TextInput" "label" (TextInput.label "Search")
-                            , Config.keep playground "TextInput" "locale" (TextInput.locale locale)
+                            , Config.keep playground "TextInput" "settings" (TextInput.settings (Settings.withLocale locale Settings.default))
                             , Config.keep playground "TextInput" "search" TextInput.search
                             , Config.keep playground "TextInput" "clearable" TextInput.clearable
                             , Config.keep playground "TextInput" "value" (TextInput.value model.search)

@@ -58,7 +58,7 @@ readOnly : Bool -> Attribute msg
 name : String -> Attribute msg
 
 -- Language
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -141,10 +141,10 @@ of characters, obvious patterns and the most common passwords), not a security
 guarantee: the application should still enforce its own rules, and can use
 `strength` for that. Long passphrases are strong without digits or symbols. It
 counts the letters of every script as letters, and it knows the common
-passwords of English and Norwegian whatever the `locale`.
+passwords of English and Norwegian whatever the `settings`.
 
 The built-in texts (the name of the button, the Caps Lock warning and the
-strength meter) follow `locale`.
+strength meter) follow `settings`.
 
 ## View
 
@@ -499,13 +499,13 @@ native form sends the value under this name. Default: none.
 
 ## Language
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text: the name of the show/hide button ("Show
+The settings of the application (`Klar.Settings`), which give the language of the built-in text: the name of the show/hide button ("Show
 password" and "Hide password") and what screen readers are told when it is
 used, the Caps Lock warning ("Caps Lock is on") and the strength meter
 ("Password strength:" and the words "Weak", "Fair", "Good" and "Strong").

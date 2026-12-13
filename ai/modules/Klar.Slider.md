@@ -47,7 +47,7 @@ id : String -> Attribute msg
 -- Behavior and language
 disabled : Bool -> Attribute msg
 readOnly : Bool -> Attribute msg
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -99,7 +99,7 @@ level with the label. It is not beside the track, so the tracks of sliders
 stacked in a form are all as long as their field, however wide the text of
 their value is (`15 %`, `20 – 65 pcs`), and a track does not change length while
 the thumb is dragged. The text has as many decimals as `step` (or `min`) has, in
-the number format of the `locale`, followed by the `unit`; `valueFormat` replaces
+the number format of the `settings`, followed by the `unit`; `valueFormat` replaces
 all of that. A screen reader reads the written value as well (`aria-valuetext`),
 for a range slider one thumb at a time. A value that is not on the grid of
 `step` (counted from `min`) is drawn and written where the browser puts the
@@ -464,12 +464,12 @@ handler the thumb is drawn as an element with `role="slider"` and
 `False`. A slider without a handler and without `readOnly` still moves when it is
 dragged, and then shows something the model does not say.
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the built-in text: the "from" and "to" that name the thumbs
+The settings of the application (`Klar.Settings`), which give the language of the built-in text: the "from" and "to" that name the thumbs
 of a range slider for screen readers, and the decimal and thousands separators
-of the written value. The default is `Locale.default`, which is English.
+of the written value. English by default.

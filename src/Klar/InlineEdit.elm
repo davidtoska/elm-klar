@@ -6,7 +6,7 @@ module Klar.InlineEdit exposing
     , ariaLabel, placeholder, emptyText
     , validate, maxLength
     , multiline, disabled
-    , locale
+    , settings
     )
 
 {-| Click-to-edit text. In reading mode it looks like text (with a pencil on
@@ -105,7 +105,7 @@ wrapper ([Klar.Field](Klar-Field)), so it has no visible label, hint, required
 marker or `error` attribute. `ariaLabel` is the name screen readers hear, and the
 message of `validate` is shown under the input.
 
-The built-in texts (the buttons, "Click to add", "Saving ...") follow `locale`.
+The built-in texts (the buttons, "Click to add", "Saving ...") follow `settings`.
 
 
 # View
@@ -145,7 +145,7 @@ The built-in texts (the buttons, "Click to add", "Saving ...") follow `locale`.
 
 # Language
 
-@docs locale
+@docs settings
 
 -}
 
@@ -160,6 +160,7 @@ import Klar.Internal.Composition as Composition
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Problem)
+import Klar.Settings as Settings exposing (Settings)
 
 
 
@@ -626,7 +627,7 @@ placeholder text =
 
 
 {-| Shown in gray in reading mode when the text is empty. Default "Click to add"
-(see `locale`).
+(see `settings`).
 
     InlineEdit.emptyText "No reference"
 
@@ -691,14 +692,14 @@ disabled flag =
     Attribute (\config -> { config | disabled = flag })
 
 
-{-| The language of the built-in text: "Click to add", the accessible name "Edit
+{-| The settings of the application (`Klar.Settings`), which give the language of the built-in text: "Click to add", the accessible name "Edit
 ...", the "Save" and "Cancel" buttons, "Saving ...", "Saved", "Could not save."
 and "Try again". Default `Locale.default`, which is English. Texts you pass in
 yourself are shown as they are.
 -}
-locale : Locale -> Attribute msg
-locale lang =
-    Attribute (\config -> { config | locale = lang })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 

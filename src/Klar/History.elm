@@ -3,7 +3,7 @@ module Klar.History exposing
     , record, Option, label, coalesce, endBurst
     , undo, redo, canUndo, canRedo, undoLabel, redoLabel, movedAt
     , markSaved, markSavedAs, isAtSavedPoint, saved, clear, reset
-    , controls, Attribute, locale, showShortcuts, shortcuts
+    , controls, Attribute, settings, showShortcuts, shortcuts
     )
 
 {-| Undo and redo for a form or an editor: a value, the values it had before and
@@ -112,7 +112,7 @@ others:
 them (`List.map Shortcut.inInputs`), so that `Ctrl Z` undoes the history and not the
 text of the one field.
 
-@docs controls, Attribute, locale, showShortcuts, shortcuts
+@docs controls, Attribute, settings, showShortcuts, shortcuts
 
 -}
 
@@ -124,6 +124,7 @@ import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Keys as Notation
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut exposing (Shortcut)
 
 
@@ -538,14 +539,14 @@ configure attributes =
         attributes
 
 
-{-| The language of the built-in text: the names of the buttons, "Undid: ..." and
+{-| The settings of the application (`Klar.Settings`), which give the language of the built-in text: the names of the buttons, "Undid: ..." and
 "Redid: ..." for screen readers, the name of the group, and the names of the shortcuts
 on the shortcut sheet. The default is [`Locale.default`](Klar-Locale#default), which is
 English.
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 {-| Shows `Ctrl Z` and `Ctrl Shift Z` in the tooltips and tells assistive
@@ -575,11 +576,11 @@ redoKeys =
 convention) for redo; `Cmd` instead of `Ctrl` on a Mac. They are listed in the group
 "Edit" of the shortcut sheet, redo twice, once for each pair of keys. Add them to the
 list you give to [Klar.Shortcut](Klar-Shortcut); see the top of this section for the
-fields that are typed in. The attributes are those of `controls`, and only `locale`
+fields that are typed in. The attributes are those of `controls`, and only `settings`
 applies here: it names the shortcuts and their group (`showShortcuts` is about the
 buttons of `controls`, so it changes nothing in this list).
 
-    History.shortcuts [ History.locale model.locale ] { onUndo = UndoPressed, onRedo = RedoPressed }
+    History.shortcuts [ History.settings model.settings ] { onUndo = UndoPressed, onRedo = RedoPressed }
 
 -}
 shortcuts : List (Attribute msg) -> { onUndo : msg, onRedo : msg } -> List (Shortcut msg)

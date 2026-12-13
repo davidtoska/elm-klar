@@ -1,7 +1,7 @@
 module Klar.Link exposing
     ( view
     , Target, internal, external, download
-    , Attribute, current, disabled, inline, standalone, truncate, icon, id, onClick, locale
+    , Attribute, current, disabled, inline, standalone, truncate, icon, id, onClick, settings
     )
 
 {-| A real link (`<a href>`) that cannot be built wrong: for a page of the
@@ -77,7 +77,7 @@ is `standalone`: no underline until the pointer is over it, and no visited
 color. `truncate` keeps the text on one line and ends it with an ellipsis when
 the link is wider than the room it has; the whole text is the native tooltip.
 
-The built-in text ("opens in a new tab") follows `locale` (English by default).
+The built-in text ("opens in a new tab") follows `settings` (English by default).
 
 
 # View
@@ -92,7 +92,7 @@ The built-in text ("opens in a new tab") follows `locale` (English by default).
 
 # Attributes
 
-@docs Attribute, current, disabled, inline, standalone, truncate, icon, id, onClick, locale
+@docs Attribute, current, disabled, inline, standalone, truncate, icon, id, onClick, settings
 
 -}
 
@@ -106,6 +106,7 @@ import Klar.Internal.Event as Event
 import Klar.Link.Click as Click
 import Klar.Link.Destination as Destination
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 
 
 
@@ -319,13 +320,13 @@ onClick msg =
     Attribute (\config -> { config | onClick = Just msg })
 
 
-{-| The language of the built-in text, "(opens in a new tab)", which screen
+{-| The settings of the application (`Klar.Settings`), which give the language of the built-in text, "(opens in a new tab)", which screen
 readers read after the text of a link to another site. The default is
 `Locale.default`, which is `Locale.en`.
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 
