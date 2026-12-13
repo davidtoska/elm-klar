@@ -5,7 +5,7 @@ module Klar.SearchInput exposing
     , setValue, clear
     , debounce
     , label, labelHidden, ariaLabel, hint, error, errorMaybe, optionalText
-    , placeholder, shortcut, remote, size, disabled, name
+    , placeholder, shortcut, remote, size, disabled, name, settings
     , locale
     )
 
@@ -138,7 +138,7 @@ spinner) follow `locale`.
 
 # Appearance and behavior
 
-@docs placeholder, shortcut, remote, size, disabled, name
+@docs placeholder, shortcut, remote, size, disabled, name, settings
 
 
 # Language
@@ -158,6 +158,7 @@ import Klar.Internal.TextField as TextField
 import Klar.Kbd as Kbd
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.Spinner as Spinner
 import Klar.Theme as Theme exposing (Size(..))
@@ -314,6 +315,7 @@ type alias Config =
     , size : Size
     , name : Maybe String
     , locale : Locale
+    , settings : Settings
     }
 
 
@@ -330,6 +332,7 @@ configure attributes =
         , size = Medium
         , name = Nothing
         , locale = Locale.default
+        , settings = Settings.default
         }
         attributes
 
@@ -474,6 +477,18 @@ name given =
     Attribute (\config -> { config | name = Just given })
 
 
+{-| The settings of the application (`Klar.Settings`): the keyboard that the key
+caps of `shortcut` are drawn for (`Settings.withPlatform`: a PC by default, with
+Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).
+
+    SearchInput.settings model.settings
+
+-}
+settings : Settings -> Attribute msg
+settings value_ =
+    Attribute (\config -> { config | settings = value_ })
+
+
 {-| The language of the built-in text: the default accessible name ("Search"),
 the clear button ("Clear search") and what screen readers hear while the search
 runs ("Searching ..."). Default `Locale.default`, which is English. Texts you
@@ -596,7 +611,7 @@ view toMsg attributes (State state) =
             , case ( showKeys, config.shortcut ) of
                 ( True, Just keys ) ->
                     Html.span [ Internal.cls [ "klar-search__keys" ], Attr.attribute "aria-hidden" "true" ]
-                        [ Kbd.view [ Kbd.small, Kbd.locale config.locale ] keys ]
+                        [ Kbd.view [ Kbd.small, Kbd.locale config.locale, Kbd.settings config.settings ] keys ]
 
                 _ ->
                     Html.text ""

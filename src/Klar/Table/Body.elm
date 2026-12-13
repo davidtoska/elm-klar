@@ -541,6 +541,7 @@ viewRow ctx index row key expanded =
                                 , Menu.alignEnd
                                 , Menu.trigger [ Button.small, Button.htmlAttrs tabIndexAttrs ]
                                 , Menu.items menuItems
+                                , Menu.settings config.settings
                                 ]
                                 menuState
                         ]

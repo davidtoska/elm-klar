@@ -236,6 +236,7 @@ forComponent component =
             , { name = "disabled", type_ = "Bool", description = "Turns both parts off: they are dimmed, send nothing and cannot open the menu, and screen readers hear that they are unavailable (`aria-disabled`). They stay in the tab order, so a split button that is disabled while the user is on it keeps the focus. A menu that is open stays open until it is closed. The default is `False`.", control = Choice [ "True", "False" ] }
             , { name = "menuLabel", type_ = "String", description = "The accessible name of the arrow, which has no text. The default is \"More options for\" and the text of the main part (\"More options for Save\"), in the language of `locale`. Set it when the default does not fit, for example \"Save options\".", control = Text }
             , { name = "locale", type_ = "Locale", description = "The language of the built-in text, the accessible name of the arrow. The default is `Locale.default`, which is `Locale.en`.", control = Choice [ "en", "nb" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the keyboard that the shortcuts of the menu items (`Menu.withShortcut`) are drawn and announced for (`Settings.withPlatform`: a PC by default, with Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "Link" ->
@@ -495,6 +496,7 @@ forComponent component =
             , { name = "disabled", type_ = "Bool", description = "While `True` the field is dimmed and cannot be focused or changed, and the clear button is hidden. Default `False`.", control = Choice [ "True", "False" ] }
             , { name = "size", type_ = "Size", description = "The size of the field: `Small` (26px high), `Medium` (32px) or `Large` (40px) at the default density (see `Klar.Theme` for the others), from [Klar.Theme](Klar-Theme). Default `Medium`.", control = Choice [ "Small", "Medium", "Large" ] }
             , { name = "name", type_ = "String", description = "The HTML `name` of the input. Browsers use it to fill in saved values, and a native form sends the value under this name. Default: none.", control = Text }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the keyboard that the key caps of `shortcut` are drawn for (`Settings.withPlatform`: a PC by default, with Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             , { name = "locale", type_ = "Locale", description = "The language of the built-in text: the default accessible name (\"Search\"), the clear button (\"Clear search\") and what screen readers hear while the search runs (\"Searching ...\"). Default `Locale.default`, which is English. Texts you pass in yourself are shown as they are.", control = Choice [ "en", "nb" ] }
             ]
 
@@ -988,7 +990,7 @@ forComponent component =
             , { name = "markers", type_ = "List Marker", description = "Marks that are always there, such as holidays, or the dates of a [Klar.Recurrence](Klar-Recurrence) rule; see `dot` and `count`. For marks from a backend use `remote` instead (the last of the two wins). The list may be long: only the marks of the visible months are drawn. Default: none.", control = Example }
             , { name = "remote", type_ = "Remote (List Marker)", description = "Marks from a backend, as a `Remote` (see [Klar.Remote](Klar-Remote)); use it instead of `markers`. The days can be chosen in every state, and the grid around them is the same in every state, so the keyboard focus stays where it is. While the marks are `NotAsked` or `Loading` the line under the days says \"Loading\" (a polite live region, so a screen ", control = Choice [ "Not asked", "Loading", "Failed", "Refreshing", "Stale", "Empty" ] }
             , { name = "onRetry", type_ = "msg", description = "The message of the \"Try again\" button shown when the marks of `remote` failed. The button goes away while the marks load again, so give the focus back with `focus` in the same `update` branch, as in the module example:", control = Example }
-            , { name = "settings", type_ = "Settings", description = "The settings of the application (see [Klar.Settings](Klar-Settings)), for the time zone of \"Old data from 14:05\". Default: `Settings.default`.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (see [Klar.Settings](Klar-Settings)), for the time zone of \"Old data from 14:05\" and for today. Once the settings know the time (`Settings.withNow`), their day today is marked and powers `todayButton`, and it wins over the `setToday` of the state; until then the state's today (if any) stays. Default: `Settings.defaul", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "RecurrencePicker" ->
@@ -1204,6 +1206,7 @@ forComponent component =
         "ContextMenu" ->
             [ { name = "ariaLabel", type_ = "String", description = "The name of the menu that a screen reader says when it opens, such as \"Order actions\". The default is \"Actions\" (in the language of `locale`).", control = Text }
             , { name = "locale", type_ = "Locale", description = "The language of the default name of the menu. The default is `Locale.default`, which is `Locale.en`; the items are your own text.", control = Choice [ "en", "nb" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the keyboard that the shortcuts of the items (`Menu.withShortcut`) are drawn and announced for (`Settings.withPlatform`: a PC by default, with Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "CommandPalette" ->
@@ -2204,6 +2207,7 @@ klarSplitButton config original =
             , Config.get config "SplitButton" "disabled" |> Maybe.andThen (\value -> Just (value == "True") |> Maybe.map KlarSplitButton.disabled)
             , Config.get config "SplitButton" "menuLabel" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarSplitButton.menuLabel)
             , Config.get config "SplitButton" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarSplitButton.locale)
+            , Config.get config "SplitButton" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarSplitButton.settings)
             ]
 
 
@@ -2948,6 +2952,7 @@ klarSearchInput config original =
             , Config.get config "SearchInput" "disabled" |> Maybe.andThen (\value -> Just (value == "True") |> Maybe.map KlarSearchInput.disabled)
             , Config.get config "SearchInput" "size" |> Maybe.andThen (\value -> Config.choice [ ( "Small", Theme.Small ), ( "Medium", Theme.Medium ), ( "Large", Theme.Large ) ] value |> Maybe.map KlarSearchInput.size)
             , Config.get config "SearchInput" "name" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarSearchInput.name)
+            , Config.get config "SearchInput" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarSearchInput.settings)
             , Config.get config "SearchInput" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarSearchInput.locale)
             ]
 
@@ -5023,6 +5028,7 @@ klarContextMenu config original =
         ++ List.filterMap identity
             [ Config.get config "ContextMenu" "ariaLabel" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarContextMenu.ariaLabel)
             , Config.get config "ContextMenu" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarContextMenu.locale)
+            , Config.get config "ContextMenu" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarContextMenu.settings)
             ]
 
 

@@ -869,7 +869,19 @@ onRetry msg =
 
 settings : Settings -> Attribute msg
 settings value_ =
-    Attribute (\config -> { config | settings = value_ })
+    Attribute
+        (\config ->
+            { config
+                | settings = value_
+                , today =
+                    case Settings.today value_ of
+                        Just day ->
+                            Just day
+
+                        Nothing ->
+                            config.today
+            }
+        )
 
 
 type Marker

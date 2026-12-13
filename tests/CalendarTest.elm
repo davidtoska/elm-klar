@@ -17,6 +17,7 @@ import Klar.Calendar as Calendar
 import Klar.Date as Date exposing (Date)
 import Klar.Locale as Locale
 import Klar.Remote as Remote
+import Klar.Settings as Settings
 import Klar.Theme exposing (Tone(..))
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
@@ -226,6 +227,37 @@ todayTests =
                 render [] start
                     |> Query.find [ Selector.id "c-d-2026-10-20" ]
                     |> Query.has [ Selector.attribute (attr "aria-current" "date"), Selector.class "klar-calendar__day--today" ]
+        , test "settings with a now mark that day as today and give the Today button" <|
+            \_ ->
+                let
+                    withNow =
+                        Settings.default
+                            |> Settings.withZone Time.utc
+                            |> Settings.withNow (Date.toPosix Time.utc today)
+
+                    html =
+                        render [ Calendar.settings withNow, Calendar.todayButton ] (Calendar.init "c")
+                in
+                Expect.all
+                    [ \_ ->
+                        html
+                            |> Query.find [ Selector.id "c-d-2026-10-20" ]
+                            |> Query.has [ Selector.attribute (attr "aria-current" "date"), Selector.class "klar-calendar__day--today" ]
+                    , \_ -> html |> Query.find [ Selector.id "c-today" ] |> Query.has [ Selector.class "klar-calendar__today" ]
+                    ]
+                    ()
+        , test "settings without a now keep the today of the state" <|
+            \_ ->
+                render [ Calendar.settings Settings.default, Calendar.todayButton ] start
+                    |> Query.find [ Selector.id "c-d-2026-10-20" ]
+                    |> Query.has [ Selector.attribute (attr "aria-current" "date") ]
+        , test "the today of the settings wins over the state" <|
+            \_ ->
+                render
+                    [ Calendar.settings (Settings.default |> Settings.withZone Time.utc |> Settings.withNow (Date.toPosix Time.utc (date 2026 10 22))) ]
+                    start
+                    |> Query.find [ Selector.id "c-d-2026-10-22" ]
+                    |> Query.has [ Selector.attribute (attr "aria-current" "date") ]
         , test "setToday does not move a calendar that shows another month" <|
             \_ ->
                 Calendar.init "c"

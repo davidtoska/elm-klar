@@ -67,10 +67,11 @@ inside a view, so each value goes where it is used:
     components that mark today or count from it (`DatePicker`, `DateRangePicker`,
     `DateTimePicker`, `RecurrencePicker`, `FilterBar`, `RuleBuilder`) and to those that
     write "2 hours ago" (`Timeline`, `ApprovalFlow`). Until `withNow`, no day is today.
-    `Calendar` is the exception: its month grid keeps today in its state, so set it
-    with `Calendar.setToday` when the settings learn the day.
+    `Calendar.settings` does the same; its `setToday` is only for an application
+    whose settings have no time now.
   - The keyboard (`withPlatform`) goes with the `settings` attribute to the components
-    that write keys: `Kbd`, `Tooltip`, `Menu`, `CommandPalette` and `ShortcutHelp`.
+    that write keys: `Kbd`, `Tooltip`, `Menu`, `ContextMenu`, `SplitButton`,
+    `SearchInput`, `CommandPalette`, `ShortcutHelp` and `Table` (its row menus).
 
 **The time zone** has to reach the components that write a time (`Table`, `Stat`,
 `Chart`, `Tree`, `ListItem`, `Select`, `MultiSelect`, `Autocomplete`,
@@ -205,7 +206,8 @@ withNow value (Settings data) =
 
 
 {-| The keyboard the person has, for the components that write keys (`Kbd`,
-`Tooltip`, `Menu`, `CommandPalette`, `ShortcutHelp`): `pc` (the default) or `mac`. Plain
+`Tooltip`, `Menu`, `ContextMenu`, `SplitButton`, `SearchInput`, `CommandPalette`,
+`ShortcutHelp`, the row menus of `Table`): `pc` (the default) or `mac`. Plain
 Elm cannot tell, so read it once from the user agent in the flags:
 
     -- index.html:  Elm.Main.init({ flags: { userAgent: navigator.userAgent } })

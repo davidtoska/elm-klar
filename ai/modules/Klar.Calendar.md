@@ -339,7 +339,8 @@ today with `Time.now` and `Date.fromPosix` from [Klar.Date](Klar.Date.md), or fr
 the flags). The day is marked, an untouched calendar shows its month and starts
 the keyboard focus on it, and `visibleRange` reports that month from the start.
 Needed for `todayButton`. Call it again when the date changes (after midnight);
-it does not move a calendar the user has used. Default: no today, and an
+it does not move a calendar the user has used. Use it when the application has no
+`now` in its settings; a day today from `Calendar.settings` wins over it. Default: no today, and an
 untouched calendar shows January 2000.
 
     Calendar.init "schedule" |> Calendar.setToday today
@@ -621,7 +622,12 @@ settings : Settings.Settings -> Attribute msg
 ```
 
 The settings of the application (see [Klar.Settings](Klar.Settings.md)), for the
-time zone of "Old data from 14:05". Default: `Settings.default`.
+time zone of "Old data from 14:05" and for today. Once the settings know the time
+(`Settings.withNow`), their day today is marked and powers `todayButton`, and it wins
+over the `setToday` of the state; until then the state's today (if any) stays.
+Default: `Settings.default`.
+
+    Calendar.view CalendarMsg [ Calendar.settings model.settings, Calendar.todayButton ] model.calendar
 
 ### `dot`
 

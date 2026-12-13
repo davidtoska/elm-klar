@@ -3480,11 +3480,11 @@
         "view",
         "ariaLabel",
         "locale",
+        "settings",
         "area",
         "attrs",
         "init",
-        "update",
-        "isOpen"
+        "update"
       ],
       "related": [
         "Klar.Menu",

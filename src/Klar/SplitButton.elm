@@ -1,7 +1,7 @@
 module Klar.SplitButton exposing
     ( view
     , State, init, Msg, update, isOpen, open, close, mainId, triggerId
-    , Attribute, primary, secondary, ghost, danger, small, large, size, icon, loading, disabled, menuLabel, locale
+    , Attribute, primary, secondary, ghost, danger, small, large, size, icon, loading, disabled, menuLabel, locale, settings
     )
 
 {-| A main action with a few alternatives: a button joined to a small arrow that
@@ -94,7 +94,7 @@ For two buttons that are separate actions, side by side, use a
 
 # Attributes
 
-@docs Attribute, primary, secondary, ghost, danger, small, large, size, icon, loading, disabled, menuLabel, locale
+@docs Attribute, primary, secondary, ghost, danger, small, large, size, icon, loading, disabled, menuLabel, locale, settings
 
 -}
 
@@ -105,6 +105,7 @@ import Klar.Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme exposing (Size(..))
 
 
@@ -264,6 +265,7 @@ type alias Config =
     , disabled : Bool
     , menuLabel : Maybe String
     , locale : Locale
+    , settings : Settings
     }
 
 
@@ -278,6 +280,7 @@ configure attributes =
         , disabled = False
         , menuLabel = Nothing
         , locale = Locale.default
+        , settings = Settings.default
         }
         attributes
 
@@ -381,6 +384,18 @@ locale value =
     Attribute (\config -> { config | locale = value })
 
 
+{-| The settings of the application (`Klar.Settings`): the keyboard that the
+shortcuts of the menu items (`Menu.withShortcut`) are drawn and announced for
+(`Settings.withPlatform`: a PC by default, with Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).
+
+    SplitButton.settings model.settings
+
+-}
+settings : Settings -> Attribute msg
+settings value =
+    Attribute (\config -> { config | settings = value })
+
+
 
 -- VIEW
 
@@ -481,6 +496,7 @@ view toMsg attributes content (State state) =
                 [ Menu.label ""
                 , Menu.alignEnd
                 , Menu.items content.items
+                , Menu.settings config.settings
                 , Menu.trigger
                     (look
                         ++ [ Button.ariaLabel arrowName

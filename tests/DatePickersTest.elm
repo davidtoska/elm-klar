@@ -55,6 +55,49 @@ suite =
         , presetKeyboard
         , presetAtTheEnd
         , rangeName
+        , todayInZone
+        ]
+
+
+{-| Today comes from the zone of the settings: 23:30 UTC is already the next day
+one hour east of UTC.
+-}
+todayInZone : Test
+todayInZone =
+    let
+        east =
+            Settings.default
+                |> Settings.withZone (Time.customZone 60 [])
+                |> Settings.withNow (Time.millisToPosix (Date.toPosix Time.utc (date 2026 3 14) |> Time.posixToMillis |> (+) ((23 * 60 + 30) * 60 * 1000)))
+
+        opened attributes =
+            DatePicker.open attributes (DatePicker.init "due")
+                |> Tuple.first
+                |> DatePicker.view identity attributes
+                |> Query.fromHtml
+    in
+    describe "today in the zone of the settings"
+        [ test "23:30 UTC on 14 March is the 15th one hour east, and the calendar marks it" <|
+            \_ ->
+                opened [ DatePicker.settings east ]
+                    |> Query.find [ Selector.id "due-popup-cal-d-2026-03-15" ]
+                    |> Query.has [ Selector.attribute (Attr.attribute "aria-current" "date") ]
+        , test "the Today button of the picker is there with a now in the settings" <|
+            \_ ->
+                opened [ DatePicker.settings east ]
+                    |> Query.findAll [ Selector.id "due-popup-today" ]
+                    |> Query.count (Expect.equal 1)
+        , test "Settings.default has no today: no Today button and no marked day" <|
+            \_ ->
+                let
+                    html =
+                        opened [ DatePicker.settings Settings.default ]
+                in
+                Expect.all
+                    [ \_ -> html |> Query.findAll [ Selector.id "due-popup-today" ] |> Query.count (Expect.equal 0)
+                    , \_ -> html |> Query.findAll [ Selector.attribute (Attr.attribute "aria-current" "date") ] |> Query.count (Expect.equal 0)
+                    ]
+                    ()
         ]
 
 

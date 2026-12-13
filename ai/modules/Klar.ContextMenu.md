@@ -21,6 +21,7 @@ view :
 type Attribute a msg  -- opaque: no constructors are exposed
 ariaLabel : String -> Attribute a msg
 locale : Locale.Locale -> Attribute a msg
+settings : Settings.Settings -> Attribute a msg
 
 -- Elements that open the menu
 area : (Msg a -> msg) -> State a -> { id : String, target : a } -> List (Html msg) -> Html msg
@@ -158,6 +159,18 @@ locale : Locale.Locale -> Attribute a msg
 
 The language of the default name of the menu. The default is
 `Locale.default`, which is `Locale.en`; the items are your own text.
+
+### `settings`
+
+```elm
+settings : Settings.Settings -> Attribute a msg
+```
+
+The settings of the application (`Klar.Settings`): the keyboard that the
+shortcuts of the items (`Menu.withShortcut`) are drawn and announced for
+(`Settings.withPlatform`: a PC by default, with Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).
+
+    ContextMenu.settings model.settings
 
 ## Elements that open the menu
 

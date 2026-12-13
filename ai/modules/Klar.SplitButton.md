@@ -42,6 +42,7 @@ loading : Bool -> Attribute msg
 disabled : Bool -> Attribute msg
 menuLabel : String -> Attribute msg
 locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
 ## Documentation
@@ -351,3 +352,15 @@ locale : Locale.Locale -> Attribute msg
 
 The language of the built-in text, the accessible name of the arrow. The
 default is `Locale.default`, which is `Locale.en`.
+
+### `settings`
+
+```elm
+settings : Settings.Settings -> Attribute msg
+```
+
+The settings of the application (`Klar.Settings`): the keyboard that the
+shortcuts of the menu items (`Menu.withShortcut`) are drawn and announced for
+(`Settings.withPlatform`: a PC by default, with Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).
+
+    SplitButton.settings model.settings

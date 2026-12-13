@@ -1,6 +1,6 @@
 module Klar.ContextMenu exposing
     ( view
-    , Attribute, ariaLabel, locale
+    , Attribute, ariaLabel, locale, settings
     , area, attrs
     , State, Msg, init, update, isOpen, target, openFor, close
     )
@@ -83,7 +83,7 @@ the menu cannot take focus back from the dialog (the same holds for
 
 # Attributes
 
-@docs Attribute, ariaLabel, locale
+@docs Attribute, ariaLabel, locale, settings
 
 
 # Elements that open the menu
@@ -107,6 +107,7 @@ import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Menu.Core as MenuCore
+import Klar.Settings as Settings exposing (Settings)
 import Task
 
 
@@ -444,13 +445,14 @@ type Attribute a msg
 type alias Config =
     { label : Maybe String
     , locale : Locale
+    , settings : Settings
     }
 
 
 configure : List (Attribute a msg) -> Config
 configure attributes =
     List.foldl (\(Attribute change) config -> change config)
-        { label = Nothing, locale = Locale.default }
+        { label = Nothing, locale = Locale.default, settings = Settings.default }
         attributes
 
 
@@ -468,6 +470,18 @@ ariaLabel text =
 locale : Locale -> Attribute a msg
 locale value =
     Attribute (\config -> { config | locale = value })
+
+
+{-| The settings of the application (`Klar.Settings`): the keyboard that the
+shortcuts of the items (`Menu.withShortcut`) are drawn and announced for
+(`Settings.withPlatform`: a PC by default, with Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).
+
+    ContextMenu.settings model.settings
+
+-}
+settings : Settings -> Attribute a msg
+settings value =
+    Attribute (\config -> { config | settings = value })
 
 
 
@@ -506,6 +520,7 @@ view toMsg attributes itemsFor (State state) =
                 ]
                 [ Menu.view (\inner -> toMsg (MenuMsg inner))
                     [ Menu.items (itemsFor what)
+                    , Menu.settings config.settings
 
                     -- The hidden button names the menu for a screen reader.
                     , Menu.label (Maybe.withDefault (Locale.pick config.locale { nb = "Handlinger", en = "Actions" }) config.label)

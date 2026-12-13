@@ -47,6 +47,7 @@ remote : Remote.Remote a -> Attribute msg
 size : Theme.Size -> Attribute msg
 disabled : Bool -> Attribute msg
 name : String -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 
 -- Language
 locale : Locale.Locale -> Attribute msg
@@ -417,6 +418,18 @@ name : String -> Attribute msg
 
 The HTML `name` of the input. Browsers use it to fill in saved values, and a
 native form sends the value under this name. Default: none.
+
+### `settings`
+
+```elm
+settings : Settings.Settings -> Attribute msg
+```
+
+The settings of the application (`Klar.Settings`): the keyboard that the key
+caps of `shortcut` are drawn for (`Settings.withPlatform`: a PC by default, with
+Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).
+
+    SearchInput.settings model.settings
 
 ## Language
 
