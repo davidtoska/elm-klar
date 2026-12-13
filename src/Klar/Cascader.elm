@@ -1652,7 +1652,8 @@ hint text =
 
 
 {-| Shows an error message under the field and marks the field invalid
-(`aria-invalid`). The message is announced to screen readers when it appears.
+(`aria-invalid`). The message is tied to the field (`aria-describedby`), so a screen reader reads
+it with the field; it is not announced on its own.
 -}
 error : String -> Attribute id msg
 error text =

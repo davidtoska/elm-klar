@@ -80,6 +80,7 @@ or a page use [Klar.RemoteView](Klar-RemoteView), which has a body that keeps fo
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.Button as Button
+import Klar.ErrorState.Setup as Setup
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
@@ -89,28 +90,23 @@ import Klar.Remote as Remote exposing (Kind, Problem)
 {-| A setting of an error state. Make them with the functions below and pass a
 list to `view`; later attributes win over earlier ones.
 -}
-type Attribute msg
-    = Attribute (Config msg -> Config msg)
+type alias Attribute msg =
+    Setup.Attribute msg
 
 
 type alias Config msg =
-    { onRetry : Maybe msg
-    , actions : List (Html msg)
-    , compact : Bool
-    , headingLevel : Maybe Int
-    , polite : Bool
-    , locale : Locale
-    }
+    Setup.Config msg
 
 
 configure : List (Attribute msg) -> Config msg
 configure attributes =
-    List.foldl (\(Attribute change) config -> change config)
+    List.foldl (\(Setup.Attribute change) config -> change config)
         { onRetry = Nothing
         , actions = []
         , compact = False
         , headingLevel = Nothing
         , polite = False
+        , silent = False
         , locale = Locale.default
         }
         attributes
@@ -122,7 +118,7 @@ again would not help (see `Klar.Remote.isRetryable`).
 -}
 onRetry : msg -> Attribute msg
 onRetry msg =
-    Attribute (\config -> { config | onRetry = Just msg })
+    Setup.Attribute (\config -> { config | onRetry = Just msg })
 
 
 {-| Buttons or links for another way forward, shown after the retry button (or
@@ -137,7 +133,7 @@ by default.
 -}
 actions : List (Html msg) -> Attribute msg
 actions value =
-    Attribute (\config -> { config | actions = value })
+    Setup.Attribute (\config -> { config | actions = value })
 
 
 {-| Less vertical space and a smaller icon, for use inside tables and small
@@ -145,7 +141,7 @@ panels. It follows a compact density of the application (`Klar.Settings`) withou
 -}
 compact : Attribute msg
 compact =
-    Attribute (\config -> { config | compact = True })
+    Setup.Attribute (\config -> { config | compact = True })
 
 
 {-| Makes the title a heading of this level (1 to 6), for an error state that is
@@ -154,7 +150,7 @@ right inside a table cell or a small panel.
 -}
 headingLevel : Int -> Attribute msg
 headingLevel level =
-    Attribute (\config -> { config | headingLevel = Just level })
+    Setup.Attribute (\config -> { config | headingLevel = Just level })
 
 
 {-| Announce it politely (`role="status"`) instead of at once (`role="alert"`), so
@@ -164,7 +160,7 @@ is enough.
 -}
 polite : Attribute msg
 polite =
-    Attribute (\config -> { config | polite = True })
+    Setup.Attribute (\config -> { config | polite = True })
 
 
 {-| The language of the built-in text, which is the label of the retry button
@@ -174,7 +170,7 @@ own, or the ready-made ones for its kind in this language.
 -}
 locale : Locale -> Attribute msg
 locale value =
-    Attribute (\config -> { config | locale = value })
+    Setup.Attribute (\config -> { config | locale = value })
 
 
 {-| An error state for a `Problem`: an icon for its kind, its title, its detail
@@ -214,12 +210,14 @@ view attributes problem =
               else
                 ""
             ]
-        , Attr.attribute "role"
-            (if config.polite then
-                "status"
+        , Internal.attrIf (not config.silent)
+            (Attr.attribute "role"
+                (if config.polite then
+                    "status"
 
-             else
-                "alert"
+                 else
+                    "alert"
+                )
             )
         ]
         [ Html.span [ Internal.cls [ "klar-state__icon" ] ] [ Icon.sized Icon.ExtraLarge (iconFor (Remote.kind problem)) ]

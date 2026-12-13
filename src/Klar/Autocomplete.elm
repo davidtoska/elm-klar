@@ -633,7 +633,8 @@ hint value_ =
 
 
 {-| Shows an error message under the field and marks the field invalid
-(`aria-invalid`). The message is announced to screen readers when it appears.
+(`aria-invalid`). The message is tied to the input (`aria-describedby`), so a screen reader reads
+it with the input; it is not announced on its own.
 It is safe to set it while the user types: the input keeps its place in the
 page, and so its keyboard focus, whether or not there is a label or a hint.
 -}

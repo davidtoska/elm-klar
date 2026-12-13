@@ -652,8 +652,14 @@ textInputTests =
                         [ inside [ Selector.id "email-hint" ] [ Selector.text "We never share it." ]
                         , inside [ Selector.id "email-error" ] [ Selector.text "Not an address" ]
                         ]
-        , test "an error is announced when it appears" <|
-            \_ -> inside [ Selector.id "email-error" ] [ attr "role" "alert" ] full
+        , test "an error is plain text tied to the input, not a live region" <|
+            \_ ->
+                full
+                    |> Expect.all
+                        [ inside [ Selector.id "email-error" ] [ Selector.text "Not an address" ]
+                        , none [ attr "role" "alert" ]
+                        , inside input [ attr "aria-describedby" "email-hint email-error", attr "aria-invalid" "true" ]
+                        ]
         , test "an error marks the input invalid" <|
             \_ -> inside input [ attr "aria-invalid" "true" ] full
         , test "a required input says so, and the star is hidden from screen readers" <|
@@ -945,11 +951,12 @@ checkboxTests =
                         [ inside [ Selector.class "klar-check__hint" ] [ Selector.id "terms-description", Selector.text "At most one email a month." ]
                         , inside box [ attr "aria-describedby" "terms-description" ]
                         ]
-        , test "an error too, and it is announced when it appears" <|
+        , test "an error too, as plain text and not a live region" <|
             \_ ->
                 Checkbox.view [ Checkbox.id "terms", Checkbox.label "x", Checkbox.error "Choose one" ]
                     |> Expect.all
-                        [ inside [ Selector.class "klar-check__error" ] [ Selector.id "terms-error", Selector.text "Choose one", attr "role" "alert" ]
+                        [ inside [ Selector.class "klar-check__error" ] [ Selector.id "terms-error", Selector.text "Choose one" ]
+                        , none [ attr "role" "alert" ]
                         , inside box [ attr "aria-describedby" "terms-error", attr "aria-invalid" "true" ]
                         ]
         , test "with both, the checkbox points at both, the hint first" <|

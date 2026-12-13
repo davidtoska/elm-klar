@@ -109,7 +109,7 @@ suits the mask (numeric for digits, telephone pad for a phone number) and withou
 automatic capitals, corrections and spell checking. Identifiers read from left to
 right in every language, so the input is always left to right. Enter writes the
 identifier in its groups and still lets a surrounding form submit; the Enter that ends
-an IME composition only picks the characters. Errors are announced when they appear,
+an IME composition only picks the characters. Errors are read with the input (`aria-describedby`), not announced on their own,
 and a message does not change while the user types on (a value that is too long says
 how long it should be, not how long it is now). A counter such as `6/9` next to the
 field (hidden from screen readers) shows how far the user has come.
@@ -628,7 +628,8 @@ hint textOfHint =
 
 
 {-| Shows an error message under the field and marks the field invalid (red
-border, `aria-invalid`). Screen readers announce the message when it appears.
+border, `aria-invalid`). The message is tied to the input (`aria-describedby`), so a screen reader reads
+it with the input; it is not announced on its own.
 To show an error only sometimes, use `errorMaybe`. The field's own messages replace
 this one until they are fixed, so it is the place for rules of your own, such as "This
 account is already registered" from the server.

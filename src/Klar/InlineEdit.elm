@@ -1003,7 +1003,6 @@ viewEditor toMsg config state =
             Html.p
                 [ Internal.cls [ "klar-field__error", "klar-inline-edit__error" ]
                 , Attr.id errorId
-                , Attr.attribute "role" "alert"
                 ]
                 [ Html.text text ]
 

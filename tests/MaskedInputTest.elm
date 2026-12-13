@@ -996,11 +996,11 @@ renderTests =
                                     ]
                         )
                     |> Result.withDefault (Expect.fail "the steps failed")
-        , test "an error is announced, a field without one is not marked invalid" <|
+        , test "an error is plain text, a field without one is not marked invalid" <|
             \_ ->
                 Expect.all
                     [ \_ -> viewOf plain orgnr |> Query.find inputOf |> Query.hasNot [ Selector.attribute (Attr.attribute "aria-invalid" "true") ]
-                    , \_ -> after [ typeIn plain "974x" ] orgnr |> Result.map (\state -> viewOf plain state |> Query.find [ Selector.class "klar-field__error" ] |> Query.has [ Selector.attribute (Attr.attribute "role" "alert") ]) |> Result.withDefault (Expect.fail "the steps failed")
+                    , \_ -> after [ typeIn plain "974x" ] orgnr |> Result.map (\state -> viewOf plain state |> Query.find [ Selector.class "klar-field__error" ] |> Query.hasNot [ Selector.attribute (Attr.attribute "role" "alert") ]) |> Result.withDefault (Expect.fail "the steps failed")
                     ]
                     ()
         , test "a required field says so to assistive technology" <|

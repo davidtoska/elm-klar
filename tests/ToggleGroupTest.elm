@@ -278,7 +278,7 @@ renderTests =
                     |> Expect.all
                         [ Query.find [ role "group" ] >> Query.has [ attribute "aria-describedby" "status-hint status-error" ]
                         , Query.find [ Selector.id "status-hint" ] >> Query.has [ Selector.text "Pick one to filter" ]
-                        , Query.find [ Selector.id "status-error" ] >> Query.has [ Selector.text "Pick a status", role "alert" ]
+                        , Query.find [ Selector.id "status-error" ] >> Expect.all [ Query.has [ Selector.text "Pick a status" ], Query.hasNot [ role "alert" ] ]
                         , Query.find [ role "group" ] >> Query.has [ Selector.class "klar-toggle-group--invalid" ]
                         ]
         , test "without a hint or an error there is nothing to describe the group" <|

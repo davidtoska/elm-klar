@@ -1008,7 +1008,7 @@ filterPopupTests =
             , test "text in a box is called out" <|
                 \_ ->
                     after [ openFilter "total", typeIn "orders-filter-total-from" "abc" ] start
-                        |> expectOk (\s -> element [] (byId "orders-filter-total-from-error") [ Selector.text "Not a number", ariaAttribute "role" "alert" ] s)
+                        |> expectOk (\s -> element [] (byId "orders-filter-total-from-error") [ Selector.text "Not a number" ] s)
             , test "and the box points at the message" <|
                 \_ ->
                     after [ openFilter "total", typeIn "orders-filter-total-from" "abc" ] start

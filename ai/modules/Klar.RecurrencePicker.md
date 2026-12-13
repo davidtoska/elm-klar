@@ -365,8 +365,8 @@ A line of help under the field. It describes the whole group
 error : String -> Attribute msg
 ```
 
-An error message of your application, shown under the field and announced to
-screen readers (`role="alert"`). While the field has a problem of its own (see
+An error message of your application, shown under the field and tied to it
+(`aria-describedby`), not announced on its own. While the field has a problem of its own (see
 `problem`) that message is shown instead.
 
 ### `errorMaybe`

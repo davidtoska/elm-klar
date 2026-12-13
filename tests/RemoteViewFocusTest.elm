@@ -74,7 +74,16 @@ page data =
 suite : Test
 suite =
     describe "RemoteView focus and page title"
-        [ describe "the body with an id is one focusable element in every state"
+        [ test "a failure is said once: by the body's status, not again by the error state" <|
+            \_ ->
+                Html.div [] (RemoteView.view [ RemoteView.onRetry () ] (Failed (Remote.problem Remote.server)) (\_ -> []))
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.findAll [ roleStatus ] >> Query.count (Expect.equal 1)
+                        , Query.findAll [ Selector.attribute (Attr.attribute "role" "alert") ] >> Query.count (Expect.equal 0)
+                        , Query.find [ Selector.class "klar-state--error" ] >> Query.has [ Selector.text "Try again" ]
+                        ]
+        , describe "the body with an id is one focusable element in every state"
             (states
                 |> List.map
                     (\( name, data ) ->

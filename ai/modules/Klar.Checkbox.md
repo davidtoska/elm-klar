@@ -74,7 +74,7 @@ such a box sends `True`, because that is what "select all" is expected to do.
 
 The hint and the error message are drawn under the label, or beside the box when
 there is no label (then the checkbox needs `ariaLabel`). Both are joined to the
-checkbox with `aria-describedby`, the error is read out when it appears, and the
+checkbox with `aria-describedby`, so a screen reader reads the error with the checkbox (it is not announced on its own), and the
 accessible name stays the label alone. A checkbox draws these itself and does not
 use [Klar.Field](Klar.Field.md); it has the same `hint`, `error`, `errorMaybe` and
 `required` as the fields, and `ariaLabel` instead of `labelHidden`.
@@ -176,8 +176,8 @@ error : String -> Attribute msg
 
 Marks the checkbox invalid (a red box and `aria-invalid`) and shows the
 message in red under the label (beside the box when there is no label). The
-message is joined to the checkbox with `aria-describedby`, and screen readers
-read it when it appears. An empty text counts as no error, so there is never a
+message is joined to the checkbox with `aria-describedby`, so a screen reader reads
+it with the checkbox; it is not announced on its own. An empty text counts as no error, so there is never a
 red box without a message.
 
 ### `errorMaybe`

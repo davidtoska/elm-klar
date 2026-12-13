@@ -13,7 +13,7 @@ Types: `Attribute`
 view : List (Attribute msg) -> Remote.Problem -> Html msg
 
 -- Attributes
-type Attribute msg  -- opaque: no constructors are exposed
+type alias Attribute msg = ErrorState.Setup.Attribute msg
 onRetry : msg -> Attribute msg
 actions : List (Html msg) -> Attribute msg
 compact : Attribute msg
@@ -105,7 +105,7 @@ with an empty title renders no headline element.
 ### `Attribute`
 
 ```elm
-type Attribute msg  -- opaque: no constructors are exposed
+type alias Attribute msg = ErrorState.Setup.Attribute msg
 ```
 
 A setting of an error state. Make them with the functions below and pass a

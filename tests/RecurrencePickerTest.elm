@@ -582,9 +582,9 @@ problemTests =
                     Ok state ->
                         query [] state
                             |> Query.find [ Selector.id (id ++ "-error") ]
-                            |> Query.has
-                                [ Selector.text "Enter how often it repeats: a whole number, 1 or more."
-                                , Selector.attribute (Attr.attribute "role" "alert")
+                            |> Expect.all
+                                [ Query.has [ Selector.text "Enter how often it repeats: a whole number, 1 or more." ]
+                                , Query.hasNot [ Selector.attribute (Attr.attribute "role" "alert") ]
                                 ]
 
                     Err message ->
@@ -820,7 +820,7 @@ markupTests =
                             >> Query.has [ Selector.attribute (Attr.attribute "aria-describedby" (id ++ "-hint " ++ id ++ "-error")) ]
                         , Query.find [ Selector.id (id ++ "-hint") ] >> Query.has [ Selector.text "Pick a pattern" ]
                         , Query.find [ Selector.id (id ++ "-error") ]
-                            >> Query.has [ Selector.text "Choose how it repeats", Selector.attribute (Attr.attribute "role" "alert") ]
+                            >> Expect.all [ Query.has [ Selector.text "Choose how it repeats" ], Query.hasNot [ Selector.attribute (Attr.attribute "role" "alert") ] ]
                         ]
         , test "the field is wrapped the same way with and without an error, so focus stays" <|
             \_ ->
@@ -1249,12 +1249,12 @@ endBeforeStartTests =
                     ( valueAfter fresh [ frequency "daily", ends "on", typeInto (id ++ "-until") "2026-10-01" ]
                     , problemAfter fresh [ frequency "daily", ends "on", typeInto (id ++ "-until") "2026-10-01" ]
                     )
-        , test "the message is shown under the field and announced" <|
+        , test "the message is shown under the field, as plain text" <|
             \_ ->
                 case run [ frequency "daily", ends "on", typeInto (id ++ "-until") "2026-10-01" ] fresh of
                     Ok state ->
                         errorText state []
-                            |> Query.has [ Selector.text message, Selector.attribute (Attr.attribute "role" "alert") ]
+                            |> Expect.all [ Query.has [ Selector.text message ], Query.hasNot [ Selector.attribute (Attr.attribute "role" "alert") ] ]
 
                     Err failure ->
                         Expect.fail failure

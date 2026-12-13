@@ -53,8 +53,8 @@ keeps the keyboard focus.
 
 The hint and the error message are drawn under the label, or beside the switch
 when there is no label (a switch without a label needs `ariaLabel`). Both are
-joined to the switch with `aria-describedby`, and the error is read out when it
-appears. A switch draws these parts itself and does not use
+joined to the switch with `aria-describedby`, so a screen reader reads the error with
+the switch (it is not announced on its own). A switch draws these parts itself and does not use
 [Klar.Field](Klar-Field); it has the same `hint`, `error` and `errorMaybe` as the
 fields, and `ariaLabel` instead of `labelHidden`.
 
@@ -476,7 +476,6 @@ view attributes =
                         Html.span
                             [ Internal.cls [ "klar-switch__error" ]
                             , Attr.id errorId
-                            , Attr.attribute "role" "alert"
                             ]
                             [ Html.text message ]
                     )

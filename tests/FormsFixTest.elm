@@ -135,7 +135,7 @@ switchTests =
                     , \r -> count [ Selector.id "notify-error" ] 0 r
                     ]
                     root
-        , test "an error without a label is drawn as an alert and named" <|
+        , test "an error without a label is plain text tied to the switch, and named" <|
             \_ ->
                 let
                     root =
@@ -146,7 +146,7 @@ switchTests =
                             ]
                 in
                 Expect.all
-                    [ \r -> Query.find [ Selector.id "notify-error" ] r |> Query.has [ role "alert", Selector.text "Turn this on to place the order" ]
+                    [ \r -> Query.find [ Selector.id "notify-error" ] r |> Expect.all [ Query.has [ Selector.text "Turn this on to place the order" ], Query.hasNot [ role "alert" ] ]
                     , \r -> Query.has [ aria "aria-describedby" "notify-error", aria "aria-invalid" "true" ] (inputOf r)
                     , \r -> Query.has [ Selector.class "klar-switch--invalid" ] r
                     ]
@@ -256,7 +256,7 @@ checkboxTests =
                     , \r -> Query.hasNot [ Selector.class "klar-check--bare" ] r
                     ]
                     root
-        , test "an error without a label is drawn as an alert, named, and marks the box" <|
+        , test "an error without a label is plain text tied to the box, named, and marks the box" <|
             \_ ->
                 let
                     root =
@@ -267,7 +267,7 @@ checkboxTests =
                             ]
                 in
                 Expect.all
-                    [ \r -> Query.find [ Selector.id "terms-error" ] r |> Query.has [ role "alert", Selector.class "klar-check__error", Selector.text "Accept the terms to continue" ]
+                    [ \r -> Query.find [ Selector.id "terms-error" ] r |> Expect.all [ Query.has [ Selector.class "klar-check__error", Selector.text "Accept the terms to continue" ], Query.hasNot [ role "alert" ] ]
                     , \r -> Query.has [ aria "aria-describedby" "terms-error", aria "aria-invalid" "true" ] (inputOf r)
                     , \r -> Query.has [ Selector.class "klar-check--invalid" ] r
                     ]
@@ -427,7 +427,7 @@ checkboxGroupTests =
                 in
                 Expect.all
                     [ \r -> Query.find [ Selector.tag "fieldset" ] r |> Query.has [ aria "aria-describedby" "extras-hint extras-error" ]
-                    , \r -> Query.find [ Selector.id "extras-error" ] r |> Query.has [ role "alert", Selector.text "Choose at least one" ]
+                    , \r -> Query.find [ Selector.id "extras-error" ] r |> Expect.all [ Query.has [ Selector.text "Choose at least one" ], Query.hasNot [ role "alert" ] ]
                     , \r -> Query.find [ Selector.id "extras-hint" ] r |> Query.has [ Selector.text "Pick what you need." ]
                     ]
                     root

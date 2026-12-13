@@ -685,7 +685,7 @@ hint given =
 
 
 {-| An error message from your application, shown below the two fields and
-announced to screen readers (`role="alert"`): a required date and time that is
+tied to the group (`aria-describedby`), not announced on its own: a required date and time that is
 missing, or one that conflicts with another field. It also describes the group
 that holds the fields and marks both inputs `aria-invalid`, and it does not
 replace the messages of the parts about unreadable text, which appear below

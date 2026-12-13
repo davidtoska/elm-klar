@@ -94,7 +94,9 @@ documentation walks through a whole form.
   - `aria-invalid` is `true` while there is an error;
   - `aria-required` is `true` on a required field, and the `*` is hidden from
     screen readers;
-  - the error message has `role="alert"`, so it is read out when it appears.
+  - the error message is plain text tied to the control by `aria-describedby`, so a
+    screen reader reads it with the control; it is not announced on its own (the
+    form's error summary speaks for a rejected save).
 
 The label, the hint and the error message get the ids `<id>-label`,
 `<id>-hint` and `<id>-error`. ARIA lets only some roles carry `aria-invalid` and
@@ -255,8 +257,10 @@ setError : Maybe String -> Config -> Config
 ```
 
 `Just message` shows the message in red under the control, marks the
-control invalid (`aria-invalid`) and has screen readers read the message when it
-appears (`role="alert"`). `Nothing` clears the error, and so does a blank
+control invalid (`aria-invalid`) and ties the message to the control with
+`aria-describedby`, so a screen reader reads it with the control; it is not
+announced on its own, as the form's error summary speaks for a rejected save.
+`Nothing` clears the error, and so does a blank
 message (`Just ""`): a field is never marked invalid without a message to say why.
 
 ### `setRequired`

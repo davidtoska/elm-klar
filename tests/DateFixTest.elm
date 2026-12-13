@@ -530,7 +530,7 @@ dateTimeAccessibility =
                     [ view |> group |> Query.has [ attributeIs "aria-describedby" "pickup-hint" ]
                     , view |> Query.find [ Selector.id "pickup-hint" ] |> Query.has [ Selector.text "Weekdays only" ]
                     ]
-        , test "the error describes the group, and the error element is an alert with that id" <|
+        , test "the error describes the group, and the error element is plain text with that id" <|
             \_ ->
                 let
                     view =
@@ -540,7 +540,7 @@ dateTimeAccessibility =
                     [ view |> group |> Query.has [ attributeIs "aria-describedby" "pickup-error" ]
                     , view
                         |> Query.find [ Selector.id "pickup-error" ]
-                        |> Query.has [ attributeIs "role" "alert", Selector.text "Choose a pick-up time" ]
+                        |> Expect.all [ Query.has [ Selector.text "Choose a pick-up time" ], Query.hasNot [ attributeIs "role" "alert" ] ]
                     ]
         , test "hint and error together: the hint first, as in Klar.Field" <|
             \_ ->
@@ -823,7 +823,7 @@ rangeInputs =
                     , view |> Query.find [ Selector.id "period-from-hint" ] |> Query.has [ Selector.text "Up to 90 days" ]
                     , view
                         |> Query.find [ Selector.id "period-from-error" ]
-                        |> Query.has [ attributeIs "role" "alert", Selector.text "Choose a period" ]
+                        |> Expect.all [ Query.has [ Selector.text "Choose a period" ], Query.hasNot [ attributeIs "role" "alert" ] ]
                     ]
         , test "no element has an id that the second input would have made up" <|
             \_ ->

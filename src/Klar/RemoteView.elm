@@ -83,6 +83,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.EmptyState as EmptyState
 import Klar.ErrorState as ErrorState
+import Klar.ErrorState.Setup as ErrorStateSetup
 import Klar.Internal as Internal
 import Klar.Internal.Freshness as Freshness
 import Klar.Locale as Locale exposing (Locale)
@@ -247,7 +248,7 @@ view attributes data toBody =
         Remote.Failed problem ->
             -- The status of the body says the failure, and "Loading" while it is
             -- tried again, so a second failure that looks the same is heard too;
-            -- the error state itself is polite, as the status already speaks.
+            -- the error state itself is silent, as the status already speaks.
             wrap []
                 Internal.noAttr
                 (if Remote.isRefreshing settled then
@@ -259,7 +260,7 @@ view attributes data toBody =
                 [ ErrorState.view
                     (List.filterMap identity
                         [ Just ErrorState.compact
-                        , Just ErrorState.polite
+                        , Just ErrorStateSetup.silent
                         , Just (ErrorState.locale config.locale)
                         , Maybe.map ErrorState.onRetry config.onRetry
                         ]
