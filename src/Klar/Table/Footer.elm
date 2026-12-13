@@ -246,7 +246,7 @@ viewRange ctx =
     else
         let
             top =
-                Window.clampScroll ctx.geometry ctx.model.scroll
+                Window.rowSpace ctx.geometry ctx.model.scroll
 
             -- the rows that are in view in full, as positions among all the rows
             -- (group rows counted), then said as data rows (group rows not counted)

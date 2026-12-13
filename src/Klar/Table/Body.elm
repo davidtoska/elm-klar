@@ -433,8 +433,19 @@ viewBodies ctx =
             drawn =
                 drawnRows ctx
 
-            after =
-                ctx.data.rowCount - ctx.data.first - List.length drawn
+            height =
+                ctx.geometry.rowHeight
+
+            -- the room above and below the drawn rows, in pixels: the rows' own
+            -- height, or less when a million rows are scaled into Window.maxHeight
+            shown =
+                Window.window virtualWindow ctx.geometry ctx.model.scroll
+
+            above =
+                max 0 (shown.before + (ctx.data.first - shown.first) * height)
+
+            below =
+                max 0 (Window.scrolledHeight ctx.geometry - above - List.length drawn * height)
 
             chunk =
                 virtualWindow.chunk
@@ -457,7 +468,7 @@ viewBodies ctx =
                         []
         in
         List.concat
-            [ spacerBody ctx "top" ctx.data.first
+            [ spacerBody ctx "top" above
             , List.map
                 (\( number, members ) ->
                     ( "chunk-" ++ String.fromInt number
@@ -467,24 +478,24 @@ viewBodies ctx =
                     )
                 )
                 chunks
-            , spacerBody ctx "bottom" after
+            , spacerBody ctx "bottom" below
             ]
 
     else
         [ ( "body", viewBody ctx ) ]
 
 
-{-| The room of the rows of a table that scrolls that are not drawn.
+{-| The room, in pixels, of the rows of a table that scrolls that are not drawn.
 -}
 spacerBody : Ctx row msg -> String -> Int -> List ( String, Html msg )
-spacerBody ctx place count =
-    if count <= 0 then
+spacerBody ctx place pixels =
+    if pixels <= 0 then
         []
 
     else
         [ ( "spacer-" ++ place
           , Html.tbody [ Internal.cls [ "klar-table__spacer-body" ], Attr.attribute "aria-hidden" "true" ]
-                [ Html.tr [ Internal.styleVars [ ( "height", Internal.px (count * ctx.geometry.rowHeight) ) ] ]
+                [ Html.tr [ Internal.styleVars [ ( "height", Internal.px pixels ) ] ]
                     [ Html.td [ Attr.colspan ctx.colCount ] [] ]
                 ]
           )

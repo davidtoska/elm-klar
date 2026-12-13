@@ -145,4 +145,55 @@ suite =
                     in
                     Expect.equal (List.member row (List.range drawn.first (drawn.end - 1))) (Window.isDrawn drawn row)
             ]
+        , describe "a million rows, scaled into maxHeight"
+            [ test "below maxHeight nothing is scaled" <|
+                \_ -> Expect.equal 360 (Window.rowSpace (geometry 1000) 360)
+            , test "the room is maxHeight, not the height of the rows" <|
+                \_ -> Expect.equal Window.maxHeight (Window.scrolledHeight (geometry 1000000))
+            , fuzz2 (Fuzz.intRange 0 1000000) (Fuzz.intRange 6 40) "the row at the top of the view is drawn there, and the drawn rows fit in the room" <|
+                \at chunk ->
+                    let
+                        g =
+                            geometry 1000000
+
+                        -- the scroll offset that has row `at` at the top
+                        scroll =
+                            Window.scrollToRow g 0 at
+
+                        drawn =
+                            Window.window { overscan = 6, chunk = chunk } g scroll
+
+                        top =
+                            floor (Window.rowSpace g scroll / 36)
+
+                        -- where row `top` is drawn, against the top of the view
+                        placed =
+                            toFloat (drawn.before + (top - drawn.first) * 36) - scroll
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal True (Window.isDrawn drawn top)
+                        , \_ -> Expect.atMost 1 (abs (placed + (Window.rowSpace g scroll - toFloat (top * 36))))
+                        , \_ -> Expect.equal Window.maxHeight (drawn.before + (drawn.end - drawn.first) * 36 + drawn.after)
+                        ]
+                        ()
+            , test "scrolled to the end it shows the last row" <|
+                \_ ->
+                    let
+                        g =
+                            geometry 1000000
+                    in
+                    Window.window { overscan = 6, chunk = 8 } g (toFloat Window.maxHeight)
+                        |> .end
+                        |> Expect.equal 1000000
+            , test "scrolling to the last row and back to the first gets there" <|
+                \_ ->
+                    let
+                        g =
+                            geometry 1000000
+
+                        end =
+                            Window.scrollToRow g 0 999999
+                    in
+                    Expect.equal ( toFloat (Window.maxHeight - 360), 0 ) ( end, Window.scrollToRow g end 0 )
+            ]
         ]
