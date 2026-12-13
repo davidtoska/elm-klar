@@ -11,7 +11,7 @@ import Klar.Locale as Locale
 import Klar.Menu as Menu
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
-import Klar.Table.Types exposing (Attribute(..), Column(..), Config, Rows(..), Source(..))
+import Klar.Table.Types exposing (Attribute(..), Column(..), ColumnId(..), Config, Rows(..), Source(..))
 import Klar.Theme as Theme exposing (Tone)
 
 
@@ -53,6 +53,7 @@ configure attributes =
         , rangeText = Nothing
         , paged = True
         , virtual = False
+        , groupBy = Nothing
         , resizable = False
         , columnMenu = False
         , multiSort = False
@@ -260,6 +261,14 @@ unpaged =
 virtual : Attribute id row msg
 virtual =
     Attribute (\config -> { config | virtual = True })
+
+
+{-| Groups the rows of a client table by the text of a column, one level. Not
+public yet: the group rows are not drawn.
+-}
+groupBy : ColumnId -> Attribute id row msg
+groupBy (ColumnId colId) =
+    Attribute (\config -> { config | groupBy = Just colId })
 
 
 resizable : Attribute id row msg

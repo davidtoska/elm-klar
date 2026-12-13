@@ -65,6 +65,9 @@ type alias Model =
     , debounce : Int
     , selection : Picked
     , expanded : Set String
+
+    -- the keys of the groups the user has collapsed (empty: every group is open)
+    , collapsedGroups : Set String
     , visibility : Dict String Bool
     , order : List String
     , density : Density
@@ -164,6 +167,7 @@ type Msg
     | AllMatchingPicked
     | SelectionCleared String
     | ExpandToggled String
+    | GroupToggled String
     | DensityChanged Density
     | ColumnToggled String Bool
     | ColumnMenu String Menu.Msg
@@ -307,6 +311,9 @@ type alias Config row msg =
     , rangeText : Maybe (Int -> Int -> Int -> String)
     , paged : Bool
     , virtual : Bool
+
+    -- client mode: the column whose text groups the rows (one level)
+    , groupBy : Maybe String
     , resizable : Bool
     , columnMenu : Bool
     , multiSort : Bool
@@ -355,7 +362,22 @@ type alias Data row =
     , page : Int
     , pageCount : Int
     , offset : Int
+
+    -- The rows of the page (or of the scrolled window) as the table draws them when
+    -- it groups its rows: group rows between the data rows. Empty when the table
+    -- does not group. The `DataRow` entries come in the order of `pageRows`, so
+    -- the n-th `DataRow` is the n-th row of `pageRows`; the Int is the position of
+    -- the row in the array of source rows.
+    , visual : Array VisualRow
     }
+
+
+{-| A row as drawn in a grouped table. `count` is the number of rows in the group
+that match, also when the group is collapsed.
+-}
+type VisualRow
+    = GroupRow { key : String, title : String, count : Int, collapsed : Bool }
+    | DataRow Int
 
 
 type DataStatus

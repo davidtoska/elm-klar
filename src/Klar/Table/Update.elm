@@ -287,6 +287,12 @@ step msg model =
         ExpandToggled key ->
             ( { model | expanded = toggled key model.expanded }, Cmd.none )
 
+        GroupToggled key ->
+            -- activeRow is kept: a toggle from the keyboard comes from the group row
+            -- itself, and rows below it come and go (the table falls back to the first
+            -- row when the index is past the end)
+            ( { model | collapsedGroups = toggled key model.collapsedGroups }, Cmd.none )
+
         DensityChanged value ->
             ( { model | density = value }, Cmd.none )
 

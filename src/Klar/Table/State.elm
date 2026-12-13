@@ -39,6 +39,7 @@ init tableId =
         , debounce = 0
         , selection = Picked Set.empty
         , expanded = Set.empty
+        , collapsedGroups = Set.empty
         , visibility = Dict.empty
         , order = []
         , density = Normal

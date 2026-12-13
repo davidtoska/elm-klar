@@ -16,8 +16,9 @@ import Klar.Table.Numeric exposing (moneyTotals)
 import Klar.Table.Rows exposing (sourceArray, sourceList, usablePrepared)
 import Klar.Table.Sort as Sorting
 import Klar.Table.State exposing (page)
-import Klar.Table.Types exposing (ColumnConfig, Config, Data, DataStatus(..), Direction(..), Model, Rows(..), SortBy(..), Source(..))
+import Klar.Table.Types exposing (ColumnConfig, Config, Data, DataStatus(..), Direction(..), Model, Rows(..), SortBy(..), Source(..), VisualRow(..))
 import Klar.Table.Window exposing (pageWindow, virtualGeometry, virtualWindow)
+import Set
 
 
 {-| What to show: in client mode the rows after outside filter, column
@@ -41,6 +42,7 @@ process config model allColumns visible =
             , page = max 1 model.page
             , pageCount = 1
             , offset = 0
+            , visual = Array.empty
             }
     in
     case config.rows of
@@ -83,6 +85,7 @@ process config model allColumns visible =
                     , page = current
                     , pageCount = count
                     , offset = offset
+                    , visual = Array.empty
                     }
 
                 Nothing ->
@@ -101,6 +104,196 @@ prepared rows the search texts and the sorted orders are there already.
 -}
 processClient : Config row msg -> Model -> List (ColumnConfig row msg) -> List (ColumnConfig row msg) -> Source row -> Data row
 processClient config model allColumns visible source =
+    let
+        ( plain, matches ) =
+            processMatches config model allColumns visible source
+    in
+    case config.groupBy |> Maybe.andThen (\colId -> findColumn colId allColumns) of
+        Nothing ->
+            plain
+
+        Just col ->
+            let
+                grouped =
+                    groupedPage config model col (sourceArray source) matches
+            in
+            { plain
+                | pageRows = grouped.pageRows
+                , pageAll =
+                    if config.virtual then
+                        []
+
+                    else
+                        grouped.pageRows
+                , first = grouped.first
+                , rowCount = grouped.rowCount
+                , page = grouped.page
+                , pageCount = grouped.pageCount
+                , offset = grouped.offset
+                , visual = grouped.visual
+            }
+
+
+{-| Row grouping (`Config.groupBy`, client mode, one level).
+
+The matching rows (after filter, search and sort) are split into groups by the text
+of the group column, the text the filters and the search see. One pass over the
+positions; a `Dict` per group, not per row. Order of the groups: the order the
+user's sort gives when the primary sort is on the group column (the rows are
+sorted by it, so the first row of each group comes in that order, in either
+direction), otherwise by the group key ascending, compared as the table's text
+sort does. The rows of a group keep the order of the user's sort. A collapsed group
+keeps its group row only.
+
+Paging counts visual rows (group rows and data rows). When the first visual row of
+a page is a data row, the group row of its group is put in front of it, so the
+page has one more row than the page size and always starts with a group row.
+`virtual` shows the exact window of visual rows, without that repeated row.
+`total` and `matchingRows` stay what they are without grouping: the rows that
+match, in the order of the sort.
+
+-}
+groupedPage :
+    Config row msg
+    -> Model
+    -> ColumnConfig row msg
+    -> Array row
+    -> Index.Matches
+    -> { pageRows : List row, first : Int, rowCount : Int, page : Int, pageCount : Int, offset : Int, visual : Array VisualRow }
+groupedPage config model col array matches =
+    let
+        loc =
+            config.locale
+
+        keyAt position =
+            case Array.get position array of
+                Just row ->
+                    col.value loc row
+
+                Nothing ->
+                    ""
+
+        collect position ( order, members ) =
+            let
+                key =
+                    keyAt position
+            in
+            case Dict.get key members of
+                Just found ->
+                    ( order, Dict.insert key (position :: found) members )
+
+                Nothing ->
+                    ( key :: order, Dict.insert key [ position ] members )
+
+        ( firstSeen, byKey ) =
+            List.foldl collect ( [], Dict.empty ) (Index.allIndices matches)
+
+        sortedOnGroup =
+            (List.head model.sort |> Maybe.map Tuple.first) == Just col.id
+
+        keys =
+            if sortedOnGroup then
+                List.reverse firstSeen
+
+            else
+                List.reverse firstSeen
+                    |> List.map (\key -> ( Sorting.textKey loc key, key ))
+                    |> List.sortWith (\( a, _ ) ( b, _ ) -> Sorting.compareKeys False a b)
+                    |> List.map Tuple.second
+
+        groupRows key =
+            let
+                members =
+                    Dict.get key byKey |> Maybe.withDefault [] |> List.reverse
+
+                collapsed =
+                    Set.member key model.collapsedGroups
+            in
+            GroupRow { key = key, title = key, count = List.length members, collapsed = collapsed }
+                :: (if collapsed then
+                        []
+
+                    else
+                        List.map DataRow members
+                   )
+
+        everything =
+            Array.fromList (List.concatMap groupRows keys)
+
+        total =
+            Array.length everything
+
+        ( current, count, offset ) =
+            pageWindow config model total
+
+        shown =
+            Window.window virtualWindow (virtualGeometry config model total) model.scroll
+
+        headerBefore index =
+            case Array.get index everything of
+                Just (GroupRow header) ->
+                    Just (GroupRow header)
+
+                Just (DataRow _) ->
+                    headerBefore (index - 1)
+
+                Nothing ->
+                    Nothing
+
+        visual =
+            if config.virtual then
+                Array.slice shown.first shown.end everything
+
+            else if config.paged then
+                let
+                    slice =
+                        Array.slice offset (offset + max 1 model.pageSize) everything
+                in
+                case Array.get 0 slice of
+                    Just (DataRow _) ->
+                        case headerBefore (offset - 1) of
+                            Just header ->
+                                Array.append (Array.fromList [ header ]) slice
+
+                            Nothing ->
+                                slice
+
+                    _ ->
+                        slice
+
+            else
+                everything
+
+        rowAtVisual item =
+            case item of
+                DataRow position ->
+                    Array.get position array
+
+                GroupRow _ ->
+                    Nothing
+    in
+    { pageRows = visual |> Array.toList |> List.filterMap rowAtVisual
+    , first =
+        if config.virtual then
+            shown.first
+
+        else
+            0
+    , rowCount =
+        if config.virtual then
+            total
+
+        else
+            Array.length visual
+    , page = current
+    , pageCount = count
+    , offset = offset
+    , visual = visual
+    }
+
+
+processMatches : Config row msg -> Model -> List (ColumnConfig row msg) -> List (ColumnConfig row msg) -> Source row -> ( Data row, Index.Matches )
+processMatches config model allColumns visible source =
     let
         loc =
             config.locale
@@ -191,65 +384,68 @@ processClient config model allColumns visible source =
             else
                 rowsOf (Index.allIndices matches)
     in
-    { status = Ready
-    , pageRows = pageRows
-    , pageAll =
-        if config.virtual then
-            []
+    ( { status = Ready
+      , pageRows = pageRows
+      , pageAll =
+            if config.virtual then
+                []
 
-        else
-            pageRows
-    , first =
-        if config.virtual then
-            shown.first
+            else
+                pageRows
+      , first =
+            if config.virtual then
+                shown.first
 
-        else
-            0
-    , rowCount =
-        if config.virtual then
-            total
+            else
+                0
+      , rowCount =
+            if config.virtual then
+                total
 
-        else
-            List.length pageRows
-    , matchingRows = \_ -> rowsOf (Index.allIndices matches)
-    , countMatching =
-        \test ->
-            Index.countMatching
-                (\place position ->
-                    case rowAt position of
-                        Just row ->
-                            test place row
+            else
+                List.length pageRows
+      , matchingRows = \_ -> rowsOf (Index.allIndices matches)
+      , countMatching =
+            \test ->
+                Index.countMatching
+                    (\place position ->
+                        case rowAt position of
+                            Just row ->
+                                test place row
 
-                        Nothing ->
-                            False
-                )
-                matches
-    , totals =
-        case prepared of
-            Just (Rows prep) ->
-                -- read from the numbers kept per position: no row is turned into a number again
-                \id -> Index.totalsOver id matches prep.index
+                            Nothing ->
+                                False
+                    )
+                    matches
+      , totals =
+            case prepared of
+                Just (Rows prep) ->
+                    -- read from the numbers kept per position: no row is turned into a number again
+                    \id -> Index.totalsOver id matches prep.index
 
-            Nothing ->
-                \_ -> Nothing
-    , moneyTotals =
-        case prepared of
-            Just (Rows prep) ->
-                if total == Array.length array then
-                    -- every row matched: the totals worked out once by prepareRows
-                    \id -> Dict.get id prep.moneyTotals
-
-                else
+                Nothing ->
                     \_ -> Nothing
+      , moneyTotals =
+            case prepared of
+                Just (Rows prep) ->
+                    if total == Array.length array then
+                        -- every row matched: the totals worked out once by prepareRows
+                        \id -> Dict.get id prep.moneyTotals
 
-            Nothing ->
-                \_ -> Nothing
-    , total = total
-    , available = Array.length array
-    , page = current
-    , pageCount = count
-    , offset = offset
-    }
+                    else
+                        \_ -> Nothing
+
+                Nothing ->
+                    \_ -> Nothing
+      , total = total
+      , available = Array.length array
+      , page = current
+      , pageCount = count
+      , offset = offset
+      , visual = Array.empty
+      }
+    , matches
+    )
 
 
 {-| The levels of the sort, for `Index.matching`. A single level on a column that

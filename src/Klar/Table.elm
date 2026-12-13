@@ -1128,6 +1128,7 @@ type Msg
     | AllMatchingPicked
     | SelectionCleared String
     | ExpandToggled String
+    | GroupToggled String
     | DensityChanged Density
     | ColumnToggled String Bool
     | ColumnMenu String Menu.Msg
@@ -2448,6 +2449,9 @@ unwrapMsg msg =
         ExpandToggled arg1 ->
             Types.ExpandToggled arg1
 
+        GroupToggled arg1 ->
+            Types.GroupToggled arg1
+
         DensityChanged arg1 ->
             Types.DensityChanged arg1
 
@@ -2592,6 +2596,9 @@ fromCoreMsg msg =
 
         Types.ExpandToggled arg1 ->
             ExpandToggled arg1
+
+        Types.GroupToggled arg1 ->
+            GroupToggled arg1
 
         Types.DensityChanged arg1 ->
             DensityChanged arg1
