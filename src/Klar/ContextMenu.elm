@@ -45,7 +45,7 @@ Quick path: `init`, `area`, `view`, `update`, `close`
         ( { model | context = context }, Cmd.map ContextMsg cmd )
 
 The items are the ones of [Klar.Menu](Klar-Menu) (`Menu.item`, `Menu.separator`,
-`Menu.heading`, `Menu.danger`, `Menu.withIcon`, `Menu.withHint` ...), and the
+`Menu.heading`, `Menu.checkItem`, `Menu.submenu`, `Menu.danger`, `Menu.withIcon` ...), and the
 keyboard works as in a menu: arrows, `Home`, `End`, `Enter` or `Space` to pick,
 `Escape` or `Tab` to close (focus goes back to the element). A long menu
 scrolls, and the keys keep the highlighted item in view. A click outside closes

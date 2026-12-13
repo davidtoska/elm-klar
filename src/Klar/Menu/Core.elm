@@ -23,6 +23,10 @@ type MenuState
         , highlight : Highlight
         , typed : String
         , typedAt : Int
+
+        -- the submenus that are open, from the top: the index of each one's item in
+        -- its level; the highlight is in the deepest of them
+        , path : List Int
         }
 
 
@@ -44,7 +48,9 @@ type MenuMsg
     | OpenWith Highlight
     | Close
     | CloseQuiet
-    | Hover Int
+    | Hover (List Int) Int
+    | Descend (List Int) Highlight
+    | Ascend (List Int)
     | Step Int (List Int)
     | Jump Int (List Int)
     | Type String (List ( Int, String ))
@@ -56,7 +62,7 @@ type MenuMsg
 -}
 openWith : Highlight -> MenuState -> ( MenuState, Cmd MenuMsg )
 openWith target (MenuState state) =
-    ( MenuState { state | open = True, highlight = target, typed = "" }
+    ( MenuState { state | open = True, highlight = target, typed = "", path = [] }
     , Cmd.batch
         [ Internal.focus (popupId state.id) Noop
 

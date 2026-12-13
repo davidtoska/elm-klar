@@ -1202,6 +1202,37 @@ css =
 .klar-menu__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .klar-menu__hint { margin-inline-start: var(--klar-space-4); font-size: var(--klar-text-sm); color: var(--klar-text-muted); }
 .klar-menu__keys { display: inline-flex; }
+.klar-menu__chevron { display: flex; flex: none; margin-inline-start: var(--klar-space-2); color: var(--klar-text-secondary); }
+
+.klar-menu__sub { position: relative; }
+
+/* A submenu opens beside its row (the row's wrapper is its anchor), level with
+   it. Without anchor positioning it is placed beside the row inside the menu. */
+.klar-menu .klar-menu__popup.klar-menu__popup--sub {
+  top: calc(-1 * var(--klar-space-1));
+  left: 100%;
+  margin: 0;
+  min-width: 180px;
+}
+
+@supports (anchor-name: --klar-a) and (position-anchor: --klar-a) and (anchor-scope: --klar-a) {
+  .klar-menu .klar-menu__popup.klar-menu__popup--sub {
+    top: anchor(top);
+    left: anchor(right);
+    margin: calc(-1 * var(--klar-space-1)) 0 0 var(--klar-space-1);
+    min-width: 180px;
+    position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+  }
+}
+
+/* Without anchor positioning the submenu is inside the menu's box: the menu must
+   not clip it while one is open. */
+@supports not ((anchor-name: --klar-a) and (position-anchor: --klar-a) and (anchor-scope: --klar-a)) {
+  .klar-menu__popup:has(.klar-menu__popup--sub) {
+    overflow: visible;
+    max-height: none;
+  }
+}
 
 .klar-menu__group { display: block; }
 

@@ -51,6 +51,8 @@ type alias Model =
     , saving : Bool
     , menus : Dict String Menu.State
     , lastAction : String
+    , showArchived : Bool
+    , density : String
     , tags : List Types.Warehouse
     , alertDismissed : Bool
     , alertRetries : Int
@@ -88,6 +90,8 @@ type Msg
     | Saved
     | MenuMsg String Menu.Msg
     | Picked String
+    | ArchivedShown Bool
+    | DensityChosen String
     | TagRemoved String
     | TagsReset
     | DismissAlert
@@ -117,6 +121,8 @@ init =
       , saving = False
       , menus = Dict.empty
       , lastAction = "No action picked yet"
+      , showArchived = False
+      , density = "Normal"
       , tags = initialTags
       , alertDismissed = False
       , alertRetries = 0
@@ -196,6 +202,11 @@ longMenuId =
     "basics-menu-long"
 
 
+viewMenuId : String
+viewMenuId =
+    "basics-menu-view"
+
+
 rowMenuId : Types.Order -> String
 rowMenuId order =
     "basics-menu-row-" ++ Types.orderIdText order.id
@@ -230,6 +241,12 @@ update msg model =
 
         Picked what ->
             ( { model | lastAction = "Picked: " ++ what }, Cmd.none )
+
+        ArchivedShown on ->
+            ( { model | showArchived = on }, Cmd.none )
+
+        DensityChosen name ->
+            ( { model | density = name }, Cmd.none )
 
         TagRemoved id ->
             let
@@ -596,6 +613,59 @@ viewMenus playground model =
                         )
                     )
                 ]
+            )
+        , Doc.configuredExample playground
+            [ "Menu" ]
+            { title = "Check items, choices and submenus"
+            , description =
+                Just
+                    (String.join " "
+                        [ "Archived orders are"
+                        , if model.showArchived then
+                            "shown;"
+
+                          else
+                            "hidden;"
+                        , "density:"
+                        , model.density ++ "."
+                        , "Menu.checkItem is on or off, Menu.radioItem is one of the choices under a heading, Menu.submenu opens beside its row: ArrowRight, Enter or Space opens it, ArrowLeft or Escape closes it alone."
+                        , model.lastAction
+                        ]
+                    )
+            , code = Just viewMenuCode
+            }
+            (viewMenu model
+                viewMenuId
+                (Options.klarMenu playground
+                    (List.concat
+                        [ Config.keep playground "Menu" "label" (Menu.label "View")
+                        , Config.keep playground
+                            "Menu"
+                            "items"
+                            (Menu.items
+                                ([ Menu.checkItem "Show archived orders" model.showArchived (ArchivedShown (not model.showArchived))
+                                 , Menu.heading "Density"
+                                 ]
+                                    ++ List.map (\name -> Menu.radioItem name (model.density == name) (DensityChosen name)) [ "Compact", "Normal", "Spacious" ]
+                                    ++ [ Menu.separator
+                                       , Menu.submenu "Export"
+                                            [ Menu.item "CSV" (Picked "Export as CSV")
+                                            , Menu.item "Excel" (Picked "Export as Excel")
+                                            , Menu.submenu "Other formats"
+                                                [ Menu.item "PDF" (Picked "Export as PDF")
+                                                , Menu.item "JSON" (Picked "Export as JSON")
+                                                ]
+                                            ]
+                                            |> Menu.withIcon Icon.download
+                                       , Menu.submenu "Move to warehouse"
+                                            (List.map (\name -> Menu.item name (Picked ("Move to " ++ name))) [ "Oslo", "Bergen", "Trondheim" ])
+                                       , Menu.submenu "Archive" [ Menu.item "Now" (Picked "Archive now") ] |> Menu.disabledItem
+                                       ]
+                                )
+                            )
+                        ]
+                    )
+                )
             )
         , Doc.configuredExample playground
             [ "Menu" ]
@@ -1486,6 +1556,29 @@ Menu.view MoreMenuMsg
     , Menu.items [ Menu.item "Archive" ArchiveOrder |> Menu.withIcon Icon.archive ]
     ]
     model.more
+"""
+
+
+viewMenuCode : String
+viewMenuCode =
+    """Menu.view ViewMenuMsg
+    [ Menu.label "View"
+    , Menu.items
+        ([ Menu.checkItem "Show archived orders" model.showArchived (ShowArchived (not model.showArchived))
+         , Menu.heading "Density"
+         ]
+            ++ List.map (\\d -> Menu.radioItem (densityName d) (model.density == d) (DensityChosen d)) [ Compact, Normal, Spacious ]
+            ++ [ Menu.separator
+               , Menu.submenu "Export"
+                    [ Menu.item "CSV" (Export Csv)
+                    , Menu.item "Excel" (Export Excel)
+                    , Menu.submenu "Other formats" [ Menu.item "PDF" (Export Pdf) ]
+                    ]
+               , Menu.submenu "Move to warehouse" (List.map moveTo model.warehouses)
+               ]
+        )
+    ]
+    model.viewMenu
 """
 
 

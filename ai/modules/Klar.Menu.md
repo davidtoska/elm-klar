@@ -27,6 +27,7 @@ type Item msg  -- opaque: no constructors are exposed
 item : String -> msg -> Item msg
 checkItem : String -> Bool -> msg -> Item msg
 radioItem : String -> Bool -> msg -> Item msg
+submenu : String -> List (Item msg) -> Item msg
 separator : Item msg
 heading : String -> Item msg
 withIcon : Icon.Icon -> Item msg -> Item msg
@@ -100,6 +101,13 @@ and `Shift+Tab`: they leave the menu like any other element, `Tab` for the next
 element on the page and `Shift+Tab` for the button. Disabled items are skipped. A
 long menu scrolls, and the keys scroll the highlighted item into view (the
 pointer does not: an item under it can be seen).
+
+**Submenus.** A `submenu` opens beside its item with the arrow to the right,
+`Enter` or `Space` (at its first item) or the pointer resting on it (with nothing
+highlighted); the arrow to the left or `Escape` closes it and highlights its item
+again, and only the submenu closes. The keys and type-ahead act on the deepest open
+submenu. Focus stays on the menu itself, which names the highlighted item, in
+whatever submenu, with `aria-activedescendant`.
 
 **Screen readers** get a `menu` named after its button, with `menuitem` entries;
 the items under a `heading` are a `group` named after the heading, and a
@@ -269,6 +277,33 @@ not.
                 [ ( Compact, "Compact" ), ( Normal, "Normal" ) ]
         )
 
+### `submenu`
+
+```elm
+submenu : String -> List (Item msg) -> Item msg
+```
+
+An item that opens a menu of its own beside it: "Export", "Move to". The arrow
+to the right (or `Enter` or `Space`) opens it at its first item, the arrow to the
+left or `Escape` closes it and goes back to its item, and the pointer opens it by
+resting on its item. Picking an item in it sends that item's message and closes
+the whole menu. Its items can be anything a menu holds, submenus too, but keep to
+one level where you can: every level is a step more for the keyboard. A submenu
+with nothing to pick in it is drawn disabled. The open submenus are remembered by
+position: change the items above an open one and another may be open instead.
+
+    Menu.items
+        [ Menu.item "Edit" EditOrder
+        , Menu.submenu "Export"
+            [ Menu.item "CSV" (Export Csv)
+            , Menu.item "Excel" (Export Excel)
+            ]
+        ]
+
+`withIcon` and `disabledItem` work on it; `withShortcut`, `withHint` and `danger`
+leave it as it is. Screen readers hear a `menuitem` that has a menu
+(`aria-haspopup`), expanded or not.
+
 ### `separator`
 
 ```elm
@@ -338,7 +373,7 @@ Red text, for destructive actions.
 disabledItem : Item msg -> Item msg
 ```
 
-Visible but not pickable: the arrow keys skip it, it is never highlighted,
+Visible but not pickable (an action or a submenu): the arrow keys skip it, it is never highlighted,
 and a click on it does nothing (the menu stays open).
 
 ## Attributes

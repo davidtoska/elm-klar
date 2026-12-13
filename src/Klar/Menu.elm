@@ -1,7 +1,7 @@
 module Klar.Menu exposing
     ( view
     , State, Msg, init, update, isOpen, open, close, triggerId
-    , Item, item, checkItem, radioItem, separator, heading, withIcon, withShortcut, withHint, danger, disabledItem
+    , Item, item, checkItem, radioItem, submenu, separator, heading, withIcon, withShortcut, withHint, danger, disabledItem
     , Attribute, items, label, kebab, trigger, alignEnd, settings
     )
 
@@ -59,6 +59,13 @@ element on the page and `Shift+Tab` for the button. Disabled items are skipped. 
 long menu scrolls, and the keys scroll the highlighted item into view (the
 pointer does not: an item under it can be seen).
 
+**Submenus.** A `submenu` opens beside its item with the arrow to the right,
+`Enter` or `Space` (at its first item) or the pointer resting on it (with nothing
+highlighted); the arrow to the left or `Escape` closes it and highlights its item
+again, and only the submenu closes. The keys and type-ahead act on the deepest open
+submenu. Focus stays on the menu itself, which names the highlighted item, in
+whatever submenu, with `aria-activedescendant`.
+
 **Screen readers** get a `menu` named after its button, with `menuitem` entries;
 the items under a `heading` are a `group` named after the heading, and a
 shortcut (`withShortcut`) is announced as `aria-keyshortcuts`.
@@ -87,7 +94,7 @@ closes.
 
 # Items
 
-@docs Item, item, checkItem, radioItem, separator, heading, withIcon, withShortcut, withHint, danger, disabledItem
+@docs Item, item, checkItem, radioItem, submenu, separator, heading, withIcon, withShortcut, withHint, danger, disabledItem
 
 
 # Attributes
@@ -133,7 +140,7 @@ popup and the items start with it (the button's is `triggerId`).
 -}
 init : String -> State
 init id =
-    MenuState { id = id, open = False, highlight = NoItem, typed = "", typedAt = 0 }
+    MenuState { id = id, open = False, highlight = NoItem, typed = "", typedAt = 0, path = [] }
 
 
 {-| Is the menu open?
@@ -189,25 +196,47 @@ update msg ((MenuState state) as current) =
         -- `Tab` leaves the menu: the browser moves focus on, and the menu must
         -- not pull it back to the button.
         CloseQuiet ->
-            ( MenuState { state | open = False, highlight = NoItem, typed = "" }, Cmd.none )
+            ( MenuState { state | open = False, highlight = NoItem, typed = "", path = [] }, Cmd.none )
 
-        -- The pointer is over the item: it can be seen, so the list stays put.
-        Hover index ->
-            ( MenuState { state | highlight = Index index }, Cmd.none )
+        -- The pointer is over the item: it can be seen, so the list stays put. The
+        -- submenus below its level close.
+        Hover level index ->
+            ( MenuState { state | highlight = Index index, path = level, typed = "" }, Cmd.none )
+
+        -- A submenu opens (the arrow key, Enter or Space on its item, or the pointer):
+        -- the path to it, and what to highlight in it.
+        -- The pointer coming back to the item of the submenu that is open already
+        -- keeps the highlight in it.
+        Descend path target ->
+            if path == state.path && target == NoItem then
+                ( current, Cmd.none )
+
+            else
+                ( MenuState { state | path = path, highlight = target, typed = "" }, Cmd.none )
+
+        -- Back to the item of the deepest open submenu, which closes. The path is
+        -- the one drawn, which the items may have cut short since the state was made.
+        Ascend drawn ->
+            case List.reverse drawn of
+                last :: above ->
+                    ( MenuState { state | path = List.reverse above, highlight = Index last, typed = "" }, Cmd.none )
+
+                [] ->
+                    ( current, Cmd.none )
 
         -- Relative to the highlight in the model, not to the one the page was
         -- last drawn with: arrow keys that come faster than a redraw add up.
         Step direction enabledIndices ->
             case neighbour direction enabledIndices (resolve enabledIndices state.highlight |> Maybe.withDefault -1) of
                 Just index ->
-                    ( MenuState { state | highlight = Index index, typed = "" }, bringIntoView state.id enabledIndices index )
+                    ( MenuState { state | highlight = Index index, typed = "" }, bringIntoView state.id state.path enabledIndices index )
 
                 Nothing ->
                     ( current, Cmd.none )
 
         -- `Home` and `End`: the first or the last item that can be picked.
         Jump index enabledIndices ->
-            ( MenuState { state | highlight = Index index, typed = "" }, bringIntoView state.id enabledIndices index )
+            ( MenuState { state | highlight = Index index, typed = "" }, bringIntoView state.id state.path enabledIndices index )
 
         -- A printable key: the typed letters so far, and the items that can be
         -- picked with their labels. The letters are forgotten after a pause.
@@ -228,7 +257,7 @@ update msg ((MenuState state) as current) =
             case TypeAhead.find { typed = typed, from = from } labelled of
                 Just index ->
                     ( MenuState { state | highlight = Index index, typed = typed, typedAt = counter }
-                    , Cmd.batch [ bringIntoView state.id (List.map Tuple.first labelled) index, forget ]
+                    , Cmd.batch [ bringIntoView state.id state.path (List.map Tuple.first labelled) index, forget ]
                     )
 
                 Nothing ->
@@ -260,7 +289,7 @@ it too, but lets focus move on to the next element instead.
 -}
 close : State -> ( State, Cmd Msg )
 close (MenuState state) =
-    ( MenuState { state | open = False, highlight = NoItem, typed = "" }
+    ( MenuState { state | open = False, highlight = NoItem, typed = "", path = [] }
     , if state.open then
         Internal.focus (triggerIdOf state.id) Noop
 
@@ -296,24 +325,45 @@ resolve enabledIndices highlight =
 {-| A menu that is taller than its maximum height scrolls: when the keys move the
 highlight, scroll the list so that the highlighted item can be seen.
 -}
-bringIntoView : String -> List Int -> Int -> Cmd Msg
-bringIntoView id enabledIndices index =
+bringIntoView : String -> List Int -> List Int -> Int -> Cmd Msg
+bringIntoView id path enabledIndices index =
     Scroll.reveal
-        { list = popupId id
-        , item = optionId id index
+        { list = popupIdAt id path
+        , item = optionId id path index
         , edge = Scroll.edge enabledIndices index
         }
         Noop
 
 
-optionId : String -> Int -> String
-optionId id index =
-    id ++ "-item-" ++ String.fromInt index
+{-| The id of an item: `<id>-item-2` at the top, `<id>-item-2-0` for the first item
+of the submenu of the third.
+-}
+optionId : String -> List Int -> Int -> String
+optionId id path index =
+    id ++ "-item-" ++ joinPath (path ++ [ index ])
 
 
-headingId : String -> Int -> String
-headingId id index =
-    id ++ "-heading-" ++ String.fromInt index
+headingId : String -> List Int -> Int -> String
+headingId id path index =
+    id ++ "-heading-" ++ joinPath (path ++ [ index ])
+
+
+{-| The id of the open menu at this level: the menu itself at the top,
+`<id>-popup-2` for the submenu of its third item.
+-}
+popupIdAt : String -> List Int -> String
+popupIdAt id path =
+    case path of
+        [] ->
+            popupId id
+
+        _ ->
+            popupId id ++ "-" ++ joinPath path
+
+
+joinPath : List Int -> String
+joinPath path =
+    String.join "-" (List.map String.fromInt path)
 
 
 
@@ -326,8 +376,17 @@ headingId id index =
 -}
 type Item msg
     = Action (ActionConfig msg)
+    | Submenu (SubmenuConfig msg)
     | Separator
     | Heading String
+
+
+type alias SubmenuConfig msg =
+    { label : String
+    , icon : Maybe Icon
+    , disabled : Bool
+    , items : List (Item msg)
+    }
 
 
 type alias ActionConfig msg =
@@ -392,6 +451,33 @@ radioItem text chosen msg =
     mapAction (\action -> { action | mark = Radio chosen }) (item text msg)
 
 
+{-| An item that opens a menu of its own beside it: "Export", "Move to". The arrow
+to the right (or `Enter` or `Space`) opens it at its first item, the arrow to the
+left or `Escape` closes it and goes back to its item, and the pointer opens it by
+resting on its item. Picking an item in it sends that item's message and closes
+the whole menu. Its items can be anything a menu holds, submenus too, but keep to
+one level where you can: every level is a step more for the keyboard. A submenu
+with nothing to pick in it is drawn disabled. The open submenus are remembered by
+position: change the items above an open one and another may be open instead.
+
+    Menu.items
+        [ Menu.item "Edit" EditOrder
+        , Menu.submenu "Export"
+            [ Menu.item "CSV" (Export Csv)
+            , Menu.item "Excel" (Export Excel)
+            ]
+        ]
+
+`withIcon` and `disabledItem` work on it; `withShortcut`, `withHint` and `danger`
+leave it as it is. Screen readers hear a `menuitem` that has a menu
+(`aria-haspopup`), expanded or not.
+
+-}
+submenu : String -> List (Item msg) -> Item msg
+submenu text entries =
+    Submenu { label = text, icon = Nothing, disabled = False, items = entries }
+
+
 {-| A thin line between two groups of items.
 -}
 separator : Item msg
@@ -416,8 +502,13 @@ or a heading as it is.
 
 -}
 withIcon : Icon -> Item msg -> Item msg
-withIcon icon =
-    mapAction (\action -> { action | icon = Just icon })
+withIcon icon entry =
+    case entry of
+        Submenu sub ->
+            Submenu { sub | icon = Just icon }
+
+        _ ->
+            mapAction (\action -> { action | icon = Just icon }) entry
 
 
 {-| The keyboard shortcut of the action, drawn as small key caps at the right of
@@ -451,12 +542,17 @@ danger =
     mapAction (\action -> { action | danger = True })
 
 
-{-| Visible but not pickable: the arrow keys skip it, it is never highlighted,
+{-| Visible but not pickable (an action or a submenu): the arrow keys skip it, it is never highlighted,
 and a click on it does nothing (the menu stays open).
 -}
 disabledItem : Item msg -> Item msg
-disabledItem =
-    mapAction (\action -> { action | disabled = True })
+disabledItem entry =
+    case entry of
+        Submenu sub ->
+            Submenu { sub | disabled = True }
+
+        _ ->
+            mapAction (\action -> { action | disabled = True }) entry
 
 
 mapAction : (ActionConfig msg -> ActionConfig msg) -> Item msg -> Item msg
@@ -679,8 +775,21 @@ whenActive decoder =
 viewPopup : (Msg -> msg) -> Config msg -> State -> Html msg
 viewPopup toMsg config (MenuState state) =
     let
+        -- the open submenus that still exist (the items may have changed while open)
+        openPath =
+            validPath config.items state.path
+
+        -- a highlight made for a level that is no longer drawn highlights nothing
+        highlight =
+            if openPath == state.path then
+                state.highlight
+
+            else
+                NoItem
+
+        -- the items of the deepest open level: the keys act on them
         entries =
-            List.indexedMap Tuple.pair config.items
+            List.indexedMap Tuple.pair (itemsAt config.items openPath)
 
         enabled =
             entries
@@ -692,7 +801,14 @@ viewPopup toMsg config (MenuState state) =
                                     Nothing
 
                                 else
-                                    Just ( index, action )
+                                    Just ( index, PickAction action )
+
+                            Submenu sub ->
+                                if canOpen sub then
+                                    Just ( index, PickSubmenu sub.label )
+
+                                else
+                                    Nothing
 
                             _ ->
                                 Nothing
@@ -702,9 +818,9 @@ viewPopup toMsg config (MenuState state) =
             List.map Tuple.first enabled
 
         highlighted =
-            resolve enabledIndices state.highlight
+            resolve enabledIndices highlight
 
-        highlightedAction =
+        highlightedPick =
             enabled
                 |> List.filter (\( index, _ ) -> Just index == highlighted)
                 |> List.head
@@ -714,33 +830,100 @@ viewPopup toMsg config (MenuState state) =
         typing =
             state.typed /= ""
 
+        -- An action sends its message and lets the key go on to the layer, which
+        -- closes the menu; a submenu opens and keeps the key.
         activateKeys =
-            case highlightedAction of
-                Just action ->
-                    ( "Enter", action.onClick )
+            case ( highlighted, highlightedPick ) of
+                ( Just index, Just (PickSubmenu _) ) ->
+                    let
+                        descend =
+                            toMsg (Descend (openPath ++ [ index ]) FirstItem)
+                    in
+                    ( "Enter", descend, True )
+                        :: ( "ArrowRight", descend, True )
                         :: (if typing then
                                 []
 
                             else
-                                [ ( " ", action.onClick ) ]
+                                [ ( " ", descend, True ) ]
                            )
 
-                Nothing ->
+                ( _, Just (PickAction action) ) ->
+                    ( "Enter", action.onClick, False )
+                        :: (if typing then
+                                []
+
+                            else
+                                [ ( " ", action.onClick, False ) ]
+                           )
+
+                ( Nothing, _ ) ->
+                    -- a submenu the pointer opened: the keys go into it, and must
+                    -- not close the whole menu
+                    if List.isEmpty openPath then
+                        []
+
+                    else
+                        let
+                            enter =
+                                toMsg (Descend openPath FirstItem)
+                        in
+                        [ ( "Enter", enter, True ), ( " ", enter, True ), ( "ArrowRight", enter, True ) ]
+
+                _ ->
                     []
+
+        -- In a submenu, the arrow to the left and Escape close it alone.
+        ascendKeys =
+            if List.isEmpty openPath then
+                []
+
+            else
+                [ ( "ArrowLeft", toMsg (Ascend openPath), True ), ( "Escape", toMsg (Ascend openPath), True ) ]
 
         navigationKeys =
             List.filterMap identity
-                [ Just ( "ArrowDown", toMsg (Step 1 enabledIndices) )
-                , Just ( "ArrowUp", toMsg (Step -1 enabledIndices) )
-                , Maybe.map (\i -> ( "Home", toMsg (Jump i enabledIndices) )) (List.head enabledIndices)
-                , Maybe.map (\i -> ( "End", toMsg (Jump i enabledIndices) )) (List.head (List.reverse enabledIndices))
+                [ Just ( "ArrowDown", toMsg (Step 1 enabledIndices), False )
+                , Just ( "ArrowUp", toMsg (Step -1 enabledIndices), False )
+                , Maybe.map (\i -> ( "Home", toMsg (Jump i enabledIndices), False )) (List.head enabledIndices)
+                , Maybe.map (\i -> ( "End", toMsg (Jump i enabledIndices), False )) (List.head (List.reverse enabledIndices))
                 ]
 
         labelled =
-            List.map (\( index, action ) -> ( index, action.label )) enabled
+            List.map
+                (\( index, pick ) ->
+                    ( index
+                    , case pick of
+                        PickAction action ->
+                            action.label
+
+                        PickSubmenu text ->
+                            text
+                    )
+                )
+                enabled
+
+        -- the highlighted item, or the item of the deepest open submenu when the
+        -- pointer opened it and nothing in it is highlighted yet
+        activeId =
+            case ( highlighted, List.reverse openPath ) of
+                ( Just index, _ ) ->
+                    Just (optionId state.id openPath index)
+
+                ( Nothing, last :: above ) ->
+                    Just (optionId state.id (List.reverse above) last)
+
+                ( Nothing, [] ) ->
+                    Nothing
 
         context =
-            { toMsg = toMsg, id = state.id, highlighted = highlighted, settings = config.settings }
+            { toMsg = toMsg
+            , id = state.id
+            , level = []
+            , openPath = openPath
+            , highlighted = highlighted
+            , settings = config.settings
+            }
     in
     Html.div
         [ Internal.cls [ "klar-layer" ]
@@ -787,16 +970,106 @@ viewPopup toMsg config (MenuState state) =
             , Attr.tabindex -1
             , Attr.attribute "role" "menu"
             , Attr.attribute "aria-labelledby" (triggerIdOf state.id)
-            , Internal.attrMaybe (\index -> Attr.attribute "aria-activedescendant" (optionId state.id index)) highlighted
-            , Event.preventDefaultOn "keydown"
+            , Internal.attrMaybe (Attr.attribute "aria-activedescendant") activeId
+            , Event.custom "keydown"
                 (Decode.oneOf
-                    [ keyBindings (activateKeys ++ navigationKeys)
+                    [ popupKeyBindings (activateKeys ++ ascendKeys ++ navigationKeys)
                     , typeAhead typing (\letter -> toMsg (Type letter labelled))
+                        |> Decode.map (\( message, prevent ) -> { message = message, stopPropagation = False, preventDefault = prevent })
                     ]
                 )
             ]
-            (viewEntries context entries)
+            (viewEntries context (List.indexedMap Tuple.pair config.items))
         ]
+
+
+{-| What a highlighted row does when picked: an action sends its message, a
+submenu opens.
+-}
+type Pick msg
+    = PickAction (ActionConfig msg)
+    | PickSubmenu String
+
+
+{-| The keys of the open menu: the default is always prevented, and a key that
+the menu has dealt with all by itself (a submenu that opens or closes) does not go
+on to the click-away layer, which would close the whole menu.
+-}
+popupKeyBindings : List ( String, msg, Bool ) -> Decoder { message : msg, stopPropagation : Bool, preventDefault : Bool }
+popupKeyBindings bindings =
+    Internal.keyEvent
+        |> Decode.andThen
+            (\event ->
+                if event.ctrl || event.meta || event.alt || event.shift then
+                    Decode.fail "a key with a modifier"
+
+                else
+                    case List.filter (\( name, _, _ ) -> name == event.key) bindings of
+                        ( _, message, stop ) :: _ ->
+                            Decode.succeed { message = message, stopPropagation = stop, preventDefault = True }
+
+                        [] ->
+                            Decode.fail "not a key of the menu"
+            )
+
+
+{-| The part of a path of open submenus that still leads to submenus that can be
+opened.
+-}
+validPath : List (Item msg) -> List Int -> List Int
+validPath entries path =
+    case path of
+        [] ->
+            []
+
+        index :: rest ->
+            case List.drop index entries |> List.head of
+                Just (Submenu sub) ->
+                    if canOpen sub then
+                        index :: validPath sub.items rest
+
+                    else
+                        []
+
+                _ ->
+                    []
+
+
+{-| A submenu opens when it is not disabled and has something to pick.
+-}
+canOpen : SubmenuConfig msg -> Bool
+canOpen sub =
+    not sub.disabled
+        && List.any
+            (\entry ->
+                case entry of
+                    Action action ->
+                        not action.disabled
+
+                    Submenu inner ->
+                        canOpen inner
+
+                    _ ->
+                        False
+            )
+            sub.items
+
+
+{-| The items of the level at the end of a valid path.
+-}
+itemsAt : List (Item msg) -> List Int -> List (Item msg)
+itemsAt entries path =
+    case path of
+        [] ->
+            entries
+
+        index :: rest ->
+            case List.drop index entries |> List.head of
+                Just (Submenu sub) ->
+                    itemsAt sub.items rest
+
+                _ ->
+                    entries
 
 
 {-| The keys of the open menu, with the browser default prevented. The names are
@@ -840,9 +1113,22 @@ typeAhead typing toMsg =
 type alias Context msg =
     { toMsg : Msg -> msg
     , id : String
+
+    -- the level being drawn (the path of submenus to it) and the open submenus
+    , level : List Int
+    , openPath : List Int
+
+    -- the highlighted index in the deepest open level
     , highlighted : Maybe Int
     , settings : Settings
     }
+
+
+{-| Is this row of the level being drawn the highlighted one?
+-}
+isHighlighted : Context msg -> Int -> Bool
+isHighlighted context index =
+    context.level == context.openPath && context.highlighted == Just index
 
 
 {-| The entries in order. A heading and the items after it, up to the next
@@ -862,11 +1148,11 @@ viewEntries context entries =
             Html.div
                 [ Internal.cls [ "klar-menu__group" ]
                 , Attr.attribute "role" "group"
-                , Attr.attribute "aria-labelledby" (headingId context.id index)
+                , Attr.attribute "aria-labelledby" (headingId context.id context.level index)
                 ]
                 (Html.div
                     [ Internal.cls [ "klar-menu__heading" ]
-                    , Attr.id (headingId context.id index)
+                    , Attr.id (headingId context.id context.level index)
 
                     -- the group is named by it; read on its own it would be read twice
                     , Attr.attribute "aria-hidden" "true"
@@ -886,6 +1172,9 @@ leadingActions taken entries =
         (( _, Action _ ) as entry) :: rest ->
             leadingActions (entry :: taken) rest
 
+        (( _, Submenu _ ) as entry) :: rest ->
+            leadingActions (entry :: taken) rest
+
         _ ->
             ( List.reverse taken, entries )
 
@@ -899,11 +1188,14 @@ viewEntry context ( index, entry ) =
         Heading text ->
             Html.div [ Internal.cls [ "klar-menu__heading" ], Attr.attribute "role" "presentation" ] [ Html.text text ]
 
+        Submenu sub ->
+            viewSubmenu context index sub
+
         Action action ->
             Html.div
                 [ Internal.cls
                     [ "klar-menu__item"
-                    , if context.highlighted == Just index then
+                    , if isHighlighted context index then
                         "klar-menu__item--highlighted"
 
                       else
@@ -919,7 +1211,7 @@ viewEntry context ( index, entry ) =
                       else
                         ""
                     ]
-                , Attr.id (optionId context.id index)
+                , Attr.id (optionId context.id context.level index)
                 , case action.mark of
                     Plain ->
                         Attr.attribute "role" "menuitem"
@@ -964,7 +1256,7 @@ viewEntry context ( index, entry ) =
                     Internal.noAttr
 
                   else
-                    Events.onMouseEnter (context.toMsg (Hover index))
+                    Events.onMouseEnter (context.toMsg (Hover context.level index))
                 ]
                 [ Html.span [ Internal.cls [ "klar-menu__icon" ] ]
                     [ case action.mark of
@@ -1025,3 +1317,84 @@ neighbour step enabledIndices current =
 
                 [] ->
                     List.head ordered
+
+
+{-| A submenu: its row, and beside it, while it is open, its own menu. The two are
+in one wrapper, the anchor of the menu beside it. Keyboard focus stays on the top
+menu, which points at the highlighted row of the deepest level with
+`aria-activedescendant`.
+-}
+viewSubmenu : Context msg -> Int -> SubmenuConfig msg -> Html msg
+viewSubmenu context index sub =
+    let
+        path =
+            context.level ++ [ index ]
+
+        disabled =
+            not (canOpen sub)
+
+        isOpen_ =
+            not disabled && List.take (List.length path) context.openPath == path
+
+        rowId =
+            optionId context.id context.level index
+    in
+    Html.div
+        [ Internal.cls [ "klar-anchor", "klar-anchor--block", "klar-menu__sub" ]
+        , Attr.attribute "role" "none"
+        ]
+        [ Html.div
+            [ Internal.cls
+                [ "klar-menu__item"
+                , if isHighlighted context index || isOpen_ then
+                    "klar-menu__item--highlighted"
+
+                  else
+                    ""
+                , if disabled then
+                    "klar-menu__item--disabled"
+
+                  else
+                    ""
+                ]
+            , Attr.id rowId
+            , Attr.attribute "role" "menuitem"
+            , Attr.attribute "aria-haspopup" "menu"
+            , Attr.attribute "aria-expanded"
+                (if isOpen_ then
+                    "true"
+
+                 else
+                    "false"
+                )
+            , Internal.attrIf isOpen_ (Attr.attribute "aria-controls" (popupIdAt context.id path))
+            , Internal.attrIf disabled (Attr.attribute "aria-disabled" "true")
+
+            -- a click opens it and is kept from the layer, which would close the menu
+            , if disabled then
+                Internal.onClickStop (context.toMsg Noop)
+
+              else
+                Internal.onClickStop (context.toMsg (Descend path NoItem))
+            , if disabled then
+                Internal.noAttr
+
+              else
+                Events.onMouseEnter (context.toMsg (Descend path NoItem))
+            ]
+            [ Html.span [ Internal.cls [ "klar-menu__icon" ] ] [ Internal.viewMaybe Icon.view sub.icon ]
+            , Html.span [ Internal.cls [ "klar-menu__label" ], Internal.attrIf (String.length sub.label > 28) (Attr.title sub.label) ] [ Html.text sub.label ]
+            , Html.span [ Internal.cls [ "klar-menu__chevron" ], Attr.attribute "aria-hidden" "true" ] [ Icon.view Icon.chevronRight ]
+            ]
+        , if isOpen_ then
+            Html.div
+                [ Internal.cls [ "klar-popup", "klar-menu__popup", "klar-menu__popup--sub" ]
+                , Attr.id (popupIdAt context.id path)
+                , Attr.attribute "role" "menu"
+                , Attr.attribute "aria-labelledby" rowId
+                ]
+                (viewEntries { context | level = path } (List.indexedMap Tuple.pair sub.items))
+
+          else
+            Html.text ""
+        ]
