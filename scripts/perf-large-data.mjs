@@ -25,8 +25,9 @@ const N = parseInt(arg('n', '100000'), 10);
 const RUNS = parseInt(arg('runs', '5'), 10);
 const OP_TIMEOUT = parseInt(arg('timeout', '60000'), 10);
 const ALL = ['table', 'table-virtual', 'tree-top', 'tree-all', 'tree-virtual', 'select', 'multiselect', 'treeselect', 'matrix', 'tree-keys'];
-// `matrix` is four pages (500 roles x 25 or 100 permissions, with and without `saved`).
-const MATRIX = ['matrix-25', 'matrix-25-saved', 'matrix-100', 'matrix-100-saved'];
+// `matrix` is six pages (500 roles x 25 or 100 permissions, with and without `saved`; 500 x 100 also
+// with PermissionMatrix.virtual).
+const MATRIX = ['matrix-25', 'matrix-25-saved', 'matrix-100', 'matrix-100-saved', 'matrix-100-virtual', 'matrix-100-saved-virtual'];
 // Cases from --cases=a,b or as bare words: node scripts/perf-large-data.mjs matrix tree-keys
 const bare = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const CASES = (bare.length ? bare : arg('cases', ALL.join(',')).split(',')).flatMap((c) => (c === 'matrix' ? MATRIX : [c]));
@@ -208,6 +209,8 @@ const SEL = {
   'matrix-25-saved': 'Klar.PermissionMatrix (500 x 25, with saved)',
   'matrix-100': 'Klar.PermissionMatrix (500 roles x 100 permissions)',
   'matrix-100-saved': 'Klar.PermissionMatrix (500 x 100, with saved)',
+  'matrix-100-virtual': 'Klar.PermissionMatrix (500 x 100, virtual)',
+  'matrix-100-saved-virtual': 'Klar.PermissionMatrix (500 x 100, with saved, virtual)',
 };
 
 function typingOps(inputExpr, text) {
@@ -280,6 +283,12 @@ async function runCase(name) {
     add(label, 'key press (ArrowRight on the focused cell)', await runOp(tab, { act: `window.__key(${stop}, "ArrowRight");` }), T);
     add(label, 'toggle one cell (click)', await runOp(tab, { act: `${cells}[i * 37 + 5].click();` }), T);
     add(label, 'toggle one cell (Space)', await runOp(tab, { act: `window.__key(${cells}[i * 41 + 700], " ");` }), T);
+    if (name.endsWith('-virtual')) {
+      // the focus at row 13, near the bottom of the box (600 px, 40 px rows): ArrowDown scrolls
+      const deep = 'document.getElementById("pm/p12/r1")';
+      add(label, 'ArrowDown past the bottom of the box (scrolls)', await runOp(tab, { setup: `${deep}.focus(); await window.__sleep(300);`, act: `window.__key(document.activeElement, "ArrowDown");`, frames: 3 }), T);
+      add(label, 'scroll (one screen down)', await runOp(tab, { act: 'const s = document.querySelector(".klar-permissions__scroll"); s.scrollTop = s.scrollTop + 560;', frames: 3 }), T);
+    }
   } else if (name === 'tree-keys') {
     // the tab stop, or any drawn row when the tab stop is scrolled out of the window
     const stop = '(document.querySelector("li[role=treeitem][tabindex=\\"0\\"]") || document.querySelector("li[role=treeitem]"))';

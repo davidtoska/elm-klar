@@ -170,6 +170,26 @@ css =
   scroll-padding-left: var(--_label-w);
 }
 
+/* PermissionMatrix.virtual: the box has the height the application gave (set on the element,
+   with the row height as --_row-h), and fills only the rows in view; a row that is not drawn
+   is an empty row (.klar-permissions__spacer) of the same height. Every row is exactly one
+   row high, so the room is right. */
+.klar-permissions__scroll--virtual {
+  flex: none;
+  max-height: none;
+}
+
+.klar-permissions__scroll--virtual .klar-permissions__th,
+.klar-permissions__scroll--virtual .klar-permissions__cell {
+  box-sizing: border-box;
+  max-height: var(--_row-h);
+}
+
+.klar-permissions__spacer > td {
+  padding: 0;
+  border: 0;
+}
+
 .klar-permissions__grid {
   width: max(100%, calc(var(--_label-w) + var(--klar-pm-cols, 1) * var(--_col-w)));
   table-layout: fixed;

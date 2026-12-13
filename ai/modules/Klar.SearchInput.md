@@ -43,7 +43,7 @@ optionalText : String -> Attribute msg
 -- Appearance and behavior
 placeholder : String -> Attribute msg
 shortcut : Shortcut.Keys -> Attribute msg
-remote : Remote.Remote a -> Attribute msg
+busy : Bool -> Attribute msg
 size : Theme.Size -> Attribute msg
 disabled : Bool -> Attribute msg
 name : String -> Attribute msg
@@ -58,19 +58,23 @@ Use when: a list is searched as the user types (a request to a server, say) and 
 Do not use when: you need an ordinary text field (use `Klar.TextInput`), a list that is filtered in the browser at every keystroke (use `TextInput.search`) or suggestions to pick from (use `Klar.Autocomplete`).
 Quick path: `init`, `update`, `view`, `committed`
 
+    import Klar.Layout as Layout
     import Klar.Remote as Remote exposing (Remote)
     import Klar.SearchInput as SearchInput
     import Klar.Shortcut as Shortcut
+    import Klar.Table as Table
 
     type alias Model =
         { search : SearchInput.State
         , orders : Remote (List Order)
+        , table : Table.State OrderId
         }
 
     init : Model
     init =
         { search = SearchInput.init "order-search"
         , orders = Remote.NotAsked
+        , table = Table.init "orders"
         }
 
     -- update
@@ -82,7 +86,15 @@ Quick path: `init`, `update`, `view`, `committed`
             searchChanged =
                 SearchInput.committed search /= SearchInput.committed model.search
         in
-        ( { model | search = search }
+        ( { model
+            | search = search
+            , orders =
+                if searchChanged then
+                    Remote.refresh model.orders
+
+                else
+                    model.orders
+          }
         , Cmd.batch
             [ Cmd.map SearchMsg cmd
             , if searchChanged then
@@ -93,21 +105,45 @@ Quick path: `init`, `update`, `view`, `committed`
             ]
         )
 
+    SearchAgain ->
+        ( { model | orders = Remote.refresh model.orders }
+        , findOrders (SearchInput.committed model.search)
+        )
+
     OrdersFound query result ->
         -- an answer to an older search can come after the newest one: drop it
         if query == SearchInput.committed model.search then
-            ( { model | orders = Remote.fromResult result }, Cmd.none )
+            ( { model | orders = Remote.settle model.orders result }, Cmd.none )
 
         else
             ( model, Cmd.none )
 
-    -- view
-    SearchInput.view SearchMsg
-        [ SearchInput.placeholder "Search orders ..."
-        , SearchInput.shortcut (Shortcut.char '/')
-        , SearchInput.remote model.orders
+    -- view: the field, and the answer drawn by a component that has every state
+    Layout.stack []
+        [ SearchInput.view SearchMsg
+            [ SearchInput.placeholder "Search orders ..."
+            , SearchInput.shortcut (Shortcut.char '/')
+            , SearchInput.busy (Remote.isLoading model.orders || Remote.isRefreshing model.orders)
+            ]
+            model.search
+        , Table.view TableMsg
+            [ Table.columns orderColumns
+            , Table.remote model.orders
+            , Table.onRetry SearchAgain
+            ]
+            model.table
         ]
-        model.search
+
+**The field does not draw the answer.** A search field is a field: the hits are
+drawn by the application, under it, with a component that takes the `Remote`
+itself and so has every state of the answer (`Klar.Table`, `Klar.ListItem`,
+`Klar.DataGrid`, or `Klar.RemoteView` around a list of your own): the loading
+skeleton, the failure with "Try again", no hits ("Nothing to show", or your own
+`emptyState` that says what was searched for), the hits, and old hits dimmed while
+they are refreshed or marked "Old data" with a retry when the refresh failed. The
+field only shows that a search is on its way, with `busy`; it never shows the
+failure a second time. "Try again" sends the same search again: start the request
+for `committed` once more.
 
 **Debounce without ports.** The state holds two texts: `value`, what is in the
 field right now, and `committed`, the text the application should search for.
@@ -126,8 +162,8 @@ surrounding form. Escape clears a field that has text and is then kept from
 closing a dialog around the field (its default is prevented); in an empty field
 the key is left alone, so it can close the dialog. A search field usually has
 no visible `label`, so give it an `ariaLabel` (the default is "Search"). While
-the `remote` is loading or refreshing, a spinner shows in the field and screen
-readers hear "Searching ...".
+the field is `busy`, a spinner shows in it and screen readers hear "Searching ...",
+from a status region that is always there, so the first search is read out too.
 
 `shortcut` only draws the key in the field: bind the key itself with
 [Klar.Shortcut](Klar.Shortcut.md), with the same `Shortcut.Keys`, and move the
@@ -376,17 +412,22 @@ with `Klar.focus`.
 
     SearchInput.shortcut (Shortcut.char '/')
 
-### `remote`
+### `busy`
 
 ```elm
-remote : Remote.Remote a -> Attribute msg
+busy : Bool -> Attribute msg
 ```
 
-The results of the search, as your model has them: while they are loading,
-and while results that are shown are being refreshed, a small spinner shows in
-the field and screen readers hear "Searching ...". Default: no spinner.
+While `True` a search is on its way: a small spinner shows in the field
+(instead of the `shortcut` keys) and screen readers hear "Searching ...". Pass
+whether the request for the hits is out, which the `Remote` of the hits tells:
 
-    SearchInput.remote model.orders
+    SearchInput.busy (Remote.isLoading model.orders || Remote.isRefreshing model.orders)
+
+The field shows nothing else of the answer. The failure with its "Try again", no
+hits, and old hits are drawn by the component that shows the hits (`Klar.Table`,
+`Klar.ListItem`, `Klar.RemoteView` ...), from the same `Remote`, so the failure is
+shown once, next to what failed. Default `False`.
 
 ### `size`
 

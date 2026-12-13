@@ -158,6 +158,7 @@ gotBlock :
     -> Blocks row
     -> Blocks row
 retryBlocks : Blocks row -> Blocks row
+refreshBlocks : Blocks row -> Blocks row
 resetBlocks : Blocks row -> Blocks row
 blocksTotal : Blocks row -> Maybe Int
 
@@ -543,7 +544,10 @@ the header that last had focus (the first at the start, and again when that colu
 is hidden), ArrowLeft, ArrowRight, Home and End move between the visible headers in
 the order they are drawn, and the filter button and resize handle of the current
 header are reached by Tab from its sort button. The menu button of `columnMenu` stays
-a tab stop in every header. The rows are one tab stop, not fifty: when
+a tab stop in every header. With `columnMenu`, Alt+Shift+ArrowLeft and
+Alt+Shift+ArrowRight on a header button move its column one place (as the menu's
+Move items do); the button keeps the focus and the live region says where the
+column is now. The rows are one tab stop, not fifty: when
 rows are clickable, selectable, expandable or have a menu, Tab reaches the row
 that last had focus, and from it that row's checkbox and menu button. ArrowUp,
 ArrowDown, PageUp, PageDown, Home and End move to other rows (which then get the
@@ -631,7 +635,8 @@ gets its first width from what it has on screen.
 menu (arrow keys, type-ahead and Escape as in any [Klar.Menu](Klar.Menu.md)): sort the
 column ascending or descending, move it one place left or right among the visible
 columns, or hide it (when it can be hidden and is not the last one shown). Only what
-can be done is offered. Moving changes `columnOrder` and hiding `isColumnVisible`, so
+can be done is offered. Alt+Shift+ArrowLeft and Alt+Shift+ArrowRight on the sort or
+filter button of a header move the column the same way without opening the menu. Moving changes `columnOrder` and hiding `isColumnVisible`, so
 a kept `Layout` holds both; after a hide the focus goes to the menu of the next
 column.
 
@@ -1819,14 +1824,19 @@ A page holds `pageSize` rows of the open groups and the group rows among them; a
 page that starts inside a group shows its group row again. The pagination and the
 "Showing 1-50 of 980 rows" text count those rows. The table is a tree grid: a
 group row is at level 1 and says whether it is expanded, its rows are at level 2,
-and ArrowRight, ArrowLeft, Enter and Space open and collapse the focused group; ArrowLeft
-on a row of a group goes to the row of its group.
+and ArrowRight, ArrowLeft, Enter and Space open and collapse the focused group;
+ArrowRight on an open group goes to its first row, and ArrowLeft on a row of a group
+goes to the row of its group. A Shift range (Shift+Space, Shift and a click) runs
+over the rows as they are drawn, so in a table that scrolls the rows of a collapsed
+group are left out of it; Ctrl+A still selects every matching row.
 A column with a footer (`footerSum`, `footerAverage` and the others) shows the same
-aggregate for the rows of each group on its group row. Which groups are collapsed
-is kept in the `State`.
+aggregate for the rows of each group on its group row (for the first column at
+the end of the cell that holds the group's name). Which groups are collapsed is kept
+in the `State`.
 
-Client mode only (without `server`); a table in server mode ignores it. Works with
-`virtual`.
+Client mode only (without `server`); a table in server mode ignores it, and so
+does a table that has no column with this id: either way the rows are shown
+ungrouped, with no error. Works with `virtual`.
 
     Table.view TableMsg
         [ Table.columns columns
@@ -1851,8 +1861,9 @@ right edge of its header. See "Resizing columns" at the top.
 columnMenu : Attribute id row msg
 ```
 
-Gives every header a menu to sort, move and hide the column. See "The column
-menu" at the top.
+Gives every header a menu to sort, move and hide the column, and the
+Alt+Shift+ArrowLeft and Alt+Shift+ArrowRight keys that move a column from its
+header. See "The column menu" at the top.
 
 ### `zebra`
 
@@ -1964,7 +1975,8 @@ type alias BlockRequest = { query : Query, offset : Int, limit : Int, ticket : I
 ```
 
 A block of rows to ask the server for: the query of the table (search, sort
-and filters; ignore its `page` and `pageSize`), the first row of the block,
+and filters, with the block as a page for a backend that pages: `page` is
+`offset // limit + 1` and `pageSize` is `limit`), the first row of the block,
 counting from 0, and how many rows. Hand the request back unchanged, ticket and
 all, with the answer to `gotBlock`.
 
@@ -2033,8 +2045,11 @@ answer to `gotBlock`:
         ( { model | rows = rows }, Cmd.batch (List.map fetchBlock requests) )
 
 A changed search, sort or filter drops the rows and starts over; an answer to a
-request for an older query changes nothing. To load the rows again (after an
-edit, or when a rule outside the table changed), use `resetBlocks`. Selection
+request for an older query changes nothing. To load the same rows again (a refresh
+button, after an edit) use `refreshBlocks`: the rows stay on the screen, dimmed,
+until their answers come, and a refresh that fails keeps them as old data with
+Try again (`onRetry`, then `retryBlocks`). When a rule outside the table changed,
+the rows are other rows: use `resetBlocks`. Selection
 works as in server mode: "Select all" picks `AllMatching`; pass `blocksTotal`
 to `selectedCount`.
 
@@ -2068,8 +2083,21 @@ query) and the total number of rows that match, when the server counts them
 retryBlocks : Blocks row -> Blocks row
 ```
 
-Asks the blocks that failed again (from `onRetry`); call `blockRequests` after
-it.
+Asks the blocks that failed again (from `onRetry`), and the ones whose refresh
+failed; call `blockRequests` after it.
+
+### `refreshBlocks`
+
+```elm
+refreshBlocks : Blocks row -> Blocks row
+```
+
+Asks for the same rows again, for the same query, keeping them on the screen:
+the rows in view are asked again by the next `blockRequests` and are drawn
+refreshing (dimmed, busy) until their answers come; rows out of view are asked
+when they come into view. A refresh that fails keeps the rows, marked old, with
+Try again (`onRetry`). Answers to the requests made before are dropped. Call
+`blockRequests` after it.
 
 ### `resetBlocks`
 

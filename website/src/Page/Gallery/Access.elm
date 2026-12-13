@@ -459,6 +459,7 @@ type alias Model =
     , emptied : PermissionMatrix.State
     , retries : Int
     , big : PermissionMatrix.State
+    , bigVirtual : PermissionMatrix.State
     , bigGrants : Set ( Int, Int )
     , viewer : Maybe User
     , users : Dict String Verdicted
@@ -483,6 +484,7 @@ type Msg
     | EmptyMsg PermissionMatrix.Msg
     | Retried
     | BigMsg PermissionMatrix.Msg
+    | BigVirtualMsg PermissionMatrix.Msg
     | BigChanged (List (PermissionMatrix.Change Int Int))
     | ViewerPicked (Maybe User)
     | ApproveClicked
@@ -509,6 +511,7 @@ init =
       , emptied = PermissionMatrix.init "access-empty"
       , retries = 0
       , big = PermissionMatrix.init "access-big"
+      , bigVirtual = PermissionMatrix.init "access-big-virtual"
       , bigGrants = initialBig
       , viewer = Just Grace
       , users = initialDecisionsOfUsers
@@ -609,6 +612,13 @@ update msg model =
                     PermissionMatrix.update inner model.big
             in
             ( { model | big = state }, Cmd.map BigMsg cmd )
+
+        BigVirtualMsg inner ->
+            let
+                ( state, cmd ) =
+                    PermissionMatrix.update inner model.bigVirtual
+            in
+            ( { model | bigVirtual = state }, Cmd.map BigVirtualMsg cmd )
 
         BigChanged changes ->
             ( { model
@@ -851,6 +861,25 @@ matrixSection playground settings locale model =
                     )
                 )
                 model.big
+                (bigMatrix model.bigGrants)
+            )
+        , Doc.configuredExample playground
+            [ "PermissionMatrix" ]
+            { title = "The same matrix, virtual"
+            , description = Just "PermissionMatrix.virtual { rowHeight = 32, height = 420 } draws only the rows in view, so a key press or a toggle works on about 30 rows, not 200; use it above about 10 000 cells. The rows are 32 pixels high, the grid still says it has 213 rows, and the row with the focus stays drawn when you scroll away from it. It shares its grants with the matrix above."
+            , code = Nothing
+            }
+            (PermissionMatrix.view BigVirtualMsg
+                (Options.klarPermissionMatrix playground
+                    (List.concat
+                        [ Config.keep playground "PermissionMatrix" "onChange" (PermissionMatrix.onChange BigChanged)
+                        , Config.keep playground "PermissionMatrix" "density" (PermissionMatrix.density Theme.Compact)
+                        , Config.keep playground "PermissionMatrix" "settings" (PermissionMatrix.settings (Settings.withLocale locale settings))
+                        , Config.keep playground "PermissionMatrix" "virtual" (PermissionMatrix.virtual { rowHeight = 32, height = 420 })
+                        ]
+                    )
+                )
+                model.bigVirtual
                 (bigMatrix model.bigGrants)
             )
         ]

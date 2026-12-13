@@ -333,6 +333,9 @@ Shows the value in a small bubble above the thumb while the slider is
 hovered, focused or dragged. A range slider shows both values together over the
 middle of the filled part. The bubble is for the eyes only (`aria-hidden`).
 
+Touch and pen: without hover the bubble shows while the thumb has the focus, so
+it stays after a touch until the user taps elsewhere.
+
 ### `ticks`
 
 ```elm

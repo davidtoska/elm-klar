@@ -2,7 +2,8 @@ module Main exposing (main)
 
 {-| T301: one app, the component is chosen by the flag `case`.
 Cases: table, table-virtual, tree-top, tree-all, tree-virtual, tree-keys, select, multiselect, treeselect,
-matrix-25, matrix-100, matrix-25-saved, matrix-100-saved (T302: 500 roles x 25 or 100 permissions).
+matrix-25, matrix-100, matrix-25-saved, matrix-100-saved (T302: 500 roles x 25 or 100 permissions),
+matrix-100-virtual, matrix-100-saved-virtual (the same with PermissionMatrix.virtual).
 -}
 
 import Array
@@ -41,7 +42,7 @@ type Model
 
 
 type alias MatrixSetup =
-    { permissions : Int, withSaved : Bool }
+    { permissions : Int, withSaved : Bool, virtual : Bool }
 
 
 type Msg
@@ -244,16 +245,22 @@ init flags =
             ( TreeM True (Tree.init "tr" |> Tree.expandAll nodes) nodes, Cmd.none )
 
         "matrix-25" ->
-            ( MatrixM { permissions = 25, withSaved = False } Dict.empty (PermissionMatrix.init "pm"), Cmd.none )
+            ( MatrixM { permissions = 25, withSaved = False, virtual = False } Dict.empty (PermissionMatrix.init "pm"), Cmd.none )
 
         "matrix-100" ->
-            ( MatrixM { permissions = 100, withSaved = False } Dict.empty (PermissionMatrix.init "pm"), Cmd.none )
+            ( MatrixM { permissions = 100, withSaved = False, virtual = False } Dict.empty (PermissionMatrix.init "pm"), Cmd.none )
 
         "matrix-25-saved" ->
-            ( MatrixM { permissions = 25, withSaved = True } Dict.empty (PermissionMatrix.init "pm"), Cmd.none )
+            ( MatrixM { permissions = 25, withSaved = True, virtual = False } Dict.empty (PermissionMatrix.init "pm"), Cmd.none )
 
         "matrix-100-saved" ->
-            ( MatrixM { permissions = 100, withSaved = True } Dict.empty (PermissionMatrix.init "pm"), Cmd.none )
+            ( MatrixM { permissions = 100, withSaved = True, virtual = False } Dict.empty (PermissionMatrix.init "pm"), Cmd.none )
+
+        "matrix-100-virtual" ->
+            ( MatrixM { permissions = 100, withSaved = False, virtual = True } Dict.empty (PermissionMatrix.init "pm"), Cmd.none )
+
+        "matrix-100-saved-virtual" ->
+            ( MatrixM { permissions = 100, withSaved = True, virtual = True } Dict.empty (PermissionMatrix.init "pm"), Cmd.none )
 
         "select" ->
             ( SelectM (options flags.n) (Select.init "s"), Cmd.none )
@@ -373,6 +380,12 @@ view model =
                      ]
                         ++ (if setup.withSaved then
                                 [ PermissionMatrix.saved (\r p -> PermissionMatrix.direct (PermissionMatrix.fromBool (baseGranted r p))) ]
+
+                            else
+                                []
+                           )
+                        ++ (if setup.virtual then
+                                [ PermissionMatrix.virtual { rowHeight = 40, height = 600 } ]
 
                             else
                                 []

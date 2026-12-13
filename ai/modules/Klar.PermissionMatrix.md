@@ -73,6 +73,7 @@ toolbarActions : List (Html msg) -> Attribute role permission msg
 density : Theme.Density -> Attribute role permission msg
 ariaLabel : String -> Attribute role permission msg
 maxHeight : Int -> Attribute role permission msg
+virtual : { rowHeight : Int, height : Int } -> Attribute role permission msg
 onRetry : msg -> Attribute role permission msg
 settings : Settings.Settings -> Attribute role permission msg
 ```
@@ -81,6 +82,11 @@ settings : Settings.Settings -> Attribute role permission msg
 
 A grid of roles and permissions that says what each role may do, and lets an
 administrator change it: the classic screen of an application with users.
+
+Touch and pen: the small "inherit again" mark of a cell with its own access shows
+only on hover with a mouse; on a device without hover it is always shown, and with
+a coarse pointer it is 24px, so a finger can reach it. The keyboard reaches it
+with the focus on the cell.
 
 Use when: an administrator sets which roles may do what, in a grid of roles and permissions.
 Do not use when: only a list of options is chosen for one user, use `Klar.CheckboxGroup`.
@@ -260,11 +266,18 @@ the state is never colour alone.
 
 **Size.** Only the permissions that are shown are turned into HTML, up to 500 rows (a
 note says how many were cut: use the filter or the groups). Events are caught once on
-the grid, so no cell has handlers of its own, and each cell is drawn from a few plain values
-with `Html.Lazy`: a key that moves the focus redraws only the two cells that changed, and a
-toggle the cells it changed. The matrix is still walked once per render (your `cell` is
-called for every cell, and the row headers are built again), so a key costs about as much as
-one pass over the cells: in a grid of 200 permissions and 25 roles (5 000 cells) a few frames. Header checkboxes act
+the grid, so no cell has handlers of its own, and each row and each cell is drawn from plain
+values with `Html.Lazy`: a render skips the rows in which nothing changed, and in a row that
+changed draws only the cells that changed. The matrix is still walked once per render (your
+`cell` is called for every cell, for the counts and the header checkboxes), so a key or a
+toggle costs at least one pass over the cells. Measured (`--optimize`, a laptop under load):
+500 roles and 25 permissions (12 500 cells) take 1.2 s to draw first and 70 to 105 ms per key
+or toggle; 500 roles and 100 permissions (50 000 cells) about 4 s first and 170 to 270 ms per
+message. Above about 10 000 cells add `virtual`, which draws only the rows in view: the same
+500 by 100 matrix then takes 1.3 s to draw first, 75 to 100 ms per key and 85 to 125 ms per
+toggle. Only rows are left out, not roles: scrolling draws each new row with all its cells,
+so with 500 roles a screenful of scrolling takes about 0.7 s (with 25 roles it is quick).
+Header checkboxes act
 on every permission that matches the filter, folded groups and rows beyond the cap included.
 
 The built-in text follows the language of `settings` (English by default). Names come from you.
@@ -717,6 +730,34 @@ maxHeight : Int -> Attribute role permission msg
 The height in pixels at which the grid starts to scroll inside itself, with the headers
 and the names of the permissions staying in view. The default is 70% of the height of the
 window, so a long list scrolls instead of making the page long.
+
+### `virtual`
+
+```elm
+virtual : { rowHeight : Int, height : Int } -> Attribute role permission msg
+```
+
+Draws only the rows that are in view, so a matrix with many permissions and many
+roles stays quick: a key press or a toggle works on the rows drawn, not on every cell.
+Give it the height of one row and of the whole grid (its header row included), both
+in pixels: the grid then scrolls inside a box of that height (`maxHeight` is not
+used), with empty room above and below for the rows that are not drawn.
+
+    PermissionMatrix.virtual { rowHeight = 40, height = 480 }
+
+Use it when the matrix holds more than about 10 000 cells (500 roles and 25
+permissions); for fewer, the matrix without it is simpler.
+
+What changes: every row, the header row included, is drawn `rowHeight` pixels high, so
+give at least the row height of the density in use (a taller cell makes its row grow and
+the window drift); the grid keeps saying how many rows it has
+in all (`aria-rowcount`) and where each drawn row is in it (`aria-rowindex`); the row
+with the focus stays drawn when it is scrolled away, so the focus stays on it; a key
+that moves the focus to a row that is not drawn (the arrows, `PageUp`, `PageDown`,
+`Ctrl+Home`, `Ctrl+End`) scrolls it into view first. The counts above the grid, the
+header checkboxes and the announcements still cover every cell: your `cell` (and
+`saved`) are still called for every cell on each render, once, but only the drawn
+rows are turned into HTML. The scroll position is kept in the `State`.
 
 ### `onRetry`
 

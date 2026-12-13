@@ -4,7 +4,7 @@ An editable grid of typed cells: rows of text, numbers, amounts, dates and choic
 
 Import: `import Klar.DataGrid as Grid` | Group: Tables and lists
 
-Types: `Msg`, `State`, `Column`, `Attribute`, `Change`, `Problem`
+Types: `Msg`, `State`, `Column`, `ColumnId`, `Attribute`, `Change`, `Problem`
 
 ## Signatures
 
@@ -16,12 +16,12 @@ type State id  -- opaque: no constructors are exposed
 type Msg  -- opaque: no constructors are exposed
 init : String -> State id
 update : Msg -> State id -> ( State id, Cmd Msg )
-focusedCell : Ids.Ids id -> State id -> Maybe { row : id, column : String }
+focusedCell : Ids.Ids id -> State id -> Maybe { row : id, column : ColumnId }
 selection :
     Ids.Ids id
     -> State id
-    -> Maybe { from : { row : id, column : String }, to : { row : id, column : String } }
-editing : Ids.Ids id -> State id -> Maybe { row : id, column : String }
+    -> Maybe { from : { row : id, column : ColumnId }, to : { row : id, column : ColumnId } }
+editing : Ids.Ids id -> State id -> Maybe { row : id, column : ColumnId }
 revertRow : Ids.Ids id -> id -> State id -> State id
 revertAll : State id -> State id
 
@@ -43,22 +43,29 @@ settings : Settings.Settings -> Attribute id row msg
 
 -- Columns
 type Column row  -- opaque: no constructors are exposed
-text : String -> { header : String, get : row -> String, set : String -> row -> row } -> Column row
+type ColumnId  -- opaque: no constructors are exposed
+columnId : String -> ColumnId
+columnName : ColumnId -> String
+text :
+    ColumnId
+    -> { header : String, get : row -> String, set : String -> row -> row }
+    -> Column row
 number :
-    String
+    ColumnId
     -> { header : String, get : row -> Maybe Float, set : Maybe Float -> row -> row }
     -> Column row
 money :
-    String
-    -> { header : String, currency : Money.Currency, get : row -> Maybe Money.Money, set : Maybe Money.Money -> row -> row }
+    Money.Currency
+    -> ColumnId
+    -> { header : String, get : row -> Maybe Money.Money, set : Maybe Money.Money -> row -> row }
     -> Column row
 date :
-    String
+    ColumnId
     -> { header : String, get : row -> Maybe Date.Date, set : Maybe Date.Date -> row -> row }
     -> Column row
 choice :
-    String
-    -> Ids.Ids value
+    Ids.Ids value
+    -> ColumnId
     -> { header : String, options : List (Select.Option value), get : row -> Maybe value, set : Maybe value -> row -> row }
     -> Column row
 readOnly : Column row -> Column row
@@ -67,17 +74,18 @@ range : Float -> Float -> Column row -> Column row
 whole : Column row -> Column row
 
 -- Saving
-type alias Change id row = { id : id, before : row, after : row, columns : List String }
-type alias Problem id = { id : id, column : String, typed : String, problem : String }
+type alias Change id row = { id : id, before : row, after : row, columns : List ColumnId }
+type alias Problem id = { id : id, column : ColumnId, typed : String, problem : String }
 changes : List (Attribute id row msg) -> State id -> List (Change id row)
 problems : List (Attribute id row msg) -> State id -> List (Problem id)
 canSave : List (Attribute id row msg) -> State id -> Bool
 accept : List (Attribute id row msg) -> State id -> State id
 
 -- Focus
-cellId : Ids.Ids id -> State id -> id -> String -> String
-inputId : Ids.Ids id -> State id -> id -> String -> String
-focusAfterRemoval : Ids.Ids id -> State id -> List id -> id -> msg -> Cmd msg
+cellId : Ids.Ids id -> State id -> id -> ColumnId -> String
+inputId : Ids.Ids id -> State id -> id -> ColumnId -> String
+focus : State id -> Cmd Msg
+focusAfterRemoval : Ids.Ids id -> State id -> List id -> id -> Cmd Msg
 ```
 
 ## Documentation
@@ -87,7 +95,7 @@ that the user edits in place with the keyboard, like a spreadsheet.
 
 Use when: the user edits many typed values in rows (a price list, stock counts) and saves them together.
 Do not use when: the data is read-only; use [Klar.Table](Klar.Table.md). One record with labelled fields is [Klar.Form](Klar.Form.md).
-Quick path: `init`, `update`, `view` with `rowId`, `remote`, `columns`, `ariaLabel`; save with `changes`, then `accept`
+Quick path: `init`, `update`, `view` with `rowId` (required: without it the grid is read-only), `remote`, `columns`, `ariaLabel`; save with `changes`, then `accept`
 
     import Klar.DataGrid as Grid
     import Klar.Ids as Ids
@@ -121,6 +129,11 @@ Quick path: `init`, `update`, `view` with `rowId`, `remote`, `columns`, `ariaLab
     -- view:
     Grid.view GridMsg (gridAttributes model) model.grid
 
+    sku : Grid.ColumnId
+    sku =
+        Grid.columnId "sku"
+
+    -- price and stock likewise
     gridAttributes model =
         [ Grid.ariaLabel "Price list"
         , Grid.settings model.settings
@@ -128,9 +141,9 @@ Quick path: `init`, `update`, `view` with `rowId`, `remote`, `columns`, `ariaLab
         , Grid.remote model.products
         , Grid.onRetry RetryProducts
         , Grid.columns
-            [ Grid.text "sku" { header = "SKU", get = .sku, set = \v p -> { p | sku = v } } |> Grid.readOnly
-            , Grid.money "price" { header = "Price", currency = Money.nok, get = .price, set = \v p -> { p | price = v } } |> Grid.required
-            , Grid.number "stock" { header = "In stock", get = .stock, set = \v p -> { p | stock = v } } |> Grid.whole |> Grid.range 0 100000
+            [ Grid.text sku { header = "SKU", get = .sku, set = \v p -> { p | sku = v } } |> Grid.readOnly
+            , Grid.money Money.nok price { header = "Price", get = .price, set = \v p -> { p | price = v } } |> Grid.required
+            , Grid.number stock { header = "In stock", get = .stock, set = \v p -> { p | stock = v } } |> Grid.whole |> Grid.range 0 100000
             ]
         ]
 
@@ -146,7 +159,8 @@ The state holds only strings: the DOM id of the grid, the focused cell (row key 
 column id), the typed text per cell and the cell being edited. The key handlers in
 `view` know the neighbouring cell and put it in the message, so `update` needs neither
 rows nor columns, as in [Klar.Table](Klar.Table.md). The grid has the WAI-ARIA data grid roles and one Tab
-stop (a roving `tabindex` on the focused cell).
+stop: a hidden text box inside the focused cell holds the focus, so that the browser's own
+copy, cut and paste reach the grid (see Clipboard below).
 
 ### `view`
 
@@ -161,9 +175,12 @@ The grid. Draw it with the rows and the columns as attributes:
         , Grid.rowId Ids.string .sku
         , Grid.remote model.products
         , Grid.onRetry RetryProducts
-        , Grid.columns [ Grid.text "name" { header = "Product", get = .name, set = \v p -> { p | name = v } } ]
+        , Grid.columns [ Grid.text name { header = "Product", get = .name, set = \v p -> { p | name = v } } ]
         ]
         model.grid
+
+Without `rowId` no cell can be edited: the grid is `aria-readonly` and its root carries
+`data-klar-problem="no-row-id"`.
 
 ## State
 
@@ -204,7 +221,7 @@ Keep the focused cell and the typed text, and move the focus where a key asked.
 ### `focusedCell`
 
 ```elm
-focusedCell : Ids.Ids id -> State id -> Maybe { row : id, column : String }
+focusedCell : Ids.Ids id -> State id -> Maybe { row : id, column : ColumnId }
 ```
 
 The cell that holds the Tab stop as the user left it: the row id and the
@@ -217,7 +234,7 @@ gone is still answered here; the grid itself hands the stop to the first cell.
 selection :
     Ids.Ids id
     -> State id
-    -> Maybe { from : { row : id, column : String }, to : { row : id, column : String } }
+    -> Maybe { from : { row : id, column : ColumnId }, to : { row : id, column : ColumnId } }
 ```
 
 The range of cells the user has selected with Shift+Arrow, Shift+click or Mod+A:
@@ -232,7 +249,7 @@ meaningful against them: `Nothing` when its anchor or corner is not in the ids g
 ### `editing`
 
 ```elm
-editing : Ids.Ids id -> State id -> Maybe { row : id, column : String }
+editing : Ids.Ids id -> State id -> Maybe { row : id, column : ColumnId }
 ```
 
 The cell being edited, if any.
@@ -258,7 +275,8 @@ its text, so a revert never takes the focus away from someone typing.
 ### Undo
 
 The state keeps the last 100 steps of typed text. A committed edit (Enter, Tab, leaving
-the text box with a changed text), Delete on a cell and `revertRow` are one step each;
+the text box with a changed text), Delete on a cell, a paste, a cut, emptying a range
+and `revertRow` are one step each;
 Escape and an edit that ends with the text it began with are none. Mod+Z on a cell undoes,
 Mod+Y or Mod+Shift+Z redoes, and the focus goes to the cell that changed; the grid's status
 line says "Undone: Price of Hammer" (the row is named by its first column). In the text box of a cell being edited the keys are the
@@ -318,11 +336,16 @@ An attribute of `view` (and of `changes`, which reads the same rows and columns)
 rowId : Ids.Ids id -> (row -> id) -> Attribute id row msg
 ```
 
-How a row is known: its id, with the `Ids` of the id type. Every row needs one,
-unique in the grid; the focused cell and the typed text follow their row when the
-rows are sorted. Without it a row is known by its position (as in `Klar.Table`)
-and every column is read-only: `changes` could not name the rows, and typed text
-would stay at its place when the order changes.
+How a row is known: its id, with the `Ids` of the id type (the same attribute as
+`Klar.Table.rowId`). Every row needs one, unique in the grid; the focused cell and the
+typed text follow their row when the rows are sorted.
+
+A grid needs it, unlike a table. Without it a row is known by its position, as in
+`Klar.Table`, but no cell can be edited (`changes` could not name the rows, and typed
+text would stay at its place when the order changes). The grid stays read-only
+(`aria-readonly`) and shows end users nothing about it; its root carries
+`data-klar-problem="no-row-id"` for you to find in tests. A grid that is only
+read is a [Klar.Table](Klar.Table.md).
 
 ### `remote`
 
@@ -399,7 +422,9 @@ settings.
 `text`, `number`, `money` (exact, one currency), `date` and `choice` (one of a few
 [Klar.Select](Klar.Select.md) options) read and write a cell as a typed value. The rules
 `required`, `range` and `whole` make a typed text invalid, and `readOnly` makes a column
-not editable.
+not editable. Every column is named by a `ColumnId`, made once with `columnId` and kept
+as a value, as in [Klar.Table](Klar.Table.md): the same value names the column in
+`focusedCell`, `changes`, `problems` and `cellId`.
 
 ### `Column`
 
@@ -410,22 +435,62 @@ type Column row  -- opaque: no constructors are exposed
 A column: an id (unique in the grid), a header, how a cell shows its row, how a
 typed text is read and written back into a copy of the row, and its rules.
 
+### `ColumnId`
+
+```elm
+type ColumnId  -- opaque: no constructors are exposed
+```
+
+The id of a column, which `focusedCell`, `selection`, `editing`, `changes`,
+`problems` and `cellId` name the column by. Make it once with `columnId`, keep it as a
+value of your own and give it to the column and to the functions that talk about the
+column, so that a misspelled id cannot happen (as `Klar.Table.ColumnId`):
+
+    price : Grid.ColumnId
+    price =
+        Grid.columnId "price"
+
+    Grid.money Money.nok price { header = "Price", get = .price, set = \v p -> { p | price = v } }
+
+    Klar.focus (Grid.cellId Ids.string model.grid "sku-17" price) NoOp
+
+### `columnId`
+
+```elm
+columnId : String -> ColumnId
+```
+
+Names a column. The text has to be unique in the grid; it is also part of the DOM
+id of the column's cells.
+
+### `columnName`
+
+```elm
+columnName : ColumnId -> String
+```
+
+The text a column id was made from, for a message to the server that names the
+fields that changed (`Change.columns`) or a problem's field.
+
 ### `text`
 
 ```elm
-text : String -> { header : String, get : row -> String, set : String -> row -> row } -> Column row
+text :
+    ColumnId
+    -> { header : String, get : row -> String, set : String -> row -> row }
+    -> Column row
 ```
 
 A text column: what the cell shows (`get`) and how a typed text goes into a
 copy of the row (`set`). The text is kept and written exactly as typed.
 
-    Grid.text "name" { header = "Product", get = .name, set = \value product -> { product | name = value } }
+    Grid.text name { header = "Product", get = .name, set = \value product -> { product | name = value } }
 
 ### `number`
 
 ```elm
 number :
-    String
+    ColumnId
     -> { header : String, get : row -> Maybe Float, set : Maybe Float -> row -> row }
     -> Column row
 ```
@@ -435,7 +500,7 @@ typed text is read in that language (`1 234,5` in Norwegian, `1,234.5` in Englis
 the unclear `10.000` is refused, as in every number field of Klar). An empty cell
 is `Nothing`. Add `required`, `range` or `whole`.
 
-    Grid.number "price" { header = "Price", get = .price, set = \value product -> { product | price = value } }
+    Grid.number price { header = "Price", get = .price, set = \value product -> { product | price = value } }
         |> Grid.required
         |> Grid.range 0 100000
 
@@ -443,24 +508,26 @@ is `Nothing`. Add `required`, `range` or `whole`.
 
 ```elm
 money :
-    String
-    -> { header : String, currency : Money.Currency, get : row -> Maybe Money.Money, set : Maybe Money.Money -> row -> row }
+    Money.Currency
+    -> ColumnId
+    -> { header : String, get : row -> Maybe Money.Money, set : Maybe Money.Money -> row -> row }
     -> Column row
 ```
 
-An amount of money in one currency, exact (never a `Float`). The cell shows the
+An amount of money in this currency, exact (never a `Float`); the currency comes
+first, as in `Form.Spec.money`. The cell shows the
 amount as the language writes it, without the currency (put it in the header), and a
 typed text is read like `Money.parse` reads it: `1 234,50` in Norwegian, `1,234.50`
 in English, the currency's code or symbol around it allowed, more decimals than the
 currency has refused. An empty cell is `Nothing`; add `required`.
 
-    Grid.money "price" { header = "Price (NOK)", currency = Money.nok, get = .price, set = \value product -> { product | price = value } }
+    Grid.money Money.nok price { header = "Price (NOK)", get = .price, set = \value product -> { product | price = value } }
 
 ### `date`
 
 ```elm
 date :
-    String
+    ColumnId
     -> { header : String, get : row -> Maybe Date.Date, set : Maybe Date.Date -> row -> row }
     -> Column row
 ```
@@ -470,14 +537,14 @@ Norwegian, `2026-10-20` in English) and reads a typed date the way `Klar.DatePic
 does (`20.10`, `2026-10-20`, `today`, `+3` with today from `settings`). An empty cell is
 `Nothing`; add `required`.
 
-    Grid.date "due" { header = "Due", get = .due, set = \value order -> { order | due = value } }
+    Grid.date due { header = "Due", get = .due, set = \value order -> { order | due = value } }
 
 ### `choice`
 
 ```elm
 choice :
-    String
-    -> Ids.Ids value
+    Ids.Ids value
+    -> ColumnId
     -> { header : String, options : List (Select.Option value), get : row -> Maybe value, set : Maybe value -> row -> row }
     -> Column row
 ```
@@ -486,10 +553,10 @@ One of a few options (`Select.option value label`). The cell shows the label of
 the row's value; while editing, the text box suggests the labels, and a typed text
 must be one of them (upper or lower case alike; a name two options share is refused).
 A disabled option is shown but not chosen. An empty cell is `Nothing`; add `required`.
-Values are compared by their key in `Ids`, as `Form.Spec.choice` does.
+Values are compared by their key in `Ids`, which comes first, as in `Form.Spec.choice`.
 
-    Grid.choice "status"
-        statusIds
+    Grid.choice statusIds
+        status
         { header = "Status"
         , options = [ Select.option Active "Active", Select.option Paused "Paused" ]
         , get = .status >> Just
@@ -542,7 +609,7 @@ listed by `problems` and left out of `after`.
 ### `Change`
 
 ```elm
-type alias Change id row = { id : id, before : row, after : row, columns : List String }
+type alias Change id row = { id : id, before : row, after : row, columns : List ColumnId }
 ```
 
 An edited row: its id, the row as the application gave it, the row with the
@@ -551,7 +618,7 @@ valid typed values written in, and the ids of those columns.
 ### `Problem`
 
 ```elm
-type alias Problem id = { id : id, column : String, typed : String, problem : String }
+type alias Problem id = { id : id, column : ColumnId, typed : String, problem : String }
 ```
 
 A cell whose typed text cannot be saved: the row id, the column id, the text as
@@ -603,38 +670,51 @@ the rows is forgotten. Use `revertAll` to throw edits away.
 ### `cellId`
 
 ```elm
-cellId : Ids.Ids id -> State id -> id -> String -> String
+cellId : Ids.Ids id -> State id -> id -> ColumnId -> String
 ```
 
 The DOM id of a cell, for `Klar.focus` (after a save, or to bring the user to a
 problem): the row id and the column id.
 
-    Klar.focus (Grid.cellId Ids.string model.grid "sku-17" "price") NoOp
+    Klar.focus (Grid.cellId Ids.string model.grid "sku-17" price) NoOp
 
 ### `inputId`
 
 ```elm
-inputId : Ids.Ids id -> State id -> id -> String -> String
+inputId : Ids.Ids id -> State id -> id -> ColumnId -> String
 ```
 
 The DOM id of the text box of the cell being edited, for `Klar.focus`.
 
+### `focus`
+
+```elm
+focus : State id -> Cmd Msg
+```
+
+Moves keyboard focus to the grid: to the focused cell, else to whatever holds the
+Tab stop (the first cell when none was focused, or when the focused row is gone or not
+drawn in a `virtual` grid), else to the grid itself (the id given to `init`). Use it when whatever had focus is gone, as
+`Klar.Table.focus`: a bar of actions on the grid that went away, say.
+
+    ( model, Cmd.map GridMsg (Grid.focus model.grid) )
+
 ### `focusAfterRemoval`
 
 ```elm
-focusAfterRemoval : Ids.Ids id -> State id -> List id -> id -> msg -> Cmd msg
+focusAfterRemoval : Ids.Ids id -> State id -> List id -> id -> Cmd Msg
 ```
 
 Moves focus after your application removes a row, because the cell that had it is
 gone. Focus goes to the cell in the same column as the grid's focused cell, in the next
 row, else in the row before it, else to the grid itself (the id given to `init`). Give it
 the row ids as they were **before** you removed the row, and the id that goes. Use it
-after your update has taken the row out of the rows; the last argument is the message
-the focus task sends (usually a no-op).
+after your update has taken the row out of the rows. It is a grid command, as `focus`
+and `Klar.Table.focus`: map it with the grid's message.
 
     RemoveRow id ->
         ( { model | products = Remote.map (List.filter (\p -> p.sku /= id)) model.products }
-        , Grid.focusAfterRemoval Ids.string model.grid (model.products |> Remote.toMaybe |> Maybe.withDefault [] |> List.map .sku) id NoOp
+        , Cmd.map GridMsg (Grid.focusAfterRemoval Ids.string model.grid (model.products |> Remote.toMaybe |> Maybe.withDefault [] |> List.map .sku) id)
         )
 
 ## Keys
@@ -648,9 +728,13 @@ editing with the cell's text. A key typed before the text box has the focus is a
 Shift with any of the moves (Shift+Arrow, Shift+Home, Mod+Shift+Arrow, Shift+PageDown ...) or a click
 with Shift selects the box of cells from where it started to the cell with the focus; Mod+A selects every cell;
 Escape, a move without Shift, a click or editing ends the range (read it with `selection`).
-While a range exists Backspace and Delete do nothing: they are left for clearing the range.
-Read-only cells do not edit. With an input method (Japanese, Chinese, Korean) start
-with Enter or F2: a key on a cell is not composed.
+Delete or Backspace on a range empties every editable cell in it, as one undo step, and
+the status line says "Emptied 6 cells" (read-only cells are left as they are). Read-only
+cells do not edit, and a key that goes nowhere does nothing. Keys with Alt alone are left
+to the browser (Alt+ArrowLeft goes back). Text that comes without a plain key (a dead key
+such as ´ then e, Option+key on a Mac, an input method for Japanese, Chinese or Korean)
+starts editing with the finished text; to see a composition as it is typed, start with
+Enter or F2.
 
 Keys while editing: Enter keeps the text and moves down (Shift+Enter up), Tab keeps it
 and moves right (Shift+Tab left) past read-only cells, wrapping to the next row and leaving the grid at
@@ -659,3 +743,27 @@ cell. Escape puts back the text the cell had when editing started
 and keeps the focus on the cell. Leaving the text box with the pointer keeps the text.
 The arrows belong to the text box. Switching to another
 application keeps the edit open.
+
+## Clipboard
+
+Copy, cut and paste are the browser's own (Mod+C, Mod+X, Mod+V, the Edit menu), with
+text that spreadsheets read and write: cells separated by tabs, rows by line breaks.
+Nothing needs wiring.
+
+  - **Copy** takes the range of cells, or the focused cell, as it is shown (the typed text
+    where there is one); the status line says "Copied 6 cells". A range of more than
+    100 000 cells is not copied, and the status line says so.
+  - **Cut** copies the same and empties the editable cells of it, as one undo step.
+  - **Paste** writes the cells from the focused cell, or from the top left cell of the
+    range, to the right and down. One value pasted on a range fills the range. Every
+    pasted cell is typed text, kept as pasted and checked as if typed, so a value that
+    cannot be read shows its problem on the cell and in `problems`; a cell copied from a
+    spreadsheet with line breaks in it becomes one line (each break a space), as every
+    cell edits on one line. Read-only cells and cells beyond the last row or column are
+    skipped (the grid never adds rows), and the status line says "Pasted 4 of 6 cells",
+    or "Nothing changed: the cells are read-only." A paste is one undo step.
+
+A paste while a cell is being edited goes into its text box as plain text. The
+clipboard works on the focused cell's hidden text box, which a screen reader announces
+as a text box named by the column header (with a range: "Price, 6 cells selected"),
+holding the focused cell's text. On a touch screen a tap on a cell opens no keyboard.

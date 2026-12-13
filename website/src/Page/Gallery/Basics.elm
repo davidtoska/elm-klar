@@ -316,7 +316,7 @@ update msg model =
                         ( { model | orders = oldOrders }, Cmd.none )
 
                     _ ->
-                        ( { model | orders = Remote.fromResult result }, Cmd.none )
+                        ( { model | orders = Remote.settle model.orders result }, Cmd.none )
 
             else
                 ( model, Cmd.none )

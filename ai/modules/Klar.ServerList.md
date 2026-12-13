@@ -4,7 +4,7 @@ A list whose rows live on a server: a table, a filter bar and saved views that e
 
 Import: `import Klar.ServerList as ServerList` | Group: Rules and filters
 
-Types: `Msg`, `State`, `Target`, `Ticket`, `Page`, `Step`, `Request`
+Types: `Msg`, `State`, `Target`, `Ticket`, `Page`, `Step`, `Block`, `Request`
 
 ## Signatures
 
@@ -14,12 +14,16 @@ type Msg row  -- opaque: no constructors are exposed
 type alias Step id row =
     { state : State id row
     , cmd : Cmd (Msg row)
-    , request : Maybe Request
+    , requests : List Request
     , save : Maybe (List SavedViews.SavedView)
     }
 init : String -> List SavedViews.SavedView -> Step id row
 update : Msg row -> State id row -> Step id row
 gotPage : Request -> Result Remote.Problem (Page row) -> Msg row
+
+-- A list that scrolls
+initScrolling : String -> List SavedViews.SavedView -> Step id row
+gotBlock : Request -> Result Remote.Problem (Block row) -> Msg row
 
 -- View
 viewTable : (Msg row -> msg) -> List (Table.Attribute id row msg) -> State id row -> Html msg
@@ -27,8 +31,15 @@ viewFilterBar : (Msg row -> msg) -> List (FilterBar.Attribute r msg) -> State id
 viewSavedViews : (Msg row -> msg) -> List (SavedViews.Attribute msg) -> State id row -> Html msg
 
 -- The request
-type alias Request = { query : Table.Query, rule : Rule.Rule, ticket : Ticket }
+type alias Request =
+    { query : Table.Query
+    , rule : Rule.Rule
+    , offset : Int
+    , limit : Int
+    , ticket : Ticket
+    }
 type alias Page row = { rows : List row, total : Int }
+type alias Block row = { rows : List row, total : Maybe Int }
 type Ticket  -- opaque: no constructors are exposed
 
 -- Other changes
@@ -69,9 +80,9 @@ target : Ids.Ids id -> State id row -> Maybe (Target id)
 A list whose rows live on a server: a table, a filter bar and saved views that
 edit one query, and the glue that every such list needs, in one place.
 
-Use when: a screen is a table of rows that the server searches, filters, sorts and pages, with a filter bar and saved views.
-Do not use when: you have all the rows (use `Klar.Table` in client mode) or only one of the parts (use `Klar.Table` with `server`).
-Quick path: `init`, `update`, `gotPage`, `viewTable`, `viewFilterBar`, `viewSavedViews`
+Use when: a screen is a table of rows that the server searches, filters, sorts and pages (or scrolls through), with a filter bar and saved views.
+Do not use when: you have all the rows (use `Klar.Table` in client mode) or only one of the parts (use `Klar.Table` with `server` or `serverScroll`).
+Quick path: `init`, `update`, `gotPage`, `viewTable`, `viewFilterBar`, `viewSavedViews`; for millions of rows that scroll, `initScrolling` and `gotBlock` instead of `init` and `gotPage`
 
 The state owns the three components and what ties them together: the current
 query, a ticket for every request, the page of rows and its total. It does what the
@@ -137,16 +148,10 @@ the request is sent.
     follow step =
         ( { orders = step.state }
         , Cmd.batch
-            [ Cmd.map OrdersMsg step.cmd
-            , case step.request of
-                Just request ->
-                    fetchOrders request
-
-                Nothing ->
-                    Cmd.none
-
-            -- and step.save, when it is `Just views`: store them in your backend
-            ]
+            (Cmd.map OrdersMsg step.cmd
+                :: List.map fetchOrders step.requests
+             -- and step.save, when it is `Just views`: store them in your backend
+            )
         )
 
     -- the application's backend: here a pause and an answer, there an HTTP request
@@ -175,7 +180,7 @@ the request is sent.
             ]
 
 The request has the table's `Query` (search, sort, page, page size) and the filter bar's
-`Rule`: send both, and answer with `gotPage request result`. With `elm/http` that is
+`Rule`, and the page as `offset` and `limit`: send them, and answer with `gotPage request result`. With `elm/http` that is
 `Http.expectJson (\result -> OrdersMsg (ServerList.gotPage request (Result.mapError toProblem result))) pageDecoder`;
 the list notes the time of the answer itself. A failed answer keeps the rows that are on
 the screen as old data, with a retry; with no rows yet the table shows the failure.
@@ -187,7 +192,7 @@ Give the columns no filter of their own (`Table.filterText`, `Table.filterSelect
 forgets them shows filter chips that filter nothing.
 
 `update` returns a `Step`: the new state, a command to map into your own message, the
-request to send (when the query changed), and the list of saved views to store (when
+requests to send (when the query changed), and the list of saved views to store (when
 the user saved, renamed, deleted or changed the default). Nothing here is a function in a
 `Msg` or in the state.
 
@@ -218,7 +223,8 @@ type Msg row  -- opaque: no constructors are exposed
 ```
 
 The messages of the three parts and of the answer. Wrap it in a constructor of your
-own message type and give it to `update`; make the answer with `gotPage`.
+own message type and give it to `update`; make the answer with `gotPage` (or `gotBlock`
+in a list that scrolls).
 
 ### `Step`
 
@@ -226,17 +232,18 @@ own message type and give it to `update`; make the answer with `gotPage`.
 type alias Step id row =
     { state : State id row
     , cmd : Cmd (Msg row)
-    , request : Maybe Request
+    , requests : List Request
     , save : Maybe (List SavedViews.SavedView)
     }
 ```
 
 What happened: the new `state`, a command (to map into your message with `Cmd.map`),
-the `request` to send now (`Nothing` when nothing changed that the server must answer), and
-the saved `views` to store (`Nothing` while the list is as it was).
+the `requests` to send now (empty when nothing changed that the server must answer; at
+most one in a list with pages, a block each in a list that scrolls), and the saved
+`views` to store (`Nothing` while the list is as it was).
 
-An application has one place that turns a `Step` into a command. Send the request even
-when the step came from `init`: it is the first page. A backend that keeps the list as
+An application has one place that turns a `Step` into a command. Send the requests even
+when the step came from `init`: they are the first page. A backend that keeps the list as
 one setting stores `save` as it is; one that keeps each view by its key sends
 `SavedViews.changes (ServerList.savedViews model.orders) views` (the views before, and
 the ones to save).
@@ -276,7 +283,70 @@ gotPage : Request -> Result Remote.Problem (Page row) -> Msg row
 The message for the answer to a `Request`: the rows of the page and the total, or
 the problem. The list notes when the answer came (for "Old data from 14:05" after a
 later refresh fails), so there is no `Time.now` to chain. An answer to a request that is
-not the latest is dropped by `update`.
+not the latest is dropped by `update`. In a list that scrolls this answers a block too,
+for a server that counts.
+
+## A list that scrolls
+
+For more rows than pages make sense for (an event log of a million rows), make the list
+with `initScrolling` instead of `init`. The table then scrolls without pages
+(`Table.serverScroll`) and asks for blocks of 100 rows as the user scrolls to them: a
+step can carry several requests, each with an `offset` and a `limit`, and each is
+answered with `gotBlock` (or `gotPage`, which is the same answer from a server that
+counts). The query of a block request says the block as a page too (`page` is
+`offset // limit + 1`, `pageSize` is `limit`), for a backend that pages. Everything else
+is the same: the filter bar, the saved views, the address, `target`. A new search, sort
+or rule starts over from the first rows; an answer to a block of an older query, or one
+asked before `refresh`, is dropped. `refresh` keeps the rows on the screen, dimmed,
+while the blocks in view are asked again; a refresh that fails keeps them as old data
+with Try again.
+
+    init =
+        follow (ServerList.initScrolling "events" [])
+
+    fetchEvents : ServerList.Request -> Cmd Msg
+    fetchEvents request =
+        -- GET /api/events?offset=..&limit=..&q=..&sort=.. answering { rows, total }
+        Http.get
+            { url = eventsUrl request
+            , expect =
+                Http.expectJson
+                    (\result -> EventsMsg (ServerList.gotBlock request (Result.mapError toProblem result)))
+                    blockDecoder
+
+            -- a ServerList.Block Event: { rows : List Event, total : Maybe Int }
+            }
+
+A server that cannot count sends `total = Nothing`; the list learns the end from the
+first block that comes back shorter than its `limit`. Until then the filter bar shows
+no count (the table says "at least" in its range).
+
+### `initScrolling`
+
+```elm
+initScrolling : String -> List SavedViews.SavedView -> Step id row
+```
+
+A list that scrolls instead of paging, called `id`, as `init` makes one: the table
+scrolls over all the rows that match (`Table.serverScroll`) and asks for them in blocks
+of 100 as the user scrolls. The step carries the requests of the first rows: answer
+each with `gotBlock` (or `gotPage` from a server that counts). Use it for more rows than anyone pages through (a log, events,
+millions of rows).
+
+### `gotBlock`
+
+```elm
+gotBlock : Request -> Result Remote.Problem (Block row) -> Msg row
+```
+
+The message for an answer whose total may be unknown, for a server that does not
+count: the rows of the block, in the order of the query, and how many rows match in
+all when the server counts them (`Nothing` when it does not: a block shorter than its
+`limit` then says where the rows end), or the problem. Made for a list that scrolls
+(`initScrolling`), where a failed block shows as a row with Try again in the table;
+a list with pages takes it too, counting the rows up to the page (and one more when
+the page is full, so the next page can be reached). An answer to a block of an older
+query, or one asked before a `refresh`, is dropped by `update`.
 
 ## View
 
@@ -291,9 +361,10 @@ the match count, the saved views' current rule and query.
 viewTable : (Msg row -> msg) -> List (Table.Attribute id row msg) -> State id row -> Html msg
 ```
 
-The table. It gets `Table.server`, the rows, the retry and refresh buttons, the
-count of filters from the filter bar and the button that clears them; give it the rest
-(`Table.columns`, `Table.rowId`, `Table.searchable` ...).
+The table. It gets `Table.server` and the rows (`Table.serverScroll` and the
+blocks in a list that scrolls), the retry and refresh buttons, the count of filters
+from the filter bar and the button that clears them; give it the rest (`Table.columns`,
+`Table.rowId`, `Table.searchable` ...).
 
 ### `viewFilterBar`
 
@@ -303,7 +374,9 @@ viewFilterBar : (Msg row -> msg) -> List (FilterBar.Attribute r msg) -> State id
 
 The filter bar. It gets the match count, in the state of the rows (counting
 while the first answer is on its way, the old count dimmed while a new one is,
-a retry when it failed); give it `FilterBar.fields` and the rest.
+a retry when it failed); give it `FilterBar.fields` and the rest. In a list that scrolls
+the retry asks again for the blocks that failed, and while a server that does not count
+has not shown where the rows end there is no count.
 
 ### `viewSavedViews`
 
@@ -319,13 +392,24 @@ what "Save current view ..." saves; a view is compared with the rule and the que
 ### `Request`
 
 ```elm
-type alias Request = { query : Table.Query, rule : Rule.Rule, ticket : Ticket }
+type alias Request =
+    { query : Table.Query
+    , rule : Rule.Rule
+    , offset : Int
+    , limit : Int
+    , ticket : Ticket
+    }
 ```
 
 What the server is asked: the table's query (the search, the sort, the page and the
-page size, and the column filters if the columns have any) and the filter bar's rule.
-Answer with `gotPage request`; the ticket inside it lets the list drop an answer that is
-no longer wanted.
+page size, and the column filters if the columns have any), the filter bar's rule, and
+the rows wanted: `offset` (the first, counting from 0) and `limit` (how many). With
+pages, `offset` and `limit` say the page of the query (`(page - 1) * pageSize` and
+`pageSize`); in a list that scrolls they say a block, and the query's `page` and
+`pageSize` say the same block as a page (`offset // limit + 1` and `limit`), so a
+backend that pages serves it too. Answer with `gotPage request` (or `gotBlock request`
+when the server may not count); the ticket inside it lets the list drop an answer that
+is no longer wanted.
 
 ### `Page`
 
@@ -335,6 +419,15 @@ type alias Page row = { rows : List row, total : Int }
 
 One page of the answer: the rows of the page and how many rows match in all.
 
+### `Block`
+
+```elm
+type alias Block row = { rows : List row, total : Maybe Int }
+```
+
+An answer from a server that may not count: the rows, and how many rows match in
+all when the server says it (`Nothing` when it does not). Give it to `gotBlock`.
+
 ### `Ticket`
 
 ```elm
@@ -342,7 +435,7 @@ type Ticket  -- opaque: no constructors are exposed
 ```
 
 Tells a request from the ones before it. You never make one: it is in the
-`Request` and goes back with `gotPage`.
+`Request` and goes back with `gotPage` or `gotBlock`.
 
 ## Other changes
 
@@ -359,7 +452,9 @@ refresh : State id row -> Step id row
 
 Asks again with the same query, for a refresh button or after the application
 changed rows on the server (a bulk action). The rows on the screen stay while the
-answer comes.
+answer comes. A list that scrolls keeps its rows too: it asks for the blocks in view
+again (and for the others when they scroll into view), drawn refreshing until their
+answers come; a refresh that fails keeps them as old data with Try again.
 
 ### `clearFilters`
 
@@ -470,7 +565,9 @@ rows : State id row -> Remote.Remote (List row)
 
 The page of rows, as a `Remote`: loading, failed, the rows, or the rows with the
 note that they are old or being refreshed. Give it to the parts of the page that
-show the rows too.
+show the rows too. In a list that scrolls the table keeps the rows itself, and this is
+only the state of the list (loading, failed, refreshing, old): its rows are the latest
+block that came, not the rows on the screen, so read the state, not the rows.
 
 ### `total`
 
@@ -479,6 +576,9 @@ total : State id row -> Int
 ```
 
 How many rows match the query in all, from the last answer; 0 before the first.
+In a list that scrolls it is 0 until the server has said the total (or a short block
+has shown where the rows end): with a server that does not count, 0 means "not known
+yet", and the filter bar shows no count.
 
 ### `rule`
 
@@ -545,7 +645,8 @@ mapRows : (row -> row) -> State id row -> State id row
 
 Changes the rows on the screen without asking the server: the row the user just
 edited, as the server accepted it, with no round trip and no flicker. The total, the
-page and the freshness of the rows stay.
+page and the freshness of the rows stay. A list that scrolls holds its rows in the
+table's blocks, which this does not reach: use `refresh` there.
 
     ServerList.mapRows
         (\order ->

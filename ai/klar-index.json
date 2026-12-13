@@ -2927,7 +2927,9 @@
       "msg": [
         "Msg"
       ],
-      "ids": [],
+      "ids": [
+        "ColumnId"
+      ],
       "stateful": true,
       "quickPath": [
         "init",
@@ -2951,8 +2953,8 @@
         "revertAll"
       ],
       "related": [
-        "Klar.Remote",
         "Klar.Table",
+        "Klar.Remote",
         "Klar.Form",
         "Klar.Select"
       ],
@@ -5272,8 +5274,8 @@
       "import": "import Klar.ServerList as ServerList",
       "group": "Rules and filters",
       "purpose": "A list whose rows live on a server: a table, a filter bar and saved views that edit one query, and the glue that every such list needs, in one place.",
-      "whenToUse": "a screen is a table of rows that the server searches, filters, sorts and pages, with a filter bar and saved views.",
-      "whenNot": "you have all the rows (use `Klar.Table` in client mode) or only one of the parts (use `Klar.Table` with `server`).",
+      "whenToUse": "a screen is a table of rows that the server searches, filters, sorts and pages (or scrolls through), with a filter bar and saved views.",
+      "whenNot": "you have all the rows (use `Klar.Table` in client mode) or only one of the parts (use `Klar.Table` with `server` or `serverScroll`).",
       "state": [
         "State"
       ],
@@ -5288,17 +5290,21 @@
         "gotPage",
         "viewTable",
         "viewFilterBar",
-        "viewSavedViews"
+        "viewSavedViews",
+        "initScrolling",
+        "gotBlock",
+        "init",
+        "gotPage"
       ],
       "mainFunctions": [
         "init",
         "update",
         "gotPage",
+        "initScrolling",
+        "gotBlock",
         "viewTable",
         "viewFilterBar",
-        "viewSavedViews",
-        "refresh",
-        "clearFilters"
+        "viewSavedViews"
       ],
       "related": [],
       "keywords": [

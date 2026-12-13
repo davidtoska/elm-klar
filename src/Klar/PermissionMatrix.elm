@@ -4,7 +4,7 @@ module Klar.PermissionMatrix exposing
     , Access, granted, denied, fromBool, isGranted, Cell, cell, direct
     , Change, changedRole, changedPermission, newAccess, unsavedChanges
     , State, init, Msg, update, query, setQuery, collapsedGroups, setCollapsedGroups
-    , Attribute, onChange, saved, toolbarActions, density, ariaLabel, maxHeight, onRetry, settings
+    , Attribute, onChange, saved, toolbarActions, density, ariaLabel, maxHeight, virtual, onRetry, settings
     )
 
 {-| A grid of roles and permissions that says what each role may do, and lets an
@@ -196,11 +196,15 @@ note says how many were cut: use the filter or the groups). Events are caught on
 the grid, so no cell has handlers of its own, and each row and each cell is drawn from plain
 values with `Html.Lazy`: a render skips the rows in which nothing changed, and in a row that
 changed draws only the cells that changed. The matrix is still walked once per render (your
-`cell` is called for every cell), so a key or a toggle costs about one pass over the cells.
-Measured (`--optimize`, a laptop under load): 500 roles and 25 permissions (12 500 cells)
-take 1.2 s to draw first and 70 to 105 ms per key or toggle; 500 roles and 100 permissions
-(50 000 cells) 4.3 s first and 200 to 340 ms per message, so keep a matrix that large behind
-the filter or folded groups. Header checkboxes act
+`cell` is called for every cell, for the counts and the header checkboxes), so a key or a
+toggle costs at least one pass over the cells. Measured (`--optimize`, a laptop under load):
+500 roles and 25 permissions (12 500 cells) take 1.2 s to draw first and 70 to 105 ms per key
+or toggle; 500 roles and 100 permissions (50 000 cells) about 4 s first and 170 to 270 ms per
+message. Above about 10 000 cells add `virtual`, which draws only the rows in view: the same
+500 by 100 matrix then takes 1.3 s to draw first, 75 to 100 ms per key and 85 to 125 ms per
+toggle. Only rows are left out, not roles: scrolling draws each new row with all its cells,
+so with 500 roles a screenful of scrolling takes about 0.7 s (with 25 roles it is quick).
+Header checkboxes act
 on every permission that matches the filter, folded groups and rows beyond the cap included.
 
 The built-in text follows the language of `settings` (English by default). Names come from you.
@@ -233,7 +237,7 @@ The built-in text follows the language of `settings` (English by default). Names
 
 # Attributes
 
-@docs Attribute, onChange, saved, toolbarActions, density, ariaLabel, maxHeight, onRetry, settings
+@docs Attribute, onChange, saved, toolbarActions, density, ariaLabel, maxHeight, virtual, onRetry, settings
 
 -}
 
@@ -254,6 +258,7 @@ import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
+import Klar.Internal.Window as Window
 import Klar.Locale as Locale exposing (Locale)
 import Klar.PermissionMatrix.Grid as Grid exposing (ColumnKey(..), RowKey(..))
 import Klar.Remote as Remote exposing (Remote)
@@ -548,7 +553,43 @@ an unsaved change, not every cell below it.
 -}
 sameCell : Cell -> Cell -> Bool
 sameCell (Cell a) (Cell b) =
-    a.own == b.own
+    sameOwn a.own b.own
+
+
+{-| The same as `==` on two own accesses, with `case`: it runs for every cell on every render.
+-}
+sameOwn : Maybe Access -> Maybe Access -> Bool
+sameOwn a b =
+    case ( a, b ) of
+        ( Just AccessGranted, Just AccessGranted ) ->
+            True
+
+        ( Just AccessDenied, Just AccessDenied ) ->
+            True
+
+        ( Nothing, Nothing ) ->
+            True
+
+        _ ->
+            False
+
+
+{-| Whether a cell shows granted, without making its `Facts`: it runs for every cell on
+every render.
+-}
+dataGranted : { own : Maybe Access, inherited : Maybe { access : Access, from : Maybe String } } -> Bool
+dataGranted c =
+    case c.own of
+        Just own ->
+            accessGranted own
+
+        Nothing ->
+            case c.inherited of
+                Just inheritance ->
+                    accessGranted inheritance.access
+
+                Nothing ->
+                    False
 
 
 opposite : Access -> Access
@@ -693,8 +734,15 @@ type alias Config role permission msg =
     , density : Maybe Density
     , label : Maybe String
     , maxHeight : Maybe Int
+
+    -- only the rows in view are drawn (see `virtual`)
+    , virtual : Maybe Virtual
     , onRetry : Maybe msg
     }
+
+
+type alias Virtual =
+    { rowHeight : Int, height : Int }
 
 
 configure : List (Attribute role permission msg) -> Config role permission msg
@@ -708,6 +756,7 @@ configure attributes =
         , density = Nothing
         , label = Nothing
         , maxHeight = Nothing
+        , virtual = Nothing
         , onRetry = Nothing
         }
         attributes
@@ -773,6 +822,34 @@ maxHeight pixels =
     Attribute (\config -> { config | maxHeight = Just pixels })
 
 
+{-| Draws only the rows that are in view, so a matrix with many permissions and many
+roles stays quick: a key press or a toggle works on the rows drawn, not on every cell.
+Give it the height of one row and of the whole grid (its header row included), both
+in pixels: the grid then scrolls inside a box of that height (`maxHeight` is not
+used), with empty room above and below for the rows that are not drawn.
+
+    PermissionMatrix.virtual { rowHeight = 40, height = 480 }
+
+Use it when the matrix holds more than about 10 000 cells (500 roles and 25
+permissions); for fewer, the matrix without it is simpler.
+
+What changes: every row, the header row included, is drawn `rowHeight` pixels high, so
+give at least the row height of the density in use (a taller cell makes its row grow and
+the window drift); the grid keeps saying how many rows it has
+in all (`aria-rowcount`) and where each drawn row is in it (`aria-rowindex`); the row
+with the focus stays drawn when it is scrolled away, so the focus stays on it; a key
+that moves the focus to a row that is not drawn (the arrows, `PageUp`, `PageDown`,
+`Ctrl+Home`, `Ctrl+End`) scrolls it into view first. The counts above the grid, the
+header checkboxes and the announcements still cover every cell: your `cell` (and
+`saved`) are still called for every cell on each render, once, but only the drawn
+rows are turned into HTML. The scroll position is kept in the `State`.
+
+-}
+virtual : { rowHeight : Int, height : Int } -> Attribute role permission msg
+virtual { rowHeight, height } =
+    Attribute (\config -> { config | virtual = Just { rowHeight = max 1 rowHeight, height = max 1 height } })
+
+
 {-| The message sent by the "Try again" button when `viewRemote` shows a failure that is
 worth retrying, or old data whose refresh failed. Without it there is no such button. The
 button goes away while the data loads: in the update branch of this message, call
@@ -823,6 +900,9 @@ type alias StateData =
 
     -- the person acted since the filter changed: the region does not say the matches again
     , quiet : Bool
+
+    -- how far the rows of a `virtual` matrix are scrolled, in pixels
+    , scroll : Float
     }
 
 
@@ -862,7 +942,7 @@ the prefix of the ids of its cells.
 -}
 init : String -> State
 init id =
-    State { id = id, query = "", collapsed = Set.empty, focus = Nothing, acted = Nothing, announced = 0, quiet = False }
+    State { id = id, query = "", collapsed = Set.empty, focus = Nothing, acted = Nothing, announced = 0, quiet = False, scroll = 0 }
 
 
 {-| The text in the filter box. Only the permissions that contain every word are shown.
@@ -902,10 +982,23 @@ type Msg
     = QueryChanged String
     | GroupToggled String
     | Focused RowKey ColumnKey
-    | Moved RowKey ColumnKey
+    | Moved RowKey ColumnKey (Maybe Follow)
+    | Scrolled Float
     | Did Acted
     | Cleared Int
     | Noop
+
+
+{-| Where the row a key moved to is in a `virtual` matrix, so `update` can scroll it
+into view: its place among the rows of the body (from 0), how many rows there are, and the
+heights of `virtual`.
+-}
+type alias Follow =
+    { index : Int
+    , count : Int
+    , rowHeight : Int
+    , height : Int
+    }
 
 
 {-| How long an announcement stays in the live region: long enough to be read, short
@@ -941,10 +1034,31 @@ update msg (State data) =
         Focused row column ->
             ( State { data | focus = Just ( row, column ) }, Cmd.none )
 
-        Moved row column ->
+        Moved row column Nothing ->
             ( State { data | focus = Just ( row, column ) }
             , Internal.focus (Grid.domId data.id row column) Noop
             )
+
+        Moved row column (Just follow) ->
+            -- The window moves to the row in the same update, so the row is drawn when it gets
+            -- the focus one frame later; the browser then scrolls it into view as for any focus
+            -- (the scroll padding keeps it clear of the sticky header), and the scroll event that
+            -- follows sets the offset to what the box really shows. One frame, not a chain of
+            -- tasks: while the focus is on its way a held key would land outside the grid.
+            ( State
+                { data
+                    | focus = Just ( row, column )
+                    , scroll = Window.scrollToRow (followGeometry follow follow.height) data.scroll follow.index
+                }
+            , Internal.focus (Grid.domId data.id row column) Noop
+            )
+
+        Scrolled offset ->
+            if offset == data.scroll then
+                ( State data, Cmd.none )
+
+            else
+                ( State { data | scroll = offset }, Cmd.none )
 
         Did acted ->
             let
@@ -964,6 +1078,21 @@ update msg (State data) =
 
         Noop ->
             ( State data, Cmd.none )
+
+
+{-| The rows of a `virtual` matrix as `Klar.Internal.Window` sees them, in a box `height`
+pixels high: the header row is sticky at its top, so the rows are seen below it.
+-}
+followGeometry : Follow -> Int -> Window.Geometry
+followGeometry follow height =
+    { rowHeight = follow.rowHeight, viewport = max follow.rowHeight (height - follow.rowHeight), count = follow.count }
+
+
+{-| The DOM id of the box the grid scrolls in.
+-}
+scrollDomId : String -> String
+scrollDomId id =
+    id ++ "-scroll"
 
 
 
@@ -1173,12 +1302,21 @@ type alias Env role permission msg =
     , permissions : Array (PermissionInfo permission)
     , roleByKey : Dict String Int
     , permissionByKey : Dict String Int
-    , cells : Array (Array Cell)
 
-    -- the facts of every cell, worked out once per render (the cells, the header checkboxes and the groups use them)
-    , facts : Array (Array Facts)
-    , savedCells : Maybe (Array (Array Cell))
+    -- the `cell` of the application: called for the rows that are drawn and when an event
+    -- needs a cell, so no array of every cell is built per render
+    , lookup : role -> permission -> Cell
     , layout : Grid.Layout
+
+    -- the rows of the body (`layout.rows`), by their place
+    , bodyRows : Array Grid.Row
+
+    -- the rows of the body that are drawn, as ranges ( from, to ), in order: every row, or
+    -- in a `virtual` matrix the window and the row of the tab stop
+    , drawn : List ( Int, Int )
+
+    -- only in a `virtual` matrix: the heights, and the window that is drawn
+    , window : Maybe { rowHeight : Int, height : Int, window : Window.Window }
     , rows : Array RowKey
     , columns : Array ColumnKey
     , rowIndex : Dict String Int
@@ -1197,11 +1335,9 @@ type alias Env role permission msg =
     -- some cell inherits, so Delete can make a cell inherit again
     , inherits : Bool
 
-    -- worked out in the same pass as the cells: how many cells are granted and how many
-    -- there are in each column (over the rows the filter shows) and in each row (over the
-    -- roles that are not locked)
+    -- worked out in the one pass over every cell: how many cells are granted and how many
+    -- there are in each column (over the rows the filter shows)
     , columnCounts : Array { granted : Int, total : Int }
-    , rowCounts : Array { granted : Int, total : Int }
 
     -- how many cells differ from `saved` (0 without it)
     , changed : Int
@@ -1339,123 +1475,75 @@ prepare toMsg config state freshness (Matrix data) =
         matched =
             Set.fromList layout.matches
 
-        unlockedRole =
-            List.map (\r -> r.locked == Nothing) roles
+        -- each permission with whether the filter shows it: the header of a role counts those
+        shownPermissions =
+            List.map (\p -> ( p, Set.member p.index matched )) permissions
 
         wantsHash =
             state.acted /= Nothing
 
-        -- the one pass over permissions x roles: the cells, the saved cells, the facts, the
-        -- header counts, the number of changes and the fingerprint
+        -- The one pass over every cell, role by role: what needs every cell (the header
+        -- checkboxes of the roles, the number of changes, whether a cell inherits and the
+        -- fingerprint), counted without keeping a cell. The rows that are drawn ask `cell`
+        -- again, so a `virtual` matrix builds the cells of the rows in view only.
         pass =
             List.foldl
-                (\p done ->
+                (\r done ->
                     let
-                        shown =
-                            Set.member p.index matched
-
-                        row =
+                        column =
                             List.foldl
-                                (\( r, unlocked ) acc ->
+                                (\( p, shown ) acc ->
                                     let
                                         (Cell c) =
-                                            theCell
-
-                                        theCell =
                                             data.cell r.value p.value
-
-                                        facts =
-                                            factsOf theCell
-
-                                        allowed =
-                                            accessGranted facts.access
-
-                                        before =
-                                            Maybe.map (\lookup -> lookup r.value p.value) config.saved
-
-                                        column =
-                                            case acc.columnsLeft of
-                                                count :: _ ->
-                                                    if shown then
-                                                        { granted = count.granted + bump allowed, total = count.total + 1 }
-
-                                                    else
-                                                        count
-
-                                                [] ->
-                                                    { granted = 0, total = 0 }
                                     in
-                                    { cells = theCell :: acc.cells
-                                    , facts = facts :: acc.facts
-                                    , saved = maybeCons acc.saved before
-                                    , columnsLeft = List.drop 1 acc.columnsLeft
-                                    , columns = column :: acc.columns
-                                    , granted = acc.granted + bump (unlocked && allowed)
-                                    , total = acc.total + bump unlocked
+                                    { granted = acc.granted + bitOf (shown && dataGranted c)
+                                    , total = acc.total + bitOf shown
                                     , changed =
-                                        case before of
-                                            Just b ->
-                                                acc.changed + bump (not (sameCell theCell b))
+                                        case config.saved of
+                                            Just savedCell ->
+                                                let
+                                                    (Cell before) =
+                                                        savedCell r.value p.value
+                                                in
+                                                acc.changed + bitOf (not (sameOwn c.own before.own))
 
                                             Nothing ->
                                                 acc.changed
                                     , hash =
                                         if wantsHash then
-                                            modBy 1000000007 (acc.hash * 31 + accessCode c.own)
+                                            modBy hashPrime (acc.hash + accessCode c.own * hashWeight p.index r.index)
 
                                         else
                                             acc.hash
-                                    , inherits = acc.inherits || c.inherited /= Nothing
+                                    , inherits =
+                                        acc.inherits
+                                            || (case c.inherited of
+                                                    Just _ ->
+                                                        True
+
+                                                    Nothing ->
+                                                        False
+                                               )
                                     }
                                 )
-                                { cells = []
-                                , facts = []
-                                , saved = []
-                                , columnsLeft = done.columns
-                                , columns = []
-                                , granted = 0
-                                , total = 0
-                                , changed = done.changed
-                                , hash = done.hash
-                                , inherits = done.inherits
-                                }
-                                (List.map2 Tuple.pair roles unlockedRole)
+                                { granted = 0, total = 0, changed = done.changed, hash = done.hash, inherits = done.inherits }
+                                shownPermissions
                     in
-                    { cellRows = Array.fromList (List.reverse row.cells) :: done.cellRows
-                    , factRows = Array.fromList (List.reverse row.facts) :: done.factRows
-                    , savedRows = Array.fromList (List.reverse row.saved) :: done.savedRows
-                    , columns = List.reverse row.columns
-                    , rowCounts = { granted = row.granted, total = row.total } :: done.rowCounts
-                    , changed = row.changed
-                    , hash = row.hash
-                    , inherits = row.inherits
+                    { columns = { granted = column.granted, total = column.total } :: done.columns
+                    , changed = column.changed
+                    , hash = column.hash
+                    , inherits = column.inherits
                     }
                 )
-                { cellRows = []
-                , factRows = []
-                , savedRows = []
-                , columns = List.map (\_ -> { granted = 0, total = 0 }) roles
-                , rowCounts = []
-                , changed = 0
-                , hash = 17
-                , inherits = False
-                }
-                permissions
+                { columns = [], changed = 0, hash = 0, inherits = False }
+                roles
 
-        bump yes =
-            if yes then
-                1
+        bodyRows =
+            Array.fromList layout.rows
 
-            else
-                0
-
-        maybeCons list maybeItem =
-            case maybeItem of
-                Just item ->
-                    item :: list
-
-                Nothing ->
-                    list
+        bodyCount =
+            Array.length bodyRows
 
         firstStop =
             if List.length rowKeys >= 2 then
@@ -1480,6 +1568,43 @@ prepare toMsg config state freshness (Matrix data) =
 
                 Nothing ->
                     firstStop
+
+        windowed =
+            Maybe.map
+                (\v ->
+                    { rowHeight = v.rowHeight
+                    , height = v.height
+                    , window =
+                        Window.window { overscan = 4, chunk = 16 }
+                            (followGeometry { index = 0, count = bodyCount, rowHeight = v.rowHeight, height = v.height } v.height)
+                            state.scroll
+                    }
+                )
+                config.virtual
+
+        -- The row of the tab stop is always drawn, also when it is scrolled out of the
+        -- window: it keeps the focus, and Tab comes back to it.
+        drawn =
+            case windowed of
+                Just w ->
+                    let
+                        pinned =
+                            Tuple.first stop - 1
+
+                        range =
+                            ( w.window.first, w.window.end )
+                    in
+                    if pinned < 0 || pinned >= bodyCount || Window.isDrawn w.window pinned then
+                        [ range ]
+
+                    else if pinned < w.window.first then
+                        [ ( pinned, pinned + 1 ), range ]
+
+                    else
+                        [ range, ( pinned, pinned + 1 ) ]
+
+                Nothing ->
+                    [ ( 0, bodyCount ) ]
     in
     { toMsg = toMsg
     , config = config
@@ -1491,15 +1616,11 @@ prepare toMsg config state freshness (Matrix data) =
     , permissions = Array.fromList permissions
     , roleByKey = roles |> List.map (\r -> ( r.key, r.index )) |> Dict.fromList
     , permissionByKey = permissions |> List.map (\p -> ( p.key, p.index )) |> Dict.fromList
-    , cells = Array.fromList (List.reverse pass.cellRows)
-    , facts = Array.fromList (List.reverse pass.factRows)
-    , savedCells =
-        if config.saved == Nothing then
-            Nothing
-
-        else
-            Just (Array.fromList (List.reverse pass.savedRows))
+    , lookup = data.cell
     , layout = layout
+    , bodyRows = bodyRows
+    , drawn = drawn
+    , window = windowed
     , rows = Array.fromList rowKeys
     , columns = Array.fromList columnKeys
     , rowIndex = rowIndex
@@ -1513,8 +1634,7 @@ prepare toMsg config state freshness (Matrix data) =
     , rowTokens = Array.fromList rowTokenList
     , columnTokens = Array.fromList columnTokenList
     , inherits = pass.inherits
-    , columnCounts = Array.fromList pass.columns
-    , rowCounts = Array.fromList (List.reverse pass.rowCounts)
+    , columnCounts = Array.fromList (List.reverse pass.columns)
     , changed = pass.changed
     , fingerprinted = pass.hash
     }
@@ -1522,12 +1642,14 @@ prepare toMsg config state freshness (Matrix data) =
 
 cellAt : Env role permission msg -> Int -> Int -> Maybe Cell
 cellAt env permissionIndex roleIndex =
-    env.cells |> Array.get permissionIndex |> Maybe.andThen (Array.get roleIndex)
+    Maybe.map2 (\p r -> env.lookup r.value p.value)
+        (permissionAt env permissionIndex)
+        (roleAt env roleIndex)
 
 
 factsAt : Env role permission msg -> Int -> Int -> Maybe Facts
 factsAt env permissionIndex roleIndex =
-    env.facts |> Array.get permissionIndex |> Maybe.andThen (Array.get roleIndex)
+    cellAt env permissionIndex roleIndex |> Maybe.map factsOf
 
 
 grantedAt : Env role permission msg -> Int -> Int -> Maybe Bool
@@ -1537,7 +1659,10 @@ grantedAt env permissionIndex roleIndex =
 
 savedAt : Env role permission msg -> Int -> Int -> Maybe Cell
 savedAt env permissionIndex roleIndex =
-    env.savedCells |> Maybe.andThen (Array.get permissionIndex) |> Maybe.andThen (Array.get roleIndex)
+    Maybe.map3 (\savedCell p r -> savedCell r.value p.value)
+        env.config.saved
+        (permissionAt env permissionIndex)
+        (roleAt env roleIndex)
 
 
 isChanged : Env role permission msg -> Int -> Int -> Bool
@@ -1664,7 +1789,7 @@ without `saved`.
 -}
 unsavedAfter : Env role permission msg -> List Edit -> Maybe Unsaved
 unsavedAfter env edits =
-    case env.savedCells of
+    case env.config.saved of
         Nothing ->
             Nothing
 
@@ -1681,17 +1806,19 @@ unsavedAfter env edits =
                     List.foldl (\edit -> Dict.insert ( edit.permission, edit.role ) edit.access) Dict.empty edits
             in
             Just
-                { matrix =
-                    fingerprint
-                        (\p r own ->
-                            case Dict.get ( p, r ) asked of
-                                Just access ->
-                                    access
+                { -- the fingerprint now, with the part of each asked cell replaced
+                  matrix =
+                    Dict.foldl
+                        (\( p, r ) access hash ->
+                            case cellAt env p r of
+                                Just (Cell now) ->
+                                    modBy hashPrime (hash + (accessCode access - accessCode now.own) * hashWeight p r)
 
                                 Nothing ->
-                                    own
+                                    hash
                         )
-                        env.cells
+                        (fingerprintNow env)
+                        asked
                 , count =
                     List.foldl
                         (\edit total ->
@@ -1711,24 +1838,58 @@ unsavedAfter env edits =
                 }
 
 
-{-| A number that is the same for the same own access in every cell, in the same order, and
-almost surely different otherwise. `own` gives the own access of the cell at a place.
+{-| The fingerprint of the own access of every cell: a number that is the same for the same
+own access in every place, and almost surely different otherwise. It is a sum of a part per
+cell (`accessCode` times `hashWeight` of the place), so the order of the pass does not matter
+and the fingerprint after a few edits is the one now with their parts replaced. Worked out in
+`prepare` while an action is announced, and here otherwise (when an event needs it).
 -}
-fingerprint : (Int -> Int -> Maybe Access -> Maybe Access) -> Array (Array Cell) -> Int
-fingerprint own cells =
-    Array.foldl
-        (\row ( p, hash ) ->
-            ( p + 1
-            , Array.foldl
-                (\(Cell theCell) ( r, h ) -> ( r + 1, modBy 1000000007 (h * 31 + accessCode (own p r theCell.own)) ))
-                ( 0, hash )
-                row
-                |> Tuple.second
+fingerprintNow : Env role permission msg -> Int
+fingerprintNow env =
+    if env.state.acted /= Nothing then
+        env.fingerprinted
+
+    else
+        Array.foldl
+            (\r hash ->
+                Array.foldl
+                    (\p h ->
+                        let
+                            (Cell c) =
+                                env.lookup r.value p.value
+                        in
+                        modBy hashPrime (h + accessCode c.own * hashWeight p.index r.index)
+                    )
+                    hash
+                    env.permissions
             )
-        )
-        ( 0, 17 )
-        cells
-        |> Tuple.second
+            0
+            env.roles
+
+
+hashPrime : Int
+hashPrime =
+    1000000007
+
+
+{-| The weight of a place in the fingerprint: never 0, and small enough that three times it
+plus a fingerprint is exact. It is not linear in the place (a square term), so two changes
+of different size at different places do not cancel out, as they would with weights c, 2c, 3c.
+-}
+hashWeight : Int -> Int -> Int
+hashWeight permissionIndex roleIndex =
+    let
+        place =
+            permissionIndex * 7919 + roleIndex + 1
+
+        weight =
+            modBy hashPrime (modBy hashPrime (place * place) * 48271 + place)
+    in
+    if weight == 0 then
+        1
+
+    else
+        weight
 
 
 accessCode : Maybe Access -> Int
@@ -2081,17 +2242,30 @@ viewBody env =
 
     else
         Html.div
-            [ Internal.cls [ "klar-permissions__scroll" ]
+            [ Internal.cls
+                [ "klar-permissions__scroll"
+                , if env.window == Nothing then
+                    ""
+
+                  else
+                    "klar-permissions__scroll--virtual"
+                ]
+            , Attr.id (scrollDomId env.state.id)
             , Internal.styleVars
-                ([ ( "--klar-pm-cols", String.fromInt (Array.length env.roles) ) ]
-                    ++ (case env.config.maxHeight of
-                            Just pixels ->
+                (( "--klar-pm-cols", String.fromInt (Array.length env.roles) )
+                    :: (case ( env.window, env.config.maxHeight ) of
+                            ( Just w, _ ) ->
+                                [ ( "height", Internal.px w.height ), ( "--_row-h", Internal.px w.rowHeight ) ]
+
+                            ( Nothing, Just pixels ) ->
                                 [ ( "max-height", Internal.px pixels ) ]
 
-                            Nothing ->
+                            ( Nothing, Nothing ) ->
                                 []
                        )
                 )
+            , Internal.attrIf (env.window /= Nothing)
+                (Event.on "scroll" (Decode.map (env.toMsg << Scrolled) (Decode.at [ "target", "scrollTop" ] Decode.float)))
             , Event.on "focusin" (Decode.map env.toMsg (focusinDecoder env))
             , Event.on "click" (Decode.map env.toMsg (clickDecoder env))
             , Event.on "change" (Decode.map env.toMsg (changeDecoder env))
@@ -2121,12 +2295,58 @@ viewTable env =
                         []
                )
         )
-        [ Lazy.lazy viewColumns (Array.length env.roles)
-        , Html.thead [ Attr.attribute "role" "rowgroup" ] [ viewHeaderRow env ]
-        , Keyed.node "tbody"
-            [ Attr.attribute "role" "rowgroup" ]
-            (List.indexedMap (\index row -> viewRow env (index + 1) row) env.layout.rows)
-        ]
+        (Lazy.lazy viewColumns (Array.length env.roles)
+            :: Html.thead [ Attr.attribute "role" "rowgroup" ] [ viewHeaderRow env ]
+            :: (case env.window of
+                    Nothing ->
+                        [ Keyed.node "tbody"
+                            [ Attr.attribute "role" "rowgroup" ]
+                            (List.indexedMap (\index row -> viewRow env (index + 1) row) env.layout.rows)
+                        ]
+
+                    Just _ ->
+                        [ Keyed.node "tbody" [ Attr.attribute "role" "rowgroup" ] (viewWindow env) ]
+               )
+        )
+
+
+{-| The rows of a `virtual` matrix: every row of the body has its element, with the same key,
+in the same place, whether or not it is drawn; a row that is not drawn is an empty row of
+the same height (`klar-permissions__spacer`, hidden from screen readers). So a scroll never
+moves an element: a keyed list moves the rows that stay when many rows come and go at once,
+and moving an element takes the focus out of it. Scrolling fills the rows that come into the
+window and empties the ones that leave it; the row of the tab stop is always filled, so the
+focus stays in it, and a click or a focus in another row changes no element but the cells.
+There are at most as many rows as the cap of the layout (500 permissions and their groups),
+and an empty row is drawn with `Html.Lazy`, so the rows that are not drawn cost little.
+-}
+viewWindow : Env role permission msg -> List ( String, Html msg )
+viewWindow env =
+    let
+        drawn index =
+            List.any (\( from, to ) -> index >= from && index < to) env.drawn
+
+        columns =
+            Array.length env.columns
+    in
+    List.indexedMap
+        (\index row ->
+            if drawn index then
+                viewRow env (index + 1) row
+
+            else
+                ( rowKeyOf env (index + 1) row, Lazy.lazy emptyRow columns )
+        )
+        env.layout.rows
+
+
+{-| A row that is not drawn: as high as a row, with one cell that spans it (a row with no
+cell may have no height).
+-}
+emptyRow : Int -> Html msg
+emptyRow columns =
+    Html.tr [ Internal.cls [ "klar-permissions__row", "klar-permissions__spacer" ], Attr.attribute "aria-hidden" "true" ]
+        [ Html.td [ Attr.colspan columns ] [] ]
 
 
 viewColumns : Int -> Html msg
@@ -2178,7 +2398,7 @@ domIdAt env row column =
 
 viewHeaderRow : Env role permission msg -> Html msg
 viewHeaderRow env =
-    Html.tr [ Attr.attribute "role" "row", Internal.cls [ "klar-permissions__row", "klar-permissions__row--head" ] ]
+    Html.tr [ Attr.attribute "role" "row", Attr.attribute "aria-rowindex" "1", Internal.cls [ "klar-permissions__row", "klar-permissions__row--head" ] ]
         (Html.th
             [ Internal.cls [ "klar-permissions__th", "klar-permissions__th--corner" ]
             , Attr.attribute "role" "columnheader"
@@ -2283,17 +2503,36 @@ domIdOf env row column =
 
 viewRow : Env role permission msg -> Int -> Grid.Row -> ( String, Html msg )
 viewRow env rowNumber row =
-    case row of
+    ( rowKeyOf env rowNumber row
+    , case row of
         Grid.GroupRow name members ->
-            ( "g" ++ name, viewGroupRow env rowNumber name members )
+            viewGroupRow env rowNumber name members
 
         Grid.PermissionRow index ->
             case permissionAt env index of
                 Just info ->
-                    ( "p" ++ info.key, viewPermissionRow env rowNumber info )
+                    viewPermissionRow env rowNumber info
 
                 Nothing ->
-                    ( "x" ++ String.fromInt rowNumber, Html.text "" )
+                    Html.text ""
+    )
+
+
+{-| The key of a row of the body in the keyed list of rows.
+-}
+rowKeyOf : Env role permission msg -> Int -> Grid.Row -> String
+rowKeyOf env rowNumber row =
+    case row of
+        Grid.GroupRow name _ ->
+            "g" ++ name
+
+        Grid.PermissionRow index ->
+            case permissionAt env index of
+                Just info ->
+                    "p" ++ info.key
+
+                Nothing ->
+                    "x" ++ String.fromInt rowNumber
 
 
 viewGroupRow : Env role permission msg -> Int -> String -> List Int -> Html msg
@@ -2306,18 +2545,24 @@ viewGroupRow env rowNumber name members =
             List.length members
 
         -- how many of the members each role is granted, in the order of the roles
-        grantedCounts =
-            List.foldl
-                (\p counts ->
-                    case Array.get p env.facts of
-                        Just row ->
-                            List.map2 (\count facts -> count + bitOf (accessGranted facts.access)) counts (Array.toList row)
+        memberInfos =
+            List.filterMap (permissionAt env) members
 
-                        Nothing ->
-                            counts
+        grantedCounts =
+            List.map
+                (\r ->
+                    List.foldl
+                        (\p count ->
+                            let
+                                (Cell c) =
+                                    env.lookup r.value p.value
+                            in
+                            count + bitOf (dataGranted c)
+                        )
+                        0
+                        memberInfos
                 )
-                (List.map (\_ -> 0) env.roleList)
-                members
+                env.roleList
     in
     Lazy.lazy8 drawGroupRow
         env.t
@@ -2391,15 +2636,22 @@ drawGroupRow t codedRoles prefix name rowNumber packed stopColumn grantedCode =
                 |> String.split ","
                 |> List.map (\text -> String.toInt text |> Maybe.withDefault 0)
     in
-    Html.tr [ Attr.attribute "role" "row", Internal.cls [ "klar-permissions__row", "klar-permissions__row--group" ] ]
+    Html.tr
+        [ Attr.attribute "role" "row"
+        , Attr.attribute "aria-rowindex" (String.fromInt (rowNumber + 1))
+        , Internal.cls [ "klar-permissions__row", "klar-permissions__row--group" ]
+        ]
         (labelCell :: List.indexedMap summary (List.map2 Tuple.pair (decodeRoles codedRoles) counts))
 
 
 viewPermissionRow : Env role permission msg -> Int -> PermissionInfo permission -> Html msg
 viewPermissionRow env rowNumber info =
     let
+        coded =
+            cellsCode env info
+
         counts =
-            Array.get info.index env.rowCounts |> Maybe.withDefault { granted = 0, total = 0 }
+            coded.counts
 
         rowFlags =
             bitOf (info.group /= Nothing)
@@ -2435,7 +2687,7 @@ viewPermissionRow env rowNumber info =
             rowNumber
             rowFlags
             (stopColumnIn env rowNumber)
-            (cellsCode env info.index)
+            coded.code
         )
 
 
@@ -2526,7 +2778,7 @@ drawPermissionRow t codedRoles prefix label rowNumber rowFlags stopColumn codedC
                 source
                 r.reasonId
     in
-    Html.tr [ Attr.attribute "role" "row", Internal.cls [ "klar-permissions__row" ] ]
+    Html.tr [ Attr.attribute "role" "row", Attr.attribute "aria-rowindex" (String.fromInt (rowNumber + 1)), Internal.cls [ "klar-permissions__row" ] ]
         (header :: List.indexedMap drawOne (List.map2 Tuple.pair (decodeRoles codedRoles) (String.split separator codedCells)))
 
 
@@ -2613,13 +2865,29 @@ decodeRoles code =
 
 {-| The cells of a permission row as one string, which the lazy row takes and compares by
 value: for each role a character for its flags (all but the tab stop), then where it inherits
-from.
+from. With it, how many of the cells of roles that are not locked are granted, for the
+checkbox of the row: the cells of a row are made here, once, only for the rows that are drawn.
 -}
-cellsCode : Env role permission msg -> Int -> String
-cellsCode env permissionIndex =
+cellsCode : Env role permission msg -> PermissionInfo permission -> { code : String, counts : { granted : Int, total : Int } }
+cellsCode env info =
     let
+        cellRow =
+            List.map (\r -> env.lookup r.value info.value) env.roleList
+
         factsRow =
-            Array.get permissionIndex env.facts |> Maybe.map Array.toList |> Maybe.withDefault []
+            List.map factsOf cellRow
+
+        counts =
+            List.foldl
+                (\( r, facts ) acc ->
+                    if r.locked == Nothing then
+                        { granted = acc.granted + bitOf (accessGranted facts.access), total = acc.total + 1 }
+
+                    else
+                        acc
+                )
+                { granted = 0, total = 0 }
+                (List.map2 Tuple.pair env.roleList factsRow)
 
         editable =
             bitOf env.editable * flagEditable
@@ -2652,18 +2920,17 @@ cellsCode env permissionIndex =
                 )
 
         coded =
-            case ( env.savedCells |> Maybe.andThen (Array.get permissionIndex), Array.get permissionIndex env.cells ) of
-                ( Just savedRow, Just cellRow ) ->
-                    List.map4 (\r facts now before -> code r facts (not (sameCell now before)))
+            case env.config.saved of
+                Just savedCell ->
+                    List.map3 (\r facts now -> code r facts (not (sameCell now (savedCell r.value info.value))))
                         env.roleList
                         factsRow
-                        (Array.toList cellRow)
-                        (Array.toList savedRow)
+                        cellRow
 
-                _ ->
+                Nothing ->
                     List.map2 (\r facts -> code r facts False) env.roleList factsRow
     in
-    String.join separator coded
+    { code = String.join separator coded, counts = counts }
 
 
 {-| The start of the DOM ids of the stops in a row: the id of the matrix and the row.
@@ -3468,6 +3735,23 @@ navigationKey press =
                 Nothing
 
 
+{-| Where the row a key moves to is, in a `virtual` matrix, so that `update` scrolls it
+into view. Not for the header row, which is always in view, nor in a matrix that is not virtual.
+-}
+followOf : Env role permission msg -> Int -> Maybe Follow
+followOf env row =
+    case env.window of
+        Just w ->
+            if row >= 1 then
+                Just { index = row - 1, count = Array.length env.bodyRows, rowHeight = w.rowHeight, height = w.height }
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
 {-| The keys of the grid, for the matrix itself. The arrow keys repeat when held (the
 focus keeps moving). Space, Enter, Delete and Backspace on a cell are the application's
 business (see `cellKeyDecoder`); here they are only remembered, once, and a held key
@@ -3494,7 +3778,7 @@ keyDecoder env =
                                     Decode.succeed ( Noop, True )
 
                                 else
-                                    Decode.succeed ( Moved rowKey columnKey, True )
+                                    Decode.succeed ( Moved rowKey columnKey (followOf env row), True )
 
                             _ ->
                                 Decode.fail "no such cell"
