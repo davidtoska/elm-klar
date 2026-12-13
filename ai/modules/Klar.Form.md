@@ -141,6 +141,12 @@ dateRangePicker :
     -> Html msg
 moneyInput : View msg -> Field (Maybe Money.Money) -> List (MoneyInput.Attribute msg) -> Html msg
 maskedInput : View msg -> Field (Maybe String) -> List (MaskedInput.Attribute msg) -> Html msg
+quantityInput :
+    View msg
+    -> Field (Maybe { amount : Float, unit : id })
+    -> List (QuantityInput.Unit id)
+    -> List (QuantityInput.Attribute msg)
+    -> Html msg
 tagInput : View msg -> Field (List String) -> List (TagInput.Attribute msg) -> Html msg
 fileDrop : View msg -> Field (List FileDrop.FileInfo) -> List (FileDrop.Attribute msg) -> Html msg
 ruleBuilder :
@@ -342,7 +348,8 @@ text take their language from the `Locale` given to `bind`.
 
 The state has no function in it, so the model can be compared, stored and
 tested. A `Msg` is not for comparing: the message of a `date` or `dateRange`
-field carries the rules of its picker, and `==` on it fails at run time.
+field carries the rules of its picker (and that of a `quantity` the language),
+and `==` on it fails at run time.
 `Form.isDirty model.form` is the flag for `FormLayout.unsavedFlag` and for a
 leave guard.
 
@@ -369,6 +376,7 @@ types, so nothing is parsed twice:
 | `dateRange` | a pair of `Date` | `dateRangePicker` |
 | `money` | [`Money`](Klar.Money.md) | `moneyInput` |
 | `masked` | an identifier without separators | `maskedInput` |
+| `quantity` | `{ amount : Float, unit : id }` with your unit ids | `quantityInput` |
 | `tags` | a list of `String` | `tagInput` |
 | `files` | a list of `FileDrop.FileInfo` | `fileDrop` |
 | `conditions` | a [`Rule`](Klar.Rule.md) | `ruleBuilder` |
@@ -1320,6 +1328,32 @@ as it is typed (`974 760 673`), and its check digit is checked. The field says
 what is wrong ("Too short: 7 of 9 digits") once the user leaves it.
 
     Form.maskedInput v fields.organisationNumber []
+
+### `quantityInput`
+
+```elm
+quantityInput :
+    View msg
+    -> Field (Maybe { amount : Float, unit : id })
+    -> List (QuantityInput.Unit id)
+    -> List (QuantityInput.Attribute msg)
+    -> Html msg
+```
+
+A number and a unit for a `quantity` field. Give it the units to choose
+from, made with `QuantityInput.unit` with the same id type as the declaration's
+`Ids`. The list must offer every unit the `Ids` read: the declaration cannot see
+it, so a value with a unit that is not in the list (loaded with `Form.set`) is
+still valid for the form and its select shows "Unavailable unit" until the user
+picks another. The number is shown and read in the language given to `bind`,
+and what the user typed is kept as it was typed, also when the language changes;
+a value put in with `Form.set` is shown with the language's decimal separator.
+The field shows the form's problem (the same words as the summary), once the
+number or the unit has been left. The focus of `Form.focus` goes to the number;
+the summary leads to the unit select for "Choose a unit" and "The selected unit
+is unavailable".
+
+    Form.quantityInput v fields.weight [ QuantityInput.unit Kilograms "Kilograms" "kg", QuantityInput.unit Tonnes "Tonnes" "t" ] []
 
 ### `tagInput`
 

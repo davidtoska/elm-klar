@@ -50,6 +50,10 @@ dateTime : String -> Spec (Maybe DateTimePicker.DateTime) (Maybe DateTimePicker.
 dateRange : String -> Spec (Maybe ( Date.Date, Date.Date )) (Maybe ( Date.Date, Date.Date ))
 money : Money.Currency -> String -> Spec (Maybe Money.Money) (Maybe Money.Money)
 masked : MaskedInput.Mask -> String -> Spec (Maybe String) (Maybe String)
+quantity :
+    Ids.Ids id
+    -> String
+    -> Spec (Maybe { amount : Float, unit : id }) (Maybe { amount : Float, unit : id })
 tags : String -> Spec (List String) (List String)
 files : String -> Spec (List FileDrop.FileInfo) (List FileDrop.FileInfo)
 conditions : String -> List (Rule.Field ()) -> Spec Rule.Rule (Maybe Rule.Rule)
@@ -531,6 +535,29 @@ An identifier that is incomplete or has a wrong check digit is the problem
 "Incomplete or invalid" until it is fixed (the field itself says what is wrong).
 
     Spec.masked MaskedInput.norwegianOrganisationNumber "Organisation number" |> Spec.required
+
+### `quantity`
+
+```elm
+quantity :
+    Ids.Ids id
+    -> String
+    -> Spec (Maybe { amount : Float, unit : id }) (Maybe { amount : Float, unit : id })
+```
+
+An amount with a unit of your own id type (kilograms, metres, percent),
+drawn by `Form.quantityInput`, which takes the list of units. The value is
+`{ amount, unit }`; empty (no number) is `Nothing`, also when a unit is
+chosen, so an optional field with a unit and no amount is `Nothing`; add `required`. The `Ids`
+of the unit type read the unit back. The number is read in the language it was
+typed in (`1,5` and `1.5` are both one and a half; `1,250` is 1250 in English
+and 1.25 in Norwegian). Text that is no number, a number without a unit and a
+unit that the `Ids` do not read are the field's problems, in the words of
+`Klar.QuantityInput` ("Must be a number", "Choose a unit", "The selected unit
+is unavailable"), also in the summary. The application converts between units
+itself; the form never does.
+
+    Spec.quantity unitIds "Weight" |> Spec.required
 
 ### `tags`
 

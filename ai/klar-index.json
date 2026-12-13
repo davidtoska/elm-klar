@@ -2945,10 +2945,10 @@
         "init",
         "update",
         "focusedCell",
+        "selection",
         "editing",
         "revertRow",
-        "revertAll",
-        "rowId"
+        "revertAll"
       ],
       "related": [
         "Klar.Remote",

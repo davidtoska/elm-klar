@@ -78,6 +78,11 @@ of thumb:
     table, a card or a dialog does not cut it off. Browsers without CSS anchor
     positioning show it centered above the element and do none of this. On a
     touch screen it shows on focus only.
+  - A tip made by `wrap` is hoverable (WCAG 1.4.13): the pointer can leave the
+    element and move onto the tip without it vanishing, and a transparent bridge
+    covers the gap. A tip made by `attrs` is a pseudo-element with no room for a
+    bridge and is click-through, so it hides when the pointer leaves the element;
+    use `wrap` where the tip text must be reachable.
   - `attrs` works on elements that can have pseudo-elements, which excludes
     `input`, `img` and similar. Use `wrap` for those.
   - Inside an `AppShell`, `Escape` hides the tips until the pointer or the focus

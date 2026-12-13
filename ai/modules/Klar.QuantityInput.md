@@ -4,7 +4,7 @@ A quantity with an application's own unit type, keeping exactly the number text 
 
 Import: `import Klar.QuantityInput as Quantity` | Group: Inputs
 
-Types: `Msg`, `Unit`, `State`, `Limits`, `Attribute`
+Types: `Msg`, `Limits`, `Attribute`, `Unit`, `State`
 
 ## Signatures
 
@@ -17,11 +17,11 @@ view :
     -> Html msg
 
 -- Units
-type Unit id  -- opaque: no constructors are exposed
+type alias Unit id = Internal.Quantity.Unit id
 unit : id -> String -> String -> Unit id
 
 -- State and values
-type State  -- opaque: no constructors are exposed
+type alias State = Internal.Quantity.State
 type Msg  -- opaque: no constructors are exposed
 init : String -> State
 update : Msg -> State -> ( State, Cmd Msg )
@@ -126,7 +126,7 @@ their DOM position while validation changes. Unit ids must be unique in the cata
 ### `Unit`
 
 ```elm
-type Unit id  -- opaque: no constructors are exposed
+type alias Unit id = Internal.Quantity.Unit id
 ```
 
 A unit with your own id, a human label and a compact symbol. Ids must be unique.
@@ -145,7 +145,7 @@ an ordinary unit: an entered 25 means `{ amount = 25, unit = Percent }`, not 0.2
 ### `State`
 
 ```elm
-type State  -- opaque: no constructors are exposed
+type alias State = Internal.Quantity.State
 ```
 
 Exact raw text, a unit key and interaction state; never contains functions.

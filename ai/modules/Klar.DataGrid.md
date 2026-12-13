@@ -17,6 +17,10 @@ type Msg  -- opaque: no constructors are exposed
 init : String -> State id
 update : Msg -> State id -> ( State id, Cmd Msg )
 focusedCell : Ids.Ids id -> State id -> Maybe { row : id, column : String }
+selection :
+    Ids.Ids id
+    -> State id
+    -> Maybe { from : { row : id, column : String }, to : { row : id, column : String } }
 editing : Ids.Ids id -> State id -> Maybe { row : id, column : String }
 revertRow : Ids.Ids id -> id -> State id -> State id
 revertAll : State id -> State id
@@ -81,10 +85,15 @@ Quick path: `init`, `update`, `view` with `rowId`, `remote`, `columns`, `ariaLab
 
     import Klar.DataGrid as Grid
     import Klar.Ids as Ids
+    import Klar.Money as Money
+    import Klar.Remote as Remote exposing (Remote)
 
-    -- model: { grid : Grid.State, products : Remote (List Product) }
+    -- model: { grid : Grid.State String, products : Remote (List Product) }
     -- init:  grid = Grid.init "price-grid"
     -- update:
+    RetryProducts ->
+        ( { model | products = Remote.refresh model.products }, loadProducts )
+
     GridMsg inner ->
         let
             ( grid, cmd ) =
@@ -111,6 +120,7 @@ Quick path: `init`, `update`, `view` with `rowId`, `remote`, `columns`, `ariaLab
         , Grid.settings model.settings
         , Grid.rowId Ids.string .sku
         , Grid.remote model.products
+        , Grid.onRetry RetryProducts
         , Grid.columns
             [ Grid.text "sku" { header = "SKU", get = .sku, set = \v p -> { p | sku = v } } |> Grid.readOnly
             , Grid.money "price" { header = "Price", currency = Money.nok, get = .price, set = \v p -> { p | price = v } } |> Grid.required
@@ -194,6 +204,24 @@ focusedCell : Ids.Ids id -> State id -> Maybe { row : id, column : String }
 The cell that holds the Tab stop as the user left it: the row id and the
 column id. `Nothing` before the user has been in the grid. A row or column that is
 gone is still answered here; the grid itself hands the stop to the first cell.
+
+### `selection`
+
+```elm
+selection :
+    Ids.Ids id
+    -> State id
+    -> Maybe { from : { row : id, column : String }, to : { row : id, column : String } }
+```
+
+The range of cells the user has selected with Shift+Arrow, Shift+click or Mod+A:
+`from` is the cell where the selection started, `to` the cell that has the focus (the
+range is the box between them, in the grid's row and column order). `Nothing` when
+at most one cell is selected: the focused cell alone is `focusedCell`. Escape, a
+plain arrow, a plain click and editing end the range.
+
+It is the box in the order of the rows and columns last given to `view`, and is only
+meaningful against them: `Nothing` when its anchor or corner is not in the ids given here.
 
 ### `editing`
 
@@ -438,7 +466,9 @@ range : Float -> Float -> Column row -> Column row
 ```
 
 A number from `low` to `high`, both included, as `Form.Spec.range`. A number
-outside stays as typed, with the problem.
+outside stays as typed, with the problem. It checks `number` columns and `money`
+columns (the amount in the main unit, 125.5 for 125.50 NOK); `text`, `date` and
+`choice` columns ignore it.
 
 ### `whole`
 
@@ -446,7 +476,9 @@ outside stays as typed, with the problem.
 whole : Column row -> Column row
 ```
 
-A whole number: no decimals, as `Form.Spec.whole`.
+A whole number: no decimals, as `Form.Spec.whole`. It checks `number` columns and
+`money` columns (whole currency units, no minor units); `text`, `date` and `choice`
+columns ignore it.
 
 ## Saving
 
@@ -548,8 +580,8 @@ after your update has taken the row out of the rows; the last argument is the me
 the focus task sends (usually a no-op).
 
     RemoveRow id ->
-        ( { model | products = removeProduct id model.products }
-        , Grid.focusAfterRemoval Ids.string model.grid (List.map .sku model.products) id NoOp
+        ( { model | products = Remote.map (List.filter (\p -> p.sku /= id)) model.products }
+        , Grid.focusAfterRemoval Ids.string model.grid (model.products |> Remote.toMaybe |> Maybe.withDefault [] |> List.map .sku) id NoOp
         )
 
 ## Keys
@@ -560,6 +592,10 @@ and PageDown (ten rows). Enter or F2 starts editing with the cell's text; a prin
 key starts editing with that key as the text; Backspace starts editing with an empty
 text; Delete empties the cell at once (as in a spreadsheet); a double click starts
 editing with the cell's text. A key typed before the text box has the focus is added to the text.
+Shift with any of the moves (Shift+Arrow, Shift+Home, Mod+Shift+Arrow, Shift+PageDown ...) or a click
+with Shift selects the box of cells from where it started to the cell with the focus; Mod+A selects every cell;
+Escape, a move without Shift, a click or editing ends the range (read it with `selection`).
+While a range exists Backspace and Delete do nothing: they are left for clearing the range.
 Read-only cells do not edit. With an input method (Japanese, Chinese, Korean) start
 with Enter or F2: a key on a cell is not composed.
 

@@ -4,7 +4,7 @@ A data table for records: search, column filters, sorting, selection with bulk a
 
 Import: `import Klar.Table as Table` | Group: Tables and lists
 
-Types: `Msg`, `Rows`, `State`, `Column`, `Filter`, `Layout`, `ColumnId`, `Attribute`, `Direction`, `Selection`, `ColumnAttribute`, `Query`
+Types: `Msg`, `Rows`, `State`, `Column`, `Filter`, `Layout`, `ColumnId`, `Attribute`, `Direction`, `Selection`, `ColumnAttribute`, `Query`, `Blocks`, `BlockRequest`
 
 ## Signatures
 
@@ -142,6 +142,21 @@ type Rows row  -- opaque: no constructors are exposed
 prepareRows : Locale.Locale -> List (Column row msg) -> Array row -> Rows row
 rowsArray : Rows row -> Array row
 remotePrepared : Remote.Remote (Rows row) -> Attribute id row msg
+
+-- Server rows as you scroll
+type alias Blocks row = Table.Blocks.Blocks row
+type alias BlockRequest = { query : Query, offset : Int, limit : Int, ticket : Int }
+emptyBlocks : { blockSize : Int } -> Blocks row
+serverScroll : Blocks row -> Attribute id row msg
+blockRequests : State id -> Blocks row -> ( Blocks row, List BlockRequest )
+gotBlock :
+    BlockRequest
+    -> Result Remote.Problem { rows : List row, total : Maybe Int }
+    -> Blocks row
+    -> Blocks row
+retryBlocks : Blocks row -> Blocks row
+resetBlocks : Blocks row -> Blocks row
+blocksTotal : Blocks row -> Maybe Int
 
 -- Columns
 type Column row msg  -- opaque: no constructors are exposed
@@ -990,9 +1005,9 @@ selectedCount : Int -> State id -> Int
 ```
 
 How many rows are selected. Pass the number of rows that match the current
-query (the `total` you give to `server`). It is only used after "Select all N
-matching", where the count is that number minus the exceptions, so in client
-mode any number will do.
+query (the `total` you give to `server`; with `serverScroll`, `blocksTotal`). It
+is only used after "Select all N matching", where the count is that number minus
+the exceptions, so in client mode any number will do.
 
 ### `isSelected`
 
@@ -1769,8 +1784,11 @@ A page holds `pageSize` rows of the open groups and the group rows among them; a
 page that starts inside a group shows its group row again. The pagination and the
 "Showing 1-50 of 980 rows" text count those rows. The table is a tree grid: a
 group row is at level 1 and says whether it is expanded, its rows are at level 2,
-and ArrowRight, ArrowLeft, Enter and Space open and collapse the focused group.
-Which groups are collapsed is kept in the `State`.
+and ArrowRight, ArrowLeft, Enter and Space open and collapse the focused group; ArrowLeft
+on a row of a group goes to the row of its group.
+A column with a footer (`footerSum`, `footerAverage` and the others) shows the same
+aggregate for the rows of each group on its group row. Which groups are collapsed
+is kept in the `State`.
 
 Client mode only (without `server`); a table in server mode ignores it. Works with
 `virtual`.
@@ -1886,6 +1904,157 @@ does what `remote` does, and the search and a sort by one column no longer forma
 every value again on each message.
 
     Table.remotePrepared model.orders -- Remote (Table.Rows Order)
+
+## Server rows as you scroll
+
+A table over more rows than a page can hold, on a server: the table scrolls, and
+asks for blocks of rows where scrolling comes to rest. Up to a million rows and
+beyond (the scroll room is scaled above ten million pixels).
+
+### `Blocks`
+
+```elm
+type alias Blocks row = Table.Blocks.Blocks row
+```
+
+The rows of a server table that scrolls, as far as they have arrived: kept by
+the application beside the table's `State`. It holds the blocks of rows that
+came back, which ones are asked for and the total when the server gave one. It
+is opaque: make one with `emptyBlocks`.
+
+### `BlockRequest`
+
+```elm
+type alias BlockRequest = { query : Query, offset : Int, limit : Int, ticket : Int }
+```
+
+A block of rows to ask the server for: the query of the table (search, sort
+and filters; ignore its `page` and `pageSize`), the first row of the block,
+counting from 0, and how many rows. Hand the request back unchanged, ticket and
+all, with the answer to `gotBlock`.
+
+### `emptyBlocks`
+
+```elm
+emptyBlocks : { blockSize : Int } -> Blocks row
+```
+
+No rows yet, for blocks of `blockSize` rows (kept from 10 to 500; 100 is a
+good size: a block is asked when a row of it comes near the view).
+
+### `serverScroll`
+
+```elm
+serverScroll : Blocks row -> Attribute id row msg
+```
+
+A table over millions of rows on a server, loaded as the user scrolls. The
+table scrolls (as `virtual`, without pagination), draws a skeleton row for a row
+that has not arrived, a row that says which rows failed with Try again
+(`onRetry`) for a block that failed, and "at least" in its texts while the
+total is not known. `remote` is not used and `server` is turned off.
+
+The application asks `blockRequests` at the start and after every `update` of
+the table and every answer, sends each request to its server and gives the
+answer to `gotBlock`:
+
+    init : ( Model, Cmd Msg )
+    init =
+        let
+            table =
+                Table.init "events"
+
+            ( rows, requests ) =
+                Table.blockRequests table (Table.emptyBlocks { blockSize = 100 })
+        in
+        ( { table = table, rows = rows }, Cmd.batch (List.map fetchBlock requests) )
+
+    -- in update:
+    TableMsg tableMsg ->
+        let
+            ( table, tableCmd ) =
+                Table.update tableMsg model.table
+
+            ( rows, requests ) =
+                Table.blockRequests table model.rows
+        in
+        ( { model | table = table, rows = rows }
+        , Cmd.batch (Cmd.map TableMsg tableCmd :: List.map fetchBlock requests)
+        )
+
+    GotBlock request result ->
+        let
+            ( rows, requests ) =
+                Table.blockRequests model.table (Table.gotBlock request result model.rows)
+        in
+        ( { model | rows = rows }, Cmd.batch (List.map fetchBlock requests) )
+
+    Retry ->
+        -- from `Table.onRetry Retry`
+        let
+            ( rows, requests ) =
+                Table.blockRequests model.table (Table.retryBlocks model.rows)
+        in
+        ( { model | rows = rows }, Cmd.batch (List.map fetchBlock requests) )
+
+A changed search, sort or filter drops the rows and starts over; an answer to a
+request for an older query changes nothing. To load the rows again (after an
+edit, or when a rule outside the table changed), use `resetBlocks`. Selection
+works as in server mode: "Select all" picks `AllMatching`; pass `blocksTotal`
+to `selectedCount`.
+
+### `blockRequests`
+
+```elm
+blockRequests : State id -> Blocks row -> ( Blocks row, List BlockRequest )
+```
+
+The blocks to ask for now: those with rows where scrolling came to rest that
+are not asked, loaded or failed yet, at most three at a time. Keep the `Blocks` it
+gives back: it records what was asked.
+
+### `gotBlock`
+
+```elm
+gotBlock :
+    BlockRequest
+    -> Result Remote.Problem { rows : List row, total : Maybe Int }
+    -> Blocks row
+    -> Blocks row
+```
+
+The server's answer to a request: the rows of the block (in the order of the
+query) and the total number of rows that match, when the server counts them
+(`Nothing` until the last block, which says the total by being short).
+
+### `retryBlocks`
+
+```elm
+retryBlocks : Blocks row -> Blocks row
+```
+
+Asks the blocks that failed again (from `onRetry`); call `blockRequests` after
+it.
+
+### `resetBlocks`
+
+```elm
+resetBlocks : Blocks row -> Blocks row
+```
+
+Forgets every row and the total, to ask again: after an edit, or when a rule
+outside the table changed. Answers to the requests made before are dropped (do
+not make new `emptyBlocks` for this: answers to the old requests would be
+taken). Call `blockRequests` after it.
+
+### `blocksTotal`
+
+```elm
+blocksTotal : Blocks row -> Maybe Int
+```
+
+The number of rows that match, once the server has said it (or the last
+block has arrived).
 
 ## Columns
 

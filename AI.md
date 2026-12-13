@@ -27,12 +27,12 @@ the [HTTP boundary guide](website/HTTP.md) and the [recipes for common screens](
 ## Task to module (each is `Klar.<Name>`)
 
 - Page frame, navigation, language and zone: `AppShell`, `SideNav`, `PageHeader`, `Settings`, `Locale`
-- A list of records: `Table`; server paging and filters: `ServerList`; a short list: `ListItem`; editable like a spreadsheet: `DataGrid`
+- A list of records: `Table` (group with `Table.groupBy`; millions of server rows by scrolling: `Table.serverScroll`); server paging and filters: `ServerList`; a short list: `ListItem`; editable like a spreadsheet: `DataGrid`
 - Loading, failure and retry for any data: `Remote` and `RemoteView`
 - Edit a record: `Form` with `Form.Spec` and `Form.Submission`; pickers `Select`, `DatePicker`, `MoneyInput`
 - Details beside a list: `Drawer`, `Modal`, `ConfirmDialog`; notices `Toast`, `Alert`
 - A hierarchy (regions, folders): `Tree`; a pick from a hierarchy inside a form: `TreeSelect`
-- Numbers and charts on a dashboard: `Stat`, `Chart`, `Card`, `Layout`, `Text`
+- Numbers and charts on a dashboard: `Stat`, `Chart` (line, bar, combo, scatter, heat map; dates on a time axis), `Card`, `Layout`, `Text`
 - Fields and values of one record: `DescriptionList`; badges and tags: `Badge`, `Tag`
 - Dates, money, display text, icons: `Date`, `Money`, `Format`, `Icon`
 - Two people edited the same record (409): `ConflictResolver`; history: `AuditLog`, `Timeline`

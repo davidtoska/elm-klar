@@ -708,6 +708,11 @@ in English, `21. sep.` in Norwegian, see `Format.dateShort`), so that eight of t
 fit under a half page chart, and the tooltip and the text alternative write the
 whole date. `categories` and `dates` replace each other.
 
+A line or vertical bar chart puts dates that are not evenly spaced at their place
+in time, with ticks by day, week, month, quarter or year, and a dashed line over
+a gap where no data is. The text alternative and the table still list every
+value, in the order given.
+
     Chart.line [ Chart.dates (List.map .day model.sales) ]
 
 ### `area`
@@ -845,7 +850,8 @@ margin as a line. A series is a line unless it says `asBars`; one that says
         ]
 
 The bars sit side by side (`stacked` is ignored), the first axis always includes
-zero when there are bars, and the gridlines follow the first axis only. The legend
+zero when it has bars, and the gridlines follow the first axis only. When every
+series says `secondaryAxis` that axis is the only one, on the left. The legend
 shows for two or more series, each category has a tooltip with the values of all
 its series, and the hidden data table has a column per series. With `onSelect` every
 category is a button.
@@ -903,7 +909,9 @@ Plots the series against a second value axis on the right-hand side of a
 thousands next to a margin in percent. The axis has its own scale, built from the
 series on it only, and it is described by `secondaryUnit`, `secondaryValueFormat`,
 `secondaryYMin` and `secondaryYMax`. Without a series on it there is no right
-axis, and `line` and `bar` ignore it.
+axis, and `line` and `bar` ignore it. If every series of the chart is on it, there
+is no right axis: the second axis (with its limits, format and unit) is the only
+one and stands on the left. Bars on it start at its zero.
 
     Chart.series "Margin" [ 12, 15, 11 ] |> Chart.secondaryAxis
 
@@ -914,9 +922,9 @@ secondaryUnit : String -> Attribute msg
 ```
 
 Like `unit`, for the series on the second axis of a `combo` chart: written
-after the values in the tooltips and in the data table, whose column header of such
-a series says it too ("Margin (%)"). It is ignored when `secondaryValueFormat` is
-set.
+after the tick labels of that axis and after the values in the tooltips and in the
+data table, whose column header of such a series says it too ("Margin (%)"). In
+the labels and values it is ignored when `secondaryValueFormat` is set.
 
 ### `secondaryValueFormat`
 
@@ -1168,8 +1176,9 @@ heatmap : List (Attribute msg) -> Grid -> Html msg
 A heat map: a grid of rows and columns where the color of each cell shows its
 value, darker for more. The scale runs from the smallest to the largest value, or
 from `range` low to high, in seven steps of the first chart color, and a legend bar
-with the two ends and some ticks is drawn unless you say `hideLegend`. `valueLabels`
-writes the value in each cell that is wide enough.
+with the lowest and the highest value is drawn unless you say `hideLegend`.
+`valueLabels` writes the value in each cell (not on a grid of more than 24 columns
+or 60 rows).
 
     Chart.heatmap [ Chart.title "Orders by weekday and time", Chart.valueLabels ]
         (Chart.grid
