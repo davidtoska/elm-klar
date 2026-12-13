@@ -636,6 +636,10 @@ One node of the tree: a `GroupRule` that combines other nodes, or a
 `ConditionRule` that tests one field. A whole rule is the node at its root. In
 everything the rule builder and the filter bar make, the root is a group.
 
+`Rule`, `Group` and `Condition` are a closed vocabulary that the application reads
+and matches on, for example to build a backend query or to persist the rule. Adding a
+constructor or a field is a major release.
+
 ### `Group`
 
 ```elm
@@ -650,7 +654,7 @@ A node that combines its `children` (conditions and other groups).
   - `children` are the nodes inside the group, in the order they are shown.
 
 A group without any complete condition inside it matches every row, negated or
-not.
+not. Like `Rule`, it is a closed vocabulary: adding a field is a major release.
 
 ### `Combinator`
 
@@ -679,6 +683,8 @@ A test of one field.
 For example "Total is greater than 100":
 
     { id = 2, field = "total", operator = GreaterThan, values = [ "100" ] }
+
+Like `Rule`, it is a closed vocabulary: adding a field is a major release.
 
 ### `emptyGroup`
 

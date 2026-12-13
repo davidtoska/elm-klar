@@ -77,6 +77,12 @@ The list of nodes is the visual order. Every connection is explicit. A return
 must have a positive traversal limit; this makes every accepted cycle bounded.
 Definitions are plain data, suitable for encoding in your own API.
 
+`Definition`, `Node` and `Edge` are a closed vocabulary that the application reads
+and matches on, for example to persist a design or to build a backend query. Adding a
+field is a major release. Build nodes and edges with `node`, `edge` and `loop` and
+change them with record update syntax (`{ step | title = "Review" }`), not with full
+record literals, so that your code keeps compiling if a field is ever added.
+
 ### `Definition`
 
 ```elm

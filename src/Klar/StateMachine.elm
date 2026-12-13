@@ -18,6 +18,10 @@ Do not use when: modelling a multi-step process; use `Klar.Workflow`.
 The host owns state and persistence. `transition` only accepts events from the
 current nonterminal state with exactly one matching transition to a known state.
 
+`Machine`, `State` and `Transition` are a closed vocabulary that the application reads
+and writes, for example to store the machine with your own encoder. Adding a field is a
+major release.
+
 @docs Machine, State, Transition, transition, view, Attribute, locale, onTransition
 
 -}

@@ -222,7 +222,7 @@ companyExample playground locale model =
         , code = Just """Tree.view CompanyMsg
     [ Tree.ariaLabel "Company structure"
     , Tree.filterBox
-    , Tree.onActivate Activated
+    , Tree.onOpen Activated
     , Tree.onRetryChildren LoadBranch
     , Tree.maxHeight 440
     ]
@@ -265,7 +265,7 @@ LoadBranch id ->
                     (List.concat
                         [ Config.keep playground "Tree" "ariaLabel" (Tree.ariaLabel "Company structure")
                         , Config.keep playground "Tree" "filterBox" Tree.filterBox
-                        , Config.keep playground "Tree" "onActivate" (Tree.onActivate Activated)
+                        , Config.keep playground "Tree" "onOpen" (Tree.onOpen Activated)
                         , Config.keep playground "Tree" "onRetryChildren" (Tree.onRetryChildren LoadBranch)
                         , Config.keep playground "Tree" "maxHeight" (Tree.maxHeight 440)
                         , Config.keep playground "Tree" "locale" (Tree.locale locale)

@@ -173,7 +173,7 @@ nameId nodeId =
 
 treeHtml : Tree.State String -> List (Tree.Node String) -> Html Msg
 treeHtml state nodes =
-    Tree.view TreeMsg [ Tree.ariaLabel "Catalog", Tree.onActivate Activated ] state nodes
+    Tree.view TreeMsg [ Tree.ariaLabel "Catalog", Tree.onOpen Activated ] state nodes
 
 
 applyMsg : Tree.State String -> Msg -> Tree.State String

@@ -6,7 +6,7 @@ module Klar.Tree exposing
     , selectedIds, selectedId, select, setSelectedIds, checkedIds, setCheckedIds, clearChecked
     , focused, focusNode, query, setQuery
     , loadRequests, onRetry, onRetryChildren
-    , Attribute, ariaLabel, multiSelect, allowEmptySelection, checkboxes, filterBox, filterPlaceholder, onActivate, compact, maxHeight, maxChildren, emptyState, locale, settings
+    , Attribute, ariaLabel, multiSelect, allowEmptySelection, checkboxes, filterBox, filterPlaceholder, onOpen, compact, maxHeight, maxChildren, emptyState, locale, settings
     )
 
 {-| A tree view for hierarchies: regions and warehouses, folders, product
@@ -76,7 +76,7 @@ in the whole tree.
 Keyboard: `Tab` enters and leaves the nodes. `Up` and `Down` move, `Right`
 opens a closed node and then moves to its first child, `Left` closes an open node
 and then moves to the parent, `Home` and `End` jump to the first and last visible
-node, `PageUp` and `PageDown` move ten nodes, `Enter` calls `onActivate` (without
+node, `PageUp` and `PageDown` move ten nodes, `Enter` calls `onOpen` (without
 it, `Enter` does what `Space` does), `Space` selects (toggles in a `multiSelect`
 tree, checks in a tree with `checkboxes`) and `*` opens all closed nodes on the
 current level. In a `multiSelect` tree `Shift` with `Up`, `Down`, `PageUp`,
@@ -85,7 +85,7 @@ selects every visible node. Typing
 letters jumps to the next visible node whose label starts with them. In the filter
 box, `Down` moves into the tree and `Escape` clears the filter. With the mouse, a
 click selects, the arrow in front of a node opens and closes it, and a double
-click activates (or, without `onActivate`, opens or closes the node).
+click opens the node's detail (or, without `onOpen`, opens or closes the node).
 
 Selection: single by default (a tree that filters something else adds
 `allowEmptySelection`, so that a click on the selected node clears it);
@@ -198,7 +198,7 @@ of the lists you get. The lists are ordered by key, as text.
 
 # Attributes
 
-@docs Attribute, ariaLabel, multiSelect, allowEmptySelection, checkboxes, filterBox, filterPlaceholder, onActivate, compact, maxHeight, maxChildren, emptyState, locale, settings
+@docs Attribute, ariaLabel, multiSelect, allowEmptySelection, checkboxes, filterBox, filterPlaceholder, onOpen, compact, maxHeight, maxChildren, emptyState, locale, settings
 
 -}
 
@@ -1200,7 +1200,7 @@ type alias Config id msg =
     , checkboxes : Bool
     , filterBox : Bool
     , filterPlaceholder : Maybe String
-    , onActivate : Maybe (id -> msg)
+    , onOpen : Maybe (id -> msg)
     , onRetry : Maybe msg
     , onRetryChildren : Maybe (id -> msg)
     , compact : Bool
@@ -1221,7 +1221,7 @@ configure attributes =
         , checkboxes = False
         , filterBox = False
         , filterPlaceholder = Nothing
-        , onActivate = Nothing
+        , onOpen = Nothing
         , onRetry = Nothing
         , onRetryChildren = Nothing
         , compact = False
@@ -1254,7 +1254,7 @@ multiSelect =
     Attribute (\config -> { config | multiSelect = True })
 
 
-{-| A click on the selected node (or `Space`, or `Enter` without `onActivate`) selects
+{-| A click on the selected node (or `Space`, or `Enter` without `onOpen`) selects
 nothing, so the selection can go back to "no node", the normal state of a tree that
 filters something else ("all locations"). Without it a selected node stays selected
 until another is chosen (or `setSelectedIds` with no ids clears it). In a `multiSelect`
@@ -1271,7 +1271,7 @@ allowEmptySelection =
 
 {-| A tri-state checkbox on every node. Checking a parent checks all the leaves
 below it; a parent with some of them checked shows a dash. A click anywhere on a
-row toggles its checkbox, and so do `Space` and (without `onActivate`) `Enter`.
+row toggles its checkbox, and so do `Space` and (without `onOpen`) `Enter`.
 Rows are not highlighted as selected in this mode. Lazy nodes can be checked once
 their children have loaded. A `disabled` node stops the cascade: its own checkbox
 cannot be changed, checking an ancestor leaves it and everything below it as it
@@ -1307,11 +1307,13 @@ filterPlaceholder text =
 
 {-| The message to send, given the node id, when the user presses `Enter` on a
 node or double-clicks it: open the record, navigate. Without it `Enter` selects
-and a double click opens or closes. Nodes that are `disabled` are not activated.
+and a double click opens or closes. Nodes that are `disabled` are not opened.
+It is the same idea as `CardList.onOpen`, `Kanban.onOpen` and
+`NotificationCenter.onOpen`; a plain click only selects.
 -}
-onActivate : (id -> msg) -> Attribute id msg
-onActivate toMsg =
-    Attribute (\config -> { config | onActivate = Just toMsg })
+onOpen : (id -> msg) -> Attribute id msg
+onOpen toMsg =
+    Attribute (\config -> { config | onOpen = Just toMsg })
 
 
 {-| The message sent by the "Try again" button of `viewRemote`: when the top level
@@ -2319,7 +2321,7 @@ viewNode env depth parent index total ((Node n) as node) =
         -- A node that cannot be selected cannot be activated either; it can
         -- still be opened and closed.
         doubleClickMsg =
-            case ( config.onActivate, n.disabled ) of
+            case ( config.onOpen, n.disabled ) of
                 ( Just toApp, False ) ->
                     Just (toApp n.value)
 
@@ -2831,7 +2833,7 @@ keyBindings env nodeId =
             current |> Maybe.map .disabled |> Maybe.withDefault False
 
         activate =
-            case ( env.config.onActivate, isDisabled ) of
+            case ( env.config.onOpen, isDisabled ) of
                 ( Just toApp, False ) ->
                     current |> Maybe.map (\row -> toApp row.value)
 
