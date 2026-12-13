@@ -114,15 +114,15 @@ the request is sent.
 
 The request has the table's `Query` (search, sort, page, page size) and the filter bar's
 `Rule`, and the page as `offset` and `limit`: send them, and answer with `got request result`. With `elm/http` that is
-`Http.expectJson (\result -> OrdersMsg (ServerList.got request (Result.mapError toProblem result))) answerDecoder`
+`Http.expectJson (\result -> OrdersMsg (ServerList.got request (Result.mapError toProblem result))) (answerDecoder orderDecoder)`
 (an `Answer Order`: `{ rows, total }`, the total `Nothing` from a server that does not count);
 the list notes the time of the answer itself. `Answer` is a record alias, so it is its own
 decoder's constructor:
 
-    answerDecoder : Decode.Decoder (ServerList.Answer Order)
-    answerDecoder =
+    answerDecoder : Decode.Decoder row -> Decode.Decoder (ServerList.Answer row)
+    answerDecoder rowDecoder =
         Decode.map2 ServerList.Answer
-            (Decode.field "rows" (Decode.list orderDecoder))
+            (Decode.field "rows" (Decode.list rowDecoder))
             (Decode.maybe (Decode.field "total" Decode.int))
 
 `Decode.maybe` reads a missing `total` as `Nothing`, and a malformed one too; a server
