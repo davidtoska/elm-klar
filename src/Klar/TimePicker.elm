@@ -867,8 +867,8 @@ hint given =
     updateField (Field.setHint given)
 
 
-{-| An error message from your application, shown below the field and announced
-to screen readers: a required time that is missing, or a time that conflicts
+{-| An error message from your application, shown below the field and read
+with it by screen readers: a required time that is missing, or a time that conflicts
 with another field. While the picker has a complaint of its own about the typed
 text ("Invalid time"), that message is shown instead.
 

@@ -257,7 +257,7 @@ error : String -> Attribute msg
 ```
 
 Shows an error message in red under the group and draws the buttons with a red
-border. Screen readers read the message when it appears.
+border. Screen readers read the message with the group (`aria-describedby`); it is not announced on its own.
 
 ### `errorMaybe`
 

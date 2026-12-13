@@ -543,7 +543,7 @@ hint text =
 
 
 {-| Shows an error message under the editor and marks it invalid. Screen readers
-announce the message when it appears. An editor with a `maxLength` shows its own
+read the message with the editor (`aria-describedby`); it is not announced on its own. An editor with a `maxLength` shows its own
 error when the text is too long, unless you give one. To show an error only
 sometimes, use `errorMaybe`.
 -}

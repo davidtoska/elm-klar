@@ -91,7 +91,7 @@ field wrapper ([Klar.Field](Klar.Field.md)) that most Klar inputs are built on, 
 they mean the same in all of them: the wrapper draws the label, the required
 marker, the hint and the error message around the input and connects them for
 screen readers (`for`, `aria-describedby`, `aria-invalid`, `aria-required`). An
-error message is announced when it appears.
+error message is read with the field, not announced on its own.
 
 Every input needs an `id` that is unique on the page, because its label, hint
 and error point at it. If you do not set one, it is made from the label (or,
@@ -231,7 +231,7 @@ error : String -> Attribute msg
 ```
 
 Shows an error message under the field and marks the field invalid (red
-border, `aria-invalid`). Screen readers announce the message when it appears.
+border, `aria-invalid`). Screen readers read the message with the field (`aria-describedby`); it is not announced on its own.
 To show an error only sometimes, use `errorMaybe`.
 
 ### `errorMaybe`

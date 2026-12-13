@@ -330,7 +330,7 @@ error : String -> Attribute msg
 ```
 
 Shows an error message under the field and marks the field invalid (red
-border, `aria-invalid`). Screen readers announce the message when it appears.
+border, `aria-invalid`). Screen readers read the message with the field (`aria-describedby`); it is not announced on its own.
 To show an error only sometimes, use `errorMaybe`.
 
 ### `errorMaybe`

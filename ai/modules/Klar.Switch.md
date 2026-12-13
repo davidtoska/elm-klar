@@ -192,7 +192,7 @@ error : String -> Attribute msg
 Marks the switch invalid (a red outline and `aria-invalid`) and shows the
 message in red under the label (beside the switch when there is no label). The
 message is joined to the switch with `aria-describedby`, and screen readers read
-it when it appears. An empty text counts as no error, so there is never a red
+it with the switch; it is not announced on its own. An empty text counts as no error, so there is never a red
 outline without a message.
 
 ### `errorMaybe`

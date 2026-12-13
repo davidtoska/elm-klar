@@ -511,8 +511,8 @@ A short help text below the field. It is linked to the input with
 error : String -> Attribute msg
 ```
 
-An error message from your application, shown below the field and announced
-to screen readers: a required date that is missing, or a date that conflicts
+An error message from your application, shown below the field and read
+with it by screen readers: a required date that is missing, or a date that conflicts
 with another field. While the picker has a complaint of its own about the typed
 text ("Invalid date"), that message is shown instead.
 

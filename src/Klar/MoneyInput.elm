@@ -110,7 +110,7 @@ surrounding form submit; the Enter that ends an IME composition only picks the
 characters. The input is a text field with a numeric keyboard hint
 (`inputmode="decimal"`, or `numeric` for a currency without decimals; a field that
 `allowNegative` leaves the hint out, because the numeric keypad of a phone has no
-minus key). Errors are announced when they appear.
+minus key). Errors are read with the input, not announced on their own.
 
 The built-in texts (the errors) and the number format follow `locale`.
 
@@ -673,7 +673,7 @@ hint textOfHint =
 
 
 {-| Shows an error message under the field and marks the field invalid (red
-border, `aria-invalid`). Screen readers announce the message when it appears.
+border, `aria-invalid`). Screen readers read the message with the field (`aria-describedby`); it is not announced on its own.
 To show an error only sometimes, use `errorMaybe`. The field's own messages, for text
 that is not an amount and for an amount outside the limits, replace this one until
 they are fixed, so it is the place for rules of your own, such as a business rule or a

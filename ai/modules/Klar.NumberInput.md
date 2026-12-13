@@ -447,7 +447,7 @@ error : String -> Attribute msg
 ```
 
 Shows an error message under the field and marks the field invalid (red
-border, `aria-invalid`). Screen readers announce the message when it appears.
+border, `aria-invalid`). Screen readers read the message with the field (`aria-describedby`); it is not announced on its own.
 To show an error only sometimes, use `errorMaybe`. The field's own messages, for
 text that is not a number and for a number outside `min` and `max`, replace this
 one until they are fixed, so it is the place for rules of your own, such as a

@@ -246,8 +246,8 @@ error : String -> Attribute value msg
 ```
 
 Shows an error message in red under the group and marks it: the empty boxes
-get a red border. Screen readers read the message when it appears and with the
-group afterwards (`aria-describedby`); a plain group has no `aria-invalid`.
+get a red border. Screen readers read the message with the group
+(`aria-describedby`); it is not announced on its own; a plain group has no `aria-invalid`.
 
 ### `errorMaybe`
 

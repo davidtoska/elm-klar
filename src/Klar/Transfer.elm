@@ -1390,8 +1390,8 @@ hint text =
     updateField (Field.setHint text)
 
 
-{-| Shows an error message under the field. The message is announced to screen
-readers when it appears.
+{-| Shows an error message under the field. Screen readers read the message with
+the field (`aria-describedby`); it is not announced on its own.
 -}
 error : String -> Attribute id msg
 error text =

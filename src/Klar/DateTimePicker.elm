@@ -80,7 +80,7 @@ The label, the hint and the error of your application belong to the pair: the
 label sits above both inputs and names the group that holds them, the hint and
 the error below, and both describe the group (`aria-describedby`, with the ids
 `<id>-hint` and `<id>-error` as in [Klar.Field](Klar-Field)). The error is
-announced when it appears, and `required` sets `aria-required` on both inputs.
+read with the inputs, not announced on its own, and `required` sets `aria-required` on both inputs.
 `size`, `locale`, `disabled`, `readOnly` and `clearable` apply to both parts.
 The limits are separate: `min`, `max` and `disabledWhen` restrict the date,
 `minTime` and `maxTime` the time of day, on every date. The built-in text comes

@@ -492,8 +492,8 @@ error : String -> Attribute msg
 ```
 
 Shows an error message under the field and marks the field invalid (red
-border on the drop zone, `aria-invalid`). Screen readers announce the message
-when it appears. To show an error only sometimes, use `errorMaybe`. The
+border on the drop zone, `aria-invalid`). Screen readers read the message
+with the drop zone (`aria-describedby`); it is not announced on its own. To show an error only sometimes, use `errorMaybe`. The
 messages for refused files are shown on the files themselves; this one is for
 what the application knows, such as "Attach at least one file".
 

@@ -233,7 +233,7 @@ error : String -> Attribute value msg
 
 Shows an error message in red under the control and marks it invalid: the
 border turns red and the group gets `aria-invalid`. Screen readers read the
-message when it appears.
+message with the group (`aria-describedby`); it is not announced on its own.
 
 ### `errorMaybe`
 

@@ -221,7 +221,7 @@ error : String -> Attribute value msg
 
 Shows an error message in red under the group and marks it invalid: the
 buttons get a red border and the group gets `aria-invalid`. Screen readers read
-the message when it appears.
+the message with the group (`aria-describedby`); it is not announced on its own.
 
 ### `errorMaybe`
 
