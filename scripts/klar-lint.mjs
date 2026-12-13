@@ -57,12 +57,18 @@ export const RULES = [
 
 // ---- Source reading
 
-// Comments become blanks; lines stay where they are.
+// Comments and the text of triple-quoted strings (example code shown on a page) become
+// blanks; lines stay where they are.
 function stripComments(text) {
   let out = '';
   let depth = 0;
   for (let i = 0; i < text.length; i++) {
-    if (text.startsWith('{-', i)) {
+    if (depth === 0 && text.startsWith('"""', i)) {
+      const end = text.indexOf('"""', i + 3);
+      const stop = end === -1 ? text.length : end + 3;
+      out += '""""""'.slice(0, 3) + text.slice(i + 3, Math.max(i + 3, stop - 3)).replace(/[^\n]/g, ' ') + '"""';
+      i = stop - 1;
+    } else if (text.startsWith('{-', i)) {
       depth++;
       i++;
     } else if (depth > 0 && text.startsWith('-}', i)) {

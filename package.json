@@ -14,7 +14,7 @@
     "check:api": "node scripts/check-api.mjs",
     "check:rules": "node scripts/check-rules.mjs --strict",
     "check:live-regions": "node scripts/check-live-regions.mjs --self-test && node scripts/check-live-regions.mjs --strict --baseline scripts/live-regions-baseline.txt",
-    "lint:apps": "node scripts/klar-lint.mjs --self-test && node scripts/klar-lint.mjs apps/kitchen-sink/src && node scripts/klar-lint.mjs apps/realworld/src && node scripts/klar-lint.mjs apps/harbor/src && node scripts/klar-lint.mjs apps/calendar/src",
+    "lint:apps": "node scripts/klar-lint.mjs --self-test && node scripts/klar-lint.mjs apps/kitchen-sink/src && node scripts/klar-lint.mjs apps/realworld/src && node scripts/klar-lint.mjs apps/harbor/src && node scripts/klar-lint.mjs apps/calendar/src && node scripts/klar-lint.mjs website/src",
     "check:format": "elm-format --validate src/ tests/ website/src/ website/tests/ apps/calendar/src/ apps/calendar/tests/ apps/kitchen-sink/src/ apps/realworld/src/ apps/harbor/src/",
     "check:text": "node scripts/check-text.mjs",
     "check:icons": "node scripts/check-icons.mjs",
