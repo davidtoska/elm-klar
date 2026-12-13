@@ -23,7 +23,6 @@ klar-inline-edit--saving
 klar-inline-edit__failure-text
 klar-input__prefix
 klar-json__row--more
-klar-list-item--accent
 klar-list-state
 klar-number
 klar-page-start
@@ -60,8 +59,6 @@ klar-tree__filter
 # Write the rule, then delete the line.
 klar-alert--info
 klar-alert--primary
-klar-check--lg
-klar-check--sm
 klar-confirm__icon--info
 klar-confirm__icon--primary
 klar-confirm__icon--success
