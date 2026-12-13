@@ -1,0 +1,48 @@
+{
+  "about": "Registry of the applications under apps/. scripts/apps/run.mjs reads it for build:apps, lint:apps, format, check:format, verify:apps, the app part of test:browser and the CI install step. A new app adds one entry here and touches nothing else outside apps/.",
+  "fields": {
+    "name": "the directory name under apps/",
+    "elm": "entry module and build output, relative to the app directory",
+    "format": "Elm directories elm-format covers, relative to the app directory",
+    "lint": "Elm source directories klar-lint checks, relative to the app directory",
+    "verify": "npm script in the app's package.json that verify:apps runs (omit for none)",
+    "npmCi": "true when CI must run npm ci in the app (it has dev dependencies)",
+    "browserTests": "browser test files, relative to the repository root, that test:browser runs"
+  },
+  "apps": [
+    {
+      "name": "calendar",
+      "elm": { "entry": "src/Main.elm", "output": "main.js" },
+      "format": ["src", "tests"],
+      "lint": ["src"],
+      "browserTests": [
+        "scripts/calendar-browser.test.mjs",
+        "scripts/workplace-browser.test.mjs",
+        "scripts/connections-browser.test.mjs"
+      ]
+    },
+    {
+      "name": "kitchen-sink",
+      "elm": { "entry": "src/Main.elm", "output": "public/main.js" },
+      "format": ["src"],
+      "lint": ["src"],
+      "verify": "verify",
+      "npmCi": true
+    },
+    {
+      "name": "realworld",
+      "elm": { "entry": "src/Main.elm", "output": "public/main.js" },
+      "format": ["src"],
+      "lint": ["src"],
+      "verify": "verify",
+      "npmCi": true
+    },
+    {
+      "name": "harbor",
+      "elm": { "entry": "src/Main.elm", "output": "public/main.js" },
+      "format": ["src"],
+      "lint": ["src"],
+      "verify": "verify"
+    }
+  ]
+}

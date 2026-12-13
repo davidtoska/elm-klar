@@ -18,18 +18,14 @@ jobs:
 
       # elm, elm-test and elm-format are pinned in package.json
       - run: npm ci
-      - run: npm --prefix apps/kitchen-sink ci
-      - run: npm --prefix apps/realworld ci
+      # each app in apps/apps.json marked npmCi
+      - run: node scripts/apps/run.mjs install
       - run: npx --prefix apps/kitchen-sink playwright install --with-deps chromium
 
       - uses: actions/setup-go@v5
         with:
           go-version-file: apps/calendar/go.mod
-          cache-dependency-path: |
-            apps/calendar/go.sum
-            apps/kitchen-sink/go.sum
-            apps/realworld/go.sum
-            apps/harbor/go.sum
+          cache-dependency-path: apps/*/go.sum
 
       - name: Cache Elm packages
         uses: actions/cache@v4

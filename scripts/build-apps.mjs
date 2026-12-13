@@ -1,9 +1,7 @@
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+// Builds every application listed in apps/apps.json (scripts/serve-website.mjs calls this).
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-for (const [app, output] of [['calendar', 'main.js'], ['kitchen-sink', 'public/main.js'], ['realworld', 'public/main.js'], ['harbor', 'public/main.js']]) {
-  const result = spawnSync(`elm make src/Main.elm --optimize --output=${output}`, { cwd: path.join(root, 'apps', app), stdio: 'inherit', shell: true, windowsHide: true });
-  if (result.status !== 0) process.exit(result.status ?? 1);
-}
+const runner = fileURLToPath(new URL('./apps/run.mjs', import.meta.url));
+const result = spawnSync(process.execPath, [runner, 'build'], { stdio: 'inherit', windowsHide: true });
+process.exitCode = result.status ?? 1;

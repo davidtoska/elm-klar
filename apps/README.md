@@ -63,3 +63,12 @@ These are reference consumers for further product development, not a claim that
 every former simulated business workflow has a production implementation. The
 apps' READMEs and Kitchen Sink's coverage file describe the verified boundaries.
 Keep new applications few and substantial, and use Elm/Go/SQLite.
+
+## Adding an application
+
+Every application is listed in [`apps.json`](apps.json): its Elm entry and output, the
+Elm directories `elm-format` and `klar-lint` cover, the npm script `verify:apps` runs, whether
+CI installs its npm tools, and the browser tests `test:browser` runs. `build:apps`,
+`lint:apps`, `format`, `check:format`, `verify:apps`, `test:browser` and CI all read it
+through `scripts/apps/run.mjs`, so a new application adds one entry there and changes
+nothing else outside `apps/`.
