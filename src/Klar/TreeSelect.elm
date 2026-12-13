@@ -294,6 +294,10 @@ type alias Cache id =
     , derivedFor : Set String
     , derived : Cover.Derived
     , rows : Index.Rows id
+
+    -- what the rows were worked out for (with the same index and filter);
+    -- Nothing when they must be worked out again
+    , rowsFor : Maybe { expanded : Set String, flips : Set String }
     }
 
 
@@ -561,7 +565,8 @@ forgetWaiting cache =
         rows =
             cache.rows
     in
-    { cache | rows = { rows | waiting = [] } }
+    -- the rows are worked out again at the next refresh, which finds them waiting
+    { cache | rows = { rows | waiting = [] }, rowsFor = Nothing }
 
 
 {-| Closes the popup, forgets the search text, and gives focus back to the field
@@ -704,7 +709,8 @@ refreshWith nodes_ data0 =
                         ( cache.filterOf, cache.filter )
 
                     else
-                        ( data.query, Index.filter data.query index )
+                        -- typing more narrows the earlier matches
+                        ( data.query, Index.narrow cache.filter data.query index )
 
                 Nothing ->
                     ( data.query, Index.filter data.query index )
@@ -721,8 +727,24 @@ refreshWith nodes_ data0 =
                 Nothing ->
                     ( data.cover, Cover.derive index data.cover )
 
+        rowsFor =
+            { expanded = data.expanded, flips = data.flips }
+
+        -- the rows of a large tree are worth keeping between messages that change
+        -- nothing they are made of (the highlight, the pointer, a letter more that
+        -- keeps every match: `Index.narrow` then keeps the very same sets, which
+        -- compare at once)
         rows =
-            Index.rows { expanded = data.expanded, flips = data.flips, filter = filter } index
+            case reusable of
+                Just cache ->
+                    if Maybe.map setsOf cache.filter == Maybe.map setsOf filter && cache.rowsFor == Just rowsFor then
+                        cache.rows
+
+                    else
+                        Index.rows { expanded = data.expanded, flips = data.flips, filter = filter } index
+
+                Nothing ->
+                    Index.rows { expanded = data.expanded, flips = data.flips, filter = filter } index
 
         labelled =
             rememberLabels index data
@@ -737,6 +759,7 @@ refreshWith nodes_ data0 =
                 , derivedFor = derivedFor
                 , derived = derived
                 , rows = rows
+                , rowsFor = Just rowsFor
                 }
     }
 
@@ -1837,6 +1860,13 @@ refreshFor nodes_ data =
 
         Nothing ->
             refreshWith nodes_ data
+
+
+{-| What the rows are made of in a filter (its words are not).
+-}
+setsOf : Index.Filter -> ( Set String, Set String )
+setsOf f =
+    ( f.matched, f.forced )
 
 
 {-| As `refreshFor`, when it is known whether the cache is for these nodes.

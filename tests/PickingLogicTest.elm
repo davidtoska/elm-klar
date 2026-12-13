@@ -386,11 +386,63 @@ filterTests =
                         in
                         f.matched
                             |> Set.toList
-                            |> List.all (\key -> Dict.member key shown.positions)
+                            |> List.all (\key -> Index.rowIndex key shown /= Nothing)
                             |> Expect.equal True
 
                     Nothing ->
                         Expect.pass
+        , fuzz2 Trees.specFuzzer (Fuzz.intRange 0 30) "typing more narrows to the same filter as filtering anew" <|
+            \spec which ->
+                let
+                    tree =
+                        Trees.indexOf spec
+
+                    steps =
+                        [ "n", "no", "node", "node " ++ String.fromInt which, "node " ++ String.fromInt which ++ "0" ]
+
+                    narrowed =
+                        List.foldl
+                            (\text ( before, acc ) ->
+                                let
+                                    f =
+                                        Index.narrow before text tree
+                                in
+                                ( f, f :: acc )
+                            )
+                            ( Nothing, [] )
+                            steps
+                            |> Tuple.second
+                            |> List.reverse
+
+                    fresh =
+                        List.map (\text -> Index.filter text tree) steps
+                in
+                Expect.equal (List.map (Maybe.map (\f -> ( f.matched, f.forced, f.visible ))) fresh)
+                    (List.map (Maybe.map (\f -> ( f.matched, f.forced, f.visible ))) narrowed)
+        , test "a text that is not more of the earlier one filters anew" <|
+            \_ ->
+                Expect.equal (matchedBy "bergen" index)
+                    (Index.narrow (Index.filter "oslo" index) "bergen" index |> Maybe.map (.matched >> Set.toList) |> Maybe.withDefault [])
+        , fuzz Trees.specFuzzer "every row of a node is found by its key" <|
+            \spec ->
+                let
+                    tree =
+                        Trees.indexOf spec
+
+                    shown =
+                        Index.rows { expanded = Set.fromList (Index.ancestors "x" tree ++ List.map Tuple.first (Dict.toList tree.entries)), flips = Set.empty, filter = Nothing } tree
+                in
+                List.range 0 (Array.length shown.rows - 1)
+                    |> List.all
+                        (\i ->
+                            case Index.rowAt i shown of
+                                Just (NodeRow item) ->
+                                    Index.rowIndex item.entry.key shown == Just i
+
+                                _ ->
+                                    True
+                        )
+                    |> Expect.equal True
         , fuzz Trees.specFuzzer "the ancestors of a match are always visible" <|
             \spec ->
                 let

@@ -20,6 +20,7 @@ module Klar.Picking.Index exposing
     , labelPath
     , lastRow
     , matches
+    , narrow
     , nextRow
     , parentRow
     , pathTo
@@ -410,12 +411,52 @@ matches queryWords haystack =
 ancestors. `Nothing` for a text without words: nothing is filtered.
 -}
 filter : String -> Index id -> Maybe Filter
-filter text index =
-    case words text of
-        [] ->
+filter =
+    narrow Nothing
+
+
+{-| The filter for a new text, from the filter of the text before it. When every
+word of the earlier text is inside a word of the new one (the user typed more),
+only the earlier matches can still match: they are the only ones looked at, and
+when all of them still match the sets are kept as they are. A broad text over
+100 000 nodes is then one pass over the matches and no new sets.
+-}
+narrow : Maybe Filter -> String -> Index id -> Maybe Filter
+narrow previous text index =
+    case ( words text, previous ) of
+        ( [], _ ) ->
             Nothing
 
-        queryWords ->
+        ( queryWords, Just before ) ->
+            if List.all (\old -> List.any (\new -> String.contains old new) queryWords) before.words then
+                let
+                    dropped =
+                        Set.foldl
+                            (\key gone ->
+                                case get key index of
+                                    Just entry ->
+                                        if matches queryWords entry.haystack then
+                                            gone
+
+                                        else
+                                            key :: gone
+
+                                    Nothing ->
+                                        key :: gone
+                            )
+                            []
+                            before.matched
+                in
+                if List.isEmpty dropped then
+                    Just { before | words = queryWords }
+
+                else
+                    Just (withAncestors index queryWords (List.foldl Set.remove before.matched dropped))
+
+            else
+                narrow Nothing text index
+
+        ( queryWords, Nothing ) ->
             let
                 matched =
                     Dict.foldl
@@ -428,16 +469,23 @@ filter text index =
                         )
                         Set.empty
                         index.entries
-
-                forced =
-                    Set.foldl (\key found -> addAncestors key index found) Set.empty matched
             in
-            Just
-                { words = queryWords
-                , matched = matched
-                , forced = forced
-                , visible = Set.union matched forced
-                }
+            Just (withAncestors index queryWords matched)
+
+
+{-| A filter of these matches, with the ancestors that lead to them.
+-}
+withAncestors : Index id -> List String -> Set String -> Filter
+withAncestors index queryWords matched =
+    let
+        forced =
+            Set.foldl (\key found -> addAncestors key index found) Set.empty matched
+    in
+    { words = queryWords
+    , matched = matched
+    , forced = forced
+    , visible = Set.union matched forced
+    }
 
 
 {-| Adds the ancestors of a key, stopping at one that is already in the set (its
@@ -502,12 +550,13 @@ type alias Stale =
 
 
 {-| The rows on screen. `failures` has the row of the failure or the old-data
-marker under a node, by the node's key; `waiting` the keys of the open nodes whose
+marker under a node, by the node's key (a row of a node is found by its place in
+the document order, see `rowIndex`); `waiting` the keys of the open nodes whose
 children are `NotAsked` (in the order of the rows).
 -}
 type alias Rows id =
     { rows : Array (Row id)
-    , positions : Dict String Int
+    , index : Index id
     , failures : Dict String Int
     , waiting : List String
     , shown : Int
@@ -561,53 +610,35 @@ rows view index =
         ordered =
             List.reverse reversed
 
-        positions =
-            ordered
-                |> List.indexedMap Tuple.pair
-                |> List.foldl
-                    (\( i, row ) dict ->
-                        case row of
-                            NodeRow r ->
-                                Dict.insert r.entry.key i dict
+        -- one pass: the failure rows by their node, the open lazy nodes that wait,
+        -- and how many nodes are on screen (a Dict of every row would cost more than
+        -- the rows themselves at 100 000 nodes)
+        ( failures, waitingReversed, shown ) =
+            List.foldl
+                (\row ( i, ( fails, waits, nodes ) ) ->
+                    ( i + 1
+                    , case row of
+                        NodeRow _ ->
+                            ( fails, waits, nodes + 1 )
 
-                            _ ->
-                                dict
+                        FailedRow r ->
+                            ( Dict.insert r.parent i fails, waits, nodes )
+
+                        StaleRow r ->
+                            ( Dict.insert r.parent i fails, waits, nodes )
+
+                        LoadingRow r ->
+                            case get r.parent index |> Maybe.map .kids of
+                                Just Unloaded ->
+                                    ( fails, r.parent :: waits, nodes )
+
+                                _ ->
+                                    ( fails, waits, nodes )
                     )
-                    Dict.empty
-
-        failures =
-            ordered
-                |> List.indexedMap Tuple.pair
-                |> List.foldl
-                    (\( i, row ) dict ->
-                        case row of
-                            FailedRow r ->
-                                Dict.insert r.parent i dict
-
-                            StaleRow r ->
-                                Dict.insert r.parent i dict
-
-                            _ ->
-                                dict
-                    )
-                    Dict.empty
-
-        waiting =
-            ordered
-                |> List.filterMap
-                    (\row ->
-                        case row of
-                            LoadingRow r ->
-                                case get r.parent index |> Maybe.map .kids of
-                                    Just Unloaded ->
-                                        Just r.parent
-
-                                    _ ->
-                                        Nothing
-
-                            _ ->
-                                Nothing
-                    )
+                )
+                ( 0, ( Dict.empty, [], 0 ) )
+                ordered
+                |> Tuple.second
 
         matchCount =
             case view.filter of
@@ -618,10 +649,10 @@ rows view index =
                     size index
     in
     { rows = Array.fromList ordered
-    , positions = positions
+    , index = index
     , failures = failures
-    , waiting = waiting
-    , shown = Dict.size positions
+    , waiting = List.reverse waitingReversed
+    , shown = shown
     , matchCount = matchCount
     , total = size index
     , filtering = view.filter /= Nothing
@@ -725,9 +756,80 @@ rowAt i r =
     Array.get i r.rows
 
 
+{-| The row of a node, when it is on screen. The rows are in the document order,
+so the row is found by halving: a row under a node (loading, failed, old) comes
+right after the node and before its children.
+-}
 rowIndex : String -> Rows id -> Maybe Int
 rowIndex key r =
-    Dict.get key r.positions
+    case get key r.index of
+        Just entry ->
+            search r (toFloat entry.position) 0 (Array.length r.rows - 1)
+                |> Maybe.andThen
+                    (\i ->
+                        case Array.get i r.rows of
+                            Just (NodeRow item) ->
+                                if item.entry.key == key then
+                                    Just i
+
+                                else
+                                    Nothing
+
+                            _ ->
+                                Nothing
+                    )
+
+        Nothing ->
+            Nothing
+
+
+search : Rows id -> Float -> Int -> Int -> Maybe Int
+search r target low high =
+    if low > high then
+        Nothing
+
+    else
+        let
+            mid =
+                (low + high) // 2
+        in
+        case Array.get mid r.rows |> Maybe.andThen (placeOf r) of
+            Just place ->
+                if place == target then
+                    Just mid
+
+                else if place < target then
+                    search r target (mid + 1) high
+
+                else
+                    search r target low (mid - 1)
+
+            Nothing ->
+                Nothing
+
+
+{-| The place of a row in the document order: a node's position, and for a row
+under a node half a step after it.
+-}
+placeOf : Rows id -> Row id -> Maybe Float
+placeOf r row =
+    case row of
+        NodeRow item ->
+            Just (toFloat item.entry.position)
+
+        LoadingRow { parent } ->
+            under r parent
+
+        FailedRow { parent } ->
+            under r parent
+
+        StaleRow { parent } ->
+            under r parent
+
+
+under : Rows id -> String -> Maybe Float
+under r parent =
+    get parent r.index |> Maybe.map (\entry -> toFloat entry.position + 0.5)
 
 
 {-| The row of the failure under a node, when it is on screen.
