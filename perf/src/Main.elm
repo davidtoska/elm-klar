@@ -1,0 +1,273 @@
+module Main exposing (main)
+
+{-| T301: one app, the component is chosen by the flag `case`.
+Cases: table, table-virtual, tree-top, tree-all, select, multiselect, treeselect.
+-}
+
+import Array
+import Browser
+import Html exposing (Html)
+import Html.Lazy
+import Klar
+import Klar.Ids as Ids
+import Klar.Locale as Locale
+import Klar.MultiSelect as MultiSelect
+import Klar.Picking as Picking
+import Klar.Remote as Remote
+import Klar.Select as Select
+import Klar.Table as Table
+import Klar.Tree as Tree
+import Klar.TreeSelect as TreeSelect
+
+
+type alias Order =
+    { id : String, customer : String, city : String, items : Int, amount : Int }
+
+
+type alias Flags =
+    { case_ : String, n : Int }
+
+
+type Model
+    = TableM Bool (Table.Rows Order) (Table.State String)
+    | TreeM (Tree.State String) (List (Tree.Node String))
+    | SelectM (List (Select.Option String)) (Select.State String)
+    | MultiM (List (Select.Option String)) (MultiSelect.State String)
+    | TreeSelectM (List (Picking.Node String)) (TreeSelect.State TreeSelect.Single String)
+
+
+type Msg
+    = TableMsg Table.Msg
+    | TreeMsg Tree.Msg
+    | SelectMsg (Select.Msg String)
+    | MultiMsg (MultiSelect.Msg String)
+    | TreeSelectMsg (TreeSelect.Msg String)
+
+
+cities : Array.Array String
+cities =
+    Array.fromList [ "Oslo", "Bergen", "Trondheim", "Stavanger", "Tromso", "Drammen", "Kristiansand" ]
+
+
+makeOrder : Int -> Order
+makeOrder i =
+    { id = "ord-" ++ String.fromInt i
+    , customer = "Customer " ++ String.fromInt (modBy 9973 (i * 7919))
+    , city = Array.get (modBy 7 i) cities |> Maybe.withDefault "Oslo"
+    , items = modBy 50 (i * 31) + 1
+    , amount = modBy 100000 (i * 7)
+    }
+
+
+columns : List (Table.Column Order Msg)
+columns =
+    [ Table.text (Table.columnId "id") "Order" .id [ Table.pinned ]
+    , Table.text (Table.columnId "customer") "Customer" .customer []
+    , Table.text (Table.columnId "city") "City" .city []
+    , Table.int (Table.columnId "items") "Items" .items [ Table.footerSum ]
+    , Table.int (Table.columnId "amount") "Amount" .amount [ Table.footerSum ]
+    ]
+
+
+options : Int -> List (Select.Option String)
+options n =
+    List.range 0 (n - 1)
+        |> List.map (\i -> Select.option ("o" ++ String.fromInt i) ("Option " ++ String.fromInt i ++ " item"))
+
+
+{-| 100 roots x 10 groups x (n / 1000) leaves.
+-}
+treeNodes : Int -> List (Tree.Node String)
+treeNodes n =
+    let
+        per =
+            max 1 (n // 1000)
+    in
+    List.range 0 99
+        |> List.map
+            (\r ->
+                Tree.branch Ids.string
+                    ("r" ++ String.fromInt r)
+                    ("Region " ++ String.fromInt r)
+                    (List.range 0 9
+                        |> List.map
+                            (\g ->
+                                let
+                                    gid =
+                                        "r" ++ String.fromInt r ++ "g" ++ String.fromInt g
+                                in
+                                Tree.branch Ids.string
+                                    gid
+                                    ("Group " ++ String.fromInt r ++ "." ++ String.fromInt g)
+                                    (List.range 0 (per - 1)
+                                        |> List.map
+                                            (\l ->
+                                                Tree.leaf Ids.string
+                                                    (gid ++ "l" ++ String.fromInt l)
+                                                    ("Leaf " ++ String.fromInt r ++ "." ++ String.fromInt g ++ "." ++ String.fromInt l)
+                                            )
+                                    )
+                            )
+                    )
+            )
+
+
+pickingNodes : Int -> List (Picking.Node String)
+pickingNodes n =
+    let
+        per =
+            max 1 (n // 1000)
+    in
+    List.range 0 99
+        |> List.map
+            (\r ->
+                Picking.branch Ids.string
+                    ("r" ++ String.fromInt r)
+                    ("Region " ++ String.fromInt r)
+                    (List.range 0 9
+                        |> List.map
+                            (\g ->
+                                let
+                                    gid =
+                                        "r" ++ String.fromInt r ++ "g" ++ String.fromInt g
+                                in
+                                Picking.branch Ids.string
+                                    gid
+                                    ("Group " ++ String.fromInt r ++ "." ++ String.fromInt g)
+                                    (List.range 0 (per - 1)
+                                        |> List.map
+                                            (\l ->
+                                                Picking.leaf Ids.string
+                                                    (gid ++ "l" ++ String.fromInt l)
+                                                    ("Leaf " ++ String.fromInt r ++ "." ++ String.fromInt g ++ "." ++ String.fromInt l)
+                                            )
+                                    )
+                            )
+                    )
+            )
+
+
+init : Flags -> ( Model, Cmd Msg )
+init flags =
+    case flags.case_ of
+        "table" ->
+            ( TableM False (Table.prepareRows Locale.default columns (Array.initialize flags.n makeOrder)) (Table.init "t"), Cmd.none )
+
+        "table-virtual" ->
+            ( TableM True (Table.prepareRows Locale.default columns (Array.initialize flags.n makeOrder)) (Table.init "t"), Cmd.none )
+
+        "tree-top" ->
+            let
+                nodes =
+                    treeNodes flags.n
+            in
+            ( TreeM (Tree.init "tr" |> Tree.setExpandedIds Ids.string (List.range 0 99 |> List.map (\r -> "r" ++ String.fromInt r))) nodes, Cmd.none )
+
+        "tree-all" ->
+            let
+                nodes =
+                    treeNodes flags.n
+            in
+            ( TreeM (Tree.init "tr" |> Tree.expandAll nodes) nodes, Cmd.none )
+
+        "select" ->
+            ( SelectM (options flags.n) (Select.init "s"), Cmd.none )
+
+        "multiselect" ->
+            ( MultiM (options flags.n) (MultiSelect.init "m"), Cmd.none )
+
+        _ ->
+            ( TreeSelectM (pickingNodes flags.n) (TreeSelect.init "ts" TreeSelect.single), Cmd.none )
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case ( msg, model ) of
+        ( TableMsg m, TableM v r s ) ->
+            let
+                ( s2, c ) =
+                    Table.update m s
+            in
+            ( TableM v r s2, Cmd.map TableMsg c )
+
+        ( TreeMsg m, TreeM s n ) ->
+            let
+                ( s2, c ) =
+                    Tree.update m s
+            in
+            ( TreeM s2 n, Cmd.map TreeMsg c )
+
+        ( SelectMsg m, SelectM o s ) ->
+            let
+                ( s2, c ) =
+                    Select.update m s
+            in
+            ( SelectM o s2, Cmd.map SelectMsg c )
+
+        ( MultiMsg m, MultiM o s ) ->
+            let
+                ( s2, c ) =
+                    MultiSelect.update m s
+            in
+            ( MultiM o s2, Cmd.map MultiMsg c )
+
+        ( TreeSelectMsg m, TreeSelectM o s ) ->
+            let
+                ( s2, c ) =
+                    TreeSelect.update m s
+            in
+            ( TreeSelectM o s2, Cmd.map TreeSelectMsg c )
+
+        _ ->
+            ( model, Cmd.none )
+
+
+treeView : Tree.State String -> List (Tree.Node String) -> Html Msg
+treeView state nodes =
+    Tree.view TreeMsg [ Tree.ariaLabel "Tree", Tree.filterBox, Tree.maxHeight 480 ] state nodes
+
+
+view : Model -> Html Msg
+view model =
+    Html.div []
+        [ Klar.stylesheet
+        , case model of
+            TableM virtual rows state ->
+                Table.view TableMsg
+                    ([ Table.columns columns
+                     , Table.remotePrepared (Remote.Loaded rows)
+                     , Table.rowId Ids.string .id
+                     , Table.ariaLabel "Orders"
+                     , Table.searchable
+                     ]
+                        ++ (if virtual then
+                                [ Table.virtual ]
+
+                            else
+                                []
+                           )
+                    )
+                    state
+
+            TreeM state nodes ->
+                Html.Lazy.lazy2 treeView state nodes
+
+            SelectM o state ->
+                Select.view SelectMsg [ Select.label "Pick", Select.options o ] state
+
+            MultiM o state ->
+                MultiSelect.view MultiMsg [ MultiSelect.label "Pick", MultiSelect.options o ] state
+
+            TreeSelectM nodes state ->
+                TreeSelect.view TreeSelectMsg [ TreeSelect.label "Pick", TreeSelect.nodes nodes ] state
+        ]
+
+
+main : Program { case_ : String, n : Int } Model Msg
+main =
+    Browser.element
+        { init = init
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.none
+        }

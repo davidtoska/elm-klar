@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>T301</title></head>
+<body>
+<div id="host"><div id="app"></div></div>
+<script src="build/main.js"></script>
+<script>
+  var q = new URLSearchParams(location.search);
+  window.__t0 = performance.now();
+  Elm.Main.init({ node: document.getElementById('app'), flags: { case_: q.get('case') || 'table', n: parseInt(q.get('n') || '100000', 10) } });
+  window.__t1 = performance.now();
+  window.__firstRender = new Promise(function (res) {
+    requestAnimationFrame(function () { requestAnimationFrame(function () { res(performance.now() - window.__t0); }); });
+  });
+</script>
+</body>
+</html>
