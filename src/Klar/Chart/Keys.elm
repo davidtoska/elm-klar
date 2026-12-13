@@ -39,6 +39,10 @@ The arrow keys move in the browser's radio order: Right and Down go to the next 
 in document order, Left and Up to the previous one, and in a right-to-left page the
 browser swaps Left and Right as it does for any radio group. They wrap from the last
 category to the first, and Home and End do not move (a radio group has no such keys).
+A heat map's cells are one line too, row by row: Up and Down move one cell, not one
+row. Moving by a row (the WAI-ARIA grid pattern) needs a focus `Cmd` on each arrow key,
+which a stateless view cannot send, and the library has no JavaScript to do it in the
+page; a keydown decoder can only read the event, never focus another radio.
 
 The `name` of a plot's group is the chart's `id` when it has one, otherwise a hash of
 its title, label, kind, count and all of its tooltips: two charts with exactly the

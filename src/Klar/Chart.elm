@@ -88,7 +88,11 @@ every legend item of a donut) is also a button that can be clicked.
 **Keyboard.** A line, bar, combo, scatter or heat map chart with two categories
 (points, cells) or more is one Tab stop. The arrow keys walk its categories from
 left to right (a scatter's points in the order given, series by series; a heat
-map's cells row by row) and wrap from the last to the first. The category under
+map's cells row by row) and wrap from the last to the first. In a heat map Up and
+Down also move one cell, not one row: the keys are the browser's own, which walk a
+line, and a stateless chart cannot move focus by a row. A screen reader user who
+wants to go up and down a column has the hidden data table, which their table keys
+walk in two dimensions. The category under
 the keyboard is drawn as on hover, with its tooltip, and a screen reader reads its
 values ("Mar. Revenue: 12. Cost: 8, 3 of 12"). Enter or Space sends `onSelect` for
 it; the arrow keys never do. The legend buttons of a donut with `onSelect` work the
