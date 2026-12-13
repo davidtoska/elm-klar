@@ -278,4 +278,41 @@ suite =
                     |> Event.toResult
                     |> Result.map (\msg -> (\(State model) -> model.activeRow) (Tuple.first (Update.update msg start)))
                     |> Expect.equal (Ok 2)
+        , test "with a column footer, a group row shows its own sum under the column" <|
+            \_ ->
+                let
+                    withItems =
+                        View.view identity
+                            [ Config.columns
+                                [ Columns.text (ColumnId "id") "Order" .id []
+                                , Columns.text (ColumnId "status") "Status" .status []
+                                , Columns.int (ColumnId "items")
+                                    "Items"
+                                    (\order ->
+                                        String.length order.id
+                                            + (if order.id == "o3" then
+                                                5
+
+                                               else
+                                                0
+                                              )
+                                    )
+                                    [ Columns.footerSum ]
+                                ]
+                            , Config.remote (Remote.Loaded orders)
+                            , Config.rowId Ids.string .id
+                            , Config.ariaLabel "Orders"
+                            , Config.groupBy (ColumnId "status")
+                            ]
+                            start
+                            |> Query.fromHtml
+                            |> Query.findAll [ S.class "klar-table__group-row" ]
+                in
+                -- # Late (o4: 2), # Open (o1: 2, o3: 7), # Shipped (o2: 2)
+                Expect.all
+                    [ \_ -> withItems |> Query.index 1 |> Query.find [ S.class "klar-table__group-aggregate" ] |> Query.has [ S.text "9" ]
+                    , \_ -> withItems |> Query.index 1 |> Query.find [ S.class "klar-table__group" ] |> Query.has [ S.attribute (Attr.colspan 2), S.text "Open" ]
+                    , \_ -> withItems |> Query.index 0 |> Query.find [ S.class "klar-table__group-aggregate" ] |> Query.has [ S.text "2" ]
+                    ]
+                    ()
         ]

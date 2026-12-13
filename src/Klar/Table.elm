@@ -2168,7 +2168,9 @@ page that starts inside a group shows its group row again. The pagination and th
 group row is at level 1 and says whether it is expanded, its rows are at level 2,
 and ArrowRight, ArrowLeft, Enter and Space open and collapse the focused group; ArrowLeft
 on a row of a group goes to the row of its group.
-Which groups are collapsed is kept in the `State`.
+A column with a footer (`footerSum`, `footerAverage` and the others) shows the same
+aggregate for the rows of each group on its group row. Which groups are collapsed
+is kept in the `State`.
 
 Client mode only (without `server`); a table in server mode ignores it. Works with
 `virtual`.

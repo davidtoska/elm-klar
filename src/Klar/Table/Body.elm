@@ -24,7 +24,9 @@ import Klar.Search as Search
 import Klar.Settings as Settings
 import Klar.Skeleton as Skeleton
 import Klar.Table.Blocks exposing (Slot(..))
+import Klar.Table.ColumnLogic exposing (hasFooter)
 import Klar.Table.DomIds exposing (detailDomId, rowDomId, scrollDomId)
+import Klar.Table.Footer exposing (footerContent)
 import Klar.Table.Identity exposing (isJust)
 import Klar.Table.Keyboard exposing (groupRowKeys, ignoreControls, rangeMsg, rowContextMenu, rowKeys, startsOnControl)
 import Klar.Table.Layout exposing (dataCellClasses, gridPart, isFiltered, isTreegrid, pinLeft, pinStyle, selectWidth, systemCells, systemPinStyle)
@@ -322,11 +324,8 @@ viewGroupRow ctx index group =
         , Event.preventDefaultOn "keydown" (groupRowKeys ctx index domId (not group.collapsed) toggle)
         , Event.on "click" (ignoreControls toggle)
         ]
-        [ Html.td
-            [ Internal.cls [ "klar-table__td", "klar-table__group" ]
-            , gridPart ctx "gridcell"
-            , Attr.colspan ctx.colCount
-            ]
+        (groupCells ctx
+            group.key
             [ Html.div [ Internal.cls [ "klar-table__group-inner" ] ]
                 [ Html.button
                     [ Internal.cls [ "klar-table__group-toggle" ]
@@ -346,8 +345,81 @@ viewGroupRow ctx index group =
                 , Html.span [ Internal.cls [ "klar-table__group-count" ] ] [ Html.text (ctx.t.groupRows group.count) ]
                 ]
             ]
-        ]
+        )
     )
+
+
+{-| The cells of a group row. Without column footers one cell across the row.
+With them, the aggregates of the footers stand under their columns for the rows
+of the group (as the footer of the table does for all the rows), and the name of
+the group spans the columns before the first one with a footer, at least one.
+-}
+groupCells : Ctx row msg -> String -> List (Html msg) -> List (Html msg)
+groupCells ctx key title =
+    let
+        nameCell span =
+            Html.td
+                [ Internal.cls [ "klar-table__td", "klar-table__group" ]
+                , gridPart ctx "gridcell"
+                , Attr.colspan span
+                ]
+                title
+    in
+    if List.any hasFooter ctx.visible then
+        let
+            leading =
+                max 1 (List.length (takeWhileNoFooter ctx.visible))
+
+            system =
+                List.length (systemCells ctx (\_ -> []))
+
+            -- the rows of the group alone: no totals kept for all the rows
+            data =
+                ctx.data
+
+            groupCtx =
+                { ctx | data = { data | totals = \_ -> Nothing, moneyTotals = \_ -> Nothing } }
+
+            rows () =
+                ctx.data.groupRows key
+
+            aggregateCell index col =
+                Html.td [ Internal.cls (dataCellClasses ctx index col), pinStyle ctx index, gridPart ctx "gridcell" ]
+                    [ Html.div [ Internal.cls [ "klar-table__cell", "klar-table__group-aggregate" ] ]
+                        (if hasFooter col then
+                            footerContent groupCtx rows index col
+
+                         else
+                            []
+                        )
+                    ]
+        in
+        List.concat
+            [ [ nameCell (system + leading) ]
+            , List.indexedMap aggregateCell ctx.visible |> List.drop leading
+            , if ctx.hasMenu then
+                [ Html.td [ Internal.cls [ "klar-table__td", "klar-table__td--menu" ], gridPart ctx "gridcell" ] [] ]
+
+              else
+                []
+            ]
+
+    else
+        [ nameCell ctx.colCount ]
+
+
+takeWhileNoFooter : List (ColumnConfig row msg) -> List (ColumnConfig row msg)
+takeWhileNoFooter columns =
+    case columns of
+        col :: rest ->
+            if hasFooter col then
+                []
+
+            else
+                col :: takeWhileNoFooter rest
+
+        [] ->
+            []
 
 
 {-| The bodies of the table: one, or for a table that scrolls the empty room

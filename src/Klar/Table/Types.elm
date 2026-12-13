@@ -421,6 +421,10 @@ type alias Data row =
     -- the n-th `DataRow` is the n-th row of `pageRows`; the Int is the position of
     -- the row in the array of source rows.
     , visual : Array VisualRow
+
+    -- The matching rows of a group, by its key, in the order of the sort (for the
+    -- aggregates on its group row). Nothing for a table that does not group.
+    , groupRows : String -> List row
     }
 
 

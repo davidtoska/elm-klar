@@ -52,6 +52,7 @@ process config model allColumns visible =
             , blockSlot = Nothing
             , totalKnown = True
             , visual = Array.empty
+            , groupRows = \_ -> []
             }
     in
     case config.blocks of
@@ -113,6 +114,7 @@ processRemote config model allColumns visible nothing =
                     , blockSlot = Nothing
                     , totalKnown = True
                     , visual = Array.empty
+                    , groupRows = \_ -> []
                     }
 
                 Nothing ->
@@ -174,6 +176,7 @@ processBlocks config model blocks =
     , blockSlot = Just (\index -> Blocks.slotAt index blocks)
     , totalKnown = Blocks.total blocks /= Nothing
     , visual = Array.empty
+    , groupRows = \_ -> []
     }
 
 
@@ -217,6 +220,7 @@ processClient config model allColumns visible source =
                 , pageStartOf = grouped.pageStartOf
                 , allRows = grouped.allRows
                 , visual = grouped.visual
+                , groupRows = grouped.groupRows
             }
 
 
@@ -248,7 +252,7 @@ groupedPage :
     -> ColumnConfig row msg
     -> Array row
     -> Index.Matches
-    -> { pageRows : List row, first : Int, rowCount : Int, page : Int, pageCount : Int, offset : Int, pagedTotal : Int, dataBefore : Int -> Int, keyPosition : Int -> Int, matchingRows : () -> List row, visualOffset : Int, pageStartOf : Int -> Int, allRows : Int, visual : Array VisualRow }
+    -> { pageRows : List row, first : Int, rowCount : Int, page : Int, pageCount : Int, offset : Int, pagedTotal : Int, dataBefore : Int -> Int, keyPosition : Int -> Int, matchingRows : () -> List row, visualOffset : Int, pageStartOf : Int -> Int, allRows : Int, visual : Array VisualRow, groupRows : String -> List row }
 groupedPage config model col array matches =
     let
         loc =
@@ -482,6 +486,7 @@ groupedPage config model col array matches =
     , pageStartOf = pageStartOf
     , allRows = total
     , visual = visual
+    , groupRows = \key -> List.filterMap (\position -> Array.get position array) (membersOf key)
     }
 
 
@@ -644,6 +649,7 @@ processMatches config model allColumns visible source =
       , blockSlot = Nothing
       , totalKnown = True
       , visual = Array.empty
+      , groupRows = \_ -> []
       }
     , matches
     )

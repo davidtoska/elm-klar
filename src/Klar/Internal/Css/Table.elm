@@ -715,6 +715,7 @@ css =
 .klar-table__group-inner { display: flex; align-items: center; gap: var(--klar-space-2); min-width: 0; }
 .klar-table__group-title { font-weight: var(--klar-weight-bold); overflow: hidden; text-overflow: ellipsis; }
 .klar-table__group-count { color: var(--klar-text-secondary); }
+.klar-table__group-aggregate { color: var(--klar-text-secondary); }
 
 .klar-table__group-toggle {
   display: inline-flex;
