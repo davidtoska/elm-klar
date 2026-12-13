@@ -3,7 +3,7 @@ module Klar.ListItem exposing
     , secondary, meta, icon, avatar, leading, trailing, accent
     , onClick, href, selected, disabled, id, rowAriaLabel
     , list, keyedList, ListAttribute, ariaLabel, undivided, density, bordered, maxHeight
-    , viewRemote, listId, skeleton, skeletonRows, onRetry, emptyState, locale, settings
+    , viewRemote, listId, skeleton, skeletonRows, onRetry, emptyState, settings
     )
 
 {-| A dense list row, and the list that holds the rows.
@@ -86,7 +86,7 @@ goes into it is `content`, the row without the `li` and without anything to clic
 
 # Data from a backend
 
-@docs viewRemote, listId, skeleton, skeletonRows, onRetry, emptyState, locale, settings
+@docs viewRemote, listId, skeleton, skeletonRows, onRetry, emptyState, settings
 
 -}
 
@@ -664,24 +664,17 @@ skeletonRows n =
 
 
 {-| The settings of the application (`Klar.Settings`): the time zone of the time in
-"Old data from 14:05". Without it the time is written in UTC and ends in "UTC".
+"Old data from 14:05", and the language of the built-in text of `viewRemote`
+("Loading" for screen readers, the default title of the empty state, the marker for
+old data and the "Try again" button; English by default, see [Klar.Locale](Klar-Locale)).
+Without it the time is written in UTC and ends in "UTC".
 
     ListItem.settings model.settings
 
 -}
 settings : Settings -> ListAttribute msg
 settings given =
-    ListAttribute (\config -> { config | settings = given })
-
-
-{-| The language of the built-in text of `viewRemote`: "Loading" for screen
-readers, the default title of the empty state ("Nothing to show" in English), the
-marker for old data and the "Try again" button. The default is `Locale.default`,
-which is English.
--}
-locale : Locale -> ListAttribute msg
-locale value =
-    ListAttribute (\config -> { config | locale = value })
+    ListAttribute (\config -> { config | settings = given, locale = Settings.locale given })
 
 
 {-| The container of the rows: a `ul` with the role `list`. Its children are rows

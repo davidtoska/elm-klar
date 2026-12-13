@@ -6,7 +6,7 @@ module Klar.Tree exposing
     , selectedIds, selectedId, select, setSelectedIds, checkedIds, setCheckedIds, clearChecked
     , focused, focusNode, query, setQuery
     , loadRequests, onRetry, onRetryChildren
-    , Attribute, ariaLabel, multiSelect, allowEmptySelection, checkboxes, filterBox, filterPlaceholder, onOpen, compact, maxHeight, maxChildren, emptyState, locale, settings
+    , Attribute, ariaLabel, multiSelect, allowEmptySelection, checkboxes, filterBox, filterPlaceholder, onOpen, compact, maxHeight, maxChildren, emptyState, settings
     )
 
 {-| A tree view for hierarchies: regions and warehouses, folders, product
@@ -144,7 +144,7 @@ that changes nothing gives back the very same state, so the tree is then not dra
 again for it.
 
 The built-in text (the filter box, "Loading ...", "No matches" and so on) is
-English unless you set `locale`. Labels, descriptions, counts and badges come from you.
+English unless the language of `settings` says otherwise. Labels, descriptions, counts and badges come from you.
 
 
 # Views
@@ -198,7 +198,7 @@ of the lists you get. The lists are ordered by key, as text.
 
 # Attributes
 
-@docs Attribute, ariaLabel, multiSelect, allowEmptySelection, checkboxes, filterBox, filterPlaceholder, onOpen, compact, maxHeight, maxChildren, emptyState, locale, settings
+@docs Attribute, ariaLabel, multiSelect, allowEmptySelection, checkboxes, filterBox, filterPlaceholder, onOpen, compact, maxHeight, maxChildren, emptyState, settings
 
 -}
 
@@ -386,7 +386,7 @@ withIcon icon (Node data) =
 
 
 {-| A muted number after the label: open orders, items in stock. It is written
-with the thousands separator of the tree's `locale`.
+with the thousands separator of the language of the tree's `settings`.
 -}
 withCount : Int -> Node id -> Node id
 withCount n (Node data) =
@@ -1386,24 +1386,18 @@ emptyState value =
     Attribute (\config -> { config | emptyState = value })
 
 
-{-| The settings of the application (`Klar.Settings`): the time zone of the time in
-"Old data from 14:05". Without it the time is written in UTC and ends in "UTC".
+{-| The settings of the application (`Klar.Settings`): the language of the built-in text
+(the filter box, "Loading ...", "Try again", "No items", "No matches", "Show N more",
+"Old data") and of the numbers (English by default, see [Klar.Locale](Klar-Locale)), and
+the time zone of the time in "Old data from 14:05". Without it the time is written in UTC
+and ends in "UTC".
 
     Tree.settings model.settings
 
 -}
 settings : Settings -> Attribute id msg
 settings given =
-    Attribute (\config -> { config | settings = given })
-
-
-{-| The language of the built-in text (the filter box, "Loading ...", "Try again",
-"No items", "No matches", "Show N more", "Old data") and of the numbers. The
-default is `Locale.default`, which is English. See [Klar.Locale](Klar-Locale).
--}
-locale : Locale -> Attribute id msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+    Attribute (\config -> { config | settings = given, locale = Settings.locale given })
 
 
 

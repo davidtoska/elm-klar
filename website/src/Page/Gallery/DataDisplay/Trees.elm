@@ -14,6 +14,7 @@ import Klar.Ids as Ids exposing (Ids)
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Problem, Remote)
+import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.Theme exposing (Tone(..))
 import Klar.Tree as Tree
@@ -268,7 +269,7 @@ LoadBranch id ->
                         , Config.keep playground "Tree" "onOpen" (Tree.onOpen Activated)
                         , Config.keep playground "Tree" "onRetryChildren" (Tree.onRetryChildren LoadBranch)
                         , Config.keep playground "Tree" "maxHeight" (Tree.maxHeight 440)
-                        , Config.keep playground "Tree" "locale" (Tree.locale locale)
+                        , Config.keep playground "Tree" "settings" (Tree.settings (Settings.withLocale locale Settings.default))
                         ]
                     )
                 )
@@ -291,7 +292,7 @@ categoriesExample playground locale model =
         }
         (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
             [ Tree.view CategoriesMsg
-                (Options.klarTree playground (List.concat [ Config.keep playground "Tree" "multiSelect" Tree.multiSelect, Config.keep playground "Tree" "ariaLabel" (Tree.ariaLabel "Categories"), Config.keep playground "Tree" "locale" (Tree.locale locale) ]))
+                (Options.klarTree playground (List.concat [ Config.keep playground "Tree" "multiSelect" Tree.multiSelect, Config.keep playground "Tree" "ariaLabel" (Tree.ariaLabel "Categories"), Config.keep playground "Tree" "settings" (Tree.settings (Settings.withLocale locale Settings.default)) ]))
                 model.categories
                 categoryNodes
             , Text.caption ("Selected: " ++ names (List.map lastName (Tree.selectedIds Ids.string model.categories)))
@@ -311,7 +312,7 @@ permissionsExample playground locale model =
         }
         (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
             [ Tree.view PermissionsMsg
-                (Options.klarTree playground (List.concat [ Config.keep playground "Tree" "checkboxes" Tree.checkboxes, Config.keep playground "Tree" "ariaLabel" (Tree.ariaLabel "Permissions"), Config.keep playground "Tree" "locale" (Tree.locale locale) ]))
+                (Options.klarTree playground (List.concat [ Config.keep playground "Tree" "checkboxes" Tree.checkboxes, Config.keep playground "Tree" "ariaLabel" (Tree.ariaLabel "Permissions"), Config.keep playground "Tree" "settings" (Tree.settings (Settings.withLocale locale Settings.default)) ]))
                 model.permissions
                 permissions
             , Text.caption ("Checked: " ++ names (Tree.checkedIds Ids.string model.permissions))
@@ -347,7 +348,7 @@ orderTree playground locale state =
                 , Config.keep playground "Tree" "filterBox" Tree.filterBox
                 , Config.keep playground "Tree" "maxChildren" (Tree.maxChildren 300)
                 , Config.keep playground "Tree" "ariaLabel" (Tree.ariaLabel "Orders")
-                , Config.keep playground "Tree" "locale" (Tree.locale locale)
+                , Config.keep playground "Tree" "settings" (Tree.settings (Settings.withLocale locale Settings.default))
                 ]
             )
         )
@@ -364,13 +365,13 @@ statesExample playground locale model =
         , code = Just "Tree.viewRemote TreeMsg [ Tree.onRetry Reload, Tree.emptyState [ EmptyState.title \"No warehouses\" ] ] model.tree model.nodes"
         }
         (Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 280), Config.keep playground "Layout" "gap" (Layout.gap 5) ]))
-            [ Tree.viewRemote StateMsg (Options.klarTree playground (List.concat [ Config.keep playground "Tree" "locale" (Tree.locale locale) ])) (Tree.init "tree-loading") Remote.Loading
+            [ Tree.viewRemote StateMsg (Options.klarTree playground (List.concat [ Config.keep playground "Tree" "settings" (Tree.settings (Settings.withLocale locale Settings.default)) ])) (Tree.init "tree-loading") Remote.Loading
             , Tree.viewRemote FailedTreeMsg
-                (Options.klarTree playground (List.concat [ Config.keep playground "Tree" "onRetry" (Tree.onRetry Retry), Config.keep playground "Tree" "locale" (Tree.locale locale) ]))
+                (Options.klarTree playground (List.concat [ Config.keep playground "Tree" "onRetry" (Tree.onRetry Retry), Config.keep playground "Tree" "settings" (Tree.settings (Settings.withLocale locale Settings.default)) ]))
                 model.failedTree
                 (Pretend.down locale model.retrying)
             , Tree.viewRemote StateMsg
-                (Options.klarTree playground (List.concat [ Config.keep playground "Tree" "emptyState" (Tree.emptyState (Options.klarEmptyState playground (List.concat [ Config.keep playground "EmptyState" "title" (EmptyState.title "No warehouses registered") ]))), Config.keep playground "Tree" "locale" (Tree.locale locale) ]))
+                (Options.klarTree playground (List.concat [ Config.keep playground "Tree" "emptyState" (Tree.emptyState (Options.klarEmptyState playground (List.concat [ Config.keep playground "EmptyState" "title" (EmptyState.title "No warehouses registered") ]))), Config.keep playground "Tree" "settings" (Tree.settings (Settings.withLocale locale Settings.default)) ]))
                 (Tree.init "tree-empty")
                 (Remote.Loaded [])
             ]

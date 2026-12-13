@@ -35,7 +35,6 @@ ariaLabel : String -> Attribute msg
 maxHeight : Int -> Attribute msg
 headingLevel : Int -> Attribute msg
 id : String -> Attribute msg
-locale : Locale.Locale -> Attribute msg
 
 -- Loading more
 loadMore : msg -> Remote.Remote Bool -> Attribute msg
@@ -127,7 +126,7 @@ unavailable (`aria-disabled`), when there is nothing more ("No more events").
 events, a refresh (dimmed) and old data ("Old data from 14:05"). The "Try again"
 button of a failure is replaced when the request starts again: give the timeline an
 `id` and move focus there with `Klar.focus` in that update branch. The built-in
-text is English unless you set `locale`.
+text is English unless the language of `settings` says otherwise.
 
 ## Views
 
@@ -310,7 +309,9 @@ to `view`; later attributes win over earlier ones.
 settings : Settings.Settings -> Attribute msg
 ```
 
-The settings of the application (`Klar.Settings`): the time zone of the clock times
+The settings of the application (`Klar.Settings`): the language of the built-in text
+("Show details", "Load more", "Today", "Yesterday", the footer and so on) and of the dates
+(English by default, see [Klar.Locale](Klar.Locale.md)), the time zone of the clock times
 and of the day an event belongs to, and of "Old data from 14:05", and the time now
 (`Settings.now`, set with `Settings.withNow`): with it the day headings say "Today",
 "Yesterday" and "Tomorrow" and the tooltip of each time adds how long ago it was ("3
@@ -387,16 +388,6 @@ The DOM id of the timeline, which then takes focus from a command in every state
 request starts again, and focus would fall back to the page; call
 [`Klar.focus`](Klar.md#focus) with this id in the same `update`
 branch. The id must be unique on the page.
-
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute msg
-```
-
-The language of the built-in text ("Show details", "Load more", "Today",
-"Yesterday", the footer and so on) and of the dates. The default is
-`Locale.default`, which is English. See [Klar.Locale](Klar.Locale.md).
 
 ## Loading more
 

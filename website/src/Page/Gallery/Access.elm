@@ -733,7 +733,7 @@ matrixSection playground settings locale model =
                         (List.concat
                             [ Config.keep playground "PermissionMatrix" "onChange" (PermissionMatrix.onChange CellsChanged)
                             , Config.keep playground "PermissionMatrix" "saved" (PermissionMatrix.saved (cellOf model.saved))
-                            , Config.keep playground "PermissionMatrix" "locale" (PermissionMatrix.locale locale)
+                            , Config.keep playground "PermissionMatrix" "settings" (PermissionMatrix.settings (Settings.withLocale locale settings))
                             , Config.keep playground "PermissionMatrix" "ariaLabel" (PermissionMatrix.ariaLabel "Permissions of the roles")
                             , Config.keep playground
                                 "PermissionMatrix"
@@ -761,7 +761,7 @@ matrixSection playground settings locale model =
                 (Options.klarPermissionMatrix playground
                     (List.concat
                         [ Config.keep playground "PermissionMatrix" "density" (PermissionMatrix.density Theme.Compact)
-                        , Config.keep playground "PermissionMatrix" "locale" (PermissionMatrix.locale locale)
+                        , Config.keep playground "PermissionMatrix" "settings" (PermissionMatrix.settings (Settings.withLocale locale settings))
                         , Config.keep playground "PermissionMatrix" "maxHeight" (PermissionMatrix.maxHeight 320)
                         ]
                     )
@@ -777,16 +777,16 @@ matrixSection playground settings locale model =
             }
             (Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 360), Config.keep playground "Layout" "gap" (Layout.gap 4) ]))
                 [ labelled "Loading"
-                    (PermissionMatrix.viewRemote LoadingMsg (Options.klarPermissionMatrix playground (List.concat [ Config.keep playground "PermissionMatrix" "locale" (PermissionMatrix.locale locale) ])) model.loading Remote.Loading)
+                    (PermissionMatrix.viewRemote LoadingMsg (Options.klarPermissionMatrix playground (List.concat [ Config.keep playground "PermissionMatrix" "settings" (PermissionMatrix.settings (Settings.withLocale locale settings)) ])) model.loading Remote.Loading)
                 , labelled ("Failure, tried again " ++ String.fromInt model.retries ++ " times")
                     (PermissionMatrix.viewRemote FailingMsg
-                        (Options.klarPermissionMatrix playground (List.concat [ Config.keep playground "PermissionMatrix" "locale" (PermissionMatrix.locale locale), Config.keep playground "PermissionMatrix" "onRetry" (PermissionMatrix.onRetry Retried) ]))
+                        (Options.klarPermissionMatrix playground (List.concat [ Config.keep playground "PermissionMatrix" "settings" (PermissionMatrix.settings (Settings.withLocale locale settings)), Config.keep playground "PermissionMatrix" "onRetry" (PermissionMatrix.onRetry Retried) ]))
                         model.failing
                         (Remote.Failed (Remote.problem Remote.network))
                     )
                 , labelled "Refreshing"
                     (PermissionMatrix.viewRemote RefreshingMsg
-                        (Options.klarPermissionMatrix playground (List.concat [ Config.keep playground "PermissionMatrix" "locale" (PermissionMatrix.locale locale), Config.keep playground "PermissionMatrix" "maxHeight" (PermissionMatrix.maxHeight 240) ]))
+                        (Options.klarPermissionMatrix playground (List.concat [ Config.keep playground "PermissionMatrix" "settings" (PermissionMatrix.settings (Settings.withLocale locale settings)), Config.keep playground "PermissionMatrix" "maxHeight" (PermissionMatrix.maxHeight 240) ]))
                         model.refreshing
                         (Remote.refresh (Remote.Loaded (theMatrix model.saved)))
                     )
@@ -794,8 +794,7 @@ matrixSection playground settings locale model =
                     (PermissionMatrix.viewRemote StaleMsg
                         (Options.klarPermissionMatrix playground
                             (List.concat
-                                [ Config.keep playground "PermissionMatrix" "locale" (PermissionMatrix.locale locale)
-                                , Config.keep playground "PermissionMatrix" "settings" (PermissionMatrix.settings settings)
+                                [ Config.keep playground "PermissionMatrix" "settings" (PermissionMatrix.settings (Settings.withLocale locale settings))
                                 , Config.keep playground "PermissionMatrix" "onRetry" (PermissionMatrix.onRetry Retried)
                                 , Config.keep playground "PermissionMatrix" "maxHeight" (PermissionMatrix.maxHeight 240)
                                 ]
@@ -817,7 +816,7 @@ matrixSection playground settings locale model =
                     (List.concat
                         [ Config.keep playground "PermissionMatrix" "onChange" (PermissionMatrix.onChange BigChanged)
                         , Config.keep playground "PermissionMatrix" "density" (PermissionMatrix.density Theme.Compact)
-                        , Config.keep playground "PermissionMatrix" "locale" (PermissionMatrix.locale locale)
+                        , Config.keep playground "PermissionMatrix" "settings" (PermissionMatrix.settings (Settings.withLocale locale settings))
                         , Config.keep playground "PermissionMatrix" "maxHeight" (PermissionMatrix.maxHeight 420)
                         ]
                     )

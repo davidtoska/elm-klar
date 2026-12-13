@@ -16,6 +16,7 @@ import Klar.Layout as Layout
 import Klar.ListItem as ListItem
 import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
+import Klar.Settings as Settings
 import Klar.Switch as Switch
 import Klar.Text as Text
 import Klar.Theme as Theme exposing (Tone(..))
@@ -302,7 +303,7 @@ view playground locale model =
                         )
                     )
                 , ListItem.viewRemote
-                    [ ListItem.ariaLabel "Queue", ListItem.bordered, ListItem.locale locale ]
+                    [ ListItem.ariaLabel "Queue", ListItem.bordered, ListItem.settings (Settings.withLocale locale Settings.default) ]
                     (Remote.map (List.map (keyed (plainRow playground locale model.selected))) model.queue)
                 ]
             )
@@ -320,9 +321,9 @@ view playground locale model =
     (Remote.map (List.map (\\order -> ( order.id, viewOrder order ))) model.orders)"""
             }
             (Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 280), Config.keep playground "Layout" "gap" (Layout.gap 4) ]))
-                [ ListItem.viewRemote [ ListItem.bordered, ListItem.ariaLabel "Orders", ListItem.skeletonRows 3, ListItem.locale locale ] Remote.Loading
+                [ ListItem.viewRemote [ ListItem.bordered, ListItem.ariaLabel "Orders", ListItem.skeletonRows 3, ListItem.settings (Settings.withLocale locale Settings.default) ] Remote.Loading
                 , ListItem.viewRemote
-                    [ ListItem.bordered, ListItem.ariaLabel "Orders", ListItem.listId "lists-failed-orders", ListItem.onRetry Retry, ListItem.locale locale ]
+                    [ ListItem.bordered, ListItem.ariaLabel "Orders", ListItem.listId "lists-failed-orders", ListItem.onRetry Retry, ListItem.settings (Settings.withLocale locale Settings.default) ]
                     (Pretend.down locale model.retrying)
                 , ListItem.viewRemote
                     [ ListItem.bordered
@@ -336,7 +337,7 @@ view playground locale model =
                                 ]
                             )
                         )
-                    , ListItem.locale locale
+                    , ListItem.settings (Settings.withLocale locale Settings.default)
                     ]
                     (Remote.Loaded [])
                 ]

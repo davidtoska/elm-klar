@@ -13,6 +13,7 @@ import Klar.EmptyState as EmptyState
 import Klar.ListItem as ListItem
 import Klar.Locale as Locale
 import Klar.Remote as Remote exposing (Remote(..))
+import Klar.Settings as Settings
 import Klar.Theme exposing (Density(..), Tone(..))
 import Support.Css as Css
 import Test exposing (Test, describe, test)
@@ -187,7 +188,7 @@ suite =
                         ]
         , test "the default empty title is in Norwegian with the Norwegian locale" <|
             \_ ->
-                ListItem.viewRemote [ ListItem.locale Locale.nb ] (Loaded [])
+                ListItem.viewRemote [ ListItem.settings (Settings.withLocale Locale.nb Settings.default) ] (Loaded [])
                     |> Query.fromHtml
                     |> Query.has [ Selector.text "Ingenting å vise" ]
         , test "loading says so to screen readers" <|
@@ -198,7 +199,7 @@ suite =
                     |> Query.has [ Selector.text "Loading" ]
         , test "loading in Norwegian" <|
             \_ ->
-                ListItem.viewRemote [ ListItem.locale Locale.nb ] NotAsked
+                ListItem.viewRemote [ ListItem.settings (Settings.withLocale Locale.nb Settings.default) ] NotAsked
                     |> Query.fromHtml
                     |> Query.has [ Selector.text "Laster" ]
         , test "the placeholder rows are hidden from screen readers" <|

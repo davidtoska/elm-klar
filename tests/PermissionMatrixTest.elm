@@ -1385,7 +1385,7 @@ remoteTests =
                             |> Query.fromHtml
                             |> Query.has [ H.attr "role" "group", H.attr "aria-label" "Warehouse roles" ]
                     , \_ ->
-                        PermissionMatrix.viewRemote MatrixMsg [ PermissionMatrix.locale Locale.nb ] state (Remote.Failed (Remote.problem Remote.network))
+                        PermissionMatrix.viewRemote MatrixMsg [ PermissionMatrix.settings (Settings.withLocale Locale.nb Settings.default) ] state (Remote.Failed (Remote.problem Remote.network))
                             |> Query.fromHtml
                             |> Query.has [ H.attr "role" "group", H.attr "aria-label" "Tilganger" ]
                     ]
@@ -1504,7 +1504,7 @@ localeTests =
     describe "Norwegian"
         [ test "the names of cells, the filter, the checkboxes and the notes" <|
             \_ ->
-                viewIt (PermissionMatrix.locale Locale.nb :: PermissionMatrix.saved baseline :: editable)
+                viewIt (PermissionMatrix.settings (Settings.withLocale Locale.nb Settings.default) :: PermissionMatrix.saved baseline :: editable)
                     |> Query.fromHtml
                     |> Expect.all
                         [ Query.has [ H.attr "aria-label" "Tilganger" ]
@@ -1518,13 +1518,13 @@ localeTests =
                         ]
         , test "read-only words and the skeleton in Norwegian" <|
             \_ ->
-                viewIt [ PermissionMatrix.locale Locale.nb ]
+                viewIt [ PermissionMatrix.settings (Settings.withLocale Locale.nb Settings.default) ]
                     |> H.has [ Selector.text "Nektet", Selector.text "Tillatt", Selector.text "Picker" ]
         , test "the failure and the empty states in Norwegian" <|
             \_ ->
                 Expect.all
-                    [ \_ -> PermissionMatrix.viewRemote MatrixMsg [ PermissionMatrix.locale Locale.nb ] state Remote.Loading |> H.has [ Selector.text "Laster tilganger" ]
-                    , \_ -> viewWith [ PermissionMatrix.locale Locale.nb ] (PermissionMatrix.setQuery "zzz" state) |> H.has [ Selector.text "Ingen tilganger samsvarer med «zzz»" ]
+                    [ \_ -> PermissionMatrix.viewRemote MatrixMsg [ PermissionMatrix.settings (Settings.withLocale Locale.nb Settings.default) ] state Remote.Loading |> H.has [ Selector.text "Laster tilganger" ]
+                    , \_ -> viewWith [ PermissionMatrix.settings (Settings.withLocale Locale.nb Settings.default) ] (PermissionMatrix.setQuery "zzz" state) |> H.has [ Selector.text "Ingen tilganger samsvarer med «zzz»" ]
                     ]
                     ()
         , test "an announcement in Norwegian" <|
@@ -1533,7 +1533,7 @@ localeTests =
                     acted =
                         state |> through (click (place CancelOrders Supervisor))
                 in
-                PermissionMatrix.view MatrixMsg (PermissionMatrix.locale Locale.nb :: editable) acted (theMatrix (cellOf (Set.insert ( roleKey Supervisor, permissionKey CancelOrders ) grants)))
+                PermissionMatrix.view MatrixMsg (PermissionMatrix.settings (Settings.withLocale Locale.nb Settings.default) :: editable) acted (theMatrix (cellOf (Set.insert ( roleKey Supervisor, permissionKey CancelOrders ) grants)))
                     |> H.has [ Selector.text "Cancel orders: tillatt for Supervisor" ]
         ]
 
@@ -1799,7 +1799,7 @@ inheritanceTests =
                     |> H.has [ Selector.class "klar-permissions__cell--changed" ]
         , test "the texts of the mark and of an override, in Norwegian" <|
             \_ ->
-                inheritanceView (PermissionMatrix.locale Locale.nb :: editable)
+                inheritanceView (PermissionMatrix.settings (Settings.withLocale Locale.nb Settings.default) :: editable)
                     |> Query.fromHtml
                     |> Expect.all
                         [ Query.has [ H.attr "aria-label" "Supervisor, View orders, nektet, overstyrer arvet verdi (tillatt) fra Dispatcher" ]
@@ -2084,7 +2084,7 @@ reviewTests =
         , test "the duplicates note in Norwegian" <|
             \_ ->
                 PermissionMatrix.view MatrixMsg
-                    (PermissionMatrix.locale Locale.nb :: editable)
+                    (PermissionMatrix.settings (Settings.withLocale Locale.nb Settings.default) :: editable)
                     state
                     (PermissionMatrix.matrix
                         { roles = [ PermissionMatrix.role Picker "Picker" ]
@@ -2120,7 +2120,7 @@ reviewTests =
                     |> H.has [ Selector.tag "ul", Selector.class "klar-permissions__locked-list", H.attr "role" "list" ]
         , test "the Norwegian of the checkbox names reads as a sentence" <|
             \_ ->
-                viewWith (PermissionMatrix.locale Locale.nb :: editable) (PermissionMatrix.setQuery "stock" state)
+                viewWith (PermissionMatrix.settings (Settings.withLocale Locale.nb Settings.default) :: editable) (PermissionMatrix.setQuery "stock" state)
                     |> H.has (checkboxNamed "Gi Supervisor de 2 viste tilgangene")
         , test "the Norwegian announcement of an inherited cell says where it comes from" <|
             \_ ->
@@ -2128,12 +2128,12 @@ reviewTests =
                     acted =
                         state |> through (click (place ViewOrders Dispatcher))
                 in
-                PermissionMatrix.view MatrixMsg (PermissionMatrix.locale Locale.nb :: editable) acted (theMatrix (cellOf grants))
+                PermissionMatrix.view MatrixMsg (PermissionMatrix.settings (Settings.withLocale Locale.nb Settings.default) :: editable) acted (theMatrix (cellOf grants))
                     |> liveRegion
                     |> Query.has [ Selector.text "View orders: tillatt for Dispatcher (arvet fra Picker)" ]
         , test "the Norwegian count of matches" <|
             \_ ->
-                viewWith [ PermissionMatrix.locale Locale.nb ] (PermissionMatrix.setQuery "stock" state)
+                viewWith [ PermissionMatrix.settings (Settings.withLocale Locale.nb Settings.default) ] (PermissionMatrix.setQuery "stock" state)
                     |> liveRegion
                     |> Query.has [ Selector.text "2 av 6 tilganger samsvarer" ]
         , test "an editable grid is described by what the keys do, and the description is on the page" <|
@@ -2166,7 +2166,7 @@ reviewTests =
                     ()
         , test "the description in Norwegian" <|
             \_ ->
-                viewIt (PermissionMatrix.locale Locale.nb :: editable)
+                viewIt (PermissionMatrix.settings (Settings.withLocale Locale.nb Settings.default) :: editable)
                     |> H.has [ Selector.id "roles/how", Selector.text "Mellomrom eller Enter endrer en celle." ]
         ]
 

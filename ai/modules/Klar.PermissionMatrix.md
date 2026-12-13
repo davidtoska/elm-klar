@@ -75,7 +75,6 @@ ariaLabel : String -> Attribute role permission msg
 maxHeight : Int -> Attribute role permission msg
 onRetry : msg -> Attribute role permission msg
 settings : Settings.Settings -> Attribute role permission msg
-locale : Locale.Locale -> Attribute role permission msg
 ```
 
 ## Documentation
@@ -268,7 +267,7 @@ called for every cell, and the row headers are built again), so a key costs abou
 one pass over the cells: in a grid of 200 permissions and 25 roles (5 000 cells) a few frames. Header checkboxes act
 on every permission that matches the filter, folded groups and rows beyond the cap included.
 
-The built-in text follows `locale` (English by default). Names come from you.
+The built-in text follows the language of `settings` (English by default). Names come from you.
 
 ## Views
 
@@ -707,7 +706,7 @@ ariaLabel : String -> Attribute role permission msg
 ```
 
 The accessible name of the grid, for example "Permissions of the roles". The default is
-"Permissions", in the language of `locale`.
+"Permissions", in the language of `settings`.
 
 ### `maxHeight`
 
@@ -738,18 +737,9 @@ button goes away while the data loads: in the update branch of this message, cal
 settings : Settings.Settings -> Attribute role permission msg
 ```
 
-The settings of the application (`Klar.Settings`): the time zone of "Old data from
-14:05" when `viewRemote` shows data whose refresh failed. Without it the time is written in
-UTC and says so.
+The settings of the application (`Klar.Settings`): the language of the built-in text
+(the words of the cells, the names for screen readers, the filter and the notes; English by
+default, see [Klar.Locale](Klar.Locale.md)), and the time zone of "Old data from 14:05" when
+`viewRemote` shows data whose refresh failed. Without it the time is written in UTC and says so.
 
     PermissionMatrix.settings model.settings
-
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute role permission msg
-```
-
-The language of the built-in text: the words of the cells, the names for screen readers,
-the filter and the notes. The default is `Locale.default`, which is English. See
-[Klar.Locale](Klar.Locale.md).

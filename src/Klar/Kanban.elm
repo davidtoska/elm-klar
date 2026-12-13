@@ -3,7 +3,7 @@ module Klar.Kanban exposing
     , Column, column, cards, Limit, limit, withLimit
     , State, init, Msg, update, focusCard
     , Move, move, cardId, source, target, position, applyMove, Problem, problemText
-    , Attribute, onOpen, disabled, headingLevel, onRetry, locale, settings
+    , Attribute, onOpen, disabled, headingLevel, onRetry, settings
     )
 
 {-| A dense board of ordered work columns, with explicit card moves, work-in-progress
@@ -90,7 +90,7 @@ state is drawn; stale or refreshing data remains visible but cannot be moved.
 
 # Attributes
 
-@docs Attribute, onOpen, disabled, headingLevel, onRetry, locale, settings
+@docs Attribute, onOpen, disabled, headingLevel, onRetry, settings
 
 -}
 
@@ -590,18 +590,12 @@ onRetry msg =
     Attribute (\c -> { c | onRetry = Just msg })
 
 
-{-| Built-in text language. Defaults to English.
--}
-locale : Locale -> Attribute cardId msg
-locale value =
-    Attribute (\c -> { c | locale = value })
-
-
-{-| Formats retained-data timestamps in the application's zone. Defaults to `Settings.default`.
+{-| Built-in text language and formatting of retained-data timestamps in the application's zone. Defaults to
+`Settings.default`: English, explicitly UTC.
 -}
 settings : Settings -> Attribute cardId msg
 settings value =
-    Attribute (\c -> { c | settings = value })
+    Attribute (\c -> { c | settings = value, locale = Settings.locale value })
 
 
 {-| Draws the supplied stages and records without truncation. Ids are your types;

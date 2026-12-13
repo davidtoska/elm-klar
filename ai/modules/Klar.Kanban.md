@@ -54,7 +54,6 @@ onOpen : (cardId -> msg) -> Attribute cardId msg
 disabled : Bool -> Attribute cardId msg
 headingLevel : Int -> Attribute cardId msg
 onRetry : msg -> Attribute cardId msg
-locale : Locale.Locale -> Attribute cardId msg
 settings : Settings.Settings -> Attribute cardId msg
 ```
 
@@ -360,18 +359,11 @@ onRetry : msg -> Attribute cardId msg
 
 Retry message for initial errors and failed refreshes. Absent by default.
 
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute cardId msg
-```
-
-Built-in text language. Defaults to English.
-
 ### `settings`
 
 ```elm
 settings : Settings.Settings -> Attribute cardId msg
 ```
 
-Formats retained-data timestamps in the application's zone. Defaults to `Settings.default`.
+Built-in text language and formatting of retained-data timestamps in the application's zone. Defaults to
+`Settings.default`: English, explicitly UTC.

@@ -530,8 +530,7 @@ timelineExample playground settings locale model =
             (Options.klarTimeline playground
                 (List.concat
                     [ Config.keep playground "Timeline" "ariaLabel" (Timeline.ariaLabel "Order history")
-                    , Config.keep playground "Timeline" "locale" (Timeline.locale locale)
-                    , Config.keep playground "Timeline" "settings" (Timeline.settings settings)
+                    , Config.keep playground "Timeline" "settings" (Timeline.settings (Settings.withLocale locale settings))
                     , Config.keep playground "Timeline" "onRetry" (Timeline.onRetry Refresh)
                     , Config.keep playground "Timeline" "compact" Timeline.compact
                     ]
@@ -551,8 +550,7 @@ treeExample playground settings locale model =
             (Options.klarTree playground
                 (List.concat
                     [ Config.keep playground "Tree" "ariaLabel" (Tree.ariaLabel "Regions")
-                    , Config.keep playground "Tree" "locale" (Tree.locale locale)
-                    , Config.keep playground "Tree" "settings" (Tree.settings settings)
+                    , Config.keep playground "Tree" "settings" (Tree.settings (Settings.withLocale locale settings))
                     , Config.keep playground "Tree" "onRetry" (Tree.onRetry Refresh)
                     ]
                 )

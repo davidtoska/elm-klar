@@ -13,7 +13,7 @@ import Klar.Kanban as Kanban
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
-import Klar.Settings exposing (Settings)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Klar.Theme exposing (Tone(..))
 import Showcase.Config as Config
@@ -177,7 +177,7 @@ view playground settings locale model =
                 ++ [ Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "onClick" (Button.onClick Reset) ])) "Reset board" ]
             )
         , Kanban.view BoardMsg
-            (Options.klarKanban playground (List.concat [ Config.keep playground "Kanban" "locale" (Kanban.locale locale), Config.keep playground "Kanban" "settings" (Kanban.settings settings), Config.keep playground "Kanban" "onRetry" (Kanban.onRetry Retry), Config.keep playground "Kanban" "onOpen" (Kanban.onOpen Open) ]))
+            (Options.klarKanban playground (List.concat [ Config.keep playground "Kanban" "settings" (Kanban.settings (Settings.withLocale locale settings)), Config.keep playground "Kanban" "onRetry" (Kanban.onRetry Retry), Config.keep playground "Kanban" "onOpen" (Kanban.onOpen Open) ]))
             { label = "Dispatch stages"
             , columns = remote model
             , columnIds = stageIds

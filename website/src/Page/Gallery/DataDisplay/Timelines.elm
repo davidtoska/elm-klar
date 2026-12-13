@@ -91,7 +91,7 @@ view : Config.Config -> Settings -> Locale -> Model -> Html Msg
 view playground settings locale model =
     let
         common =
-            Options.klarTimeline playground (List.concat [ Config.keep playground "Timeline" "locale" (Timeline.locale locale), Config.keep playground "Timeline" "settings" (Timeline.settings (Settings.withNow Sample.now settings)) ])
+            Options.klarTimeline playground (List.concat [ Config.keep playground "Timeline" "settings" (Timeline.settings (Settings.withLocale locale (Settings.withNow Sample.now settings))) ])
     in
     Doc.configuredSection playground
         [ "Timeline" ]

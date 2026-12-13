@@ -83,7 +83,7 @@ suite =
                     |> Query.has [ Selector.text "Showing 1 of 340 events" ]
         , test "and in Norwegian" <|
             \_ ->
-                timeline [ Timeline.loadMore More (Remote.Loaded True), Timeline.total 340, Timeline.locale Locale.nb ]
+                timeline [ Timeline.loadMore More (Remote.Loaded True), Timeline.total 340, Timeline.settings (Settings.withLocale Locale.nb Settings.default) ]
                     |> Query.has [ Selector.text "Viser 1 av 340 hendelser" ]
         , test "withHref makes the title a link" <|
             \_ ->

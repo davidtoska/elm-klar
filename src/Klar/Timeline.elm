@@ -1,7 +1,7 @@
 module Klar.Timeline exposing
     ( view, viewRemote
     , Event, event, dayEvent, withDescription, withTone, withIcon, withAuthor, withAuthorImage, withDetails, withHref, withOnClick
-    , Attribute, settings, compact, ungrouped, ariaLabel, maxHeight, headingLevel, id, locale
+    , Attribute, settings, compact, ungrouped, ariaLabel, maxHeight, headingLevel, id
     , loadMore, total
     , onRetry, skeletonRows, emptyTitle, emptyDescription
     )
@@ -83,7 +83,7 @@ unavailable (`aria-disabled`), when there is nothing more ("No more events").
 events, a refresh (dimmed) and old data ("Old data from 14:05"). The "Try again"
 button of a failure is replaced when the request starts again: give the timeline an
 `id` and move focus there with `Klar.focus` in that update branch. The built-in
-text is English unless you set `locale`.
+text is English unless the language of `settings` says otherwise.
 
 
 # Views
@@ -98,7 +98,7 @@ text is English unless you set `locale`.
 
 # Look and time
 
-@docs Attribute, settings, compact, ungrouped, ariaLabel, maxHeight, headingLevel, id, locale
+@docs Attribute, settings, compact, ungrouped, ariaLabel, maxHeight, headingLevel, id
 
 
 # Loading more
@@ -385,7 +385,9 @@ configure attributes =
         attributes
 
 
-{-| The settings of the application (`Klar.Settings`): the time zone of the clock times
+{-| The settings of the application (`Klar.Settings`): the language of the built-in text
+("Show details", "Load more", "Today", "Yesterday", the footer and so on) and of the dates
+(English by default, see [Klar.Locale](Klar-Locale)), the time zone of the clock times
 and of the day an event belongs to, and of "Old data from 14:05", and the time now
 (`Settings.now`, set with `Settings.withNow`): with it the day headings say "Today",
 "Yesterday" and "Tomorrow" and the tooltip of each time adds how long ago it was ("3
@@ -399,16 +401,7 @@ them, for example with `Time.every`.
 -}
 settings : Settings -> Attribute msg
 settings given =
-    Attribute (\config -> { config | settings = given })
-
-
-{-| The language of the built-in text ("Show details", "Load more", "Today",
-"Yesterday", the footer and so on) and of the dates. The default is
-`Locale.default`, which is English. See [Klar.Locale](Klar-Locale).
--}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+    Attribute (\config -> { config | settings = given, locale = Settings.locale given })
 
 
 {-| Less space: a dot as the marker, one line per event with the description

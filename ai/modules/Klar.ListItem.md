@@ -49,7 +49,6 @@ skeleton : Int -> Html msg
 skeletonRows : Int -> ListAttribute msg
 onRetry : msg -> ListAttribute msg
 emptyState : List (EmptyState.Attribute msg) -> ListAttribute msg
-locale : Locale.Locale -> ListAttribute msg
 settings : Settings.Settings -> ListAttribute msg
 ```
 
@@ -497,17 +496,6 @@ list is empty and what to do next.
         , EmptyState.icon Icon.search
         ]
 
-### `locale`
-
-```elm
-locale : Locale.Locale -> ListAttribute msg
-```
-
-The language of the built-in text of `viewRemote`: "Loading" for screen
-readers, the default title of the empty state ("Nothing to show" in English), the
-marker for old data and the "Try again" button. The default is `Locale.default`,
-which is English.
-
 ### `settings`
 
 ```elm
@@ -515,6 +503,9 @@ settings : Settings.Settings -> ListAttribute msg
 ```
 
 The settings of the application (`Klar.Settings`): the time zone of the time in
-"Old data from 14:05". Without it the time is written in UTC and ends in "UTC".
+"Old data from 14:05", and the language of the built-in text of `viewRemote`
+("Loading" for screen readers, the default title of the empty state, the marker for
+old data and the "Try again" button; English by default, see [Klar.Locale](Klar.Locale.md)).
+Without it the time is written in UTC and ends in "UTC".
 
     ListItem.settings model.settings

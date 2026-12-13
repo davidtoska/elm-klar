@@ -1091,8 +1091,7 @@ forComponent component =
             , { name = "maxHeight", type_ = "Int", description = "Makes the tree scroll inside itself when it is taller than this many pixels. The filter box stays above the scrolling part. Default: no limit.", control = Number }
             , { name = "maxChildren", type_ = "Int", description = "How many children of one node are rendered before a \"Show N more\" row. The default is 300; the value is kept between 10 and 10000. Each press on the row shows up to that many more and moves the keyboard focus to the first new row.", control = Number }
             , { name = "emptyState", type_ = "List (EmptyState.Attribute msg)", description = "Changes the empty state shown when there are no nodes at all (titled \"No nodes\" by default, with a folder icon). The attributes are those of [Klar.EmptyState](Klar-EmptyState), applied after the built-in ones, so yours win. While a filter matches nothing the tree says \"No matches\" instead, which this does not change.", control = Example }
-            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the time zone of the time in \"Old data from 14:05\". Without it the time is written in UTC and ends in \"UTC\".", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
-            , { name = "locale", type_ = "Locale", description = "The language of the built-in text (the filter box, \"Loading ...\", \"Try again\", \"No items\", \"No matches\", \"Show N more\", \"Old data\") and of the numbers. The default is `Locale.default`, which is English. See [Klar.Locale](Klar-Locale).", control = Choice [ "en", "nb" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text (the filter box, \"Loading ...\", \"Try again\", \"No items\", \"No matches\", \"Show N more\", \"Old data\") and of the numbers (English by default, see [Klar.Locale](Klar-Locale)), and the time zone of the time in \"Old data from 14:05\". Without it the time is written in UTC ", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "CardList" ->
@@ -1340,8 +1339,7 @@ forComponent component =
             , { name = "disabled", type_ = "Bool", description = "Prevents new moves and confirmation. Existing cards remain readable. Defaults to `False`.", control = Choice [ "True", "False" ] }
             , { name = "headingLevel", type_ = "Int", description = "Level of column headings, from 1 through 6. Defaults to 3; other values use 3.", control = Number }
             , { name = "onRetry", type_ = "msg", description = "Retry message for initial errors and failed refreshes. Absent by default.", control = Example }
-            , { name = "locale", type_ = "Locale", description = "Built-in text language. Defaults to English.", control = Choice [ "en", "nb" ] }
-            , { name = "settings", type_ = "Settings", description = "Formats retained-data timestamps in the application's zone. Defaults to `Settings.default`.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
+            , { name = "settings", type_ = "Settings", description = "Built-in text language and formatting of retained-data timestamps in the application's zone. Defaults to `Settings.default`: English, explicitly UTC.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "StatusPage" ->
@@ -1475,11 +1473,10 @@ forComponent component =
             , { name = "saved", type_ = "(role -> permission -> Cell)", description = "The values as they were last saved, in the same form as `cell`. A cell where the role's own access differs from the saved one (what is inherited does not count) is marked with a dot and \"unsaved change\" for screen readers, and the number of such cells is counted above the grid. Give a new function when the data has been saved or loaded again, and t", control = Example }
             , { name = "toolbarActions", type_ = "List (Html msg)", description = "Your own buttons, such as Save and Discard, shown at the end of the line above the grid, next to the number of unsaved changes. The default is none.", control = Choice [ "Configured content", "Badge", "Button", "Stack", "Empty" ] }
             , { name = "density", type_ = "Density", description = "The height of the rows: `Compact`, `Normal` or `Comfortable`, the same as [Klar.Table](Klar-Table) (see [Klar.Theme](Klar-Theme)). Without it the rows follow the density of the application (`Klar.Settings`), which is `Normal` unless it says otherwise; with it the matrix has this density whatever the application's is.", control = Example }
-            , { name = "ariaLabel", type_ = "String", description = "The accessible name of the grid, for example \"Permissions of the roles\". The default is \"Permissions\", in the language of `locale`.", control = Text }
+            , { name = "ariaLabel", type_ = "String", description = "The accessible name of the grid, for example \"Permissions of the roles\". The default is \"Permissions\", in the language of `settings`.", control = Text }
             , { name = "maxHeight", type_ = "Int", description = "The height in pixels at which the grid starts to scroll inside itself, with the headers and the names of the permissions staying in view. The default is 70% of the height of the window, so a long list scrolls instead of making the page long.", control = Number }
             , { name = "onRetry", type_ = "msg", description = "The message sent by the \"Try again\" button when `viewRemote` shows a failure that is worth retrying, or old data whose refresh failed. Without it there is no such button. The button goes away while the data loads: in the update branch of this message, call `Klar.focus` with the id given to `init`.", control = Example }
-            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the time zone of \"Old data from 14:05\" when `viewRemote` shows data whose refresh failed. Without it the time is written in UTC and says so.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
-            , { name = "locale", type_ = "Locale", description = "The language of the built-in text: the words of the cells, the names for screen readers, the filter and the notes. The default is `Locale.default`, which is English. See [Klar.Locale](Klar-Locale).", control = Choice [ "en", "nb" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text (the words of the cells, the names for screen readers, the filter and the notes; English by default, see [Klar.Locale](Klar-Locale)), and the time zone of \"Old data from 14:05\" when `viewRemote` shows data whose refresh failed. Without it the time is written in UTC", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "ApprovalFlow" ->
@@ -1559,8 +1556,7 @@ forComponent component =
             ]
 
         "Timeline" ->
-            [ { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the time zone of the clock times and of the day an event belongs to, and of \"Old data from 14:05\", and the time now (`Settings.now`, set with `Settings.withNow`): with it the day headings say \"Today\", \"Yesterday\" and \"Tomorrow\" and the tooltip of each time adds how long ago it was (\"3 hours ago\"). ", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
-            , { name = "locale", type_ = "Locale", description = "The language of the built-in text (\"Show details\", \"Load more\", \"Today\", \"Yesterday\", the footer and so on) and of the dates. The default is `Locale.default`, which is English. See [Klar.Locale](Klar-Locale).", control = Choice [ "en", "nb" ] }
+            [ { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text (\"Show details\", \"Load more\", \"Today\", \"Yesterday\", the footer and so on) and of the dates (English by default, see [Klar.Locale](Klar-Locale)), the time zone of the clock times and of the day an event belongs to, and of \"Old data from 14:05\", and the time now (`Se", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             , { name = "compact", type_ = "Flag", description = "Less space: a dot as the marker, one line per event with the description after the title, and the time at the right. Good for side panels. Details still fold out below the line.", control = Choice [ "Enabled", "omit" ] }
             , { name = "ungrouped", type_ = "Flag", description = "One list, with no day headings. The time of an event is still shown, but its date is only in the tooltip.", control = Choice [ "Enabled", "omit" ] }
             , { name = "ariaLabel", type_ = "String", description = "The accessible name of the timeline, for example \"Order history\". It makes the timeline a labelled region, so give each timeline on a page its own name.", control = Text }
@@ -4653,7 +4649,6 @@ klarTree config original =
             , Config.get config "Tree" "maxHeight" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarTree.maxHeight)
             , Config.get config "Tree" "maxChildren" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarTree.maxChildren)
             , Config.get config "Tree" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarTree.settings)
-            , Config.get config "Tree" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarTree.locale)
             ]
 
 
@@ -5420,7 +5415,6 @@ klarKanban config original =
         ++ List.filterMap identity
             [ Config.get config "Kanban" "disabled" |> Maybe.andThen (\value -> Just (value == "True") |> Maybe.map KlarKanban.disabled)
             , Config.get config "Kanban" "headingLevel" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarKanban.headingLevel)
-            , Config.get config "Kanban" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarKanban.locale)
             , Config.get config "Kanban" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarKanban.settings)
             ]
 
@@ -5714,7 +5708,6 @@ klarPermissionMatrix config original =
             , Config.get config "PermissionMatrix" "ariaLabel" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarPermissionMatrix.ariaLabel)
             , Config.get config "PermissionMatrix" "maxHeight" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarPermissionMatrix.maxHeight)
             , Config.get config "PermissionMatrix" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarPermissionMatrix.settings)
-            , Config.get config "PermissionMatrix" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarPermissionMatrix.locale)
             ]
 
 
@@ -5882,7 +5875,6 @@ klarTimeline config original =
     original
         ++ List.filterMap identity
             [ Config.get config "Timeline" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarTimeline.settings)
-            , Config.get config "Timeline" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarTimeline.locale)
             , Config.get config "Timeline" "compact"
                 |> Maybe.andThen
                     (\value ->

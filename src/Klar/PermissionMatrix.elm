@@ -4,7 +4,7 @@ module Klar.PermissionMatrix exposing
     , Access, granted, denied, fromBool, isGranted, Cell, cell, direct
     , Change, changedRole, changedPermission, newAccess, unsavedChanges
     , State, init, Msg, update, query, setQuery, collapsedGroups, setCollapsedGroups
-    , Attribute, onChange, saved, toolbarActions, density, ariaLabel, maxHeight, onRetry, settings, locale
+    , Attribute, onChange, saved, toolbarActions, density, ariaLabel, maxHeight, onRetry, settings
     )
 
 {-| A grid of roles and permissions that says what each role may do, and lets an
@@ -195,7 +195,7 @@ called for every cell, and the row headers are built again), so a key costs abou
 one pass over the cells: in a grid of 200 permissions and 25 roles (5 000 cells) a few frames. Header checkboxes act
 on every permission that matches the filter, folded groups and rows beyond the cap included.
 
-The built-in text follows `locale` (English by default). Names come from you.
+The built-in text follows the language of `settings` (English by default). Names come from you.
 
 
 # Views
@@ -225,7 +225,7 @@ The built-in text follows `locale` (English by default). Names come from you.
 
 # Attributes
 
-@docs Attribute, onChange, saved, toolbarActions, density, ariaLabel, maxHeight, onRetry, settings, locale
+@docs Attribute, onChange, saved, toolbarActions, density, ariaLabel, maxHeight, onRetry, settings
 
 -}
 
@@ -748,7 +748,7 @@ density value =
 
 
 {-| The accessible name of the grid, for example "Permissions of the roles". The default is
-"Permissions", in the language of `locale`.
+"Permissions", in the language of `settings`.
 -}
 ariaLabel : String -> Attribute role permission msg
 ariaLabel text =
@@ -777,25 +777,17 @@ onRetry msg =
     Attribute (\config -> { config | onRetry = Just msg })
 
 
-{-| The settings of the application (`Klar.Settings`): the time zone of "Old data from
-14:05" when `viewRemote` shows data whose refresh failed. Without it the time is written in
-UTC and says so.
+{-| The settings of the application (`Klar.Settings`): the language of the built-in text
+(the words of the cells, the names for screen readers, the filter and the notes; English by
+default, see [Klar.Locale](Klar-Locale)), and the time zone of "Old data from 14:05" when
+`viewRemote` shows data whose refresh failed. Without it the time is written in UTC and says so.
 
     PermissionMatrix.settings model.settings
 
 -}
 settings : Settings -> Attribute role permission msg
 settings given =
-    Attribute (\config -> { config | settings = given })
-
-
-{-| The language of the built-in text: the words of the cells, the names for screen readers,
-the filter and the notes. The default is `Locale.default`, which is English. See
-[Klar.Locale](Klar-Locale).
--}
-locale : Locale -> Attribute role permission msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+    Attribute (\config -> { config | settings = given, locale = Settings.locale given })
 
 
 

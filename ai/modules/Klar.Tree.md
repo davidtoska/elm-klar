@@ -81,7 +81,6 @@ compact : Attribute id msg
 maxHeight : Int -> Attribute id msg
 maxChildren : Int -> Attribute id msg
 emptyState : List (EmptyState.Attribute msg) -> Attribute id msg
-locale : Locale.Locale -> Attribute id msg
 settings : Settings.Settings -> Attribute id msg
 ```
 
@@ -222,7 +221,7 @@ that changes nothing gives back the very same state, so the tree is then not dra
 again for it.
 
 The built-in text (the filter box, "Loading ...", "No matches" and so on) is
-English unless you set `locale`. Labels, descriptions, counts and badges come from you.
+English unless the language of `settings` says otherwise. Labels, descriptions, counts and badges come from you.
 
 ## Views
 
@@ -355,7 +354,7 @@ withCount : Int -> Node id -> Node id
 ```
 
 A muted number after the label: open orders, items in stock. It is written
-with the thousands separator of the tree's `locale`.
+with the thousands separator of the language of the tree's `settings`.
 
 ### `withBadge`
 
@@ -884,23 +883,16 @@ not change.
 
     Tree.emptyState [ EmptyState.title "No warehouses yet", EmptyState.actions [ addButton ] ]
 
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute id msg
-```
-
-The language of the built-in text (the filter box, "Loading ...", "Try again",
-"No items", "No matches", "Show N more", "Old data") and of the numbers. The
-default is `Locale.default`, which is English. See [Klar.Locale](Klar.Locale.md).
-
 ### `settings`
 
 ```elm
 settings : Settings.Settings -> Attribute id msg
 ```
 
-The settings of the application (`Klar.Settings`): the time zone of the time in
-"Old data from 14:05". Without it the time is written in UTC and ends in "UTC".
+The settings of the application (`Klar.Settings`): the language of the built-in text
+(the filter box, "Loading ...", "Try again", "No items", "No matches", "Show N more",
+"Old data") and of the numbers (English by default, see [Klar.Locale](Klar.Locale.md)), and
+the time zone of the time in "Old data from 14:05". Without it the time is written in UTC
+and ends in "UTC".
 
     Tree.settings model.settings
