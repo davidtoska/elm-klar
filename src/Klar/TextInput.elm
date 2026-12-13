@@ -408,8 +408,8 @@ prefixIcon icon =
 
 
 {-| Shows a short text at the start of the field, inside the border, such as a
-currency code or `"https://"`. A later `prefixIcon`, `prefixText` or `search`
-replaces it.
+currency code or `"https://"`. Screen readers read it with the field
+(`aria-describedby`). A later `prefixIcon`, `prefixText` or `search` replaces it.
 -}
 prefixText : String -> Attribute msg
 prefixText text =
@@ -425,7 +425,8 @@ suffixIcon icon =
 
 
 {-| Shows a short text at the end of the field, inside the border, such as a
-unit (`"kg"`). A later `suffixIcon` or `suffixText` replaces it.
+unit (`"kg"`). Screen readers read it with the field (`aria-describedby`). A
+later `suffixIcon` or `suffixText` replaces it.
 -}
 suffixText : String -> Attribute msg
 suffixText text =
@@ -556,6 +557,12 @@ view attributes =
             else
                 FieldConfig.id field ++ "-counter"
 
+        prefixId =
+            adornmentId (FieldConfig.id field) "prefix" config.prefix
+
+        suffixId =
+            adornmentId (FieldConfig.id field) "suffix" config.suffix
+
         control =
             Html.div
                 [ Internal.cls
@@ -578,9 +585,9 @@ view attributes =
                         ""
                     ]
                 ]
-                [ viewAdornment "prefix" config.prefix
+                [ viewAdornment prefixId "prefix" config.prefix
                 , Html.input
-                    (TextField.controlAttributes field { describedBy = [ counterId ], invalid = over }
+                    (TextField.controlAttributes field { describedBy = [ prefixId, suffixId, counterId ], invalid = over }
                         ++ [ Internal.cls [ "klar-input__control" ]
                            , Attr.type_ config.type_
                            , Attr.value config.value
@@ -622,7 +629,7 @@ view attributes =
 
                     _ ->
                         Html.text ""
-                , viewAdornment "suffix" config.suffix
+                , viewAdornment suffixId "suffix" config.suffix
                 ]
     in
     -- stable: the application may show an error while the user types, and the
@@ -670,8 +677,12 @@ unpressedClick msg =
             )
 
 
-viewAdornment : String -> Maybe Adornment -> Html msg
-viewAdornment position adornment =
+{-| A text at the start or the end of the field gets an id (the id of the input
+and `-prefix` or `-suffix`), so that the input names it in `aria-describedby`:
+a scheme or "kg" is part of what the value means. An icon is decoration.
+-}
+viewAdornment : String -> String -> Maybe Adornment -> Html msg
+viewAdornment ownId position adornment =
     case adornment of
         Nothing ->
             Html.text ""
@@ -680,7 +691,28 @@ viewAdornment position adornment =
             Html.span [ Internal.cls [ "klar-input__adornment", "klar-input__" ++ position ] ] [ Icon.view icon ]
 
         Just (AdornText text) ->
-            Html.span [ Internal.cls [ "klar-input__adornment", "klar-input__adornment--text", "klar-input__" ++ position ] ] [ Html.text text ]
+            Html.span
+                [ Internal.cls [ "klar-input__adornment", "klar-input__adornment--text", "klar-input__" ++ position ]
+                , Internal.attrIf (ownId /= "") (Attr.id ownId)
+                ]
+                [ Html.text text ]
+
+
+{-| The id of a text adornment, or `""` for an icon, no adornment or an input
+without an id.
+-}
+adornmentId : String -> String -> Maybe Adornment -> String
+adornmentId fieldId position adornment =
+    case adornment of
+        Just (AdornText _) ->
+            if fieldId == "" then
+                ""
+
+            else
+                fieldId ++ "-" ++ position
+
+        _ ->
+            ""
 
 
 ensureId : Config msg -> Field.Config

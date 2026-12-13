@@ -5,7 +5,8 @@ module Klar.SearchInput exposing
     , setValue, clear
     , debounce
     , label, labelHidden, ariaLabel, hint, error, errorMaybe, optionalText
-    , placeholder, shortcut, busy, size, disabled, name, settings
+    , placeholder, shortcut, busy, size, disabled, name
+    , settings
     )
 
 {-| A search field that waits until the user stops typing.
@@ -176,10 +177,12 @@ spinner) follow `settings`.
 
 # Appearance and behavior
 
-@docs placeholder, shortcut, busy, size, disabled, name, settings
+@docs placeholder, shortcut, busy, size, disabled, name
 
 
 # Language
+
+@docs settings
 
 -}
 

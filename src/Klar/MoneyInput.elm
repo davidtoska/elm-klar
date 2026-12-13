@@ -107,7 +107,9 @@ comparing `value` before and after `update`.
 
 **Keyboard and accessibility.** Enter formats the amount and still lets a
 surrounding form submit; the Enter that ends an IME composition only picks the
-characters. The input is a text field with a numeric keyboard hint
+characters. Escape throws away the text being typed and brings back the amount from
+before, as in [Klar.NumberInput](Klar-NumberInput); its default is then prevented, so
+a dialog around the field stays open, and with nothing typed the key is left alone. The input is a text field with a numeric keyboard hint
 (`inputmode="decimal"`, or `numeric` for a currency without decimals; a field that
 `allowNegative` leaves the hint out, because the numeric keypad of a phone has no
 minus key). Errors are read with the input, not announced on their own.
@@ -198,6 +200,11 @@ type alias Fields =
     , touched : Bool
     , focused : Bool
 
+    -- the amount before the user began to type the draft, for Escape; `Nothing`
+    -- when there is nothing to bring back (no draft, or one that the program
+    -- made, as `setCurrency` does)
+    , before : Maybe (Maybe Money)
+
     -- what the field last saw in the attributes of the view (or was told by
     -- `setLimits`), so that `isValid` is right while the user is still typing;
     -- `Nothing` until it has seen them: then it does not judge the amount by
@@ -247,6 +254,7 @@ init id cur =
         , problem = Nothing
         , touched = False
         , focused = False
+        , before = Nothing
         , rules = Nothing
         }
 
@@ -337,9 +345,14 @@ the field says "JPY has no decimals". The text is read in the language the field
 saw in its attributes (from a message of the view, or from `setLimits`).
 -}
 setCurrency : Currency -> State -> State
-setCurrency cur (State state) =
-    if cur == state.currency then
-        State state
+setCurrency cur (State current) =
+    let
+        -- an amount from before is in the old currency: Escape has nothing to bring back
+        state =
+            { current | before = Nothing }
+    in
+    if cur == current.currency then
+        State current
 
     else
         case ( state.draft, state.value ) of
@@ -454,7 +467,7 @@ isTouched (State state) =
 -- UPDATE
 
 
-{-| The messages an amount field sends: typing, focus and leaving the field. `view`
+{-| The messages an amount field sends: typing, focus, Escape and leaving the field. `view`
 wraps them with the function you give it; hand them to `update` when they come back.
 -}
 type Msg
@@ -462,6 +475,7 @@ type Msg
     | Focused Rules
     | Committed Rules
     | Entered Rules
+    | Reverted
 
 
 {-| Moves the field on after one of its messages. There is never anything to do for
@@ -472,7 +486,24 @@ update : Msg -> State -> ( State, Cmd Msg )
 update msg (State state) =
     case msg of
         Typed rules raw ->
-            ( State (withDraft rules state raw), Cmd.none )
+            let
+                remembered =
+                    if state.draft == Nothing then
+                        { state | before = Just state.value }
+
+                    else
+                        state
+            in
+            ( State (withDraft rules remembered raw), Cmd.none )
+
+        Reverted ->
+            -- Escape: the text being typed goes, the amount from before is back
+            case state.before of
+                Just earlier ->
+                    ( State { state | draft = Nothing, value = earlier, problem = Nothing, before = Nothing }, Cmd.none )
+
+                Nothing ->
+                    ( State state, Cmd.none )
 
         Focused rules ->
             ( State { state | focused = True, rules = Just rules }, Cmd.none )
@@ -901,7 +932,7 @@ view toMsg attributes ((State state) as current) =
                 , Events.onInput (\typed -> toMsg (Typed rules typed))
                 , Events.onFocus (toMsg (Focused rules))
                 , Events.onBlur (toMsg (Committed rules))
-                , Internal.attrIf (not inactive) (Event.preventDefaultOn "keydown" (enterDecoder (toMsg (Entered rules))))
+                , Internal.attrIf (not inactive) (Event.preventDefaultOn "keydown" (keyDecoder toMsg rules (state.draft /= Nothing && state.before /= Nothing)))
                 ]
                 []
             , Html.span
@@ -955,15 +986,24 @@ displayText lang (State state) =
 
 
 {-| Enter writes the amount, and is not cancelled: a surrounding form still submits.
-The Enter that ends an IME composition is left to the input method.
+Escape, while there is typed text, brings back the amount from before and is
+cancelled, so that a dialog around the field stays open; with nothing typed it is
+left alone. The Enter or Escape that ends an IME composition is left to the input
+method.
 -}
-enterDecoder : msg -> Decode.Decoder ( msg, Bool )
-enterDecoder msg =
+keyDecoder : (Msg -> msg) -> Rules -> Bool -> Decode.Decoder ( msg, Bool )
+keyDecoder toMsg rules editing =
     Composition.unlessComposing Internal.keyEvent
         |> Decode.andThen
             (\event ->
-                if event.key == "Enter" && not (event.ctrl || event.meta || event.alt) then
-                    Decode.succeed ( msg, False )
+                if event.ctrl || event.meta || event.alt then
+                    Decode.fail "modifier"
+
+                else if event.key == "Enter" then
+                    Decode.succeed ( toMsg (Entered rules), False )
+
+                else if event.key == "Escape" && editing then
+                    Decode.succeed ( toMsg Reverted, True )
 
                 else
                     Decode.fail "unhandled key"

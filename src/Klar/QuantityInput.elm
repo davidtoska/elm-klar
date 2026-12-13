@@ -50,6 +50,8 @@ before the first blur. Built-in errors are delayed during IME composition, and c
 text is never returned as a valid quantity. No blur rounding, formatting, stepping
 or range clamping is performed. Limits describe the numeric amount in the selected
 unit; supply different attributes when different units have different bounds.
+The number asks phones for the decimal keyboard, unless its `limits` go below zero:
+the decimal pad of an iPhone has no minus key, so that field gets the full keyboard.
 
 @docs view
 
@@ -205,6 +207,20 @@ reset (Quantity.State state) =
 -}
 type Limits
     = Limits { minimum : Maybe Float, maximum : Maybe Float }
+
+
+{-| Limits whose lower bound is below zero: the quantity may be negative. The
+decimal pad of an iPhone has no minus key, so such a field asks for no keyboard
+and gets the full one.
+-}
+allowsNegative : Maybe Limits -> Bool
+allowsNegative bounds =
+    case bounds of
+        Just (Limits { minimum }) ->
+            Maybe.map (\low -> low < 0) minimum |> Maybe.withDefault False
+
+        Nothing ->
+            False
 
 
 finite : Float -> Bool
@@ -532,7 +548,7 @@ view toMsg attributes catalogue state_ =
             [ Html.input
                 (Field.controlAttributes field
                     ++ [ Attr.type_ "text"
-                       , Attr.attribute "inputmode" "decimal"
+                       , Internal.attrIf (not (allowsNegative c.limits)) (Attr.attribute "inputmode" "decimal")
                        , Internal.cls [ "klar-quantity__number" ]
                        , Attr.value state.raw
                        , Attr.placeholder c.placeholder

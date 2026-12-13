@@ -114,7 +114,10 @@ needs `setLimits` once, with the same attributes you give to `view`.
 **Keyboard.** Arrow up and down change the number by `step`, and with Shift (or
 with page up and page down) by ten steps. Stepping keeps to the grid of the steps
 from `min` (or 0), as the browser's own number field does: with a step of 5, 3
-goes up to 5. Stepping never leaves `min` and `max`. A pasted number that
+goes up to 5. Stepping never leaves `min` and `max`. Home puts in `min` and End
+puts in `max`, as in a spin button; a field without that limit leaves the key to
+the caret, and so does Shift with it (to select text). The mouse wheel never
+changes the number. A pasted number that
 carries the unit of the field (`12 kg`, `USD 12`) is read without it.
 Leaving the field, or pressing Enter, rounds the number to `decimals` (half
 away from zero, on the decimal digits, as `Klar.Format` rounds: `1.005` is
@@ -425,6 +428,7 @@ type Msg
     | Committed Rules
     | Entered Rules
     | Stepped Rules Float
+    | Jumped Rules Float
     | Pressed Rules Float
     | Held Int
     | Released
@@ -469,6 +473,18 @@ update msg (State state) =
 
         Stepped rules multiplier ->
             ( State (stepBy rules multiplier state), Internal.focus state.id Noop )
+
+        Jumped rules bound ->
+            -- Home or End: the limit itself, asked for by the user
+            ( State
+                { state
+                    | value = Just bound
+                    , draft = Nothing
+                    , touched = True
+                    , range = rangeOf rules
+                }
+            , Cmd.none
+            )
 
         Pressed rules multiplier ->
             let
@@ -865,7 +881,7 @@ placeholder text =
 
 
 {-| The smallest allowed number. The stepper buttons and the arrow keys stop
-here. A smaller number that is typed is kept as it is: the field shows the
+here, and the Home key puts it in. A smaller number that is typed is kept as it is: the field shows the
 built-in error ("Must be at least ..." or "Must be between ..."), and `isValid`
 is `False` until it is fixed. Default: no lower limit.
 
@@ -879,7 +895,7 @@ min number =
 
 {-| The largest allowed number, in the same way as `min`: stepping stops here,
 and a larger number that is typed is kept, shown with the built-in error and
-reported by `isValid`. Default: no upper limit.
+reported by `isValid`; the End key puts it in. Default: no upper limit.
 
     NumberInput.max 500
 
@@ -1361,6 +1377,24 @@ keyDecoder toMsg rules editing =
 
                         "PageDown" ->
                             Decode.succeed ( toMsg (Stepped rules -10), True )
+
+                        "Home" ->
+                            -- to `min`, as a spin button does; without a lower
+                            -- limit (or with Shift, to select) the caret moves
+                            case ( rules.min, event.shift ) of
+                                ( Just low, False ) ->
+                                    Decode.succeed ( toMsg (Jumped rules low), True )
+
+                                _ ->
+                                    Decode.fail "no lower limit"
+
+                        "End" ->
+                            case ( rules.max, event.shift ) of
+                                ( Just high, False ) ->
+                                    Decode.succeed ( toMsg (Jumped rules high), True )
+
+                                _ ->
+                                    Decode.fail "no upper limit"
 
                         "Enter" ->
                             -- Format the number, but let the form submit.
