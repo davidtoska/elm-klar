@@ -320,10 +320,19 @@ css =
   gap: 2px;
 }
 
-.klar-calendar__dots-more {
-  font-size: 8px;
-  line-height: 5px;
-  font-weight: var(--klar-weight-medium);
+/* More than three dots: two dots and a "+" in the place of the third, so the
+   row keeps the width of three marks. The texts of all of them are in the
+   tooltip and the spoken label. */
+
+.klar-calendar__dot--more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 5px;
+  height: 5px;
+  font-size: 9px;
+  line-height: 1;
+  font-weight: var(--klar-weight-bold);
   color: var(--klar-text-muted);
 }
 
@@ -356,15 +365,24 @@ css =
   gap: var(--klar-space-1);
 }
 
-.klar-calendar--lg .klar-calendar__dot {
+.klar-calendar--lg .klar-calendar__dot,
+.klar-calendar--lg .klar-calendar__dot--more {
   width: 6px;
   height: 6px;
+}
+
+.klar-calendar--lg .klar-calendar__dot--more {
+  font-size: 10px;
 }
 
 /* On the chosen day the dots are white: colored ones would vanish into the blue. */
 
 .klar-calendar__day--selected .klar-calendar__dot {
   background: var(--klar-white);
+}
+
+.klar-calendar__day--selected .klar-calendar__dot--more {
+  color: var(--klar-white);
 }
 
 .klar-calendar__count {
@@ -427,7 +445,8 @@ css =
     gap: 2px;
   }
 
-  .klar-calendar--lg .klar-calendar__dot {
+  .klar-calendar--lg .klar-calendar__dot,
+  .klar-calendar--lg .klar-calendar__dot--more {
     width: 5px;
     height: 5px;
   }
@@ -552,6 +571,15 @@ css =
 
   .klar-calendar__day--selected .klar-calendar__dot {
     background: HighlightText;
+  }
+
+  .klar-calendar__dot--more {
+    forced-color-adjust: none;
+    color: CanvasText;
+  }
+
+  .klar-calendar__day--selected .klar-calendar__dot--more {
+    color: HighlightText;
   }
 
   .klar-calendar__count {

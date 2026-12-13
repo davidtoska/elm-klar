@@ -531,11 +531,14 @@ css =
 .klar-button--loading { cursor: progress; }
 .klar-button--loading .klar-button__label { opacity: 0.75; }
 
-/* A busy button without an icon: the label keeps its room (opacity 0, not hidden,
-   so the accessible name stays) and the spinner sits over it, so the width does
-   not change when the spinner appears. */
+/* A busy button without a leading icon: the label (and a trailing icon) keep
+   their room at opacity 0, not visibility: hidden, so the accessible name stays,
+   and the spinner sits over them, centred: the width does not change when the
+   spinner appears (as Radix Themes, Chakra and MUI do). A button with a leading
+   icon swaps the icon for the spinner instead. Opacity holds in forced colors;
+   the spinner keeps the reduced-motion speed of every .klar-spinner. */
 .klar-button--spin-over { position: relative; }
-.klar-button--spin-over .klar-button__label { opacity: 0; }
+.klar-button--spin-over > :not(.klar-button__spinner) { opacity: 0; }
 .klar-button__spinner {
   position: absolute;
   inset: 0;

@@ -1714,7 +1714,7 @@ viewDay ctx year month day =
                         )
                     |> List.sum
 
-            tones =
+            allTones =
                 marks
                     |> List.filterMap
                         (\(Marker _ kind _) ->
@@ -1725,22 +1725,18 @@ viewDay ctx year month day =
                                 Count _ ->
                                     Nothing
                         )
-                    |> List.take 3
 
+            -- Room for three marks: up to three dots, or two dots and a "+" when
+            -- there are more, so the row never gets wider than the day.
             hasMoreDots =
-                (marks
-                    |> List.filter
-                        (\(Marker _ kind _) ->
-                            case kind of
-                                Dot _ ->
-                                    True
+                List.length allTones > 3
 
-                                Count _ ->
-                                    False
-                        )
-                    |> List.length
-                )
-                    > 3
+            tones =
+                if hasMoreDots then
+                    List.take 2 allTones
+
+                else
+                    allTones
 
             spoken =
                 String.join ", "
@@ -1845,7 +1841,7 @@ viewDay ctx year month day =
                             )
                             tones
                             ++ (if hasMoreDots then
-                                    [ Html.span [ Internal.cls [ "klar-calendar__dots-more" ] ] [ Html.text "+" ] ]
+                                    [ Html.span [ Internal.cls [ "klar-calendar__dot--more" ] ] [ Html.text "+" ] ]
 
                                 else
                                     []
