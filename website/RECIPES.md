@@ -49,13 +49,14 @@ update msg model =
             Drawer.update inner model.drawer
                 |> Tuple.mapBoth (\d -> { model | drawer = d }) (Cmd.map DrawerMsg)
 
-view model =
-    [ Table.view TableMsg
+view model =                                    -- the page body
+    Table.view TableMsg
         [ Table.columns columns, Table.rowId orderIds .id, Table.remote model.orders
         , Table.onRowClick Opened, Table.onRetry ReloadOrders, Table.ariaLabel "Orders"
         , Table.settings model.settings ] model.table
-    , -- inside AppShell.overlays [ ... ]:
-      Drawer.view DrawerMsg [ Drawer.large, Drawer.settings model.settings ] model.drawer "Order"
+
+overlays model =                                -- handed to AppShell.overlays
+    [ Drawer.view DrawerMsg [ Drawer.large, Drawer.settings model.settings ] model.drawer "Order"
         (RemoteView.view [ RemoteView.onRetry ReloadOrder, RemoteView.settings model.settings ]
             model.order viewOrder)
     ]
@@ -191,7 +192,7 @@ view model =
         , Layout.grid [ Layout.minColumn 220, Layout.gap 4 ]
             [ Stat.view
                 [ Stat.label "Open orders", Stat.id "stat-orders", Stat.settings model.settings
-                , Stat.remote model.orders (\o -> [ Stat.int o.open, Stat.change { current = o.open, previous = o.lastWeek } ])
+                , Stat.remote model.orders (\o -> [ Stat.int o.open, Stat.change { current = toFloat o.open, previous = toFloat o.lastWeek } ])
                 , Stat.onRetry ReloadOrders ] ]
         , Card.view [ Card.title "Sales" ]
             [ Chart.lineRemote
@@ -279,7 +280,7 @@ supplierForm =
         |> Spec.step Review "Review"          -- no fields: the review step
         |> Spec.build
 
-type Msg = FormMsg Form.Msg | Next | Previous | Created Submission.Ticket (Result Failure Supplier)
+type Msg = FormMsg Form.Msg | Next | Previous | Created (Result Failure Supplier)
 
 update msg model =
     case msg of
@@ -315,8 +316,11 @@ Traps:
 - `advance` checks the step and moves focus; do not keep your own step index. A click
   forward in the stepper must pass every step on the way. `Form.goTo` serves an "Edit"
   button on the review page.
-- On the last step `submit` is `Just values`; the 422/409 handling and `Form.finish`
-  are recipe 2. Stepper alone (no form) is `Stepper.view [ Stepper.current 1 ] [ Stepper.step "Company" ]`.
+- On the last step `submit` is `Just values` and has no ticket, so `Form.finish` does not
+  apply: keep a `FormLayout.Status` yourself (`Submitting` while the request runs, ignore
+  Next meanwhile), and on a 422 turn the server problems into `Form.Problem`s with their
+  `step` and call `Form.rejected`, which shows them and goes to that step (see the
+  wizard in website/src/Page/Gallery/FormModel/Wizard.elm). Stepper alone (no form) is `Stepper.view [ Stepper.current 1 ] [ Stepper.step "Company" ]`.
 
 Real: no consumer wizard yet; the Form docs ("Steps") and `Stepper` card in
 [kitchen-sink Main.elm](../apps/kitchen-sink/src/Main.elm). KLAR GAP: add one to an app.
@@ -524,9 +528,9 @@ update msg model =
         Uploaded id ticket result ->                   -- drops a reply of a cancelled or restarted transfer
             ( { model | uploads = mapCurrent id ticket (\u -> { u | status = finished result }) model.uploads }, Cmd.none )
 
-        Cancel id ->                                   -- the row stays, so no focus move
+        Cancel id ->                                   -- the row stays, but its Cancel button goes
             ( { model | uploads = mapEntry id (\u -> { u | status = UploadQueue.cancelled, ticket = u.ticket + 1 }) model.uploads }
-            , Http.cancel ("upload-" ++ String.fromInt id) )
+            , Cmd.batch [ Http.cancel ("upload-" ++ String.fromInt id), Klar.focus "uploads" NoOp ] )
 
         Remove id ->                                   -- the focused button disappears with its row
             ( { model | uploads = List.filter (\u -> u.id /= id) model.uploads }

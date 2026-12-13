@@ -786,8 +786,9 @@ announcement lang uploads =
 
 
 {-| Bytes sent and bytes expected over the rows whose numbers can be trusted. A row
-with an unknown, zero or invalid total in progress is left out, and so is a file of
-unknown size. Nothing when no bytes are expected.
+with an unknown, zero or invalid total in progress is left out, and so are a file of
+unknown size and a cancelled or failed file (it is no longer expected). Nothing when no
+bytes are expected.
 -}
 byteTotals : List (Upload id) -> Maybe ( Int, Int )
 byteTotals uploads =
@@ -809,8 +810,14 @@ byteTotals uploads =
                 Completed ->
                     ( max 0 item.file.size, max 0 item.file.size )
 
-                _ ->
+                Pending ->
                     ( 0, max 0 item.file.size )
+
+                Cancelled ->
+                    ( 0, 0 )
+
+                Failed _ ->
+                    ( 0, 0 )
 
         parts =
             List.map part uploads
@@ -831,8 +838,11 @@ byteTotals uploads =
 {-| Moves focus after your application removes a row, because the button that was
 clicked is gone. Focus goes to the first button of the next row, else of the row
 before it, else to the queue (`init` id), and at last to the start of the page. Give it
-the uploads as they were **before** you removed the row, and the id that goes. A
-`Cancel` that keeps the row needs no move.
+the uploads as they were **before** you removed the row, and the id that goes.
+
+A `Cancel` keeps the row but replaces its Cancel button with Retry and Remove, so
+the focused button is gone there too: send focus to the queue with
+`Klar.focus "<init id>" NoOp`.
 
     -- update:
     RemoveUpload id ->

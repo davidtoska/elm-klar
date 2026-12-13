@@ -247,8 +247,11 @@ focusNext : State -> Ids.Ids id -> List (Upload id) -> id -> msg -> Cmd msg
 Moves focus after your application removes a row, because the button that was
 clicked is gone. Focus goes to the first button of the next row, else of the row
 before it, else to the queue (`init` id), and at last to the start of the page. Give it
-the uploads as they were **before** you removed the row, and the id that goes. A
-`Cancel` that keeps the row needs no move.
+the uploads as they were **before** you removed the row, and the id that goes.
+
+A `Cancel` keeps the row but replaces its Cancel button with Retry and Remove, so
+the focused button is gone there too: send focus to the queue with
+`Klar.focus "<init id>" NoOp`.
 
     -- update:
     RemoveUpload id ->

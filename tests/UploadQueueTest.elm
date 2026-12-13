@@ -325,6 +325,15 @@ suite =
                     view [] [ entry (Upload.transferring { sent = 600, total = Just 1200 }), Upload.upload { id = UploadId 8, file = sample } |> Upload.withStatus Upload.completed ] (Upload.init "uploads")
                         |> Query.fromHtml
                         |> Query.has [ S.text (Format.bytes Locale.en 1800 ++ " of " ++ Format.bytes Locale.en 2400) ]
+            , test "a cancelled or failed file is no longer expected" <|
+                \_ ->
+                    view []
+                        [ Upload.upload { id = UploadId 8, file = sample } |> Upload.withStatus Upload.completed
+                        , Upload.upload { id = UploadId 9, file = sample } |> Upload.withStatus Upload.cancelled
+                        ]
+                        (Upload.init "uploads")
+                        |> Query.fromHtml
+                        |> Query.has [ S.text (Format.bytes Locale.en 1200 ++ " of " ++ Format.bytes Locale.en 1200) ]
             , test "a queue without bytes says nothing about totals" <|
                 \_ ->
                     view [] [ Upload.upload { id = UploadId 7, file = { sample | size = 0 } } ] (Upload.init "uploads")
