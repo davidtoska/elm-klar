@@ -127,7 +127,7 @@ suite =
                         Table.blockRequests start (Table.emptyBlocks { blockSize = 50 })
 
                     ( again, newRequests ) =
-                        Table.blockRequests start (Table.resetBlocks asked)
+                        Table.blockRequests start (Tuple.first (Table.resetBlocks start asked))
 
                     late =
                         List.foldl (\r b -> Table.gotBlock r (Ok { rows = eventsAt r.offset r.limit, total = Just 10 }) b) again requests

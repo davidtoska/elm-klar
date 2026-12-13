@@ -11,6 +11,7 @@ import Klar.Table.DomIds exposing (rowDomId)
 import Klar.Table.Identity exposing (isJust, keysBetween)
 import Klar.Table.Selection exposing (isLongClientTable, openKeys, rowIsDisabled, selectAllMsg, selectableKeys)
 import Klar.Table.Types exposing (Ctx, Msg(..), RowInfo, VisualRow(..))
+import Set
 
 
 {-| The keys Ctrl+A selects, in the order of the table: the rows of the page that
@@ -176,8 +177,16 @@ rowKeyMsg ctx info key shift =
         -- Shift+ArrowUp and Shift+ArrowDown in a selectable table: move and take the
         -- row moved to into the selection (see extendSelection)
         moveOrExtend target =
+            extendOrMove False target
+
+        -- Shift+Home, Shift+End, Shift+PageUp and Shift+PageDown: the same, over a
+        -- longer way, so the range is taken from this row when no anchor holds it
+        jumpOrExtend target =
+            extendOrMove True target
+
+        extendOrMove jumping target =
             if shift && ctx.hasSelect then
-                case ( focusMsg target, extendSelection ctx info target ) of
+                case ( focusMsg target, extendSelection ctx info jumping target ) of
                     ( Just move, Just extension ) ->
                         Just (ctx.toMsg (SelectionExtended extension move))
 
@@ -204,16 +213,16 @@ rowKeyMsg ctx info key shift =
             moveOrExtend (info.index - 1)
 
         "Home" ->
-            focusRow 0
+            jumpOrExtend 0
 
         "End" ->
-            focusRow (ctx.rowCount - 1)
+            jumpOrExtend (ctx.rowCount - 1)
 
         "PageDown" ->
-            focusRow (min (ctx.rowCount - 1) (info.index + jump))
+            jumpOrExtend (min (ctx.rowCount - 1) (info.index + jump))
 
         "PageUp" ->
-            focusRow (max 0 (info.index - jump))
+            jumpOrExtend (max 0 (info.index - jump))
 
         "Enter" ->
             case info.click of
@@ -290,40 +299,78 @@ the row it leaves, so the range shrinks. Otherwise the range starts here: this
 row and the target are selected and this row becomes the anchor. `Nothing` (the
 focus only moves) for a target that cannot be selected, and in a grouped table or
 one over server blocks, whose rows are not all at hand.
+
+With `jumping` (Shift+Home, Shift+End, Shift+PageUp, Shift+PageDown) a range that
+starts here takes every row from this one to the target, and a target that cannot
+be selected gives way to the nearest row towards this one that can.
+
 -}
-extendSelection : Ctx row msg -> RowInfo msg -> Int -> Maybe { select : List String, deselect : List String, anchor : String }
-extendSelection ctx info target =
+extendSelection : Ctx row msg -> RowInfo msg -> Bool -> Int -> Maybe { select : List String, deselect : List String, anchor : String }
+extendSelection ctx info jumping target =
     if ctx.grouped || isJust ctx.data.blockSlot || info.disabled then
         Nothing
 
     else
-        rowKeyAt ctx target
+        (if jumping then
+            nearestSelectableKey ctx info.index target
+
+         else
+            rowKeyAt ctx target
+        )
             |> Maybe.map
                 (\targetKey ->
                     let
+                        -- every key in order is gone through once per key press, and only when needed
                         fromAnchor =
                             if info.selected then
                                 ctx.model.anchor
                                     |> Maybe.andThen
                                         (\anchorKey ->
-                                            keysBetween anchorKey targetKey (rangeKeys ctx)
-                                                |> Maybe.map (\range -> ( anchorKey, range ))
+                                            let
+                                                all =
+                                                    rangeKeys ctx
+                                            in
+                                            keysBetween anchorKey targetKey all
+                                                |> Maybe.map (\range -> { anchorKey = anchorKey, range = range, all = all })
                                         )
 
                             else
                                 Nothing
+
+                        rowsLeft found =
+                            if jumping then
+                                let
+                                    kept =
+                                        Set.fromList found.range
+                                in
+                                keysBetween found.anchorKey info.key found.all
+                                    |> Maybe.withDefault [ info.key ]
+                                    |> List.filter (\key -> not (Set.member key kept))
+
+                            else
+                                [ info.key ]
                     in
                     case fromAnchor of
-                        Just ( anchorKey, range ) ->
-                            if anchorKey == info.key || List.member info.key range then
-                                { select = range, deselect = [], anchor = anchorKey }
+                        Just found ->
+                            if found.anchorKey == info.key || List.member info.key found.range then
+                                { select = found.range, deselect = [], anchor = found.anchorKey }
 
                             else
                                 -- back towards the anchor: the row left goes out of the range
-                                { select = range, deselect = [ info.key ], anchor = anchorKey }
+                                -- (all the rows left, after a jump over several)
+                                { select = found.range, deselect = rowsLeft found, anchor = found.anchorKey }
 
                         Nothing ->
-                            { select = [ info.key, targetKey ], deselect = [], anchor = info.key }
+                            { select =
+                                if jumping then
+                                    keysBetween info.key targetKey (rangeKeys ctx)
+                                        |> Maybe.withDefault [ info.key, targetKey ]
+
+                                else
+                                    [ info.key, targetKey ]
+                            , deselect = []
+                            , anchor = info.key
+                            }
                 )
 
 
@@ -332,21 +379,85 @@ window of a table that scrolls), when it can be selected.
 -}
 rowKeyAt : Ctx row msg -> Int -> Maybe String
 rowKeyAt ctx index =
-    if index < ctx.data.first then
-        Nothing
+    rowsAt ctx [ index ]
+        |> List.head
+        |> Maybe.andThen
+            (\( position, row ) ->
+                if rowIsDisabled ctx.config row then
+                    Nothing
 
-    else
-        ctx.data.pageRows
-            |> List.drop (index - ctx.data.first)
-            |> List.head
-            |> Maybe.andThen
-                (\row ->
-                    if rowIsDisabled ctx.config row then
-                        Nothing
+                else
+                    Just (ctx.keyOf position row)
+            )
 
-                    else
-                        Just (ctx.keyOf (ctx.data.keyPosition (ctx.data.visualOffset + index)) row)
-                )
+
+{-| The rows at these indexes (each with the position its key is made from),
+in the order given. A row in the window drawn is found there; in a client table
+that scrolls the rest are found by position among all the matching rows, which
+are gone through once (the target of Shift+End lies far outside the window).
+-}
+rowsAt : Ctx row msg -> List Int -> List ( Int, row )
+rowsAt ctx indexes =
+    let
+        drawn index =
+            if index < ctx.data.first then
+                Nothing
+
+            else
+                ctx.data.pageRows
+                    |> List.drop (index - ctx.data.first)
+                    |> List.head
+                    |> Maybe.map (\row -> ( ctx.data.keyPosition (ctx.data.visualOffset + index), row ))
+
+        farAway =
+            List.any (\index -> drawn index == Nothing) indexes
+
+        everyRow =
+            if farAway && isLongClientTable ctx && not ctx.grouped then
+                Array.fromList (ctx.data.matchingRows ())
+
+            else
+                Array.empty
+    in
+    List.filterMap
+        (\index ->
+            case drawn index of
+                Just found ->
+                    Just found
+
+                Nothing ->
+                    Array.get index everyRow |> Maybe.map (Tuple.pair index)
+        )
+        indexes
+
+
+{-| The key of the row at `target`, or when that row cannot be selected, of the
+nearest row towards `from` that can (never `from` itself).
+-}
+nearestSelectableKey : Ctx row msg -> Int -> Int -> Maybe String
+nearestSelectableKey ctx from target =
+    let
+        step =
+            if target > from then
+                -1
+
+            else
+                1
+
+        -- the target first, then only the first rows of the way back: a run of rows that
+        -- cannot be selected is rarely long, and the rows are looked up in one pass
+        candidates =
+            if target == from then
+                []
+
+            else
+                List.range 0 (min 200 (abs (target - from)) - 1)
+                    |> List.map (\distance -> target + step * distance)
+    in
+    rowsAt ctx candidates
+        |> List.filter (\( _, row ) -> not (rowIsDisabled ctx.config row))
+        |> List.head
+        |> Maybe.map (\( position, row ) -> ctx.keyOf position row)
 
 
 {-| The index of the group row above a data row. On a page it is drawn (a page

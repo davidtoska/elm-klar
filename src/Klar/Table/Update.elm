@@ -11,6 +11,7 @@ import Klar.Internal.Window as Window
 import Klar.Menu as Menu
 import Klar.Sortable.Machine as Machine
 import Klar.Sortable.Order as SortableOrder
+import Klar.Sortable.Session as Session
 import Klar.Table.DomIds exposing (bulkDomId, columnMenuDomId, filterInputId, popupDomId, resizeDomId, rowDomId, scrollDomId, triggerDomId)
 import Klar.Table.Filter exposing (activeDrafts, choicesOf, toFilter)
 import Klar.Table.Identity exposing (lookup, toggled)
@@ -529,11 +530,164 @@ columnDragged machineMsg model =
 
         _ ->
             ( { model | columnDrag = drag, dragStart = kept }
-            , if lifted drag && not (lifted model.columnDrag) then
-                Cmd.batch [ Cmd.map ColumnDrag cmd, Internal.focus control NoOp ]
+            , Cmd.batch
+                [ if lifted drag && not (lifted model.columnDrag) then
+                    Cmd.batch [ Cmd.map ColumnDrag cmd, Internal.focus control NoOp ]
 
-              else
-                Cmd.map ColumnDrag cmd
+                  else
+                    Cmd.map ColumnDrag cmd
+                , if autoScrollWanted machineMsg drag then
+                    columnAutoScroll model.id drag
+
+                  else
+                    Cmd.none
+                ]
+            )
+
+
+{-| The width of the strip along each side of the scroll area where a dragged
+header scrolls the table sideways, in pixels.
+-}
+autoScrollZone : Float
+autoScrollZone =
+    40
+
+
+{-| The largest step of one pointer move, in pixels, at the very edge.
+-}
+autoScrollMax : Float
+autoScrollMax =
+    28
+
+
+{-| Does this step of a header drag ask for a look at the edges? Only a pointer
+move while a mouse drags a lifted header does: there is no timer, so the table
+scrolls as long as the pointer moves, and it stops when the drag ends (the
+session is gone) or the pointer leaves the strip.
+-}
+autoScrollWanted : Machine.Msg -> Machine.State -> Bool
+autoScrollWanted machineMsg drag =
+    case ( machineMsg, drag.session ) of
+        ( Machine.PointerMoved _, Just session ) ->
+            session.lifted
+
+        _ ->
+            False
+
+
+{-| How far the scroll area moves for a pointer at this page x: negative in the
+strip along its left edge, positive along its right edge, 0 in the middle. The
+step grows from 1 pixel at the inner border of the strip to `autoScrollMax` at
+the edge, and further out (the pointer is outside the area) stays at the maximum.
+-}
+edgeDelta : { left : Float, width : Float } -> Float -> Float
+edgeDelta area pointerX =
+    let
+        zone =
+            min autoScrollZone (area.width / 3)
+
+        fromLeft =
+            pointerX - area.left
+
+        fromRight =
+            area.left + area.width - pointerX
+
+        strength distance =
+            1 + (autoScrollMax - 1) * clamp 0 1 ((zone - distance) / zone)
+    in
+    if zone <= 0 then
+        0
+
+    else if fromLeft < zone then
+        -(strength fromLeft)
+
+    else if fromRight < zone then
+        strength fromRight
+
+    else
+        0
+
+
+{-| The scroll offset one step of auto-scroll leads to, kept inside the content.
+-}
+scrolledTo : { scrollLeft : Float, maxLeft : Float } -> Float -> Float
+scrolledTo { scrollLeft, maxLeft } delta =
+    clamp 0 (max 0 maxLeft) (scrollLeft + delta)
+
+
+{-| Scrolls the table's scroll area sideways when the dragged header is near its
+edge, and then measures the header cells again (their boxes moved with the scroll)
+so the drop target follows. One task per header cell, all the same: they read the
+area and the scroll offset in the same frames, so they work out the same absolute
+offset, set it, and then each measures its own cell after all the sets. A pointer in
+the middle, or an area at its end, makes every one of them stop without a message.
+-}
+columnAutoScroll : String -> Machine.State -> Cmd Msg
+columnAutoScroll tableId drag =
+    case drag.session of
+        Just session ->
+            case pointerPage session of
+                Just pointerX ->
+                    session.order
+                        |> List.map (autoScrollTask tableId drag.domId session.serial pointerX)
+                        |> Cmd.batch
+
+                Nothing ->
+                    Cmd.none
+
+        _ ->
+            Cmd.none
+
+
+pointerPage : Session.Session -> Maybe Float
+pointerPage session =
+    case session.input of
+        Session.Pointing pointing ->
+            Just pointing.page.x
+
+        Session.Keyboard ->
+            Nothing
+
+
+autoScrollTask : String -> String -> Int -> Float -> String -> Cmd Msg
+autoScrollTask tableId domId serial pointerX key =
+    let
+        areaId =
+            scrollDomId tableId
+    in
+    Dom.getElement areaId
+        |> Task.andThen
+            (\area ->
+                Dom.getViewportOf areaId
+                    |> Task.andThen
+                        (\viewport ->
+                            let
+                                delta =
+                                    edgeDelta { left = area.element.x, width = area.element.width } pointerX
+
+                                target =
+                                    scrolledTo
+                                        { scrollLeft = viewport.viewport.x
+                                        , maxLeft = viewport.scene.width - viewport.viewport.width
+                                        }
+                                        delta
+                            in
+                            if delta == 0 || target == viewport.viewport.x then
+                                Task.fail (Dom.NotFound areaId)
+
+                            else
+                                Dom.setViewportOf areaId target viewport.viewport.y
+                        )
+            )
+        |> Task.andThen (\_ -> Dom.getElement (Machine.itemDomId domId key))
+        |> Task.attempt
+            (\result ->
+                case result of
+                    Ok found ->
+                        ColumnDrag (Machine.Measured serial key (Ok found.element))
+
+                    Err _ ->
+                        NoOp
             )
 
 
