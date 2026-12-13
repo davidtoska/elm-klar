@@ -22,6 +22,7 @@ import Klar.DateTimePicker as DateTimePicker
 import Klar.FileDrop as FileDrop
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Submission as Submission
+import Klar.Form.Text as FormText exposing (formatNumber, indexOf, latestProblem, nextAfter, requiredText, rowLabel, rowPrefix, slug, uniqueLocal, writtenAmount)
 import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
@@ -630,58 +631,6 @@ fields (Form form) =
     form.fieldsAt form.prefix
 
 
-uniqueLocal : String -> Set String -> String
-uniqueLocal label used =
-    let
-        base =
-            slug label
-
-        free n =
-            let
-                candidate =
-                    base ++ "-" ++ String.fromInt n
-            in
-            if Set.member candidate used then
-                free (n + 1)
-
-            else
-                candidate
-    in
-    if Set.member base used then
-        free 2
-
-    else
-        base
-
-
-{-| The label as the last part of a DOM id: lowercase words joined with `-`
-(`Legal name` gives `legal-name`), other characters encoded by `Internal.sanitizeId`.
-Two labels may give the same slug; `uniqueLocal` tells their ids apart.
--}
-slug : String -> String
-slug label =
-    let
-        parts =
-            label
-                |> String.toLower
-                |> String.words
-                |> String.join "-"
-                |> Internal.sanitizeId
-                |> String.split "-"
-                |> List.filter (\part -> part /= "")
-    in
-    if List.isEmpty parts then
-        "field"
-
-    else
-        String.join "-" parts
-
-
-rowPrefix : String -> Int -> String
-rowPrefix key id =
-    key ++ "-" ++ String.fromInt id
-
-
 
 -- KINDS
 
@@ -1169,11 +1118,6 @@ inRow item position found =
     { found | label = rowLabel item position found.label }
 
 
-rowLabel : String -> Int -> String -> String
-rowLabel item position label =
-    item ++ " " ++ String.fromInt (position + 1) ++ ", " ++ label
-
-
 collect : List (Result (List Found) a) -> Result (List Found) (List a)
 collect results =
     List.foldr
@@ -1570,22 +1514,6 @@ setNumberLimits low high limits =
     { limits | min = Just low, max = Just high }
 
 
-{-| A number as people write it in the locale, with the decimals it has.
--}
-formatNumber : Locale -> Float -> String
-formatNumber locale value =
-    let
-        places =
-            case String.split "." (String.fromFloat value) of
-                [ _, fraction ] ->
-                    Basics.min 6 (String.length fraction)
-
-                _ ->
-                    0
-    in
-    Format.decimal locale places value
-
-
 {-| A whole number: no decimals, shown and checked.
 -}
 whole : Spec (Maybe Float) o -> Spec (Maybe Float) o
@@ -1727,25 +1655,6 @@ limitProblem locale limits raw =
             moneyProblem locale limits amount
 
         _ ->
-            Nothing
-
-
-latestProblem : Locale -> Maybe Date -> Date -> Maybe String
-latestProblem locale latest day =
-    case latest of
-        Just bound ->
-            if Date.compare day bound == GT then
-                Just
-                    (Locale.pick locale
-                        { nb = "Datoen kan ikke være etter " ++ Format.date locale bound
-                        , en = "The date cannot be after " ++ Format.date locale bound
-                        }
-                    )
-
-            else
-                Nothing
-
-        Nothing ->
             Nothing
 
 
@@ -2101,17 +2010,6 @@ putRaw raw slot =
             slot
 
 
-{-| An amount as the form writes it into a quantity's text: English separators,
-no grouping and no exponent (`1e21` is written out), shown in the view's
-language by `shownQuantity`.
--}
-writtenAmount : Float -> String
-writtenAmount amount =
-    Format.decimalUpTo Locale.en 20 amount
-        |> String.replace (Locale.thousandSeparator Locale.en) ""
-        |> String.replace "−" "-"
-
-
 {-| The state a quantity is shown and edited with in a language: text the form
 wrote from a number gets the language's decimal separator; typed text is kept
 exactly as it was typed.
@@ -2429,11 +2327,6 @@ rebuildOne baseline old def =
             in
             rebuild baseline old (List.concatMap (\id -> plan.defsAt (rowPrefix def.key id)) order)
                 |> Dict.insert def.key (SRows { order = order, next = max used (nextAfter order) })
-
-
-nextAfter : List Int -> Int
-nextAfter ids =
-    List.maximum ids |> Maybe.map ((+) 1) |> Maybe.withDefault 1
 
 
 
@@ -2944,15 +2837,6 @@ atLimit (RowsPlan plan) order =
             False
 
 
-indexOf : a -> List a -> Maybe Int
-indexOf wanted list =
-    list
-        |> List.indexedMap Tuple.pair
-        |> List.filter (\( _, item ) -> item == wanted)
-        |> List.head
-        |> Maybe.map Tuple.first
-
-
 {-| The DOM id of the first field of a row, or the group's own id (the add
 button) when the row has none.
 -}
@@ -3142,11 +3026,6 @@ submissionProblems data defs =
                     Nothing ->
                         { field = "", target = "", label = "", message = p.message, step = data.current, origin = FromServer }
             )
-
-
-requiredText : Locale -> String
-requiredText locale =
-    Locale.pick locale { nb = "Må fylles ut", en = "Required" }
 
 
 {-| Every condition of the form and of the rows of its groups.
