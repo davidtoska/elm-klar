@@ -1,6 +1,6 @@
 module Klar.TimeGrid.Drag exposing
     ( Press, Gesture(..), Point, Sample, Target(..)
-    , threshold, longPressMs, waitsForLongPress
+    , threshold, longPressMs, edgeHoldMs, waitsForLongPress, holdsAtEdge
     , offset, passed, columnAt, beyond, target, when
     )
 
@@ -27,8 +27,10 @@ Invariants:
   - The column under the pointer is the pressed column plus whole column widths from
     where the pointer was in it, counted from the start edge (mirrored when the grid
     is right to left, `rtl`); the rows move in whole slots (half a slot rounds).
-    A move past the first or last column stays on it (`beyond` tells, so the grid says
-    to drop it there and go on in the next period: it never shows a day of its own).
+    A move past the first or last column stays on it (`beyond` tells). A mouse held
+    there for `edgeHoldMs` shows the period after or before (`period`), again once
+    the mouse has moved on past the edge; a finger or a pen stays, and the grid says to drop it there and
+    go on in the next period (moving the page under a finger would end the gesture).
     Create stays in its column, from the slot pressed to the slot under the pointer;
     a slot that does not exist (the hour the clock is put forward) is never an end.
   - A move keeps the event's wall length (and, on the drop, its true length: see
@@ -38,7 +40,7 @@ Invariants:
     has not moved a whole slot or column changes nothing.
 
 @docs Press, Gesture, Point, Sample, Target
-@docs threshold, longPressMs, waitsForLongPress
+@docs threshold, longPressMs, edgeHoldMs, waitsForLongPress, holdsAtEdge
 @docs offset, passed, columnAt, beyond, target, when
 
 -}
@@ -78,7 +80,10 @@ type alias Sample =
   - `columns`, `slot`, `hours`, `zone`: the grid as drawn, so a position turns into a
     time without the view;
   - `rtl`: the grid is drawn right to left (the nearest `dir` above it), so the first
-    column is on the right and a move to the left goes to later columns.
+    column is on the right and a move to the left goes to later columns;
+  - `period`: the days the shown period has moved since the press (0 at the press): a
+    mouse move held past the first or last column shows the period before or after
+    (`Core.updateDrag`), and the columns under the pointer are then those days later.
 
 -}
 type alias Press =
@@ -87,6 +92,7 @@ type alias Press =
     , at : Sample
     , column : Int
     , rtl : Bool
+    , period : Int
     , inColumn : Point
     , columnWidth : Float
     , slotHeight : Float
@@ -127,6 +133,28 @@ threshold =
 longPressMs : Float
 longPressMs =
     500
+
+
+{-| How long (milliseconds) a mouse move is held past the first or last column before
+the grid shows the period after or before.
+-}
+edgeHoldMs : Float
+edgeHoldMs =
+    600
+
+
+{-| Whether a move held past the edge goes on into the next period: a mouse moving an
+event. A finger or a pen stays at the edge (the element under it may go away with the
+period, and the browser would take the gesture for a scroll).
+-}
+holdsAtEdge : Press -> Bool
+holdsAtEdge press =
+    case press.gesture of
+        Moving _ ->
+            press.pointer == "mouse"
+
+        _ ->
+            False
 
 
 {-| Whether a press waits for a long press (a finger or a pen) rather than for the
@@ -312,7 +340,7 @@ moving press d =
                     List.any (\col -> col.resource /= Nothing) press.columns
 
                 shifted =
-                    place.start + (Date.toEpochDay to.date - Date.toEpochDay from.date) * 1440
+                    place.start + (Date.toEpochDay to.date + press.period - Date.toEpochDay from.date) * 1440
 
                 base =
                     Wall.dayStart (Wall.dayOf shifted)

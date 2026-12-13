@@ -1,5 +1,6 @@
 module Klar.TimeGrid.Core exposing
-    ( Cell
+    ( Away
+    , Cell
     , Column
     , Config
     , Context
@@ -37,6 +38,7 @@ module Klar.TimeGrid.Core exposing
     , dayTabStop
     , defaultConfig
     , defaultExtra
+    , edgeOf
     , edgeText
     , eventDomId
     , eventKeys
@@ -48,6 +50,7 @@ module Klar.TimeGrid.Core exposing
     , gridId
     , headId
     , helpId
+    , holdsAtEdge
     , init
     , liveText
     , monthLabel
@@ -133,7 +136,10 @@ type State
   - `event`: the key of the event that holds the Tab stop of the events.
   - `selection`: a new-event selection in progress (S3).
   - `grab`: a keyboard move or resize in progress (S4).
-  - `drag`, `dragTimer`: the pointer gesture and the counter of its long-press timer (S5).
+  - `drag`, `dragTimer`: the pointer gesture and the counter of its timers (the long
+    press, and a mouse move held past the edge) (S5); `edgeHold`: a timer of a move
+    held past the edge is running; `dragHome`: the date shown at the press (shown again
+    when a drag held into another period is cancelled).
   - `allDayOpen`: the all-day row shows all its lanes ("+n more" pressed, S7).
   - `overflow`: the cell whose "+n" list of hidden events is open (S7); in a month,
     the day whose list is open (minute 0), opened from its "+n more" button (surface
@@ -154,6 +160,8 @@ type alias Model =
     , grab : Maybe Grab
     , drag : Drag
     , dragTimer : Int
+    , edgeHold : Bool
+    , dragHome : Date
     , allDayOpen : Bool
     , overflow : Maybe Cell
     , day : Maybe Date
@@ -178,6 +186,8 @@ init domId =
         , grab = Nothing
         , drag = Idle
         , dragTimer = 0
+        , edgeHold = False
+        , dragHome = Date.fromEpochDay 10959
         , allDayOpen = False
         , overflow = Nothing
         , day = Nothing
@@ -217,9 +227,33 @@ type alias Place =
 {-| A keyboard grab: the event, its title (for the announcements), where it was and
 where it would go, its true length in milliseconds (kept by a move across a change of
 the clock) and whether it is an event over whole days (`allDay`).
+
+`away` is set once Left or Right has carried it out of the period it was picked up
+in (`GrabCarry`); `settling` is true from such a step until the event has the focus
+again (its `EventFocus`, or the grid's `Dom.focus` done), so the blur of the element
+the step took away does not put it back.
+
 -}
 type alias Grab =
-    { key : String, title : String, from : Place, to : Place, length : Int, allDay : Bool }
+    { key : String
+    , title : String
+    , from : Place
+    , to : Place
+    , length : Int
+    , allDay : Bool
+    , away : Maybe Away
+    , settling : Bool
+    }
+
+
+{-| A grab carried to another period: the date the grid showed when it was picked up
+(`home`, shown again on Escape), the place it came into the shown period at (`at`:
+the view lays its copy out there and draws it where it would go, as it does a held
+event in its own column) and the look of the event (`extra`), so the grid can draw it
+while the application's events of the new period have no such event or are loading.
+-}
+type alias Away =
+    { home : Date, at : Place, extra : Extra }
 
 
 {-| The pointer gesture: nothing, pressed (under the 4 px threshold or waiting for the
@@ -264,6 +298,8 @@ type Note
     | NoteGrabCancelled
     | NoteUnavailable
     | NoteEdge Bool
+    | NoteEdgePeriod Bool
+    | NoteCarried
 
 
 {-| A finished gesture: the event's key (`Nothing` for a new event), its new time
@@ -352,8 +388,12 @@ type SlotMsg
   - `GrabDrop`: Enter or Space while grabbed: move it to this time.
   - `GrabCancel`: Escape: put it back and keep the focus on it.
   - `GrabLeave`: Tab or the focus left: put it back.
-  - `GrabEdge`: Left or Right past the first or last column shown (`True`: past the
-    last): the event stays where it would go and the grid says how to go on.
+  - `GrabCarry`: Left or Right past the first or last column shown: show the period
+    `shown` (the one after or before) with the event held at `place` in it, its first
+    or last column. `extra` is the event's look, for the copy the grid draws there.
+  - `GrabSettled`: the grid's focus of the event after a `GrabCarry` is done (`True`)
+    or failed (`False`: the carry is put back, as Escape does). The event's own
+    `EventFocus` settles it too.
 
 -}
 type GrabMsg
@@ -361,19 +401,22 @@ type GrabMsg
     | EventGo String
     | GrabStart { key : String, title : String, place : Place, length : Int, allDay : Bool }
     | GrabTo Place
-    | GrabEdge Bool
+    | GrabCarry { shown : Date, place : Place, extra : Extra }
+    | GrabSettled Bool
     | GrabDrop Placement
     | GrabCancel
     | GrabLeave
 
 
-{-| The pointer (S5): a press, the long-press timer of a counter, a move and a
-release over the body (and the window layer during a mouse drag), the body scrolled
-under a drag, and a cancel (Escape, `pointercancel`).
+{-| The pointer (S5): a press, the long-press timer of a counter, the timer of a mouse
+move held past the edge (`DragEdgeHold`, `Drag.edgeHoldMs`), a move and a release
+over the body (and the window layer during a mouse drag), the body scrolled under a
+drag, and a cancel (Escape, `pointercancel`).
 -}
 type DragMsg
     = DragPress Press
     | DragLongPress Int
+    | DragEdgeHold Int
     | DragMove Sample
     | DragRelease Sample
     | DragScroll Point
@@ -693,7 +736,24 @@ updateGrab : GrabMsg -> Model -> ( Model, Cmd Msg )
 updateGrab msg model =
     case msg of
         EventFocus key ->
-            ( { model | event = Just key, surface = Events }, Cmd.none )
+            ( { model
+                | event = Just key
+                , surface = Events
+                , grab =
+                    -- the held event has the focus again after a carry: from now on a
+                    -- blur is the person leaving
+                    Maybe.map
+                        (\g ->
+                            if g.key == key then
+                                { g | settling = False }
+
+                            else
+                                g
+                        )
+                        model.grab
+              }
+            , Cmd.none
+            )
 
         EventGo key ->
             ( { model | event = Just key, surface = Events, note = Quiet }
@@ -702,7 +762,17 @@ updateGrab msg model =
 
         GrabStart g ->
             ( { model
-                | grab = Just { key = g.key, title = g.title, from = g.place, to = g.place, length = g.length, allDay = g.allDay }
+                | grab =
+                    Just
+                        { key = g.key
+                        , title = g.title
+                        , from = g.place
+                        , to = g.place
+                        , length = g.length
+                        , allDay = g.allDay
+                        , away = Nothing
+                        , settling = False
+                        }
                 , event = Just g.key
                 , surface = Events
                 , selection = Nothing
@@ -723,12 +793,51 @@ updateGrab msg model =
                 Nothing ->
                     ( model, Cmd.none )
 
-        GrabEdge later ->
-            -- the grid cannot draw a day it does not show: the event stays on the
-            -- edge, and the note says to drop it there and go on in the next period
+        GrabCarry c ->
+            -- past the first or last column: the grid shows the period after or
+            -- before (the application sees `visibleRange` change and fetches it) and
+            -- keeps holding the event, drawn from the grab while that period's events
+            -- have no such event; its element may be a new one, so focus it again
             case model.grab of
-                Just _ ->
-                    ( { model | note = NoteEdge later }, Cmd.none )
+                Just g ->
+                    let
+                        away =
+                            case g.away of
+                                Just a ->
+                                    { a | at = c.place }
+
+                                Nothing ->
+                                    { home = model.shown, at = c.place, extra = c.extra }
+                    in
+                    ( { model
+                        | shown = c.shown
+                        , grab = Just { g | to = c.place, away = Just away, settling = True }
+                        , event = Just g.key
+                        , surface = Events
+                        , selection = Nothing
+                        , overflow = Nothing
+                        , note = NoteCarried
+                      }
+                    , Cmd.batch
+                        [ Dom.focus (eventDomId model.id g.key)
+                            |> Task.attempt (\result -> GrabMsg (GrabSettled (result == Ok ())))
+                        , Task.attempt (\_ -> NoOp) (scrollClear model.id (eventDomId model.id g.key))
+                        ]
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        GrabSettled focused ->
+            -- the event is always drawn while held (`View`), so the focus lands; if it
+            -- did not, nothing could drop or cancel the grab: put it back, at home
+            case model.grab of
+                Just g ->
+                    if focused then
+                        ( { model | grab = Just { g | settling = False } }, Cmd.none )
+
+                    else
+                        updateGrab GrabCancel model
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -749,12 +858,39 @@ updateGrab msg model =
                     ( model, Cmd.none )
 
         GrabCancel ->
-            leaveGrab model
+            -- Escape puts it back: a grab carried to another period goes home with
+            -- the grid, and the focus follows it once it is drawn there again
+            case model.grab of
+                Just g ->
+                    case g.away of
+                        Just a ->
+                            ( { model | grab = Nothing, shown = a.home, selection = Nothing, overflow = Nothing, note = NoteGrabCancelled }
+                            , focusClear model.id [ eventDomId model.id g.key, model.id ]
+                            )
+
+                        Nothing ->
+                            leaveGrab model
+
+                Nothing ->
+                    ( model, Cmd.none )
 
         GrabLeave ->
-            leaveGrab model
+            -- the blur of the element a carry took away is not the person leaving
+            case model.grab of
+                Just g ->
+                    if g.settling then
+                        ( model, Cmd.none )
+
+                    else
+                        leaveGrab model
+
+                Nothing ->
+                    ( model, Cmd.none )
 
 
+{-| Puts a held event back where it was. A grab carried to another period leaves the
+grid on that period: the focus has gone elsewhere, and the period is not moved under it.
+-}
 leaveGrab : Model -> ( Model, Cmd Msg )
 leaveGrab model =
     case model.grab of
@@ -771,6 +907,10 @@ the cells draw it as the keyboard's does. A drop that lands where the event alre
 is, or a release before the drag started, finishes nothing, except a mouse click on a
 slot, which creates an event of one slot there (a touch or pen tap does not); a real drop finishes a
 `Change` (focusing a moved event again, as the keyboard does) and is announced.
+
+A press during a keyboard grab carried to another period puts the event back without
+going home: the press was aimed at the period shown, which stays.
+
 -}
 updateDrag : DragMsg -> Model -> ( Model, Cmd Msg )
 updateDrag msg model =
@@ -783,6 +923,8 @@ updateDrag msg model =
             ( { model
                 | drag = Pressed press
                 , dragTimer = timer
+                , edgeHold = False
+                , dragHome = model.shown
                 , grab = Nothing
                 , note =
                     -- the note of a grab the press takes the place of
@@ -824,7 +966,7 @@ updateDrag msg model =
                             ( { model | drag = Idle }, Cmd.none )
 
                         else
-                            ( lift press sample model, Cmd.none )
+                            liftHolding True press sample model
 
                     else
                         ( model, Cmd.none )
@@ -834,7 +976,7 @@ updateDrag msg model =
                         ( cancelDrag model, Cmd.none )
 
                     else
-                        ( lift d.press sample model, Cmd.none )
+                        liftHolding True d.press sample model
 
                 Idle ->
                     ( model, Cmd.none )
@@ -846,7 +988,9 @@ updateDrag msg model =
                         at =
                             d.at
                     in
-                    ( lift d.press { at | scroll = scroll } model, Cmd.none )
+                    -- a scroll is not the person's input (a flip can scroll the body): it
+                    -- stops a hold that is no longer past the edge, never starts one
+                    liftHolding False d.press { at | scroll = scroll } model
 
                 _ ->
                     ( model, Cmd.none )
@@ -869,8 +1013,88 @@ updateDrag msg model =
                 Idle ->
                     ( model, Cmd.none )
 
+        DragEdgeHold timer ->
+            -- a mouse move held past the edge: show the period after or before, with
+            -- the event under the pointer in it, and say so. The next step waits for
+            -- the mouse to move again (past the edge): a window that lost the mouse
+            -- (Alt+Tab, a dialog) sends no move, and must not page on by itself
+            case model.drag of
+                Dragging d ->
+                    if timer == model.dragTimer && model.edgeHold then
+                        case Drag.beyond d.press d.at of
+                            Just later ->
+                                let
+                                    shown =
+                                        if later then
+                                            Span.next model.span model.shown
+
+                                        else
+                                            Span.previous model.span model.shown
+
+                                    press =
+                                        d.press
+                                in
+                                let
+                                    lifted =
+                                        lift { press | period = press.period + daysBetween model.span model.shown shown }
+                                            d.at
+                                            { model | shown = shown, edgeHold = False, overflow = Nothing }
+                                in
+                                ( { lifted | note = NoteEdgePeriod later }, Cmd.none )
+
+                            Nothing ->
+                                ( { model | edgeHold = False }, Cmd.none )
+
+                    else
+                        ( model, Cmd.none )
+
+                _ ->
+                    if timer == model.dragTimer then
+                        ( { model | edgeHold = False }, Cmd.none )
+
+                    else
+                        ( model, Cmd.none )
+
         DragCancel ->
             ( cancelDrag model, Cmd.none )
+
+
+{-| `lift`, and the timer of a mouse move held past the edge: started by a move
+(`arm`) past it (`Drag.holdsAtEdge`), stopped when it comes back.
+-}
+liftHolding : Bool -> Press -> Sample -> Model -> ( Model, Cmd Msg )
+liftHolding arm press sample model =
+    let
+        lifted =
+            lift press sample model
+    in
+    case Drag.beyond press sample of
+        Just _ ->
+            if arm && Drag.holdsAtEdge press && not model.edgeHold then
+                let
+                    timer =
+                        model.dragTimer + 1
+                in
+                ( { lifted | dragTimer = timer, edgeHold = True }
+                , Process.sleep Drag.edgeHoldMs |> Task.perform (\_ -> DragMsg (DragEdgeHold timer))
+                )
+
+            else
+                ( lifted, Cmd.none )
+
+        Nothing ->
+            if model.edgeHold then
+                ( { lifted | dragTimer = model.dragTimer + 1, edgeHold = False }, Cmd.none )
+
+            else
+                ( lifted, Cmd.none )
+
+
+{-| The days from the first shown date of one period to that of another.
+-}
+daysBetween : Span -> Date -> Date -> Int
+daysBetween span from to =
+    Date.toEpochDay (Span.range span to).from - Date.toEpochDay (Span.range span from).from
 
 
 {-| The drag with the pointer at a sample: where it would land, and for create the
@@ -895,18 +1119,26 @@ lift press sample model =
             -- a move held at the first or last column while the pointer is past it;
             -- the note stays while the event stays on that column, so a pointer that
             -- wobbles over the edge does not make it be said again
-            case ( Drag.beyond press sample, model.note ) of
-                ( Just later, _ ) ->
+            -- (and after a flip, the note that says the new period stays the same way)
+            case ( Drag.beyond press sample, edgeOf model.note ) of
+                ( Just later, Just l ) ->
+                    if l == later then
+                        model.note
+
+                    else
+                        NoteEdge later
+
+                ( Just later, Nothing ) ->
                     NoteEdge later
 
-                ( Nothing, NoteEdge later ) ->
+                ( Nothing, Just later ) ->
                     if Drag.columnAt press (Drag.offset press sample).x == edgeColumn later press then
-                        NoteEdge later
+                        model.note
 
                     else
                         Quiet
 
-                _ ->
+                ( Nothing, Nothing ) ->
                     Quiet
     }
 
@@ -922,12 +1154,22 @@ edgeColumn later press =
 
 isEdgeNote : Note -> Bool
 isEdgeNote note =
+    edgeOf note /= Nothing
+
+
+{-| The edge a note of a pointer held past it is about (`True`: the last day shown).
+-}
+edgeOf : Note -> Maybe Bool
+edgeOf note =
     case note of
-        NoteEdge _ ->
-            True
+        NoteEdge later ->
+            Just later
+
+        NoteEdgePeriod later ->
+            Just later
 
         _ ->
-            False
+            Nothing
 
 
 dropDrag : Press -> Maybe Drag.Target -> Model -> ( Model, Cmd Msg )
@@ -975,7 +1217,8 @@ dropPlace press key place model =
 
 
 {-| Ends a pointer gesture without a change: a drag that was creating takes its
-selection with it, and a drag that had started says it was cancelled.
+selection with it, and a drag that had started says it was cancelled (and a move
+held into another period shows the period it began in again).
 -}
 cancelDrag : Model -> Model
 cancelDrag model =
@@ -986,7 +1229,17 @@ cancelDrag model =
                     { model | drag = Idle, selection = Nothing, note = NoteSelectionCancelled }
 
                 _ ->
-                    { model | drag = Idle, note = NoteGrabCancelled }
+                    -- a move held into another period goes back to the period it began in
+                    { model
+                        | drag = Idle
+                        , shown =
+                            if d.press.period == 0 then
+                                model.shown
+
+                            else
+                                model.dragHome
+                        , note = NoteGrabCancelled
+                    }
 
         _ ->
             { model | drag = Idle }
@@ -1131,7 +1384,8 @@ type alias Column =
 {-| An event as the keyboard sees it: its key, title, the column of its first piece
 (`column` is -1 for an all-day bar, with `lane`), the minutes of the day of that piece
 as drawn, its place (wall minutes), its time as the application gave it (`when`, for
-the true length a move keeps) and whether it may be moved.
+the true length a move keeps), whether it may be moved and its look (`extra`, which a
+grab carried to another period draws with).
 -}
 type alias Spot =
     { key : String
@@ -1144,6 +1398,7 @@ type alias Spot =
     , when : Placement
     , allDay : Bool
     , movable : Bool
+    , extra : Extra
     }
 
 
@@ -1292,9 +1547,13 @@ after these, so a binding of Enter here (a drop) wins.
   - Space picks the event up, unless it is locked or the grid read only (Space then
     presses the button, which opens it). While it is held: Up and Down move it by a
     slot, Left and Right by a column (an all-day bar by a day; past the first or last
-    column shown it stays and the note says so, `GrabEdge`), Shift+Up and Shift+Down
-    move its end; Enter or Space drops it, Escape puts it back. Tab puts it back too
-    (the view sends `GrabLeave` when the event loses the focus).
+    column shown into the period after or before, `GrabCarry`, at its first or last
+    column), Shift+Up and Shift+Down move its end; Enter or Space drops it, Escape puts
+    it back (in the period it was picked up in). Tab puts it back too (the view sends
+    `GrabLeave` when the event loses the focus).
+  - Left and Right are the columns' order, from the start of the page's direction:
+    the view mirrors the keys in a right-to-left page (`View.onVisualKeys`), so they
+    follow the screen there too.
 
 -}
 eventKeys : Context -> Model -> Spot -> List ( String, Msg )
@@ -1302,7 +1561,7 @@ eventKeys context model spot =
     case model.grab of
         Just g ->
             if g.key == spot.key then
-                grabKeys context g spot
+                grabKeys context model g spot
 
             else
                 []
@@ -1345,8 +1604,8 @@ eventKeys context model spot =
                 navigation
 
 
-grabKeys : Context -> Grab -> Spot -> List ( String, Msg )
-grabKeys context g spot =
+grabKeys : Context -> Model -> Grab -> Spot -> List ( String, Msg )
+grabKeys context model g spot =
     let
         move target =
             case target of
@@ -1356,21 +1615,38 @@ grabKeys context g spot =
                 Nothing ->
                     NoOp
 
-        -- Left and Right stop at the first and last column shown, and say so
+        -- Left and Right past the first and last column shown carry the event into
+        -- the period before or after, to its last or first column
         sideways bar direction =
             case Grab.moveSideways context bar direction g.to of
                 Just place ->
                     GrabMsg (GrabTo place)
 
                 Nothing ->
-                    -- only a move that would leave the shown days is said to be at
-                    -- the edge; a bar that begins before them stays silent
+                    -- only a move that would leave the shown days goes on; a bar that
+                    -- begins before them stays
                     case Grab.beyondEdge context bar direction g.to of
                         Just later ->
-                            GrabMsg (GrabEdge later)
+                            carry bar later
 
                         Nothing ->
                             NoOp
+
+        carry bar later =
+            let
+                shown =
+                    if later then
+                        Span.next model.span model.shown
+
+                    else
+                        Span.previous model.span model.shown
+            in
+            case Grab.carry context (Span.dates model.span shown) bar later g.to of
+                Just place ->
+                    GrabMsg (GrabCarry { shown = shown, place = place, extra = spot.extra })
+
+                Nothing ->
+                    NoOp
 
         drop =
             GrabMsg (GrabDrop (grabTarget context.zone g))
@@ -1550,21 +1826,24 @@ noteText locale settings model =
             ""
 
         NotePeriod ->
-            let
-                range =
-                    Span.range model.span model.shown
+            periodText locale model
 
-                shown =
-                    if Span.isMonth model.span then
-                        monthLabel locale model.shown
+        NoteCarried ->
+            case model.grab of
+                Just g ->
+                    periodText locale model
+                        ++ " "
+                        ++ g.title
+                        ++ ", "
+                        ++ when (grabTarget zone g)
+                        ++ movedFrom locale settings g
+                        ++ Locale.pick locale
+                            { en = ". Enter to drop, Escape to put it back."
+                            , nb = ". Enter for å slippe, Escape for å legge den tilbake."
+                            }
 
-                    else if range.from == range.to then
-                        dayLabel locale range.from
-
-                    else
-                        dayLabel locale range.from ++ " " ++ Locale.pick locale { en = "to", nb = "til" } ++ " " ++ dayLabel locale range.to
-            in
-            Locale.pick locale { en = "Showing ", nb = "Viser " } ++ shown ++ "."
+                Nothing ->
+                    ""
 
         NoteSelecting ->
             case model.selection of
@@ -1643,17 +1922,69 @@ noteText locale settings model =
             Locale.pick locale { en = "That time does not exist on this day.", nb = "Det tidspunktet finnes ikke denne dagen." }
 
         NoteEdge later ->
-            edgeText locale later
+            edgeText locale later (holdsAtEdge model)
+
+        NoteEdgePeriod later ->
+            -- a mouse held past the edge has just shown this period
+            periodText locale model ++ " " ++ edgeText locale later (holdsAtEdge model)
 
 
-{-| What a move held at the edge of the shown days says, spoken and drawn beside
-the event (`True`: the last day shown). The grid never shows a day it was not asked
-to, so an event goes to another period in two steps: dropped on the edge, then moved
-on once the application shows the next period.
+{-| "Showing 14 Dec to 18 Dec." for the period shown.
 -}
-edgeText : Locale -> Bool -> String
-edgeText locale later =
-    if later then
+periodText : Locale -> Model -> String
+periodText locale model =
+    let
+        range =
+            Span.range model.span model.shown
+
+        shown =
+            if Span.isMonth model.span then
+                monthLabel locale model.shown
+
+            else if range.from == range.to then
+                dayLabel locale range.from
+
+            else
+                dayLabel locale range.from ++ " " ++ Locale.pick locale { en = "to", nb = "til" } ++ " " ++ dayLabel locale range.to
+    in
+    Locale.pick locale { en = "Showing ", nb = "Viser " } ++ shown ++ "."
+
+
+{-| Whether the pointer's move goes on into the next period when it is held past the
+edge (a mouse: `Drag.holdsAtEdge`).
+-}
+holdsAtEdge : Model -> Bool
+holdsAtEdge model =
+    case model.drag of
+        Dragging d ->
+            Drag.holdsAtEdge d.press
+
+        _ ->
+            False
+
+
+{-| What a pointer's move held at the edge of the shown days says, spoken and drawn
+beside the event (`later`: the last day shown). A mouse held there shows the next
+period (`hold`); a finger or a pen goes to another period in two steps: dropped on
+the edge, then moved on once the next period is shown. (The keyboard goes on into the
+next period with Left and Right and never stops at the edge.)
+-}
+edgeText : Locale -> Bool -> Bool -> String
+edgeText locale later hold =
+    if hold then
+        if later then
+            Locale.pick locale
+                { en = "Last day shown: hold here to show the next period, or drop it here."
+                , nb = "Siste viste dag: hold her for å vise neste periode, eller slipp den her."
+                }
+
+        else
+            Locale.pick locale
+                { en = "First day shown: hold here to show the previous period, or drop it here."
+                , nb = "Første viste dag: hold her for å vise forrige periode, eller slipp den her."
+                }
+
+    else if later then
         Locale.pick locale
             { en = "Last day shown: drop it here, then show the next period to move it further."
             , nb = "Siste viste dag: slipp den her, og vis så neste periode for å flytte den videre."

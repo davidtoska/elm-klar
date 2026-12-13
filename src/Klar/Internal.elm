@@ -2,6 +2,7 @@ module Klar.Internal exposing
     ( KeyEvent
     , attrIf
     , attrMaybe
+    , binding
     , classes
     , cls
     , composing

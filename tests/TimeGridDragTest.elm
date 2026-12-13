@@ -140,6 +140,7 @@ press gesture pointer at place =
     , at = sample 0 0
     , column = at.column
     , rtl = False
+    , period = 0
     , inColumn = { x = at.x, y = at.y }
     , columnWidth = 100
     , slotHeight = 20

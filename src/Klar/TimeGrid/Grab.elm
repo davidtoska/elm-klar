@@ -1,7 +1,7 @@
 module Klar.TimeGrid.Grab exposing
     ( Place, Spot, Geometry, Target(..), Moving
     , previous, next, nearestBeside, first, last
-    , moveVertical, moveSideways, resizeEnd, beyondEdge
+    , moveVertical, moveSideways, resizeEnd, beyondEdge, carry
     , target
     )
 
@@ -16,7 +16,8 @@ Invariants:
     of the wall clock, and keep the start inside the shown hours of its day. Shift+Up and
     Shift+Down move the end the same way and never leave less than one slot.
   - Left and Right move to the next shown column (a day, or a resource of a day) at
-    the same wall time, never past the shown columns; an all-day bar moves by a day.
+    the same wall time; an all-day bar moves by a day. Past the shown columns the
+    move goes on into the period after or before (`carry`), to its first or last column.
   - The moments of a drop (`target`) follow `Wall.toMoment`: a start in a skipped stretch
     moves to its end (02:30 on the spring morning is dropped at 03:00). A move that keeps
     the wall length keeps the event's true length (an hour is an hour across a change
@@ -24,7 +25,7 @@ Invariants:
 
 @docs Place, Spot, Geometry, Target, Moving
 @docs previous, next, nearestBeside, first, last
-@docs moveVertical, moveSideways, resizeEnd, beyondEdge
+@docs moveVertical, moveSideways, resizeEnd, beyondEdge, carry
 @docs target
 
 -}
@@ -403,6 +404,62 @@ beyondEdge grid bar direction place =
 
             Nothing ->
                 Nothing
+
+
+{-| The place a move past the last (`True`) or before the first column shown takes in
+the period after or before, whose dates are given: its first or last column (the
+first or last resource of its first or last day) at the same wall time, or for an
+all-day bar its first or last day, keeping the wall length. The columns of the new
+period are the shown resources over its dates, as the view draws them. `Nothing`
+without columns or dates.
+-}
+carry : Geometry a -> List Date -> Bool -> Bool -> Place -> Maybe Place
+carry grid dates bar later place =
+    let
+        resources =
+            case grid.columns of
+                firstColumn :: _ ->
+                    grid.columns
+                        |> List.filter (\col -> col.date == firstColumn.date)
+                        |> List.map .resource
+
+                [] ->
+                    []
+
+        withResources =
+            List.any (\r -> r /= Nothing) resources
+
+        columns =
+            List.concatMap (\d -> List.map (\r -> { date = d, resource = r }) resources) dates
+
+        landing =
+            if later then
+                List.head columns
+
+            else
+                List.head (List.reverse columns)
+    in
+    landing
+        |> Maybe.map
+            (\col ->
+                let
+                    start =
+                        if bar then
+                            Wall.dayStart col.date
+
+                        else
+                            Wall.dayStart col.date + Wall.minuteOfDay place.start
+                in
+                { resource =
+                    if withResources && not bar then
+                        col.resource
+
+                    else
+                        place.resource
+                , start = start
+                , end = start + (place.end - place.start)
+                }
+            )
 
 
 keepIf : Bool -> Maybe a -> Maybe a

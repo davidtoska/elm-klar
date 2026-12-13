@@ -572,6 +572,23 @@ keyTests =
                     |> Query.find [ S.id "plan-event-a" ]
                     |> Event.simulate (keydown { key = "ArrowRight" })
                     |> Event.expect (GridMsg (Core.GrabMsg (Core.EventGo "b")))
+        , test "right to left, Left on an event goes to the next one, which is on its left" <|
+            \_ ->
+                render [ loaded busy ] state
+                    |> Query.find [ S.id "plan-event-a" ]
+                    |> Event.simulate
+                        (Event.custom "keydown"
+                            (Encode.object
+                                [ ( "key", Encode.string "ArrowLeft" )
+                                , ( "ctrlKey", Encode.bool False )
+                                , ( "metaKey", Encode.bool False )
+                                , ( "shiftKey", Encode.bool False )
+                                , ( "altKey", Encode.bool False )
+                                , ( "currentTarget", Encode.object [ ( "dir", Encode.string "rtl" ) ] )
+                                ]
+                            )
+                        )
+                    |> Event.expect (GridMsg (Core.GrabMsg (Core.EventGo "b")))
         ]
 
 

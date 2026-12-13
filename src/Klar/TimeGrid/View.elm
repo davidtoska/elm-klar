@@ -3,6 +3,8 @@ module Klar.TimeGrid.View exposing
     , Texts
     , flag
     , focusLeft
+    , onVisualKeys
+    , openMsg
     , prepare
     , remoteFor
     , texts
@@ -84,10 +86,19 @@ import Time
 -- PREPARED DATA
 
 
-{-| An event of the application with its key.
+{-| An event of the application with its key. `id` is `Nothing` only for the copy
+of an event the keyboard has carried into another period (`Core.Away`): the grid
+draws it from the grab, and it opens nothing.
 -}
 type alias Prepared id =
-    { key : String, id : id, title : String, when : Placement, extra : Extra }
+    { key : String, id : Maybe id, title : String, when : Placement, extra : Extra }
+
+
+{-| The message that opens an event (`onOpen` with its id), if any.
+-}
+openMsg : Config id msg -> Prepared id -> Maybe msg
+openMsg config p =
+    Maybe.map2 (<|) config.onOpen p.id
 
 
 {-| A column as drawn: its date, and its resource key and label.
@@ -185,7 +196,7 @@ view toMsg config (State model) =
         ( settled, freshness ) =
             Freshness.settle (remoteFor config range)
 
-        prepared =
+        loaded =
             case settled of
                 Remote.Loaded list ->
                     prepare config list
@@ -193,13 +204,52 @@ view toMsg config (State model) =
                 _ ->
                     []
 
+        -- a grab carried into another period is drawn from the grab, in place of
+        -- any event of its key, whatever the data of that period holds
+        prepared =
+            case carriedCopy zone model of
+                Just copy ->
+                    List.filter (\p -> p.key /= copy.key) loaded ++ [ copy ]
+
+                Nothing ->
+                    loaded
+
         -- The first event of a key wins; a second one is reported, not drawn.
         ( events, unique ) =
             uniqueEvents prepared
 
-        limited =
-            placeTimed zone hours slot columns (config.resources /= []) unique
+        heldKey =
+            Maybe.map .key model.grab
+
+        placeAndLimit list =
+            placeTimed zone hours slot columns (config.resources /= []) list
                 |> Layout.limit (mostColumns (List.length columns))
+
+        -- the held event is always drawn (it has the focus, and its keys are the only
+        -- way to drop or cancel it): when its cluster would hide it behind "+n", it is
+        -- laid out on its own, over the others (it is drawn where it would go anyway)
+        limited =
+            let
+                all =
+                    placeAndLimit unique
+            in
+            case heldKey of
+                Just key ->
+                    if List.any (\m -> List.member key m.keys) all.more then
+                        let
+                            ( held, others ) =
+                                List.partition (\p -> p.key == key) unique
+
+                            rest =
+                                placeAndLimit others
+                        in
+                        { rest | shown = rest.shown ++ placeTimed zone hours slot columns (config.resources /= []) held }
+
+                    else
+                        all
+
+                Nothing ->
+                    all
 
         placed =
             limited.shown
@@ -215,8 +265,12 @@ view toMsg config (State model) =
         allDayToggle =
             allLanes > allDayLanes
 
+        -- a held bar in a lane the closed row would hide opens the row while it is held
+        heldBarHidden =
+            List.any (\s -> Just s.key == heldKey && s.lane >= allDayLanes) allSegments
+
         segments =
-            if allDayToggle && not model.allDayOpen then
+            if allDayToggle && not model.allDayOpen && not heldBarHidden then
                 List.filter (\s -> s.lane < allDayLanes) allSegments
 
             else
@@ -351,6 +405,35 @@ view toMsg config (State model) =
 -- DATA
 
 
+{-| The copy of a held event that the keyboard has carried into another period:
+laid out where it came into the shown period (`Core.Away`), then drawn where it would
+go like any held event.
+-}
+carriedCopy : Time.Zone -> Model -> Maybe (Prepared id)
+carriedCopy zone model =
+    case model.grab of
+        Just g ->
+            case g.away of
+                Just away ->
+                    let
+                        extra =
+                            away.extra
+                    in
+                    Just
+                        { key = g.key
+                        , id = Nothing
+                        , title = g.title
+                        , when = Core.grabTarget zone { g | to = away.at }
+                        , extra = { extra | resource = away.at.resource, locked = False }
+                        }
+
+                Nothing ->
+                    Nothing
+
+        Nothing ->
+            Nothing
+
+
 remoteFor : Config id msg -> { from : Date, to : Date } -> Remote (List (Event id))
 remoteFor config range =
     case config.events of
@@ -401,7 +484,7 @@ prepare config list =
     case config.events of
         Just given ->
             List.map
-                (\(Event e) -> { key = Ids.toKey given.ids e.id, id = e.id, title = e.title, when = e.when, extra = e.extra })
+                (\(Event e) -> { key = Ids.toKey given.ids e.id, id = Just e.id, title = e.title, when = e.when, extra = e.extra })
                 list
 
         Nothing ->
@@ -781,6 +864,7 @@ spotsOf zone config events placed segments =
                                     , when = p.when
                                     , allDay = True
                                     , movable = movable p
+                                    , extra = p.extra
                                     }
                                 )
                     )
@@ -804,6 +888,7 @@ spotsOf zone config events placed segments =
                                     , when = p.when
                                     , allDay = False
                                     , movable = movable p
+                                    , extra = p.extra
                                     }
                                 )
                     )
@@ -850,6 +935,7 @@ moreSpots columns events more =
                         , when = first.when
                         , allDay = False
                         , movable = False
+                        , extra = first.extra
                         }
 
                 _ ->
@@ -1143,18 +1229,18 @@ viewColumn frame c col =
         )
 
 
-{-| The note of a timed move held at the first or last column shown (`Core.NoteEdge`,
-from the keyboard's Left and Right or a pointer past the edge), drawn beside where the
-event would land so a mouse user sees it too: the grid shows no day of its own, so the
-event is dropped on the edge and moved on in the next period. Hidden from assistive
-technology, which hears the same text from the live region.
+{-| The note of a pointer's move held past the first or last column shown
+(`Core.NoteEdge`), drawn beside where the event would land: a mouse held there shows
+the next period, a finger or a pen drops the event on the edge and moves it on in the
+next period (`Core.edgeText`). Hidden from assistive technology, which hears the same
+text from the live region. (The keyboard goes on into the next period, `GrabCarry`.)
 -}
 viewEdge : Frame id msg -> Int -> Html msg
 viewEdge frame c =
     let
         held =
-            case ( frame.model.drag, frame.model.grab ) of
-                ( Core.Dragging d, _ ) ->
+            case frame.model.drag of
+                Core.Dragging d ->
                     case d.target of
                         Just (Drag.Placing place) ->
                             Just place
@@ -1162,18 +1248,11 @@ viewEdge frame c =
                         _ ->
                             Nothing
 
-                ( _, Just g ) ->
-                    if g.allDay then
-                        Nothing
-
-                    else
-                        Just g.to
-
                 _ ->
                     Nothing
     in
-    case ( frame.model.note, held ) of
-        ( Core.NoteEdge later, Just place ) ->
+    case ( Core.edgeOf frame.model.note, held ) of
+        ( Just later, Just place ) ->
             if placeColumn frame place == Just c then
                 let
                     top =
@@ -1199,7 +1278,7 @@ viewEdge frame c =
                         , ( "--klar-time-grid-size", slots frame (max frame.slot (bottom - top)) )
                         ]
                     ]
-                    [ Html.text (Core.edgeText frame.locale later) ]
+                    [ Html.text (Core.edgeText frame.locale later (Core.holdsAtEdge frame.model)) ]
 
             else
                 Html.text ""
@@ -1299,7 +1378,7 @@ viewMore frame col m =
                 )
             , Events.onFocus (frame.toMsg (GrabMsg (Core.EventFocus key)))
             , Events.onClick (frame.toMsg (LayoutMsg (Core.OpenOverflow cell)))
-            , Internal.onKeys navigation
+            , onVisualKeys navigation
             ]
             [ Html.text ("+" ++ String.fromInt count) ]
         , if open then
@@ -1346,7 +1425,7 @@ viewMore frame col m =
                                         [ Attr.type_ "button"
                                         , Internal.cls [ "klar-time-grid__more-item", flag p.extra.cancelled "klar-time-grid__more-item--cancelled" ]
                                         , Attr.attribute "aria-label" (eventLabel frame p False)
-                                        , Internal.attrMaybe (\o -> Events.onClick (o p.id)) frame.config.onOpen
+                                        , Internal.attrMaybe Events.onClick (openMsg frame.config p)
                                         ]
                                         [ Html.span [ Internal.cls [ "klar-time-grid__event-title" ] ] [ Html.text p.title ]
                                         , Html.span [ Internal.cls [ "klar-time-grid__event-time" ] ]
@@ -1498,7 +1577,9 @@ viewSegment frame segment =
                         case ( frame.model.grab, segment.head ) of
                             ( Just g, True ) ->
                                 if g.key == p.key then
-                                    (Date.toEpochDay (Wall.dayOf g.to.start) - Date.toEpochDay (Wall.dayOf g.from.start))
+                                    -- from where it is laid out: where it was, or where a
+                                    -- carry brought it into the shown period
+                                    (Date.toEpochDay (Wall.dayOf g.to.start) - Date.toEpochDay (Wall.dayOf (anchorOf g).start))
                                         * max 1 (List.length frame.config.resources)
 
                                 else
@@ -1575,9 +1656,9 @@ eventButton frame p classes position continues endShown shownTime =
                     []
 
         openKeys =
-            case ( frame.config.onOpen, model.grab ) of
+            case ( openMsg frame.config p, model.grab ) of
                 ( Just open, Nothing ) ->
-                    [ ( "Enter", open p.id ) ]
+                    [ ( "Enter", open ) ]
 
                 _ ->
                     []
@@ -1600,8 +1681,8 @@ eventButton frame p classes position continues endShown shownTime =
         , Events.onFocus (frame.toMsg (GrabMsg (Core.EventFocus p.key)))
         , -- Tab, or a click elsewhere, puts a held event back
           Internal.attrIf (Maybe.map .key model.grab == Just p.key) (Events.onBlur (frame.toMsg (GrabMsg Core.GrabLeave)))
-        , Internal.attrMaybe (\open -> Events.onClick (open p.id)) frame.config.onOpen
-        , Internal.onKeys (internalKeys ++ openKeys)
+        , Internal.attrMaybe Events.onClick (openMsg frame.config p)
+        , onVisualKeys (internalKeys ++ openKeys)
         ]
         (eventContent frame p shownTime ++ handle)
 
@@ -2026,9 +2107,71 @@ hitDecoder depth acc handle =
             )
 
 
+{-| Where a held event is laid out: where it was, or where the keyboard carried it into
+the shown period (`Core.Away`). It is drawn where it would go, shifted from there.
+-}
+anchorOf : Core.Grab -> Core.Place
+anchorOf g =
+    case g.away of
+        Just away ->
+            away.at
+
+        Nothing ->
+            g.from
+
+
+{-| Key bindings (as `Internal.onKeys`) whose Left and Right follow the screen: the
+bindings name them in the columns' order (Right is the next column, a later day), and
+in a right-to-left page, where the first column is on the right, ArrowLeft is read as
+ArrowRight and ArrowRight as ArrowLeft (the WAI-ARIA grid practice; a pointer drag
+follows the page the same way, `Drag.Press.rtl`). The direction is read at each
+Left or Right from the focused element up (`rtlDecoder`), so a page that changes its
+`dir` is followed at once.
+-}
+onVisualKeys : List ( String, msg ) -> Html.Attribute msg
+onVisualKeys bindings =
+    Event.preventDefaultOn "keydown"
+        (Internal.keyEvent
+            |> Decode.andThen
+                (\event ->
+                    if event.key == "ArrowLeft" || event.key == "ArrowRight" then
+                        Decode.oneOf [ Decode.field "currentTarget" (rtlDecoder 0), Decode.succeed False ]
+                            |> Decode.map
+                                (\rtl ->
+                                    if rtl then
+                                        { event | key = mirroredArrow event.key }
+
+                                    else
+                                        event
+                                )
+
+                    else
+                        Decode.succeed event
+                )
+            |> Decode.andThen
+                (\event ->
+                    case Internal.binding event bindings of
+                        Just msg ->
+                            Decode.succeed ( msg, True )
+
+                        Nothing ->
+                            Decode.fail "unhandled key"
+                )
+        )
+
+
+mirroredArrow : String -> String
+mirroredArrow key =
+    if key == "ArrowLeft" then
+        "ArrowRight"
+
+    else
+        "ArrowLeft"
+
+
 {-| Whether the grid is drawn right to left: the `dir` attribute of the nearest element
 from the body up that has one (`rtl` or `ltr`; `auto` and none go on up). Read once,
-at a press.
+at a press, and at each Left or Right (`onVisualKeys`).
 -}
 rtlDecoder : Int -> Decoder Bool
 rtlDecoder depth =
@@ -2077,6 +2220,7 @@ pressOf frame pointer sample offset hit =
             , at = sample
             , column = column
             , rtl = False
+            , period = 0
             , inColumn = within
             , columnWidth = width
             , slotHeight = height
@@ -2498,7 +2642,7 @@ viewRows frame =
                 Just ( c, cell ) ->
                     if cell.minute == minute then
                         Lazy.lazy8 slotRow
-                            (Just (Internal.onKeys (List.map (Tuple.mapSecond frame.toMsg) (Core.slotKeys frame.context model cell))))
+                            (Just (onVisualKeys (List.map (Tuple.mapSecond frame.toMsg) (Core.slotKeys frame.context model cell))))
                             model.id
                             columnsKey
                             frame.t.doesNotExist

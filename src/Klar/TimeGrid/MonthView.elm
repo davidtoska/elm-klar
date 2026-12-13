@@ -383,7 +383,7 @@ viewPiece frame piece =
                             ]
 
                     open =
-                        Internal.attrMaybe (\o -> Events.onClick (o p.id)) frame.config.onOpen
+                        Internal.attrMaybe Events.onClick (View.openMsg frame.config p)
                 in
                 if piece.head then
                     Html.button
@@ -402,7 +402,7 @@ viewPiece frame piece =
                         , Attr.attribute "aria-describedby" (Core.helpId model.id)
                         , Events.onFocus (frame.toMsg (GrabMsg (Core.EventFocus p.key)))
                         , open
-                        , Internal.onKeys (eventKeys frame p.key)
+                        , View.onVisualKeys (eventKeys frame p.key)
                         ]
                         (chipContent frame p bar)
 
@@ -587,7 +587,7 @@ viewMore frame d date count =
                         )
                     , Events.onFocus (frame.toMsg (GrabMsg (Core.EventFocus key)))
                     , Events.onClick (frame.toMsg (LayoutMsg (Core.OpenOverflow cell)))
-                    , Internal.onKeys (eventKeys frame key)
+                    , View.onVisualKeys (eventKeys frame key)
                     ]
                     [ Html.text (frame.t.moreAllDay n) ]
 
@@ -662,7 +662,7 @@ viewListItem frame p =
             [ Attr.type_ "button"
             , Internal.cls [ "klar-time-grid__more-item", View.flag p.extra.cancelled "klar-time-grid__more-item--cancelled" ]
             , Attr.attribute "aria-label" (eventLabel frame p)
-            , Internal.attrMaybe (\o -> Events.onClick (o p.id)) frame.config.onOpen
+            , Internal.attrMaybe Events.onClick (View.openMsg frame.config p)
             ]
             [ Html.span [ Internal.cls [ "klar-time-grid__event-title" ] ] [ Html.text p.title ]
             , Html.span [ Internal.cls [ "klar-time-grid__event-time" ] ]
@@ -777,7 +777,7 @@ viewDay frame date =
         , Attr.attribute "aria-label" (Core.dayLabel frame.locale date ++ ", " ++ frame.t.dayEvents count)
         , Internal.attrIf isToday (Attr.attribute "aria-current" "date")
         , Events.onFocus (frame.toMsg (MonthMsg (DayFocus date)))
-        , Internal.attrIf stop (Internal.onKeys (dayKeys frame date count))
+        , Internal.attrIf stop (View.onVisualKeys (dayKeys frame date count))
         ]
         [ Html.span [ Internal.cls [ "klar-time-grid__month-number" ], Attr.attribute "aria-hidden" "true" ] [ Html.text number ] ]
 

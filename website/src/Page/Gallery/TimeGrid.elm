@@ -5,7 +5,7 @@ module Page.Gallery.TimeGrid exposing (Model, Msg, init, subscriptions, update, 
 A week of loading-dock bookings that the reader moves, resizes and creates with the
 mouse or the keyboard (the page applies every `TimeGrid.change` at once, as an
 application does with a pending draft); the docks of one day as columns; a week of
-five docks with a header of days over docks, sideways scrolling, working hours to the minute and per dock, and a move held at the last day; every state
+five docks with a header of days over docks, sideways scrolling, working hours to the minute and per dock, and a move that goes on into the next week; every state
 of the events (loading, failed, empty, refreshing, old); a month of bookings
 (`TimeGrid.month`) in the same states; and the grid in Norwegian, read only. The gallery pretends it is `Showcase.Sample.today`, 10:00 UTC.
 
@@ -662,11 +662,11 @@ dockWeekSection playground settings model =
     Doc.configuredSection playground
         [ "TimeGrid" ]
         "A week of resources, with working hours"
-        "With resources over more than one day the header has two rows, each day over its resources, and the grid scrolls sideways while the hours and the header stay in view; a slot or event the keyboard moves to is scrolled into view. TimeGrid.workingHours shades the time outside the working hours to the minute, also half a slot, and a focused slot says so; TimeGrid.resourceWorkingHours gives a resource hours of its own. It only shades: a booking can still be made there, and an application that must refuse it checks the change before it applies it. A booking moved past the last day shown stops there and says to drop it and go on in the next week."
+        "With resources over more than one day the header has two rows, each day over its resources, and the grid scrolls sideways while the hours and the header stay in view; a slot or event the keyboard moves to is scrolled into view. TimeGrid.workingHours shades the time outside the working hours to the minute, also half a slot, and a focused slot says so; TimeGrid.resourceWorkingHours gives a resource hours of its own. It only shades: a booking can still be made there, and an application that must refuse it checks the change before it applies it. A booking held with the keyboard and moved past the last day shown goes on into the next week, held, and Escape brings it and the week back; a mouse drag held past the edge for a moment shows the next week too, while a finger or a pen stops at the edge and says to drop it there."
         [ Doc.configuredExample playground
             [ "TimeGrid" ]
             { title = "Five docks, Monday to Friday 07:30 to 15:30, Saturday 08:00 to 12:00; Dock 4 works weekdays 06:00 to 14:15, and Docks 4 and 5 are closed on Saturday"
-            , description = Just "Saturday's early delivery starts outside the working hours. Move the focus with the arrow keys past the right edge, or scroll sideways. Pick up a booking with Space and press Right past Sunday's last dock, or drag it past the edge."
+            , description = Just "Saturday's early delivery starts outside the working hours. Move the focus with the arrow keys past the right edge, or scroll sideways. Pick up a booking with Space and press Right past Sunday's last dock, or drag it past the edge and hold it there."
             , code = Just dockWeekCode
             }
             (Layout.stack [ Layout.gap 3 ]
