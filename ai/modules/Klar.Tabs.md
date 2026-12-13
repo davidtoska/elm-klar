@@ -18,6 +18,7 @@ type Msg key  -- opaque: no constructors are exposed
 init : String -> key -> State key
 active : State key -> key
 setActive : key -> State key -> State key
+reveal : State key -> Cmd (Msg key)
 update : Msg key -> State key -> ( State key, Cmd (Msg key) )
 
 -- Tabs
@@ -26,6 +27,7 @@ tab : key -> String -> Tab key msg
 withPanel : (() -> Html msg) -> Tab key msg -> Tab key msg
 withIcon : Icon.Icon -> Tab key msg -> Tab key msg
 withCount : Int -> Tab key msg -> Tab key msg
+withBadge : Html msg -> Tab key msg -> Tab key msg
 withTitle : String -> Tab key msg -> Tab key msg
 disabledTab : Tab key msg -> Tab key msg
 
@@ -183,6 +185,25 @@ Selects a tab from the application, for instance when the route changes. It
 does not move keyboard focus. When the key belongs to no enabled tab, `view` shows the
 first enabled tab as active.
 
+### `reveal`
+
+```elm
+reveal : State key -> Cmd (Msg key)
+```
+
+Scrolls a strip that is wider than its container sideways so that the active
+tab is in view, without moving keyboard focus (a `vertical` strip does not scroll). Arrow keys bring
+the tab they reach into view by themselves; use `reveal` after `setActive`, when
+the route chose a tab that may be scrolled out of sight. A strip that fits, or a
+tab already in view, does not move.
+
+    UrlChanged url ->
+        let
+            tabs =
+                Tabs.setActive (sectionOf url) model.tabs
+        in
+        ( { model | tabs = tabs }, Cmd.map TabsMsg (Tabs.reveal tabs) )
+
 ### `update`
 
 ```elm
@@ -201,8 +222,8 @@ type Tab key msg  -- opaque: no constructors are exposed
 ```
 
 One tab of the strip, with a key of your own type. Make it with `tab` and refine it
-with `withPanel`, `withIcon`, `withCount`, `withTitle` and `disabledTab`. The `msg` is
-the message type of the content of its panel.
+with `withPanel`, `withIcon`, `withCount`, `withBadge`, `withTitle` and `disabledTab`.
+The `msg` is the message type of the content of its panel and of its badge.
 
 ### `tab`
 
@@ -245,6 +266,20 @@ withCount : Int -> Tab key msg -> Tab key msg
 A small number after the label, such as the number of items behind the tab. It is
 shown whole, grouped the way the language of `settings` writes numbers ("12 345" in
 Norwegian).
+
+### `withBadge`
+
+```elm
+withBadge : Html msg -> Tab key msg -> Tab key msg
+```
+
+A badge or status after the label, after the count if there is one, such as
+an error marker on a tab of a form. It is drawn inside the tab button, so its
+text is part of the tab's accessible name ("Delivery 2 errors"), and it must
+not be a button or a link itself (a click on it selects the tab).
+
+    Tabs.tab Delivery "Delivery"
+        |> Tabs.withBadge (Badge.view [ Badge.tone Danger ] "2 errors")
 
 ### `withTitle`
 

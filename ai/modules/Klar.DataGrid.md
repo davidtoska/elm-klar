@@ -241,11 +241,13 @@ selection :
     -> Maybe { from : { row : id, column : ColumnId }, to : { row : id, column : ColumnId } }
 ```
 
-The range of cells the user has selected with Shift+Arrow, Shift+click or Mod+A:
-`from` is the cell where the selection started, `to` the cell that has the focus (the
-range is the box between them, in the grid's row and column order). `Nothing` when
-at most one cell is selected: the focused cell alone is `focusedCell`. Escape, a
-plain arrow, a plain click and editing end the range.
+The range of cells the user has selected with Shift+Arrow, Shift+click, a pointer drag
+or Mod+A: `from` is the cell where the selection started, `to` its other corner (the
+range is the box between them, in the grid's row and column order). `to` is the cell
+that has the focus, unless Tab or Enter moved the focus inside the range (then
+`focusedCell` is somewhere in the box). `Nothing` when at most one cell is selected:
+the focused cell alone is `focusedCell`. Escape, a plain arrow and a plain click end
+the range; editing the focused cell keeps it.
 
 It is the box in the order of the rows and columns last given to `view`, and is only
 meaningful against them: `Nothing` when its anchor or corner is not in the ids given here.
@@ -844,7 +846,24 @@ editing with the cell's text. A key typed before the text box has the focus is a
 Shift with any of the moves (Shift+Arrow, Shift+Home, Mod+Shift+Arrow, Shift+PageDown ...) or a click
 with Shift selects the box of cells from where it started to the cell with the focus; Mod+A selects every cell;
 Shift+Space selects the row (the focus goes to its first cell);
-Escape, a move without Shift, a click or editing ends the range (read it with `selection`).
+Escape, a move without Shift or a click ends the range (read it with `selection`);
+editing the focused cell keeps it.
+With a range, Tab and Shift+Tab move the focus inside it, along the rows, wrapping to
+the next row and from the last cell back to the first (read-only cells are passed over);
+the range stays, so Tab leaves the grid only after Escape has ended the range (the
+clipboard box's description says so while there is a range). Without a range Tab
+leaves the grid (one Tab stop). With the focus moved inside the range, a Shift move
+starts from the range's far corner: the box grows or shrinks at that corner and the focus
+stays (a box that would no longer hold the focused cell is made from the anchor to the
+new corner, with the focus there). Enter still starts
+editing the focused cell: in a range, the edit's own Enter and Tab move inside it (see
+below), so typing, Enter, typing, Enter fills a range as in a spreadsheet.
+
+Pointer: a click focuses a cell; pressing a cell with the mouse and dragging to another
+cell selects the box between them, as Shift+click does (with Shift held, from where the
+range started); letting go or Escape ends the drag. On a touch screen (or with a pen) a
+tap focuses a cell and opens no keyboard; a tap on the cell that already has the focus
+starts editing it, as Enter does (a read-only cell says why it does not).
 Delete or Backspace on a range empties every editable cell in it, as one undo step, and
 the status line says "Emptied 6 cells" (read-only cells are left as they are).
 Mod+D fills down: the top row of the range is written into the rows below it, and a
@@ -862,7 +881,10 @@ Enter or F2.
 Keys while editing: Enter keeps the text and moves down (Shift+Enter up), Tab keeps it
 and moves right (Shift+Tab left) past read-only cells, wrapping to the next row and leaving the grid at
 its first and last cell; at the top or bottom row Enter ends the edit on its own
-cell. Escape puts back the text the cell had when editing started
+cell. With a range (the edit began in it), Enter keeps the text and moves down the
+range's column, wrapping to the top of its next column, Tab along the range's row,
+wrapping to its next row, both from the last cell back to the first and Shift going
+back; the range stays. Escape puts back the text the cell had when editing started
 and keeps the focus on the cell. Leaving the text box with the pointer keeps the text.
 The arrows belong to the text box. Switching to another
 application keeps the edit open.
@@ -888,5 +910,6 @@ Nothing needs wiring.
 
 A paste while a cell is being edited goes into its text box as plain text. The
 clipboard works on the focused cell's hidden text box, which a screen reader announces
-as a text box named by the column header (with a range: "Price, 6 cells selected"),
-holding the focused cell's text. On a touch screen a tap on a cell opens no keyboard.
+as a text box named by the column header (with a range: "Price, 6 cells selected",
+described also by "Escape ends the range."), holding the focused cell's text. On a touch screen a tap on a cell opens no keyboard;
+a second tap on it edits it.

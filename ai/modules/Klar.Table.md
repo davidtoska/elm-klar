@@ -159,7 +159,7 @@ gotBlock :
     -> Blocks row
 retryBlocks : Blocks row -> Blocks row
 refreshBlocks : Blocks row -> Blocks row
-resetBlocks : Blocks row -> Blocks row
+resetBlocks : State id -> Blocks row -> ( Blocks row, Cmd Msg )
 blocksTotal : Blocks row -> Maybe Int
 
 -- Columns
@@ -557,7 +557,9 @@ ArrowDown opens the menu), Enter opens the row (or its menu, when the row
 does nothing else), Space selects it (Shift+Space, or Shift and a click on a
 checkbox, the rows from the one picked last; Shift+ArrowUp and Shift+ArrowDown move
 and take the next row into the selection, from the row picked last when the row with
-the focus is selected, and a step back shrinks the range; Ctrl+A or Cmd+A every row
+the focus is selected, and a step back shrinks the range; Shift+Home, Shift+End,
+Shift+PageUp and Shift+PageDown select the rows from there to the first row, the
+last row or a screenful away, also in a table that scrolls; Ctrl+A or Cmd+A every row
 of the page), ArrowRight and ArrowLeft expand and collapse it, and Shift+F10 or the menu key opens its menu; a `rowDisabled` row
 only takes part in the movement. Controls you put in an `actions` column stay tab
 stops in every row. Filter popovers and menus close with Escape, and Escape in
@@ -640,7 +642,10 @@ menu (arrow keys, type-ahead and Escape as in any [Klar.Menu](Klar.Menu.md)): so
 column ascending or descending, move it one place left or right among the visible
 columns, or hide it (when it can be hidden and is not the last one shown). Only what
 can be done is offered. Alt+Shift+ArrowLeft and Alt+Shift+ArrowRight on the sort or
-filter button of a header move the column the same way without opening the menu. Moving changes `columnOrder` and hiding `isColumnVisible`, so
+filter button of a header move the column the same way without opening the menu.
+With the mouse, a header can also be pressed and dragged to its new place (a line
+shows where it lands, Escape cancels); near the left or right edge of a table wider
+than its box the table scrolls sideways, so a column can go to a place out of view. Moving changes `columnOrder` and hiding `isColumnVisible`, so
 a kept `Layout` holds both; after a hide the focus goes to the menu of the next
 column.
 
@@ -2131,17 +2136,31 @@ Try again (`onRetry`). Answers to the requests made before are dropped. Call
 ### `resetBlocks`
 
 ```elm
-resetBlocks : Blocks row -> Blocks row
+resetBlocks : State id -> Blocks row -> ( Blocks row, Cmd Msg )
 ```
 
-Forgets every row and the total, to ask again. Use it only when the query
+Forgets every row and the total, to ask again from the first rows, and gives
+the command that scrolls the table back to the top. Use it only when the query
 changed outside the table, so that the rows are other rows: a rule of a filter bar
 or another filter the table does not know of. After an edit, or for a refresh
 button, use `refreshBlocks`, which keeps the rows on the screen until their answers
 come. A search, sort or filter of the table's own needs neither: it starts over
-by itself. Answers to the requests made before are dropped (do not make new
-`emptyBlocks` for this: answers to the old requests would be taken). Call
-`blockRequests` after it.
+by itself, at the top. Answers to the requests made before are dropped (do not make
+new `emptyBlocks` for this: answers to the old requests would be taken). Call
+`blockRequests` after it: the blocks it asks are the first ones, also while the
+scroll area is still on its way to the top.
+
+    RuleChanged rule ->
+        let
+            ( reset, scroll ) =
+                Table.resetBlocks model.table model.rows
+
+            ( rows, requests ) =
+                Table.blockRequests model.table reset
+        in
+        ( { model | rule = rule, rows = rows }
+        , Cmd.batch (Cmd.map TableMsg scroll :: List.map (fetchBlock rule) requests)
+        )
 
 ### `blocksTotal`
 

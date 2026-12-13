@@ -27,6 +27,7 @@ fromMinutes : Int -> Time
 -- The chosen time
 value : State -> Maybe Time
 isValid : State -> Bool
+problem : List (Attribute msg) -> State -> Maybe String
 text : State -> String
 setValue : Maybe Time -> State -> State
 clear : State -> State
@@ -286,6 +287,19 @@ application to say.
 Text is only tried when the user has typed a full `hh:mm`, leaves the field or
 presses `Enter`, and when you call `setLimits`, so call `setLimits` first when
 you check this on submit.
+
+### `problem`
+
+```elm
+problem : List (Attribute msg) -> State -> Maybe String
+```
+
+The message the field shows under itself while `isValid` is `False`, in the
+language of the attributes ("Invalid time", "The time cannot be before 08:00"),
+or `Nothing` when the time is valid. Your own `error` is not part of it. For an
+error summary of your own:
+
+    TimePicker.problem cutoffAttributes model.cutoff
 
 ### `text`
 

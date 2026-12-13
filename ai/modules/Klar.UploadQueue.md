@@ -132,10 +132,12 @@ after removing a row use `focusNext`, which goes to the neighbouring row. The vi
 "Clear selection" action restores focus to its file chooser; the pure `clear`
 function does not move focus.
 
-**Totals and announcements.** The summary bar is plain text: counts per status, the
+**Totals and announcements.** The summary bar is text: counts per status, the
 bytes sent of the bytes expected ("12 MB of 40 MB"; rows with unknown, zero or invalid
 totals are left out, and nothing is said when no bytes are expected) and, when
-staging has rejected files, "2 rejected". A transferring row also shows its percent,
+staging has rejected files, "2 rejected". When bytes are expected, an overall
+progress bar (`role="progressbar"`, `aria-valuenow`, `aria-valuemin`, `aria-valuemax`
+and `aria-valuetext` "12 MB of 40 MB") sits below the text. A transferring row also shows its percent,
 rounded down, so 1199 of 1200 bytes never reads 100%. The queue has exactly one
 live region (`role="status"`, hidden from sight, always in the page). It says the
 latest failure (and how many more), else an invalid progress report, else that all

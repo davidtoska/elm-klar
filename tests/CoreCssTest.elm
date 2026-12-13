@@ -122,8 +122,16 @@ suite =
                 rules
                     |> List.filter (\r -> r.media == "" && ownDuration r)
                     |> List.concatMap selectors
-                    -- the focus guard of a dialog and the autoload of a tree are not motion: their start is a message
-                    |> List.filter (\selector -> not (String.contains "klar-modal__guard" selector || String.contains "klar-tree__autoload" selector))
+                    -- the focus guard of a dialog, the autoload of a tree and the lost move of a board are
+                    -- not motion: their start is a message
+                    |> List.filter
+                        (\selector ->
+                            not
+                                (String.contains "klar-modal__guard" selector
+                                    || String.contains "klar-tree__autoload" selector
+                                    || String.contains "klar-kanban__lost" selector
+                                )
+                        )
                     |> List.filter (\selector -> not (covered reducedMotion selector))
                     |> Expect.equal []
         , test "the reduced-motion list wins over the rules of every component" <|

@@ -20,6 +20,7 @@ view :
 type Column columnId card  -- opaque: no constructors are exposed
 type Limit  -- opaque: no constructors are exposed
 column : columnId -> String -> List card -> Column columnId card
+remoteColumn : columnId -> String -> Remote.Remote (List card) -> Column columnId card
 cards : Column columnId card -> List card
 limit : Int -> Maybe Limit
 withLimit : Limit -> Column columnId card -> Column columnId card
@@ -56,6 +57,9 @@ onOpen : (cardId -> msg) -> Attribute cardId msg
 disabled : Bool -> Attribute cardId msg
 headingLevel : Int -> Attribute cardId msg
 onRetry : msg -> Attribute cardId msg
+onRetryColumn : Ids.Ids columnId -> (columnId -> msg) -> Attribute cardId msg
+saves : (cardId -> Remote.Remote ()) -> Attribute cardId msg
+onRetrySave : (cardId -> msg) -> Attribute cardId msg
 settings : Settings.Settings -> Attribute cardId msg
 ```
 
@@ -142,20 +146,78 @@ dropped from the data, only from the drawing: the count stays the whole column.
 
 Keep the command from `update`: it restores focus to the moved card after a local
 move. For a server-confirmed move, call `focusCard` after applying the answer.
-For an optimistic move, apply it at once, keep the columns from before, and put them
-back if the server refuses, with your own message beside the board (a
-[Klar.Alert](Klar.Alert.md) saying the card is back in its stage):
+For an optimistic move, apply it at once, keep the columns and the `Move` from before,
+and put the columns back if the server refuses. Give the board the save of each card
+with `saves` (the same [Klar.Remote](Klar.Remote.md) `()` as `DataGrid.saves`): the card
+shows "saving", then "not saved" with the server's problem and "Try again"
+(`onRetrySave`), and a polite line counts the cards. Applying the kept `Move` again
+works, as the columns are back to what it was made against. If the board changed in
+the meantime (a refresh, another move), `applyMove` returns a `Problem`: drop the kept
+move and its save, and show `problemText` instead of trying again:
 
+    -- model: before : List (Kanban.Column StageId Order), pending : Maybe (Kanban.Move OrderId StageId)
+    --        moveSave : Remote ()
     -- Ok columns from applyMove:
-    ( { next | columns = columns, beforeMove = Just model.columns }, saveMove change )
+    ( { next | columns = columns, before = model.columns, pending = Just change, moveSave = Remote.Loading }, saveMove change )
 
-    -- SavedMove (Err _):
-    ( { model | columns = Maybe.withDefault model.columns model.beforeMove, beforeMove = Nothing, saveFailed = True }
+    -- SavedMove result: on Err, the card goes back to where it was, marked "not saved"
+    ( { model
+        | columns =
+            if result == Ok () then
+                model.columns
+
+            else
+                model.before
+        , moveSave = Remote.settle model.moveSave result
+      }
     , Cmd.none
     )
 
+    -- RetryMove _: apply model.pending to model.columns again and send it, with
+    -- moveSave = Remote.refresh model.moveSave (the line stays, its button busy)
+    -- view:
+    Kanban.saves
+        (\id ->
+            if Maybe.map Kanban.cardId model.pending == Just id then
+                model.moveSave
+
+            else
+                Remote.NotAsked
+        )
+
+    Kanban.onRetrySave RetryMove
+
 Use the root id from `init` with `Klar.focus` in a retry handler. Every `Remote`
 state is drawn; stale or refreshing data remains visible but cannot be moved.
+
+Columns that load on their own: make them with `remoteColumn` and a `Remote` of the
+cards, and give `onRetryColumn` the message that loads one column again. A loading
+column shows placeholder cards and says once, politely, that it is loading; a failed
+one shows the problem and "Try again"; a refreshing or old one keeps its cards, dimmed,
+with the old-data marker. Its count shows only what is known: no count and never "full"
+before the cards are there. Cards cannot be moved into or out of a column that is not
+loaded, refreshing or old; the arrow keys pass over it and say so, and the "Move to…"
+panel shows it disabled with its state. A column that finishes loading during a move
+does not cancel it: it becomes a destination. A column that loses its cards while one
+of them is being moved ends that move ("The board changed") and focus goes to the
+column. After "Try again" the board puts the focus on the column's body, so nothing
+needs wiring for focus. A collapsed failed column shows "Try again" on its strip.
+
+    -- model: received : List Order, shipped : Remote (List Order)
+    Kanban.view BoardMsg
+        [ Kanban.onRetryColumn stageIds LoadStage ]
+        { label = "Order fulfilment"
+        , columns =
+            Remote.Loaded
+                [ Kanban.column Received "Received" model.received
+                , Kanban.remoteColumn Shipped "Shipped" model.shipped
+                ]
+        , columnIds = stageIds, cardIds = orderIds, cardId = .id
+        , title = .number, content = viewOrderSummary
+        }
+        model.board
+
+    -- update: LoadStage Shipped -> ( { model | shipped = Remote.Loading }, fetchShipped )
 
 ### `view`
 
@@ -198,13 +260,29 @@ column : columnId -> String -> List card -> Column columnId card
 
 Creates a stage without a WIP limit. The label is your text; empty stages stay visible.
 
+### `remoteColumn`
+
+```elm
+remoteColumn : columnId -> String -> Remote.Remote (List card) -> Column columnId card
+```
+
+Creates a stage whose cards load on their own, as `column` with a `Remote` of the
+cards. `Loading` and `NotAsked` draw placeholder cards, `Failed` the problem with
+"Try again" (sent by `onRetryColumn`), `Loaded` the cards or "No cards", and `Kept`
+the cards dimmed with the old-data marker. Only a loaded column that is not being
+refreshed takes part in moves. `withLimit` works the same; the limit is shown, but a
+column without cards is never "full".
+
+    Kanban.remoteColumn Shipped "Shipped" model.shipped
+
 ### `cards`
 
 ```elm
 cards : Column columnId card -> List card
 ```
 
-Records in a stage, in order. The application owns these values.
+Records in a stage, in order. The application owns these values. A `remoteColumn`
+whose cards are not there yet (loading or failed) has none.
 
 ### `limit`
 
@@ -366,6 +444,11 @@ applyMove :
 Applies one request to current application data, or returns a problem without
 changing it. Uses exact ids/order/limits as a revision guard; card content may change.
 Reordering an already over-limit stage is allowed because it does not increase WIP.
+Only columns that have cards on both sides are compared, so a `remoteColumn` that
+loaded since the move does not reject it; a source or destination whose cards are not
+there (loading or failed) is a problem ("The card or destination is no longer
+available."). A column's `Remote` state is kept:
+a refreshing column stays refreshing with the card in it.
 
 ### `problemText`
 
@@ -417,6 +500,74 @@ onRetry : msg -> Attribute cardId msg
 ```
 
 Retry message for initial errors and failed refreshes. Absent by default.
+
+### `onRetryColumn`
+
+```elm
+onRetryColumn : Ids.Ids columnId -> (columnId -> msg) -> Attribute cardId msg
+```
+
+The message that loads one `remoteColumn` again, given its id: sent by "Try again"
+in a failed column (also on its strip when it is collapsed) and by the old-data marker of
+a column whose refresh failed. Set the column to `Loading` (or `Remote.refresh` it) and
+fetch it; either way the board moves the focus to the column's body (to its expand
+button when collapsed), so it does not fall to the page when the button goes away. The
+button is shown only when the problem is worth retrying (`Remote.isRetryable`). Absent by
+default (no button). `onRetry` stays the retry of the whole board.
+
+The `Ids` are the board's `columnIds`: the board reads the column's id back from them.
+Other components' retries (`Tree.onRetryChildren`) take only the message, but here
+neither `Column` (it has no `msg` type) nor `Attribute` (it has no `columnId` type) can
+carry one.
+
+    Kanban.onRetryColumn stageIds LoadStage
+
+### `saves`
+
+```elm
+saves : (cardId -> Remote.Remote ()) -> Attribute cardId msg
+```
+
+The save of each card, for an application that saves moves (or any change of a
+card) on a server: the same [Klar.Remote](Klar.Remote.md) vocabulary and the same meaning as
+`DataGrid.saves`, given a card's id. A card whose save is `NotAsked` (the default for
+every card) shows nothing.
+
+  - `Loading`, or `Remote.refresh` of an earlier save: **saving**. A clock beside the
+    card's title, and "(saving)" for a screen reader.
+  - `Loaded ()` (and a fresh `Kept`): **saved**, a check mark and "(saved)".
+  - `Failed problem` (and a `Kept` whose last save failed): **not saved**. A warning
+    mark, and a line in the card with "Not saved." and the problem's `Remote.title` and
+    `Remote.detail` (the server's message, from `Remote.withDetail`); the card's move
+    button is described by it. "Try again" (named "Try again: ORD-1042", the card's
+    title) sends `onRetrySave` and moves the focus to the card's move button, so it is
+    not lost when the line goes away, also when the card moves to another stage (to
+    that stage's expand button when it is collapsed, as with `focusCard`).
+    The button is left out when `Remote.isRetryable` says the same request would fail
+    the same way (a conflict, a validation problem). `Remote.refresh` of the failure
+    keeps the line, with its button busy, while the save is sent again.
+
+A card with a save (saving, saved or not saved) is always drawn, also past the 50
+cards a long column shows (with the cards before it), so a saved card does not vanish
+under the focus; it goes back into the page once its save is `NotAsked`. A polite line
+under the help text counts the cards of the whole board: "Saving 1 card", "1 card not
+saved", "Saved 2 cards" (a failed card sent again counts as saving; the saved ones only
+once nothing is saving). A card in a collapsed column is counted there, and shown when
+the column is opened. The board keeps no copy: start a save with `Remote.Loading` (or
+`Remote.refresh`), end it with `Remote.settle`, and drop it (`NotAsked`) when it no
+longer matters. Whether the card stays in its new stage or goes back is the
+application's choice (see the module documentation).
+
+    Kanban.saves (\id -> Dict.get (Ids.toKey orderIds id) model.moveSaves |> Maybe.withDefault Remote.NotAsked)
+
+### `onRetrySave`
+
+```elm
+onRetrySave : (cardId -> msg) -> Attribute cardId msg
+```
+
+The message of "Try again" on a card that was not saved (see `saves`), with the
+card's id. Without it a card that was not saved shows its problem and no button.
 
 ### `settings`
 

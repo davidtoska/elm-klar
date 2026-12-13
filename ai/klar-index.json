@@ -2676,9 +2676,9 @@
         "update",
         "value",
         "isValid",
+        "problem",
         "text",
-        "setValue",
-        "clear"
+        "setValue"
       ],
       "related": [
         "Klar.DatePicker",
@@ -2757,8 +2757,8 @@
       "name": "Klar.TimeGrid",
       "import": "import Klar.TimeGrid as TimeGrid",
       "group": "Date and time",
-      "purpose": "A day, work week or week of hours with events placed by their time, optionally split into resources (rooms, people, machines) as columns.",
-      "whenToUse": "people see what is booked by the hour, open an event, and create, move or resize one.",
+      "purpose": "A day, work week or week of hours with events placed by their time, optionally split into resources (rooms, people, machines) as columns, or a month of days with the same events as chips and bars ...",
+      "whenToUse": "people see what is booked by the hour or the month, open an event, and create, move or resize one.",
       "whenNot": "you choose a day or a period, or mark days of a month; use `Klar.Calendar`.",
       "state": [
         "State"
@@ -2784,7 +2784,7 @@
         "days",
         "workWeek",
         "week",
-        "showDate"
+        "month"
       ],
       "related": [
         "Klar.Drawer",
@@ -3981,10 +3981,10 @@
         "init",
         "active",
         "setActive",
+        "reveal",
         "update",
         "tab",
-        "withPanel",
-        "withIcon"
+        "withPanel"
       ],
       "related": [
         "Klar.PageHeader"
@@ -4274,15 +4274,15 @@
       "mainFunctions": [
         "view",
         "column",
+        "remoteColumn",
         "cards",
         "limit",
         "withLimit",
         "init",
-        "update",
-        "focusCard"
+        "update"
       ],
       "related": [
-        "Klar.Alert"
+        "Klar.Remote"
       ],
       "keywords": [
         "kanban",

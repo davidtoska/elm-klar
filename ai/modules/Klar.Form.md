@@ -75,6 +75,10 @@ focus : Field c -> Cmd Msg
 domId : Field c -> String
 goToProblem : Form step fields values -> Problem step -> State step -> ( State step, Cmd Msg )
 
+-- Asking the server while the user types
+awaiting : Field c -> State step -> State step
+answered : Field c -> c -> Result String () -> State step -> State step
+
 -- Steps
 currentStep : Form step fields values -> State step -> Maybe step
 attempted : Form step fields values -> step -> State step -> Bool
@@ -419,6 +423,12 @@ of each builder follows its row, and dirty, problems, the summary and the focus 
 the form's. A refused discount in the third rule is
 `Form.problemInRow f.priceRules 2 .discount message`.
 
+**A question to the server while the user types.** "Is this user name free?" is
+asked while the user types: the application sends the request and tells the form
+with `awaiting` (the field's hint says "Checking ...") and `answered` (the
+answer, kept only while the field holds the value it was about). See
+[`awaiting`](#awaiting).
+
 **Things outside the form.** Something the model does not hold, such as a rule
 builder on a page of its own, gives its problems to `outside` (point their `field`
 at `RuleBuilder.focusId`), and they are then in the summary, the stepper marks and
@@ -666,7 +676,8 @@ The record the form produces, or all the problems, in the order of the
 declaration, in the given language. An invalid form cannot produce a record.
 Rules and `required` run on every field, whether or not the user has been
 there. A problem the server gave that still stands (its field has not been
-edited) and every problem given to `outside` count too: the form is not valid
+edited), a question to the server that is open or refused (`awaiting`, `answered`) and every
+problem given to `outside` count too: the form is not valid
 while they are there, so a record is never produced behind them.
 
     case Form.toValues Locale.default form model.form of
@@ -888,6 +899,9 @@ another page, or not drawn yet) it finds nothing and does nothing, so it is safe
 to batch or to drop. Two forms rejected in one reply each focus their own
 summary, and the last one wins: keep the `Cmd` of the one the user is looking at.
 
+For the reply to Save use `rejected` (or `finish`); for a question asked while
+the user types, `answered`, which moves nothing.
+
 ### `reveal`
 
 ```elm
@@ -936,6 +950,106 @@ Goes to the element a problem is about, for a review list you draw yourself
 (the summary does this by itself): the form changes to the step of the problem,
 and the focus moves to its element once that step is on screen. The problem is
 one of `problems`, or one you gave to `outside`.
+
+## Asking the server while the user types
+
+### `awaiting`
+
+```elm
+awaiting : Field c -> State step -> State step
+```
+
+Says that the application is asking the server about the value the field
+holds now: a user name that must be free, a VAT number that must exist. The
+library sends nothing; your request does. The value is the one the form will
+save: a text is trimmed (`String.trim`), so "alice " is asked about as "alice"
+and a trailing space does not start a new question. While no answer has come,
+and the field holds that value, the field's hint is "Checking ..." and the form
+is not valid: `submit` and `advance` give no record and the summary lists "Still
+being checked. Try again in a moment." for the field. Save is refused rather
+than held; the example under `answered` saves when the answer comes. Changing
+the value ends the question. It counts only while its field is shown
+(`shownWhen`), and a removed row takes its questions with it. Text that is no
+value yet (a number that does not parse) is not asked about.
+
+Call it at once in the branch where the value changed, and send the trimmed
+value with the request, so that the answer can say which value it was about:
+
+    type Msg
+        = FormMsg Form.Msg
+        | NameAnswered String (Result Http.Error Bool)
+
+    FormMsg inner ->
+        let
+            ( state, cmd ) =
+                Form.update form inner model.form
+
+            name =
+                String.trim (Form.get fields.userName state)
+        in
+        if name /= String.trim (Form.get fields.userName model.form) && String.length name >= 3 then
+            ( { model | form = Form.awaiting fields.userName state }
+            , Cmd.batch [ Cmd.map FormMsg cmd, askName name ]
+            )
+
+        else
+            ( { model | form = state }, Cmd.map FormMsg cmd )
+
+    -- your request: GET /users/available?name=... answering true or false
+    askName : String -> Cmd Msg
+    askName name =
+        Http.get
+            { url = Url.Builder.absolute [ "users", "available" ] [ Url.Builder.string "name" name ]
+            , expect = Http.expectJson (NameAnswered name) Decode.bool
+            }
+
+Every keystroke may ask; the answers about older text are dropped by `answered`,
+so no ticket and no debounce are needed. To spare the server, keep calling
+`awaiting` at once and send the request after a pause of your own
+(`Process.sleep` carrying the name): an answer to a pause the user typed past is
+dropped like any other old answer. In an edit form, skip the question when the
+name is the one the record already has; the server would call it taken.
+
+### `answered`
+
+```elm
+answered : Field c -> c -> Result String () -> State step -> State step
+```
+
+Gives the form the answer about one value. When the field no longer holds
+that value (the user typed on, `set` replaced it), the answer is kept for that
+value and shows only if it comes back; an answer about a value never asked
+about and not in the field changes nothing. `Ok ()` leaves the field without a
+problem; `Err message` is the field's problem at once and stops `submit`, as a
+problem from `rejected` does, but without revealing the other problems or moving
+the focus. It stands until the value changes. Write the message in the user's
+language. While typing use `answered`; for the reply to Save, `finish` or
+`rejected`.
+
+    NameAnswered name (Ok True) ->
+        saveIfWanted { model | form = Form.answered fields.userName name (Ok ()) model.form }
+
+    NameAnswered name (Ok False) ->
+        ( { model | form = Form.answered fields.userName name (Err "This user name is taken.") model.form, saveWanted = False }, Cmd.none )
+
+    -- the question could not be asked: that is no refusal, and the save asks the server again
+    NameAnswered name (Err _) ->
+        saveIfWanted { model | form = Form.answered fields.userName name (Ok ()) model.form }
+
+A failed request is not an answer that the name is taken, so it lets the field
+go and leaves the last word to the save, which the server checks again (its
+refusal comes back through `finish`). To save when the answer comes instead of
+asking the user to press Save again, keep `saveWanted : Bool` in the model: set
+it in `Save` when `submit` gave no request, clear it in `FormMsg`, and run `Save`
+again when an answer arrives:
+
+    saveIfWanted : Model -> ( Model, Cmd Msg )
+    saveIfWanted model =
+        if model.saveWanted then
+            update Save { model | saveWanted = False }
+
+        else
+            ( model, Cmd.none )
 
 ## Steps
 

@@ -386,7 +386,8 @@ records from [Klar.Validate](Klar.Validate.md) fit. Each line is a button that
 sends `onFocusField` with the id of its field (a plain link to `#<field id>`
 when there is no `onFocusField`), and the box itself can take focus
 (`focusSummary`). It is announced by screen readers when it appears
-(`role="alert"`). Reads `id`, `labels`, `onFocusField` and `settings`.
+(`role="alert"`). The focusable box is a `role="group"` named by the title of the
+alert inside it, so the focus announces "The form has 2 errors". Reads `id`, `labels`, `onFocusField` and `settings`.
 
 ### `focusSummary`
 

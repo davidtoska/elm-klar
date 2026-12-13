@@ -1,6 +1,6 @@
 # Klar.TimeGrid
 
-A day, work week or week of hours with events placed by their time, optionally split into resources (rooms, people, machines) as columns.
+A day, work week or week of hours with events placed by their time, optionally split into resources (rooms, people, machines) as columns, or a month of days with the same events as chips and bars ...
 
 Import: `import Klar.TimeGrid as TimeGrid` | Group: Date and time
 
@@ -24,6 +24,7 @@ day : Span
 days : Int -> Span
 workWeek : Span
 week : Time.Weekday -> Span
+month : Time.Weekday -> Span
 showDate : Date.Date -> State -> State
 showNext : State -> State
 showPrevious : State -> State
@@ -57,6 +58,7 @@ remote :
     -> Attribute id msg
 resources : Ids.Ids r -> List { id : r, label : String } -> Attribute id msg
 hours : { from : Int, to : Int } -> Attribute id msg
+workingHours : List { days : List Time.Weekday, from : Int, to : Int } -> Attribute id msg
 slotMinutes : Int -> Attribute id msg
 maxHeight : Int -> Attribute id msg
 onOpen : (id -> msg) -> Attribute id msg
@@ -79,10 +81,11 @@ changeResource : Ids.Ids r -> Change id -> Maybe r
 ## Documentation
 
 A day, work week or week of hours with events placed by their time, optionally
-split into resources (rooms, people, machines) as columns: the scheduling surface of a
-booking, staffing or meeting application.
+split into resources (rooms, people, machines) as columns, or a month of days with
+the same events as chips and bars (`month`): the scheduling surface of a booking,
+staffing or meeting application.
 
-Use when: people see what is booked by the hour, open an event, and create, move or resize one.
+Use when: people see what is booked by the hour or the month, open an event, and create, move or resize one.
 Do not use when: you choose a day or a period, or mark days of a month; use `Klar.Calendar`.
 Quick path: `init`, `showDate`, `update`, `change`, `view` with `remote`
 
@@ -160,6 +163,16 @@ change being saved is the same constructor with the change's time:
 `TimeGrid.event id { title = b.title, when = TimeGrid.changeWhen c } [ TimeGrid.pending ]`,
 drawn in place of the booking it moves.
 
+The same grid shows a month of the same events when the application sets the span
+to `month`, with the same view call and the same fetch on a new `visibleRange`:
+
+    ShowMonth ->
+        let
+            grid =
+                TimeGrid.setSpan (TimeGrid.month Time.Mon) model.grid
+        in
+        ( { model | grid = grid }, fetchBookings (TimeGrid.visibleRange grid) )
+
 The grid never owns the events: they stay the application's records, and the state
 holds only what the user is doing (the shown days, the focus, a gesture in progress).
 A finished gesture is a `Change`, read by comparing the states before and after
@@ -186,7 +199,9 @@ view : (Msg -> msg) -> List (Attribute id msg) -> State -> Html msg
 Draws the grid: the day headers, the all-day row, the hours of the shown days in
 slots, the events placed by their time (side by side where they overlap), and the now
 line. The grid works in every state of the events: while they load, after a failure
-(with Try again from `onRetry`) and with old data, the slots stay usable.
+(with Try again from `onRetry`) and with old data, the slots stay usable. With the
+`month` span it draws the weekday headers and the days of the month's weeks with the
+events on them instead, in the same states ("No events this month" when empty).
 
 ## State
 
@@ -268,6 +283,30 @@ week : Time.Weekday -> Span
 
 Seven days from the given weekday, holding the shown date.
 
+### `month`
+
+```elm
+month : Time.Weekday -> Span
+```
+
+The month that holds the shown date, as whole weeks from the given weekday (four
+to six), drawn as a month of days instead of hours: `TimeGrid.month Time.Mon`. The
+same events go in: an all-day event, or one that covers more than one day, is a bar
+over its days (cut at the end of a week and drawn again in the next, but named once,
+with its whole range, on its first piece); an event within one day is a line with its
+start time. A week shows three lanes and a row under them, always kept so the weeks
+do not change height when the data does, for a "+n more" button on a day with more;
+it lists every event of the day, as Enter on the day does. Days outside the month are
+muted and today is marked.
+
+People open events here (`onOpen`); nothing is created, moved or resized in a month,
+so `change` gives `Nothing`. A month shows the events of every resource together:
+`resources`, `resource`, `hours`, `slotMinutes` and `readOnly` are not used, and an
+event with an unknown resource is drawn, not warned about. PageUp and PageDown,
+`showNext` and `showPrevious` go by a month (Shift+PageUp and Shift+PageDown by a
+year); `visibleRange` is the whole weeks shown, so fetch that range. `focusEvent` on
+an event hidden behind "+n more" focuses the days instead.
+
 ### `showDate`
 
 ```elm
@@ -283,7 +322,8 @@ showNext : State -> State
 ```
 
 Shows the next period, for a "Next" button of the application: the same step as
-PageDown (one day for `day`, the number of days for `days`, a week for the weeks).
+PageDown (one day for `day`, the number of days for `days`, a week for the weeks, a
+month for `month`).
 Cancels a gesture in progress. Fetch the events of the new `visibleRange`.
 
 ### `showPrevious`
@@ -475,6 +515,11 @@ resources : Ids.Ids r -> List { id : r, label : String } -> Attribute id msg
 Splits each day into one column per resource, in the order given. Every event
 then needs a `resource` of these; the others are not drawn, with a warning.
 
+With more than one day the header has two rows, each day over its resources. Columns
+keep a readable width, so a week of five resources scrolls sideways inside the grid
+while the hours on the left and the header stay in view; a slot or event that gets
+the keyboard focus is scrolled into view.
+
 ### `hours`
 
 ```elm
@@ -483,6 +528,32 @@ hours : { from : Int, to : Int } -> Attribute id msg
 
 The hours shown, whole hours with `0 <= from < to <= 24`. Default 0 to 24; other
 values draw 0 to 24 with a visible warning.
+
+### `workingHours`
+
+```elm
+workingHours : List { days : List Time.Weekday, from : Int, to : Int } -> Attribute id msg
+```
+
+The working hours: the slots outside them are shaded (business hours, as
+FullCalendar calls them). Each entry names its weekdays and a stretch `from` to `to`
+in minutes of the day (0 to 1440, as `reveal`, so 08:30 can be said; `hours` takes
+whole hours). Entries add up, so a lunch break is two entries and a short Saturday a
+third:
+
+    TimeGrid.workingHours
+        [ { days = [ Time.Mon, Time.Tue, Time.Wed, Time.Thu, Time.Fri ], from = 8 * 60, to = 16 * 60 }
+        , { days = [ Time.Sat ], from = 10 * 60, to = 14 * 60 }
+        ]
+
+A slot that starts outside every entry of its weekday is shaded, and says "outside
+working hours" when it has the focus; a weekday in no entry is shaded all day. A
+night shift is two entries, one on each day (22:00 to 24:00, 00:00 to 06:00). The
+hours are the same for every resource. It only shades: events may still be created,
+moved and resized there, so an application that must refuse them checks the `Change`
+before it applies it. Default none: nothing is shaded. An entry whose `from` is not
+before its `to`, or that is outside 0 to 1440, is left out with a visible warning. Not
+used in a `month`.
 
 ### `slotMinutes`
 
@@ -508,8 +579,8 @@ as its hours and the page scrolls; `reveal` needs a `maxHeight` to scroll.
 onOpen : (id -> msg) -> Attribute id msg
 ```
 
-Opens an event: a click on it, Enter, or a pick in the list of a "+n" button.
-Receives the event's id.
+Opens an event: a click on it, Enter, or a pick in the list of a "+n" button (in a
+`month`, also in the list of a day). Receives the event's id.
 
 After a pick in a "+n" list, the list closes and the item that had focus is gone,
 so move the focus to what you open: a [Klar.Modal](Klar.Modal.md) or a
