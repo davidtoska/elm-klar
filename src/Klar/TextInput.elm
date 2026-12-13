@@ -107,6 +107,7 @@ import Klar.Field as Field
 import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Internal.TextField as TextField
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Theme as Theme exposing (Size(..))
@@ -595,7 +596,7 @@ view attributes =
                            , Internal.attrMaybe Events.onInput config.onInput
                            , Internal.attrMaybe Events.onBlur config.onBlur
                            , Internal.attrMaybe Events.onFocus config.onFocus
-                           , Internal.attrMaybe (\msg -> Events.preventDefaultOn "keydown" (enterDecoder msg)) config.onEnter
+                           , Internal.attrMaybe (\msg -> Event.preventDefaultOn "keydown" (enterDecoder msg)) config.onEnter
                            ]
                     )
                     []
@@ -614,7 +615,7 @@ view attributes =
                             -- ignored, so the message is sent once; a click without a
                             -- press (a key, assistive technology) clears.
                             , Internal.onMouseDownPrevent (toMsg "")
-                            , Events.on "click" (unpressedClick (toMsg ""))
+                            , Event.on "click" (unpressedClick (toMsg ""))
                             ]
                             [ Icon.view Icon.close ]
 

@@ -138,6 +138,7 @@ import Json.Decode as Decode exposing (Decoder)
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Sortable.Machine as Machine exposing (Note(..))
 import Klar.Sortable.Order as Order
@@ -709,8 +710,8 @@ viewEntry toMsg config t s keys layout marker index entry =
 
                             else
                                 [ handleKeys toMsg config.horizontal keys layout mine
-                                , Events.on "blur" (Decode.succeed (toMsg (Machine.Blurred entry.key)))
-                                , Events.on "focus" (Decode.succeed (toMsg (Machine.Focused keys)))
+                                , Event.on "blur" (Decode.succeed (toMsg (Machine.Blurred entry.key)))
+                                , Event.on "focus" (Decode.succeed (toMsg (Machine.Focused keys)))
                                 ]
                            )
                     )
@@ -762,8 +763,8 @@ viewEntry toMsg config t s keys layout marker index entry =
          , Attr.attribute "role" "listitem"
          ]
             ++ (if movable then
-                    [ Events.stopPropagationOn "pointerdown" (pointerDown config.wholeItem toMsg layout)
-                    , Events.preventDefaultOn "mousedown" (mouseDown config.wholeItem toMsg)
+                    [ Event.stopPropagationOn "pointerdown" (pointerDown config.wholeItem toMsg layout)
+                    , Event.preventDefaultOn "mousedown" (mouseDown config.wholeItem toMsg)
                     ]
 
                 else
@@ -826,21 +827,21 @@ pointerTracking toMsg keys maybeSession =
             case session.input of
                 Pointing pointing ->
                     (if session.lifted then
-                        [ Events.stopPropagationOn "click" (Decode.succeed ( toMsg Machine.Noop, True )) ]
+                        [ Event.stopPropagationOn "click" (Decode.succeed ( toMsg Machine.Noop, True )) ]
 
                      else
                         []
                     )
                         ++ (case pointing.device of
                                 Mouse ->
-                                    [ Events.on "mousemove" (Decode.map (toMsg << Machine.PointerMoved) sampleDecoder)
-                                    , Events.on "mouseup" (Decode.succeed (toMsg (Machine.Drop keys)))
+                                    [ Event.on "mousemove" (Decode.map (toMsg << Machine.PointerMoved) sampleDecoder)
+                                    , Event.on "mouseup" (Decode.succeed (toMsg (Machine.Drop keys)))
                                     ]
 
                                 Touch ->
-                                    [ Events.on "pointermove" (Decode.map (toMsg << Machine.PointerMoved) sampleDecoder)
-                                    , Events.on "pointerup" (Decode.succeed (toMsg (Machine.Drop keys)))
-                                    , Events.on "pointercancel" (Decode.succeed (toMsg Machine.Cancel))
+                                    [ Event.on "pointermove" (Decode.map (toMsg << Machine.PointerMoved) sampleDecoder)
+                                    , Event.on "pointerup" (Decode.succeed (toMsg (Machine.Drop keys)))
+                                    , Event.on "pointercancel" (Decode.succeed (toMsg Machine.Cancel))
                                     ]
                            )
 
@@ -975,7 +976,7 @@ handleKeys toMsg isHorizontal keys layout mine =
                 Nothing ->
                     [ ( " ", Machine.Lift layout ), ( "Enter", Machine.Lift layout ) ]
     in
-    Events.custom "keydown" (keyDecoder toMsg bindings)
+    Event.custom "keydown" (keyDecoder toMsg bindings)
 
 
 keyDecoder : (Machine.Msg -> msg) -> List ( String, Machine.Msg ) -> Decoder { message : msg, stopPropagation : Bool, preventDefault : Bool }

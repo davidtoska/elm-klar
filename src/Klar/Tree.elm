@@ -218,6 +218,7 @@ import Klar.Format as Format
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Problem, Remote)
@@ -1961,7 +1962,7 @@ render toMsg config s data =
                     -- A press on the box around the field (the magnifier, the
                     -- padding, the clear button) puts the focus in the field,
                     -- as a click on a label would, instead of on the page.
-                    , Events.preventDefaultOn "mousedown"
+                    , Event.preventDefaultOn "mousedown"
                         (Decode.at [ "target", "tagName" ] Decode.string
                             |> Decode.andThen
                                 (\tag ->
@@ -2084,7 +2085,7 @@ render toMsg config s data =
                 , Attr.tabindex -1
                 , case tabStop of
                     Just stop ->
-                        Events.on "focus" (Decode.succeed (toMsg (MoveFocus stop)))
+                        Event.on "focus" (Decode.succeed (toMsg (MoveFocus stop)))
 
                     Nothing ->
                         Internal.noAttr
@@ -2415,7 +2416,7 @@ viewNode env depth parent index total ((Node n) as node) =
                         Internal.onClickStop (env.toMsg Noop)
 
                       else
-                        Events.stopPropagationOn "click" (Decode.map (\msg -> ( msg, True )) toggleCheck)
+                        Event.stopPropagationOn "click" (Decode.map (\msg -> ( msg, True )) toggleCheck)
                     ]
                     [ Html.span [ Attr.attribute "inert" "" ]
                         [ Checkbox.view
@@ -2457,11 +2458,11 @@ viewNode env depth parent index total ((Node n) as node) =
                     ]
                  , Attr.id labelDomId
                  , Internal.styleVars [ ( "--klar-level", String.fromInt depth ) ]
-                 , Events.on "click" clickDecoder
+                 , Event.on "click" clickDecoder
                  ]
                     ++ (case doubleClickMsg of
                             Just msg ->
-                                [ Events.on "dblclick" (Decode.succeed msg) ]
+                                [ Event.on "dblclick" (Decode.succeed msg) ]
 
                             Nothing ->
                                 []
@@ -2505,7 +2506,7 @@ viewNode env depth parent index total ((Node n) as node) =
          , Attr.attribute "aria-level" (String.fromInt (depth + 1))
          , Attr.attribute "aria-setsize" (String.fromInt total)
          , Attr.attribute "aria-posinset" (String.fromInt (index + 1))
-         , Events.on "focus" (Decode.succeed (env.toMsg (Focused n.id)))
+         , Event.on "focus" (Decode.succeed (env.toMsg (Focused n.id)))
          ]
             ++ (if expandable then
                     [ Attr.attribute "aria-expanded"
@@ -2678,7 +2679,7 @@ autoRequest env id =
     Html.span
         [ Internal.cls [ "klar-tree__autoload" ]
         , Attr.attribute "aria-hidden" "true"
-        , Events.on "animationstart"
+        , Event.on "animationstart"
             (Decode.field "animationName" Decode.string
                 |> Decode.andThen
                     (\name ->
@@ -2761,7 +2762,7 @@ keyHandler env nodeId bindings =
         visible =
             List.map (\row -> ( row.id, row.label )) env.rows
     in
-    Events.preventDefaultOn "keydown"
+    Event.preventDefaultOn "keydown"
         (Decode.at [ "target", "id" ] Decode.string
             |> Decode.andThen
                 (\targetId ->

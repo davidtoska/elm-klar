@@ -23,6 +23,7 @@ import Json.Decode as Decode
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Remote as Remote
 import Klar.Skeleton as Skeleton
 import Klar.Spinner as Spinner
@@ -40,7 +41,7 @@ viewLayer keys close popup =
 
 holdSearchFocus : msg -> Html.Attribute msg
 holdSearchFocus msg =
-    Events.preventDefaultOn "mousedown"
+    Event.preventDefaultOn "mousedown"
         (Decode.at [ "target", "tagName" ] Decode.string
             |> Decode.andThen
                 (\tag ->

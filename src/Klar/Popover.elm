@@ -117,6 +117,7 @@ import Json.Decode as Decode
 import Klar.Button as Button
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay.Focus as Focus
 
@@ -473,7 +474,7 @@ viewPanel toMsg config state label content =
     Html.div
         [ Internal.cls [ "klar-layer" ]
         , Events.onClick (toMsg Close)
-        , Events.preventDefaultOn "keydown" (Focus.escape (popupId state.id) (toMsg Close))
+        , Event.preventDefaultOn "keydown" (Focus.escape (popupId state.id) (toMsg Close))
         ]
         [ Html.div
             ([ Internal.cls
@@ -539,7 +540,7 @@ viewPanel toMsg config state label content =
 -}
 focusLeft : String -> msg -> Html.Attribute msg
 focusLeft panelId msg =
-    Events.on "focusout"
+    Event.on "focusout"
         (Decode.field "relatedTarget" (Decode.nullable (Focus.isInside panelId))
             |> Decode.andThen
                 (\found ->

@@ -78,7 +78,10 @@ file, not a heredoc; Elm reports compile errors one module at a time.
    `klar-select--open`); state is a modifier class, never a bare `.is-open`.
 4. **Keyboard and ARIA from the start**: roles, `aria-expanded`, `aria-selected`, `aria-sort`,
    `aria-live` for async changes, `aria-label` on icon-only buttons. ARIA references always
-   name ids that exist.
+   name ids that exist. Event handlers go through `Klar.Internal.Event`, never `Html.Events.on`,
+   `preventDefaultOn`, `stopPropagationOn` or `custom` directly: elm/json compares two
+   `Decode.oneOf` as equal whatever they hold, so Elm would keep the first view's handler
+   (a menu's Enter would pick the item highlighted when it opened). `check:rules` fails on it.
 5. **Every component that shows remote data has every state**: loading, failed (with retry),
    empty, data, refreshing and old (`Remote.Kept`, settled with `Klar.Internal.Freshness`).
    Never add an attribute for "stale" or "refreshing": it comes from the `Remote`. The data

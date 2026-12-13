@@ -126,6 +126,7 @@ import Json.Decode as Decode
 import Klar.Button as Button
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Overlay.Focus as Focus
@@ -852,7 +853,7 @@ viewStack toMsg attributes (State state) trap =
                     "klar-toasts--recover"
                 ]
             , Attr.id state.id
-            , Events.on "focusin" (Decode.map (\from -> toMsg (Entered from)) (cameFromDecoder state.id))
+            , Event.on "focusin" (Decode.map (\from -> toMsg (Entered from)) (cameFromDecoder state.id))
             ]
             [ -- Keyed, so that a toast that goes away takes its own node with it: the
               -- others keep theirs (with the pointer and the focus on them), and the
@@ -951,8 +952,8 @@ viewItem toMsg language stackId item =
         , Attr.id (toastId stackId item.id)
         , Events.onMouseEnter (toMsg (Hover item.id True))
         , Events.onMouseLeave (toMsg (Hover item.id False))
-        , Events.on "focusin" (Decode.succeed (toMsg (Focused item.id True)))
-        , Events.on "focusout" (Decode.succeed (toMsg (Focused item.id False)))
+        , Event.on "focusin" (Decode.succeed (toMsg (Focused item.id True)))
+        , Event.on "focusout" (Decode.succeed (toMsg (Focused item.id False)))
         ]
         [ Html.span [ Internal.cls [ "klar-toast__icon" ] ] [ Icon.sized Icon.Medium (iconFor item.tone) ]
         , Html.div [ Internal.cls [ "klar-toast__content" ] ]

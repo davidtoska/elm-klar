@@ -127,6 +127,7 @@ import Json.Decode as Decode
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 
 
 
@@ -626,7 +627,7 @@ viewSection toMsg config landmarks id enabledKeys current (Section data) =
                     Internal.noAttr
 
                   else
-                    Events.on "beforematch" (Decode.succeed (toMsg (Reveal data.key)))
+                    Event.on "beforematch" (Decode.succeed (toMsg (Reveal data.key)))
                 ]
                 [ Html.div [ Internal.cls [ "klar-accordion__content" ] ] (data.content ()) ]
 

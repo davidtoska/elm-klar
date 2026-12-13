@@ -84,6 +84,7 @@ import Json.Decode as Decode exposing (Decoder)
 import Klar.Button as Button
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -603,7 +604,7 @@ viewHidden toMsg id focusable indexed =
     Html.div
         [ Internal.cls [ "klar-layer" ]
         , Events.onClick (toMsg Close)
-        , Events.preventDefaultOn "keydown" (layerKeys toMsg)
+        , Event.preventDefaultOn "keydown" (layerKeys toMsg)
         ]
         [ Html.div
             [ Internal.cls [ "klar-popup", "klar-breadcrumbs__popup" ]

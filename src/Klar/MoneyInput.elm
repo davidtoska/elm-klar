@@ -164,6 +164,7 @@ import Klar.Field as Field
 import Klar.Field.Config as FieldConfig
 import Klar.Internal as Internal
 import Klar.Internal.Composition as Composition
+import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money exposing (Currency, Money)
 import Klar.Money.Currencies as Currencies
@@ -899,7 +900,7 @@ view toMsg attributes ((State state) as current) =
                 , Events.onInput (\typed -> toMsg (Typed rules typed))
                 , Events.onFocus (toMsg (Focused rules))
                 , Events.onBlur (toMsg (Committed rules))
-                , Internal.attrIf (not inactive) (Events.preventDefaultOn "keydown" (enterDecoder (toMsg (Entered rules))))
+                , Internal.attrIf (not inactive) (Event.preventDefaultOn "keydown" (enterDecoder (toMsg (Entered rules))))
                 ]
                 []
             , Html.span

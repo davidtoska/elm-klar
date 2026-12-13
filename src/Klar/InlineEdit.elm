@@ -157,6 +157,7 @@ import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Composition as Composition
+import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Problem)
 
@@ -975,8 +976,8 @@ viewEditor toMsg config state =
             , Attr.readonly config.disabled
             , Attr.attribute "autocomplete" "off"
             , Internal.attrIf active (Events.onInput (\text -> toMsg (Typed text)))
-            , Internal.attrIf active (Events.on "blur" (blurDecoder toMsg config state))
-            , Internal.attrIf active (Events.preventDefaultOn "keydown" (keyDecoder toMsg config state))
+            , Internal.attrIf active (Event.on "blur" (blurDecoder toMsg config state))
+            , Internal.attrIf active (Event.preventDefaultOn "keydown" (keyDecoder toMsg config state))
             ]
             []
         , Html.button

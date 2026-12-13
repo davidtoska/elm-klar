@@ -135,6 +135,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Splitter.Layout as Layout exposing (Request)
 import Klar.Splitter.Machine as Machine exposing (Device(..))
@@ -629,7 +630,7 @@ view toMsg attributes (State s) panes =
                         -- the whole box follows the pointer, and the click that
                         -- follows a drag lands on it: it is ours
                         (if drag.moved then
-                            [ Events.stopPropagationOn "click" (Decode.succeed ( send Machine.Noop, True )) ]
+                            [ Event.stopPropagationOn "click" (Decode.succeed ( send Machine.Noop, True )) ]
 
                          else
                             []
@@ -639,9 +640,9 @@ view toMsg attributes (State s) panes =
                                         mouseTracking send
 
                                     Touch ->
-                                        [ Events.on "pointermove" (Decode.map (send << Machine.PointerMoved) sampleDecoder)
-                                        , Events.on "pointerup" (Decode.succeed (send Machine.Release))
-                                        , Events.on "pointercancel" (Decode.succeed (send Machine.Cancel))
+                                        [ Event.on "pointermove" (Decode.map (send << Machine.PointerMoved) sampleDecoder)
+                                        , Event.on "pointerup" (Decode.succeed (send Machine.Release))
+                                        , Event.on "pointercancel" (Decode.succeed (send Machine.Cancel))
                                         ]
                                )
 
@@ -779,13 +780,13 @@ viewSeparatorAt send config t s layout panes sizeList limits index =
              else
                 t.value now
             )
-         , Events.stopPropagationOn "pointerdown" (pointerDown send layout index)
-         , Events.preventDefaultOn "mousedown" (mouseDown send)
-         , Events.on "focus" (Decode.succeed (send (Machine.Focused layout)))
-         , Events.custom "keydown" (keyDecoder send bindings)
+         , Event.stopPropagationOn "pointerdown" (pointerDown send layout index)
+         , Event.preventDefaultOn "mousedown" (mouseDown send)
+         , Event.on "focus" (Decode.succeed (send (Machine.Focused layout)))
+         , Event.custom "keydown" (keyDecoder send bindings)
          ]
             ++ (if foldsSomething then
-                    [ Events.on "dblclick" (Decode.succeed (send (Machine.Toggle layout index))) ]
+                    [ Event.on "dblclick" (Decode.succeed (send (Machine.Toggle layout index))) ]
 
                 else
                     []
@@ -796,8 +797,8 @@ viewSeparatorAt send config t s layout panes sizeList limits index =
 
 mouseTracking : (Machine.Msg -> msg) -> List (Html.Attribute msg)
 mouseTracking send =
-    [ Events.on "mousemove" (Decode.map (send << Machine.PointerMoved) sampleDecoder)
-    , Events.on "mouseup" (Decode.succeed (send Machine.Release))
+    [ Event.on "mousemove" (Decode.map (send << Machine.PointerMoved) sampleDecoder)
+    , Event.on "mouseup" (Decode.succeed (send Machine.Release))
     ]
 
 

@@ -54,6 +54,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Color as Color exposing (Color)
+import Klar.Internal.Event as Event
 import Klar.Theme as Theme exposing (Density(..), Size(..), Tone(..))
 import Task
 
@@ -420,7 +421,7 @@ lowerHex n =
 
 onClickStop : msg -> Attribute msg
 onClickStop msg =
-    Events.stopPropagationOn "click" (Decode.succeed ( msg, True ))
+    Event.stopPropagationOn "click" (Decode.succeed ( msg, True ))
 
 
 {-| A click handler that swallows the click so it does not bubble to a
@@ -433,7 +434,7 @@ stopClick =
 
 onClickPrevent : msg -> Attribute msg
 onClickPrevent msg =
-    Events.preventDefaultOn "click" (Decode.succeed ( msg, True ))
+    Event.preventDefaultOn "click" (Decode.succeed ( msg, True ))
 
 
 {-| Keeps focus where it is when the mouse goes down (e.g. on an option in a
@@ -441,7 +442,7 @@ list while the search input has focus).
 -}
 onMouseDownPrevent : msg -> Attribute msg
 onMouseDownPrevent msg =
-    Events.preventDefaultOn "mousedown" (Decode.succeed ( msg, True ))
+    Event.preventDefaultOn "mousedown" (Decode.succeed ( msg, True ))
 
 
 {-| A key press: `key` as in `KeyboardEvent.key` (`"Enter"`, `"a"`, `"ArrowDown"`)
@@ -519,7 +520,7 @@ keydown then bubbles on, and an overlay, a container or a page-level shortcut th
 listens further out reads it through `unhandled` and leaves it alone.
 
     -- a dialog closes on an Escape that nothing inside it took
-    Events.preventDefaultOn "keydown"
+    Event.preventDefaultOn "keydown"
         (Internal.unhandled Internal.keyEvent
             |> Decode.andThen
                 (\event ->
@@ -642,7 +643,7 @@ composition matches nothing (`keyEvent`).
 -}
 onKeys : List ( String, msg ) -> Attribute msg
 onKeys bindings =
-    Events.preventDefaultOn "keydown" (keysDecoder True bindings)
+    Event.preventDefaultOn "keydown" (keysDecoder True bindings)
 
 
 {-| Same as `onKeys` but the default action still happens (use for Tab). A key of
@@ -650,7 +651,7 @@ an input method composition matches nothing here either.
 -}
 onKeysPassive : List ( String, msg ) -> Attribute msg
 onKeysPassive bindings =
-    Events.preventDefaultOn "keydown" (keysDecoder False bindings)
+    Event.preventDefaultOn "keydown" (keysDecoder False bindings)
 
 
 {-| The keys of the click-away layer of a popup (`klar-layer`), in one place.
@@ -668,7 +669,7 @@ Escape closes the popup.
 -}
 onLayerKeys : msg -> List ( String, msg ) -> Attribute msg
 onLayerKeys escape bindings =
-    Events.preventDefaultOn "keydown"
+    Event.preventDefaultOn "keydown"
         (unhandled keyEvent
             |> Decode.andThen
                 (\event ->

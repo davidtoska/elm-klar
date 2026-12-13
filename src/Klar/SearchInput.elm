@@ -155,6 +155,7 @@ import Klar.Field as Field
 import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Internal.TextField as TextField
 import Klar.Kbd as Kbd
 import Klar.Locale as Locale exposing (Locale)
@@ -583,9 +584,9 @@ view toMsg attributes (State state) =
                        , Attr.attribute "enterkeyhint" "search"
                        , Internal.attrMaybe (Attr.attribute "aria-label") name_
                        , Internal.attrMaybe Attr.name config.name
-                       , Events.on "input" (inputDecoder toMsg config.debounce)
-                       , Events.on "compositionend" (Decode.map (\given -> toMsg (Typed config.debounce given)) targetValue)
-                       , Events.preventDefaultOn "keydown" (keyDecoder toMsg hasText)
+                       , Event.on "input" (inputDecoder toMsg config.debounce)
+                       , Event.on "compositionend" (Decode.map (\given -> toMsg (Typed config.debounce given)) targetValue)
+                       , Event.preventDefaultOn "keydown" (keyDecoder toMsg hasText)
                        ]
                 )
                 []

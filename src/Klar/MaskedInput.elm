@@ -166,6 +166,7 @@ import Klar.Field as Field
 import Klar.Field.Config as FieldConfig
 import Klar.Internal as Internal
 import Klar.Internal.Composition as Composition
+import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.MaskedInput.Shape as Shape exposing (Checksum(..), Shape(..), Slot(..))
 import Klar.Theme as Theme exposing (Size(..))
@@ -818,11 +819,11 @@ view toMsg attributes (State state) =
                        , Attr.disabled config.disabled
                        , Attr.readonly config.readOnly
                        , Internal.attrMaybe Attr.name config.name
-                       , Events.on "input" (inputDecoder toMsg)
-                       , Events.on "compositionend" (typedDecoder toMsg)
+                       , Event.on "input" (inputDecoder toMsg)
+                       , Event.on "compositionend" (typedDecoder toMsg)
                        , Events.onFocus (toMsg Focused)
                        , Events.onBlur (toMsg Blurred)
-                       , Internal.attrIf (not inactive) (Events.preventDefaultOn "keydown" (enterDecoder (toMsg Entered)))
+                       , Internal.attrIf (not inactive) (Event.preventDefaultOn "keydown" (enterDecoder (toMsg Entered)))
                        ]
                 )
                 []

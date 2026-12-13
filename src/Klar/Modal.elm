@@ -199,6 +199,7 @@ import Json.Decode as Decode
 import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Modal.Config as Config exposing (Config, Role(..), Side(..))
 import Klar.Overlay as Overlay exposing (Overlay)
@@ -857,7 +858,7 @@ and without this a long text in a dialog could not be read with the keyboard.
 -}
 dialogKeys : String -> Maybe msg -> (Msg -> msg) -> Html.Attribute msg
 dialogKeys dialogId dismiss toMsg =
-    Events.preventDefaultOn "keydown"
+    Event.preventDefaultOn "keydown"
         (Focus.unhandled
             |> Decode.andThen (\_ -> Internal.keyEvent)
             |> Decode.andThen

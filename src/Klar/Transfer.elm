@@ -150,6 +150,7 @@ import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Picking as Picking
@@ -1593,8 +1594,8 @@ view toMsg attributes (State data) =
                         -- are worked out once and kept, so that later draws do not
                         -- have to (the field cannot do it before: it has no items
                         -- until it is drawn)
-                        [ Events.on "mouseenter" (Decode.succeed (toMsg (Warm env)))
-                        , Events.on "focusin" (Decode.succeed (toMsg (Warm env)))
+                        [ Event.on "mouseenter" (Decode.succeed (toMsg (Warm env)))
+                        , Event.on "focusin" (Decode.succeed (toMsg (Warm env)))
                         ]
                    )
             )
@@ -2093,8 +2094,8 @@ viewRow rc index row =
             )
          ]
             ++ (if rc.interactive && not disabledRow then
-                    [ Events.on "click" (Decode.map clickMsg (Decode.oneOf [ Decode.field "shiftKey" Decode.bool, Decode.succeed False ]))
-                    , Events.on "dblclick" (Decode.succeed (rc.toMsg (MoveOne rc.side rc.env row.key)))
+                    [ Event.on "click" (Decode.map clickMsg (Decode.oneOf [ Decode.field "shiftKey" Decode.bool, Decode.succeed False ]))
+                    , Event.on "dblclick" (Decode.succeed (rc.toMsg (MoveOne rc.side rc.env row.key)))
                     ]
 
                 else

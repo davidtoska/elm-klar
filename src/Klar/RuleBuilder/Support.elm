@@ -24,6 +24,7 @@ import Html
 import Html.Events as Events
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
+import Klar.Internal.Event as Event
 import Klar.Rule as Rule exposing (Condition, Field, FieldKind, Operator(..), Rule(..))
 import Set exposing (Set)
 
@@ -193,7 +194,7 @@ is ignored; clicks outside are handled by the click-away layer.
 -}
 onFocusLeave : String -> msg -> Html.Attribute msg
 onFocusLeave id msg =
-    Events.on "focusout"
+    Event.on "focusout"
         (Decode.field "relatedTarget" (isInside id)
             |> Decode.andThen
                 (\inside ->

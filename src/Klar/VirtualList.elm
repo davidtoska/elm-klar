@@ -117,6 +117,7 @@ import Html.Keyed
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Internal as Internal
 import Klar.Internal.Composition as Composition
+import Klar.Internal.Event as Event
 import Klar.Internal.Window as Window
 import Klar.Theme exposing (Density(..))
 import Task
@@ -720,7 +721,7 @@ list toMsg attributes rows (State state) =
             [ ( "height", Internal.px viewport )
             , ( "--klar-vlist-row", Internal.px rowH )
             ]
-         , Events.on "scroll" (Decode.map (Scrolled >> toMsg) (Decode.at [ "target", "scrollTop" ] Decode.float))
+         , Event.on "scroll" (Decode.map (Scrolled >> toMsg) (Decode.at [ "target", "scrollTop" ] Decode.float))
          ]
             ++ (case ( picks, cursor ) of
                     ( Just pick, Just current ) ->
@@ -729,7 +730,7 @@ list toMsg attributes rows (State state) =
                           -- when the list was scrolled away from it by the wheel
                           Internal.attrIf (current >= drawn.first && current < drawn.end)
                             (Attr.attribute "aria-activedescendant" (rowDomId current))
-                        , Events.preventDefaultOn "keydown" (listKeys toMsg pick current geometry)
+                        , Event.preventDefaultOn "keydown" (listKeys toMsg pick current geometry)
                         ]
 
                     ( Just _, Nothing ) ->
@@ -882,7 +883,7 @@ render toMsg config items viewRow viewHeader (State state) =
             [ ( "height", Internal.px viewport )
             , ( "--klar-vlist-row", Internal.px config.rowHeight )
             ]
-         , Events.on "scroll" (Decode.map (Scrolled >> toMsg) (Decode.at [ "target", "scrollTop" ] Decode.float))
+         , Event.on "scroll" (Decode.map (Scrolled >> toMsg) (Decode.at [ "target", "scrollTop" ] Decode.float))
          ]
             ++ config.extra
         )

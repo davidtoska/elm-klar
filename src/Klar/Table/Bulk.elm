@@ -9,6 +9,7 @@ import Html.Events as Events
 import Json.Decode as Decode
 import Klar.Button as Button
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Table.DomIds exposing (bulkDomId)
 import Klar.Table.Export exposing (viewExportMenu)
 import Klar.Table.Selection exposing (everyRowCanBeSelected, isPicked, selectableCount, selectableKeys, selectionTotal)
@@ -103,7 +104,7 @@ viewBulkBar ctx =
                         -- the keys of every matching row are found when the button is
                         -- clicked, not on every render while it is shown
                         Button.htmlAttrs
-                            [ Events.on "click"
+                            [ Event.on "click"
                                 (Decode.succeed ()
                                     |> Decode.map (\_ -> ctx.toMsg (MatchingSelected (selectableKeys ctx)))
                                 )

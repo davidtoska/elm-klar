@@ -215,6 +215,7 @@ import Klar.Button as Button
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness
 import Klar.Kbd as Kbd
 import Klar.Locale as Locale exposing (Locale)
@@ -1391,7 +1392,7 @@ viewPalette toMsg attributes onTop (State state) =
 
                 -- A press on the frame (the footer, the icon, the padding) keeps
                 -- focus in the search box, where the keys of the palette work.
-                , Events.preventDefaultOn "mousedown" (keepFocus (toMsg Noop))
+                , Event.preventDefaultOn "mousedown" (keepFocus (toMsg Noop))
 
                 -- One keydown handler only: a node keeps just the last handler
                 -- for an event name. The input has its own Enter handler that
@@ -1487,7 +1488,7 @@ focusGuard lost =
     Html.span
         [ Internal.cls [ "klar-modal__guard" ]
         , Attr.attribute "aria-hidden" "true"
-        , Events.on "animationstart"
+        , Event.on "animationstart"
             (Decode.field "animationName" Decode.string
                 |> Decode.andThen
                     (\name ->
@@ -1595,7 +1596,7 @@ viewSearch toMsg config language state activeEntry hasList runMsg hasRetry =
              , Events.onInput (\text -> toMsg (Input text))
 
              -- The element that had focus before: where Escape gives it back.
-             , Events.on "focusin" (Decode.at [ "relatedTarget", "id" ] Decode.string |> Decode.map (\id -> toMsg (CameFrom id)))
+             , Event.on "focusin" (Decode.at [ "relatedTarget", "id" ] Decode.string |> Decode.map (\id -> toMsg (CameFrom id)))
              ]
                 ++ (if hasList then
                         [ Attr.attribute "aria-controls" (listboxId state.id) ]
@@ -1649,7 +1650,7 @@ of the panel either.
 -}
 searchKeys : msg -> List ( String, msg ) -> Html.Attribute msg
 searchKeys noop bindings =
-    Events.custom "keydown"
+    Event.custom "keydown"
         (Decode.map2 Tuple.pair composing Internal.keyEvent
             |> Decode.andThen
                 (\( isComposing, event ) ->
@@ -1762,7 +1763,7 @@ usual; `Enter` must reach the button, so it is kept from the palette's own
 -}
 retryKeys : (Msg -> msg) -> Html.Attribute msg
 retryKeys toMsg =
-    Events.custom "keydown"
+    Event.custom "keydown"
         (Internal.keyEvent
             |> Decode.andThen
                 (\event ->
@@ -1837,7 +1838,7 @@ viewEntry toMsg config state words isActive placed =
 
                             else
                                 [ Events.onClick (toMsg Picked)
-                                , Events.on "mousemove" (movedDecoder (toMsg (Hover placed.key)))
+                                , Event.on "mousemove" (movedDecoder (toMsg (Hover placed.key)))
                                 ]
                            )
                     )

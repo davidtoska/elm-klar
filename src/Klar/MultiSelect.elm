@@ -128,6 +128,7 @@ import Klar.Field as Field
 import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote(..))
@@ -1574,7 +1575,7 @@ viewControl toMsg config field t env (State state) =
                 ""
             ]
         , if interactive then
-            Events.on "click"
+            Event.on "click"
                 (fromRemoveButton
                     |> Decode.andThen
                         (\isRemove ->

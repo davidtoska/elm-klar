@@ -11,6 +11,7 @@ import Klar.Button as Button
 import Klar.Checkbox as Checkbox
 import Klar.Icon as Icon
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Menu as Menu
 import Klar.Table.ColumnLogic exposing (isSortable)
 import Klar.Table.DomIds exposing (columnMenuDomId, resizeDomId)
@@ -203,7 +204,7 @@ viewHeaderCell ctx index col =
                                 else
                                     ctx.t.sortHint
                         )
-                    , Events.on "click"
+                    , Event.on "click"
                         (Decode.field "shiftKey" Decode.bool
                             |> Decode.map (\shift -> ctx.toMsg (SortClicked col.id (shift && ctx.config.multiSort)))
                         )
@@ -413,11 +414,11 @@ viewResizeHandle ctx index col =
         -- range still holds the value, so a screen reader never hears it outside.
         , Attr.attribute "aria-valuemin" (String.fromInt (min current (Resize.minimum (resizeFloor col))))
         , Attr.attribute "aria-valuemax" (String.fromInt Resize.maximum)
-        , Events.stopPropagationOn "pointerdown" (resizePointerDown ctx col fromStart measured)
-        , Events.preventDefaultOn "mousedown" (resizeMouseDown ctx)
-        , Events.stopPropagationOn "click" (Decode.succeed ( ctx.toMsg NoOp, True ))
-        , Events.on "dblclick" (Decode.succeed (ctx.toMsg (ColumnResized col.id Nothing)))
-        , Events.custom "keydown" (resizeKeys ctx col measured)
+        , Event.stopPropagationOn "pointerdown" (resizePointerDown ctx col fromStart measured)
+        , Event.preventDefaultOn "mousedown" (resizeMouseDown ctx)
+        , Event.stopPropagationOn "click" (Decode.succeed ( ctx.toMsg NoOp, True ))
+        , Event.on "dblclick" (Decode.succeed (ctx.toMsg (ColumnResized col.id Nothing)))
+        , Event.custom "keydown" (resizeKeys ctx col measured)
         ]
         []
 

@@ -104,6 +104,7 @@ import Html.Events as Events
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Button as Button
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Menu.Core as MenuCore
@@ -319,7 +320,7 @@ elements only the innermost one opens its menu.
 -}
 attrs : (Msg a -> msg) -> a -> List (Html.Attribute msg)
 attrs toMsg what =
-    [ Events.custom "contextmenu"
+    [ Event.custom "contextmenu"
         (keepsBrowserMenu
             |> Decode.andThen
                 (\keep ->
@@ -510,13 +511,13 @@ view toMsg attributes itemsFor (State state) =
                     [ ( "--klar-cx", Internal.px state.x )
                     , ( "--klar-cy", Internal.px state.y )
                     ]
-                , Events.preventDefaultOn "contextmenu" (Decode.succeed ( toMsg Dismiss, True ))
-                , Events.on "wheel" (wheelClosesMenu (toMsg Dismiss))
+                , Event.preventDefaultOn "contextmenu" (Decode.succeed ( toMsg Dismiss, True ))
+                , Event.on "wheel" (wheelClosesMenu (toMsg Dismiss))
 
                 -- `Tab` closes the menu (the menu sees to that) and focus goes back
                 -- to the element the menu came from, once: not first on to
                 -- whatever follows the menu on the page.
-                , Events.preventDefaultOn "keydown" (tabStays (toMsg Noop))
+                , Event.preventDefaultOn "keydown" (tabStays (toMsg Noop))
                 ]
                 [ Menu.view (\inner -> toMsg (MenuMsg inner))
                     [ Menu.items (itemsFor what)

@@ -81,6 +81,7 @@ import Klar.Button as Button
 import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -685,7 +686,7 @@ viewPageSize config t size toMsg =
                 -- While disabled the select keeps its focus: only the size it shows
                 -- can be chosen.
                 , Internal.attrIf config.disabled (Attr.attribute "aria-disabled" "true")
-                , Events.on "change" (Decode.map toMsg intValue)
+                , Event.on "change" (Decode.map toMsg intValue)
                 ]
                 (List.map
                     (\choice ->
@@ -731,12 +732,12 @@ viewJump config t current count toMsg =
                 Internal.noAttr
 
               else
-                Events.on "change" jump
+                Event.on "change" jump
             , if config.disabled then
                 Internal.noAttr
 
               else
-                Events.preventDefaultOn "keydown"
+                Event.preventDefaultOn "keydown"
                     (Internal.keyOnly
                         |> Decode.andThen
                             (\key ->

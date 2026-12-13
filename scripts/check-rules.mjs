@@ -14,6 +14,10 @@
 // - A `Freshness.notice` (or `noticeSaying`) that a component draws itself: the box around
 //   the content is then the component's, and must be the same element in every state (or
 //   use `Freshness.wrap`).
+// - A raw `Html.Events.on`, `preventDefaultOn`, `stopPropagationOn` or `custom` in src/
+//   (use `Klar.Internal.Event`): elm/json compares two `Decode.oneOf` as equal whatever
+//   they hold, so Elm keeps the handler of the first view and a menu's Enter picks the item
+//   that was highlighted when it opened. Klar.Internal.Event renews the decoder every view.
 //
 // A Fresh branch or an own notice that has been read and found sound (the box around it is
 // the same element in every state) carries a comment on one of the three lines above it:
@@ -204,6 +208,7 @@ const dropped = [];
 const freshBranches = [];
 const ownNotices = [];
 const badMarkers = [];
+const rawEvents = [];
 let verified = 0;
 const markerPattern = /--\s*klar-rules:\s*verified\b(.*)$/;
 for (const file of walk(path.join(root, 'src'))) {
@@ -231,6 +236,7 @@ for (const file of walk(path.join(root, 'src'))) {
     }
     if (/\bFreshness\.Fresh\s*\)?\s*->\s*$/.test(line)) unlessVerified(freshBranches, index);
     if (/\bFreshness\.notice(Saying)?\b/.test(line)) unlessVerified(ownNotices, index);
+    if (!file.endsWith(path.join('Internal', 'Event.elm')) && /\bEvents\.(on|preventDefaultOn|stopPropagationOn|custom)\b/.test(line)) rawEvents.push(at(index));
   });
   raw.forEach((line, index) => {
     const marker = line.match(markerPattern);
@@ -261,12 +267,17 @@ if (ownNotices.length > 0) {
   console.log(`${ownNotices.length} Freshness.notice call(s) outside Freshness.wrap (the box around the content must be the same element in every state):`);
   for (const d of ownNotices) console.log(`  - ${d}`);
 }
+if (rawEvents.length === 0) console.log('rules: every event handler goes through Klar.Internal.Event');
+else {
+  console.log(`${rawEvents.length} raw Html.Events handler(s) (use Klar.Internal.Event, whose decoder is renewed every view):`);
+  for (const d of rawEvents) console.log(`  - ${d}`);
+}
 if (verified > 0) console.log(`rules: ${verified} Fresh branch(es) and notice(s) verified by hand (klar-rules: verified)`);
 if (badMarkers.length > 0) {
   console.log(`${badMarkers.length} klar-rules marker(s) to fix:`);
   for (const d of badMarkers) console.log(`  - ${d}`);
 }
-if (found.length + dropped.length + freshBranches.length + ownNotices.length + badMarkers.length > 0) {
+if (found.length + dropped.length + freshBranches.length + ownNotices.length + badMarkers.length + rawEvents.length > 0) {
   if (strict) process.exit(1);
   console.log('(report only; run with --strict to fail)');
 }

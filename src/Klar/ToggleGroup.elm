@@ -92,6 +92,7 @@ import Klar.Field as Field
 import Klar.Field.Config as FieldConfig
 import Klar.Icon exposing (Icon)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Theme exposing (Size(..))
 import Klar.ToggleGroup.Ids as Ids
 import Klar.ToggleGroup.Selection as Selection
@@ -451,7 +452,7 @@ viewOption config isOn messageFor (Option o) =
                 Button.htmlAttrs []
 
               else
-                Button.htmlAttrs [ Events.on "click" (Decode.lazy (\_ -> Decode.succeed (messageFor o.id))) ]
+                Button.htmlAttrs [ Event.on "click" (Decode.lazy (\_ -> Decode.succeed (messageFor o.id))) ]
             ]
     in
     case o.content of

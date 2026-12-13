@@ -83,6 +83,7 @@ import Klar.Field as Field
 import Klar.Field.Config as FieldConfig
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.NumberInput as NumberInput
 
@@ -550,8 +551,8 @@ view toMsg attributes catalogue state_ =
                        , Internal.attrMaybe Attr.name c.name
                        , Events.onInput (Typed >> toMsg)
                        , Events.onBlur (toMsg Blurred)
-                       , Events.on "compositionstart" (Decode.succeed (toMsg CompositionStarted))
-                       , Events.on "compositionend" (Decode.map (CompositionFinished >> toMsg) (Decode.at [ "target", "value" ] Decode.string))
+                       , Event.on "compositionstart" (Decode.succeed (toMsg CompositionStarted))
+                       , Event.on "compositionend" (Decode.map (CompositionFinished >> toMsg) (Decode.at [ "target", "value" ] Decode.string))
                        ]
                 )
                 []

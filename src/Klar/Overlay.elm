@@ -85,6 +85,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 
 
 {-| A dialog, drawer, palette or stack of toasts, ready to be placed in the list
@@ -269,7 +270,7 @@ wrapWatcher watch children =
         [ Internal.cls [ "klar-contents" ]
         , Internal.attrMaybe
             (\toMsg ->
-                Events.on "focusin"
+                Event.on "focusin"
                     (Decode.at [ "target", "id" ] Decode.string
                         |> Decode.andThen
                             (\id ->

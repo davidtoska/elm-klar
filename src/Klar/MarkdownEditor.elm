@@ -140,6 +140,7 @@ import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Icon.Editor as EditorIcon
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Markdown as Markdown
 import Klar.MarkdownEditor.Edit as Edit exposing (Action(..), Selection)
@@ -963,16 +964,16 @@ viewControl toMsg config words field state =
                , Attr.disabled config.disabled
                , Attr.readonly config.readOnly
                , Attr.attribute "autocomplete" "off"
-               , Events.on "input" (Decode.map (\r -> toMsg (Changed r.value r.selection)) reading)
-               , Events.on "keyup" (Decode.map (\r -> toMsg (Moved r.value r.selection)) reading)
-               , Events.on "mouseup" (Decode.map (\r -> toMsg (Moved r.value r.selection)) reading)
-               , Events.on "select" (Decode.map (\r -> toMsg (Moved r.value r.selection)) reading)
-               , Events.on "focusout" (Decode.map (\r -> toMsg (Moved r.value r.selection)) reading)
+               , Event.on "input" (Decode.map (\r -> toMsg (Changed r.value r.selection)) reading)
+               , Event.on "keyup" (Decode.map (\r -> toMsg (Moved r.value r.selection)) reading)
+               , Event.on "mouseup" (Decode.map (\r -> toMsg (Moved r.value r.selection)) reading)
+               , Event.on "select" (Decode.map (\r -> toMsg (Moved r.value r.selection)) reading)
+               , Event.on "focusout" (Decode.map (\r -> toMsg (Moved r.value r.selection)) reading)
                , Internal.attrIf (not (config.disabled || config.readOnly))
                     -- a shortcut of the editor is handled completely: it goes no further, so
                     -- the shortcut of the application on the same keys (Ctrl K opens a command
                     -- palette) does not fire as well
-                    (Events.custom "keydown"
+                    (Event.custom "keydown"
                         (shortcutDecoder toMsg placeholders canUndo canRedo
                             |> Decode.map (\( message, _ ) -> { message = message, stopPropagation = True, preventDefault = True })
                         )
@@ -1142,7 +1143,7 @@ viewToolbar toMsg words id inactive =
                     [ -- the text area keeps the focus (and so its selection) while the mouse is
                       -- on a button; the button reads the selection from the focused element
                       Internal.onMouseDownPrevent (toMsg Noop)
-                    , Events.on "click" (Decode.map (\read -> toMsg (Acted { linkText = words.linkText } action read)) (focusedReading id))
+                    , Event.on "click" (Decode.map (\read -> toMsg (Acted { linkText = words.linkText } action read)) (focusedReading id))
                     , Internal.attrMaybe (\_ -> Attr.attribute "aria-keyshortcuts" (shortcutKeys action)) shortcut
                     ]
                 ]

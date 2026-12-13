@@ -103,6 +103,7 @@ import Json.Decode as Decode exposing (Decoder)
 import Klar.Button as Button
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Kbd as Kbd
 import Klar.Kbd.Aria as Aria
 import Klar.Menu.Core exposing (Highlight(..), MenuMsg(..), MenuState(..), openWith, popupId, triggerIdOf)
@@ -586,8 +587,8 @@ view toMsg attributes ((MenuState state) as current) =
 
                 -- the popup exists only while the menu is open
                 , Internal.attrIf state.open (Attr.attribute "aria-controls" (popupId state.id))
-                , Events.on "click" (whenActive (triggerClick toMsg))
-                , Events.preventDefaultOn "keydown" (whenActive (triggerKeys toMsg))
+                , Event.on "click" (whenActive (triggerClick toMsg))
+                , Event.preventDefaultOn "keydown" (whenActive (triggerKeys toMsg))
                 ]
             ]
 
@@ -748,7 +749,7 @@ viewPopup toMsg config (MenuState state) =
         -- The menu handles Escape, so it prevents the default: a drawer, a page
         -- handler or an Escape shortcut ignores a key whose default is prevented.
         -- Tab closes the menu but lets focus move on.
-        , Events.preventDefaultOn "keydown"
+        , Event.preventDefaultOn "keydown"
             (Decode.oneOf
                 [ keyBindings
                     (( "Escape", toMsg Close )
@@ -787,7 +788,7 @@ viewPopup toMsg config (MenuState state) =
             , Attr.attribute "role" "menu"
             , Attr.attribute "aria-labelledby" (triggerIdOf state.id)
             , Internal.attrMaybe (\index -> Attr.attribute "aria-activedescendant" (optionId state.id index)) highlighted
-            , Events.preventDefaultOn "keydown"
+            , Event.preventDefaultOn "keydown"
                 (Decode.oneOf
                     [ keyBindings (activateKeys ++ navigationKeys)
                     , typeAhead typing (\letter -> toMsg (Type letter labelled))

@@ -176,6 +176,7 @@ import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Picking as Picking exposing (Node)
@@ -2297,7 +2298,7 @@ viewMultipleControl toMsg config t data controlClasses triggerAttributes openMsg
     Html.div
         [ Internal.cls controlClasses
         , if interactive then
-            Events.on "click"
+            Event.on "click"
                 (fromRemoveButton
                     |> Decode.andThen
                         (\isRemove ->
@@ -2759,7 +2760,7 @@ viewStaleRow rc index r =
          ]
             ++ (case retryMsg of
                     Just _ ->
-                        [ Events.on "mousemove"
+                        [ Event.on "mousemove"
                             (if isHighlighted then
                                 Decode.fail "already highlighted"
 
@@ -2821,7 +2822,7 @@ viewFailedRow rc index r =
          ]
             ++ (case retryMsg of
                     Just _ ->
-                        [ Events.on "mousemove"
+                        [ Event.on "mousemove"
                             (if isHighlighted then
                                 Decode.fail "already highlighted"
 
@@ -2965,7 +2966,7 @@ viewNodeRow rc index item =
         , Attr.title tooltip
         , Internal.styleVars [ ( "--klar-depth", String.fromInt entry.depth ) ]
         , Internal.onMouseDownPrevent (rc.toMsg NoOp)
-        , Events.on "mousemove"
+        , Event.on "mousemove"
             (if isHighlighted then
                 Decode.fail "already highlighted"
 

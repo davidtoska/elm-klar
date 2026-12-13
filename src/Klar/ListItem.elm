@@ -101,6 +101,7 @@ import Klar.ErrorState as ErrorState
 import Klar.ErrorState.Setup as ErrorStateSetup
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Problem, Remote)
@@ -461,7 +462,7 @@ plainClick msg =
         isPlain button ctrlKey metaKey shiftKey altKey =
             button == 0 && not (ctrlKey || metaKey || shiftKey || altKey)
     in
-    Events.on "click"
+    Event.on "click"
         (Decode.map5 isPlain
             (Decode.oneOf [ Decode.field "button" Decode.int, Decode.succeed 0 ])
             (flag "ctrlKey")

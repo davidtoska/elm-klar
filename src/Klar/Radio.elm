@@ -88,6 +88,7 @@ import Klar.Field as Field
 import Klar.Field.Config as FieldConfig
 import Klar.Internal as Internal
 import Klar.Internal.Choice as Choice
+import Klar.Internal.Event as Event
 import Klar.Theme as Theme exposing (Size(..))
 
 
@@ -509,7 +510,7 @@ viewOption config isReadOnly field mainIndex index (Option o) =
                 Internal.noAttr
 
               else
-                Internal.attrMaybe (\toMsg -> Events.on "change" (Decode.succeed (toMsg o.value))) config.onChange
+                Internal.attrMaybe (\toMsg -> Event.on "change" (Decode.succeed (toMsg o.value))) config.onChange
             ]
             []
         , Html.span [ Internal.cls [ "klar-radio__dot" ], Attr.attribute "aria-hidden" "true" ] []

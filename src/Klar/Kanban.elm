@@ -105,6 +105,7 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Internal.Collection as Collection
+import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
@@ -837,7 +838,7 @@ view toMsg attributes data (State state) =
                                                         Begin session
                                                     )
                                                 )
-                                            , Events.preventDefaultOn "keydown"
+                                            , Event.preventDefaultOn "keydown"
                                                 (Internal.keyEvent
                                                     |> Decode.andThen
                                                         (\event ->

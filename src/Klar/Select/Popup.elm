@@ -77,6 +77,7 @@ import Klar.Format as Format
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Internal.ChoicePopup as Popup
+import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote
@@ -939,7 +940,7 @@ onSearchKeys :
     { handled : List ( String, msg ), whenEmpty : List ( String, msg ), passive : List ( String, msg ) }
     -> Html.Attribute msg
 onSearchKeys bindings =
-    Events.custom "keydown"
+    Event.custom "keydown"
         (press
             |> Decode.andThen
                 (\pressed ->
@@ -979,7 +980,7 @@ character, which opens the list and starts the search with that character.
 -}
 onTriggerKeys : List ( String, msg ) -> Maybe (String -> msg) -> Html.Attribute msg
 onTriggerKeys bindings typed =
-    Events.custom "keydown"
+    Event.custom "keydown"
         (press
             |> Decode.andThen
                 (\pressed ->
@@ -1021,7 +1022,7 @@ onWindowKeys :
     }
     -> Html.Attribute msg
 onWindowKeys bindings =
-    Events.custom "keydown"
+    Event.custom "keydown"
         (press
             |> Decode.andThen
                 (\pressed ->
@@ -1146,7 +1147,7 @@ viewHeading name =
 
 hoverHandler : RowConfig id msg -> Int -> Html.Attribute msg
 hoverHandler config index =
-    Events.on "mousemove"
+    Event.on "mousemove"
         (if config.highlighted == Just index then
             Decode.fail "already highlighted"
 

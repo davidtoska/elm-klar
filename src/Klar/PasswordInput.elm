@@ -148,6 +148,7 @@ import Klar.Field as Field
 import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Internal.TextField as TextField
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Theme as Theme exposing (Size(..))
@@ -868,7 +869,7 @@ view toMsg attributes (State state) =
             [ Internal.cls [ "klar-password" ]
 
             -- leaving the field (also from the button) forgets Caps Lock
-            , Events.on "focusout" (Decode.succeed (toMsg Left))
+            , Event.on "focusout" (Decode.succeed (toMsg Left))
             ]
             [ Html.div
                 [ Internal.cls
@@ -921,7 +922,7 @@ view toMsg attributes (State state) =
                            , Events.onInput (\text -> toMsg (Typed text))
                            , Internal.attrMaybe Events.onBlur config.onBlur
                            , Internal.attrMaybe Events.onFocus config.onFocus
-                           , Events.preventDefaultOn "keydown" (keyDecoder toMsg config.onEnter state.capsLock)
+                           , Event.preventDefaultOn "keydown" (keyDecoder toMsg config.onEnter state.capsLock)
                            ]
                     )
                     []

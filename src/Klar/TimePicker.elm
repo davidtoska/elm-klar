@@ -137,6 +137,7 @@ import Klar.Field as Field
 import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Theme as Theme exposing (Size(..))
 import Klar.TimePicker.Setup as Setup
@@ -1269,7 +1270,7 @@ viewPopup toMsg config rules words s =
             , Attr.id (s.id ++ "-popup")
             , Popup.holdFocus (toMsg Noop)
             , Internal.onClickStop (toMsg Noop)
-            , Events.on "focusin" (Decode.succeed (toMsg Refocused))
+            , Event.on "focusin" (Decode.succeed (toMsg Refocused))
             ]
             [ if List.isEmpty options then
                 Html.div [ Internal.cls [ "klar-timepicker__empty" ] ] [ Html.text words.empty ]

@@ -85,6 +85,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Theme as Theme exposing (Size(..))
 
@@ -447,7 +448,7 @@ view attributes =
                  -- and reported as the value the switch already has.
                  , case ( isLoading || isReadOnly, config.onCheck ) of
                     ( True, Just toMsg ) ->
-                        Events.preventDefaultOn "click" (Decode.succeed ( toMsg config.checked, True ))
+                        Event.preventDefaultOn "click" (Decode.succeed ( toMsg config.checked, True ))
 
                     ( False, Just toMsg ) ->
                         Events.onCheck toMsg

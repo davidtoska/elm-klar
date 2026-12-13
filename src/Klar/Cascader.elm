@@ -160,6 +160,7 @@ import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Picking as Picking exposing (Node)
@@ -2725,7 +2726,7 @@ viewItem rc col index entry posInSet setSize =
          , Internal.onClickPrevent (rc.toMsg (Pick rc.env entry.key))
          ]
             ++ (if hasKids && rc.env.anyNode && not entry.disabled then
-                    [ Events.on "dblclick" (Decode.succeed (rc.toMsg (Choose rc.env entry.key))) ]
+                    [ Event.on "dblclick" (Decode.succeed (rc.toMsg (Choose rc.env entry.key))) ]
 
                 else
                     []

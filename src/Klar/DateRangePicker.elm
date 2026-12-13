@@ -166,6 +166,7 @@ import Klar.Field.Config as FieldConfig
 import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme exposing (Size(..))
@@ -1674,7 +1675,7 @@ viewPopup toMsg config words s =
                     List.head enabled
 
         presetKeys =
-            Events.custom "keydown"
+            Event.custom "keydown"
                 (Decode.map2 Tuple.pair Internal.keyOnly (Decode.at [ "target", "id" ] Decode.string)
                     |> Decode.andThen
                         (\( key, targetId ) ->

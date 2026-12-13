@@ -15,6 +15,7 @@ import Klar.ErrorState as ErrorState
 import Klar.ErrorState.Setup as ErrorStateSetup
 import Klar.Icon as Icon
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Internal.Window as Window
 import Klar.Menu as Menu
 import Klar.Search as Search
@@ -43,7 +44,7 @@ viewBody ctx =
                   , stateRow ctx
                         -- the click on "Try again" bubbles to the wrapper, which
                         -- keeps focus in the table when the button goes away
-                        (Html.div [ Events.on "click" (retryClicked ctx) ]
+                        (Html.div [ Event.on "click" (retryClicked ctx) ]
                             [ ErrorState.view
                                 (List.filterMap identity
                                     [ Just ErrorState.compact
@@ -632,16 +633,16 @@ viewRow ctx index row key expanded =
                             -1
                         )
                     , -- focusin, not focus: it also tells when a control in the row got the focus
-                      Events.on "focusin" (Decode.succeed (ctx.toMsg (RowFocused index)))
-                    , Events.preventDefaultOn "keydown" (rowKeys ctx info)
-                    , Events.preventDefaultOn "contextmenu" (rowContextMenu info)
+                      Event.on "focusin" (Decode.succeed (ctx.toMsg (RowFocused index)))
+                    , Event.preventDefaultOn "keydown" (rowKeys ctx info)
+                    , Event.preventDefaultOn "contextmenu" (rowContextMenu info)
                     ]
 
                   else
                     []
                 , case clickMsg of
                     Just msg ->
-                        [ Events.on "click" (ignoreControls msg) ]
+                        [ Event.on "click" (ignoreControls msg) ]
 
                     Nothing ->
                         []
@@ -706,7 +707,7 @@ rangeClick ctx key selected =
         Internal.noAttr
 
     else
-        Events.on "click"
+        Event.on "click"
             (Decode.field "shiftKey" Decode.bool
                 |> Decode.andThen
                     (\shift ->

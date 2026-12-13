@@ -360,6 +360,7 @@ import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Settings as Settings exposing (Settings)
@@ -1462,7 +1463,7 @@ view attributes content =
                     -- leaves Escape inside dialogs alone.
                     ++ (case ( config.drawerOpen, config.onCloseDrawer ) of
                             ( True, Just close ) ->
-                                [ Events.preventDefaultOn "keydown" (unusedEscape close) ]
+                                [ Event.preventDefaultOn "keydown" (unusedEscape close) ]
 
                             _ ->
                                 []
@@ -1582,8 +1583,8 @@ strayDropGuard maybeMsg =
                                     Decode.fail "not a file"
                             )
             in
-            [ Events.preventDefaultOn "dragover" filesOnly
-            , Events.preventDefaultOn "drop" filesOnly
+            [ Event.preventDefaultOn "dragover" filesOnly
+            , Event.preventDefaultOn "drop" filesOnly
             ]
 
 
@@ -1776,7 +1777,7 @@ viewSidebar config =
                 [ Internal.cls [ "klar-app-shell__sidebar" ]
                 , Attr.id (sidebarId config.id)
                 , Attr.attribute "aria-label" (texts config.locale).sidebar
-                , Internal.attrMaybe (\toMsg -> Events.on "keydown" (enterOnLink toMsg)) config.onSidebarLinkKey
+                , Internal.attrMaybe (\toMsg -> Event.on "keydown" (enterOnLink toMsg)) config.onSidebarLinkKey
                 ]
                 [ content ]
 

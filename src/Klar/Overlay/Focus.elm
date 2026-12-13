@@ -35,6 +35,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 
 
 {-| Succeeds for a key event that nothing handled yet. It fails when an inner
@@ -196,7 +197,7 @@ guard kind lost =
     Html.span
         [ Internal.cls [ "klar-modal__guard" ]
         , Attr.attribute "aria-hidden" "true"
-        , Events.on "animationstart" (lostDecoder kind lost)
+        , Event.on "animationstart" (lostDecoder kind lost)
         ]
         []
 
@@ -238,7 +239,7 @@ settle messages =
     Html.span
         [ Internal.cls [ "klar-modal__guard" ]
         , Attr.attribute "aria-hidden" "true"
-        , Events.on "animationstart"
+        , Event.on "animationstart"
             (focusLost
                 |> Decode.andThen (\_ -> onBody)
                 |> Decode.map

@@ -10,6 +10,7 @@ import Html.Events as Events
 import Html.Keyed
 import Json.Decode as Decode
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Pagination as Pagination
 import Klar.Remote as Remote
@@ -218,7 +219,7 @@ view toMsg attributes (State model) =
         -- The slot of the marker is there in every state, so its live region is
         -- not inserted together with its text (which screen readers may miss).
         -- The retry button goes away when the data is fresh: focus waits on the table.
-        , Html.div [ Internal.cls [ "klar-table__notice" ], Events.on "click" (retryClicked ctx) ]
+        , Html.div [ Internal.cls [ "klar-table__notice" ], Event.on "click" (retryClicked ctx) ]
             [ -- klar-rules: verified the div around it is drawn in every state
               Freshness.notice
                 { locale = config.locale, settings = config.settings, onRetry = config.onRetry, inline = False }
@@ -326,8 +327,8 @@ viewFrame ctx =
                         -1
                     )
                 )
-             , Internal.attrIf (config.virtual && activeRowHidden ctx) (Events.on "focus" (activeRowRequested ctx))
-             , Internal.attrIf config.virtual (Events.on "scroll" (Decode.map (Scrolled >> ctx.toMsg) (Decode.at [ "target", "scrollTop" ] Decode.float)))
+             , Internal.attrIf (config.virtual && activeRowHidden ctx) (Event.on "focus" (activeRowRequested ctx))
+             , Internal.attrIf config.virtual (Event.on "scroll" (Decode.map (Scrolled >> ctx.toMsg) (Decode.at [ "target", "scrollTop" ] Decode.float)))
              , case scrollVars ctx of
                 [] ->
                     Internal.noAttr
@@ -430,15 +431,15 @@ resizeTracking ctx =
             if drag.touch then
                 -- A move with nothing pressed, or a lost capture, ends the drag: the
                 -- pointerup may have landed outside the table.
-                [ Events.on "pointermove" moved
-                , Events.on "pointerup" (Decode.succeed (ctx.toMsg ResizeEnded))
-                , Events.on "lostpointercapture" (Decode.succeed (ctx.toMsg ResizeEnded))
-                , Events.on "pointercancel" (Decode.succeed (ctx.toMsg ResizeCancelled))
+                [ Event.on "pointermove" moved
+                , Event.on "pointerup" (Decode.succeed (ctx.toMsg ResizeEnded))
+                , Event.on "lostpointercapture" (Decode.succeed (ctx.toMsg ResizeEnded))
+                , Event.on "pointercancel" (Decode.succeed (ctx.toMsg ResizeCancelled))
                 ]
 
             else
-                [ Events.on "mousemove" moved
-                , Events.on "mouseup" (Decode.succeed (ctx.toMsg ResizeEnded))
+                [ Event.on "mousemove" moved
+                , Event.on "mouseup" (Decode.succeed (ctx.toMsg ResizeEnded))
                 ]
 
 

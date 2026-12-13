@@ -143,6 +143,7 @@ import Html exposing (Attribute)
 import Html.Events as Events
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Internal.Keys as Notation
 
 
@@ -684,7 +685,7 @@ has already handled (its default action is prevented) is left alone.
 -}
 listen : (Msg -> msg) -> List (Shortcut msg) -> State -> Attribute msg
 listen toMsg shortcuts state =
-    Events.preventDefaultOn "keydown"
+    Event.preventDefaultOn "keydown"
         (keyInfo
             |> Decode.andThen
                 (\info ->

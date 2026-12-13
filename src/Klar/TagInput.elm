@@ -136,6 +136,7 @@ import Klar.Field as Field
 import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Internal.TextField as TextField
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Theme as Theme exposing (Size(..))
@@ -902,10 +903,10 @@ view toMsg attributes (State state) =
                                     []
 
                                 else
-                                    [ Events.on "input" (inputDecoder toMsg config rules)
-                                    , Events.on "compositionend" (changeDecoder toMsg config rules True)
-                                    , Events.on "blur" (leaving state.id (targetPieces config) |> Decode.map (\found -> toMsg (Left rules found)))
-                                    , Events.preventDefaultOn "keydown" (keyDecoder toMsg config rules count)
+                                    [ Event.on "input" (inputDecoder toMsg config rules)
+                                    , Event.on "compositionend" (changeDecoder toMsg config rules True)
+                                    , Event.on "blur" (leaving state.id (targetPieces config) |> Decode.map (\found -> toMsg (Left rules found)))
+                                    , Event.preventDefaultOn "keydown" (keyDecoder toMsg config rules count)
                                     ]
                                )
                         )
@@ -964,11 +965,11 @@ viewChip toMsg chip index tag =
                 , Attr.attribute "aria-label" removeLabel
                 , Attr.title removeLabel
                 , Internal.onMouseDownPrevent (toMsg Noop)
-                , Events.stopPropagationOn "click" (clickDecoder toMsg index)
-                , Events.preventDefaultOn "keydown" (chipKeyDecoder toMsg index chip.count)
+                , Event.stopPropagationOn "click" (clickDecoder toMsg index)
+                , Event.preventDefaultOn "keydown" (chipKeyDecoder toMsg index chip.count)
 
                 -- leaving the field from a chip ends the field like leaving the text does
-                , Events.on "blur"
+                , Event.on "blur"
                     (leaving chip.id (Decode.succeed (cutPieces chip.config chip.draft))
                         |> Decode.map (\found -> toMsg (Left chip.rules found))
                     )

@@ -54,6 +54,7 @@ import Json.Decode as Decode
 import Klar.Color exposing (Color)
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Theme as Theme exposing (Size(..), Tone(..))
 
@@ -307,7 +308,7 @@ alone: on a button these keys have no default action to prevent.
 -}
 onRemoveKeys : msg -> Html.Attribute msg
 onRemoveKeys msg =
-    Events.preventDefaultOn "keydown"
+    Event.preventDefaultOn "keydown"
         (Decode.map2 Tuple.pair
             Internal.keyEvent
             (Decode.oneOf [ Decode.field "repeat" Decode.bool, Decode.succeed False ])

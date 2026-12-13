@@ -83,6 +83,7 @@ import Html.Events as Events
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Theme as Theme exposing (Size(..))
 
 
@@ -436,7 +437,7 @@ view attributes =
                  , case config.onCheck of
                     Just toMsg ->
                         if isReadOnly then
-                            Events.preventDefaultOn "click" (Decode.succeed ( toMsg config.checked, True ))
+                            Event.preventDefaultOn "click" (Decode.succeed ( toMsg config.checked, True ))
 
                         else
                             Events.onCheck (indeterminateAware config.indeterminate toMsg)

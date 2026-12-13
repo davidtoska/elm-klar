@@ -126,6 +126,7 @@ import Klar.Format as Format
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -1018,7 +1019,7 @@ new tab or window) and no other mouse button.
 -}
 onPlainClick : msg -> Html.Attribute msg
 onPlainClick msg =
-    Events.on "click"
+    Event.on "click"
         (Decode.map5 (\ctrl meta shift alt button -> not ctrl && not meta && not shift && not alt && button == 0)
             (Decode.field "ctrlKey" Decode.bool)
             (Decode.field "metaKey" Decode.bool)

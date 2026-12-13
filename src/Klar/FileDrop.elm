@@ -167,6 +167,7 @@ import Klar.Field.Config as FieldConfig
 import Klar.Format as Format
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -1083,19 +1084,19 @@ viewZone toMsg config rules field inputId =
             ++ (if config.disabled then
                     -- A file dropped here must not replace the page: the drop is
                     -- cancelled, and nothing is added.
-                    [ Events.preventDefaultOn "dragover" (Decode.succeed ( toMsg Noop, True ))
-                    , Events.preventDefaultOn "drop" (Decode.succeed ( toMsg Noop, True ))
+                    [ Event.preventDefaultOn "dragover" (Decode.succeed ( toMsg Noop, True ))
+                    , Event.preventDefaultOn "drop" (Decode.succeed ( toMsg Noop, True ))
                     ]
 
                 else
-                    [ Events.preventDefaultOn "dragenter" (dragDecoder DragEntered toMsg)
-                    , Events.preventDefaultOn "dragover" (dragDecoder DraggedOver toMsg)
-                    , Events.on "dragleave" (Decode.succeed (toMsg DragLeft))
-                    , Events.preventDefaultOn "drop"
+                    [ Event.preventDefaultOn "dragenter" (dragDecoder DragEntered toMsg)
+                    , Event.preventDefaultOn "dragover" (dragDecoder DraggedOver toMsg)
+                    , Event.on "dragleave" (Decode.succeed (toMsg DragLeft))
+                    , Event.preventDefaultOn "drop"
                         (Decode.at [ "dataTransfer", "files" ] (Decode.list fileDecoder)
                             |> Decode.map (\dropped -> ( toMsg (Dropped rules dropped), True ))
                         )
-                    , Events.preventDefaultOn "paste" (pasteDecoder (\pasted -> toMsg (Picked rules pasted)))
+                    , Event.preventDefaultOn "paste" (pasteDecoder (\pasted -> toMsg (Picked rules pasted)))
                     ]
                )
         )
@@ -1113,12 +1114,12 @@ viewZone toMsg config rules field inputId =
                         -- click (also the one of the label, and of Enter and Space)
                         -- that would open the file dialog is cancelled instead.
                         [ Attr.attribute "aria-disabled" "true"
-                        , Events.preventDefaultOn "click" (Decode.succeed ( toMsg Noop, True ))
-                        , Events.preventDefaultOn "keydown" (activationKeyDecoder (toMsg Noop))
+                        , Event.preventDefaultOn "click" (Decode.succeed ( toMsg Noop, True ))
+                        , Event.preventDefaultOn "keydown" (activationKeyDecoder (toMsg Noop))
                         ]
 
                     else
-                        [ Events.on "change"
+                        [ Event.on "change"
                             (Decode.at [ "target", "files" ] (Decode.list fileDecoder)
                                 |> Decode.map (\picked -> toMsg (Picked rules picked))
                             )

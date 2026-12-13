@@ -102,6 +102,7 @@ import Html.Events as Events
 import Json.Decode as Decode
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Link.Click as Click
 import Klar.Link.Destination as Destination
 import Klar.Locale as Locale exposing (Locale)
@@ -419,7 +420,7 @@ view attributes destination label =
             -- A link that opens a new tab or saves a file is left to the browser:
             -- stopping the click would stop the tab or the file.
             , Internal.attrMaybe
-                (\msg -> Events.preventDefaultOn "click" (Decode.map (\_ -> ( msg, True )) Click.plain))
+                (\msg -> Event.preventDefaultOn "click" (Decode.map (\_ -> ( msg, True )) Click.plain))
                 (if newTab || file /= Nothing then
                     Nothing
 

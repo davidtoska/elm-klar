@@ -29,6 +29,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 
 
 {-| The layer and the popup. `prefix` is the DOM id of the popup; every
@@ -85,7 +86,7 @@ and letting go outside does not close it.
 -}
 onPressOutside : msg -> Html.Attribute msg
 onPressOutside msg =
-    Events.on "mousedown" (Decode.succeed msg)
+    Event.on "mousedown" (Decode.succeed msg)
 
 
 {-| A press inside the popup of a field that keeps keyboard focus (a
@@ -94,7 +95,7 @@ nor the page.
 -}
 holdFocus : msg -> Html.Attribute msg
 holdFocus msg =
-    Events.custom "mousedown"
+    Event.custom "mousedown"
         (Decode.succeed { message = msg, stopPropagation = True, preventDefault = True })
 
 
@@ -103,7 +104,7 @@ handlers, like a row that opens on press, out of it).
 -}
 stopPress : msg -> Html.Attribute msg
 stopPress msg =
-    Events.stopPropagationOn "mousedown" (Decode.succeed ( msg, True ))
+    Event.stopPropagationOn "mousedown" (Decode.succeed ( msg, True ))
 
 
 {-| Keyboard bindings like `Internal.onKeys` (same key names), for keys a
@@ -116,7 +117,7 @@ Elm keeps one `keydown` handler per element: do not combine this with another
 -}
 onKeys : List ( String, msg ) -> Html.Attribute msg
 onKeys bindings =
-    Events.custom "keydown"
+    Event.custom "keydown"
         (plainKeyEvent
             |> Decode.andThen
                 (\event ->
@@ -138,7 +139,7 @@ matching key is prevented and the event bubbles, like `Internal.onKeys`.
 -}
 onFieldKeys : List ( String, String -> msg ) -> Html.Attribute msg
 onFieldKeys bindings =
-    Events.preventDefaultOn "keydown"
+    Event.preventDefaultOn "keydown"
         (Decode.map2 Tuple.pair plainKeyEvent Events.targetValue
             |> Decode.andThen
                 (\( event, value ) ->
@@ -157,7 +158,7 @@ leaves, like `onFieldKeys`.
 -}
 onBlurValue : (String -> msg) -> Html.Attribute msg
 onBlurValue toMsg =
-    Events.on "blur" (Decode.map toMsg Events.targetValue)
+    Event.on "blur" (Decode.map toMsg Events.targetValue)
 
 
 {-| A key press that is not part of an IME composition: the `Enter` that
@@ -239,7 +240,7 @@ enclosing modal or a page shortcut leaves it alone.
 -}
 onEscape : msg -> Html.Attribute msg
 onEscape msg =
-    Events.custom "keydown"
+    Event.custom "keydown"
         (Decode.map2 Tuple.pair (Decode.field "key" Decode.string) Internal.composing
             |> Decode.andThen
                 (\( key, isComposing ) ->
@@ -258,7 +259,7 @@ ignored.
 -}
 onFocusLeave : String -> msg -> Html.Attribute msg
 onFocusLeave prefix msg =
-    Events.on "focusout"
+    Event.on "focusout"
         (Decode.at [ "relatedTarget", "id" ] Decode.string
             |> Decode.andThen
                 (\id ->
@@ -277,7 +278,7 @@ clicking the scrollbar of a list does.
 -}
 onBlurOutside : String -> msg -> Html.Attribute msg
 onBlurOutside prefix msg =
-    Events.on "blur"
+    Event.on "blur"
         (Decode.field "relatedTarget" (Decode.nullable (Decode.field "id" Decode.string))
             |> Decode.andThen
                 (\maybeId ->

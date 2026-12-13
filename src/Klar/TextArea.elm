@@ -112,6 +112,7 @@ import Json.Decode as Decode
 import Klar.Field as Field
 import Klar.Field.Config as FieldConfig
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Internal.TextField as TextField
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Theme as Theme exposing (Size(..))
@@ -549,7 +550,7 @@ view attributes =
                                , Internal.attrMaybe Events.onInput config.onInput
                                , Internal.attrMaybe Events.onBlur config.onBlur
                                , Internal.attrMaybe Events.onFocus config.onFocus
-                               , Internal.attrMaybe (\msg -> Events.preventDefaultOn "keydown" (ctrlEnterDecoder msg)) config.onCtrlEnter
+                               , Internal.attrMaybe (\msg -> Event.preventDefaultOn "keydown" (ctrlEnterDecoder msg)) config.onCtrlEnter
                                ]
                         )
                         []

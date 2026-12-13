@@ -10,6 +10,7 @@ import Json.Decode as Decode
 import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Table.CsvRows exposing (csvText, withSuffix)
@@ -94,7 +95,7 @@ exportOptions ctx popup filename =
                 [ Internal.cls [ "klar-table__export-option" ]
                 , Attr.type_ "button"
                 , Attr.id (popupDomId ctx.model.id popup ++ "-option-" ++ String.fromInt index)
-                , Events.on "click"
+                , Event.on "click"
                     (Decode.succeed ()
                         |> Decode.map
                             (\_ -> ctx.toMsg (ExportClicked (withSuffix suffix filename) (csvText separator exported ctx.loc (choice.rows ()))))

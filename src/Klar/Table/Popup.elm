@@ -8,6 +8,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Table.DomIds exposing (popupDomId)
 import Klar.Table.Types exposing (Ctx, Msg(..), Popup(..))
 
@@ -28,7 +29,7 @@ viewPopup ctx popup options content =
         -- the popup: a handler that stops propagation makes Elm render in the
         -- middle of the click, which resets checkboxes before their change
         -- event fires.
-        , Events.on "click" (outsideClick popupId (ctx.toMsg PopupClosed))
+        , Event.on "click" (outsideClick popupId (ctx.toMsg PopupClosed))
 
         -- Escape closes the popup and is used up, so that a dialog around the table stays open
         , Internal.onKeys [ ( "Escape", ctx.toMsg PopupClosed ) ]
@@ -47,7 +48,7 @@ viewPopup ctx popup options content =
             , Attr.tabindex -1
             , Attr.attribute "role" "dialog"
             , Attr.attribute "aria-label" options.title
-            , Events.on "focusout" (focusLeft popupId (ctx.toMsg PopupLeft))
+            , Event.on "focusout" (focusLeft popupId (ctx.toMsg PopupLeft))
             ]
             (Html.div [ Internal.cls [ "klar-table__popover-title" ] ] [ Html.text options.title ] :: content)
         ]

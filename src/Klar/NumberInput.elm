@@ -196,6 +196,7 @@ import Klar.Field.Config as FieldConfig
 import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Internal.Number as Number
 import Klar.Internal.TextField as TextField
 import Klar.Locale as Locale exposing (Locale)
@@ -1196,7 +1197,7 @@ view toMsg attributes ((State state) as current) =
                        , Events.onInput (\text -> toMsg (Typed rules text))
                        , Events.onFocus (toMsg (Focused rules))
                        , Events.onBlur (toMsg (Committed rules))
-                       , Internal.attrIf (not inactive) (Events.preventDefaultOn "keydown" (keyDecoder toMsg rules (state.draft /= Nothing)))
+                       , Internal.attrIf (not inactive) (Event.preventDefaultOn "keydown" (keyDecoder toMsg rules (state.draft /= Nothing)))
                        ]
                 )
                 []
@@ -1297,7 +1298,7 @@ stepper toMsg label_ icon blocked press once =
         , Attr.attribute "aria-label" label_
         , Attr.title label_
         , Attr.disabled blocked
-        , Events.preventDefaultOn "mousedown"
+        , Event.preventDefaultOn "mousedown"
             (Decode.oneOf [ Decode.field "button" Decode.int, Decode.succeed 0 ]
                 |> Decode.map
                     (\button ->
@@ -1308,10 +1309,10 @@ stepper toMsg label_ icon blocked press once =
                             ( toMsg Noop, True )
                     )
             )
-        , Events.on "mouseup" (Decode.succeed (toMsg Released))
-        , Events.on "mouseleave" (Decode.succeed (toMsg Released))
-        , Events.on "pointercancel" (Decode.succeed (toMsg Released))
-        , Events.on "click"
+        , Event.on "mouseup" (Decode.succeed (toMsg Released))
+        , Event.on "mouseleave" (Decode.succeed (toMsg Released))
+        , Event.on "pointercancel" (Decode.succeed (toMsg Released))
+        , Event.on "click"
             (Decode.oneOf [ Decode.field "detail" Decode.int, Decode.succeed 0 ]
                 |> Decode.andThen
                     (\clicks ->

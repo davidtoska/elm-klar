@@ -244,6 +244,7 @@ import Klar.ErrorState.Setup as ErrorStateSetup
 import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Locale as Locale exposing (Locale)
 import Klar.PermissionMatrix.Grid as Grid exposing (ColumnKey(..), RowKey(..))
@@ -1966,10 +1967,10 @@ viewBody env =
                                 []
                        )
                 )
-            , Events.on "focusin" (Decode.map env.toMsg (focusinDecoder env))
-            , Events.on "click" (Decode.map env.toMsg (clickDecoder env))
-            , Events.on "change" (Decode.map env.toMsg (changeDecoder env))
-            , Events.preventDefaultOn "keydown" (Decode.map (Tuple.mapFirst env.toMsg) (keyDecoder env))
+            , Event.on "focusin" (Decode.map env.toMsg (focusinDecoder env))
+            , Event.on "click" (Decode.map env.toMsg (clickDecoder env))
+            , Event.on "change" (Decode.map env.toMsg (changeDecoder env))
+            , Event.preventDefaultOn "keydown" (Decode.map (Tuple.mapFirst env.toMsg) (keyDecoder env))
             ]
             [ viewTable env ]
 
@@ -1987,8 +1988,8 @@ viewTable env =
          ]
             ++ (case env.config.onChange of
                     Just toMsg ->
-                        [ Events.on "click" (cellClickDecoder env toMsg)
-                        , Events.preventDefaultOn "keydown" (cellKeyDecoder env toMsg)
+                        [ Event.on "click" (cellClickDecoder env toMsg)
+                        , Event.preventDefaultOn "keydown" (cellKeyDecoder env toMsg)
                         ]
 
                     Nothing ->

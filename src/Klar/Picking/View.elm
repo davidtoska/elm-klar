@@ -48,6 +48,7 @@ import Klar.ErrorState as ErrorState
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Internal.ChoicePopup as Popup
+import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Internal.Window as Window
 import Klar.Locale exposing (Locale)
@@ -268,7 +269,7 @@ the message (Tab).
 -}
 onSearchKeys : { handled : List (Binding msg), passive : List (Binding msg) } -> Html.Attribute msg
 onSearchKeys bindings =
-    Events.custom "keydown"
+    Event.custom "keydown"
         (Decode.map2 Tuple.pair Internal.keyEvent caret
             |> Decode.andThen
                 (\( event, c ) ->
@@ -310,7 +311,7 @@ character, which opens the list and starts the search with that character.
 -}
 onTriggerKeys : List ( String, msg ) -> Maybe (String -> msg) -> Html.Attribute msg
 onTriggerKeys bindings typed =
-    Events.custom "keydown"
+    Event.custom "keydown"
         (Decode.map2 Tuple.pair Internal.keyEvent (Decode.oneOf [ Decode.field "repeat" Decode.bool, Decode.succeed False ])
             |> Decode.andThen
                 (\( event, repeated ) ->
@@ -383,7 +384,7 @@ onWindowKeys :
     }
     -> Html.Attribute msg
 onWindowKeys bindings =
-    Events.custom "keydown"
+    Event.custom "keydown"
         (Decode.map3 (\event repeated inComposition -> ( event, repeated, inComposition ))
             Internal.keyEvent
             (Decode.oneOf [ Decode.field "repeat" Decode.bool, Decode.succeed False ])

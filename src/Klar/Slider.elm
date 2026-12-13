@@ -108,6 +108,7 @@ import Klar.Field as Field
 import Klar.Field.Config as FieldConfig
 import Klar.Format as Format
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -931,7 +932,7 @@ message, so each one sends `msg`, the value the slider already has.
 cancelMoves : msg -> List (Html.Attribute msg)
 cancelMoves msg =
     [ Attr.attribute "aria-readonly" "true"
-    , Events.preventDefaultOn "keydown"
+    , Event.preventDefaultOn "keydown"
         (Internal.keyOnly
             |> Decode.andThen
                 (\key ->
@@ -942,8 +943,8 @@ cancelMoves msg =
                         Decode.fail "a key that does not move the thumb"
                 )
         )
-    , Events.preventDefaultOn "mousedown" (Decode.succeed ( msg, True ))
-    , Events.preventDefaultOn "touchstart" (Decode.succeed ( msg, True ))
+    , Event.preventDefaultOn "mousedown" (Decode.succeed ( msg, True ))
+    , Event.preventDefaultOn "touchstart" (Decode.succeed ( msg, True ))
     ]
 
 
@@ -1118,7 +1119,7 @@ dragging) or the `change` event (the thumb let go, or a key press).
 -}
 onFloat : String -> (Float -> msg) -> Html.Attribute msg
 onFloat eventName toMsg =
-    Events.on eventName
+    Event.on eventName
         (Decode.at [ "target", "value" ] Decode.string
             |> Decode.andThen
                 (\text ->

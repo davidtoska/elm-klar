@@ -96,6 +96,7 @@ import Klar.Button as Button
 import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Set exposing (Set)
 
@@ -881,7 +882,7 @@ takes key presses on a row, without Ctrl, Alt or Meta.
 -}
 keyHandler : (Msg -> msg) -> String -> List Row -> Html.Attribute msg
 keyHandler toMsg viewerId rows =
-    Events.preventDefaultOn "keydown"
+    Event.preventDefaultOn "keydown"
         (Decode.map2 Tuple.pair (Decode.at [ "target", "id" ] Decode.string) Internal.keyEvent
             |> Decode.andThen
                 (\( targetId, event ) ->
@@ -923,7 +924,7 @@ rowAttributes context key depth =
          else
             -1
         )
-    , Events.on "focus" (Decode.succeed (context.toMsg (Focused key)))
+    , Event.on "focus" (Decode.succeed (context.toMsg (Focused key)))
     ]
 
 
