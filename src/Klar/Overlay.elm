@@ -1,5 +1,5 @@
 module Klar.Overlay exposing
-    ( Overlay, host, map
+    ( Overlay, host, map, tipArea
     , dialog, toasts, layer
     )
 
@@ -70,7 +70,7 @@ after it, and the toasts anywhere; they are always drawn last.
 
 # Page and overlays
 
-@docs Overlay, host, map
+@docs Overlay, host, map, tipArea
 
 
 # Making your own overlay
@@ -91,6 +91,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode
 import Klar.Internal as Internal
+import Klar.Internal.Escape as Escape
 import Klar.Internal.Event as Event
 
 
@@ -294,12 +295,57 @@ wrapWatcher watch children =
     ]
 
 
+{-| Lets `Escape` hide the tooltips ([Klar.Tooltip](Klar-Tooltip)) of a page that
+does not use [Klar.AppShell](Klar-AppShell) (WCAG 1.4.13: a tip can be dismissed
+without moving the pointer or the focus). Keep a `tipsHidden : Bool` in the model,
+`False` at the start, set it from the message
+(`TipsHidden hidden -> ( { model | tipsHidden = hidden }, Cmd.none )`), and wrap the
+`host` in the area:
+
+    Overlay.tipArea { onChange = TipsHidden, hidden = model.tipsHidden }
+        [ Overlay.host
+            { attributes = [ Shortcut.listen ShortcutMsg shortcuts model.shortcuts ]
+            , page = [ viewOrders model ]
+            , overlays = [ Toast.view ToastMsg [] model.toasts ]
+            }
+        ]
+
+An `Escape` that nothing else used (no field, popup, dialog or shortcut took it,
+and it does not end an IME composition) sends `onChange True`; the next pointer
+move or focus move inside sends `onChange False`. The key keeps its default.
+
+The area is an element of its own that takes no part in the layout
+(`display: contents`), so its key handler never shares an element with
+`Shortcut.listen` (an element keeps one `keydown` handler). Put it around the
+`host`, so that it also hears the keys that start on the host itself. Inside
+`AppShell` this is built in (`AppShell.update` keeps the flag): do not use it there.
+
+-}
+tipArea : { onChange : Bool -> msg, hidden : Bool } -> List (Html msg) -> Html msg
+tipArea options children =
+    Html.div
+        (Internal.cls [ "klar-contents" ]
+            :: (if options.hidden then
+                    [ Attr.attribute "data-klar-tips-hidden" ""
+                    , Event.on "mousemove" (Decode.succeed (options.onChange False))
+                    , Event.on "focusin" (Decode.succeed (options.onChange False))
+                    ]
+
+                else
+                    [ Event.on "keydown" (Escape.unused (options.onChange True)) ]
+               )
+        )
+        children
+
+
 {-| The root of a page that uses overlays. The `page` is `inert` while any of the
 `overlays` is open; the overlays are drawn beside it, so they stay usable.
 
 `attributes` go on the root element, which can receive focus (`tabindex` -1) so
 that [Klar.Shortcut](Klar-Shortcut) hears key presses that start there:
-`[ Shortcut.listen ShortcutMsg shortcuts model.shortcuts ]`.
+`[ Shortcut.listen ShortcutMsg shortcuts model.shortcuts ]`. To let `Escape` hide the
+tooltips, wrap the host in `tipArea` (never a second `keydown` handler here: an
+element keeps one).
 
 -}
 host :

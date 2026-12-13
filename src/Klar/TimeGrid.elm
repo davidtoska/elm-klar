@@ -466,8 +466,14 @@ maxHeight value =
     Attribute (\c -> { c | maxHeight = Just value })
 
 
-{-| Opens an event: a click on it, Enter, or a pick in the list of a "+n" button
-(the list closes and leaves the focus to what you open). Receives the event's id.
+{-| Opens an event: a click on it, Enter, or a pick in the list of a "+n" button.
+Receives the event's id.
+
+After a pick in a "+n" list, the list closes and the item that had focus is gone,
+so move the focus to what you open: a [Klar.Modal](Klar-Modal) or a
+[Klar.Drawer](Klar-Drawer) does it by itself; a side panel or a page in place needs
+`Klar.focus "booking-panel" NoOp` from your `update`, or the focus falls to the page.
+
 -}
 onOpen : (id -> msg) -> Attribute id msg
 onOpen toMsg =
@@ -566,8 +572,9 @@ changeWhen (Change c) =
     c.when
 
 
-{-| The resource of the new time, with the `Ids` of the resources; `Nothing` without
-resources (or for a key the `Ids` do not know).
+{-| The resource of the new time, read with the `Ids` of the resources. `Nothing` in
+two cases: the grid has no `resources`, or it has them and the key is one these `Ids`
+do not know (pass the same `Ids` the `resources` were drawn with).
 -}
 changeResource : Ids r -> Change id -> Maybe r
 changeResource ids (Change c) =

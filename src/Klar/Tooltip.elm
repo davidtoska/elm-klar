@@ -63,8 +63,10 @@ of thumb:
     use `wrap` where the tip text must be reachable.
   - `attrs` works on elements that can have pseudo-elements, which excludes
     `input`, `img` and similar. Use `wrap` for those.
-  - Inside an `AppShell`, `Escape` hides the tips until the pointer or the focus
-    moves (WCAG 1.4.13). Without one, moving the pointer away or the focus on does.
+  - `Escape` hides the tips until the pointer or the focus moves (WCAG 1.4.13).
+    Inside an `AppShell` this is built in; on a page with `Overlay.host`, wrap the
+    host in [`Overlay.tipArea`](Klar-Overlay#tipArea). Without either, only moving
+    the pointer away or the focus on hides a tip.
   - There is no built-in text, so there is no `locale`.
 
 

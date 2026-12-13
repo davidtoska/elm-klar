@@ -364,6 +364,7 @@ import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
+import Klar.Internal.Escape as Escape
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
@@ -1548,50 +1549,13 @@ tipsBack fromState =
             []
 
 
-{-| An Escape that nothing inside used: a control that handles Escape itself (a field
-that clears) prevents its default, and the drawer leaves that key alone, so one press
-does one thing. An Escape inside an open popup (a `klar-layer`: a menu, a select, a date
-picker) belongs to the popup too, whether it prevents its default or not. The Escape that
-ends an IME composition is not one either. The drawer prevents the default of the Escape
-it takes, for the shortcuts of the application on the root.
+{-| An Escape that nothing inside used (`Klar.Internal.Escape.unused`: so one press
+does one thing). The drawer prevents the default of the Escape it takes, for the
+shortcuts of the application on the root.
 -}
 unusedEscape : msg -> Decoder ( msg, Bool )
 unusedEscape msg =
-    Decode.map4
-        (\key prevented isComposing inPopup ->
-            key == "Escape" && not prevented && not isComposing && not inPopup
-        )
-        (Decode.field "key" Decode.string)
-        (Decode.oneOf [ Decode.field "defaultPrevented" Decode.bool, Decode.succeed False ])
-        Internal.composing
-        (Decode.oneOf [ Decode.field "target" (withinClass "klar-layer"), Decode.succeed False ])
-        |> Decode.andThen
-            (\unused ->
-                if unused then
-                    Decode.succeed ( msg, True )
-
-                else
-                    Decode.fail "not an unused Escape"
-            )
-
-
-{-| Whether the element or one of its ancestors has the class.
--}
-withinClass : String -> Decoder Bool
-withinClass name =
-    Decode.oneOf [ Decode.field "className" Decode.string, Decode.succeed "" ]
-        |> Decode.andThen
-            (\className ->
-                if List.member name (String.words className) then
-                    Decode.succeed True
-
-                else
-                    Decode.oneOf
-                        [ Decode.field "parentElement" (Decode.null False)
-                        , Decode.field "parentElement" (Decode.lazy (\_ -> withinClass name))
-                        , Decode.succeed False
-                        ]
-            )
+    Escape.unused msg |> Decode.map (\m -> ( m, True ))
 
 
 {-| Enter on a link of the sidebar, before its click follows the link: the page that

@@ -565,6 +565,7 @@ html:has(.klar-modal-lock) {
   flex-direction: column;
   gap: var(--klar-space-3);
   max-height: min(70vh, 520px);
+  max-height: min(70dvh, 520px);
   overflow: auto;
   padding: var(--klar-space-3) var(--klar-space-4) var(--klar-space-4);
 }
@@ -611,11 +612,30 @@ html:has(.klar-modal-lock) {
    Keyboard focus gets it sooner. */
 /* Only where a pointer can hover: on a touch screen a tap would leave the tip
    standing until the next tap somewhere else. */
+/* Skip delay (as Radix skipDelayDuration): --klar-tip-warm becomes 1 once a hovered
+   tip has been showing (the 450ms delay of the transition is the open delay) and
+   goes back to 0 300ms after the pointer left the last one. A tip that opens in
+   that window has no open delay. A browser without @property keeps the delay. */
+@property --klar-tip-warm {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
 @media (hover: hover) {
+  :root {
+    transition: --klar-tip-warm 0s 300ms;
+  }
+
+  :root:has([data-tip]:hover, .klar-tip-wrap:hover) {
+    --klar-tip-warm: 1;
+    transition: --klar-tip-warm 0s 450ms;
+  }
+
   [data-tip]:hover::after,
   .klar-tip-wrap:hover > .klar-tip-bubble {
     display: block;
-    animation: klar-tip-in var(--klar-dur-fast) var(--klar-ease) 450ms backwards;
+    animation: klar-tip-in var(--klar-dur-fast) var(--klar-ease) calc((1 - var(--klar-tip-warm, 0)) * 450ms) backwards;
   }
 
   /* Hoverable (WCAG 1.4.13): a shown wrapped tip takes the pointer, so moving onto it
@@ -647,7 +667,8 @@ html:has(.klar-modal-lock) {
   display: none;
 }
 
-/* Escape hid the tips (AppShell) until the pointer or the focus moves. */
+/* Escape hid the tips (AppShell, or Overlay.tipArea) until the pointer or the focus
+   moves. */
 [data-klar-tips-hidden] [data-tip]::after,
 [data-klar-tips-hidden] .klar-tip-bubble {
   display: none !important;
@@ -810,6 +831,7 @@ html:has(.klar-modal-lock) {
   align-items: flex-start;
   justify-content: center;
   padding: min(14vh, 112px) var(--klar-space-4) var(--klar-space-4);
+  padding: min(14dvh, 112px) var(--klar-space-4) var(--klar-space-4);
 }
 
 .klar-palette__backdrop {
