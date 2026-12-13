@@ -97,6 +97,15 @@ saveStatus html =
     html |> Query.fromHtml |> Query.find [ S.class "klar-kanban__save-status" ]
 
 
+ifCard : Int -> CardId -> Remote () -> Remote ()
+ifCard n (CardId m) save =
+    if n == m then
+        save
+
+    else
+        Remote.NotAsked
+
+
 suite : Test
 suite =
     describe "Klar.Kanban saves"
@@ -235,6 +244,33 @@ suite =
                         [ Query.findAll [ S.id "board-save-1-duplicate-0" ] >> Query.count (Expect.equal 1)
                         , Query.findAll [ S.id "board-save-1-duplicate-1" ] >> Query.count (Expect.equal 1)
                         ]
+        , test "a disabled board draws the problem but no Try again, as no move button could take the focus" <|
+            \_ ->
+                Kanban.view BoardMsg
+                    [ Kanban.disabled True
+                    , Kanban.saves (\id -> ifCard 1 id (Remote.Failed network))
+                    , Kanban.onRetrySave RetrySave
+                    ]
+                    { label = "Orders", columns = Remote.Loaded columns, columnIds = stageIds, cardIds = cardIds, cardId = .id, title = .title, content = always (Html.text "") }
+                    (Kanban.init "board")
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.findAll [ S.id "board-save-1" ] >> Query.count (Expect.equal 1)
+                        , Query.findAll [ S.id "board-save-retry-1" ] >> Query.count (Expect.equal 0)
+                        ]
+        , test "the line goes away when the failure is saved, and the card stays with its move button" <|
+            \_ ->
+                let
+                    after =
+                        board [ ( 1, Remote.Loaded () ) ]
+                in
+                Expect.all
+                    [ Query.fromHtml >> Query.findAll [ S.id "board-save-1" ] >> Query.count (Expect.equal 0)
+                    , Query.fromHtml >> Query.findAll [ S.id "board-save-retry-1" ] >> Query.count (Expect.equal 0)
+                    , Query.fromHtml >> Query.findAll [ S.id "board-move-1" ] >> Query.count (Expect.equal 1)
+                    , saveStatus >> Query.has [ S.text "Saved 1 card." ]
+                    ]
+                    after
         , test "a card in a collapsed column is counted" <|
             \_ ->
                 Kanban.view BoardMsg

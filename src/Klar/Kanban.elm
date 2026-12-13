@@ -93,8 +93,9 @@ with `saves` (the same [Klar.Remote](Klar-Remote) `()` as `DataGrid.saves`): the
 shows "saving", then "not saved" with the server's problem and "Try again"
 (`onRetrySave`), and a polite line counts the cards. Applying the kept `Move` again
 works, as the columns are back to what it was made against. If the board changed in
-the meantime (a refresh, another move), `applyMove` returns a `Problem`: drop the kept
-move and its save, and show `problemText` instead of trying again:
+the meantime (a refresh, another move), `applyMove` returns a `Problem`: do not retry;
+drop the kept move and its save (`NotAsked`), keep the columns the refresh gave, and
+show `problemText` instead of trying again:
 
     -- model: before : List (Kanban.Column StageId Order), pending : Maybe (Kanban.Move OrderId StageId)
     --        moveSave : Remote ()
@@ -1071,16 +1072,18 @@ every card) shows nothing.
     not lost when the line goes away, also when the card moves to another stage (to
     that stage's expand button when it is collapsed, as with `focusCard`).
     The button is left out when `Remote.isRetryable` says the same request would fail
-    the same way (a conflict, a validation problem). `Remote.refresh` of the failure
-    keeps the line, with its button busy, while the save is sent again.
+    the same way (a conflict, a validation problem), and while the board is `disabled`
+    (the move buttons are disabled then and could not take the focus).
+    `Remote.refresh` of the failure keeps the line, with its button busy, while the
+    save is sent again.
 
 A card with a save (saving, saved or not saved) is always drawn, also past the 50
 cards a long column shows (with the cards before it), so a saved card does not vanish
 under the focus; it goes back into the page once its save is `NotAsked`. A polite line
 under the help text counts the cards of the whole board: "Saving 1 card", "1 card not
 saved", "Saved 2 cards" (a failed card sent again counts as saving; the saved ones only
-once nothing is saving). A card in a collapsed column is counted there, and shown when
-the column is opened. The board keeps no copy: start a save with `Remote.Loading` (or
+once nothing is saving). A card in a collapsed column is counted there, and shown
+when the column is opened. The board keeps no copy: start a save with `Remote.Loading` (or
 `Remote.refresh`), end it with `Remote.settle`, and drop it (`NotAsked`) when it no
 longer matters. Whether the card stays in its new stage or goes back is the
 application's choice (see the module documentation).
@@ -1740,7 +1743,9 @@ view toMsg attributes data (State state) =
                                 saveRetry =
                                     case ( failure, c.onRetrySave ) of
                                         ( Just f, Just toApp ) ->
-                                            if Remote.isRetryable f.problem then
+                                            -- A disabled board has no move button to take the focus
+                                            -- when the line goes, so it draws no "Try again" either.
+                                            if Remote.isRetryable f.problem && not c.disabled then
                                                 Just ( f, toApp )
 
                                             else
