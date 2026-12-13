@@ -27,6 +27,10 @@ give the text back. (The editor keeps the text before a change, and `Ctrl Z` und
 it.) `Link` is not a toggle: it inserts a template, and takes it out again only when
 the whole link is selected.
 
+The tools of an application are two actions on strings, so that a message that
+carries one holds no function: `Wrap` puts its two strings around the selection and
+is a toggle like `Bold`, `Insert` puts its text in place of the selection.
+
 -}
 
 import Dict exposing (Dict)
@@ -60,6 +64,8 @@ type Action
     | BulletList
     | NumberedList
     | TaskList
+    | Wrap String String
+    | Insert String
 
 
 {-| Text that an action puts in the text when there is none to use: the words of a
@@ -105,6 +111,12 @@ apply placeholders action edit0 =
 
         TaskList ->
             applyLines (listPlan TaskKind) edit
+
+        Wrap open close ->
+            wrap open close edit |> joinedHalves
+
+        Insert text ->
+            insert text edit |> joinedHalves
 
 
 {-| The selection with both ends inside the text, in order, and not between the two
@@ -622,6 +634,128 @@ looksLikeAddress : String -> Bool
 looksLikeAddress text =
     (String.startsWith "http://" text || String.startsWith "https://" text || String.startsWith "mailto:" text)
         && not (String.contains " " text || String.contains "\n" text || String.contains "\t" text)
+
+
+
+-- THE TOOLS OF AN APPLICATION: WRAP AND INSERT
+
+
+{-| Puts `open` and `close` around the selection, or takes them off when they are
+there, inside the selection or just around it. At a caret an empty pair goes in with
+the caret inside, or an empty pair around the caret comes out. White space at the
+ends of the selection stays outside, as with `Bold`. Unlike the marks of `Bold`, the
+pair goes around the whole selection, also when it holds several lines: the marks of
+an application (a template variable, a shortcode) are not known to stop at a line.
+When one of the two is empty, only a mark inside the selection is taken off: the text
+next to it (the `@` of `user@`) is the user's, so the mark is added again.
+-}
+wrap : String -> String -> Edit -> Edit
+wrap open close edit =
+    let
+        { start, end } =
+            edit.selection
+
+        before =
+            String.left start edit.text
+
+        after =
+            String.dropLeft end edit.text
+
+        openLength =
+            String.length open
+
+        closeLength =
+            String.length close
+
+        -- with one side empty, the text next to the caret or the selection is not a mark
+        -- of this tool: "user@" before a caret is not an empty pair of ("@", "")
+        pair =
+            open /= "" && close /= ""
+    in
+    if open == "" && close == "" then
+        edit
+
+    else if start == end then
+        if pair && String.endsWith open before && String.startsWith close after then
+            { text = String.dropRight openLength before ++ String.dropLeft closeLength after
+            , selection = { start = start - openLength, end = start - openLength }
+            }
+
+        else
+            { text = before ++ open ++ close ++ after
+            , selection = { start = start + openLength, end = start + openLength }
+            }
+
+    else
+        let
+            ( lead, core, tail ) =
+                trimmed (String.slice start end edit.text)
+
+            outerBefore =
+                before ++ lead
+
+            outerAfter =
+                tail ++ after
+
+            coreStart =
+                start + String.length lead
+
+            coreLength =
+                String.length core
+        in
+        if core == "" then
+            edit
+
+        else if coreLength >= openLength + closeLength && String.startsWith open core && String.endsWith close core then
+            -- the marks are in the selection: take them out, keep the text selected
+            let
+                bare =
+                    String.slice openLength (coreLength - closeLength) core
+            in
+            { text = outerBefore ++ bare ++ outerAfter
+            , selection = { start = coreStart, end = coreStart + String.length bare }
+            }
+
+        else if pair && String.endsWith open outerBefore && String.startsWith close outerAfter then
+            -- the marks are around the selection: take them out
+            { text = String.dropRight openLength outerBefore ++ core ++ String.dropLeft closeLength outerAfter
+            , selection = { start = coreStart - openLength, end = coreStart - openLength + coreLength }
+            }
+
+        else
+            { text = outerBefore ++ open ++ core ++ close ++ outerAfter
+            , selection = { start = coreStart + openLength, end = coreStart + openLength + coreLength }
+            }
+
+
+{-| The marks of an application can be anything, so taking them out or putting text
+in can bring two halves of a character together (a text that was cut in the wrong
+place): the selection is then widened so that it does not end between them.
+-}
+joinedHalves : Edit -> Edit
+joinedHalves edit =
+    { edit | selection = clampSelection edit.text edit.selection }
+
+
+{-| Puts the text in place of the selection, as pasting it would, with the caret
+after it. An empty text changes nothing.
+-}
+insert : String -> Edit -> Edit
+insert text edit =
+    let
+        { start, end } =
+            edit.selection
+
+        position =
+            start + String.length text
+    in
+    if text == "" then
+        edit
+
+    else
+        { text = String.left start edit.text ++ text ++ String.dropLeft end edit.text
+        , selection = { start = position, end = position }
+        }
 
 
 

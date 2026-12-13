@@ -37,6 +37,7 @@ klar-savedviews
 klar-search
 klar-select__create-icon
 klar-shortcuts__filter
+klar-show-more-inserted
 klar-slider--marks
 klar-slider--range
 klar-slider__value--range

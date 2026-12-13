@@ -13,9 +13,11 @@ import Klar.Locale exposing (Locale)
 import Klar.Settings exposing (Settings)
 import Page.Gallery.DataDisplay.Avatars as Avatars
 import Page.Gallery.DataDisplay.Charts as Charts
+import Page.Gallery.DataDisplay.Indicators as Indicators
 import Page.Gallery.DataDisplay.Json as Json
 import Page.Gallery.DataDisplay.Lists as Lists
 import Page.Gallery.DataDisplay.Progress as Progress
+import Page.Gallery.DataDisplay.ShowMores as ShowMores
 import Page.Gallery.DataDisplay.Stats as Stats
 import Page.Gallery.DataDisplay.Timelines as Timelines
 import Page.Gallery.DataDisplay.Trees as Trees
@@ -37,6 +39,7 @@ type alias Model =
     , progress : Progress.Model
     , lists : Lists.Model
     , json : Json.Model
+    , showMores : ShowMores.Model
     }
 
 
@@ -49,10 +52,15 @@ type Msg
     | ProgressMsg Progress.Msg
     | ListsMsg Lists.Msg
     | JsonMsg Json.Msg
+    | ShowMoresMsg ShowMores.Msg
 
 
 init : ( Model, Cmd Msg )
 init =
+    let
+        ( showMores, showMoresCmd ) =
+            ShowMores.init
+    in
     ( { failing = False
       , trees = Trees.init
       , timelines = Timelines.init
@@ -61,8 +69,9 @@ init =
       , progress = Progress.init
       , lists = Lists.init
       , json = Json.init
+      , showMores = showMores
       }
-    , Cmd.none
+    , Cmd.map ShowMoresMsg showMoresCmd
     )
 
 
@@ -121,10 +130,17 @@ update playground msg model =
             in
             ( { model | json = json }, Cmd.map JsonMsg cmd )
 
+        ShowMoresMsg inner ->
+            let
+                ( showMores, cmd ) =
+                    ShowMores.update inner model.showMores
+            in
+            ( { model | showMores = showMores }, Cmd.map ShowMoresMsg cmd )
+
 
 subscriptions : Model -> Sub Msg
 subscriptions _ =
-    Sub.none
+    Sub.map ShowMoresMsg ShowMores.subscriptions
 
 
 
@@ -157,6 +173,8 @@ view playground settings locale model =
         -- built and compared again on every key press elsewhere on the page.
         , Html.map ChartsMsg (Html.Lazy.lazy2 (Charts.view playground) locale model.charts)
         , Html.Lazy.lazy (Avatars.view playground) locale
+        , Html.Lazy.lazy (Indicators.view playground) locale
+        , Html.map ShowMoresMsg (ShowMores.view playground locale model.showMores)
         , Html.map ProgressMsg (Progress.view playground locale model.progress)
         , Html.map ListsMsg (Html.Lazy.lazy2 (Lists.view playground) locale model.lists)
         , Html.map JsonMsg (Json.view playground locale model.json)

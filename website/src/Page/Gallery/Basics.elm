@@ -1267,17 +1267,17 @@ viewProductSearch playground locale model =
 
               else
                 Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 0) ]))
-                    (List.intersperse Layout.divider (List.map (viewProductRow playground) (List.take 5 hits)))
+                    (List.intersperse Layout.divider (List.map (viewProductRow playground model.productSearch) (List.take 5 hits)))
             ]
         , Text.muted ("Showing " ++ String.fromInt (min 5 (List.length hits)) ++ " of " ++ Format.int locale (List.length hits) ++ " products")
         ]
 
 
-viewProductRow : Config.Config -> Types.Product -> Html Msg
-viewProductRow playground product =
+viewProductRow : Config.Config -> String -> Types.Product -> Html Msg
+viewProductRow playground query product =
     Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3), Config.keep playground "Layout" "padding" (Layout.padding 3) ]))
         [ Text.mono product.sku
-        , Text.text product.name
+        , Html.span [] (Search.highlight query product.name)
         , Layout.spacer
         , Text.muted (String.join " / " product.category)
         ]

@@ -11,6 +11,7 @@ element and handing what comes out to `update`.
 import Expect
 import Html.Attributes as Attr
 import Json.Encode as Encode
+import Klar.Icon as Icon
 import Klar.Locale as Locale
 import Klar.Markdown as Markdown
 import Klar.MarkdownEditor as Editor exposing (Msg, State)
@@ -30,6 +31,7 @@ suite =
         , previewTests
         , renderTests
         , textTests
+        , toolbarTests
         ]
 
 
@@ -89,7 +91,12 @@ typed text caret state =
 {-| The click of a toolbar button while the text area has the focus.
 -}
 pressed : String -> String -> Int -> Int -> State -> Result String ( State, Cmd Msg )
-pressed buttonLabel text selectionStart selectionEnd state =
+pressed =
+    pressedWith []
+
+
+pressedWith : List (Editor.Attribute Msg) -> String -> String -> Int -> Int -> State -> Result String ( State, Cmd Msg )
+pressedWith attributes buttonLabel text selectionStart selectionEnd state =
     let
         click =
             Encode.object
@@ -111,7 +118,7 @@ pressed buttonLabel text selectionStart selectionEnd state =
                   )
                 ]
     in
-    render [] state
+    render attributes state
         |> Query.find [ Selector.tag "button", Selector.attribute (Attr.attribute "aria-label" buttonLabel) ]
         |> Event.simulate (Event.custom "click" click)
         |> Event.toResult
@@ -133,8 +140,13 @@ keydown keys text selectionStart selectionEnd =
 
 
 shortcut : { key : String, ctrl : Bool, shift : Bool } -> String -> Int -> Int -> State -> Result String ( State, Cmd Msg )
-shortcut keys text selectionStart selectionEnd state =
-    render [] state
+shortcut =
+    shortcutWith []
+
+
+shortcutWith : List (Editor.Attribute Msg) -> { key : String, ctrl : Bool, shift : Bool } -> String -> Int -> Int -> State -> Result String ( State, Cmd Msg )
+shortcutWith attributes keys text selectionStart selectionEnd state =
+    render attributes state
         |> textarea
         |> Event.simulate (keydown keys text selectionStart selectionEnd)
         |> Event.toResult
@@ -811,4 +823,151 @@ textTests =
                     |> Event.toResult
                     |> Result.map (\msg -> Editor.update msg state |> Tuple.first |> Editor.value)
                     |> Expect.equal (Ok "a[tekst](https://)")
+        ]
+
+
+
+-- THE TOOLBAR
+
+
+placeholderTool : Editor.Tool
+placeholderTool =
+    Editor.wrapTool { label = "Placeholder", icon = Icon.braces, before = "{{", after = "}}" }
+
+
+orderNumberTool : Editor.Tool
+orderNumberTool =
+    Editor.insertTool { label = "Order number", icon = Icon.hash, text = "{{order.number}}" }
+
+
+toolbarTests : Test
+toolbarTests =
+    let
+        chosen =
+            [ Editor.toolbar
+                [ Editor.separator
+                , Editor.link
+                , Editor.bold
+                , Editor.separator
+                , Editor.separator
+                , placeholderTool
+                , orderNumberTool
+                , Editor.separator
+                ]
+            ]
+    in
+    describe "the toolbar"
+        [ test "the tools that are not chosen are not there" <|
+            \_ ->
+                render chosen (start "")
+                    |> Query.findAll [ Selector.tag "button", Selector.attribute (Attr.attribute "aria-label" "Italic") ]
+                    |> Query.count (Expect.equal 0)
+        , test "the chosen tools, in the order they are given" <|
+            \_ ->
+                render chosen (start "")
+                    |> Query.find [ Selector.attribute (Attr.attribute "aria-label" "Formatting") ]
+                    |> Query.findAll [ Selector.tag "button" ]
+                    |> Expect.all
+                        [ Query.count (Expect.equal 4)
+                        , Query.index 0 >> Query.has [ Selector.attribute (Attr.attribute "aria-label" "Link") ]
+                        , Query.index 1 >> Query.has [ Selector.attribute (Attr.attribute "aria-label" "Bold") ]
+                        , Query.index 2 >> Query.has [ Selector.attribute (Attr.attribute "aria-label" "Placeholder") ]
+                        , Query.index 3 >> Query.has [ Selector.attribute (Attr.attribute "aria-label" "Order number") ]
+                        ]
+        , test "separators only between groups: none at the ends, one for two in a row" <|
+            \_ ->
+                render chosen (start "")
+                    |> Query.findAll [ Selector.class "klar-toolbar__separator" ]
+                    |> Query.count (Expect.equal 1)
+        , test "the default toolbar has two separators" <|
+            \_ ->
+                render [] (start "")
+                    |> Query.findAll [ Selector.class "klar-toolbar__separator" ]
+                    |> Query.count (Expect.equal 2)
+        , test "a custom tool is named by its label, also in its tooltip" <|
+            \_ ->
+                render chosen (start "")
+                    |> Query.find [ Selector.tag "button", Selector.attribute (Attr.attribute "aria-label" "Placeholder") ]
+                    |> Query.has [ Selector.attribute (Attr.attribute "data-tip" "Placeholder") ]
+        , test "a custom tool with no label is named by what it writes" <|
+            \_ ->
+                render
+                    [ Editor.toolbar
+                        [ Editor.wrapTool { label = "", icon = Icon.braces, before = "{{", after = "}}" }
+                        , Editor.insertTool { label = "  ", icon = Icon.hash, text = "{{order.number}}" }
+                        ]
+                    ]
+                    (start "")
+                    |> Query.find [ Selector.attribute (Attr.attribute "aria-label" "Formatting") ]
+                    |> Query.findAll [ Selector.tag "button" ]
+                    |> Expect.all
+                        [ Query.index 0 >> Query.has [ Selector.attribute (Attr.attribute "aria-label" "{{…}}") ]
+                        , Query.index 1 >> Query.has [ Selector.attribute (Attr.attribute "aria-label" "{{order.number}}") ]
+                        ]
+        , test "a wrap tool puts its marks around the selection" <|
+            \_ ->
+                pressedWith chosen "Placeholder" "Dear name," 5 9 (start "Dear name,")
+                    |> value
+                    |> Expect.equal (Just "Dear {{name}},")
+        , test "and takes them off again" <|
+            \_ ->
+                pressedWith chosen "Placeholder" "Dear {{name}}," 7 11 (start "Dear {{name}},")
+                    |> value
+                    |> Expect.equal (Just "Dear name,")
+        , test "an insert tool puts its text in place of the selection" <|
+            \_ ->
+                pressedWith chosen "Order number" "Order 123 is late." 6 9 (start "Order 123 is late.")
+                    |> value
+                    |> Expect.equal (Just "Order {{order.number}} is late.")
+        , test "the change of a custom tool is undone with ctrl z" <|
+            \_ ->
+                pressedWith chosen "Order number" "No. " 4 4 (start "No. ")
+                    |> Result.map Tuple.first
+                    |> Result.andThen (shortcutWith chosen { key = "z", ctrl = True, shift = False } "No. {{order.number}}" 20 20)
+                    |> value
+                    |> Expect.equal (Just "No. ")
+        , test "the line breaks of a custom tool are those of a text area" <|
+            \_ ->
+                pressedWith [ Editor.toolbar [ Editor.insertTool { label = "Lines", icon = Icon.hash, text = "a\u{000D}\nb" } ] ] "Lines" "" 0 0 (start "")
+                    |> value
+                    |> Expect.equal (Just "a\nb")
+        , test "a shortcut works while its tool is in the toolbar" <|
+            \_ ->
+                shortcutWith chosen { key = "b", ctrl = True, shift = False } "a b c" 2 3 (start "a b c")
+                    |> value
+                    |> Expect.equal (Just "a **b** c")
+        , test "and is the browser's when its tool is not" <|
+            \_ ->
+                shortcutWith chosen { key = "i", ctrl = True, shift = False } "a b c" 2 3 (start "a b c")
+                    |> Result.toMaybe
+                    |> Expect.equal Nothing
+        , test "an empty toolbar draws no toolbar and marks the editor" <|
+            \_ ->
+                render [ Editor.toolbar [] ] (start "")
+                    |> Expect.all
+                        [ Query.findAll [ Selector.class "klar-mdeditor__toolbar" ] >> Query.count (Expect.equal 0)
+                        , Query.findAll [ Selector.class "klar-mdeditor--no-toolbar" ] >> Query.count (Expect.equal 1)
+                        , Query.findAll [ Selector.attribute (Attr.attribute "role" "tab") ] >> Query.count (Expect.equal 2)
+                        ]
+        , test "a toolbar of separators only is no toolbar" <|
+            \_ ->
+                render [ Editor.toolbar [ Editor.separator, Editor.separator ] ] (start "")
+                    |> Query.findAll [ Selector.class "klar-mdeditor__toolbar" ]
+                    |> Query.count (Expect.equal 0)
+        , test "without a toolbar, bold has no shortcut" <|
+            \_ ->
+                shortcutWith [ Editor.toolbar [] ] { key = "b", ctrl = True, shift = False } "a b c" 2 3 (start "a b c")
+                    |> Result.toMaybe
+                    |> Expect.equal Nothing
+        , test "the names of the built-in tools are in the language" <|
+            \_ ->
+                render [ Editor.settings (Settings.default |> Settings.withLocale Locale.nb), Editor.toolbar [ Editor.taskList ] ] (start "")
+                    |> Query.find [ Selector.attribute (Attr.attribute "aria-label" "Formatering") ]
+                    |> Query.find [ Selector.tag "button" ]
+                    |> Query.has [ Selector.attribute (Attr.attribute "aria-label" "Oppgaveliste") ]
+        , test "the custom tools are off while the editor is read only" <|
+            \_ ->
+                render (Editor.readOnly True :: chosen) (start "")
+                    |> Query.find [ Selector.tag "button", Selector.attribute (Attr.attribute "aria-label" "Placeholder") ]
+                    |> Query.has [ Selector.disabled True ]
         ]

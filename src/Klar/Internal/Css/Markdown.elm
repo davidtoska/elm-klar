@@ -398,6 +398,15 @@ a.klar-md__placeholder { color: var(--klar-text-link); text-decoration: none; }
   border-end-end-radius: var(--klar-radius);
 }
 
+/* No toolbar (`toolbar []`): where the tabs are hidden too, the bar would hold nothing. */
+@container (min-width: 40em) {
+  .klar-mdeditor--no-toolbar:not(.klar-mdeditor--tabs) .klar-mdeditor__bar { display: none; }
+  .klar-mdeditor--no-toolbar:not(.klar-mdeditor--tabs) .klar-mdeditor__pane--preview { border-start-end-radius: var(--klar-radius); }
+}
+
+.klar-mdeditor--split.klar-mdeditor--no-toolbar .klar-mdeditor__bar { display: none; }
+.klar-mdeditor--split.klar-mdeditor--no-toolbar .klar-mdeditor__pane--preview { border-start-end-radius: var(--klar-radius); }
+
 /* Forced colors (Windows high contrast): the ring and the colors of the frame are gone,
    so focus and an error are drawn with system colors. */
 @media (forced-colors: active) {

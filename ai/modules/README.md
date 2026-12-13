@@ -65,6 +65,7 @@ One file per exposed module, generated from the doc comments by `npm run gen:ai-
 - [Klar.Money](Klar.Money.md): An exact amount of money: a whole number of minor units (øre, cents, yen) together with its currency.
 - [Klar.MoneyInput](Klar.MoneyInput.md): A field for an amount of money in one currency.
 - [Klar.QuantityInput](Klar.QuantityInput.md): A quantity with an application's own unit type, keeping exactly the number text entered until the application explicitly changes it.
+- [Klar.PinInput](Klar.PinInput.md): A one-time code or PIN typed into a row of boxes, one character in each: the six digits of a sign-in code, the code in a verification email, a four-digit PIN.
 ## Choosing
 
 - [Klar.Select](Klar.Select.md): A single select with a search box, for lists from a handful to many thousands of options.
@@ -153,6 +154,8 @@ One file per exposed module, generated from the doc comments by `npm run gen:ai-
 - [Klar.Chart](Klar.Chart.md): Line, bar, combo, scatter, heat map, donut, gauge, meter and sparkline charts, drawn without any chart or SVG package.
 - [Klar.Timeline](Klar.Timeline.md): A vertical history of events: an audit trail, an order log, an activity feed.
 - [Klar.Avatar](Klar.Avatar.md): Avatars: a person, an organization or a system shown as a small badge with initials, a picture or an icon.
+- [Klar.Indicator](Klar.Indicator.md): A small count or dot pinned to a corner of another element: unread messages on a bell, new items on a navigation entry, a change on an avatar.
+- [Klar.ShowMore](Klar.ShowMore.md): Long content cut to a few lines, with a "Show more" button that shows the rest in place: a long product description, the body of a comment, the notes on an order.
 - [Klar.JsonViewer](Klar.JsonViewer.md): A collapsible tree for looking at JSON: an API response, a stored document, a request body.
 ## Rules and filters
 

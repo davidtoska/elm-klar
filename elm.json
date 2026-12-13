@@ -66,7 +66,8 @@
             "Klar.MaskedInput",
             "Klar.Money",
             "Klar.MoneyInput",
-            "Klar.QuantityInput"
+            "Klar.QuantityInput",
+            "Klar.PinInput"
         ],
         "Choosing": [
             "Klar.Select",
@@ -155,6 +156,8 @@
             "Klar.Chart",
             "Klar.Timeline",
             "Klar.Avatar",
+            "Klar.Indicator",
+            "Klar.ShowMore",
             "Klar.JsonViewer"
         ],
         "Rules and filters": [

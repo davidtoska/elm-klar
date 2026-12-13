@@ -4,7 +4,7 @@ A text area for Markdown with a toolbar and a live preview: the editor of a note
 
 Import: `import Klar.MarkdownEditor as MarkdownEditor` | Group: Text and change
 
-Types: `Msg`, `State`, `Attribute`
+Types: `Msg`, `Tool`, `State`, `Attribute`
 
 ## Signatures
 
@@ -46,6 +46,22 @@ sideBySide : Attribute msg
 preview : List (Markdown.Attribute msg) -> Attribute msg
 syntaxHelp : Attribute msg
 settings : Settings.Settings -> Attribute msg
+
+-- Toolbar
+type Tool  -- opaque: no constructors are exposed
+toolbar : List Tool -> Attribute msg
+bold : Tool
+italic : Tool
+code : Tool
+link : Tool
+heading : Tool
+quote : Tool
+bulletList : Tool
+numberedList : Tool
+taskList : Tool
+separator : Tool
+wrapTool : { label : String, icon : Icon.Icon, before : String, after : String } -> Tool
+insertTool : { label : String, icon : Icon.Icon, text : String } -> Tool
 ```
 
 ## Documentation
@@ -103,11 +119,13 @@ is as wide as its content (a flex item without a width, an inline block, a table
 cell) it falls back to a minimum of 16em. Give such a place a width.
 
 **The toolbar** has bold, italic, code, link, heading, quote, bullet list, numbered
-list and task list. They act on the selection, or on the lines it touches, and give
+list and task list, unless you choose the tools with `toolbar` (see
+[the toolbar](#toolbar)). They act on the selection, or on the lines it touches, and give
 the selection back: the text that was selected stays selected, so a button pressed
 twice undoes itself. Bold, italic and link also have the keyboard shortcuts
 `Ctrl B`, `Ctrl I` and `Ctrl K` (`Cmd` on a Mac), on every keyboard layout (on one
-that does not write Latin letters the physical key counts). Those, and `Ctrl Z`, `Ctrl Y` and
+that does not write Latin letters the physical key counts), while their tool is in the
+toolbar. Those, and `Ctrl Z`, `Ctrl Y` and
 `Ctrl Shift Z` while the text is exactly what the last button left (see below), are
 the only keys the text area takes over; every other key is the browser's. A key the
 text area takes over goes no further: when the application has a shortcut of its own on
@@ -435,3 +453,182 @@ settings : Settings.Settings -> Attribute msg
 The settings of the application (`Klar.Settings`), which give the language of the built-in text: the buttons, the tabs, the preview, the count
 and the error of the limit. Default `Locale.default`, which is English. Texts you
 give yourself are shown as they are.
+
+## Toolbar
+
+The toolbar is yours to choose: which tools, in what order, and where the separators
+go. Without `toolbar` the editor has all the built-in tools (`toolbar` lists them).
+An editor for the messages of an order, with two tools of the application:
+
+    MarkdownEditor.toolbar
+        [ MarkdownEditor.bold
+        , MarkdownEditor.italic
+        , MarkdownEditor.link
+        , MarkdownEditor.separator
+        , MarkdownEditor.bulletList
+        , MarkdownEditor.separator
+        , MarkdownEditor.insertTool { label = "Customer name", icon = Icon.user, text = "{{customer.name}}" }
+        , MarkdownEditor.wrapTool { label = "Placeholder", icon = Icon.braces, before = "{{", after = "}}" }
+        ]
+
+A tool of your own is data, not a function: `wrapTool` puts two strings around the
+selection (and takes them off again, as bold does), `insertTool` puts a text in place
+of the selection. Both are undone with `Ctrl Z` like the built-in tools. Every tool is
+an icon button with a name for screen readers and a tooltip: the built-in tools name
+themselves in the language of `settings`, yours bring their `label`. The buttons are
+reached with Tab, one after the other, as in [Klar.Toolbar](Klar.Toolbar.md).
+
+### `Tool`
+
+```elm
+type Tool  -- opaque: no constructors are exposed
+```
+
+A button of the toolbar, or a `separator` between groups of them. Make them with
+the functions below and give a list to `toolbar`. The set of built-in tools may grow.
+
+### `toolbar`
+
+```elm
+toolbar : List Tool -> Attribute msg
+```
+
+The tools of the toolbar, in this order. A `separator` starts a new group; one at
+the start or the end, or two in a row, draw nothing. `toolbar []` leaves the toolbar
+out: on a narrow editor the tabs "Write" and "Preview" are still there, on a wide one
+the bar goes away. A built-in tool with a keyboard shortcut (`bold`, `italic`, `link`)
+has its shortcut only while it is in the toolbar, so the keys of an editor without
+bold are the browser's. Default: all the built-in tools, as
+
+    MarkdownEditor.toolbar
+        [ MarkdownEditor.bold
+        , MarkdownEditor.italic
+        , MarkdownEditor.code
+        , MarkdownEditor.link
+        , MarkdownEditor.separator
+        , MarkdownEditor.heading
+        , MarkdownEditor.quote
+        , MarkdownEditor.separator
+        , MarkdownEditor.bulletList
+        , MarkdownEditor.numberedList
+        , MarkdownEditor.taskList
+        ]
+
+### `bold`
+
+```elm
+bold : Tool
+```
+
+Bold, `**text**`, also with `Ctrl B` (`Cmd B` on a Mac). Pressed again on the
+bold text, it takes the marks off.
+
+### `italic`
+
+```elm
+italic : Tool
+```
+
+Italic, `*text*`, also with `Ctrl I` (`Cmd I`). A toggle, like `bold`.
+
+### `code`
+
+```elm
+code : Tool
+```
+
+Code in a line, `` `text` ``. A toggle, like `bold`.
+
+### `link`
+
+```elm
+link : Tool
+```
+
+A link, `[text](https://)`, also with `Ctrl K` (`Cmd K`). The selected words
+become the words of the link and the address is selected, to be typed over; a
+selected address becomes the address. On a whole link that is selected it takes the
+link out and leaves its words.
+
+### `heading`
+
+```elm
+heading : Tool
+```
+
+A heading on the lines of the selection: `##`, then `###`, `####` and none again.
+
+### `quote`
+
+```elm
+quote : Tool
+```
+
+A quote, `>` in front of the lines of the selection. A toggle.
+
+### `bulletList`
+
+```elm
+bulletList : Tool
+```
+
+A bulleted list, `-` in front of the lines of the selection. A toggle; it takes
+the place of another kind of list marker.
+
+### `numberedList`
+
+```elm
+numberedList : Tool
+```
+
+A numbered list, `1.`, `2.` ... in front of the lines of the selection. A toggle.
+
+### `taskList`
+
+```elm
+taskList : Tool
+```
+
+A task list, `- [ ]` in front of the lines of the selection. A toggle.
+
+### `separator`
+
+```elm
+separator : Tool
+```
+
+A line between two groups of tools.
+
+### `wrapTool`
+
+```elm
+wrapTool : { label : String, icon : Icon.Icon, before : String, after : String } -> Tool
+```
+
+A tool of your own that puts `before` and `after` around the selection: a template
+variable, a shortcode, a mark of a Markdown dialect the built-in tools do not know.
+Pressed again on the same text, it takes them off, as `bold` does; at a caret it puts
+in the empty pair with the caret between. Unlike `bold` the pair goes around the whole
+selection, also over several lines. With one side empty (`before = "@", after = ""`)
+it is a toggle only for a mark inside the selection: an `@` the user typed in front of
+the caret is left alone, and a new one goes in.
+
+The `label` is required: it is the name of the button for screen readers and its
+tooltip, in the language of the page. An empty label is replaced by the marks
+(`{{…}}`), so the button is never without a name, but that name says little.
+
+    MarkdownEditor.wrapTool { label = "Placeholder", icon = Icon.braces, before = "{{", after = "}}" }
+
+### `insertTool`
+
+```elm
+insertTool : { label : String, icon : Icon.Icon, text : String } -> Tool
+```
+
+A tool of your own that puts a text in place of the selection, as pasting it
+would, with the caret after it: a template variable, a signature, a block to fill in.
+The `label` is required: it is the name of the button for screen readers and its
+tooltip. An empty label is replaced by the text (its first 40 characters), so the
+button is never without a name.
+
+    MarkdownEditor.insertTool { label = "Order number", icon = Icon.hash, text = "{{order.number}}" }

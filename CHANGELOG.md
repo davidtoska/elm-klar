@@ -29,7 +29,15 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   right-to-left page the arrow keys follow the screen.
 - Exact money: Money, MoneyInput and Budget.
 - Text and change: Markdown, MarkdownEditor, Diff, Compare, AuditLog,
-  ConflictResolver, CodeBlock and CommentThread.
+  ConflictResolver, CodeBlock and CommentThread. MarkdownEditor's toolbar is
+  chosen with `toolbar` (built-in tools, `separator`, the application's own
+  `wrapTool` and `insertTool`); Ctrl B/I/K follow the tools shown.
+- `Klar.PinInput`: one-time codes and PINs in a row of boxes, with paste of a whole
+  code, `one-time-code` autofill, masked PINs and letters.
+- `Klar.Indicator`: a count or dot on the corner of an icon button, avatar or nav
+  item, with text for screen readers.
+- `Klar.ShowMore`: long content cut to a number of lines or a height, with a
+  "Show more" button only when it overflows.
 - Charts: line, bar, combo, scatter, heat map, donut and sparkline; a time axis,
   keyboard walking of points, series told apart by marker shape, and lines of many
   thousand points drawn from buckets that keep every peak; the hidden data table reaches

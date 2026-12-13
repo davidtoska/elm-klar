@@ -43,6 +43,7 @@ type alias Model =
     , narrow : MarkdownEditor.State
     , errored : MarkdownEditor.State
     , locked : MarkdownEditor.State
+    , templated : MarkdownEditor.State
     , cited : Maybe String
     }
 
@@ -57,6 +58,7 @@ type Msg
     | NarrowMsg MarkdownEditor.Msg
     | ErroredMsg MarkdownEditor.Msg
     | LockedMsg MarkdownEditor.Msg
+    | TemplatedMsg MarkdownEditor.Msg
     | LoadSample
     | ClearEditors
     | ScrollTo String
@@ -75,6 +77,7 @@ init =
       , narrow = MarkdownEditor.init "md-narrow" |> MarkdownEditor.setValue Sample.note
       , errored = MarkdownEditor.init "md-error"
       , locked = MarkdownEditor.init "md-locked" |> MarkdownEditor.setValue Sample.note
+      , templated = MarkdownEditor.init "md-templated" |> MarkdownEditor.setValue "Hello {{customer.name}},\n\nyour order **{{order.number}}** is on its way."
       , cited = Nothing
       }
     , Cmd.none
@@ -123,6 +126,13 @@ update msg model =
                     MarkdownEditor.update inner model.narrow
             in
             ( { model | narrow = narrow }, Cmd.map NarrowMsg cmd )
+
+        TemplatedMsg inner ->
+            let
+                ( templated, cmd ) =
+                    MarkdownEditor.update inner model.templated
+            in
+            ( { model | templated = templated }, Cmd.map TemplatedMsg cmd )
 
         ErroredMsg inner ->
             let
@@ -540,6 +550,42 @@ editorSection playground locale model =
                     )
                     model.errored
                 ]
+            )
+        , Doc.configuredExample playground
+            [ "MarkdownEditor" ]
+            { title = "Your own toolbar"
+            , description = Just "The application chooses the tools and their order. Two of these are its own: one inserts a template variable, one puts {{ }} around the selection and takes it off again. Ctrl I does nothing here, because italic is not in the toolbar; Ctrl Z undoes the tools."
+            , code = Just """MarkdownEditor.view MessageMsg
+    [ MarkdownEditor.label "Message to the customer"
+    , MarkdownEditor.toolbar
+        [ MarkdownEditor.bold
+        , MarkdownEditor.link
+        , MarkdownEditor.separator
+        , MarkdownEditor.bulletList
+        , MarkdownEditor.separator
+        , MarkdownEditor.insertTool { label = "Customer name", icon = Icon.user, text = "{{customer.name}}" }
+        , MarkdownEditor.insertTool { label = "Order number", icon = Icon.hash, text = "{{order.number}}" }
+        , MarkdownEditor.wrapTool { label = "Placeholder", icon = Icon.braces, before = "{{", after = "}}" }
+        ]
+    ]
+    model.message"""
+            }
+            (MarkdownEditor.view TemplatedMsg
+                [ MarkdownEditor.label "Message to the customer"
+                , MarkdownEditor.rows 6
+                , MarkdownEditor.settings (Settings.default |> Settings.withLocale locale)
+                , MarkdownEditor.toolbar
+                    [ MarkdownEditor.bold
+                    , MarkdownEditor.link
+                    , MarkdownEditor.separator
+                    , MarkdownEditor.bulletList
+                    , MarkdownEditor.separator
+                    , MarkdownEditor.insertTool { label = "Customer name", icon = Icon.user, text = "{{customer.name}}" }
+                    , MarkdownEditor.insertTool { label = "Order number", icon = Icon.hash, text = "{{order.number}}" }
+                    , MarkdownEditor.wrapTool { label = "Placeholder", icon = Icon.braces, before = "{{", after = "}}" }
+                    ]
+                ]
+                model.templated
             )
         ]
 

@@ -335,7 +335,8 @@
       "related": [
         "Klar.PageHeader",
         "Klar.Kbd",
-        "Klar.Link"
+        "Klar.Link",
+        "Klar.Search"
       ],
       "keywords": [
         "text",
@@ -2033,6 +2034,52 @@
         "number"
       ],
       "reference": "ai/modules/Klar.QuantityInput.md"
+    },
+    {
+      "name": "Klar.PinInput",
+      "import": "import Klar.PinInput as PinInput",
+      "group": "Inputs",
+      "purpose": "A one-time code or PIN typed into a row of boxes, one character in each: the six digits of a sign-in code, the code in a verification email, a four-digit PIN.",
+      "whenToUse": "a short code of a fixed length that the user copies from somewhere else (a text message, an email, an authenticator app) or knows by heart (a PIN).",
+      "whenNot": "the value is a password (`Klar.PasswordInput`), an identifier with groups and a check digit (`Klar.MaskedInput`) or free text (`Klar.TextInput`).",
+      "state": [
+        "State"
+      ],
+      "msg": [
+        "Msg"
+      ],
+      "ids": [],
+      "stateful": true,
+      "quickPath": [
+        "init",
+        "update",
+        "view",
+        "value"
+      ],
+      "mainFunctions": [
+        "view",
+        "init",
+        "update",
+        "digits",
+        "alphanumeric",
+        "setKind",
+        "setLength",
+        "value"
+      ],
+      "related": [
+        "Klar.Theme"
+      ],
+      "keywords": [
+        "pin input",
+        "pininput",
+        "inputs",
+        "typed",
+        "boxes",
+        "character",
+        "digits",
+        "verification"
+      ],
+      "reference": "ai/modules/Klar.PinInput.md"
     },
     {
       "name": "Klar.Select",
@@ -4539,10 +4586,13 @@
         "value",
         "setValue",
         "focus",
-        "update"
+        "update",
+        "bold",
+        "italic"
       ],
       "related": [
-        "Klar.Markdown"
+        "Klar.Markdown",
+        "Klar.Toolbar"
       ],
       "keywords": [
         "markdown editor",
@@ -5069,6 +5119,83 @@
         "shown"
       ],
       "reference": "ai/modules/Klar.Avatar.md"
+    },
+    {
+      "name": "Klar.Indicator",
+      "import": "import Klar.Indicator as Indicator",
+      "group": "Data display",
+      "purpose": "A small count or dot pinned to a corner of another element: unread messages on a bell, new items on a navigation entry, a change on an avatar.",
+      "whenToUse": "a count or a \"something new\" mark belongs to an element and sits on its corner, such as unread notifications on an icon button.",
+      "whenNot": "the count or state stands on its own in a row of text or a table cell (use `Klar.Badge.count` or `Klar.Badge.status`), or the dot is a person's presence (use `Klar.Avatar.status`).",
+      "state": [],
+      "msg": [],
+      "ids": [],
+      "stateful": false,
+      "quickPath": [],
+      "mainFunctions": [
+        "count",
+        "dot"
+      ],
+      "related": [
+        "Klar.Badge",
+        "Klar.Locale",
+        "Klar.Toast",
+        "Klar.Tooltip"
+      ],
+      "keywords": [
+        "indicator",
+        "data display",
+        "small",
+        "count",
+        "pinned",
+        "corner",
+        "another"
+      ],
+      "reference": "ai/modules/Klar.Indicator.md"
+    },
+    {
+      "name": "Klar.ShowMore",
+      "import": "import Klar.ShowMore as ShowMore",
+      "group": "Data display",
+      "purpose": "Long content cut to a few lines, with a \"Show more\" button that shows the rest in place: a long product description, the body of a comment, the notes on an order.",
+      "whenToUse": "one block of long text or content should take little room until the user asks for the rest.",
+      "whenNot": "the content is several sections with headings of their own (use `Klar.Accordion`), or a single line that may be cut with an ellipsis (use `Klar.Text.truncated`).",
+      "state": [
+        "State"
+      ],
+      "msg": [
+        "Msg"
+      ],
+      "ids": [],
+      "stateful": true,
+      "quickPath": [
+        "init",
+        "update",
+        "view",
+        "measure"
+      ],
+      "mainFunctions": [
+        "view",
+        "init",
+        "update",
+        "measure",
+        "isExpanded",
+        "setExpanded"
+      ],
+      "related": [
+        "Klar.Locale"
+      ],
+      "keywords": [
+        "show more",
+        "showmore",
+        "data display",
+        "content",
+        "lines",
+        "button",
+        "place",
+        "product"
+      ],
+      "reference": "ai/modules/Klar.ShowMore.md"
     },
     {
       "name": "Klar.JsonViewer",

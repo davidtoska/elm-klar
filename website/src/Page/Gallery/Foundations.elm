@@ -248,6 +248,7 @@ typography playground locale =
         "The system font (Segoe UI on Windows) at 13px, for dense interfaces. Digits in counters, pagination and charts are tabular, so numbers line up."
         [ headings playground
         , inlineText playground locale
+        , highlightedMatches playground
         , codeAndKeys playground
         ]
 
@@ -331,6 +332,29 @@ inlineText playground locale =
                 [ Text.figure (Format.int locale (List.length Sample.orders))
                 , Text.muted "orders in total"
                 ]
+            ]
+        )
+
+
+highlightedMatches : Config.Config -> Html Msg
+highlightedMatches playground =
+    Doc.example
+        { title = "Search matches in text"
+        , description = Just "Search.highlight marks the parts of a text that a query matched, the same way Klar's own search matches: case and accents ignored, word starts first, every word of the query marked. Put the parts in Text.paragraphWith for a block, or in a span of your own inline. An empty query gives the plain text."
+        , code = Just """Layout.stack [ Layout.gap 2 ]
+    [ Text.paragraphWith
+        (Search.highlight "tromso pallet"
+            "Pallet racking for the Tromsø warehouse, delivered in two parts."
+        )
+    , Html.span [] (Search.highlight "cafe" "Café Oslo, order 1042")
+    ]"""
+        }
+        (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
+            [ Text.paragraphWith
+                (Search.highlight "tromso pallet"
+                    "Pallet racking for the Tromsø warehouse, delivered in two parts."
+                )
+            , Html.span [] (Search.highlight "cafe" "Café Oslo, order 1042")
             ]
         )
 

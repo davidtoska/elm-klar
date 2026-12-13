@@ -80,6 +80,21 @@ to each other (in a `Layout.stack`, say) end up on one line: put them in
 Every function takes its text as a `String` (`paragraphWith` takes a list of HTML) and no attributes. When you need an id or an
 event handler, wrap the result in an element of your own.
 
+**Search matches.** To mark the part of a text that matched a search (a result
+row, a table cell, a description), use `Search.highlight` from
+[Klar.Search](Klar.Search.md): it gives the text as a list of plain parts and `<mark>`
+parts, matched the way Klar's own search matches (case and accents ignored, word
+starts first, every word of the query marked), and an empty query gives the plain
+text. Put the list in `paragraphWith` for a block, or in an element of your own
+inline:
+
+    import Html
+    import Klar.Search as Search
+
+    Text.paragraphWith (Search.highlight query product.description)
+
+    Html.span [] (Search.highlight query product.name)
+
 ## Headings
 
 ### `title`

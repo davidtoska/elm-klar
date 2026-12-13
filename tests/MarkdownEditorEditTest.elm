@@ -24,6 +24,7 @@ suite =
         , heading
         , quote
         , lists
+        , wrapAndInsert
         , selections
         , properties
         ]
@@ -300,6 +301,54 @@ selections =
 
 
 
+-- THE TOOLS OF AN APPLICATION
+
+
+wrapAndInsert : Test
+wrapAndInsert =
+    describe "wrap and insert"
+        [ changes (Wrap "{{" "}}") "Dear ⟦name⟧," "Dear {{⟦name⟧}},"
+        , changes (Wrap "{{" "}}") "Dear {{⟦name⟧}}," "Dear ⟦name⟧,"
+        , changes (Wrap "{{" "}}") "Dear ⟦{{name}}⟧," "Dear ⟦name⟧,"
+        , changes (Wrap "{{" "}}") "Dear ‸," "Dear {{‸}},"
+        , changes (Wrap "{{" "}}") "Dear {{‸}}," "Dear ‸,"
+        , changes (Wrap "{{" "}}") "a ⟦ b ⟧ c" "a  {{⟦b⟧}}  c"
+        , changes (Wrap "{{" "}}") "⟦ ⟧" "⟦ ⟧"
+        , changes (Wrap "{{" "}}") "⟦a\nb⟧" "{{⟦a\nb⟧}}"
+        , changes (Wrap "{{" "}}") "⟦{{}}⟧" "‸"
+        , changes (Wrap "<mark>" "</mark>") "a ⟦b⟧ c" "a <mark>⟦b⟧</mark> c"
+        , changes (Wrap "<mark>" "</mark>") "a <mark>⟦b⟧</mark> c" "a ⟦b⟧ c"
+        , changes (Wrap "==" "==") "😀 ⟦ab⟧" "😀 ==⟦ab⟧=="
+        , changes (Wrap ":" "") "a ⟦b⟧" "a :⟦b⟧"
+        , changes (Wrap ":" "") "a :⟦b⟧" "a ::⟦b⟧"
+        , changes (Wrap ":" "") "a ⟦:b⟧" "a ⟦b⟧"
+        , changes (Wrap "@" "") "user@‸" "user@@‸"
+        , changes (Wrap "" ";") "‸;" "‸;;"
+        , changes (Wrap "" "") "a ⟦b⟧" "a ⟦b⟧"
+        , changes (Insert "{{order.number}}") "No. ‸." "No. {{order.number}}‸."
+        , changes (Insert "{{order.number}}") "No. ⟦123⟧." "No. {{order.number}}‸."
+        , changes (Insert "- [ ] Check\n") "‸" "- [ ] Check\n‸"
+        , changes (Insert "😀") "a‸b" "a😀‸b"
+        , changes (Insert "") "x ⟦y⟧" "x ⟦y⟧"
+        , test "an insert at a caret inside an emoji goes in front of it" <|
+            \_ ->
+                Edit.apply placeholders (Insert "x") { text = "😀", selection = { start = 1, end = 1 } }
+                    |> show
+                    |> Expect.equal "x‸😀"
+        , test "marks taken out between two halves of a character: the selection covers the character" <|
+            \_ ->
+                Edit.apply placeholders (Wrap "==" "==") { text = "\u{D83D}==\u{DE00}==", selection = { start = 3, end = 4 } }
+                    |> show
+                    |> Expect.equal "⟦😀⟧"
+        , test "a wrap on a selection out of range does not fail" <|
+            \_ ->
+                Edit.apply placeholders (Wrap "{{" "}}") { text = "ab", selection = { start = 9, end = 99 } }
+                    |> show
+                    |> Expect.equal "ab{{‸}}"
+        ]
+
+
+
 -- PROPERTIES
 
 
@@ -393,6 +442,8 @@ properties =
         , caretRoundTrip
         , selectionRoundTrip
         , markedTextKept
+        , wrapTwiceIsOnce
+        , wrapSelectionStaysInside
         ]
 
 
@@ -513,6 +564,44 @@ markedTextKept =
         )
 
 
+{-| Pairs of marks an application might wrap with, none of them in `plainText`.
+-}
+wrapPairs : List Action
+wrapPairs =
+    [ Wrap "{{" "}}", Wrap "<mark>" "</mark>", Wrap "==" "==", Wrap ":" "" ]
+
+
+wrapTwiceIsOnce : Test
+wrapTwiceIsOnce =
+    -- a pair with an empty side is not a toggle next to the caret or the selection
+    describe "a wrap applied twice leaves the text as it was"
+        (List.map
+            (\action ->
+                fuzzWith { runs = 300, distribution = Test.noDistribution } (edits plainText) (actionName action) <|
+                    \edit ->
+                        Edit.apply placeholders action edit
+                            |> Edit.apply placeholders action
+                            |> .text
+                            |> Expect.equal edit.text
+            )
+            (List.filter (\action -> action /= Wrap ":" "") wrapPairs)
+        )
+
+
+wrapSelectionStaysInside : Test
+wrapSelectionStaysInside =
+    describe "after a wrap or an insert the selection stays inside the text"
+        (List.map
+            (\action ->
+                fuzzWith { runs = 300, distribution = Test.noDistribution } (edits halvesText) (actionName action) <|
+                    \edit ->
+                        Edit.apply placeholders action edit
+                            |> validSelection
+            )
+            (Insert "{{x}}" :: Insert "😀" :: wrapPairs)
+        )
+
+
 {-| The text whose words an action keeps: all of it, except for `Link` on a selection
 that is a whole link, which takes the link out together with its address.
 -}
@@ -575,3 +664,9 @@ actionName action =
 
         TaskList ->
             "task list"
+
+        Wrap open close ->
+            "wrap " ++ open ++ " " ++ close
+
+        Insert text ->
+            "insert " ++ text
