@@ -26,6 +26,7 @@ import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
+import Klar.Internal.Quantity as Quantity
 import Klar.Locale as Locale exposing (Locale)
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.MaskedInput as MaskedInput
@@ -33,6 +34,7 @@ import Klar.Money as Money exposing (Currency, Money)
 import Klar.MoneyInput as MoneyInput
 import Klar.MultiSelect as MultiSelect
 import Klar.NumberInput as NumberInput
+import Klar.QuantityInput as QuantityInput
 import Klar.Radio as Radio
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
@@ -142,6 +144,7 @@ type Msg
     | PeriodMsg String DateRangePicker.Msg
     | MoneyMsg String MoneyInput.Msg
     | MaskedMsg String MaskedInput.Msg
+    | QuantityMsg String Locale QuantityInput.Msg
     | MarkdownMsg String MarkdownEditor.Msg
     | Picked String String
     | Slid String Float
@@ -289,6 +292,7 @@ type Raw
     | RDateTime (Maybe ( Date, Int ))
     | RMoney (Maybe Money)
     | RMasked (Maybe String)
+    | RQuantity (Maybe Float) (Maybe String)
 
 
 type Slot
@@ -308,6 +312,15 @@ type Slot
     | SMoney MoneyInput.State
     | SMasked MaskedInput.State
     | SMarkdown MarkdownEditor.State
+    | SQuantity QuantitySlot
+
+
+{-| A quantity and the language its text was last typed in. `Nothing`: the text
+was written by the form from a number (`set`, `revert`), as `writtenAmount`
+writes it, and is shown in the language of the view until the user types.
+-}
+type alias QuantitySlot =
+    { state : Quantity.State, locale : Maybe Locale }
 
 
 {-| What the form knows about one field without knowing its types.
@@ -992,6 +1005,65 @@ masked mask label =
     Spec { spec | limits = { limits | mask = Just mask } }
 
 
+{-| An amount with a unit of the application's own type, drawn by
+`quantityInput`. Empty is `Nothing`. The number is read in the language it was
+typed in; text that is no number, a number without a unit and a unit that `ids`
+does not read are the field's problems, in the control's own words.
+-}
+quantity : Ids id -> String -> Spec (Maybe { amount : Float, unit : id }) (Maybe { amount : Float, unit : id })
+quantity ids label =
+    let
+        (Spec spec) =
+            makeRefusing (\locale -> Locale.pick locale { nb = "Må være et tall", en = "Must be a number" })
+                label
+                Nothing
+                (\value -> RQuantity (Maybe.map .amount value) (Maybe.map (.unit >> Ids.toKey ids) value))
+                (\raw ->
+                    case raw of
+                        RQuantity (Just amount) (Just key) ->
+                            Just (Ids.fromKey ids key |> Maybe.map (\unit -> { amount = amount, unit = unit }))
+
+                        RQuantity _ _ ->
+                            Just Nothing
+
+                        RUnreadable ->
+                            Just Nothing
+
+                        _ ->
+                            Nothing
+                )
+                (\_ value -> Ok value)
+
+        unitProblem locale raw =
+            case raw of
+                RQuantity (Just _) Nothing ->
+                    Just (Quantity.chooseUnitText locale)
+
+                RQuantity (Just _) (Just key) ->
+                    case Ids.fromKey ids key of
+                        Nothing ->
+                            Just (Quantity.unavailableUnitText locale)
+
+                        Just _ ->
+                            Nothing
+
+                _ ->
+                    Nothing
+    in
+    Spec
+        { spec
+            | read =
+                \key locale data ->
+                    case lookup key data |> Maybe.andThen (unitProblem locale) of
+                        Just message ->
+                            -- the summary and the focus lead to the unit select
+                            Err [ { field = key, target = key ++ "-unit", label = label, message = message } ]
+
+                        Nothing ->
+                            spec.read key locale data
+        }
+
+
 {-| The conditions of a rule, edited in a rule builder.
 
     Fm.conditions "Conditions" priceFields |> Fm.required
@@ -1202,6 +1274,14 @@ controlProblem locale slot =
 
         SMasked state ->
             MaskedInput.problem [ MaskedInput.settings (Settings.default |> Settings.withLocale locale) ] (MaskedInput.touch state)
+
+        SQuantity held ->
+            case Quantity.amountIn { reading = Maybe.withDefault Locale.en held.locale, words = locale } held.state of
+                Err message ->
+                    Just message
+
+                Ok _ ->
+                    Nothing
 
         _ ->
             Nothing
@@ -1800,6 +1880,9 @@ newSlot def =
         RMasked _ ->
             SMasked (MaskedInput.init def.key (Maybe.withDefault MaskedInput.phone def.limits.mask))
 
+        RQuantity _ _ ->
+            SQuantity { state = Quantity.init def.key, locale = Nothing }
+
 
 {-| The slots of a list of fields, with the empty rows a group starts with.
 -}
@@ -1950,6 +2033,15 @@ rawOf slot =
             else
                 RUnreadable
 
+        SQuantity held ->
+            -- read in the language it was typed in; text the form wrote is `String.fromFloat`'s
+            case Quantity.amount (Maybe.withDefault Locale.en held.locale) held.state of
+                Ok amount ->
+                    RQuantity amount (Quantity.unitKey held.state)
+
+                Err _ ->
+                    RUnreadable
+
 
 putRaw : Raw -> Slot -> Slot
 putRaw raw slot =
@@ -1999,8 +2091,39 @@ putRaw raw slot =
         ( RMasked value, SMasked state ) ->
             SMasked (MaskedInput.setValue value state)
 
+        ( RQuantity amount key, SQuantity held ) ->
+            SQuantity
+                { state = held.state |> Quantity.setText (Maybe.map writtenAmount amount |> Maybe.withDefault "") |> Quantity.setUnitKey key
+                , locale = Nothing
+                }
+
         _ ->
             slot
+
+
+{-| An amount as the form writes it into a quantity's text: English separators,
+no grouping and no exponent (`1e21` is written out), shown in the view's
+language by `shownQuantity`.
+-}
+writtenAmount : Float -> String
+writtenAmount amount =
+    Format.decimalUpTo Locale.en 20 amount
+        |> String.replace (Locale.thousandSeparator Locale.en) ""
+        |> String.replace "−" "-"
+
+
+{-| The state a quantity is shown and edited with in a language: text the form
+wrote from a number gets the language's decimal separator; typed text is kept
+exactly as it was typed.
+-}
+shownQuantity : Locale -> QuantitySlot -> Quantity.State
+shownQuantity locale slot =
+    case slot.locale of
+        Nothing ->
+            Quantity.setText (String.replace "." (Locale.decimalSeparator locale) (Quantity.rawText slot.state)) slot.state
+
+        Just _ ->
+            slot.state
 
 
 
@@ -2559,6 +2682,32 @@ updateReady declared msg ((State data) as current) =
                 _ ->
                     ( current, Cmd.none )
 
+        QuantityMsg key locale inner ->
+            case Dict.get key data.slots of
+                Just ((SQuantity before) as old) ->
+                    let
+                        shown =
+                            shownQuantity locale before
+
+                        ( after, _ ) =
+                            QuantityInput.update inner shown
+
+                        -- The text is read in the language it was typed in: a unit
+                        -- pick or a blur after a language switch leaves it as it was.
+                        typedIn =
+                            if before.locale == Nothing || Quantity.rawText after /= Quantity.rawText shown then
+                                Just locale
+
+                            else
+                                before.locale
+                    in
+                    ( moved key old (SQuantity { state = after, locale = typedIn }) current |> touchIf (Quantity.isTouched after) key
+                    , Cmd.none
+                    )
+
+                _ ->
+                    ( current, Cmd.none )
+
         Picked key value ->
             case Dict.get key data.slots of
                 Just ((SSelect before) as old) ->
@@ -2640,6 +2789,9 @@ touchedBy slot key touched =
             touched
 
         SMasked _ ->
+            touched
+
+        SQuantity _ ->
             touched
 
         _ ->
@@ -3270,6 +3422,9 @@ isBlank raw =
 
         RMasked value ->
             value == Nothing
+
+        RQuantity amount _ ->
+            amount == Nothing
 
 
 {-| Where the focus goes for a problem: the target the rule named, or the way
@@ -4482,6 +4637,39 @@ maskedInput ((View view) as bound) field attributes =
 
         _ ->
             mismatch bound field "an identifier"
+
+
+quantityInput : View msg -> Field (Maybe { amount : Float, unit : id }) -> List (QuantityInput.Unit id) -> List (QuantityInput.Attribute msg) -> Html msg
+quantityInput ((View view) as bound) ((Field field) as handle) units attributes =
+    let
+        unitKey id =
+            case field.toRaw (Just { amount = 0, unit = id }) of
+                RQuantity _ (Just key) ->
+                    key
+
+                _ ->
+                    ""
+    in
+    case fieldDef bound handle of
+        Just ( def, SQuantity held ) ->
+            QuantityInput.view (\inner -> view.toMsg (QuantityMsg def.key view.locale inner))
+                (attributes
+                    ++ declaredAttributes def QuantityInput.hint QuantityInput.required
+                    ++ locking bound QuantityInput.readOnly
+                    ++ [ QuantityInput.settings (Settings.withLocale view.locale Settings.default)
+                       , QuantityInput.label def.label
+                       , QuantityInput.errorMaybe (problemOf bound def)
+                       ]
+                )
+                { ids = Ids.make { toKey = identity, fromKey = Just }
+                , units = List.map (Quantity.mapUnit unitKey) units
+                }
+                -- Drawn untouched: the control then shows the form's problem, never its
+                -- own, so the field and the summary say the same.
+                (Quantity.setUntouched (shownQuantity view.locale held))
+
+        _ ->
+            mismatch bound handle "a quantity"
 
 
 {-| The button that adds a row to a group, with the group's problem under it

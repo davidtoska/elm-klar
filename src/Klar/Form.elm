@@ -6,7 +6,7 @@ module Klar.Form exposing
     , problems, hasProblems, outside, problem, problemInRow, rejected, reveal, focus, domId, goToProblem
     , currentStep, attempted, advance, back, goTo
     , edit, left, problemText
-    , bind, textInput, textArea, markdownEditor, numberInput, select, multiSelect, radio, segmented, slider, switch, checkbox, datePicker, timePicker, dateTimePicker, dateRangePicker, moneyInput, maskedInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, moveRowUp, moveRowDown, stepper, stepBody, summary
+    , bind, textInput, textArea, markdownEditor, numberInput, select, multiSelect, radio, segmented, slider, switch, checkbox, datePicker, timePicker, dateTimePicker, dateRangePicker, moneyInput, maskedInput, quantityInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, moveRowUp, moveRowDown, stepper, stepBody, summary
     )
 
 {-| A form as one value: the text and choices of every field, which fields the
@@ -193,7 +193,8 @@ text take their language from the `Locale` given to `bind`.
 
 The state has no function in it, so the model can be compared, stored and
 tested. A `Msg` is not for comparing: the message of a `date` or `dateRange`
-field carries the rules of its picker, and `==` on it fails at run time.
+field carries the rules of its picker (and that of a `quantity` the language),
+and `==` on it fails at run time.
 `Form.isDirty model.form` is the flag for `FormLayout.unsavedFlag` and for a
 leave guard.
 
@@ -220,6 +221,7 @@ types, so nothing is parsed twice:
 | `dateRange` | a pair of `Date` | `dateRangePicker` |
 | `money` | [`Money`](Klar-Money) | `moneyInput` |
 | `masked` | an identifier without separators | `maskedInput` |
+| `quantity` | `{ amount : Float, unit : id }` with your unit ids | `quantityInput` |
 | `tags` | a list of `String` | `tagInput` |
 | `files` | a list of `FileDrop.FileInfo` | `fileDrop` |
 | `conditions` | a [`Rule`](Klar-Rule) | `ruleBuilder` |
@@ -302,7 +304,7 @@ at `RuleBuilder.focusId`), and they are then in the summary, the stepper marks a
 
 # Drawing the form
 
-@docs bind, textInput, textArea, markdownEditor, numberInput, select, multiSelect, radio, segmented, slider, switch, checkbox, datePicker, timePicker, dateTimePicker, dateRangePicker, moneyInput, maskedInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, moveRowUp, moveRowDown, stepper, stepBody, summary
+@docs bind, textInput, textArea, markdownEditor, numberInput, select, multiSelect, radio, segmented, slider, switch, checkbox, datePicker, timePicker, dateTimePicker, dateRangePicker, moneyInput, maskedInput, quantityInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, moveRowUp, moveRowDown, stepper, stepBody, summary
 
 -}
 
@@ -324,6 +326,7 @@ import Klar.Money exposing (Money)
 import Klar.MoneyInput as MoneyInput
 import Klar.MultiSelect as MultiSelect
 import Klar.NumberInput as NumberInput
+import Klar.QuantityInput as QuantityInput
 import Klar.Radio as Radio
 import Klar.Remote exposing (Remote)
 import Klar.Rule as Rule
@@ -1146,6 +1149,27 @@ what is wrong ("Too short: 7 of 9 digits") once the user leaves it.
 maskedInput : View msg -> Field (Maybe String) -> List (MaskedInput.Attribute msg) -> Html msg
 maskedInput =
     Core.maskedInput
+
+
+{-| A number and a unit for a `quantity` field. Give it the units to choose
+from, made with `QuantityInput.unit` with the same id type as the declaration's
+`Ids`. The list must offer every unit the `Ids` read: the declaration cannot see
+it, so a value with a unit that is not in the list (loaded with `Form.set`) is
+still valid for the form and its select shows "Unavailable unit" until the user
+picks another. The number is shown and read in the language given to `bind`,
+and what the user typed is kept as it was typed, also when the language changes;
+a value put in with `Form.set` is shown with the language's decimal separator.
+The field shows the form's problem (the same words as the summary), once the
+number or the unit has been left. The focus of `Form.focus` goes to the number;
+the summary leads to the unit select for "Choose a unit" and "The selected unit
+is unavailable".
+
+    Form.quantityInput v fields.weight [ QuantityInput.unit Kilograms "Kilograms" "kg", QuantityInput.unit Tonnes "Tonnes" "t" ] []
+
+-}
+quantityInput : View msg -> Field (Maybe { amount : Float, unit : id }) -> List (QuantityInput.Unit id) -> List (QuantityInput.Attribute msg) -> Html msg
+quantityInput =
+    Core.quantityInput
 
 
 {-| The button that adds a row to a group, with the group's problem under it

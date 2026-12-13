@@ -84,15 +84,15 @@ import Klar.Field.Config as FieldConfig
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
+import Klar.Internal.Quantity as Quantity
 import Klar.Locale as Locale exposing (Locale)
-import Klar.NumberInput as NumberInput
 import Klar.Settings as Settings exposing (Settings)
 
 
 {-| A unit with your own id, a human label and a compact symbol. Ids must be unique.
 -}
-type Unit id
-    = Unit { id : id, label : String, symbol : String }
+type alias Unit id =
+    Quantity.Unit id
 
 
 {-| Creates an option, for example `unit Kilograms "Kilograms" "kg"`. Percent is
@@ -100,20 +100,20 @@ an ordinary unit: an entered 25 means `{ amount = 25, unit = Percent }`, not 0.2
 -}
 unit : id -> String -> String -> Unit id
 unit id label_ symbol =
-    Unit { id = id, label = label_, symbol = symbol }
+    Quantity.Unit { id = id, label = label_, symbol = symbol }
 
 
 {-| Exact raw text, a unit key and interaction state; never contains functions.
 -}
-type State
-    = State { id : String, raw : String, unit : Maybe String, touched : Bool, composing : Bool }
+type alias State =
+    Quantity.State
 
 
 {-| Creates a blank quantity without choosing a unit. The string is a unique DOM id.
 -}
 init : String -> State
-init id =
-    State { id = id, raw = "", unit = Nothing, touched = False, composing = False }
+init =
+    Quantity.init
 
 
 {-| Internal editing messages; pass them to `update`.
@@ -129,8 +129,8 @@ type Msg
 {-| Keeps text and unit changes exactly as entered. Never converts or reformats.
 -}
 update : Msg -> State -> ( State, Cmd Msg )
-update msg (State state) =
-    ( State
+update msg (Quantity.State state) =
+    ( Quantity.State
         (case msg of
             Typed text ->
                 { state | raw = text }
@@ -161,7 +161,7 @@ update msg (State state) =
 {-| Exact number text, including invalid or incomplete input.
 -}
 raw : State -> String
-raw (State state) =
+raw (Quantity.State state) =
     state.raw
 
 
@@ -169,35 +169,35 @@ raw (State state) =
 that the unit still exists in the current catalogue.
 -}
 selected : Ids id -> State -> Maybe id
-selected ids (State state) =
+selected ids (Quantity.State state) =
     state.unit |> Maybe.andThen (Ids.fromKey ids)
 
 
 {-| Explicitly replaces raw number text without changing its unit or formatting it.
 -}
 setValue : String -> State -> State
-setValue text (State state) =
-    State { state | raw = text, composing = False }
+setValue text (Quantity.State state) =
+    Quantity.State { state | raw = text, composing = False }
 
 
 {-| Explicitly selects a unit without converting or changing the number text.
 -}
 setUnit : Ids id -> id -> State -> State
-setUnit ids id (State state) =
-    State { state | unit = Just (Ids.toKey ids id) }
+setUnit ids id (Quantity.State state) =
+    Quantity.State { state | unit = Just (Ids.toKey ids id) }
 
 
 {-| Shows current validation, for example after an attempted submit.
 -}
 touch : State -> State
-touch (State state) =
-    State { state | touched = True }
+touch (Quantity.State state) =
+    Quantity.State { state | touched = True }
 
 
 {-| Clears number text, unit and touched state, preserving the DOM id.
 -}
 reset : State -> State
-reset (State state) =
+reset (Quantity.State state) =
     init state.id
 
 
@@ -370,16 +370,16 @@ value attributes catalogue state =
 
 
 validate : Config -> { ids : Ids id, units : List (Unit id) } -> State -> Result String (Maybe { amount : Float, unit : id })
-validate c catalogue (State state) =
+validate c catalogue state_ =
     let
+        (Quantity.State state) =
+            state_
+
         pick en nb =
             Locale.pick c.locale { en = en, nb = nb }
 
-        text =
-            String.trim state.raw
-
         chosen =
-            List.filter (\(Unit option) -> Just (Ids.toKey catalogue.ids option.id) == state.unit) catalogue.units |> List.head
+            List.filter (\(Quantity.Unit option) -> Just (Ids.toKey catalogue.ids option.id) == state.unit) catalogue.units |> List.head
 
         rangeError amount =
             case c.limits of
@@ -416,51 +416,40 @@ validate c catalogue (State state) =
                     else
                         Nothing
     in
-    if state.composing then
-        Err (pick "Finish entering the number" "Skriv ferdig tallet")
+    case Quantity.amount c.locale state_ of
+        Err message ->
+            Err message
 
-    else if text == "" then
-        if FieldConfig.isRequired c.field then
-            Err (pick "Enter a quantity" "Oppgi en mengde")
+        Ok Nothing ->
+            if FieldConfig.isRequired c.field then
+                Err (Quantity.missingText c.locale)
 
-        else
-            Maybe.map Err (FieldConfig.error c.field) |> Maybe.withDefault (Ok Nothing)
+            else
+                Maybe.map Err (FieldConfig.error c.field) |> Maybe.withDefault (Ok Nothing)
 
-    else if String.endsWith "." text || String.endsWith "," text then
-        Err (pick "Finish entering the number" "Skriv ferdig tallet")
+        Ok (Just amount) ->
+            case chosen of
+                Nothing ->
+                    Err
+                        (if state.unit == Nothing then
+                            Quantity.chooseUnitText c.locale
 
-    else
-        case NumberInput.parse c.locale text of
-            Nothing ->
-                Err (pick "Must be a number" "Må være et tall")
+                         else
+                            Quantity.unavailableUnitText c.locale
+                        )
 
-            Just amount ->
-                if not (finite amount) then
-                    Err (pick "Must be a finite number" "Må være et endelig tall")
+                Just (Quantity.Unit option) ->
+                    case rangeError amount of
+                        Just message ->
+                            Err message
 
-                else
-                    case chosen of
                         Nothing ->
-                            Err
-                                (if state.unit == Nothing then
-                                    pick "Choose a unit" "Velg en enhet"
-
-                                 else
-                                    pick "The selected unit is unavailable" "Den valgte enheten er utilgjengelig"
-                                )
-
-                        Just (Unit option) ->
-                            case rangeError amount of
+                            case FieldConfig.error c.field of
                                 Just message ->
                                     Err message
 
                                 Nothing ->
-                                    case FieldConfig.error c.field of
-                                        Just message ->
-                                            Err message
-
-                                        Nothing ->
-                                            Ok (Just { amount = amount, unit = option.id })
+                                    Ok (Just { amount = amount, unit = option.id })
 
 
 {-| The field, with a number textbox and a native unit select. Both controls keep
@@ -469,7 +458,7 @@ their DOM position while validation changes. Unit ids must be unique in the cata
 view : (Msg -> msg) -> List (Attribute msg) -> { ids : Ids id, units : List (Unit id) } -> State -> Html msg
 view toMsg attributes catalogue state_ =
     let
-        (State state) =
+        (Quantity.State state) =
             state_
 
         c =
@@ -501,7 +490,7 @@ view toMsg attributes catalogue state_ =
                 baseField
 
         known =
-            List.any (\(Unit option) -> Just (Ids.toKey catalogue.ids option.id) == state.unit) catalogue.units
+            List.any (\(Quantity.Unit option) -> Just (Ids.toKey catalogue.ids option.id) == state.unit) catalogue.units
 
         unitName =
             pick "Unit for " "Enhet for " ++ Maybe.withDefault (pick "quantity" "mengde") (FieldConfig.label field)
@@ -522,7 +511,7 @@ view toMsg attributes catalogue state_ =
                  )
                     ++ [ Html.option [ Attr.value "", Attr.selected (state.unit == Nothing) ] [ Html.text (pick "Choose unit" "Velg enhet") ] ]
                     ++ List.map
-                        (\(Unit option) ->
+                        (\(Quantity.Unit option) ->
                             Html.option [ Attr.value ("unit:" ++ Ids.toKey catalogue.ids option.id), Attr.selected (state.unit == Just (Ids.toKey catalogue.ids option.id)) ]
                                 [ Html.text
                                     (option.label

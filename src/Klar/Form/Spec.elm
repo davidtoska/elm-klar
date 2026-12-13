@@ -1,6 +1,6 @@
 module Klar.Form.Spec exposing
     ( Builder, define, with, step, check, checkFields, shownWhen, requiredWhen, build
-    , Spec, text, number, choice, choices, toggle, date, time, dateTime, dateRange, money, masked, tags, files, conditions, rows
+    , Spec, text, number, choice, choices, toggle, date, time, dateTime, dateRange, money, masked, quantity, tags, files, conditions, rows
     , required, atLeast, atMost, one, rule, rules, range, whole, minDate, maxDate, minMoney, maxMoney, hint, serverKey, withMessage
     )
 
@@ -138,7 +138,7 @@ A kind says what the field holds and what the form produces. Every kind takes a
 label; it is the label of the control, the line in the summary and the base of
 the DOM id.
 
-@docs Spec, text, number, choice, choices, toggle, date, time, dateTime, dateRange, money, masked, tags, files, conditions, rows
+@docs Spec, text, number, choice, choices, toggle, date, time, dateTime, dateRange, money, masked, quantity, tags, files, conditions, rows
 
 
 # Rules
@@ -510,6 +510,26 @@ An identifier that is incomplete or has a wrong check digit is the problem
 masked : MaskedInput.Mask -> String -> Spec (Maybe String) (Maybe String)
 masked =
     Core.masked
+
+
+{-| An amount with a unit of your own id type (kilograms, metres, percent),
+drawn by `Form.quantityInput`, which takes the list of units. The value is
+`{ amount, unit }`; empty (no number) is `Nothing`, also when a unit is
+chosen, so an optional field with a unit and no amount is `Nothing`; add `required`. The `Ids`
+of the unit type read the unit back. The number is read in the language it was
+typed in (`1,5` and `1.5` are both one and a half; `1,250` is 1250 in English
+and 1.25 in Norwegian). Text that is no number, a number without a unit and a
+unit that the `Ids` do not read are the field's problems, in the words of
+`Klar.QuantityInput` ("Must be a number", "Choose a unit", "The selected unit
+is unavailable"), also in the summary. The application converts between units
+itself; the form never does.
+
+    Spec.quantity unitIds "Weight" |> Spec.required
+
+-}
+quantity : Ids id -> String -> Spec (Maybe { amount : Float, unit : id }) (Maybe { amount : Float, unit : id })
+quantity =
+    Core.quantity
 
 
 {-| The conditions of a rule, edited in a rule builder and drawn with
