@@ -147,8 +147,8 @@ css =
   flex-wrap: wrap;
   align-items: center;
   align-content: center;
-  gap: 6px var(--klar-space-3);
-  padding: 6px var(--klar-space-2);
+  gap: var(--klar-space-1h) var(--klar-space-3);
+  padding: var(--klar-space-1h) var(--klar-space-2);
   background: var(--klar-primary-subtle);
   border: 1px solid var(--klar-primary-border);
   border-radius: var(--klar-radius-lg);
@@ -192,8 +192,8 @@ css =
    shared cell is not taller than a small toolbar and the bar is not smaller than a large one. */
 .klar-bulk:has(> .klar-bulk__under > .klar-toolbar--sm) > .klar-bulk__bar {
   --klar-control: var(--klar-control-sm);
-  padding: var(--klar-space-1) 6px;
-  gap: var(--klar-space-1) 6px;
+  padding: var(--klar-space-1) var(--klar-space-1h);
+  gap: var(--klar-space-1) var(--klar-space-1h);
 }
 
 .klar-bulk:has(> .klar-bulk__under > .klar-toolbar--lg) > .klar-bulk__bar {

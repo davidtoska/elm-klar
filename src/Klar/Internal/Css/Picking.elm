@@ -37,7 +37,7 @@ css =
 /* One level of nesting is 16px; the row is a fixed-height row of the select
    list, so the tree can be windowed like any other list. */
 .klar-tree-select__row {
-  padding-inline-start: calc(8px + var(--klar-depth, 0) * 16px);
+  padding-inline-start: calc(var(--klar-space-2) + var(--klar-depth, 0) * var(--klar-space-4));
 }
 
 .klar-tree-select__toggle {
@@ -119,7 +119,7 @@ css =
    (Cascader) whose children stay on screen after a refresh of them failed. */
 .klar-tree-select__row--stale,
 .klar-cascader__item--stale {
-  gap: 6px;
+  gap: var(--klar-space-1h);
   color: var(--klar-amber-700);
   cursor: default;
 }
@@ -140,13 +140,13 @@ css =
   display: inline-flex;
   flex: none;
   margin-inline-start: auto;
-  padding-inline-start: 6px;
+  padding-inline-start: var(--klar-space-1h);
 }
 
 /* The marker for old data at the top of the popup (the top level is Kept). */
 .klar-tree-select__popup .klar-stale,
 .klar-cascader__popup .klar-stale {
-  margin: 6px;
+  margin: var(--klar-space-1h);
 }
 
 /* ---- Cascader --------------------------------------------------------- */
@@ -195,7 +195,7 @@ css =
 }
 
 .klar-cascader__item {
-  padding-inline-end: 6px;
+  padding-inline-end: var(--klar-space-1h);
 }
 
 /* The branch that is open in a column. */
@@ -240,7 +240,7 @@ css =
 .klar-transfer__legend {
   display: block;
   padding: 0;
-  margin-bottom: 6px;
+  margin-bottom: var(--klar-space-1h);
 }
 
 /* The lists go side by side with the buttons between them, and are stacked
@@ -258,7 +258,7 @@ css =
 .klar-transfer__panes {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--klar-space-3);
   align-items: stretch;
 }
 
@@ -285,9 +285,9 @@ css =
   display: flex;
   flex: none;
   align-items: center;
-  gap: 8px;
+  gap: var(--klar-space-2);
   height: 36px;
-  padding: 0 10px;
+  padding: 0 var(--klar-space-2h);
   background: var(--klar-surface-subtle);
   border-bottom: 1px solid var(--klar-border);
 }
@@ -326,7 +326,7 @@ css =
 
 /* "Old data from 14:05" above the list of "Available". */
 .klar-transfer__body .klar-stale {
-  margin: 6px;
+  margin: var(--klar-space-1h);
 }
 
 .klar-transfer__list:focus {
@@ -366,7 +366,7 @@ css =
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--klar-space-1h);
 }
 
 @container klar-transfer (max-width: 560px) {

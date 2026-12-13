@@ -169,7 +169,7 @@ css =
 .klar-diff__num {
   width: calc(var(--_digits, 3) * 1ch + 14px);
   min-width: calc(var(--_digits, 3) * 1ch + 14px);
-  padding: 0 6px;
+  padding: 0 var(--klar-space-1h);
   color: var(--klar-text-muted);
   text-align: end;
   background: var(--klar-surface-subtle);
@@ -379,7 +379,7 @@ css =
   grid-template-columns: 1.4em minmax(8ch, 24ch) minmax(0, 1fr);
   align-items: baseline;
   gap: 0 var(--klar-space-2);
-  padding-block: 4px;
+  padding-block: var(--klar-space-1);
   padding-inline: var(--klar-space-2) var(--klar-space-3);
   border-bottom: 1px solid var(--klar-border-subtle);
   line-height: var(--klar-leading);

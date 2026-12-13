@@ -345,8 +345,8 @@ css =
 }
 
 .klar-calendar--lg .klar-calendar__dots {
-  bottom: 6px;
-  gap: 3px;
+  bottom: var(--klar-space-1h);
+  gap: var(--klar-space-1);
 }
 
 .klar-calendar--lg .klar-calendar__dot {
@@ -383,8 +383,8 @@ css =
 }
 
 .klar-calendar--lg .klar-calendar__count {
-  top: 4px;
-  right: 4px;
+  top: var(--klar-space-1);
+  right: var(--klar-space-1);
 }
 
 .klar-calendar--lg .klar-calendar__num {
@@ -449,7 +449,7 @@ css =
 
 .klar-calendar__picks {
   display: grid;
-  gap: 4px;
+  gap: var(--klar-space-1);
   height: calc(24px + 6 * var(--klar-cal-h));
 }
 
@@ -574,7 +574,7 @@ css =
   justify-content: center;
   width: 24px;
   height: 24px;
-  margin-inline-end: -4px;
+  margin-inline-end: calc(var(--klar-space-1) * -1);
   padding: 0;
   border: 0;
   border-radius: var(--klar-radius);
@@ -632,7 +632,7 @@ css =
 }
 
 .klar-daterange__box {
-  gap: 4px;
+  gap: var(--klar-space-1);
 }
 
 .klar-daterange__control {
@@ -773,7 +773,7 @@ css =
 .klar-datetimepicker-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--klar-space-1);
   min-width: 0;
 }
 
@@ -809,51 +809,51 @@ css =
 @position-try --klar-dt-below-center {
   top: anchor(bottom);
   bottom: auto;
-  left: 8px;
-  right: 8px;
-  margin: 4px 0 0;
+  left: var(--klar-space-2);
+  right: var(--klar-space-2);
+  margin: var(--klar-space-1) 0 0;
   justify-self: anchor-center;
 }
 
 @position-try --klar-dt-above-center {
   top: auto;
   bottom: anchor(top);
-  left: 8px;
-  right: 8px;
-  margin: 0 0 4px;
+  left: var(--klar-space-2);
+  right: var(--klar-space-2);
+  margin: 0 0 var(--klar-space-1);
   justify-self: anchor-center;
 }
 
 @position-try --klar-dt-below-start {
   top: anchor(bottom);
   bottom: auto;
-  left: 8px;
+  left: var(--klar-space-2);
   right: auto;
-  margin: 4px 0 0;
+  margin: var(--klar-space-1) 0 0;
 }
 
 @position-try --klar-dt-above-start {
   top: auto;
   bottom: anchor(top);
-  left: 8px;
+  left: var(--klar-space-2);
   right: auto;
-  margin: 0 0 4px;
+  margin: 0 0 var(--klar-space-1);
 }
 
 @position-try --klar-dt-below-end {
   top: anchor(bottom);
   bottom: auto;
   left: auto;
-  right: 8px;
-  margin: 4px 0 0;
+  right: var(--klar-space-2);
+  margin: var(--klar-space-1) 0 0;
 }
 
 @position-try --klar-dt-above-end {
   top: auto;
   bottom: anchor(top);
   left: auto;
-  right: 8px;
-  margin: 0 0 4px;
+  right: var(--klar-space-2);
+  margin: 0 0 var(--klar-space-1);
 }
 
 @supports (position-anchor: --klar-a) {
@@ -882,9 +882,9 @@ css =
   .klar-daterange__popup {
     position: fixed;
     top: auto;
-    right: 8px;
-    bottom: 8px;
-    left: 8px;
+    right: var(--klar-space-2);
+    bottom: var(--klar-space-2);
+    left: var(--klar-space-2);
     width: auto;
     max-width: none;
     max-height: calc(100vh - 16px);
@@ -932,9 +932,9 @@ css =
   .klar-datepicker__popup {
     position: fixed;
     top: auto;
-    right: 8px;
-    bottom: 8px;
-    left: 8px;
+    right: var(--klar-space-2);
+    bottom: var(--klar-space-2);
+    left: var(--klar-space-2);
     width: auto;
     max-width: none;
     max-height: calc(100vh - 16px);

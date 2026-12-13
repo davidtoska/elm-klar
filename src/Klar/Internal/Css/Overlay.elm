@@ -368,7 +368,7 @@ html:has(.klar-modal-lock) {
 .klar-confirm__list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--klar-space-1);
   padding-left: 18px;
   list-style: disc;
   color: var(--klar-text-secondary);
@@ -551,7 +551,7 @@ html:has(.klar-modal-lock) {
   justify-content: space-between;
   gap: var(--klar-space-2);
   min-height: 40px;
-  padding: 4px var(--klar-space-2) 4px var(--klar-space-4);
+  padding: var(--klar-space-1) var(--klar-space-2) var(--klar-space-1) var(--klar-space-4);
   border-bottom: 1px solid var(--klar-border);
 }
 
@@ -581,7 +581,7 @@ html:has(.klar-modal-lock) {
   z-index: var(--klar-z-tooltip);
   width: max-content;
   max-width: min(280px, calc(100vw - 16px));
-  padding: 5px 8px;
+  padding: 5px var(--klar-space-2);
   border-radius: var(--klar-radius);
   background: var(--klar-gray-900);
   box-shadow: var(--klar-shadow-md);
@@ -680,7 +680,7 @@ html:has(.klar-modal-lock) {
 .klar-tip-bubble .klar-kbd {
   height: 16px;
   min-width: 16px;
-  padding: 0 4px;
+  padding: 0 var(--klar-space-1);
   border-color: color-mix(in srgb, var(--klar-white) 30%, transparent);
   background: color-mix(in srgb, var(--klar-white) 14%, transparent);
   color: var(--klar-white);
@@ -713,7 +713,7 @@ html:has(.klar-modal-lock) {
     top: auto;
     bottom: anchor(top);
     justify-self: anchor-center;
-    margin: 0 8px 6px;
+    margin: 0 var(--klar-space-2) var(--klar-space-1h);
     position-try-fallbacks: flip-block;
   }
 
@@ -721,7 +721,7 @@ html:has(.klar-modal-lock) {
   [data-tip-below] > .klar-tip-bubble {
     top: anchor(bottom);
     bottom: auto;
-    margin: 6px 8px 0;
+    margin: var(--klar-space-1h) var(--klar-space-2) 0;
   }
 }
 
@@ -735,7 +735,7 @@ html:has(.klar-modal-lock) {
   [data-tip]::after,
   .klar-tip-bubble {
     position: absolute;
-    bottom: calc(100% + 6px);
+    bottom: calc(100% + var(--klar-space-1h));
     left: 50%;
     transform: translateX(-50%);
   }

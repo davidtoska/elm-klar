@@ -96,7 +96,7 @@ css =
 .klar-permissions__changes {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--klar-space-1h);
   min-height: 1em;
   color: var(--klar-text-secondary);
   font-size: var(--klar-text-sm);
@@ -134,7 +134,7 @@ css =
 .klar-permissions__note--warning {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--klar-space-1h);
   color: var(--klar-warning);
   font-weight: var(--klar-weight-medium);
 }
@@ -153,7 +153,7 @@ css =
 .klar-permissions__locked-list > li {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--klar-space-1h);
 }
 
 /* ---- The scroll area --------------------------------------------------- */
@@ -252,7 +252,7 @@ css =
 
 .klar-permissions__th--corner { z-index: calc(var(--klar-z-sticky) + 3); }
 
-.klar-permissions__th--indented { padding-left: calc(var(--_cell-px) + 8px); }
+.klar-permissions__th--indented { padding-left: calc(var(--_cell-px) + var(--klar-space-2)); }
 
 .klar-permissions__th:focus,
 .klar-permissions__cell:focus { outline: none; }
@@ -265,7 +265,7 @@ css =
 
 /* The checkbox of a header sits in front of the name, in line with it. */
 .klar-permissions__th .klar-check {
-  margin-right: 8px;
+  margin-right: var(--klar-space-2);
   vertical-align: middle;
 }
 
@@ -282,7 +282,7 @@ css =
 
 .klar-permissions__lock {
   display: inline-block;
-  margin-left: 4px;
+  margin-left: var(--klar-space-1);
   vertical-align: middle;
   color: var(--klar-text-muted);
 }
@@ -303,7 +303,7 @@ css =
 
 .klar-permissions__chevron {
   display: inline-flex;
-  margin-right: 4px;
+  margin-right: var(--klar-space-1);
   vertical-align: middle;
   color: var(--klar-text-muted);
   pointer-events: none;
@@ -320,7 +320,7 @@ css =
 
 .klar-permissions__count {
   display: inline-block;
-  margin-left: 8px;
+  margin-left: var(--klar-space-2);
   color: var(--klar-text-muted);
   font-size: var(--klar-text-sm);
   font-weight: var(--klar-weight);
@@ -338,7 +338,7 @@ css =
 .klar-permissions__cell {
   position: relative;
   height: var(--_row-h);
-  padding: 0 4px;
+  padding: 0 var(--klar-space-1);
   overflow: hidden;
   background: var(--klar-surface);
   border-bottom: 1px solid var(--klar-border-subtle);
@@ -354,7 +354,7 @@ css =
   max-width: 100%;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--klar-space-1h);
   pointer-events: none;
 }
 
@@ -407,13 +407,13 @@ css =
 .klar-permissions__reset {
   position: absolute;
   top: 50%;
-  right: 6px;
+  right: var(--klar-space-1h);
   display: none;
   align-items: center;
   justify-content: center;
   width: 20px;
   height: 20px;
-  margin-top: -10px;
+  margin-top: calc(var(--klar-space-2h) * -1);
   background: var(--klar-surface);
   border: 1px solid var(--klar-border-strong);
   border-radius: var(--klar-radius);
@@ -438,7 +438,7 @@ css =
   .klar-permissions__reset {
     width: 24px;
     height: 24px;
-    margin-top: -12px;
+    margin-top: calc(var(--klar-space-3) * -1);
     touch-action: manipulation;
   }
 }
@@ -480,7 +480,7 @@ css =
   position: absolute;
   pointer-events: none;
   top: 5px;
-  right: 6px;
+  right: var(--klar-space-1h);
   outline: 2px solid var(--klar-surface);
 }
 
@@ -560,7 +560,7 @@ css =
 .klar-approval__summary {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--klar-space-1h);
   margin: 0;
   color: var(--klar-blue-700);
   font-weight: var(--klar-weight-bold);
@@ -659,8 +659,8 @@ css =
 
 /* The step that is being decided stands out: a frame, in the colour of what is going on. */
 .klar-approval__step--current .klar-approval__body {
-  margin: -6px 0 0 -8px;
-  padding: 6px var(--klar-space-2) var(--klar-space-2);
+  margin: calc(var(--klar-space-1h) * -1) 0 0 calc(var(--klar-space-2) * -1);
+  padding: var(--klar-space-1h) var(--klar-space-2) var(--klar-space-2);
   background: var(--klar-primary-subtle);
   border: 1px solid var(--klar-primary-border);
   border-radius: var(--klar-radius-lg);
@@ -698,7 +698,7 @@ css =
 .klar-approval__status {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--klar-space-1);
   color: var(--klar-text-secondary);
   font-size: var(--klar-text-sm);
 }
@@ -754,7 +754,7 @@ css =
 .klar-approval__decision {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--klar-space-1);
   color: var(--klar-text-secondary);
   font-size: var(--klar-text-sm);
 }
@@ -792,8 +792,8 @@ css =
 /* Side by side: the markers in a row, the line runs to the right. */
 .klar-approval--horizontal .klar-approval__steps {
   flex-direction: row;
-  padding: 4px 4px 8px;
-  margin: -4px;
+  padding: var(--klar-space-1) var(--klar-space-1) var(--klar-space-2);
+  margin: calc(var(--klar-space-1) * -1);
   overflow-x: auto;
   border-radius: var(--klar-radius);
 }
@@ -846,7 +846,7 @@ css =
   flex: 1 1 auto;
   flex-direction: column;
   gap: var(--klar-space-2);
-  padding-top: 4px;
+  padding-top: var(--klar-space-1);
 }
 
 @media (forced-colors: active) {

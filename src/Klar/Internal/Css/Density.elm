@@ -66,16 +66,16 @@ css =
    `Timeline.compact` is a different layout (a dot, one line, the time at the right), so the
    density only changes the space between the events of the usual layout. */
 
-[data-klar-density="compact"] .klar-timeline:not(.klar-timeline--compact) .klar-timeline__item:not(:last-child) { padding-bottom: 8px; }
-[data-klar-density="comfortable"] .klar-timeline:not(.klar-timeline--compact) .klar-timeline__item:not(:last-child) { padding-bottom: 20px; }
+[data-klar-density="compact"] .klar-timeline:not(.klar-timeline--compact) .klar-timeline__item:not(:last-child) { padding-bottom: var(--klar-space-2); }
+[data-klar-density="comfortable"] .klar-timeline:not(.klar-timeline--compact) .klar-timeline__item:not(:last-child) { padding-bottom: var(--klar-space-5); }
 
 /* ---- Badge, Tag ------------------------------------------------------------
    Only the middle size follows the density (Badge and Tag always carry a size class, and
    --sm and --lg are the explicit choices, so they keep their own height). A count badge
    has its own size. */
 
-:where([data-klar-density="compact"]) .klar-badge--md:where(:not(.klar-badge--count)) { height: 18px; padding-inline: 6px; }
-:where([data-klar-density="comfortable"]) .klar-badge--md:where(:not(.klar-badge--count)) { height: 22px; padding-inline: 8px; }
+:where([data-klar-density="compact"]) .klar-badge--md:where(:not(.klar-badge--count)) { height: 18px; padding-inline: var(--klar-space-1h); }
+:where([data-klar-density="comfortable"]) .klar-badge--md:where(:not(.klar-badge--count)) { height: 22px; padding-inline: var(--klar-space-2); }
 
 :where([data-klar-density="compact"]) .klar-tag--md { height: 20px; }
 :where([data-klar-density="comfortable"]) .klar-tag--md { height: 24px; }

@@ -19,7 +19,7 @@ css =
 .klar-textarea-wrap {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--klar-space-1);
   min-width: 0;
 }
 
@@ -138,7 +138,7 @@ css =
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--klar-space-1);
   min-width: 0;
 }
 
@@ -195,8 +195,8 @@ css =
   border-inline-start: 1px solid var(--klar-border);
 }
 
-.klar-input--sm .klar-number__steps { margin-inline-end: -8px; }
-.klar-input--lg .klar-number__steps { margin-inline-end: -12px; }
+.klar-input--sm .klar-number__steps { margin-inline-end: calc(var(--klar-space-2) * -1); }
+.klar-input--lg .klar-number__steps { margin-inline-end: calc(var(--klar-space-3) * -1); }
 
 .klar-number__step {
   display: flex;
@@ -226,7 +226,7 @@ css =
 .klar-password {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--klar-space-1h);
   min-width: 0;
 }
 
@@ -237,7 +237,7 @@ css =
   flex: none;
   width: 24px;
   height: 24px;
-  margin-inline-end: -4px;
+  margin-inline-end: calc(var(--klar-space-1) * -1);
   padding: 0;
   border: 0;
   border-radius: var(--klar-radius);
@@ -259,7 +259,7 @@ css =
 .klar-password__bars {
   display: flex;
   flex: 0 0 120px;
-  gap: 3px;
+  gap: var(--klar-space-1);
 }
 
 .klar-password__bar {
@@ -310,7 +310,7 @@ css =
 .klar-checkgroup__legend {
   display: block;
   padding: 0;
-  margin-bottom: 6px;
+  margin-bottom: var(--klar-space-1h);
 }
 
 .klar-radio-group:focus-visible,
@@ -324,19 +324,19 @@ css =
 .klar-checkgroup__options {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--klar-space-2);
 }
 
 .klar-radio-group__options--horizontal,
 .klar-checkgroup__options--horizontal {
   flex-direction: row;
   flex-wrap: wrap;
-  gap: 8px 20px;
+  gap: var(--klar-space-2) var(--klar-space-5);
 }
 
 .klar-checkgroup__all {
-  margin-bottom: 8px;
-  padding-bottom: 8px;
+  margin-bottom: var(--klar-space-2);
+  padding-bottom: var(--klar-space-2);
   border-bottom: 1px solid var(--klar-border-subtle);
 }
 
@@ -346,7 +346,7 @@ css =
   display: inline-flex;
   align-items: flex-start;
   align-self: flex-start;
-  gap: 8px;
+  gap: var(--klar-space-2);
   cursor: pointer;
   line-height: var(--_box);
   -webkit-user-select: none;
@@ -464,7 +464,7 @@ css =
   position: relative;
   display: inline-flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: var(--klar-space-2h);
   cursor: pointer;
   -webkit-user-select: none;
   user-select: none;
@@ -616,7 +616,7 @@ css =
 .klar-slider-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--klar-space-1);
   min-width: 0;
 }
 
@@ -648,7 +648,7 @@ css =
   height: var(--_thumb);
 }
 
-.klar-slider__body:has(.klar-slider__ticks) { margin-bottom: 10px; }
+.klar-slider__body:has(.klar-slider__ticks) { margin-bottom: var(--klar-space-2h); }
 .klar-slider__body:has(.klar-slider__marks) { margin-bottom: 26px; }
 
 /* The thumb is 16px but the control is 24px tall (WCAG 2.5.8); the 4px above and below
@@ -752,10 +752,10 @@ css =
 
 .klar-slider__bubble {
   position: absolute;
-  bottom: calc(100% + 6px);
+  bottom: calc(100% + var(--klar-space-1h));
   left: calc(var(--_thumb) / 2 + (100% - var(--_thumb)) * var(--klar-pct, 0));
   z-index: 3;
-  padding: 2px 6px;
+  padding: 2px var(--klar-space-1h);
   border-radius: var(--klar-radius);
   background: var(--klar-gray-800);
   color: var(--klar-white);
@@ -790,7 +790,7 @@ css =
 }
 
 .klar-slider__ticks { top: calc(var(--_thumb) + 1px); height: 4px; }
-.klar-slider__marks { top: calc(var(--_thumb) + 8px); }
+.klar-slider__marks { top: calc(var(--_thumb) + var(--klar-space-2)); }
 
 .klar-slider__tick,
 .klar-slider__mark {
@@ -916,7 +916,7 @@ css =
 .klar-segmented-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--klar-space-1);
   min-width: 0;
 }
 
@@ -968,10 +968,10 @@ css =
   flex: 1;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--klar-space-1h);
   min-width: 0;
   height: var(--_h);
-  padding: 0 12px;
+  padding: 0 var(--klar-space-3);
   border-radius: var(--klar-radius-sm);
   color: var(--klar-text-secondary);
   font-weight: var(--klar-weight-medium);
@@ -985,8 +985,8 @@ css =
   text-overflow: ellipsis;
 }
 
-.klar-segmented--sm .klar-segmented__content { padding: 0 8px; font-size: var(--klar-text-sm); gap: 5px; }
-.klar-segmented--lg .klar-segmented__content { padding: 0 16px; font-size: var(--klar-text-lg); }
+.klar-segmented--sm .klar-segmented__content { padding: 0 var(--klar-space-2); font-size: var(--klar-text-sm); gap: var(--klar-space-1); }
+.klar-segmented--lg .klar-segmented__content { padding: 0 var(--klar-space-4); font-size: var(--klar-text-lg); }
 
 .klar-segmented__content--icon-only,
 .klar-segmented--sm .klar-segmented__content--icon-only,
@@ -1088,7 +1088,7 @@ css =
 .klar-search__keys .klar-kbd {
   height: 18px;
   min-width: 18px;
-  padding: 0 4px;
+  padding: 0 var(--klar-space-1);
   border-bottom-width: 1px;
   color: var(--klar-text-muted);
 }
@@ -1100,15 +1100,15 @@ css =
 .klar-input.klar-taginput {
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: var(--klar-space-1);
   height: auto;
   min-height: var(--klar-control);
-  padding: 3px 6px;
+  padding: 3px var(--klar-space-1h);
   cursor: text;
 }
 
-.klar-input--sm.klar-taginput { min-height: var(--klar-control-sm); padding: 2px 4px; }
-.klar-input--lg.klar-taginput { min-height: var(--klar-control-lg); padding: 5px 8px; }
+.klar-input--sm.klar-taginput { min-height: var(--klar-control-sm); padding: 2px var(--klar-space-1); }
+.klar-input--lg.klar-taginput { min-height: var(--klar-control-lg); padding: 5px var(--klar-space-2); }
 
 /* The chips sit in a wrapper so the input is never moved when they come and go
    (see TagInput.view); the wrapper takes no box of its own. */
@@ -1504,7 +1504,7 @@ css =
 
 .klar-form-section__description {
   max-width: 40ch;
-  margin-top: 4px;
+  margin-top: var(--klar-space-1);
   font-size: var(--klar-text-sm);
   color: var(--klar-text-muted);
 }
@@ -1577,7 +1577,7 @@ css =
 .klar-form-summary:focus { outline: none; }
 .klar-form-summary:focus-visible { outline: 2px solid var(--klar-focus-color); outline-offset: 2px; }
 
-.klar-form-summary__intro { margin-bottom: 4px; }
+.klar-form-summary__intro { margin-bottom: var(--klar-space-1); }
 
 .klar-form-summary__list {
   display: flex;
@@ -1591,7 +1591,7 @@ css =
   /* WCAG 2.2 target size (2.5.8): at least 24 by 24 CSS pixels */
   min-width: 24px;
   min-height: 24px;
-  padding: 2px 4px;
+  padding: 2px var(--klar-space-1);
   border: 0;
   background: none;
   font: inherit;
@@ -1659,7 +1659,7 @@ css =
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px var(--klar-space-4);
+  gap: var(--klar-space-1) var(--klar-space-4);
 }
 
 .klar-form-unsaved .klar-alert__title { margin-bottom: 0; }

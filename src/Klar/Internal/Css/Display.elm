@@ -149,10 +149,10 @@ css =
   box-shadow: 0 0 0 2px var(--klar-surface);
 }
 
-.klar-avatar-group > .klar-avatar + .klar-avatar { margin-left: -6px; }
-.klar-avatar-group--xs > .klar-avatar + .klar-avatar { margin-left: -4px; }
+.klar-avatar-group > .klar-avatar + .klar-avatar { margin-left: calc(var(--klar-space-1h) * -1); }
+.klar-avatar-group--xs > .klar-avatar + .klar-avatar { margin-left: calc(var(--klar-space-1) * -1); }
 .klar-avatar-group--sm > .klar-avatar + .klar-avatar { margin-left: -5px; }
-.klar-avatar-group--lg > .klar-avatar + .klar-avatar { margin-left: -8px; }
+.klar-avatar-group--lg > .klar-avatar + .klar-avatar { margin-left: calc(var(--klar-space-2) * -1); }
 .klar-avatar-group--xl > .klar-avatar + .klar-avatar { margin-left: -14px; }
 
 .klar-avatar--more {
@@ -160,7 +160,7 @@ css =
   --_fg: var(--klar-gray-700);
   width: auto;
   min-width: var(--_size);
-  padding: 0 6px;
+  padding: 0 var(--klar-space-1h);
   border-radius: var(--klar-radius-full);
   font-variant-numeric: tabular-nums;
 }
@@ -184,7 +184,7 @@ css =
   --_h: 8px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--klar-space-1h);
   width: 100%;
   min-width: 0;
 }
@@ -240,7 +240,7 @@ css =
 
 .klar-progress__segments {
   display: flex;
-  gap: 3px;
+  gap: var(--klar-space-1);
 }
 
 .klar-progress__segment {
@@ -416,8 +416,8 @@ css =
      the bars keep room. */
   grid-template-columns: min(var(--klar-chart-gutter, 40px), 38%) minmax(0, 1fr);
   grid-template-rows: var(--klar-chart-h, 220px) auto;
-  column-gap: 8px;
-  padding: 8px 18px 0 0;
+  column-gap: var(--klar-space-2);
+  padding: var(--klar-space-2) 18px 0 0;
   font-size: var(--klar-text-xs);
   line-height: 1.2;
   color: var(--klar-chart-label);
@@ -441,7 +441,7 @@ css =
   grid-column: 2;
   grid-row: 2;
   height: 18px;
-  margin-top: 6px;
+  margin-top: var(--klar-space-1h);
 }
 
 .klar-chart__tick,
@@ -575,7 +575,7 @@ css =
   left: 50%;
   width: 8px;
   height: 8px;
-  margin: -4px 0 0 -4px;
+  margin: calc(var(--klar-space-1) * -1) 0 0 calc(var(--klar-space-1) * -1);
   border-radius: 50%;
   background: var(--_c);
   box-shadow: 0 0 0 2px var(--klar-surface);
@@ -650,7 +650,7 @@ css =
 .klar-chart__value {
   position: absolute;
   left: 50%;
-  margin-top: -4px;
+  margin-top: calc(var(--klar-space-1) * -1);
   font-size: var(--klar-text-xs);
   color: var(--klar-text-secondary);
   white-space: nowrap;
@@ -659,7 +659,7 @@ css =
 }
 
 .klar-chart__value--neg {
-  margin-top: 4px;
+  margin-top: var(--klar-space-1);
   transform: translate(-50%, 0);
 }
 
@@ -680,7 +680,7 @@ css =
 .klar-chart__legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
+  gap: var(--klar-space-1) var(--klar-space-4);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -691,7 +691,7 @@ css =
 .klar-chart__legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--klar-space-1h);
   min-width: 0;
 }
 
@@ -794,14 +794,14 @@ css =
   flex: 0 1 360px;
   flex-direction: column;
   flex-wrap: nowrap;
-  gap: 7px;
+  gap: var(--klar-space-2);
   min-width: 0;
 }
 
 .klar-chart__donut .klar-chart__legend-item {
   display: grid;
   grid-template-columns: 10px minmax(0, 1fr) auto;
-  gap: 8px;
+  gap: var(--klar-space-2);
 }
 
 /* Gauge: a conic-gradient half disc cut into a ring. The value arc is the
@@ -848,7 +848,7 @@ css =
 .klar-chart__gauge-scale {
   display: flex;
   justify-content: space-between;
-  margin-top: 4px;
+  margin-top: var(--klar-space-1);
   padding: 0 2%;
   font-size: var(--klar-text-xs);
   color: var(--klar-chart-label);
@@ -856,7 +856,7 @@ css =
 
 /* Meter */
 
-.klar-chart--meter { gap: 8px; min-width: 220px; }
+.klar-chart--meter { gap: var(--klar-space-2); min-width: 220px; }
 
 .klar-meter__head {
   display: flex;
@@ -1122,9 +1122,9 @@ css =
 .klar-stat {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--klar-space-2);
   min-width: 0;
-  padding: 12px 16px 14px;
+  padding: var(--klar-space-3) var(--klar-space-4) 14px;
   background: var(--klar-surface);
   border: 1px solid var(--klar-border);
   border-radius: var(--klar-radius-lg);
@@ -1154,7 +1154,7 @@ css =
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--klar-space-2);
   min-height: 16px;
 }
 
@@ -1177,7 +1177,7 @@ css =
 .klar-stat__body {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--klar-space-1h);
   min-width: 0;
 }
 
@@ -1185,7 +1185,7 @@ css =
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0 6px;
+  gap: 0 var(--klar-space-1h);
   min-width: 0;
 }
 
@@ -1222,14 +1222,14 @@ css =
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 8px;
+  gap: 2px var(--klar-space-2);
   font-size: var(--klar-text-sm);
 }
 
 .klar-stat__delta {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: var(--klar-space-1);
   font-weight: var(--klar-weight-medium);
   color: var(--klar-gray-600);
 }
@@ -1247,7 +1247,7 @@ css =
 
 .klar-stat__trend {
   display: block;
-  margin: 2px -4px -4px;
+  margin: 2px calc(var(--klar-space-1) * -1) calc(var(--klar-space-1) * -1);
 }
 
 .klar-stat__skeleton {
@@ -1261,7 +1261,7 @@ css =
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: var(--klar-space-1);
   font-size: var(--klar-text-sm);
   color: var(--klar-text-secondary);
 }
@@ -1269,7 +1269,7 @@ css =
 .klar-stat__failure-text {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--klar-space-1h);
   color: var(--klar-red-700);
 }
 
@@ -1351,7 +1351,7 @@ css =
   display: flex;
   flex: 1 1 auto;
   align-items: center;
-  gap: 10px;
+  gap: var(--klar-space-2h);
   min-width: 0;
   min-height: 44px;
   padding: 7px 12px;
@@ -1367,9 +1367,9 @@ css =
 /* The density of the list (`ListItem.density`), or else the density of the application. */
 .klar-list--compact .klar-list-item__main,
 :where([data-klar-density="compact"]) .klar-list:where(:not(.klar-list--normal, .klar-list--comfortable)) .klar-list-item__main {
-  gap: 8px;
+  gap: var(--klar-space-2);
   min-height: 32px;
-  padding: 4px 10px;
+  padding: var(--klar-space-1) var(--klar-space-2h);
 }
 
 .klar-list--comfortable .klar-list-item__main,
@@ -1474,12 +1474,12 @@ css =
   display: flex;
   flex: none;
   align-items: center;
-  gap: 4px;
-  padding: 0 8px 0 0;
+  gap: var(--klar-space-1);
+  padding: 0 var(--klar-space-2) 0 0;
 }
 
 .klar-list__heading {
-  padding: 12px 12px 4px;
+  padding: var(--klar-space-3) var(--klar-space-3) var(--klar-space-1);
   font-size: var(--klar-text-xs);
   font-weight: var(--klar-weight-bold);
   letter-spacing: 0.06em;
@@ -1526,7 +1526,7 @@ css =
 
 .klar-timeline--scroll {
   overflow-y: auto;
-  padding-right: 4px;
+  padding-right: var(--klar-space-1);
 }
 
 /* Until the application gives the zone every time ends in " UTC": the time
@@ -1543,16 +1543,16 @@ css =
 .klar-timeline__day {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--klar-space-2);
   min-width: 0;
 }
 
 .klar-timeline__day-title {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--klar-space-2);
   margin: 0;
-  padding-left: calc(var(--_time-w) + var(--_rail-w) + 10px);
+  padding-left: calc(var(--_time-w) + var(--_rail-w) + var(--klar-space-2h));
   font-size: var(--klar-text-sm);
   line-height: 1.3;
 }
@@ -1596,13 +1596,13 @@ css =
   background: var(--klar-border);
 }
 
-.klar-timeline__item:first-child::before { top: 10px; }
+.klar-timeline__item:first-child::before { top: var(--klar-space-2h); }
 .klar-timeline__item:last-child::before { bottom: auto; height: 10px; }
 .klar-timeline__item:only-child::before { display: none; }
 .klar-timeline__item:first-child:last-child::before { display: none; }
 
 .klar-timeline__time {
-  padding-right: 8px;
+  padding-right: var(--klar-space-2);
   font-size: var(--klar-text-sm);
   line-height: 20px;
   text-align: right;
@@ -1643,14 +1643,14 @@ css =
 
 .klar-timeline__content {
   min-width: 0;
-  padding-left: 10px;
+  padding-left: var(--klar-space-2h);
 }
 
 .klar-timeline__headline {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 12px;
+  gap: 2px var(--klar-space-3);
   min-height: 20px;
 }
 
@@ -1697,7 +1697,7 @@ css =
   max-width: 100%;
   white-space: nowrap;
   align-items: center;
-  gap: 5px;
+  gap: var(--klar-space-1h);
   font-size: var(--klar-text-sm);
   color: var(--klar-text-secondary);
 }
@@ -1719,12 +1719,12 @@ css =
   overflow-wrap: anywhere;
 }
 
-.klar-timeline__details { margin-top: 4px; }
+.klar-timeline__details { margin-top: var(--klar-space-1); }
 
 .klar-timeline__summary {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--klar-space-1);
   padding: 2px 0;
   font-size: var(--klar-text-sm);
   color: var(--klar-text-link);
@@ -1747,8 +1747,8 @@ css =
 
 .klar-timeline__details-body {
   max-width: 76ch;
-  margin-top: 6px;
-  padding: 8px 12px;
+  margin-top: var(--klar-space-1h);
+  padding: var(--klar-space-2) var(--klar-space-3);
   background: var(--klar-surface-subtle);
   border-left: 2px solid var(--klar-border-strong);
   border-radius: 0 var(--klar-radius) var(--klar-radius) 0;
@@ -1759,15 +1759,15 @@ css =
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 12px;
+  gap: var(--klar-space-1) var(--klar-space-3);
   min-height: 32px;
-  padding-left: calc(var(--_time-w) + var(--_rail-w) + 10px);
+  padding-left: calc(var(--_time-w) + var(--_rail-w) + var(--klar-space-2h));
 }
 
 .klar-timeline__footer-text {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--klar-space-1h);
   font-size: var(--klar-text-sm);
   color: var(--klar-text-muted);
 }
@@ -1775,7 +1775,7 @@ css =
 .klar-timeline__footer-text--error { color: var(--klar-red-700); }
 
 .klar-timeline__list--skeleton .klar-timeline__time { display: block; padding-top: 5px; }
-.klar-timeline__list--skeleton .klar-timeline__content { display: flex; flex-direction: column; gap: 8px; padding-top: 5px; }
+.klar-timeline__list--skeleton .klar-timeline__content { display: flex; flex-direction: column; gap: var(--klar-space-2); padding-top: 5px; }
 .klar-timeline__list--skeleton .klar-timeline__rail { padding-top: 0; }
 
 /* Compact: a dot, one line per event, the time at the right. */
@@ -1783,22 +1783,22 @@ css =
 .klar-timeline--compact {
   --_time-w: 0px;
   --_rail-w: 16px;
-  gap: 10px;
+  gap: var(--klar-space-2h);
 }
 
-.klar-timeline--compact .klar-timeline__days { gap: 10px; }
+.klar-timeline--compact .klar-timeline__days { gap: var(--klar-space-2h); }
 
 .klar-timeline--compact .klar-timeline__day-title { padding-left: 0; }
 .klar-timeline--compact .klar-timeline__footer { padding-left: 0; }
 
 .klar-timeline--compact .klar-timeline__item {
   grid-template-columns: var(--_rail-w) minmax(0, 1fr);
-  padding-bottom: 4px;
+  padding-bottom: var(--klar-space-1);
 }
 
 .klar-timeline--compact .klar-timeline__item:last-child { padding-bottom: 0; }
 .klar-timeline--compact .klar-timeline__item::before { left: calc(var(--_rail-w) / 2); }
-.klar-timeline--compact .klar-timeline__item:first-child::before { top: 10px; }
+.klar-timeline--compact .klar-timeline__item:first-child::before { top: var(--klar-space-2h); }
 .klar-timeline--compact .klar-timeline__item:last-child::before { height: 10px; }
 
 .klar-timeline--compact .klar-timeline__marker--dot {
@@ -1808,12 +1808,12 @@ css =
   box-shadow: 0 0 0 2px var(--klar-surface);
 }
 
-.klar-timeline--compact .klar-timeline__content { padding-left: 6px; }
+.klar-timeline--compact .klar-timeline__content { padding-left: var(--klar-space-1h); }
 
 .klar-timeline__line {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--klar-space-2);
   min-height: 20px;
   min-width: 0;
 }
@@ -1842,7 +1842,7 @@ css =
   padding: 0;
 }
 
-.klar-timeline--compact .klar-timeline__details-body { margin-top: 4px; }
+.klar-timeline--compact .klar-timeline__details-body { margin-top: var(--klar-space-1); }
 .klar-timeline--compact .klar-timeline__details { margin-top: 0; }
 
 
@@ -1869,8 +1869,8 @@ css =
 
 .klar-json__toolbar {
   display: flex;
-  gap: 4px;
-  padding: 6px 8px;
+  gap: var(--klar-space-1);
+  padding: var(--klar-space-1h) var(--klar-space-2);
   background: var(--klar-surface-subtle);
   border-bottom: 1px solid var(--klar-border);
   border-radius: var(--klar-radius-lg) var(--klar-radius-lg) 0 0;
@@ -1879,7 +1879,7 @@ css =
 
 .klar-json__scroll {
   overflow: auto;
-  padding: 8px 12px 10px;
+  padding: var(--klar-space-2) var(--klar-space-3) var(--klar-space-2h);
 }
 
 .klar-json__tree,
@@ -1918,10 +1918,10 @@ css =
 .klar-json__toggle {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--klar-space-1h);
   max-width: 100%;
   min-height: 24px;
-  padding: 0 4px 0 0;
+  padding: 0 var(--klar-space-1) 0 0;
   background: transparent;
   border: 0;
   border-radius: var(--klar-radius);
@@ -1962,7 +1962,7 @@ css =
 .klar-json__hint { color: var(--klar-text-muted); white-space: pre-wrap; }
 
 .klar-json__summary {
-  margin-left: 8px;
+  margin-left: var(--klar-space-2);
   font-family: var(--klar-font);
   font-size: var(--klar-text-xs);
   color: var(--klar-text-muted);
@@ -2014,7 +2014,7 @@ css =
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--klar-space-2);
   min-width: 0;
 }
 
@@ -2067,9 +2067,9 @@ css =
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--klar-space-1h);
   height: var(--_h);
-  padding: 0 8px 0 calc(8px + var(--klar-level, 0) * 16px);
+  padding: 0 var(--klar-space-2) 0 calc(var(--klar-space-2) + var(--klar-level, 0) * var(--klar-space-4));
   border-radius: var(--klar-radius);
   color: var(--klar-text);
   cursor: pointer;
@@ -2087,7 +2087,7 @@ css =
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 8px;
+  left: var(--klar-space-2);
   width: calc(var(--klar-level, 0) * 16px);
   background-image: repeating-linear-gradient(
     90deg,
@@ -2202,7 +2202,7 @@ css =
   display: flex;
   align-items: center;
   min-height: var(--_h);
-  padding: 0 8px 0 calc(8px + var(--klar-level, 0) * 16px + 22px);
+  padding: 0 var(--klar-space-2) 0 calc(var(--klar-space-2) + var(--klar-level, 0) * var(--klar-space-4) + 22px);
   font-size: var(--klar-text-sm);
   color: var(--klar-text-muted);
   list-style: none;
@@ -2211,7 +2211,7 @@ css =
 .klar-tree__status-text {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--klar-space-2);
 }
 
 .klar-tree__status-text--error { color: var(--klar-red-700); }
@@ -2219,11 +2219,11 @@ css =
 .klar-tree__skeleton {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 8px;
+  gap: var(--klar-space-3);
+  padding: var(--klar-space-2);
 }
 
-.klar-tree__skeleton-row { padding-left: calc(var(--klar-level, 0) * 16px + 22px); }
+.klar-tree__skeleton-row { padding-left: calc(var(--klar-level, 0) * var(--klar-space-4) + 22px); }
 
 /* Under an open lazy node whose children nobody has asked for: the start of this
    animation (it does nothing visible) is the message that asks for them. Its

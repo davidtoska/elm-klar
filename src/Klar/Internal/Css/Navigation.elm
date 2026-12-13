@@ -424,7 +424,7 @@ css =
 .klar-side-nav__section + .klar-side-nav__section { margin-top: var(--klar-space-3); }
 
 .klar-side-nav__heading {
-  padding: 6px 10px 6px;
+  padding: var(--klar-space-1h) var(--klar-space-2h) var(--klar-space-1h);
   font-size: var(--klar-text-xs);
   line-height: 1;
   font-weight: var(--klar-weight-bold);
@@ -435,7 +435,7 @@ css =
 
 .klar-side-nav__rule {
   height: 1px;
-  margin: var(--klar-space-2) 6px;
+  margin: var(--klar-space-2) var(--klar-space-1h);
   background: var(--klar-border);
 }
 
@@ -445,10 +445,10 @@ css =
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--klar-space-2h);
   width: 100%;
   min-height: var(--klar-control);
-  padding: 0 10px 0 calc(10px + 26px * var(--klar-depth, 0));
+  padding: 0 var(--klar-space-2h) 0 calc(var(--klar-space-2h) + 26px * var(--klar-depth, 0));
   border: 0;
   border-radius: var(--klar-radius);
   background: transparent;
@@ -484,8 +484,8 @@ css =
   content: "";
   position: absolute;
   left: 0;
-  top: 6px;
-  bottom: 6px;
+  top: var(--klar-space-1h);
+  bottom: var(--klar-space-1h);
   width: 3px;
   border-radius: 0 2px 2px 0;
   background: var(--klar-primary);
@@ -523,7 +523,7 @@ css =
   display: flex;
   flex: none;
   align-items: center;
-  gap: 6px;
+  gap: var(--klar-space-1h);
   margin-left: auto;
 }
 
@@ -533,7 +533,7 @@ css =
   justify-content: center;
   min-width: 20px;
   height: 18px;
-  padding: 0 6px;
+  padding: 0 var(--klar-space-1h);
   border-radius: var(--klar-radius-full);
   background: var(--klar-gray-150);
   color: var(--klar-gray-700);
@@ -598,7 +598,7 @@ css =
 .klar-side-nav--collapsed:not(.klar-app-shell__sidebar *) {
   & .klar-side-nav__heading {
     height: 1px;
-    margin: var(--klar-space-2) 6px;
+    margin: var(--klar-space-2) var(--klar-space-1h);
     padding: 0;
     overflow: hidden;
     background: var(--klar-border);
@@ -634,7 +634,7 @@ css =
   & .klar-side-nav__link--root > .klar-side-nav__aside {
     position: absolute;
     top: 5px;
-    right: 6px;
+    right: var(--klar-space-1h);
     margin: 0;
   }
 
@@ -653,14 +653,14 @@ css =
   & .klar-side-nav__children {
     display: none;
     position: absolute;
-    top: -4px;
-    left: calc(100% + 8px);
+    top: calc(var(--klar-space-1) * -1);
+    left: calc(100% + var(--klar-space-2));
     z-index: var(--klar-z-popup);
     flex-direction: column;
     gap: 1px;
     min-width: 220px;
     margin: 0;
-    padding: 4px;
+    padding: var(--klar-space-1);
     background: var(--klar-surface);
     border: 1px solid var(--klar-border-strong);
     border-radius: var(--klar-radius-lg);
@@ -669,7 +669,7 @@ css =
 
   /* invisible bridge so the mouse can cross the gap to the flyout */
   & .klar-side-nav__children::before {
-    left: -10px;
+    left: calc(var(--klar-space-2h) * -1);
     top: 0;
     bottom: 0;
     width: 10px;
@@ -687,7 +687,7 @@ css =
 
   & .klar-side-nav__flyout-title {
     display: block;
-    padding: 6px 8px 4px;
+    padding: var(--klar-space-1h) var(--klar-space-2) var(--klar-space-1);
     font-size: var(--klar-text-xs);
     font-weight: var(--klar-weight-bold);
     letter-spacing: 0.06em;
@@ -695,15 +695,15 @@ css =
     color: var(--klar-text-secondary);
   }
 
-  & .klar-side-nav__children .klar-side-nav__link--nested { padding-left: 8px; }
+  & .klar-side-nav__children .klar-side-nav__link--nested { padding-left: var(--klar-space-2); }
 }
 
 @supports (anchor-name: --klar-a) and (position-anchor: --klar-a) and (anchor-scope: --klar-a) {
   .klar-side-nav--collapsed:not(.klar-app-shell__sidebar *) .klar-side-nav__children {
     position: fixed;
     position-anchor: --klar-anchor;
-    top: calc(anchor(top) - 4px);
-    left: calc(anchor(right) + 8px);
+    top: calc(anchor(top) - var(--klar-space-1));
+    left: calc(anchor(right) + var(--klar-space-2));
     margin: 0;
     position-try-fallbacks: flip-block;
   }
@@ -713,7 +713,7 @@ css =
   .klar-app-shell__sidebar .klar-side-nav--collapsed {
     & .klar-side-nav__heading {
       height: 1px;
-      margin: var(--klar-space-2) 6px;
+      margin: var(--klar-space-2) var(--klar-space-1h);
       padding: 0;
       overflow: hidden;
       background: var(--klar-border);
@@ -748,7 +748,7 @@ css =
     & .klar-side-nav__link--root > .klar-side-nav__aside {
       position: absolute;
       top: 5px;
-      right: 6px;
+      right: var(--klar-space-1h);
       margin: 0;
     }
 
@@ -767,14 +767,14 @@ css =
     & .klar-side-nav__children {
       display: none;
       position: absolute;
-      top: -4px;
-      left: calc(100% + 8px);
+      top: calc(var(--klar-space-1) * -1);
+      left: calc(100% + var(--klar-space-2));
       z-index: var(--klar-z-popup);
       flex-direction: column;
       gap: 1px;
       min-width: 220px;
       margin: 0;
-      padding: 4px;
+      padding: var(--klar-space-1);
       background: var(--klar-surface);
       border: 1px solid var(--klar-border-strong);
       border-radius: var(--klar-radius-lg);
@@ -783,7 +783,7 @@ css =
 
     /* invisible bridge so the mouse can cross the gap to the flyout */
     & .klar-side-nav__children::before {
-      left: -10px;
+      left: calc(var(--klar-space-2h) * -1);
       top: 0;
       bottom: 0;
       width: 10px;
@@ -799,7 +799,7 @@ css =
 
     & .klar-side-nav__flyout-title {
       display: block;
-      padding: 6px 8px 4px;
+      padding: var(--klar-space-1h) var(--klar-space-2) var(--klar-space-1);
       font-size: var(--klar-text-xs);
       font-weight: var(--klar-weight-bold);
       letter-spacing: 0.06em;
@@ -807,15 +807,15 @@ css =
       color: var(--klar-text-secondary);
     }
 
-    & .klar-side-nav__children .klar-side-nav__link--nested { padding-left: 8px; }
+    & .klar-side-nav__children .klar-side-nav__link--nested { padding-left: var(--klar-space-2); }
   }
 
   @supports (anchor-name: --klar-a) and (position-anchor: --klar-a) and (anchor-scope: --klar-a) {
     .klar-app-shell__sidebar .klar-side-nav--collapsed .klar-side-nav__children {
       position: fixed;
       position-anchor: --klar-anchor;
-      top: calc(anchor(top) - 4px);
-      left: calc(anchor(right) + 8px);
+      top: calc(anchor(top) - var(--klar-space-1));
+      left: calc(anchor(right) + var(--klar-space-2));
       margin: 0;
       position-try-fallbacks: flip-block;
     }
@@ -852,7 +852,7 @@ css =
 .klar-page-header__back {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--klar-space-1h);
   color: var(--klar-text-link);
   font-size: var(--klar-text-sm);
 }
@@ -869,7 +869,7 @@ css =
   display: flex;
   flex: 1 1 320px;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--klar-space-1);
   min-width: 0;
 }
 
@@ -911,7 +911,7 @@ css =
 
 .klar-page-header__meta-item {
   display: inline-flex;
-  gap: 6px;
+  gap: var(--klar-space-1h);
   white-space: nowrap;
 }
 
@@ -977,10 +977,10 @@ css =
 .klar-breadcrumbs__text {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--klar-space-1h);
   min-width: 0;
   max-width: 28ch;
-  padding: 2px 4px;
+  padding: 2px var(--klar-space-1);
   border-radius: var(--klar-radius-sm);
 }
 
@@ -1027,7 +1027,7 @@ css =
 .klar-breadcrumbs__popup {
   min-width: 220px;
   max-height: min(360px, 60vh);
-  padding: 4px;
+  padding: var(--klar-space-1);
   overflow-y: auto;
   outline: none;
 }
@@ -1099,7 +1099,7 @@ css =
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 6px;
+  gap: var(--klar-space-1h);
   height: 38px;
   padding: 0 var(--klar-space-3);
   border: 0;
@@ -1135,7 +1135,7 @@ css =
   justify-content: center;
   min-width: 20px;
   height: 18px;
-  padding: 0 6px;
+  padding: 0 var(--klar-space-1h);
   border-radius: var(--klar-radius-full);
   background: var(--klar-gray-150);
   color: var(--klar-gray-700);
@@ -1150,7 +1150,7 @@ css =
 
 .klar-tabs__tab--disabled .klar-tabs__count { background: var(--klar-gray-100); color: var(--klar-text-disabled); }
 
-.klar-tabs--sm .klar-tabs__tab { height: 30px; padding: 0 10px; font-size: var(--klar-text-sm); }
+.klar-tabs--sm .klar-tabs__tab { height: 30px; padding: 0 var(--klar-space-2h); font-size: var(--klar-text-sm); }
 .klar-tabs--fill .klar-tabs__list { width: 100%; }
 .klar-tabs--fill .klar-tabs__tab { flex: 1 1 0; justify-content: center; }
 
@@ -1173,7 +1173,7 @@ css =
 /* boxed */
 .klar-tabs--boxed .klar-tabs__list {
   gap: 2px;
-  padding: 4px 0 1px;
+  padding: var(--klar-space-1) 0 1px;
   box-shadow: inset 0 -1px 0 var(--klar-border);
 }
 
@@ -1357,7 +1357,7 @@ css =
   justify-content: center;
   min-width: 20px;
   height: 18px;
-  padding: 0 6px;
+  padding: 0 var(--klar-space-1h);
   border-radius: var(--klar-radius-full);
   background: var(--klar-gray-150);
   color: var(--klar-gray-700);
@@ -1400,7 +1400,7 @@ css =
 .klar-accordion__section--disabled .klar-accordion__chevron,
 .klar-accordion__section--disabled .klar-accordion__icon { color: var(--klar-text-disabled); }
 
-.klar-accordion--sm .klar-accordion__header { min-height: 32px; padding-top: 4px; padding-bottom: 4px; font-size: var(--klar-text-sm); }
+.klar-accordion--sm .klar-accordion__header { min-height: 32px; padding-top: var(--klar-space-1); padding-bottom: var(--klar-space-1); font-size: var(--klar-text-sm); }
 
 /* ---- Toolbar --------------------------------------------------------------- */
 
@@ -1408,9 +1408,9 @@ css =
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px var(--klar-space-2);
+  gap: var(--klar-space-1h) var(--klar-space-2);
   min-width: 0;
-  padding: 6px var(--klar-space-2);
+  padding: var(--klar-space-1h) var(--klar-space-2);
   background: var(--klar-surface);
   border: 1px solid var(--klar-border);
   border-radius: var(--klar-radius-lg);
@@ -1418,8 +1418,8 @@ css =
 
 .klar-toolbar--sm {
   --klar-control: var(--klar-control-sm);
-  padding: 4px 6px;
-  gap: 4px 6px;
+  padding: var(--klar-space-1) var(--klar-space-1h);
+  gap: var(--klar-space-1) var(--klar-space-1h);
 }
 
 .klar-toolbar--lg {
@@ -1554,12 +1554,12 @@ css =
 .klar-description-list--bordered { row-gap: 0; }
 
 .klar-description-list--bordered .klar-description-list__item {
-  padding: 10px 0;
+  padding: var(--klar-space-2h) 0;
   border-bottom: 1px solid var(--klar-border-subtle);
 }
 
 .klar-description-list--bordered.klar-description-list--compact .klar-description-list__item,
-:where([data-klar-density="compact"]) .klar-description-list--bordered:where(:not(.klar-description-list--normal, .klar-description-list--comfortable)) .klar-description-list__item { padding: 6px 0; }
+:where([data-klar-density="compact"]) .klar-description-list--bordered:where(:not(.klar-description-list--normal, .klar-description-list--comfortable)) .klar-description-list__item { padding: var(--klar-space-1h) 0; }
 
 .klar-description-list--bordered.klar-description-list--comfortable .klar-description-list__item,
 :where([data-klar-density="comfortable"]) .klar-description-list--bordered:where(:not(.klar-description-list--compact, .klar-description-list--normal)) .klar-description-list__item { padding: var(--klar-space-4) 0; }
@@ -1584,9 +1584,9 @@ css =
 .klar-stepper__head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--klar-space-2h);
   min-width: 0;
-  padding: 4px 6px 4px 0;
+  padding: var(--klar-space-1) var(--klar-space-1h) var(--klar-space-1) 0;
   border: 0;
   background: transparent;
   color: inherit;
@@ -1595,8 +1595,8 @@ css =
 }
 
 button.klar-stepper__head {
-  padding-left: 4px;
-  margin-left: -4px;
+  padding-left: var(--klar-space-1);
+  margin-left: calc(var(--klar-space-1) * -1);
   border-radius: var(--klar-radius);
   cursor: pointer;
 }
@@ -1701,8 +1701,8 @@ button.klar-stepper__head:disabled { cursor: not-allowed; }
    and the marker glow from being clipped). */
 .klar-stepper--horizontal {
   flex-direction: row;
-  padding: 4px;
-  margin: -4px;
+  padding: var(--klar-space-1);
+  margin: calc(var(--klar-space-1) * -1);
   overflow-x: auto;
 }
 

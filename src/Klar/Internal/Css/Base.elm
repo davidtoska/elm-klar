@@ -396,7 +396,7 @@ table {
 
 .klar-popup {
   position: absolute;
-  top: calc(100% + 4px);
+  top: calc(100% + var(--klar-space-1));
   left: 0;
   z-index: var(--klar-z-popup);
   min-width: 100%;
@@ -417,7 +417,7 @@ table {
 
 .klar-popup--up {
   top: auto;
-  bottom: calc(100% + 4px);
+  bottom: calc(100% + var(--klar-space-1));
 }
 
 /* Fallback (absolute) wide popup. Declared before the @supports block so the
@@ -440,7 +440,7 @@ table {
     left: anchor(left);
     right: auto;
     bottom: auto;
-    margin-top: 4px;
+    margin-top: var(--klar-space-1);
     min-width: anchor-size(width);
     position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
   }
@@ -454,7 +454,7 @@ table {
     top: auto;
     bottom: anchor(top);
     margin-top: 0;
-    margin-bottom: 4px;
+    margin-bottom: var(--klar-space-1);
   }
 
   .klar-popup--wide {

@@ -137,7 +137,9 @@ css =
 
   /* ---- Spacing (4px grid) ---- */
   --klar-space-1: 4px;
+  --klar-space-1h: 6px;
   --klar-space-2: 8px;
+  --klar-space-2h: 10px;
   --klar-space-3: 12px;
   --klar-space-4: 16px;
   --klar-space-5: 20px;

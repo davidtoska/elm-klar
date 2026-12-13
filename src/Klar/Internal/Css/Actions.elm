@@ -78,7 +78,7 @@ css =
 .klar-btn-group--sm .klar-button--md:not(.klar-button--icon-only) {
   padding: 0 var(--klar-space-2);
   font-size: var(--klar-text-sm);
-  gap: 5px; /* no token: the gap of .klar-button--sm */
+  gap: var(--klar-space-1); /* the gap of .klar-button--sm (was 5px, snapped to the grid) */
 }
 
 .klar-btn-group--lg .klar-button--md:not(.klar-button--icon-only) {

@@ -72,7 +72,7 @@ css =
 /* A list becomes loose (its paragraphs get a `p`) when text arrives after a blank line:
    the difference is a little room, so a text that grows does not visibly jump. */
 .klar-md li:has(> p) + li,
-.klar-md li + li:has(> p) { margin-top: 4px; }
+.klar-md li + li:has(> p) { margin-top: var(--klar-space-1); }
 .klar-md li > :is(ul, ol) { margin-top: 2px; }
 
 /* A task: the check box sits where the bullet would be. */
@@ -94,7 +94,7 @@ css =
 }
 
 /* A task whose first block is not a paragraph: the check box is in the item. */
-.klar-md__task > .klar-md__checkbox { position: static; margin-inline-end: 6px; vertical-align: middle; }
+.klar-md__task > .klar-md__checkbox { position: static; margin-inline-end: var(--klar-space-1h); vertical-align: middle; }
 
 /* ---- Quote and rule --------------------------------------------------------- */
 
@@ -113,7 +113,7 @@ css =
 /* ---- Code --------------------------------------------------------------------- */
 
 .klar-md__inline-code {
-  padding: 0 4px;
+  padding: 0 var(--klar-space-1);
   background: var(--klar-surface-sunken);
   border-radius: var(--klar-radius-sm);
   font-family: var(--klar-font-mono);
@@ -178,7 +178,7 @@ css =
 /* Cells wrap at words, so a table that does not fit scrolls, and does not turn into
    a column of letters. */
 .klar-md__cell {
-  padding: 5px 10px;
+  padding: 5px var(--klar-space-2h);
   border-bottom: 1px solid var(--klar-border-subtle);
   text-align: start;
   vertical-align: top;
@@ -234,8 +234,8 @@ css =
 .klar-md__placeholder {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 0 6px;
+  gap: var(--klar-space-1);
+  padding: 0 var(--klar-space-1h);
   border: 1px dashed var(--klar-border-strong);
   border-radius: var(--klar-radius);
   color: var(--klar-text-secondary);
@@ -312,7 +312,7 @@ a.klar-md__placeholder { color: var(--klar-text-link); text-decoration: none; }
   align-items: center;
   justify-content: space-between;
   gap: var(--klar-space-1) var(--klar-space-3);
-  padding: 2px 6px;
+  padding: 2px var(--klar-space-1h);
   background: var(--klar-surface-subtle);
   border-bottom: 1px solid var(--klar-border);
   border-radius: var(--klar-radius) var(--klar-radius) 0 0;
@@ -408,7 +408,7 @@ a.klar-md__placeholder { color: var(--klar-text-link); text-decoration: none; }
 
 /* The help that opens under the panes. */
 .klar-mdeditor__help {
-  padding: 4px var(--klar-space-3);
+  padding: var(--klar-space-1) var(--klar-space-3);
   border-top: 1px solid var(--klar-border);
   color: var(--klar-text-muted);
   font-size: var(--klar-text-xs);

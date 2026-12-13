@@ -23,7 +23,7 @@ css =
 .klar-recurrence__legend {
   display: block;
   padding: 0;
-  margin-bottom: 6px;
+  margin-bottom: var(--klar-space-1h);
 }
 
 /* The parts that are shown depend on the frequency. They are keyed children of

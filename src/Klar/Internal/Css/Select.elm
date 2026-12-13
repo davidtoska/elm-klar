@@ -117,8 +117,8 @@ css =
 
 .klar-select__control {
   position: relative;
-  gap: 4px;
-  padding-right: 6px;
+  gap: var(--klar-space-1);
+  padding-right: var(--klar-space-1h);
   cursor: pointer;
 }
 
@@ -150,7 +150,7 @@ css =
 .klar-select__trigger {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--klar-space-1h);
   flex: 1 1 auto;
   min-width: 0;
   height: 100%;
@@ -219,8 +219,8 @@ css =
 .klar-select__control--multi.klar-input--md {
   height: auto;
   min-height: var(--klar-control);
-  padding-top: 4px;
-  padding-bottom: 4px;
+  padding-top: var(--klar-space-1);
+  padding-bottom: var(--klar-space-1);
 }
 
 .klar-select__control--multi.klar-input--sm {
@@ -233,8 +233,8 @@ css =
 .klar-select__control--multi.klar-input--lg {
   height: auto;
   min-height: var(--klar-control-lg);
-  padding-top: 8px;
-  padding-bottom: 8px;
+  padding-top: var(--klar-space-2);
+  padding-bottom: var(--klar-space-2);
 }
 
 /* A transparent button under the chips: the field's focus target and
@@ -255,7 +255,7 @@ css =
   flex: 1 1 auto;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: var(--klar-space-1);
   min-width: 0;
   pointer-events: none;
 }
@@ -320,16 +320,16 @@ css =
   top: anchor(bottom);
   bottom: auto;
   left: auto;
-  right: 8px;
-  margin: 4px 0 0;
+  right: var(--klar-space-2);
+  margin: var(--klar-space-1) 0 0;
 }
 
 @position-try --klar-select-above-edge {
   top: auto;
   bottom: anchor(top);
   left: auto;
-  right: 8px;
-  margin: 0 0 4px;
+  right: var(--klar-space-2);
+  margin: 0 0 var(--klar-space-1);
 }
 
 @supports (anchor-name: --klar-a) and (position-anchor: --klar-a) and (anchor-scope: --klar-a) {
@@ -352,9 +352,9 @@ css =
   display: flex;
   flex: none;
   align-items: center;
-  gap: 8px;
+  gap: var(--klar-space-2);
   height: 36px;
-  padding: 0 8px 0 10px;
+  padding: 0 var(--klar-space-2) 0 var(--klar-space-2h);
   border-bottom: 1px solid var(--klar-border);
   color: var(--klar-text-muted);
 }
@@ -395,9 +395,9 @@ css =
 .klar-select__option {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--klar-space-2);
   height: var(--klar-option-h);
-  padding: 0 10px 0 8px;
+  padding: 0 var(--klar-space-2h) 0 var(--klar-space-2);
   color: var(--klar-text);
   white-space: nowrap;
   cursor: pointer;
@@ -507,7 +507,7 @@ css =
   min-width: 0;
   max-width: 50%;
   margin-left: auto;
-  padding-left: 12px;
+  padding-left: var(--klar-space-3);
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--klar-text-muted);
@@ -538,7 +538,7 @@ css =
   display: flex;
   align-items: center;
   height: var(--klar-option-h);
-  padding: 0 10px;
+  padding: 0 var(--klar-space-2h);
   border-bottom: 1px solid var(--klar-border-subtle);
   background: var(--klar-gray-50);
   color: var(--klar-text-secondary);
@@ -565,14 +565,14 @@ css =
 /* ---- Loading, empty, failed ----------------------------------------- */
 
 .klar-select__skeleton {
-  padding: 4px 0;
+  padding: var(--klar-space-1) 0;
 }
 
 .klar-select__skeleton-row {
   display: flex;
   align-items: center;
   height: var(--klar-option-h);
-  padding: 0 16px 0 32px;
+  padding: 0 var(--klar-space-4) 0 var(--klar-space-8);
 }
 
 .klar-select__state .klar-state--compact {
@@ -592,7 +592,7 @@ css =
 }
 
 .klar-select__message {
-  padding: 8px 12px;
+  padding: var(--klar-space-2) var(--klar-space-3);
   color: var(--klar-text-muted);
   font-size: var(--klar-text-sm);
 }
@@ -603,9 +603,9 @@ css =
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--klar-space-2);
   min-height: 30px;
-  padding: 2px 4px 2px 10px;
+  padding: 2px var(--klar-space-1) 2px var(--klar-space-2h);
   border-top: 1px solid var(--klar-border);
   background: var(--klar-surface-subtle);
   color: var(--klar-text-muted);
