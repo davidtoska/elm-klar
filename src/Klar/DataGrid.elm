@@ -333,7 +333,7 @@ type Attribute id row msg
 
 
 type alias Config id row =
-    { rowKey : row -> String
+    { rowKey : Int -> row -> String
     , toId : Maybe (row -> id)
     , rows : List row
     , columns : List (Column row)
@@ -344,13 +344,20 @@ type alias Config id row =
 
 defaults : Config id row
 defaults =
-    { rowKey = \_ -> ""
+    { rowKey = \index _ -> String.fromInt index
     , toId = Nothing
     , rows = []
     , columns = []
     , ariaLabel = ""
     , locale = Settings.locale Settings.default
     }
+
+
+{-| The rows with their keys: from `rowId`, else their position.
+-}
+keyed : Config id row -> List ( String, row )
+keyed config =
+    List.indexedMap (\index row -> ( config.rowKey index row, row )) config.rows
 
 
 configure : List (Attribute id row msg) -> Config id row
@@ -360,11 +367,13 @@ configure attributes =
 
 {-| How a row is known: its id, with the `Ids` of the id type. Every row needs one,
 unique in the grid; the focused cell and the typed text follow their row when the
-rows are sorted.
+rows are sorted. Without it a row is known by its position (as in `Klar.Table`):
+the typed text stays at its place when the order changes, and `changes`,
+`problems` and `accept` need it, so give it whenever the rows are edited.
 -}
 rowId : Ids id -> (row -> id) -> Attribute id row msg
 rowId ids toId =
-    Attribute (\config -> { config | rowKey = \row -> Ids.toKey ids (toId row), toId = Just toId })
+    Attribute (\config -> { config | rowKey = \_ row -> Ids.toKey ids (toId row), toId = Just toId })
 
 
 {-| The rows, in the order they are drawn.
@@ -638,10 +647,10 @@ changes attributes (State s) =
 
         Just toId ->
             List.filterMap
-                (\row ->
+                (\( key, row ) ->
                     let
                         valid =
-                            editedCells config s (config.rowKey row) row
+                            editedCells config s key row
                                 |> List.filterMap (\e -> Result.toMaybe e.verdict |> Maybe.map (\write -> ( e.column.id, write )))
                     in
                     if List.isEmpty valid then
@@ -655,7 +664,7 @@ changes attributes (State s) =
                             , columns = List.map Tuple.first valid
                             }
                 )
-                config.rows
+                (keyed config)
 
 
 {-| A cell whose typed text cannot be saved: the row id, the column id, the text as
@@ -683,8 +692,8 @@ problems attributes (State s) =
 
         Just toId ->
             List.concatMap
-                (\row ->
-                    editedCells config s (config.rowKey row) row
+                (\( key, row ) ->
+                    editedCells config s key row
                         |> List.filterMap
                             (\e ->
                                 case e.verdict of
@@ -695,7 +704,7 @@ problems attributes (State s) =
                                         Nothing
                             )
                 )
-                config.rows
+                (keyed config)
 
 
 {-| Whether the typed values can be saved: there is no problem. Draw the save button
@@ -737,11 +746,7 @@ accept attributes (State s) =
                 Nothing ->
                     False
 
-        forget row typed =
-            let
-                key =
-                    config.rowKey row
-            in
+        forget ( key, row ) typed =
             List.foldl
                 (\(Column c) acc ->
                     case typedText key c.id acc of
@@ -758,7 +763,7 @@ accept attributes (State s) =
                 typed
                 config.columns
     in
-    State { s | typed = List.foldl forget s.typed config.rows }
+    State { s | typed = List.foldl forget s.typed (keyed config) }
 
 
 
@@ -809,7 +814,7 @@ view toMsg attributes (State s) =
             configure attributes
 
         keys =
-            List.map config.rowKey config.rows
+            List.map Tuple.first (keyed config)
 
         columnIds =
             List.map columnId config.columns
@@ -847,7 +852,7 @@ view toMsg attributes (State s) =
             }
 
         problemCount =
-            List.foldl (\row n -> n + List.length (List.filter (\e -> isErr e.verdict) (editedCells config s (config.rowKey row) row))) 0 config.rows
+            List.foldl (\( key, row ) n -> n + List.length (List.filter (\e -> isErr e.verdict) (editedCells config s key row))) 0 (keyed config)
     in
     Html.div [ Internal.cls [ "klar-data-grid" ] ]
         [ viewTable env config rowCount colCount
@@ -923,11 +928,7 @@ viewTable env config rowCount colCount =
         , Keyed.node "div"
             [ Internal.cls [ "klar-data-grid__body" ], Attr.attribute "role" "rowgroup" ]
             (List.indexedMap
-                (\ri row ->
-                    let
-                        key =
-                            config.rowKey row
-                    in
+                (\ri ( key, row ) ->
                     ( key
                     , Html.div
                         [ Internal.cls [ "klar-data-grid__row" ]
@@ -937,7 +938,7 @@ viewTable env config rowCount colCount =
                         (List.indexedMap (viewCell env ri key row) config.columns)
                     )
                 )
-                config.rows
+                (keyed config)
             )
         ]
 

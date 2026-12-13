@@ -395,6 +395,14 @@ suite =
                                 Grid.accept attrs state |> Grid.changes attrs |> List.length
                             )
                         |> Expect.equal (Ok 0)
+            , test "without rowId the rows are known by their position, each cell its own id" <|
+                \_ ->
+                    Grid.view identity (List.filter (\_ -> True) [ Grid.rows products, Grid.columns [ Grid.text "name" { header = "Product", get = .name, set = \v p -> { p | name = v } } ] ]) start
+                        |> Query.fromHtml
+                        |> Expect.all
+                            [ Query.findAll [ S.id (cell "0" "name") ] >> Query.count (Expect.equal 1)
+                            , Query.find [ S.id (cell "24" "name") ] >> Query.has [ S.text "Product 25" ]
+                            ]
             , test "row and column keys that hold the separator never share a cell id" <|
                 \_ ->
                     Grid.cellDomId "g" "a-unit" "price" |> Expect.notEqual (Grid.cellDomId "g" "a" "unit-price")
