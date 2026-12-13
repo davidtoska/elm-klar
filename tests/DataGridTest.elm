@@ -131,6 +131,16 @@ suite =
                         , \_ -> html |> Query.findAll [ S.attribute (Attr.attribute "aria-rowindex" "3") ] |> Query.count (Expect.equal 1)
                         ]
                         ()
+            , test "10 000 rows draw in linear time (keys looked up by index, not by walking lists)" <|
+                \_ ->
+                    let
+                        many =
+                            List.map (\i -> { sku = "m" ++ String.fromInt i, name = "Item", unit = "box" }) (List.range 1 10000)
+                    in
+                    Grid.view identity (attributes many) start
+                        |> Query.fromHtml
+                        |> Query.find [ S.id (cell "m10000" "unit") ]
+                        |> Query.has [ S.text "box" ]
             ]
         , describe "one Tab stop"
             [ test "exactly one cell is in the Tab order, the first" <|

@@ -50,6 +50,7 @@ rows nor columns, as in `Klar.Table`.
 
 -}
 
+import Array exposing (Array)
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -515,8 +516,10 @@ view toMsg attributes (State s) =
         env =
             { toMsg = toMsg
             , state = s
-            , keys = keys
-            , columnIds = columnIds
+            , keys = Array.fromList keys
+            , columnIds = Array.fromList columnIds
+            , lastRow = rowCount - 1
+            , lastCol = colCount - 1
             , stop = stop
             , changedText = Locale.pick config.locale { en = "changed", nb = "endret" }
             }
@@ -568,8 +571,10 @@ view toMsg attributes (State s) =
 type alias Env msg =
     { toMsg : Msg -> msg
     , state : StateData
-    , keys : List String
-    , columnIds : List String
+    , keys : Array String
+    , columnIds : Array String
+    , lastRow : Int
+    , lastCol : Int
     , stop : Maybe ( String, String )
     , changedText : String
     }
@@ -698,8 +703,8 @@ keyName event =
 target : Env msg -> Int -> Int -> Maybe Target
 target env r c =
     Maybe.map2 (\key column -> { row = key, column = column, domId = cellDomId env.state.id key column })
-        (at r env.keys)
-        (at c env.columnIds)
+        (Array.get r env.keys)
+        (Array.get c env.columnIds)
 
 
 {-| The keys of a cell that is not being edited: moves (each with the cell it goes
@@ -710,10 +715,10 @@ cellKeys : Env msg -> Int -> Int -> String -> Bool -> String -> Decoder ( msg, B
 cellKeys env ri ci key editable shown =
     let
         lastRow =
-            List.length env.keys - 1
+            env.lastRow
 
         lastCol =
-            List.length env.columnIds - 1
+            env.lastCol
 
         go name r c =
             if r == ri && c == ci then
@@ -771,7 +776,7 @@ editKeys : Env msg -> Int -> Int -> Decoder ( msg, Bool )
 editKeys env ri ci =
     let
         lastCol =
-            List.length env.columnIds - 1
+            env.lastCol
 
         commitTo maybeTarget =
             case maybeTarget of
@@ -835,7 +840,7 @@ editKeys env ri ci =
 
 columnAt : Int -> Env msg -> String
 columnAt ci env =
-    at ci env.columnIds |> Maybe.withDefault ""
+    Array.get ci env.columnIds |> Maybe.withDefault ""
 
 
 lookup : String -> List ( String, a ) -> Maybe a
@@ -850,12 +855,3 @@ lookup name bindings =
 
             else
                 lookup name rest
-
-
-at : Int -> List a -> Maybe a
-at index list =
-    if index < 0 then
-        Nothing
-
-    else
-        List.head (List.drop index list)
