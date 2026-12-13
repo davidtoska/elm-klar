@@ -139,9 +139,9 @@ suite =
             , test "destination positions count after removing the source" <|
                 \_ ->
                     request "todo" 1 board |> Result.andThen (\change -> Kanban.applyMove cardIds stageIds .id change board |> Result.mapError (Kanban.problemText Locale.en)) |> Result.map order |> Expect.equal (Ok [ [ CardId 2, CardId 1 ], [ CardId 3 ], [] ])
-            , test "moving to the existing position leaves the order alone" <|
+            , test "confirming the starting place is not a move request" <|
                 \_ ->
-                    request "todo" 0 board |> Result.andThen (\change -> Kanban.applyMove cardIds stageIds .id change board |> Result.mapError (Kanban.problemText Locale.en)) |> Result.map order |> Expect.equal (Ok (order board))
+                    request "todo" 0 board |> Result.map Kanban.cardId |> Expect.equal (Err "No move request")
             , test "request accessors retain the application's own types" <|
                 \_ ->
                     request "doing" 1 board |> Result.map (\change -> ( Kanban.cardId change, Kanban.source change, ( Kanban.target change, Kanban.position change ) )) |> Expect.equal (Ok ( CardId 1, Todo, ( Doing, 1 ) ))
@@ -171,7 +171,7 @@ suite =
                     Kanban.move cardIds stageIds state state |> Expect.equal Nothing
             , test "reading a request with a codec that cannot decode its ids returns Nothing" <|
                 \_ ->
-                    pick board (Kanban.init "board") |> Result.andThen (\before -> send [ S.tag "button", S.containing [ S.text "Move here" ] ] Event.click board before |> Result.map (\after -> Kanban.move (Ids.make { toKey = Ids.toKey cardIds, fromKey = always Nothing }) stageIds before after |> Maybe.map Kanban.cardId)) |> Expect.equal (Ok Nothing)
+                    pick board (Kanban.init "board") |> Result.andThen (inputAt 0 "done" board) |> Result.andThen (\before -> send [ S.tag "button", S.containing [ S.text "Move here" ] ] Event.click board before |> Result.map (\after -> Kanban.move (Ids.make { toKey = Ids.toKey cardIds, fromKey = always Nothing }) stageIds before after |> Maybe.map Kanban.cardId)) |> Expect.equal (Ok Nothing)
             ]
         , describe "Work-in-progress limits"
             [ test "negative capacities are rejected" <| \_ -> Expect.equal Nothing (Kanban.limit -1)

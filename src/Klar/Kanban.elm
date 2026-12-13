@@ -53,8 +53,13 @@ The board never truncates or silently removes cards.
 
 Press a card's move button, then use Up/Down or Home/End to choose its position and
 Left/Right to choose the next available column. Enter or Space confirms; Escape or Tab
-cancels. Pointer users use the same button and the native destination/position
-selectors. A move is a request: only the application applies or persists it.
+cancels. Pointer and touch users use the same button and the native destination/position
+selectors: this "Move to…" panel is the whole interaction, so there is no long-press or
+drag gesture to learn. A move is a request: only the application applies or persists it.
+Confirming the place the card started from is not a move: `move` returns `Nothing`.
+A polite status region says each step in words: the card and its place when picked
+(stage, "position 2 of 5"), each proposed place, any full stage that Left/Right passed
+over, the request, and on Escape or Tab the place the card stays in.
 `applyMove` rejects a request when column order, card ids/order or limits changed
 since the move began. Editing only card content does not invalidate a move.
 Show a rejected move with `problemText` in the page; do not silently discard an `Err`.
@@ -67,6 +72,18 @@ gesture, virtualisation or swimlane model; all operations have ordinary controls
 
 Keep the command from `update`: it restores focus to the moved card after a local
 move. For a server-confirmed move, call `focusCard` after applying the answer.
+For an optimistic move, apply it at once, keep the columns from before, and put them
+back if the server refuses, with your own message beside the board (a
+[Klar.Alert](Klar-Alert) saying the card is back in its stage):
+
+    -- Ok columns from applyMove:
+    ( { next | columns = columns, beforeMove = Just model.columns }, saveMove change )
+
+    -- SavedMove (Err _):
+    ( { model | columns = Maybe.withDefault model.columns model.beforeMove, beforeMove = Nothing, saveFailed = True }
+    , Cmd.none
+    )
+
 Use the root id from `init` with `Klar.focus` in a retry handler. Every `Remote`
 state is drawn; stale or refreshing data remains visible but cannot be moved.
 
@@ -165,17 +182,22 @@ type alias Snapshot =
 
 
 type alias Session =
-    { card : String, source : String, target : String, position : Int, title : String, snapshot : Snapshot }
+    { card : String, source : String, target : String, position : Int, origin : Int, title : String, snapshot : Snapshot }
 
 
+{-| What the polite status region says after the last interaction. Every note names the
+stage and the place in words, so a screen reader user hears the same as a sighted one
+sees (the dnd-kit announcement model: picked up, over, dropped, cancelled).
+-}
 type Note
     = Quiet
-    | Picked String
-    | Placed String Int
+    | Picked Session
+    | Placed { target : String, at : Int, total : Int, skipped : List String }
     | Submitted String String Int
-    | Cancelled
-    | Full
-    | EndOfStages
+    | Returned String
+    | Cancelled Session
+    | Full String
+    | EndOfStages (List String)
     | Changed
 
 
@@ -229,6 +251,20 @@ accepts session stage =
     stage.key == session.source || (stage.limit |> Maybe.map (\maximum -> List.length stage.cards < maximum) |> Maybe.withDefault True)
 
 
+takeWhile : (a -> Bool) -> List a -> List a
+takeWhile keep items =
+    case items of
+        item :: rest ->
+            if keep item then
+                item :: takeWhile keep rest
+
+            else
+                []
+
+        [] ->
+            []
+
+
 handleId : String -> String -> String
 handleId domId key =
     domId ++ "-move-" ++ Internal.percentEncode key
@@ -243,7 +279,10 @@ update msg (State state) =
         quiet updated =
             ( State updated, Cmd.none )
 
-        preview wanted session =
+        placed skipped next stage =
+            Placed { target = next.target, at = next.position + 1, total = sizeWithout next stage + 1, skipped = skipped }
+
+        preview skipped wanted session =
             case findStage wanted session.snapshot of
                 Just stage ->
                     if accepts session stage then
@@ -251,10 +290,10 @@ update msg (State state) =
                             next =
                                 { session | target = wanted, position = min session.position (sizeWithout session stage) }
                         in
-                        quiet { state | session = Just next, note = Placed next.target (next.position + 1) }
+                        quiet { state | session = Just next, note = placed skipped next stage }
 
                     else
-                        quiet { state | note = Full }
+                        quiet { state | note = Full wanted }
 
                 Nothing ->
                     quiet { state | note = Changed }
@@ -266,25 +305,30 @@ update msg (State state) =
                         next =
                             { session | position = clamp 0 (sizeWithout session stage) wanted }
                     in
-                    quiet { state | session = Just next, note = Placed next.target (next.position + 1) }
+                    quiet { state | session = Just next, note = placed [] next stage }
 
                 Nothing ->
                     quiet { state | note = Changed }
     in
     case msg of
         Begin session ->
-            ( State { state | session = Just session, note = Picked session.title }, Internal.focusFirst [ handleId state.id session.card, state.id ] NoOp )
+            ( State { state | session = Just session, note = Picked session }, Internal.focusFirst [ handleId state.id session.card, state.id ] NoOp )
 
         Cancel ->
             case state.session of
                 Just session ->
-                    ( State { state | session = Nothing, note = Cancelled }, Internal.focusFirst [ handleId state.id session.card, state.id ] NoOp )
+                    ( State { state | session = Nothing, note = Cancelled session }, Internal.focusFirst [ handleId state.id session.card, state.id ] NoOp )
 
                 Nothing ->
                     quiet state
 
         Leave ->
-            quiet { state | session = Nothing, note = Cancelled }
+            case state.session of
+                Just session ->
+                    quiet { state | session = Nothing, note = Cancelled session }
+
+                Nothing ->
+                    quiet state
 
         NoOp ->
             quiet state
@@ -297,7 +341,7 @@ update msg (State state) =
                 Just session ->
                     case msg of
                         SelectColumn wanted ->
-                            preview wanted session
+                            preview [] wanted session
 
                         SelectPosition wanted ->
                             positionAt wanted session
@@ -338,23 +382,33 @@ update msg (State state) =
                                             else
                                                 identity
                                            )
-                                        |> List.filter (Tuple.second >> accepts session)
+                                        |> List.map Tuple.second
+
+                                -- Full stages on the way are passed over and named, never silently.
+                                skipped =
+                                    takeWhile (accepts session >> not) candidates |> List.map .key
                             in
-                            case List.head candidates of
-                                Just ( _, stage ) ->
-                                    preview stage.key session
+                            case candidates |> List.filter (accepts session) |> List.head of
+                                Just stage ->
+                                    preview skipped stage.key session
 
                                 Nothing ->
-                                    quiet { state | note = EndOfStages }
+                                    quiet { state | note = EndOfStages skipped }
 
                         Commit current ->
                             case findStage session.target current of
                                 Just stage ->
-                                    if current /= session.snapshot then
+                                    if session.target == session.source && session.position == session.origin then
+                                        -- Dropped back where it started: no request, nothing to save.
+                                        ( State { state | session = Nothing, note = Returned session.title }
+                                        , Internal.focusFirst [ handleId state.id session.card, state.id ] NoOp
+                                        )
+
+                                    else if current /= session.snapshot then
                                         quiet { state | note = Changed }
 
                                     else if not (accepts session stage) then
-                                        quiet { state | note = Full }
+                                        quiet { state | note = Full session.target }
 
                                     else
                                         ( State { state | session = Nothing, serial = state.serial + 1, last = Just session, note = Submitted session.title session.target (session.position + 1) }
@@ -505,7 +559,7 @@ applyMove cardIds columnIds toId (Move change) columns =
             columns |> List.filter (\(Column data) -> Ids.toKey columnIds data.id == sourceKey) |> List.concatMap cards |> List.filter (toId >> Ids.toKey cardIds >> (==) cardKey) |> List.head
 
         session =
-            { card = cardKey, source = sourceKey, target = targetKey, position = change.position, title = "", snapshot = current }
+            { card = cardKey, source = sourceKey, target = targetKey, position = change.position, origin = change.position, title = "", snapshot = current }
     in
     if not (valid current) then
         Err InvalidBoard
@@ -632,28 +686,51 @@ view toMsg attributes data (State state) =
                 |> List.head
                 |> Maybe.withDefault (pick "Unavailable stage" "Utilgjengelig kolonne")
 
+        place key at total =
+            stageName key ++ pick ", position " ", plassering " ++ number at ++ pick " of " " av " ++ number total
+
+        skippedText skipped =
+            if List.isEmpty skipped then
+                ""
+
+            else
+                pick " Skipped full stages: " " Hoppet over fulle kolonner: " ++ String.join ", " (List.map stageName skipped) ++ "."
+
         announce =
             case state.note of
                 Quiet ->
                     ""
 
-                Picked title ->
-                    title ++ pick " selected for moving." " er valgt for flytting."
+                Picked session ->
+                    session.title
+                        ++ pick " selected for moving from " " er valgt for flytting fra "
+                        ++ place session.source (session.origin + 1) (findStage session.source session.snapshot |> Maybe.map (.cards >> List.length) |> Maybe.withDefault 1)
+                        ++ pick ". Arrow keys choose the stage and position, Enter confirms, Escape cancels." ". Piltastene velger kolonne og plassering, Enter bekrefter, Escape avbryter."
 
-                Placed destination at ->
-                    pick "Proposed: " "Foreslått: " ++ stageName destination ++ pick ", position " ", plassering " ++ number at
+                Placed proposal ->
+                    pick "Proposed: " "Foreslått: "
+                        ++ place proposal.target proposal.at proposal.total
+                        ++ "."
+                        ++ skippedText proposal.skipped
 
                 Submitted title destination at ->
                     title ++ pick ": move requested to " ": flytting forespurt til " ++ stageName destination ++ pick ", position " ", plassering " ++ number at
 
-                Cancelled ->
-                    pick "Move cancelled." "Flytting avbrutt."
+                Returned title ->
+                    title ++ pick " stays where it was. Nothing was moved." " blir der det var. Ingenting ble flyttet."
 
-                Full ->
-                    problemText c.locale ColumnFull
+                Cancelled session ->
+                    pick "Move cancelled. " "Flytting avbrutt. "
+                        ++ session.title
+                        ++ pick " stays in " " blir i "
+                        ++ place session.source (session.origin + 1) (findStage session.source session.snapshot |> Maybe.map (.cards >> List.length) |> Maybe.withDefault 1)
+                        ++ "."
 
-                EndOfStages ->
-                    pick "No available stage in that direction." "Ingen tilgjengelig kolonne i den retningen."
+                Full key ->
+                    stageName key ++ ": " ++ problemText c.locale ColumnFull
+
+                EndOfStages skipped ->
+                    pick "No available stage in that direction." "Ingen tilgjengelig kolonne i den retningen." ++ skippedText skipped
 
                 Changed ->
                     problemText c.locale BoardChanged
@@ -747,7 +824,25 @@ view toMsg attributes data (State state) =
                                                     stage =
                                                         { key = key, cards = List.map (data.cardId >> Ids.toKey data.cardIds) col.cards, limit = col.limit }
                                                 in
-                                                Html.option [ Attr.value key, Attr.selected (key == session.target), Attr.disabled (not (accepts session stage)) ] [ Html.text (col.title ++ " (" ++ number (List.length col.cards) ++ ")") ]
+                                                let
+                                                    open =
+                                                        accepts session stage
+                                                in
+                                                Html.option [ Attr.value key, Attr.selected (key == session.target), Attr.disabled (not open) ]
+                                                    [ Html.text
+                                                        (col.title
+                                                            ++ " ("
+                                                            ++ number (List.length col.cards)
+                                                            ++ (col.limit |> Maybe.map (\cap -> " / " ++ number cap) |> Maybe.withDefault "")
+                                                            ++ (if open then
+                                                                    ""
+
+                                                                else
+                                                                    pick ", full" ", full"
+                                                               )
+                                                            ++ ")"
+                                                        )
+                                                    ]
                                             )
                                             columns
                                         )
@@ -785,7 +880,7 @@ view toMsg attributes data (State state) =
                                     state.session |> Maybe.map (.card >> (==) key) |> Maybe.withDefault False
 
                                 session =
-                                    { card = key, source = colKey, target = colKey, position = index, title = data.title card, snapshot = current }
+                                    { card = key, source = colKey, target = colKey, position = index, origin = index, title = data.title card, snapshot = current }
 
                                 canCommit =
                                     available && (state.session |> Maybe.map (.snapshot >> (==) current) |> Maybe.withDefault False)
