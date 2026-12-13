@@ -85,12 +85,15 @@ view playground locale model =
             ++ barExamples playground locale model
             ++ donutExamples playground locale
             ++ gaugeExamples playground locale
-            ++ sparklineExamples playground locale
+            ++ sparklineExamples playground locale model
             ++ comboExamples playground locale
             ++ scatterExamples playground locale
             ++ heatmapExamples playground locale
             ++ moreStateExamples playground locale model
             ++ stateExamples playground locale model
+            ++ refreshingExamples playground locale
+            ++ oldMoreExamples playground locale model
+            ++ gaugeStateExamples playground locale model
         )
 
 
@@ -543,8 +546,8 @@ gaugeExamples playground locale =
 -- SPARKLINE
 
 
-sparklineExamples : Config.Config -> Locale -> List (Html Msg)
-sparklineExamples playground locale =
+sparklineExamples : Config.Config -> Locale -> Model -> List (Html Msg)
+sparklineExamples playground locale model =
     let
         cell label attrs values =
             Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 1) ]))
@@ -553,10 +556,16 @@ sparklineExamples playground locale =
                 ]
 
         remoteCell label data =
+            remoteCellWith label [] data
+
+        remoteCellWith label extra data =
             Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 1) ]))
                 [ Text.caption label
-                , Chart.sparklineRemote (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "ariaLabel" (Chart.ariaLabel label), Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default)) ])) data
+                , Chart.sparklineRemote (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "ariaLabel" (Chart.ariaLabel label), Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default)) ]) ++ extra) data
                 ]
+
+        trend =
+            [ 3, 5, 4, 8, 7, 9, 12 ]
     in
     [ Doc.configuredExample playground
         [ "Chart", "Remote" ]
@@ -572,7 +581,15 @@ sparklineExamples playground locale =
             , cell "One point" [] [ 42 ]
             , cell "Empty" [] []
             , remoteCell "Loading" Remote.Loading
-            , remoteCell "Failed" (Remote.Failed (Remote.problem Remote.server))
+            , remoteCellWith "Failed"
+                [ Chart.id (chartId "spark-failed"), Chart.onRetry (Retry "spark-failed") ]
+                (Pretend.down locale (List.member "spark-failed" model.retrying))
+            , remoteCell "Empty answer" (Remote.Loaded [])
+            , remoteCell "Data" (Remote.Loaded trend)
+            , remoteCell "Refreshing" (Pretend.refreshing trend)
+            , remoteCellWith "Old data"
+                [ Chart.id (chartId "spark-old"), Chart.onRetry (Retry "spark-old") ]
+                (Pretend.old (List.member "spark-old" model.retrying) trend)
             , cell "Large, 120 pixels" (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "width" (Chart.width 120), Config.keep playground "Chart" "height" (Chart.height 44), Config.keep playground "Chart" "area" Chart.area ])) (List.range 0 40 |> List.map (wave 50 20 0))
             , cell "Large numbers" [] [ 1.0e12, 3.0e12, 2.0e12, 5.0e12 ]
             ]
@@ -947,6 +964,101 @@ Chart.heatmapRemote [ Chart.onRetry Reload ] (Remote.map toGrid model.load)
             [ row "combo" (\attrs data -> Chart.comboRemote (small "Combo" attrs) data) comboData (Chart.byCategory [] [])
             , row "scatter" (\attrs data -> Chart.scatterRemote (small "Scatter" attrs) data) scatterSeries []
             , row "heatmap" (\attrs data -> Chart.heatmapRemote (small "Heat map" attrs) data) loadGrid (Chart.grid { rows = [], columns = [], cells = [] })
+            ]
+        )
+    ]
+
+
+
+-- REFRESHING, OLD DATA, GAUGE AND METER
+
+
+donutSegments : List Chart.Segment
+donutSegments =
+    [ Chart.segment "Shipped" 420, Chart.segment "Picking" 310, Chart.segment "Waiting" 95 ]
+
+
+refreshingExamples : Config.Config -> Locale -> List (Html Msg)
+refreshingExamples playground locale =
+    [ Doc.configuredExample playground
+        [ "Chart" ]
+        { title = "Refreshing line, bar and donut"
+        , description = Just "While new data is on its way the chart stays on the screen, dimmed and busy, instead of going back to the skeleton."
+        , code = Just "-- Remote.refresh model.visits\nChart.lineRemote [ Chart.onRetry Reload ] (Remote.map toData model.visits)"
+        }
+        (Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 240), Config.keep playground "Layout" "gap" (Layout.gap 5) ]))
+            [ Chart.lineRemote (common playground locale 120 "Line, refreshing") (Pretend.refreshing oldData)
+            , Chart.barRemote (common playground locale 120 "Bars, refreshing") (Pretend.refreshing oldData)
+            , Chart.donutRemote (common playground locale 120 "Donut, refreshing") (Pretend.refreshing donutSegments)
+            ]
+        )
+    ]
+
+
+oldMoreExamples : Config.Config -> Locale -> Model -> List (Html Msg)
+oldMoreExamples playground locale model =
+    let
+        retryAttrs example =
+            [ Chart.id (chartId example), Chart.onRetry (Retry example) ]
+
+        old example data =
+            Pretend.old (List.member example model.retrying) data
+    in
+    [ Doc.configuredExample playground
+        [ "Chart" ]
+        { title = "Old data: donut, combo, scatter and heat map"
+        , description = Just "The same as for the line and bar chart: when a refresh fails the chart keeps the data it had, with the time it was loaded and “Try again”, which refreshes for a moment and fails again."
+        , code = Just "Chart.donutRemote [ Chart.onRetry Reload ]\n    (Remote.refreshWith previous (Err (Remote.problem Remote.network)) now)"
+        }
+        (Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 240), Config.keep playground "Layout" "gap" (Layout.gap 5) ]))
+            [ Chart.donutRemote (common playground locale 140 "Donut, old" ++ retryAttrs "old-donut") (old "old-donut" donutSegments)
+            , Chart.comboRemote (common playground locale 140 "Combo, old" ++ retryAttrs "old-combo") (old "old-combo" comboData)
+            , Chart.scatterRemote (common playground locale 140 "Scatter, old" ++ retryAttrs "old-scatter") (old "old-scatter" scatterSeries)
+            , Chart.heatmapRemote (common playground locale 140 "Heat map, old" ++ retryAttrs "old-heatmap") (old "old-heatmap" loadGrid)
+            ]
+        )
+    ]
+
+
+gaugeStateExamples : Config.Config -> Locale -> Model -> List (Html Msg)
+gaugeStateExamples playground locale model =
+    let
+        zones =
+            [ ( 70, Success ), ( 90, Warning ), ( 100, Danger ) ]
+
+        retryAttrs example =
+            [ Chart.id (chartId example), Chart.onRetry (Retry example) ]
+
+        attrs title =
+            common playground locale 120 title ++ [ Chart.thresholds zones, Chart.unit "%" ]
+
+        -- one row of five states; every id is distinct (kind-state)
+        states kind viewChart extra =
+            let
+                failedId =
+                    kind ++ "-failed"
+
+                oldId =
+                    kind ++ "-old"
+            in
+            [ viewChart (attrs (kind ++ ", loading") ++ extra) Remote.Loading
+            , viewChart (attrs (kind ++ ", failed") ++ extra ++ retryAttrs failedId) (Pretend.down locale (List.member failedId model.retrying))
+            , viewChart (attrs (kind ++ ", data") ++ extra) (Remote.Loaded 84)
+            , viewChart (attrs (kind ++ ", refreshing") ++ extra) (Pretend.refreshing 84)
+            , viewChart (attrs (kind ++ ", old data") ++ extra ++ retryAttrs oldId) (Pretend.old (List.member oldId model.retrying) 84)
+            ]
+    in
+    [ Doc.configuredExample playground
+        [ "Chart" ]
+        { title = "Gauge and meter from a Remote"
+        , description = Just "gaugeRemote and meterRemote draw a skeleton while the value loads, the problem with “Try again” when it failed, the value, the value dimmed while it is refreshed, and the value with the time it was loaded when the last refresh failed. A single value has no empty state: an answer without a value is a failure or a loading one."
+        , code = Just "Chart.gaugeRemote [ Chart.centerCaption \"of capacity\", Chart.onRetry Reload ]\n    (Remote.map .utilization model.warehouse)\n\nChart.meterRemote [ Chart.title \"Warehouse fill\", Chart.onRetry Reload ]\n    (Remote.map .fill model.warehouse)"
+        }
+        (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 6) ]))
+            [ Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 220), Config.keep playground "Layout" "gap" (Layout.gap 5) ]))
+                (states "gauge" Chart.gaugeRemote [ Chart.width 190, Chart.centerCaption "Utilization" ])
+            , Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 220), Config.keep playground "Layout" "gap" (Layout.gap 5) ]))
+                (states "meter" Chart.meterRemote [])
             ]
         )
     ]

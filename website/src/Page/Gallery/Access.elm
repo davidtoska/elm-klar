@@ -1001,6 +1001,8 @@ approvalSection playground settings locale model =
                         (ApprovalFlow.onRetry Retried :: staticAttributes playground settings locale)
                         (Remote.Failed (Remote.problem Remote.timeout))
                     )
+                , labelled "Empty: no approval required"
+                    (ApprovalFlow.viewRemote personOf (staticAttributes playground settings locale) (Remote.Loaded (ApprovalFlow.flow [])))
                 , labelled "Refreshing"
                     (ApprovalFlow.viewRemote personOf (staticAttributes playground settings locale) (Remote.refresh (Remote.Loaded approvedRequest)))
                 , labelled "Old data: the refresh failed"

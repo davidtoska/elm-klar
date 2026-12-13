@@ -553,25 +553,39 @@ view playground locale model =
                     "The list shows what the server answered: the error with Try again when the request failed, a message when nothing matches, and the rows that were loaded, with the time and Try again, when a refresh failed. Each list below is given those answers once, with no backend."
                     [ Doc.configuredExample playground
                         []
+                        { title = "Loading"
+                        , description = Just "The first request is on its way: the table draws skeleton rows until the page comes."
+                        , code = Just "ServerList.init \"orders\" []"
+                        }
+                        (stateList locale "state-loading" Nothing [])
+                    , Doc.configuredExample playground
+                        []
+                        { title = "Refreshing"
+                        , description = Just "ServerList.refresh keeps the rows on the screen, dimmed and busy, while a new copy is on its way."
+                        , code = Just "ServerList.refresh model.orders"
+                        }
+                        (stateList locale "state-refreshing" Nothing (List.take 5 allOrders))
+                    , Doc.configuredExample playground
+                        []
                         { title = "Failed"
                         , description = Just "The first request failed: ServerList.gotPage with an Err draws the error and Try again, which sends a refresh."
                         , code = Just "ServerList.update (ServerList.gotPage request (Err (Remote.problem Remote.server))) model.orders"
                         }
-                        (stateList locale "state-failed" (Err (Remote.problem Remote.server)) [])
+                        (stateList locale "state-failed" (Just (Err (Remote.problem Remote.server))) [])
                     , Doc.configuredExample playground
                         []
                         { title = "Empty"
                         , description = Just "The server found no rows: a page with no rows and a total of 0 says that nothing matches."
                         , code = Just "ServerList.gotPage request (Ok { rows = [], total = 0 })"
                         }
-                        (stateList locale "state-empty" (Ok { rows = [], total = 0 }) [])
+                        (stateList locale "state-empty" (Just (Ok { rows = [], total = 0 })) [])
                     , Doc.configuredExample playground
                         []
                         { title = "Old data"
                         , description = Just "A refresh failed after the rows had come: they stay on screen as old data, with Try again."
                         , code = Just "-- rows came, then ServerList.refresh, then:\nServerList.gotPage request (Err (Remote.problem Remote.network))"
                         }
-                        (stateList locale "state-old" (Err (Remote.problem Remote.network)) (List.take 5 allOrders))
+                        (stateList locale "state-old" (Just (Err (Remote.problem Remote.network))) (List.take 5 allOrders))
                     ]
                 , Doc.configuredSection playground
                     []
@@ -660,8 +674,8 @@ inbox playground locale model =
 {-| A list that was given its answers at once. With no rows it is the first answer; with
 rows, they came first and the answer is that of a refresh.
 -}
-stateList : Locale -> String -> Result Remote.Problem (ServerList.Page Order) -> List Order -> Html Msg
-stateList locale id result loaded =
+stateList : Locale -> String -> Maybe (Result Remote.Problem (ServerList.Page Order)) -> List Order -> Html Msg
+stateList locale id maybeResult loaded =
     let
         reply answered step =
             case step.requests of
@@ -674,13 +688,23 @@ stateList locale id result loaded =
         first =
             ServerList.init id []
 
+        -- with no answer, the last request is still on its way
         settled =
-            if List.isEmpty loaded then
-                reply result first
+            case maybeResult of
+                Nothing ->
+                    if List.isEmpty loaded then
+                        first
 
-            else
-                reply result
-                    (ServerList.refresh (reply (Ok { rows = loaded, total = List.length loaded }) first).state)
+                    else
+                        ServerList.refresh (reply (Ok { rows = loaded, total = List.length loaded }) first).state
+
+                Just result ->
+                    if List.isEmpty loaded then
+                        reply result first
+
+                    else
+                        reply result
+                            (ServerList.refresh (reply (Ok { rows = loaded, total = List.length loaded }) first).state)
     in
     ServerList.viewTable (\_ -> NoOp)
         [ Table.columns

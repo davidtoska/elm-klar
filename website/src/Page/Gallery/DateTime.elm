@@ -30,6 +30,7 @@ import Klar.Switch as Switch
 import Klar.Text as Text
 import Klar.Theme exposing (Size(..), Tone(..))
 import Klar.TimePicker as TimePicker
+import Page.Gallery.DataDisplay.Pretend as Pretend
 import Process
 import Showcase.CalendarApplication as CalendarApplication
 import Showcase.Config as Config
@@ -56,6 +57,7 @@ type alias Model =
     , due : Remote (List ( Date, Int ))
     , outage : Bool
     , quiet : Bool
+    , retryingStates : List String
     , dates : Dict String DatePicker.State
     , ranges : Dict String DateRangePicker.State
     , times : Dict String TimePicker.State
@@ -75,6 +77,9 @@ type Msg
     | DueRefresh
     | OutageToggled Bool
     | QuietToggled Bool
+    | StateCalendarIgnored Calendar.Msg
+    | StateRetry String
+    | StateRetried String
     | DateMsg String DatePicker.Msg
     | RangeMsg String DateRangePicker.Msg
     | TimeMsg String TimePicker.Msg
@@ -96,6 +101,7 @@ init playground =
       , due = Remote.Loading
       , outage = False
       , quiet = False
+      , retryingStates = []
       , dates = registry DatePicker.init (demoDates playground)
       , ranges = registry DateRangePicker.init (demoRanges playground)
       , times = registry TimePicker.init (demoTimes playground)
@@ -176,6 +182,15 @@ update msg model =
 
         QuietToggled value ->
             ( { model | quiet = value }, Cmd.none )
+
+        StateCalendarIgnored _ ->
+            ( model, Cmd.none )
+
+        StateRetry key ->
+            ( { model | retryingStates = key :: model.retryingStates }, Pretend.later (StateRetried key) )
+
+        StateRetried key ->
+            ( { model | retryingStates = List.filter (\other -> other /= key) model.retryingStates }, Cmd.none )
 
         DateMsg key inner ->
             let
@@ -890,7 +905,49 @@ calendars playground locale model =
                     ]
                 ]
             )
+        , Doc.configuredExample playground
+            [ "Calendar" ]
+            { title = "Every state of the marks"
+            , description = Just "The same calendar with the marks in each state of the Remote: loading (the grid is busy), failed with “Try again”, an empty answer (no marks), marks, marks that are being refreshed (dimmed and busy) and old marks after a failed refresh (with the time and “Try again”). “Try again” loads for a moment and fails again."
+            , code = Just "Calendar.remote (Remote.map (List.map toMarker) model.due)\nCalendar.onRetry Retry\n-- Remote.refresh model.due, or Remote.refreshWith model.due (Err problem) now"
+            }
+            (Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 300), Config.keep playground "Layout" "gap" (Layout.gap 6) ]))
+                (statesCalendars playground locale model)
+            )
         ]
+
+
+{-| One calendar for each state of the marks, each with a state of its own (so each has its own ids).
+-}
+statesCalendars : Config.Config -> Locale -> Model -> List (Html Msg)
+statesCalendars playground locale model =
+    let
+        marks =
+            [ ( today, 3 ), ( Date.addDays 2 today, 1 ), ( Date.addDays 5 today, 7 ) ]
+
+        cell key label data =
+            Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
+                [ Text.caption label
+                , Calendar.view StateCalendarIgnored
+                    (Options.klarCalendar playground
+                        (List.concat
+                            [ Config.keep playground "Calendar" "settings" (Calendar.settings (Settings.withLocale locale Settings.default))
+                            , Config.keep playground "Calendar" "ariaLabel" (Calendar.ariaLabel ("Orders due, " ++ label))
+                            , Config.keep playground "Calendar" "remote" (Calendar.remote (Remote.map (dueMarks locale) data))
+                            , Config.keep playground "Calendar" "onRetry" (Calendar.onRetry (StateRetry key))
+                            ]
+                        )
+                    )
+                    (Calendar.init ("cal-state-" ++ key) |> Calendar.setToday today)
+                ]
+    in
+    [ cell "loading" "Loading" Remote.Loading
+    , cell "failed" "Failed" (Pretend.down locale (List.member "failed" model.retryingStates))
+    , cell "empty" "Empty answer" (Remote.Loaded [])
+    , cell "data" "Marks" (Remote.Loaded marks)
+    , cell "refreshing" "Refreshing" (Pretend.refreshing marks)
+    , cell "old" "Old data" (Pretend.old (List.member "old" model.retryingStates) marks)
+    ]
 
 
 {-| The marks as the pretend server answers: with "Answer without orders" on,
