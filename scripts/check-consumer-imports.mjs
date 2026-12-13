@@ -27,7 +27,7 @@ function walk(dir) {
 // Modules the website shows before they are exposed (a preview of work in progress, see
 // .autobuild/DECISIONS.md, run 13). Only the website may import them, never an application.
 // Remove a module here when elm.json exposes it.
-const preview = new Set(['Klar.DataGrid']);
+const preview = new Set([]);
 const websiteSrc = path.join(root, 'website', 'src');
 
 const problems = [];

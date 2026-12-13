@@ -1,48 +1,110 @@
 module Klar.DataGrid exposing
-    ( Attribute
-    , Change
-    , Column
-    , Msg
-    , Problem
-    , State
-    , accept
-    , ariaLabel
-    , canSave
-    , cellId
-    , changes
-    , choice
-    , columns
-    , date
-    , editing
-    , focusedCell
-    , init
-    , inputId
-    , money
-    , number
-    , onRetry
-    , problems
-    , range
-    , readOnly
-    , remote
-    , required
-    , revertAll
-    , revertRow
-    , rowId
-    , settings
-    , text
-    , update
-    , view
-    , virtual
-    , whole
+    ( view
+    , State, init, Msg, update, focusedCell, editing, revertRow, revertAll
+    , Attribute, rowId, remote, onRetry, columns, virtual, ariaLabel, settings
+    , Column, text, number, money, date, choice, readOnly, required, range, whole
+    , changes, Change, problems, Problem, canSave, accept
+    , cellId, inputId, focusAfterRemoval
     )
 
-{-| An editable grid of typed cells (design: `website/GRID.md`).
+{-| An editable grid of typed cells: rows of text, numbers, amounts, dates and choices
+that the user edits in place with the keyboard, like a spreadsheet.
 
-Not exposed yet. Slices 1 and 2: text columns, the WAI-ARIA data grid roles, one Tab
-stop (a roving `tabindex` on the focused cell), the navigation keys, and editing.
+Use when: the user edits many typed values in rows (a price list, stock counts) and saves them together.
+Do not use when: the data is read-only; use [Klar.Table](Klar-Table). One record with labelled fields is [Klar.Form](Klar-Form).
+Quick path: `init`, `update`, `view` with `rowId`, `remote`, `columns`, `ariaLabel`; save with `changes`, then `accept`
 
-Columns: `text`, `number`, `money` (exact, one currency), `date` and `choice` (one of
-a few `Select.Option`s), with the rules `required`, `range` and `whole`.
+    import Klar.DataGrid as Grid
+    import Klar.Ids as Ids
+
+    -- model: { grid : Grid.State, products : Remote (List Product) }
+    -- init:  grid = Grid.init "price-grid"
+    -- update:
+    GridMsg inner ->
+        let
+            ( grid, cmd ) =
+                Grid.update inner model.grid
+        in
+        ( { model | grid = grid }, Cmd.map GridMsg cmd )
+
+    SaveClicked ->
+        -- the edited rows, each with the row as it was and with the typed values written in
+        ( model, saveProducts (List.map .after (Grid.changes (gridAttributes model) model.grid)) )
+
+    Saved (Ok saved) ->
+        -- the application's rows now hold the values; forget the typed text
+        ( { model | products = Remote.settle model.products (Ok saved) }
+            |> (\m -> { m | grid = Grid.accept (gridAttributes m) m.grid })
+        , Cmd.none
+        )
+
+    -- view:
+    Grid.view GridMsg (gridAttributes model) model.grid
+
+    gridAttributes model =
+        [ Grid.ariaLabel "Price list"
+        , Grid.settings model.settings
+        , Grid.rowId Ids.string .sku
+        , Grid.remote model.products
+        , Grid.columns
+            [ Grid.text "sku" { header = "SKU", get = .sku, set = \v p -> { p | sku = v } } |> Grid.readOnly
+            , Grid.money "price" { header = "Price", currency = Money.nok, get = .price, set = \v p -> { p | price = v } } |> Grid.required
+            , Grid.number "stock" { header = "In stock", get = .stock, set = \v p -> { p | stock = v } } |> Grid.whole |> Grid.range 0 100000
+            ]
+        ]
+
+Give `changes`, `problems`, `canSave` and `accept` the same attributes as `view`. Draw the
+save button disabled while `canSave` is `False`.
+
+The rows are [Klar.Remote](Klar-Remote) data (`remote`): the grid draws every state (loading,
+failed with `onRetry`, empty, data, refreshing, old), and the grid's DOM id (the one given to
+`init`) is on its root in every state, so `Klar.focus id` after Try again lands on it.
+What the user typed is kept as typed until `revertRow`, `revertAll` or `accept`.
+
+The state holds only strings: the DOM id of the grid, the focused cell (row key and
+column id), the typed text per cell and the cell being edited. The key handlers in
+`view` know the neighbouring cell and put it in the message, so `update` needs neither
+rows nor columns, as in [Klar.Table](Klar-Table). The grid has the WAI-ARIA data grid roles and one Tab
+stop (a roving `tabindex` on the focused cell).
+
+@docs view
+
+
+# State
+
+@docs State, init, Msg, update, focusedCell, editing, revertRow, revertAll
+
+
+# Attributes
+
+@docs Attribute, rowId, remote, onRetry, columns, virtual, ariaLabel, settings
+
+
+# Columns
+
+`text`, `number`, `money` (exact, one currency), `date` and `choice` (one of a few
+[Klar.Select](Klar-Select) options) read and write a cell as a typed value. The rules
+`required`, `range` and `whole` make a typed text invalid, and `readOnly` makes a column
+not editable.
+
+@docs Column, text, number, money, date, choice, readOnly, required, range, whole
+
+
+# Saving
+
+The application reads the edited rows with `changes`: each with the row as it was and the
+row with the typed values written in by the columns' `set`. Text that cannot be read is
+listed by `problems` and left out of `after`.
+
+@docs changes, Change, problems, Problem, canSave, accept
+
+
+# Focus
+
+@docs cellId, inputId, focusAfterRemoval
+
+
+# Keys
 
 Keys on a cell: the arrows, Home and End (in the row), Mod+Arrow (to the edge of the
 grid in that direction), Mod+Home and Mod+End (the first and the last cell), PageUp
@@ -60,19 +122,6 @@ cell. Escape puts back the text the cell had when editing started
 and keeps the focus on the cell. Leaving the text box with the pointer keeps the text.
 The arrows belong to the text box. Switching to another
 application keeps the edit open.
-
-What the user typed is kept as typed (AGENTS.md rule 7) until `revertRow` or
-`revertAll`. The application reads the edited rows with `changes`: each with the row
-as it was and the row with the typed values written in by the columns' `set`.
-
-The rows are `Remote` data (`remote`): the grid draws every state (loading, failed with
-`onRetry`, empty, data, refreshing, old), and the grid's DOM id (the one given to `init`)
-is on its root in every state, so `Klar.focus id` after Try again lands on it.
-
-The state holds only strings: the DOM id of the grid, the focused cell (row key and
-column id), the typed text per cell and the cell being edited. The key handlers in
-`view` know the neighbouring cell and put it in the message, so `update` needs neither
-rows nor columns, as in `Klar.Table`.
 
 -}
 
@@ -92,6 +141,7 @@ import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness
 import Klar.Internal.Number as Number
+import Klar.Internal.Removal as Removal
 import Klar.Internal.Window as Window
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money exposing (Currency, Money)
@@ -1141,6 +1191,36 @@ cellId ids (State s) row column =
 inputId : Ids id -> State id -> id -> String -> String
 inputId ids (State s) row column =
     inputDomId s.id (Ids.toKey ids row) column
+
+
+{-| Moves focus after your application removes a row, because the cell that had it is
+gone. Focus goes to the cell in the same column as the grid's focused cell, in the next
+row, else in the row before it, else to the grid itself (the id given to `init`). Give it
+the row ids as they were **before** you removed the row, and the id that goes. Use it
+after your update has taken the row out of the rows; the last argument is the message
+the focus task sends (usually a no-op).
+
+    RemoveRow id ->
+        ( { model | products = removeProduct id model.products }
+        , Grid.focusAfterRemoval Ids.string model.grid (List.map .sku model.products) id NoOp
+        )
+
+-}
+focusAfterRemoval : Ids id -> State id -> List id -> id -> msg -> Cmd msg
+focusAfterRemoval ids state rowIds removed done =
+    Internal.focusFirst [ idAfterRemoval ids state rowIds removed ] done
+
+
+{-| The DOM id focusAfterRemoval focuses (Klar.Internal.Removal picks the row).
+-}
+idAfterRemoval : Ids id -> State id -> List id -> id -> String
+idAfterRemoval ids (State s) rowIds removed =
+    case ( s.cell, Removal.neighbour (List.map (Ids.toKey ids) rowIds) (Ids.toKey ids removed) ) of
+        ( Just cell, Just key ) ->
+            cellDomId s.id key cell.column
+
+        _ ->
+            s.id
 
 
 {-| The element with the grid role, which scrolls in a `virtual` grid. The id given

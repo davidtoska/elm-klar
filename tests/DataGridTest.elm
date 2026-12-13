@@ -11,6 +11,7 @@ import Json.Encode as Encode
 import Klar.DataGrid as Grid
 import Klar.Date as Date
 import Klar.Ids as Ids
+import Klar.Internal.Removal as Removal
 import Klar.Locale as Locale
 import Klar.Money as Money
 import Klar.Remote as Remote
@@ -252,6 +253,16 @@ suite =
                         , \_ -> expectNoKey "p3" "name" "Tab"
                         ]
                         ()
+            ]
+        , describe "focus after a removal (Klar.Internal.Removal)"
+            [ test "goes to the next row" <|
+                \_ -> Removal.neighbour [ "p1", "p2", "p3", "p4" ] "p3" |> Expect.equal (Just "p4")
+            , test "goes to the row before when the last row is removed" <|
+                \_ -> Removal.neighbour [ "p1", "p2", "p3" ] "p3" |> Expect.equal (Just "p2")
+            , test "goes nowhere when no row is left" <|
+                \_ -> Removal.neighbour [ "p1" ] "p1" |> Expect.equal Nothing
+            , test "goes nowhere when the removed row is not among the rows, or the keys repeat" <|
+                \_ -> ( Removal.neighbour [ "p1", "p2" ] "gone", Removal.neighbour [ "p1", "p1", "p2" ] "p1" ) |> Expect.equal ( Nothing, Nothing )
             ]
         , describe "editing"
             [ test "Enter starts editing with the cell's text in a labelled text box" <|

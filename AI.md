@@ -28,6 +28,7 @@ the [HTTP boundary guide](website/HTTP.md) and the [recipes for common screens](
 
 - Page frame, navigation, language and zone: `AppShell`, `SideNav`, `PageHeader`, `Settings`, `Locale`
 - A list of records (client rows): `Table`; with server paging and filters: `ServerList`; a short list: `ListItem`
+- Edit many typed values in rows like a spreadsheet (price lists, stock counts): `DataGrid`
 - Loading, failure and retry for any data: `Remote` and `RemoteView`
 - Edit a record: `Form` with `Form.Spec` and `Form.Submission`; pickers `Select`, `DatePicker`, `MoneyInput`
 - Details beside a list: `Drawer`, `Modal`, `ConfirmDialog`; notices `Toast`, `Alert`

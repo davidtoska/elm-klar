@@ -91,6 +91,7 @@
         ],
         "Tables and lists": [
             "Klar.Table",
+            "Klar.DataGrid",
             "Klar.Budget",
             "Klar.Pagination",
             "Klar.ListItem",
