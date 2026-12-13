@@ -27,6 +27,7 @@ import Showcase.Fixture.Types exposing (countryCodeText, orderIdText, orderStatu
 import Showcase.Options as Options
 import Showcase.Sample as Sample
 import Task
+import Time
 
 
 
@@ -212,6 +213,7 @@ type alias Model =
     , serverFails : Bool
     , customerFails : Bool
     , lastEnter : Maybe String
+    , optionState : OptionState
     }
 
 
@@ -228,6 +230,8 @@ type Msg
     | LoadSaved
     | LoadSavedCustomer
     | CityEntered
+    | OptionStateChosen OptionState
+    | OptionsRetry
 
 
 init : ( Model, Cmd Msg )
@@ -293,6 +297,7 @@ init =
       , serverFails = False
       , customerFails = False
       , lastEnter = Nothing
+      , optionState = OptionsData
       }
     , Cmd.none
     )
@@ -456,6 +461,12 @@ update msg model =
 
         CityEntered ->
             ( { model | lastEnter = Just (Autocomplete.text (autoState "auto-city" model)) }, Cmd.none )
+
+        OptionStateChosen state ->
+            ( { model | optionState = state }, Cmd.none )
+
+        OptionsRetry ->
+            ( { model | optionState = OptionsData }, Cmd.none )
 
 
 rememberCreated : Maybe String -> Model -> Model
@@ -997,7 +1008,136 @@ states playground locale model =
                     )
                 ]
             )
+        , Doc.configuredExample playground
+            [ "Select", "MultiSelect", "Autocomplete" ]
+            { title = "Every state of options from a server"
+            , description =
+                Just
+                    ("The three fields take their options as a Remote. Showing: "
+                        ++ optionStateDescription model.optionState
+                        ++ " Try again in any failed or old state fetches again and shows the data."
+                    )
+            , code = Just optionStatesCode
+            }
+            (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 4) ]))
+                [ Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2), Config.keep playground "Layout" "wrap" Layout.wrap ]))
+                    (List.map
+                        (\( title, state ) ->
+                            Options.buttonView playground
+                                (Options.klarButton playground
+                                    (List.concat
+                                        [ Config.keep playground "Button" "small" Button.small
+                                        , Config.keep playground "Button" "pressed" (Button.pressed (model.optionState == state))
+                                        , Config.keep playground "Button" "onClick" (Button.onClick (OptionStateChosen state))
+                                        ]
+                                    )
+                                )
+                                title
+                        )
+                        [ ( "Data", OptionsData ), ( "Loading", OptionsLoading ), ( "Failed", OptionsFailed ), ( "No options", OptionsEmpty ), ( "Refreshing", OptionsRefreshing ), ( "Old data", OptionsOld ) ]
+                    )
+                , Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 260), Config.keep playground "Layout" "gap" (Layout.gap 5) ]))
+                    [ selectView "sel-states"
+                        locale
+                        model
+                        (Options.klarSelect playground
+                            (List.concat
+                                [ Config.keep playground "Select" "label" (Select.label "Carrier")
+                                , Config.keep playground "Select" "remote" (Select.remote (Config.remote playground "Select" "remote" (optionStateRemote model.optionState)))
+                                , Config.keep playground "Select" "onRetry" (Select.onRetry OptionsRetry)
+                                , Config.keep playground "Select" "clearable" Select.clearable
+                                ]
+                            )
+                        )
+                    , multiView "multi-states"
+                        locale
+                        model
+                        (Options.klarMultiSelect playground
+                            (List.concat
+                                [ Config.keep playground "MultiSelect" "label" (MultiSelect.label "Carriers")
+                                , Config.keep playground "MultiSelect" "remote" (MultiSelect.remote (Config.remote playground "MultiSelect" "remote" (optionStateRemote model.optionState)))
+                                , Config.keep playground "MultiSelect" "onRetry" (MultiSelect.onRetry OptionsRetry)
+                                ]
+                            )
+                        )
+                    , autoView "auto-states"
+                        locale
+                        model
+                        (Options.klarAutocomplete playground
+                            (List.concat
+                                [ Config.keep playground "Autocomplete" "label" (Autocomplete.label "Carrier name")
+                                , Config.keep playground "Autocomplete" "remote" (Autocomplete.remote (Config.remote playground "Autocomplete" "remote" (optionStateRemote model.optionState)))
+                                , Config.keep playground "Autocomplete" "onRetry" (Autocomplete.onRetry OptionsRetry)
+                                , Config.keep playground "Autocomplete" "clearable" Autocomplete.clearable
+                                ]
+                            )
+                        )
+                    ]
+                ]
+            )
         ]
+
+
+type OptionState
+    = OptionsData
+    | OptionsLoading
+    | OptionsFailed
+    | OptionsEmpty
+    | OptionsRefreshing
+    | OptionsOld
+
+
+carrierOptions : List (Option String)
+carrierOptions =
+    [ Select.option "nordic" "Nordic Freight"
+    , Select.option "harbor" "Harbor Lines"
+    , Select.option "rail" "Rail Express"
+    , Select.option "air" "Air Courier"
+    ]
+
+
+optionStateRemote : OptionState -> Remote (List (Option String))
+optionStateRemote state =
+    case state of
+        OptionsData ->
+            Loaded carrierOptions
+
+        OptionsLoading ->
+            Loading
+
+        OptionsFailed ->
+            Failed (Remote.problem Remote.network)
+
+        OptionsEmpty ->
+            Loaded []
+
+        OptionsRefreshing ->
+            Remote.refresh (Loaded carrierOptions)
+
+        OptionsOld ->
+            Remote.refreshWith (Loaded carrierOptions) (Err (Remote.problem Remote.network)) (Time.millisToPosix 0)
+
+
+optionStateDescription : OptionState -> String
+optionStateDescription state =
+    case state of
+        OptionsData ->
+            "data: the list opens with four carriers."
+
+        OptionsLoading ->
+            "loading: the list says the options are loading."
+
+        OptionsFailed ->
+            "failed: the list says the options could not be loaded and offers Try again."
+
+        OptionsEmpty ->
+            "empty: the answer was an empty list, so the list says there is nothing to choose."
+
+        OptionsRefreshing ->
+            "refreshing: the carriers stay usable while a new copy is on its way."
+
+        OptionsOld ->
+            "old data: the last refresh failed, so the carriers stay with a notice and Try again."
 
 
 creating : Config.Config -> Locale -> Model -> Html Msg
@@ -1674,6 +1814,19 @@ sizesCode : String
 sizesCode =
     """-- Small, Medium and Large come from Klar.Theme
 Select.view CountryMsg [ Select.size Small, Select.clearable, ... ] model.country"""
+
+
+optionStatesCode : String
+optionStatesCode =
+    """Select.view CarrierMsg
+    [ Select.label "Carrier"
+    , Select.remote model.carriers -- Loading, Failed, Loaded [], Loaded options
+    , Select.onRetry FetchCarriers
+    ]
+    model.carrier
+
+-- Refreshing: Remote.refresh (Loaded carriers)
+-- Old data: Remote.refreshWith (Loaded carriers) (Err problem) time"""
 
 
 remoteCode : String

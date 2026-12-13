@@ -6,15 +6,19 @@ number field, password field and search field.
 
 import Dict exposing (Dict)
 import Html exposing (Html)
+import Klar
+import Klar.Button as Button
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.NumberInput as NumberInput
 import Klar.PasswordInput as PasswordInput
 import Klar.Remote as Remote
+import Klar.RemoteView as RemoteView
 import Klar.Search as Search
 import Klar.SearchInput as SearchInput
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
+import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme exposing (Size(..))
 import Page.Gallery.Forms.Common exposing (grid, readout, resultTable, showNumber, stack, yesNo)
@@ -25,6 +29,7 @@ import Showcase.Fixture.Types exposing (Order)
 import Showcase.Options as Options
 import Showcase.Sample as Sample
 import Task
+import Time
 
 
 
@@ -46,7 +51,17 @@ type alias Model =
     , searchesStarted : Int
     , searching : Bool
     , hits : Maybe Int
+    , answerState : AnswerState
     }
+
+
+type AnswerState
+    = AnswerData
+    | AnswerLoading
+    | AnswerFailed
+    | AnswerEmpty
+    | AnswerRefreshing
+    | AnswerOld
 
 
 init : Model
@@ -82,6 +97,7 @@ init =
     , searchesStarted = 0
     , searching = False
     , hits = Nothing
+    , answerState = AnswerData
     }
 
 
@@ -131,6 +147,8 @@ type Msg
     | SearchMsg SearchInput.Msg
     | SearchDone String
     | SearchStateMsg String SearchInput.Msg
+    | AnswerStateChosen AnswerState
+    | AnswerRetry
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -214,6 +232,12 @@ update msg model =
 
             else
                 ( model, Cmd.none )
+
+        AnswerStateChosen state ->
+            ( { model | answerState = state }, Cmd.none )
+
+        AnswerRetry ->
+            ( { model | answerState = AnswerData }, Klar.focus "search-answer-hits" NoOp )
 
         SearchStateMsg key inner ->
             let
@@ -944,4 +968,108 @@ SearchInput.isPending model.search -- True until the pause is over"""
                     ]
                 ]
             )
+        , Doc.configuredExample playground
+            [ "SearchInput", "Search", "Remote" ]
+            { title = "Every state of the answer"
+            , description =
+                Just
+                    ("The field only shows that a search is running (a spinner while the answer is loading or being refreshed); the answer itself is drawn under it, here with RemoteView. Showing "
+                        ++ answerDescription model.answerState
+                        ++ " “Try again” fetches the answer again."
+                    )
+            , code = Just """SearchInput.view SearchMsg [ SearchInput.remote model.orders ] model.search
+
+RemoteView.view [ RemoteView.onRetry SearchAgain ] model.orders viewHits
+
+-- Refreshing: Remote.refresh (Loaded hits)
+-- Old data: Remote.refreshWith (Loaded hits) (Err problem) time"""
+            }
+            (stack playground
+                [ Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2), Config.keep playground "Layout" "wrap" Layout.wrap ]))
+                    (List.map
+                        (\( title, state ) ->
+                            Options.buttonView playground
+                                (Options.klarButton playground
+                                    (List.concat
+                                        [ Config.keep playground "Button" "small" Button.small
+                                        , Config.keep playground "Button" "pressed" (Button.pressed (model.answerState == state))
+                                        , Config.keep playground "Button" "onClick" (Button.onClick (AnswerStateChosen state))
+                                        ]
+                                    )
+                                )
+                                title
+                        )
+                        [ ( "Data", AnswerData ), ( "Loading", AnswerLoading ), ( "Failed", AnswerFailed ), ( "No hits", AnswerEmpty ), ( "Refreshing", AnswerRefreshing ), ( "Old data", AnswerOld ) ]
+                    )
+                , SearchInput.view (SearchStateMsg "search-answer")
+                    (Options.klarSearchInput playground
+                        (List.concat
+                            [ Config.keep playground "SearchInput" "ariaLabel" (SearchInput.ariaLabel "Search the customers")
+                            , Config.keep playground "SearchInput" "placeholder" (SearchInput.placeholder "Search the customers ...")
+                            , Config.keep playground "SearchInput" "remote" (SearchInput.remote (Config.remote playground "SearchInput" "remote" (answerRemote model.answerState)))
+                            , Config.keep playground "SearchInput" "settings" (SearchInput.settings (Settings.withLocale lang Settings.default))
+                            ]
+                        )
+                    )
+                    (searchOf "search-answer" model)
+                , Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
+                    (RemoteView.view
+                        [ RemoteView.onRetry AnswerRetry
+                        , RemoteView.id "search-answer-hits"
+                        , RemoteView.settings (Settings.withLocale lang Settings.default)
+                        ]
+                        (answerRemote model.answerState)
+                        (\hits -> List.map (\name -> Text.paragraph name) hits)
+                    )
+                ]
+            )
         ]
+
+
+answerHits : List String
+answerHits =
+    [ "Fjord Logistics", "Nordic Freight", "Harbor Lines", "Rail Express" ]
+
+
+answerRemote : AnswerState -> Remote.Remote (List String)
+answerRemote state =
+    case state of
+        AnswerData ->
+            Remote.Loaded answerHits
+
+        AnswerLoading ->
+            Remote.Loading
+
+        AnswerFailed ->
+            Remote.Failed (Remote.problem Remote.network)
+
+        AnswerEmpty ->
+            Remote.Loaded []
+
+        AnswerRefreshing ->
+            Remote.refresh (Remote.Loaded answerHits)
+
+        AnswerOld ->
+            Remote.refreshWith (Remote.Loaded answerHits) (Err (Remote.problem Remote.network)) (Time.millisToPosix 0)
+
+
+answerDescription : AnswerState -> String
+answerDescription state =
+    case state of
+        AnswerData ->
+            "data: four hits."
+
+        AnswerLoading ->
+            "loading: a spinner in the field and a skeleton under it."
+
+        AnswerFailed ->
+            "failed: the problem with “Try again” under the field."
+
+        AnswerEmpty ->
+            "no hits: the answer was an empty list, so the area says there is nothing to show."
+
+        AnswerRefreshing ->
+            "refreshing: the hits stay, dimmed and busy, and the field shows the spinner."
+
+        AnswerOld ->
+            "old data: the last refresh failed, so the hits stay under a notice with “Try again”."

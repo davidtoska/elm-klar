@@ -262,7 +262,20 @@ type alias Model =
     , fetched : Dict String (Remote (List Zone))
     , attempts : Dict String Int
     , down : Bool
+    , pickState : PickState
+    , statesTree : TreeSelect.State TreeSelect.Single String
+    , statesCascader : Cascader.State String
+    , statesTransfer : Transfer.State String
     }
+
+
+type PickState
+    = PickData
+    | PickLoading
+    | PickFailed
+    | PickEmpty
+    | PickRefreshing
+    | PickOld
 
 
 type Msg
@@ -279,6 +292,11 @@ type Msg
     | RetryZones LocationId
     | RetryDown
     | DownRetried
+    | PickStateChosen PickState
+    | PickRetry
+    | StatesTreeMsg (TreeSelect.Msg String)
+    | StatesCascaderMsg (Cascader.Msg String)
+    | StatesTransferMsg (Transfer.Msg String)
     | RefreshZones
     | ZonesRefreshFailed
 
@@ -303,6 +321,10 @@ init =
       , fetched = Dict.empty
       , attempts = Dict.empty
       , down = False
+      , pickState = PickData
+      , statesTree = TreeSelect.init "states-tree" TreeSelect.single
+      , statesCascader = Cascader.init "states-cascader"
+      , statesTransfer = Transfer.init "states-transfer"
       }
     , Process.sleep 900 |> Task.perform (\_ -> RegionsArrived)
     )
@@ -421,6 +443,33 @@ update msg model =
 
         DownRetried ->
             ( { model | down = False }, Cmd.none )
+
+        PickStateChosen state ->
+            ( { model | pickState = state }, Cmd.none )
+
+        PickRetry ->
+            ( { model | pickState = PickData }, Cmd.none )
+
+        StatesTreeMsg inner ->
+            let
+                ( state, cmd ) =
+                    TreeSelect.update inner model.statesTree
+            in
+            ( { model | statesTree = state }, Cmd.map StatesTreeMsg cmd )
+
+        StatesCascaderMsg inner ->
+            let
+                ( state, cmd ) =
+                    Cascader.update inner model.statesCascader
+            in
+            ( { model | statesCascader = state }, Cmd.map StatesCascaderMsg cmd )
+
+        StatesTransferMsg inner ->
+            let
+                ( state, cmd ) =
+                    Transfer.update inner model.statesTransfer
+            in
+            ( { model | statesTransfer = state }, Cmd.map StatesTransferMsg cmd )
 
 
 {-| The sites whose zones the user just opened: mark them as loading and fetch
@@ -791,6 +840,130 @@ Transfer.values model.products -- List ProductNo"""
                     model.columns
                 )
             ]
+        , pickStates playground locale model
+        ]
+
+
+pickRemote : PickState -> a -> Remote a -> Remote a
+pickRemote state empty data =
+    case state of
+        PickData ->
+            data
+
+        PickLoading ->
+            Loading
+
+        PickFailed ->
+            Failed (Remote.problem Remote.network)
+
+        PickEmpty ->
+            Loaded empty
+
+        PickRefreshing ->
+            Remote.refresh data
+
+        PickOld ->
+            Remote.refreshWith data (Err (Remote.problem Remote.network)) (Time.millisToPosix 0)
+
+
+pickDescription : PickState -> String
+pickDescription state =
+    case state of
+        PickData ->
+            "data: the tree, the columns and the two lists are filled."
+
+        PickLoading ->
+            "loading: each field says that it is loading."
+
+        PickFailed ->
+            "failed: each field shows the problem with “Try again”."
+
+        PickEmpty ->
+            "empty: the answer was an empty list, so each field says there is nothing to choose."
+
+        PickRefreshing ->
+            "refreshing: what was loaded stays usable, marked busy, while a new copy is on its way."
+
+        PickOld ->
+            "old data: the last refresh failed, so what was loaded stays under a notice with “Try again”."
+
+
+pickStates : Config.Config -> Locale -> Model -> Html Msg
+pickStates playground locale model =
+    let
+        tree =
+            pickRemote model.pickState [] (Loaded (List.take 6 catalogue))
+
+        columns =
+            pickRemote model.pickState [] (Loaded exportColumns)
+
+        settings =
+            Settings.withLocale locale Settings.default
+    in
+    Doc.configuredSection playground
+        [ "TreeSelect", "Cascader", "Transfer" ]
+        "States from a backend"
+        "TreeSelect, Cascader and Transfer take what the backend answers as a Remote. One switch drives the three, so each state can be compared."
+        [ Doc.configuredExample playground
+            [ "TreeSelect", "Cascader", "Transfer", "Remote" ]
+            { title = "Loading, failed, empty, refreshing and old data"
+            , description = Just ("Showing " ++ pickDescription model.pickState ++ " “Try again” loads the data again.")
+            , code = Just "TreeSelect.remote model.nodes\nCascader.remote model.nodes\nTransfer.remote Ids.string model.columns\n\n-- Refreshing: Remote.refresh loaded\n-- Old data: Remote.refreshWith loaded (Err problem) time"
+            }
+            (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
+                [ Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2), Config.keep playground "Layout" "wrap" Layout.wrap ]))
+                    (List.map
+                        (\( title, state ) ->
+                            Options.buttonView playground
+                                (Options.klarButton playground
+                                    (List.concat
+                                        [ Config.keep playground "Button" "small" Button.small
+                                        , Config.keep playground "Button" "pressed" (Button.pressed (model.pickState == state))
+                                        , Config.keep playground "Button" "onClick" (Button.onClick (PickStateChosen state))
+                                        ]
+                                    )
+                                )
+                                title
+                        )
+                        [ ( "Data", PickData ), ( "Loading", PickLoading ), ( "Failed", PickFailed ), ( "Empty", PickEmpty ), ( "Refreshing", PickRefreshing ), ( "Old data", PickOld ) ]
+                    )
+                , TreeSelect.view StatesTreeMsg
+                    (Options.klarTreeSelect playground
+                        (List.concat
+                            [ Config.keep playground "TreeSelect" "label" (TreeSelect.label "Category")
+                            , Config.keep playground "TreeSelect" "remote" (TreeSelect.remote (Config.remote playground "TreeSelect" "remote" tree))
+                            , Config.keep playground "TreeSelect" "onRetry" (TreeSelect.onRetry PickRetry)
+                            , Config.keep playground "TreeSelect" "settings" (TreeSelect.settings settings)
+                            ]
+                        )
+                    )
+                    model.statesTree
+                , Cascader.view StatesCascaderMsg
+                    (Options.klarCascader playground
+                        (List.concat
+                            [ Config.keep playground "Cascader" "label" (Cascader.label "Category path")
+                            , Config.keep playground "Cascader" "remote" (Cascader.remote (Config.remote playground "Cascader" "remote" tree))
+                            , Config.keep playground "Cascader" "onRetry" (Cascader.onRetry PickRetry)
+                            , Config.keep playground "Cascader" "settings" (Cascader.settings settings)
+                            ]
+                        )
+                    )
+                    model.statesCascader
+                , Transfer.view StatesTransferMsg
+                    (Options.klarTransfer playground
+                        (List.concat
+                            [ Config.keep playground "Transfer" "label" (Transfer.label "Columns in the export")
+                            , Config.keep playground "Transfer" "remote" (Transfer.remote Ids.string (Config.remote playground "Transfer" "remote" columns))
+                            , Config.keep playground "Transfer" "onRetry" (Transfer.onRetry PickRetry)
+                            , Config.keep playground "Transfer" "titles" (Transfer.titles { available = "Columns", chosen = "Exported" })
+                            , Config.keep playground "Transfer" "visibleRows" (Transfer.visibleRows 5)
+                            , Config.keep playground "Transfer" "settings" (Transfer.settings settings)
+                            ]
+                        )
+                    )
+                    model.statesTransfer
+                ]
+            )
         ]
 
 

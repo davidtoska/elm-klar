@@ -26,6 +26,7 @@ import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Validate as Validate
+import Page.Gallery.FormModel.Options as OptionStates
 import Page.Gallery.FormModel.Terms as Terms
 import Page.Gallery.FormModel.Wizard as Wizard
 import Showcase.Config as Config
@@ -239,6 +240,7 @@ type alias Model =
     , saved : Maybe Account
     , wizard : Wizard.Model
     , terms : Terms.Model
+    , options : OptionStates.Model
     }
 
 
@@ -249,11 +251,12 @@ type Msg
     | Revert
     | WizardMsg Wizard.Msg
     | TermsMsg Terms.Msg
+    | OptionsMsg OptionStates.Msg
 
 
 init : ( Model, Cmd Msg )
 init =
-    ( { form = Form.init form, saved = Nothing, wizard = Wizard.init, terms = Terms.init }, Cmd.none )
+    ( { form = Form.init form, saved = Nothing, wizard = Wizard.init, terms = Terms.init, options = OptionStates.init }, Cmd.none )
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -266,6 +269,10 @@ update msg model =
         TermsMsg inner ->
             Terms.update inner model.terms
                 |> Tuple.mapBoth (\terms -> { model | terms = terms }) (Cmd.map TermsMsg)
+
+        OptionsMsg inner ->
+            OptionStates.update inner model.options
+                |> Tuple.mapBoth (\options -> { model | options = options }) (Cmd.map OptionsMsg)
 
         FormMsg inner ->
             Form.update form inner model.form |> Tuple.mapBoth (\s -> { model | form = s }) (Cmd.map FormMsg)
@@ -406,6 +413,29 @@ view playground locale model =
                 }
                 (Html.map TermsMsg (Terms.view playground locale model.terms))
             ]
+        , Doc.configuredSection playground
+            [ "Form", "Form.Spec", "Select", "MultiSelect", "Remote" ]
+            "Options from a server"
+            "Form.select and Form.multiSelect take their options as a Remote. The field keeps the chosen value in the form while the options load, and a failed list offers “Try again” through Select.onRetry and MultiSelect.onRetry."
+            [ Doc.example
+                { title = "Every state of the options"
+                , description = Just "Loading, failed, empty, refreshing and old data of one list, shown in a select and a multiple select of a form."
+                , code = Just optionsCode
+                }
+                (Html.map OptionsMsg (OptionStates.view playground locale model.options))
+            ]
+        ]
+
+
+optionsCode : String
+optionsCode =
+    String.join "\n"
+        [ "Form.select v f.carrier model.carriers [ Select.onRetry FetchCarriers ]"
+        , "Form.multiSelect v f.zones model.zones [ MultiSelect.onRetry FetchZones ]"
+        , ""
+        , "-- model.carriers : Remote (List (Select.Option CarrierId))"
+        , "-- Refreshing: Remote.refresh (Loaded carriers)"
+        , "-- Old data: Remote.refreshWith (Loaded carriers) (Err problem) time"
         ]
 
 
