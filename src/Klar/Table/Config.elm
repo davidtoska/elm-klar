@@ -11,6 +11,7 @@ import Klar.Locale as Locale
 import Klar.Menu as Menu
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
+import Klar.Table.Blocks exposing (Blocks)
 import Klar.Table.Types exposing (Attribute(..), Column(..), ColumnId(..), Config, Rows(..), Source(..))
 import Klar.Theme as Theme exposing (Tone)
 
@@ -20,6 +21,7 @@ configure attributes =
     List.foldl (\(Attribute change) config -> change config)
         { columns = []
         , rows = Remote.Loading
+        , blocks = Nothing
         , rowId = Nothing
         , rowLabel = Nothing
         , server = Nothing
@@ -261,6 +263,16 @@ unpaged =
 virtual : Attribute id row msg
 virtual =
     Attribute (\config -> { config | virtual = True })
+
+
+{-| A server table that scrolls over blocks of rows the application loads as they
+come into view (T416; not exposed until the drawing of missing rows is done). It
+draws the rows in view only, has no pagination, and its rows come from the blocks
+(`remote` and `server` are not used).
+-}
+serverScroll : Blocks row -> Attribute id row msg
+serverScroll value =
+    Attribute (\config -> { config | blocks = Just value, virtual = True, paged = False })
 
 
 {-| Groups the rows of a client table by the text of a column, one level

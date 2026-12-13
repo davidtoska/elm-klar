@@ -352,7 +352,18 @@ viewFrame ctx =
                     )
                 )
              , Internal.attrIf (config.virtual && activeRowHidden ctx) (Event.on "focus" (activeRowRequested ctx))
-             , Internal.attrIf config.virtual (Event.on "scroll" (Decode.map (Scrolled >> ctx.toMsg) (Decode.at [ "target", "scrollTop" ] Decode.float)))
+             , Internal.attrIf config.virtual
+                (Event.on "scroll"
+                    (if config.blocks == Nothing then
+                        Decode.map (Scrolled >> ctx.toMsg) (Decode.at [ "target", "scrollTop" ] Decode.float)
+
+                     else
+                        -- a table over server blocks also learns the height of the area
+                        Decode.map2 (\top height -> ctx.toMsg (BlockScrolled top height))
+                            (Decode.at [ "target", "scrollTop" ] Decode.float)
+                            (Decode.at [ "target", "clientHeight" ] Decode.int)
+                    )
+                )
              , case scrollVars ctx of
                 [] ->
                     Internal.noAttr

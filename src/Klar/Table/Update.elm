@@ -70,10 +70,10 @@ step msg model =
             ( model, Cmd.none )
 
         SortClicked colId multi ->
-            ( { model | sort = nextSort multi colId model.sort, page = 1, activeRow = 0, scroll = 0 }, Cmd.none )
+            ( { model | sort = nextSort multi colId model.sort, page = 1, activeRow = 0, scroll = 0, settled = 0 }, Cmd.none )
 
         PageChanged n ->
-            ( { model | page = max 1 n, activeRow = 0, scroll = 0, rowMenu = Nothing }, Cmd.none )
+            ( { model | page = max 1 n, activeRow = 0, scroll = 0, settled = 0, rowMenu = Nothing }, Cmd.none )
 
         PageSizeChanged size ->
             let
@@ -83,7 +83,7 @@ step msg model =
                 firstIndex =
                     (max 1 model.page - 1) * model.pageSize
             in
-            ( { model | pageSize = newSize, page = firstIndex // newSize + 1, activeRow = 0, scroll = 0 }, Cmd.none )
+            ( { model | pageSize = newSize, page = firstIndex // newSize + 1, activeRow = 0, scroll = 0, settled = 0 }, Cmd.none )
 
         SearchChanged value delay ->
             schedule delay { model | searchInput = value }
@@ -238,7 +238,7 @@ step msg model =
             )
 
         ColumnSorted colId direction ->
-            ( { model | sort = [ ( colId, direction ) ], page = 1, activeRow = 0, scroll = 0 }, Cmd.none )
+            ( { model | sort = [ ( colId, direction ) ], page = 1, activeRow = 0, scroll = 0, settled = 0 }, Cmd.none )
 
         ColumnsOrdered order ->
             ( { model | order = order }, Cmd.none )
@@ -299,6 +299,7 @@ step msg model =
                 , page = max 1 target.page
                 , activeRow = max 0 target.row
                 , scroll = 0
+                , settled = 0
                 , rowMenu = Nothing
               }
             , Internal.focus (rowDomId model.id (max 0 target.row)) NoOp
@@ -401,6 +402,24 @@ step msg model =
         Scrolled top ->
             ( { model | scroll = max 0 top }, Cmd.none )
 
+        BlockScrolled top height ->
+            -- the blocks are asked when scrolling comes to rest, not for every offset
+            -- the thumb passes on its way
+            let
+                timer =
+                    model.settleTimer + 1
+            in
+            ( { model | scroll = max 0 top, viewport = max 0 height, settleTimer = timer }
+            , Process.sleep 120 |> Task.perform (\_ -> ScrollSettled timer)
+            )
+
+        ScrollSettled timer ->
+            if timer == model.settleTimer then
+                ( { model | settled = model.scroll }, Cmd.none )
+
+            else
+                ( model, Cmd.none )
+
         RetryClicked ->
             -- "Try again" is replaced by skeleton rows while the answer is on
             -- its way: focus waits on the table instead of falling to the page
@@ -408,7 +427,7 @@ step msg model =
 
         FirstPageClicked ->
             -- the same for "Go to the first page" in the empty page: rows replace it
-            ( { model | page = 1, activeRow = 0, scroll = 0, rowMenu = Nothing }, Internal.focus (scrollDomId model.id) NoOp )
+            ( { model | page = 1, activeRow = 0, scroll = 0, settled = 0, rowMenu = Nothing }, Internal.focus (scrollDomId model.id) NoOp )
 
         ExportClicked filename csv ->
             -- a byte order mark first, so that Excel reads æ, ø and å as UTF-8
@@ -580,6 +599,7 @@ commit model =
             , page = 1
             , activeRow = 0
             , scroll = 0
+            , settled = 0
             , selection = dropAllMatchingOf model.selection
         }
 

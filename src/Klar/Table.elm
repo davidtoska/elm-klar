@@ -1148,6 +1148,8 @@ type Msg
     | FocusRow Int String
     | FocusVirtualRow Int String Window.Geometry
     | Scrolled Float
+    | BlockScrolled Float Int
+    | ScrollSettled Int
     | RetryClicked
     | FirstPageClicked
     | ExportClicked String String
@@ -2541,6 +2543,12 @@ unwrapMsg msg =
         Scrolled arg1 ->
             Types.Scrolled arg1
 
+        BlockScrolled arg1 arg2 ->
+            Types.BlockScrolled arg1 arg2
+
+        ScrollSettled arg1 ->
+            Types.ScrollSettled arg1
+
         RetryClicked ->
             Types.RetryClicked
 
@@ -2691,6 +2699,12 @@ fromCoreMsg msg =
 
         Types.Scrolled arg1 ->
             Scrolled arg1
+
+        Types.BlockScrolled arg1 arg2 ->
+            BlockScrolled arg1 arg2
+
+        Types.ScrollSettled arg1 ->
+            ScrollSettled arg1
 
         Types.RetryClicked ->
             RetryClicked

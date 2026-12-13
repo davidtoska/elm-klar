@@ -14,6 +14,7 @@ import Klar.Menu as Menu
 import Klar.Money as Money exposing (Money)
 import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.Settings as Settings exposing (Settings)
+import Klar.Table.Blocks exposing (Blocks, Slot)
 import Klar.Table.Index as Index exposing (Index)
 import Klar.Table.Texts as Texts exposing (Texts)
 import Klar.Theme as Theme exposing (Density(..), Tone)
@@ -80,6 +81,14 @@ type alias Model =
     -- the column whose header controls are the Tab stop of the header row (Nothing: the first)
     , headStop : Maybe String
     , scroll : Float
+
+    -- A table that scrolls over server blocks (Config.blocks): the height of the
+    -- scrolling area at the last scroll (0 before one), the offset where scrolling
+    -- last came to rest (the blocks are asked for the rows there), and the number
+    -- of the newest rest timer (an older one is dropped).
+    , viewport : Int
+    , settled : Float
+    , settleTimer : Int
 
     -- widths the user gave columns by resizing, in pixels
     , widths : Dict String Int
@@ -189,6 +198,8 @@ type Msg
     | FocusRow Int String
     | FocusVirtualRow Int String Window.Geometry
     | Scrolled Float
+    | BlockScrolled Float Int
+    | ScrollSettled Int
     | RetryClicked
     | FirstPageClicked
     | ExportClicked String String
@@ -281,6 +292,9 @@ type Attribute id row msg
 type alias Config row msg =
     { columns : List (Column row msg)
     , rows : Remote (Source row)
+
+    -- a server table that scrolls over blocks of rows (T416, not exposed yet)
+    , blocks : Maybe (Blocks row)
     , rowId : Maybe (row -> String)
     , rowLabel : Maybe (row -> String)
     , server : Maybe Int
@@ -393,6 +407,10 @@ type alias Data row =
     -- The rows of the table, group rows counted (header not): `total` without
     -- grouping. `aria-rowcount` is one more.
     , allRows : Int
+
+    -- A table over server blocks (Config.blocks): what is at a row position, a row,
+    -- a row still to come or a row of a failed block. Nothing for other tables.
+    , blockSlot : Maybe (Int -> Slot row)
 
     -- The rows of the page (or of the scrolled window) as the table draws them when
     -- it groups its rows: group rows between the data rows. Empty when the table

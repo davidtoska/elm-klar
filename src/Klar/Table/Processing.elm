@@ -8,6 +8,7 @@ import Dict exposing (Dict)
 import Klar.Internal.Window as Window
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
+import Klar.Table.Blocks as Blocks exposing (Blocks)
 import Klar.Table.ColumnLogic exposing (findColumn, isSortable, sortKeyOf, sortLevel)
 import Klar.Table.Columns exposing (status)
 import Klar.Table.Filter exposing (filterTest, searchTest, searchWords)
@@ -48,9 +49,20 @@ process config model allColumns visible =
             , visualOffset = 0
             , pageStartOf = \_ -> 0
             , allRows = Maybe.withDefault 0 config.server
+            , blockSlot = Nothing
             , visual = Array.empty
             }
     in
+    case config.blocks of
+        Just blocks ->
+            processBlocks config model blocks
+
+        Nothing ->
+            processRemote config model allColumns visible nothing
+
+
+processRemote : Config row msg -> Model -> List (ColumnConfig row msg) -> List (ColumnConfig row msg) -> Data row -> Data row
+processRemote config model allColumns visible nothing =
     case config.rows of
         Remote.Loaded source ->
             case config.server of
@@ -97,6 +109,7 @@ process config model allColumns visible =
                     , visualOffset = offset
                     , pageStartOf = \_ -> 0
                     , allRows = total
+                    , blockSlot = Nothing
                     , visual = Array.empty
                     }
 
@@ -108,6 +121,57 @@ process config model allColumns visible =
 
         _ ->
             nothing
+
+
+{-| A server table that scrolls over blocks (`Config.blocks`): room for the rows
+the blocks know of (the total, or an estimate while it is not known), the window of
+rows in view, and the rows of that window that are loaded. What is at each
+position, also a row still to come, is in `blockSlot`. The application asks for
+the blocks (`Klar.Table.Scrolling.blockRequests`); the table never does.
+-}
+processBlocks : Config row msg -> Model -> Blocks row -> Data row
+processBlocks config model blocks =
+    let
+        count =
+            Blocks.estimateCount blocks
+
+        shown =
+            Window.window virtualWindow (virtualGeometry config model count) model.scroll
+
+        present index =
+            case Blocks.slotAt index blocks of
+                Blocks.Present row ->
+                    Just row
+
+                _ ->
+                    Nothing
+
+        rows =
+            List.filterMap present (List.range shown.first (shown.end - 1))
+    in
+    { status = Ready
+    , pageRows = rows
+    , pageAll = rows
+    , first = shown.first
+    , rowCount = count
+    , matchingRows = \_ -> []
+    , countMatching = \_ -> 0
+    , totals = \_ -> Nothing
+    , moneyTotals = \_ -> Nothing
+    , total = count
+    , available = count
+    , page = 1
+    , pageCount = 1
+    , offset = 0
+    , pagedTotal = count
+    , dataBefore = identity
+    , keyPosition = identity
+    , visualOffset = 0
+    , pageStartOf = \_ -> 0
+    , allRows = count
+    , blockSlot = Just (\index -> Blocks.slotAt index blocks)
+    , visual = Array.empty
+    }
 
 
 {-| Client mode: finds the matching rows as positions in the array of rows (see
@@ -574,6 +638,7 @@ processMatches config model allColumns visible source =
       , visualOffset = offset
       , pageStartOf = \_ -> 0
       , allRows = total
+      , blockSlot = Nothing
       , visual = Array.empty
       }
     , matches
