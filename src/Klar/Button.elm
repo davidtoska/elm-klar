@@ -454,7 +454,18 @@ render isIconOnly config label =
 
                   else
                     ""
+                , if overlaySpinner then
+                    "klar-button--spin-over"
+
+                  else
+                    ""
                 ]
+
+        -- Without a leading icon the spinner has no place to replace, so it is drawn
+        -- over the label, which keeps its room (and its accessible name) at opacity 0:
+        -- the button does not get wider when it becomes busy.
+        overlaySpinner =
+            config.loading && config.icon == Nothing && not isIconOnly
 
         isLink =
             config.href /= Nothing
@@ -522,7 +533,10 @@ render isIconOnly config label =
                 ++ config.extra
 
         leading =
-            if config.loading then
+            if overlaySpinner then
+                Html.text ""
+
+            else if config.loading then
                 Spinner.view []
 
             else
@@ -539,6 +553,8 @@ render isIconOnly config label =
                     , Internal.viewIf opensTab (Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (" " ++ newTabText) ])
                     ]
             , Internal.viewMaybe Icon.view config.iconRight
+            , Internal.viewIf overlaySpinner
+                (Html.span [ Internal.cls [ "klar-button__spinner" ], Attr.attribute "aria-hidden" "true" ] [ Spinner.view [] ])
             ]
     in
     case config.href of

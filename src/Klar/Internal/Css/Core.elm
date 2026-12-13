@@ -531,6 +531,20 @@ css =
 .klar-button--loading { cursor: progress; }
 .klar-button--loading .klar-button__label { opacity: 0.75; }
 
+/* A busy button without an icon: the label keeps its room (opacity 0, not hidden,
+   so the accessible name stays) and the spinner sits over it, so the width does
+   not change when the spinner appears. */
+.klar-button--spin-over { position: relative; }
+.klar-button--spin-over .klar-button__label { opacity: 0; }
+.klar-button__spinner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
 /* The button has line-height 1; a label that clips its overflow would cut the
    descenders (g, j, p, y) off. The button has a fixed height, so a taller line
    box changes nothing but shows the whole letter. */
