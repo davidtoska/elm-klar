@@ -43,6 +43,12 @@ texts loc =
     , total = pick "Totalt" "Total"
     , other = pick "Andre" "Other"
     , tableTruncated = \n -> pick ("... og " ++ Format.int loc n ++ " rader til") ("... and " ++ Format.int loc n ++ " more rows")
+    , tableShowMore =
+        \n ->
+            pick
+                ("Vis " ++ Format.int loc n ++ " " ++ plural n "rad" "rader" ++ " til")
+                ("Show " ++ Format.int loc n ++ " more " ++ plural n "row" "rows")
+    , tableRowsFrom = \a b -> pick ("Rad " ++ Format.int loc a ++ " til " ++ Format.int loc b) ("Rows " ++ Format.int loc a ++ " to " ++ Format.int loc b)
     , seriesCount = \n -> Format.int loc n ++ " " ++ plural n (pick "serie" "series") (pick "serier" "series")
     , pointCount = \n -> Format.int loc n ++ " " ++ plural n (pick "punkt" "point") (pick "punkter" "points")
     , segmentCount = \n -> Format.int loc n ++ " " ++ plural n (pick "del" "segment") (pick "deler" "segments")

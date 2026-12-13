@@ -13,6 +13,7 @@ import Json.Encode as Encode
 import Klar.Chart as Chart
 import Klar.Chart.Config as Config
 import Klar.Chart.Keys as Keys
+import Klar.Date as Date
 import Klar.Locale as Locale
 import Klar.Settings as Settings
 import Test exposing (Test, describe, test)
@@ -291,4 +292,64 @@ suite =
                         |> keys
                         |> Query.count (Expect.equal 0)
             ]
+        , describe "Home, End, Page Up and Page Down never select, on any kind (the browser keeps the cursor)"
+            (List.map
+                (\( kind, html ) ->
+                    test (kind ++ ": none of the four sends onSelect, on the first or the last radio") <|
+                        \_ ->
+                            let
+                                radios =
+                                    html |> Query.fromHtml |> keys
+
+                                silent radio name =
+                                    radio |> press name |> Event.toResult |> Expect.err
+                            in
+                            Expect.all
+                                (List.concatMap
+                                    (\name ->
+                                        [ \_ -> silent (Query.first radios) name
+                                        , \_ -> silent (Query.index -1 radios) name
+                                        ]
+                                    )
+                                    [ "Home", "End", "PageUp", "PageDown" ]
+                                    ++ [ \_ -> Query.first radios |> press "Enter" |> Event.toResult |> Expect.ok ]
+                                )
+                                ()
+                )
+                navigable
+            )
         ]
+
+
+{-| One chart of every kind that has the keyboard scrubber, all with `onSelect`: line,
+bar, combo, scatter, a time axis, and a bucketed line of 3000 points.
+-}
+navigable : List ( String, Html Msg )
+navigable =
+    [ ( "line", Chart.line [ Chart.onSelect Picked, Chart.categories [ "Q1", "Q2", "Q3" ] ] [ Chart.series "Orders" [ 3, 5, 4 ] ] )
+    , ( "bar", bar [ Chart.onSelect Picked ] )
+    , ( "combo"
+      , Chart.combo [ Chart.onSelect Picked, Chart.categories [ "Q1", "Q2", "Q3" ] ]
+            [ Chart.series "Revenue" [ 120, 140, 90 ] |> Chart.asBars
+            , Chart.series "Margin" [ 12, 15, 9 ] |> Chart.asLine
+            ]
+      )
+    , ( "scatter"
+      , Chart.scatter [ Chart.onSelect Picked ]
+            [ Chart.pointSeries "A" [ Chart.point 1 2, Chart.point 3 4, Chart.point 5 1 ] ]
+      )
+    , ( "time axis"
+      , Chart.line [ Chart.onSelect Picked, Chart.dates timeAxisDates ] [ Chart.series "Orders" [ 3, 5, 4, 6 ] ]
+      )
+    , ( "bucketed line"
+      , Chart.line [ Chart.onSelect Picked ] [ Chart.series "Orders" (List.map (\i -> toFloat (modBy 7 i)) (List.range 0 2999)) ]
+      )
+    ]
+
+
+{-| Dates that are not evenly spaced, so the line is placed on a real time axis.
+-}
+timeAxisDates : List Date.Date
+timeAxisDates =
+    [ ( 2026, 10, 1 ), ( 2026, 10, 2 ), ( 2026, 10, 9 ), ( 2026, 10, 30 ) ]
+        |> List.filterMap (\( y, m, d ) -> Date.fromParts y m d)

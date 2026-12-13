@@ -6,6 +6,7 @@ module Klar.Chart.Shared exposing (..)
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
+import Klar.Chart.Buckets as Buckets
 import Klar.Chart.Config exposing (area, ariaLabel, categories, centerCaption, centerLabel, configure, dates, description, emptyText, height, heightOf, hideLegend, horizontal, id, includeZero, legend, locale, maxLabels, onRetry, onSelect, pointsOnHover, range, selectable, settings, showLegend, stacked, thresholds, title, tone, unit, valueFormat, valueLabels, width, yMax, yMin, zoneToneFor)
 import Klar.Chart.Data exposing (byCategory, byDate, dashed, noData, segment, segmentSlot, segmentTone, series, seriesMaybe, withSlot, withTone)
 import Klar.Chart.Keys as Keys exposing (Keys)
@@ -330,7 +331,36 @@ legendView id shape items =
         )
 
 
+{-| The first rows of the visually hidden data table; the rest wait behind a
+"Show N more rows" disclosure (`dataTable`).
+-}
+tableFirstRows : Int
+tableFirstRows =
+    120
+
+
+{-| The most rows the hidden data table holds at all, the first ones and the ones
+behind the disclosure together: the size above which a line stops having a slot per
+category (`Klar.Chart.Buckets.threshold`). Past it the table ends in a note of how
+many rows are left out.
+-}
+tableAllRows : Int
+tableAllRows =
+    Buckets.threshold
+
+
 {-| The same numbers as a visually hidden table, for screen readers.
+
+The first `tableFirstRows` rows are a table of their own. The rows after them, up
+to `tableAllRows`, are a second table inside a native `<details>` whose summary
+says "Show 880 more rows": a screen reader in browse mode (or a touch reader)
+activates it like any disclosure and the browser opens it, with no state in Elm
+(Elm never writes `open`, so a new view never closes it again). The summary is out
+of the Tab order (`tabindex="-1"`): it is visually hidden, and a Tab stop that a
+sighted keyboard user cannot see would lose their focus on the page. The closed
+rows are in the DOM but not laid out, so the cost is the markup only, which
+`tableAllRows` bounds.
+
 -}
 dataTable : Config msg -> List String -> List (List String) -> Html msg
 dataTable config headers rows =
@@ -338,44 +368,84 @@ dataTable config headers rows =
         t =
             texts config.locale
 
-        limit =
-            120
+        total =
+            List.length rows
 
-        shown =
-            List.take limit rows
+        first =
+            List.take tableFirstRows rows
 
-        hidden =
-            List.length rows - List.length shown
-    in
-    -- The hiding class goes on a wrapper: a table ignores `width` and
-    -- `overflow`, so a hidden table itself would be as wide as its text and
-    -- push the page sideways on a phone.
-    Html.div [ Internal.cls [ "klar-sr-only" ] ]
-        [ Html.table []
-            [ Html.caption [] [ Html.text (Maybe.withDefault "" (firstJust [ config.ariaLabel, config.title ])) ]
-            , Html.thead []
+        more =
+            rows |> List.drop tableFirstRows |> List.take (tableAllRows - tableFirstRows)
+
+        moreCount =
+            List.length more
+
+        left =
+            total - List.length first - moreCount
+
+        name =
+            Maybe.withDefault "" (firstJust [ config.ariaLabel, config.title ])
+
+        head =
+            Html.thead []
                 [ Html.tr [] (List.map (\h -> Html.th [ Attr.attribute "scope" "col" ] [ Html.text h ]) headers) ]
-            , Html.tbody []
+
+        body part =
+            Html.tbody []
                 (List.map
                     (\cells ->
                         case cells of
-                            first :: rest ->
+                            firstCell :: rest ->
                                 Html.tr []
-                                    (Html.th [ Attr.attribute "scope" "row" ] [ Html.text first ]
+                                    (Html.th [ Attr.attribute "scope" "row" ] [ Html.text firstCell ]
                                         :: List.map (\c -> Html.td [] [ Html.text c ]) rest
                                     )
 
                             [] ->
                                 Html.tr [] []
                     )
-                    shown
+                    part
                 )
-            , if hidden > 0 then
+
+        foot hidden =
+            if hidden > 0 then
                 Html.tfoot [] [ Html.tr [] [ Html.td [ Attr.attribute "colspan" (String.fromInt (List.length headers)) ] [ Html.text (t.tableTruncated hidden) ] ] ]
 
-              else
+            else
                 Html.text ""
+    in
+    -- The hiding class goes on a wrapper: a table ignores `width` and
+    -- `overflow`, so a hidden table itself would be as wide as its text and
+    -- push the page sideways on a phone.
+    Html.div [ Internal.cls [ "klar-sr-only" ] ]
+        [ Html.table []
+            [ Html.caption [] [ Html.text name ]
+            , head
+            , body first
             ]
+        , if moreCount > 0 then
+            Html.details []
+                [ Html.summary [ Attr.tabindex -1 ] [ Html.text (t.tableShowMore moreCount) ]
+                , Html.table []
+                    [ Html.caption []
+                        [ Html.text
+                            ((if name == "" then
+                                ""
+
+                              else
+                                name ++ ". "
+                             )
+                                ++ t.tableRowsFrom (tableFirstRows + 1) (tableFirstRows + moreCount)
+                            )
+                        ]
+                    , head
+                    , body more
+                    , foot left
+                    ]
+                ]
+
+          else
+            Html.text ""
         ]
 
 

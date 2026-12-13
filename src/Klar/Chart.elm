@@ -78,7 +78,10 @@ written as markup: Elm escapes it.
 
 A line, bar or donut chart is a `role="img"` with a text alternative ("Line
 chart. Orders per month. 2 series, 4 points"), followed by a visually hidden
-data table of at most 120 rows, so the numbers are never only in the picture.
+data table, so the numbers are never only in the picture. The table shows its
+first 120 rows; the next ones, up to 1,000 in all, are behind a native disclosure
+("Show 880 more rows") that a screen reader opens like any other, and past 1,000
+the table ends with how many rows it leaves out.
 Before the table, a line, bar, combo or heat map chart says in words what its
 numbers do, for the first eight series: "Revenue: from 12 (Jan) to 25 (Apr), low
 9 (Mar), high 25 (Apr)." (a bar chart of categories that are not dates gives only
@@ -108,7 +111,13 @@ selection: show a selection yourself, from the message `onSelect` sends. With
 held Enter sends the message once. Each button stays reachable for a screen
 reader's browse mode and touch, which click it. The arrow keys follow the
 browser's radio order, so a right-to-left page gets the browser's own direction.
-Home and End do not move; a chart with one category has no keyboard stop of its
+Home, End, Page Up and Page Down do not move the cursor, on any chart and however
+long the series (the browser's radio group has no such keys, and a stateless chart
+cannot move focus itself; the page scrolls as it would anywhere). Because the keys
+wrap, Left on the first category reaches the last one. On a long series the trend
+note before the table already names the first, last, lowest and highest point, and
+a line of more than 1,000 points walks 500 slots (one per bucket, see `line`), not
+every point. A chart with one category has no keyboard stop of its
 own. Give a chart an `id`
 when another chart on the page shows exactly the same data, so that their keys
 stay apart. A chart is interactive content: do not put it inside a clickable card
@@ -706,8 +715,8 @@ dip is never lost and a gap stays a gap. The pointer and the arrow keys then wal
 tooltip it shows and whose index `onSelect` sends: the first slot the first
 category, the last slot the last, and any other the point of the bucket farthest
 from the bucket's mean in the first series (its peak or dip). The value axis, the
-trend note, the data table and the point count in the accessible name use every
-value. Markers show on the last point and under the pointer or the keyboard, as
+trend note and the point count in the accessible name use every value; the data
+table holds the first 1,000 rows and says how many it leaves out. Markers show on the last point and under the pointer or the keyboard, as
 for any line of more than 40 categories. A sparkline of more than 1000 values is
 drawn from the same buckets. Bar, combo and scatter charts are not bucketed: keep
 them to a few hundred categories or points.

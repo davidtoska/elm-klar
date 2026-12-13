@@ -38,7 +38,16 @@ back to. Elm never writes `checked`, so a new view never resets the browser's cu
 The arrow keys move in the browser's radio order: Right and Down go to the next radio
 in document order, Left and Up to the previous one, and in a right-to-left page the
 browser swaps Left and Right as it does for any radio group. They wrap from the last
-category to the first, and Home and End do not move (a radio group has no such keys).
+category to the first, and Home, End, Page Up and Page Down do not move (a radio
+group has no such keys). Giving them a meaning would need focus on another radio,
+which only a `Cmd` (`Browser.Dom.focus`) can do: a keydown decoder can read the
+event but never call `focus()`, `autofocus` works once per page, and a fragment link
+that focuses its target needs a click. With no state and no message of its own the
+chart cannot send that `Cmd`, and it cannot even cancel the page scroll those keys
+make, because `preventDefault` from Elm needs a message to send. Chart libraries
+with a keyboard cursor (the accessibility modules of Highcharts and AG Charts) keep
+it in JavaScript and move focus themselves on every key. A bucketed line
+(`Klar.Chart.Buckets`) is no different: one radio per bucket, walked in order.
 A heat map's cells are one line too, row by row: Up and Down move one cell, not one
 row. Moving by a row (the WAI-ARIA grid pattern) needs a focus `Cmd` on each arrow key,
 which a stateless view cannot send, and the library has no JavaScript to do it in the

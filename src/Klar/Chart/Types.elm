@@ -151,6 +151,8 @@ type alias Texts =
     , total : String
     , other : String
     , tableTruncated : Int -> String
+    , tableShowMore : Int -> String
+    , tableRowsFrom : Int -> Int -> String
     , seriesCount : Int -> String
     , pointCount : Int -> String
     , segmentCount : Int -> String
