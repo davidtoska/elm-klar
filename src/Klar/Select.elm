@@ -61,6 +61,7 @@ are rendered (see [Klar.VirtualList](Klar-VirtualList)), so a list with several
 thousand options stays responsive.
 
 Keyboard: on the closed field Enter, Space, ArrowDown, ArrowUp and Alt+ArrowDown open the list,
+Home and End open it on the first and the last option,
 a printable character opens it and starts the search, and Backspace or Delete
 clears a `clearable` field. In the open list ArrowUp and ArrowDown, and PageUp and
 PageDown move the highlight; Home and End go to the first and the last option
@@ -76,7 +77,7 @@ The open list is a `listbox` whose options carry `aria-selected`,
 `aria-posinset` and `aria-setsize` (and the name of their group), and the search
 box points at the highlighted option with `aria-activedescendant` while that
 option is drawn. The counts under the list ("12 of 40 matches") are announced
-politely.
+politely, and so is "No matches" when the search leaves nothing.
 
 Backend data: `remote` takes a `Remote (List Option)` (see
 [Klar.Remote](Klar-Remote)) and shows loading rows, a failure with a retry button
@@ -491,6 +492,7 @@ messages you get back to `update`.
 -}
 type Msg id
     = Open (Popup.Env id) Int String
+    | OpenAt (Popup.Env id) Int Popup.Move
     | Close
     | Dismiss
     | QueryChanged (Popup.Env id) String
@@ -534,6 +536,18 @@ update msg ((State state) as current) =
 
             else
                 openWith env rowsVisible text current
+
+        OpenAt env rowsVisible move ->
+            -- Home and End on the closed field (the WAI-ARIA select pattern):
+            -- open the list, then go to the first or the last option
+            let
+                ( opened, openCmd ) =
+                    update (Open env rowsVisible "") current
+
+                ( moved, moveCmd ) =
+                    update (Key env rowsVisible move) opened
+            in
+            ( moved, Cmd.batch [ openCmd, moveCmd ] )
 
         Backspace env ->
             -- Backspace on the field before focus reached the search box
@@ -1200,6 +1214,9 @@ viewControl toMsg config field t env ((State state) as current) =
             if interactive && not state.open then
                 Popup.onTriggerKeys
                     ([ ( "Enter", openMsg ), ( " ", openMsg ), ( "ArrowDown", openMsg ), ( "ArrowUp", openMsg ), ( "Alt+ArrowDown", openMsg ) ]
+                        ++ [ ( "Home", toMsg (OpenAt env config.visibleRows Popup.MoveFirst) )
+                           , ( "End", toMsg (OpenAt env config.visibleRows Popup.MoveLast) )
+                           ]
                         ++ (if showClear then
                                 [ ( "Backspace", toMsg Clear ), ( "Delete", toMsg Clear ) ]
 
@@ -1542,6 +1559,7 @@ viewPopup toMsg config t env (State state) =
                 , noop = toMsg NoOp
                 }
             , body
+            , Popup.viewEmptyStatus (Popup.emptyStatusText t isLoaded state.query rows)
             ]
         )
 

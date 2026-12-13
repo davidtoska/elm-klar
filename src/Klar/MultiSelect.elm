@@ -62,7 +62,8 @@ search is active) and "Clear all", and a status line such as "12 of 40 matches �
 3 selected". `maxSelected` limits how many values can be chosen.
 
 Keyboard: on the closed field Enter, Space, ArrowDown, ArrowUp, Alt+ArrowDown or a
-printable character open the list, and Backspace removes the last chip. The field is
+printable character open the list, Home and End open it on the first and the last
+option, and Backspace removes the last chip. The field is
 one Tab stop, also with many chips: the × of the chips are not in the Tab order.
 ArrowLeft on the closed field moves the focus to the last ×, and there ArrowLeft and
 ArrowRight go to the chip before and after (past the last one back to the field),
@@ -82,7 +83,7 @@ an input method composition (Japanese, Chinese, Korean ...) are left to it.
 Accessibility: the field is a button with `role="combobox"` whose hidden text
 lists the chosen values for screen readers ("3 selected: Books, Games, Toys"),
 and the open list is a `listbox` with `aria-multiselectable`. The status line is
-announced politely, and so is a value removed from the closed field with the ×
+announced politely, so is "No matches" when the search leaves nothing, and so is a value removed from the closed field with the ×
 of its chip, Backspace or the clear button ("Books removed"). The built-in texts
 follow the language of `settings` and are English by default (see [Klar.Locale](Klar-Locale)).
 
@@ -537,6 +538,7 @@ and pass the messages you get back to `update`.
 -}
 type Msg id
     = Open (Popup.Env id) String
+    | OpenAt (Popup.Env id) Int Popup.Move
     | Close
     | Dismiss
     | QueryChanged (Popup.Env id) String
@@ -597,6 +599,18 @@ update msg ((State state) as current) =
                     }
                     |> settle env
                     |> Tuple.mapSecond (\wait -> Cmd.batch [ Internal.focus (searchId state.id) NoOp, wait ])
+
+        OpenAt env rowsVisible move ->
+            -- Home and End on the closed field: open the list, then go to the
+            -- first or the last option (a move, never a choice)
+            let
+                ( opened, openCmd ) =
+                    update (Open env "") current
+
+                ( moved, moveCmd ) =
+                    update (Key env rowsVisible Nothing move) opened
+            in
+            ( moved, Cmd.batch [ openCmd, moveCmd ] )
 
         Backspace env ->
             -- Backspace on the field before focus reached the search box: it
@@ -1641,6 +1655,9 @@ viewControl toMsg config field t env (State state) =
             if interactive && not state.open then
                 Popup.onTriggerKeys
                     ([ ( "Enter", openMsg ), ( " ", openMsg ), ( "ArrowDown", openMsg ), ( "ArrowUp", openMsg ), ( "Alt+ArrowDown", openMsg ) ]
+                        ++ [ ( "Home", toMsg (OpenAt env config.visibleRows Popup.MoveFirst) )
+                           , ( "End", toMsg (OpenAt env config.visibleRows Popup.MoveLast) )
+                           ]
                         ++ (if count > 0 then
                                 [ ( "Backspace", toMsg RemoveLast ) ]
 
@@ -2173,6 +2190,7 @@ viewPopup toMsg config t env (State state) =
                 , noop = toMsg NoOp
                 }
             , body
+            , Popup.viewEmptyStatus (Popup.emptyStatusText t isLoaded state.query rows)
             ]
         )
 

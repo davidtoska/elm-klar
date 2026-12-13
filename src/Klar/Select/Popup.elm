@@ -14,6 +14,7 @@ module Klar.Select.Popup exposing
     , build
     , cachedRows
     , composing
+    , emptyStatusText
     , findByValue
     , first
     , geometry
@@ -44,6 +45,7 @@ module Klar.Select.Popup exposing
     , viewChevron
     , viewClearButton
     , viewEmpty
+    , viewEmptyStatus
     , viewFailure
     , viewFooter
     , viewLayer
@@ -1463,6 +1465,38 @@ viewMessage text =
 viewFooter : String -> List (Html msg) -> Html msg
 viewFooter =
     Popup.viewFooter
+
+
+{-| A hidden polite live region that is on the page for as long as the popup is
+open, so that a change of its text is announced. The footer's count is the live
+text while there are rows; when a search leaves no row the footer goes away with
+the list, and this region says "No matches" in its place (an empty state that
+appears is not announced by itself). It says nothing while the footer is there.
+-}
+viewEmptyStatus : String -> Html msg
+viewEmptyStatus text =
+    Html.span
+        [ Internal.cls [ "klar-sr-only" ]
+        , Attr.attribute "role" "status"
+        , Attr.attribute "aria-live" "polite"
+        ]
+        [ Html.text text ]
+
+
+{-| What `viewEmptyStatus` says: the empty state's title when the options are
+loaded and no row is left, otherwise nothing.
+-}
+emptyStatusText : Texts -> Bool -> String -> Rows id -> String
+emptyStatusText t isLoaded query rows =
+    if isLoaded && rows.optionRows == 0 then
+        if String.isEmpty (String.trim query) then
+            t.noOptions
+
+        else
+            t.noMatches
+
+    else
+        ""
 
 
 viewSearch :
