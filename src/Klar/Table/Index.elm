@@ -88,53 +88,21 @@ build rows spec =
     let
         haystack =
             Maybe.map (\text -> Array.map text rows) spec.search
+
+        measured =
+            spec.totals
+                |> List.map (\( id, toNumber ) -> ( id, measure toNumber rows ))
+                |> Dict.fromList
     in
     Index
         { haystack = haystack
         , scanText = Maybe.map Array.toList haystack
         , ranks =
             spec.sorts
-                |> List.map (\( id, toKey ) -> ( id, ranksOf (Array.toList (Array.map toKey rows)) ))
+                |> List.map (\( id, toKey ) -> ( id, ranksOfArray toKey rows ))
                 |> Dict.fromList
-        , totals =
-            spec.totals
-                |> List.map
-                    (\( id, toNumber ) ->
-                        let
-                            numbers =
-                                Array.foldr
-                                    (\row acc ->
-                                        case toNumber row of
-                                            Just n ->
-                                                n :: acc
-
-                                            Nothing ->
-                                                acc
-                                    )
-                                    []
-                                    rows
-                        in
-                        ( id, { sum = List.sum numbers, count = List.length numbers } )
-                    )
-                |> Dict.fromList
-        , numbers =
-            spec.totals
-                |> List.map
-                    (\( id, toNumber ) ->
-                        ( id
-                        , Array.map
-                            (\row ->
-                                case toNumber row of
-                                    Just n ->
-                                        n
-
-                                    Nothing ->
-                                        nan
-                            )
-                            rows
-                        )
-                    )
-                |> Dict.fromList
+        , totals = Dict.map (\_ ( total, _ ) -> total) measured
+        , numbers = Dict.map (\_ ( _, numbers ) -> numbers) measured
         }
 
 
@@ -255,40 +223,101 @@ hasRanks id (Index index) =
     Dict.member id index.ranks
 
 
-ranksOf : List Key -> Ranks
-ranksOf keys =
+{-| One pass over the rows: the sum and the count of the numbers there are, and
+every row's number (`nan` where there is none).
+-}
+measure : (row -> Maybe Float) -> Array row -> ( Totals, Array Float )
+measure toNumber rows =
     let
-        sorted =
-            keys
-                |> List.indexedMap (\position key -> ( key, position ))
-                |> List.sortWith
-                    (\( keyA, a ) ( keyB, b ) ->
-                        case Sorting.compareKeys False keyA keyB of
-                            EQ ->
-                                compare a b
+        step row ( sum, count, all ) =
+            case toNumber row of
+                Just n ->
+                    ( sum + n, count + 1, n :: all )
 
-                            order ->
-                                order
-                    )
+                Nothing ->
+                    ( sum, count, nan :: all )
 
-        groups =
-            groupEqual sorted
-
-        present =
-            List.filter (\( missing, _ ) -> not missing) groups |> List.map Tuple.second
-
-        absent =
-            List.filter Tuple.first groups |> List.concatMap Tuple.second
+        ( total, found, reversed ) =
+            Array.foldl step ( 0, 0, [] ) rows
     in
-    { asc = Array.fromList (List.concat present ++ absent)
-    , desc = Array.fromList (List.concat (List.reverse present) ++ absent)
+    ( { sum = total, count = found }, Array.fromList (List.reverse reversed) )
+
+
+ranksOfArray : (row -> Key) -> Array row -> Ranks
+ranksOfArray toKey rows =
+    Array.foldr (\row acc -> collect (toKey row) acc) emptyParts rows
+        |> ranksFromParts
+
+
+type alias Parts =
+    { position : Int
+    , numbers : List ( Float, Int )
+    , texts : List ( String, Int )
+    , missing : List Int
     }
 
 
-{-| Splits a sorted list into runs of equal keys, in order: whether the run is the
-rows without a value, and their positions.
+emptyParts : Parts
+emptyParts =
+    { position = 0, numbers = [], texts = [], missing = [] }
+
+
+{-| Folds from the right, so the first row met is the last one: `position` counts
+the rows met, and the row met as number `k` (from 0) is stored as `-1 - k`, which
+`ranksFromParts` turns into its real position `count - 1 - k`.
 -}
-groupEqual : List ( Key, Int ) -> List ( Bool, List Int )
+collect : Key -> Parts -> Parts
+collect key parts =
+    case key of
+        Sorting.Number n ->
+            { parts | position = parts.position + 1, numbers = ( n, -1 - parts.position ) :: parts.numbers }
+
+        Sorting.Text t ->
+            { parts | position = parts.position + 1, texts = ( t, -1 - parts.position ) :: parts.texts }
+
+        Sorting.Missing ->
+            { parts | position = parts.position + 1, missing = (-1 - parts.position) :: parts.missing }
+
+
+{-| Positions were collected as -1 - (steps from the end), so the real position is
+`count - 1 - steps`, that is `count + negative`.
+-}
+ranksFromParts : Parts -> Ranks
+ranksFromParts parts =
+    let
+        count =
+            parts.position
+
+        real position =
+            count + position
+
+        numbers =
+            parts.numbers
+                |> List.map (\( n, p ) -> ( n, real p ))
+                |> List.sortBy Tuple.first
+                |> groupEqual
+
+        texts =
+            parts.texts
+                |> List.map (\( t, p ) -> ( t, real p ))
+                |> List.sortBy Tuple.first
+                |> groupEqual
+
+        missing =
+            List.map real parts.missing
+
+        present =
+            List.map List.reverse (numbers ++ texts)
+    in
+    { asc = Array.fromList (List.concat present ++ missing)
+    , desc = Array.fromList (List.concat (List.reverse present) ++ missing)
+    }
+
+
+{-| Splits a sorted list into runs of equal keys, in order (positions of a run
+in reverse, the caller reverses them).
+-}
+groupEqual : List ( comparable, Int ) -> List (List Int)
 groupEqual sorted =
     case sorted of
         [] ->
@@ -298,18 +327,18 @@ groupEqual sorted =
             groupLoop key [ first ] rest []
 
 
-groupLoop : Key -> List Int -> List ( Key, Int ) -> List ( Bool, List Int ) -> List ( Bool, List Int )
+groupLoop : comparable -> List Int -> List ( comparable, Int ) -> List (List Int) -> List (List Int)
 groupLoop key current rest done =
     case rest of
         [] ->
-            List.reverse (( key == Sorting.Missing, List.reverse current ) :: done)
+            List.reverse (current :: done)
 
         ( next, position ) :: more ->
-            if Sorting.compareKeys False key next == EQ then
+            if next == key then
                 groupLoop key (position :: current) more done
 
             else
-                groupLoop next [ position ] more (( key == Sorting.Missing, List.reverse current ) :: done)
+                groupLoop next [ position ] more (current :: done)
 
 
 
