@@ -81,6 +81,38 @@ The grid is for typing into cells. One way for each job.
   step. The key is the grid's while a cell has focus (no browser bookmark or reload).
 - **Shift+Space** selects the row; the focus goes to its first cell.
 - A key that would edit a **read-only** cell says why in the status line ("SKU is read-only.").
+- **Tab inside a range**: with a range selected, Tab / Shift+Tab move the focus inside it
+  along the rows (wrapping to the next row, the last cell back to the first, read-only
+  cells passed over) and the range stays; without a range Tab still leaves the grid (one
+  Tab stop). Enter keeps starting an edit (the key model is not changed), and the edit
+  keeps the range: while editing in it, Enter moves down the range's column (wrapping to
+  the next column) and Tab along its row, Shift going back. So typing, Enter, typing,
+  Enter fills a range as in Excel. The range's far corner is kept in the state, so the
+  focus can be inside the box (`selection`'s `to` is that corner). With the focus inside,
+  Shift+Arrow moves that far corner and the focus stays; a box that would no longer hold
+  the focused cell is made from the anchor to the new corner, the focus there. While
+  there is a range the clipboard box is described by "Escape ends the range." (Tab stays
+  inside a range until Escape).
+
+## Pointer and touch
+
+- **Drag to select**: pressing a cell with the mouse and dragging to another cell
+  selects the box between them, the same range as Shift+Arrow and Shift+click (with
+  Shift held, the drag extends from where the range started). Letting go (heard on the
+  grid always, also for a click faster than a view) or Escape ends the drag; a button let
+  go outside the grid, or a press that began outside it (the grid does not hold the
+  focus), ends it at the next cell the pointer enters. A pen pans as a finger does, so it
+  is treated as touch. The cells
+  under the pointer are the ones drawn, so it works in a `virtual` grid; there is no
+  auto-scroll at the box's edges yet (the wheel or the keys scroll). Text is not selected
+  while dragging.
+- **Tap to edit**: the clipboard box has `inputmode=none`, so a tap focuses a cell and
+  opens no keyboard. A tap on the cell that already has the focus starts editing it (as
+  Enter or F2), and the edit's text box takes the focus and brings the keyboard. Not yet
+  tried on a device: iOS Safari opens the keyboard only for a focus inside the tap's own
+  handler, and Elm focuses one frame later, so on iOS the keyboard may need a further
+  tap on the text box. A touch starts no drag (it scrolls); a touch that becomes a scroll
+  (`pointercancel`) drops its tap mark.
 
 ## Row saves
 
@@ -170,5 +202,6 @@ rule 8 (one way, `label`/`ariaLabel`, `onChange`).
 - S4: date and choice columns; 10 000-row window (only the drawn rows in the DOM,
   Ctrl+End draws the last row); price-list example on the website; generated docs.
 - Since built: ranges, copy and paste as tab-separated text, undo, fill down and right
-  (Mod+D, Mod+R), Shift+Space, row saves (`saves`, `onRetrySave`), the read-only marker.
+  (Mod+D, Mod+R), Shift+Space, row saves (`saves`, `onRetrySave`), the read-only marker,
+  drag to select, tap to edit, Tab and Enter inside a range.
 - Later: a date picker, pinned columns, a drag fill handle, Mod+Space for a column.

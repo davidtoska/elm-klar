@@ -68,6 +68,13 @@ css =
   color: var(--klar-text);
 }
 
+/* while a pointer drag extends a range (DataGrid.pressing) the drag selects cells, not
+   the text in them */
+.klar-data-grid__table--dragging {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 /* the body's chunks of rows (DataGrid.viewTable) are no boxes: each row is a row of the
    table's grid */
 .klar-data-grid__head,
@@ -104,6 +111,11 @@ css =
   text-overflow: ellipsis;
   white-space: nowrap;
   outline: none;
+  /* a press and drag selects cells, not their text (the press's default is not
+     prevented, so the text would be selected before the drag's class is drawn); copy
+     goes through the clipboard box. The editor's text box selects text again. */
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .klar-data-grid__cell:focus-visible,
@@ -117,6 +129,9 @@ css =
    and takes no clicks; the cell around it shows the focus. Its font is at least 16px,
    or iOS zooms the page when it takes the focus. */
 .klar-data-grid__clipboard {
+  /* its selected text is what the browser copies: never user-select none from the cell */
+  -webkit-user-select: text;
+  user-select: text;
   position: absolute;
   inset: 0;
   box-sizing: border-box;
@@ -193,6 +208,8 @@ css =
 }
 
 .klar-data-grid__input {
+  -webkit-user-select: text;
+  user-select: text;
   box-sizing: border-box;
   width: 100%;
   height: 100%;

@@ -473,11 +473,11 @@ suite =
                     shiftPress "p1" "name" "ArrowDown" start
                         |> Result.andThen (focusOn "p9" "name")
                         |> expectSelection Nothing
-            , test "starting to edit ends the range" <|
+            , test "editing the focused cell keeps the range (its Enter and Tab move inside it)" <|
                 \_ ->
                     shiftPress "p1" "name" "ArrowDown" start
                         |> Result.andThen (press "p2" "name" "Enter" False)
-                        |> expectSelection Nothing
+                        |> expectSelection (Just ( ( "p1", "name" ), ( "p2", "name" ) ))
             , test "the grid is multiselectable" <|
                 \_ ->
                     view start
