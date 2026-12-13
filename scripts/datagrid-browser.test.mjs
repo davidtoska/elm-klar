@@ -1,7 +1,9 @@
 // Klar.DataGrid in a real browser, with real key events (CDP): one Tab stop, the arrows,
 // editing (Enter, typing, Escape), a text that is not valid, a choice column with its
 // datalist, and a long (virtual) grid: Mod+End reaches the last row and keeps the cell in
-// view, and a focused cell survives scrolling its row out of the window. The focus is held by
+// view, a focused cell survives scrolling its row out of the window and a mouse-wheel scroll
+// that moves the window of drawn rows (also while it is edited), and a key that moves to a
+// cell below the bottom of the page scrolls the page to it. The focus is held by
 // the clipboard box (a hidden textarea) inside the focused cell: copy and paste go through it.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -210,6 +212,125 @@ test('the data grid in a real browser', { timeout: 240000 }, async t => {
     assert.equal(state.connected, true, `the focused cell is still drawn: ${JSON.stringify(state)}`);
     assert.equal(state.same, true, `the cell still has focus: ${JSON.stringify(state)}`);
     assert.ok(state.rows < 80, `still only a window of rows: ${state.rows}`);
+  });
+
+  // The window of drawn rows moves 16 rows at a time; a move must not take the rows that stay
+  // out of the page and put them back (a row taken out loses the focus of its cell).
+  async function wheel(b, grid, deltaY) {
+    const at = await b.evaluate(`(() => { const r = document.getElementById('${grid}-grid').getBoundingClientRect();
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+    await b.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: 0, deltaY });
+    // a wheel scroll may be animated: wait until the box stops moving
+    let last = -1;
+    for (let i = 0; i < 40; i++) {
+      await frames(b);
+      const now = await b.evaluate(`document.getElementById('${grid}-grid').scrollTop`);
+      if (now === last) break;
+      last = now;
+    }
+    await frames(b);
+  }
+  const inGrid = (grid, id) => `(() => ({
+    tag: document.activeElement.tagName,
+    inGrid: !!document.activeElement.closest('#${grid}'),
+    same: document.activeElement.closest('[role=gridcell]')?.id === ${JSON.stringify(id)},
+    scrollTop: document.getElementById('${grid}-grid').scrollTop,
+    first: document.querySelector('#${grid} .klar-data-grid__body [role=row]')?.getAttribute('aria-rowindex') }))()`;
+
+  await t.test('j: a mouse-wheel scroll of the long grid keeps the focus in the focused cell', async () => {
+    await open(b, base);
+    await b.evaluate(`document.getElementById('long-grid').scrollIntoView({block: 'start'})`);
+    await frames(b);
+    // a row a little down, still in view after the window has moved 16 rows
+    await b.evaluate(`document.getElementById('long-grid-grid').scrollTop = 26 * 36`);
+    await frames(b);
+    await frames(b);
+    await focusCell(b, 'long-grid', 30, 2);
+    const before = await focused(b);
+    assert.equal(before.role, 'gridcell', JSON.stringify(before));
+    assert.equal(before.row, '31');
+    const top = await b.evaluate(`document.getElementById('long-grid-grid').scrollTop`);
+    // more than 16 rows down: the first drawn row moves from 16 to 32 or further
+    await wheel(b, 'long-grid', 20 * 36);
+    const down = await b.evaluate(inGrid('long-grid', before.id));
+    assert.ok(down.scrollTop >= top + 16 * 36, `the box scrolled more than 16 rows: ${JSON.stringify({ top, down })}`);
+    assert.notEqual(down.tag, 'BODY', `focus did not fall to BODY: ${JSON.stringify(down)}`);
+    assert.equal(down.same, true, `the cell keeps the focus: ${JSON.stringify(down)}`);
+    // and back up past it: the pinned row joins the window again
+    await wheel(b, 'long-grid', -30 * 36);
+    const up = await b.evaluate(inGrid('long-grid', before.id));
+    assert.equal(up.same, true, `the cell keeps the focus after scrolling back: ${JSON.stringify(up)}`);
+    await press(b, 'ArrowDown');
+    const next = await focused(b);
+    assert.equal(next.role, 'gridcell', `the arrow still moves: ${JSON.stringify(next)}`);
+    assert.equal(next.row, '32', 'ArrowDown moved one row');
+  });
+
+  await t.test('k: a cell being edited keeps its text box through a wheel scroll', async () => {
+    await open(b, base);
+    await b.evaluate(`document.getElementById('long-grid').scrollIntoView({block: 'start'})`);
+    await b.evaluate(`document.getElementById('long-grid-grid').scrollTop = 26 * 36`);
+    await frames(b);
+    await frames(b);
+    await focusCell(b, 'long-grid', 30, 2);
+    await press(b, 'Enter');
+    assert.equal(await b.evaluate('document.activeElement.tagName'), 'INPUT', 'Enter opens a text box');
+    await wheel(b, 'long-grid', 20 * 36);
+    assert.equal(await b.evaluate('document.activeElement.tagName'), 'INPUT', 'the text box keeps the focus');
+    await b.send('Input.insertText', { text: ' plus' });
+    await frames(b);
+    await press(b, 'Escape');
+    const now = await focused(b);
+    assert.equal(now.role, 'gridcell', `Escape leaves the focus on the cell: ${JSON.stringify(now)}`);
+    assert.equal(now.row, '31');
+  });
+
+  await t.test('m: a real double click on a cell of another chunk of rows starts editing it', async () => {
+    // the focused row's chunk has its own place in the body: a click in another chunk moves
+    // chunks, and the second click of the double click must still reach the cell
+    await open(b, base);
+    await b.evaluate(`document.getElementById('long-grid').scrollIntoView({block: 'start'})`);
+    await frames(b);
+    await focusCell(b, 'long-grid', 1, 2);
+    await b.evaluate(`document.getElementById('long-grid-grid').scrollTop = 10 * 36`);
+    await frames(b);
+    await frames(b);
+    const at = await b.evaluate(`(() => { const r = ${cell('long-grid', 20, 2)}.getBoundingClientRect();
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+    for (const clickCount of [1, 2]) {
+      await b.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', clickCount });
+      await b.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'left', clickCount });
+    }
+    await frames(b);
+    const state = await b.evaluate(`(() => ({ tag: document.activeElement.tagName,
+      row: document.activeElement.closest('[role=row]')?.getAttribute('aria-rowindex') }))()`);
+    assert.deepEqual(state, { tag: 'INPUT', row: '21' }, JSON.stringify(state));
+    await press(b, 'Escape');
+  });
+
+  await t.test('l: a key that moves to a cell below the page scrolls the page to it', async () => {
+    await open(b, base);
+    for (const [grid, row] of [['price-list-grid', 1], ['long-grid', 1]]) {
+      await focusCell(b, grid, row, 2);
+      // the box runs below the bottom of the page: the focused row is the last one in view
+      // (the site scrolls in its main element, not the window)
+      await b.evaluate(`(() => {
+        const e = ${cell(grid, row, 2)};
+        let scroller = e.parentElement;
+        while (scroller && !(/(auto|scroll)/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight && !scroller.matches('[role=grid]'))) scroller = scroller.parentElement;
+        (scroller || document.scrollingElement).scrollTop += e.getBoundingClientRect().bottom - window.innerHeight + 2;
+      })()`);
+      await frames(b);
+      await press(b, 'ArrowDown');
+      await press(b, 'ArrowDown');
+      const state = await b.evaluate(`(() => {
+        const e = document.activeElement.closest('[role=gridcell]');
+        const r = e.getBoundingClientRect();
+        return { row: e.closest('[role=row]').getAttribute('aria-rowindex'), top: r.top, bottom: r.bottom, height: window.innerHeight };
+      })()`);
+      assert.equal(state.row, String(row + 3), `${grid}: two rows down: ${JSON.stringify(state)}`);
+      assert.ok(state.bottom <= state.height + 1 && state.top >= 0, `${grid}: the cell is in the page's view: ${JSON.stringify(state)}`);
+    }
   });
 
   await t.test('h: copy a range, paste it elsewhere, undo the paste', async () => {

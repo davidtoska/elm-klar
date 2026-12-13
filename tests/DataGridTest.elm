@@ -991,7 +991,7 @@ suite =
             [ test "10 000 rows: only the rows in view are drawn, the counts say all" <|
                 \_ ->
                     Expect.all
-                        [ \_ -> bigHtml start |> Query.findAll [ S.class "klar-data-grid__body", S.containing [] ] |> Query.first |> Query.children [ S.attribute (Attr.attribute "role" "row") ] |> Query.count (Expect.lessThan 40)
+                        [ \_ -> bigHtml start |> Query.findAll [ S.class "klar-data-grid__body" ] |> Query.first |> Query.findAll [ S.attribute (Attr.attribute "role" "row") ] |> Query.count (Expect.all [ Expect.atLeast 13, Expect.lessThan 40 ])
                         , \_ -> bigHtml start |> Query.find [ S.attribute (Attr.attribute "role" "grid") ] |> Query.has [ S.attribute (Attr.attribute "aria-rowcount" "10001") ]
                         ]
                         ()
@@ -1434,6 +1434,19 @@ undoSuite =
                     |> Result.andThen (mod "p3" "name" "z")
                     |> Result.map (\state -> ( typedNames state, Grid.canUndo state ))
                     |> Expect.equal (Ok ( [ ( "p2", "x" ) ], True ))
+        , test "an edit started in another cell while one is open ends the open one as a step" <|
+            \_ ->
+                -- the open edit's text box went away without a blur (its row was taken out)
+                typeIn "p2" "name" "x"
+                    |> Result.andThen (on (cell "p3" "name") (Event.custom "dblclick" (Encode.object [])))
+                    |> Result.map (\state -> ( typedNames state, Grid.canUndo state, Grid.editing Ids.string state ))
+                    |> Expect.equal (Ok ( [ ( "p2", "x" ) ], True, Just { row = "p3", column = Grid.columnId "name" } ))
+        , test "an open edit with the cell's own text, ended by an edit in another cell, leaves nothing typed" <|
+            \_ ->
+                typeIn "p2" "name" "Product 2"
+                    |> Result.andThen (on (cell "p3" "name") (Event.custom "dblclick" (Encode.object [])))
+                    |> Result.map (\state -> ( typedNames state, Grid.canUndo state ))
+                    |> Expect.equal (Ok ( [], False ))
         , test "Escape records no step" <|
             \_ ->
                 edit "p2" "name" "x" "Escape" False

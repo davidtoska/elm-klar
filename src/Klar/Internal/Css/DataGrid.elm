@@ -68,8 +68,11 @@ css =
   color: var(--klar-text);
 }
 
+/* the body's chunks of rows (DataGrid.viewTable) are no boxes: each row is a row of the
+   table's grid */
 .klar-data-grid__head,
-.klar-data-grid__body {
+.klar-data-grid__body,
+.klar-data-grid__chunk {
   display: contents;
 }
 
@@ -80,7 +83,7 @@ css =
   border-bottom: 1px solid var(--klar-border-subtle);
 }
 
-.klar-data-grid__body .klar-data-grid__row:last-child {
+.klar-data-grid__row--last {
   border-bottom: 0;
 }
 

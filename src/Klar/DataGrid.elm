@@ -200,6 +200,7 @@ import Html.Keyed as Keyed
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar.Calendar.Parse as Parse
+import Klar.DataGrid.Chunks as Chunks
 import Klar.Date exposing (Date)
 import Klar.ErrorState as ErrorState
 import Klar.Format as Format
@@ -481,7 +482,9 @@ update msg (State state) =
                                 ( State s, Cmd.none )
 
                     else
-                        beginEdit row column start.text own s
+                        -- the open edit lost its text box without a blur (its row went
+                        -- away): it is done, as a blur would have done it, and one undo step
+                        beginEdit row column start.text own (record OneCell e.row e.column (before e s.typed) (settle e s.typed) { s | editing = Nothing })
 
                 Nothing ->
                     beginEdit row column start.text own s
@@ -701,14 +704,41 @@ moveFocus gridId t =
                                 top.index
                             )
                     )
+                |> Task.andThen (\_ -> revealInPage gridId t)
                 |> Task.andThen (\_ -> Dom.focus t.domId)
                 |> Task.andThen (\_ -> revealColumn gridId t)
                 |> Task.attempt (\_ -> NoOp)
 
         Nothing ->
-            Dom.focus t.domId
+            revealInPage gridId t
+                |> Task.andThen (\_ -> Dom.focus t.domId)
                 |> Task.andThen (\_ -> revealColumn gridId t)
                 |> Task.attempt (\_ -> NoOp)
+
+
+{-| Bring the target cell into the page's view when the page does not show all of it (the
+grid runs below the window). The focus goes to the clipboard box, whose text is
+selected, and Chrome scrolls nothing for that focus (it would show only a caret); the
+cell itself, focused first, is scrolled into view by the browser in whatever scrolls the
+page (Elm can scroll only the window or an element it knows the id of). Its `focus`
+event (`Focused`, the cell the state already has) changes nothing; the clipboard box
+takes the focus right after.
+-}
+revealInPage : String -> Target -> Task.Task Dom.Error ()
+revealInPage gridId t =
+    let
+        id =
+            cellDomId gridId t.row t.column
+    in
+    Dom.getElement id
+        |> Task.andThen
+            (\e ->
+                if e.element.y < e.viewport.y || e.element.y + e.element.height > e.viewport.y + e.viewport.height then
+                    Dom.focus id
+
+                else
+                    Task.succeed ()
+            )
 
 
 {-| Scroll the box sideways so the target cell is in view. The focus is in the
@@ -1729,7 +1759,9 @@ focus (State s) =
 
 {-| Moves focus after your application removes a row, because the cell that had it is
 gone. Focus goes to the cell in the same column as the grid's focused cell, in the next
-row, else in the row before it, else to the grid itself (the id given to `init`). Give it
+row, else in the row before it. When there is no such cell, or it is not drawn (a `virtual`
+grid scrolled away from it), focus goes to the grid itself: its Tab stop, the cell that Tab
+would reach, else the grid's root (the id given to `init`). Give it
 the row ids as they were **before** you removed the row, and the id that goes. Use it
 after your update has taken the row out of the rows. It is a grid command, as `focus`
 and `Klar.Table.focus`: map it with the grid's message.
@@ -1742,7 +1774,14 @@ and `Klar.Table.focus`: map it with the grid's message.
 -}
 focusAfterRemoval : Ids id -> State id -> List id -> id -> Cmd Msg
 focusAfterRemoval ids state rowIds removed =
-    Internal.focusFirst [ idAfterRemoval ids state rowIds removed ] NoOp
+    -- the neighbour's cell may not be drawn (a `virtual` grid scrolled away from it):
+    -- then the grid's Tab stop, the clipboard box of its stop cell
+    Internal.focusFirst [ idAfterRemoval ids state rowIds removed, proxyDomId (stateId state), stateId state ] NoOp
+
+
+stateId : State id -> String
+stateId (State s) =
+    s.id
 
 
 {-| The DOM id focusAfterRemoval focuses (Klar.Internal.Removal picks the row).
@@ -1869,29 +1908,10 @@ view toMsg attributes (State s) =
         drawn =
             case geometry of
                 Just g ->
-                    Window.window { overscan = 4, chunk = 16 } g s.scroll
+                    Window.window { overscan = 4, chunk = chunkRows } g s.scroll
 
                 Nothing ->
                     { first = 0, end = rowCount, before = 0, after = 0 }
-
-        -- The row of the Tab stop (the focused cell, or the one being edited) is always
-        -- drawn, also when it is scrolled out of the window: its cell keeps the focus
-        -- and its text box, and Tab comes back to it.
-        pinned =
-            case ( stop, geometry ) of
-                ( Just ( key, _ ), Just _ ) ->
-                    let
-                        index =
-                            indexOf key keys
-                    in
-                    if index >= 0 && not (Window.isDrawn drawn index) then
-                        Just index
-
-                    else
-                        Nothing
-
-                _ ->
-                    Nothing
 
         env =
             { toMsg = toMsg
@@ -1945,7 +1965,7 @@ view toMsg attributes (State s) =
                 -- no rows: the header stays (the grid keeps its Tab stop) and a line says so
                 [ fresh config
                     freshness
-                    (viewTable env config (drawnRanges drawn pinned) rowCount colCount
+                    (viewTable env config (bodyLayout drawn stop keys rowCount) rowCount colCount
                         :: (if List.isEmpty loaded then
                                 [ viewEmpty config ]
 
@@ -2224,8 +2244,8 @@ isErr result =
             False
 
 
-viewTable : Env msg -> Config id row msg -> List ( Int, Int ) -> Int -> Int -> Html msg
-viewTable env config ranges rowCount colCount =
+viewTable : Env msg -> Config id row msg -> Chunks.Layout -> Int -> Int -> Html msg
+viewTable env config layout rowCount colCount =
     let
         noRowId =
             case config.toId of
@@ -2278,31 +2298,62 @@ viewTable env config ranges rowCount colCount =
             [ Internal.cls [ "klar-data-grid__body" ], Attr.attribute "role" "rowgroup" ]
             (let
                 all =
-                    keyed config
+                    Array.fromList (keyed config)
 
-                viewRow ri ( key, row ) =
-                    ( key
-                    , Html.div
-                        [ Internal.cls [ "klar-data-grid__row" ]
-                        , Attr.attribute "role" "row"
-                        , Attr.attribute "aria-rowindex" (String.fromInt (ri + 2))
-                        ]
-                        (List.indexedMap (viewCell env ri key row) config.columns)
+                -- a row, or (outside the window, in the chunk of the Tab stop's row) its
+                -- room; keyed by the row either way, so a room the window reaches is
+                -- filled in place
+                viewSlot ( ri, drawn ) =
+                    case Array.get ri all of
+                        Just ( key, row ) ->
+                            if drawn then
+                                ( key
+                                , Html.div
+                                    [ Internal.cls
+                                        [ "klar-data-grid__row"
+                                        , if ri == rowCount - 1 then
+                                            "klar-data-grid__row--last"
+
+                                          else
+                                            ""
+                                        ]
+                                    , Attr.attribute "role" "row"
+                                    , Attr.attribute "aria-rowindex" (String.fromInt (ri + 2))
+                                    ]
+                                    (List.indexedMap (viewCell env ri key row) config.columns)
+                                )
+
+                            else
+                                ( key, room rowPx )
+
+                        Nothing ->
+                            ( String.fromInt ri, Html.text "" )
+
+                viewChunk chunk =
+                    ( "chunk-" ++ String.fromInt chunk.number
+                    , Keyed.node "div" presentation (List.map viewSlot chunk.rows)
                     )
 
-                -- each range of drawn rows, with the room of the rows before it that are not
-                step ( from, to ) ( at, acc ) =
-                    ( to
-                    , acc
-                        ++ (spacer (String.fromInt from) ((from - at) * rowPx)
-                                :: List.indexedMap (\i pair -> viewRow (from + i) pair) (all |> List.drop from |> List.take (to - from))
-                           )
-                    )
-
-                ( last, drawnRows ) =
-                    List.foldl step ( 0, [] ) ranges
+                presentation =
+                    [ Internal.cls [ "klar-data-grid__chunk" ], Attr.attribute "role" "presentation" ]
              in
-             drawnRows ++ [ spacer "end" ((rowCount - last) * rowPx) ]
+             -- fixed keys around the stop's chunk: however far the window moves, the
+             -- focused row is not taken out of the page (Klar.DataGrid.Chunks)
+             [ spacer "top" (layout.top * rowPx)
+             , ( "above", Keyed.node "div" presentation (List.map viewChunk layout.above) )
+             , spacer "gap-above" (layout.gapAbove * rowPx)
+             ]
+                ++ (case layout.stop of
+                        Just chunk ->
+                            [ viewChunk chunk ]
+
+                        Nothing ->
+                            []
+                   )
+                ++ [ spacer "gap-below" (layout.gapBelow * rowPx)
+                   , ( "below", Keyed.node "div" presentation (List.map viewChunk layout.below) )
+                   , spacer "end" (layout.end * rowPx)
+                   ]
             )
         ]
 
@@ -2313,28 +2364,50 @@ spacer : String -> Int -> ( String, Html msg )
 spacer name height =
     ( "spacer-" ++ name
     , if height > 0 then
-        Html.div [ Internal.cls [ "klar-data-grid__spacer" ], Attr.attribute "aria-hidden" "true", Attr.style "height" (String.fromInt height ++ "px") ] []
+        room height
 
       else
         Html.text ""
     )
 
 
-{-| The ranges of rows to draw, in order: the window, and the pinned row when it is
-outside it.
+room : Int -> Html msg
+room height =
+    Html.div [ Internal.cls [ "klar-data-grid__spacer" ], Attr.attribute "aria-hidden" "true", Attr.style "height" (String.fromInt height ++ "px") ] []
+
+
+{-| The rows to draw, in keyed chunks (`Klar.DataGrid.Chunks`): the window, and the row
+of the Tab stop (the focused cell, or the one being edited), which is drawn also when it
+is scrolled out of the window: its cell keeps the focus and its text box, and Tab comes
+back to it.
 -}
-drawnRanges : Window.Window -> Maybe Int -> List ( Int, Int )
-drawnRanges drawn pinned =
-    case pinned of
-        Just index ->
-            if index < drawn.first then
-                [ ( index, index + 1 ), ( drawn.first, drawn.end ) ]
+bodyLayout : Window.Window -> Maybe ( String, String ) -> List String -> Int -> Chunks.Layout
+bodyLayout drawn stop keys rowCount =
+    Chunks.layout
+        { chunk = chunkRows
+        , count = rowCount
+        , first = drawn.first
+        , end = drawn.end
+        , stop =
+            stop
+                |> Maybe.map (\( key, _ ) -> indexOf key keys)
+                |> Maybe.andThen
+                    (\index ->
+                        if index >= 0 then
+                            Just index
 
-            else
-                [ ( drawn.first, drawn.end ), ( index, index + 1 ) ]
+                        else
+                            Nothing
+                    )
+        }
 
-        Nothing ->
-            [ ( drawn.first, drawn.end ) ]
+
+{-| The rows in a chunk of the body; the window of a `virtual` grid moves this many rows
+at a time.
+-}
+chunkRows : Int
+chunkRows =
+    16
 
 
 indexOf : String -> List String -> Int
