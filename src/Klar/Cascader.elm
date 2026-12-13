@@ -155,6 +155,8 @@ import Html.Keyed as Keyed
 import Json.Decode as Decode
 import Klar.Button as Button
 import Klar.Cascader.Columns as Columns exposing (Cell(..), Column)
+import Klar.Cascader.Ids exposing (columnId, groupId, itemDomId, popupId, resultDomId, resultsId, searchId, treeId)
+import Klar.Cascader.Layout exposing (columnKey, commonLength, geometry, navigable, nearest, shorten)
 import Klar.Field as Field
 import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon
@@ -259,49 +261,6 @@ init domId =
         , cache = Nothing
         , requested = []
         }
-
-
-treeId : String -> String
-treeId domId =
-    domId ++ "-tree"
-
-
-searchId : String -> String
-searchId domId =
-    domId ++ "-search"
-
-
-popupId : String -> String
-popupId domId =
-    domId ++ "-popup"
-
-
-resultsId : String -> String
-resultsId domId =
-    domId ++ "-results"
-
-
-columnId : String -> Int -> String
-columnId domId depth =
-    domId ++ "-col-" ++ String.fromInt depth
-
-
-{-| The group of the nodes of a column after the first (owned by the open branch
-before it).
--}
-groupId : String -> Int -> String
-groupId domId depth =
-    domId ++ "-group-" ++ String.fromInt depth
-
-
-itemDomId : String -> Int -> Int -> String
-itemDomId domId depth index =
-    domId ++ "-c" ++ String.fromInt depth ++ "-" ++ String.fromInt index
-
-
-resultDomId : String -> Int -> String
-resultDomId domId index =
-    domId ++ "-r" ++ String.fromInt index
 
 
 {-| The chosen path from the top down, or `Nothing` when nothing is chosen. A path
@@ -895,11 +854,6 @@ listAt data depth =
     Dict.get depth data.lists |> Maybe.withDefault (VirtualList.init (columnId data.id depth))
 
 
-geometry : Int -> Int -> VirtualList.Geometry
-geometry rowsVisible count =
-    { rowHeight = View.rowHeight, height = rowsVisible * View.rowHeight, count = count, inset = 0 }
-
-
 columnAt : Int -> Data id -> Maybe Column
 columnAt depth data =
     data.cache |> Maybe.andThen (\cache -> List.drop depth cache.columns |> List.head)
@@ -986,22 +940,6 @@ scrollColumnsToEnd domId =
     Dom.getViewportOf (treeId domId)
         |> Task.andThen (\viewport -> Dom.setViewportOf (treeId domId) (viewport.scene.width - viewport.viewport.width) 0)
         |> Task.attempt (\_ -> NoOp)
-
-
-navigable : Bool -> Cell -> Bool
-navigable canRetry cell =
-    case cell of
-        ItemCell _ _ _ ->
-            True
-
-        FailedCell _ problem ->
-            canRetry && Remote.isRetryable problem
-
-        StaleCell _ stale ->
-            canRetry && Remote.isRetryable stale.problem
-
-        PendingCell _ ->
-            False
 
 
 posOfCell : Cell -> Maybe Pos
@@ -1156,20 +1094,6 @@ keepLists old new lists =
             commonLength old new
     in
     Dict.filter (\depth _ -> depth <= common) lists
-
-
-commonLength : List String -> List String -> Int
-commonLength a b =
-    case ( a, b ) of
-        ( x :: xs, y :: ys ) ->
-            if x == y then
-                1 + commonLength xs ys
-
-            else
-                0
-
-        _ ->
-            0
 
 
 {-| Opens a branch: the trail now ends with it, and the column of its children
@@ -1352,29 +1276,6 @@ toParent env col data =
 
         Nothing ->
             ( data, Cmd.none )
-
-
-nearest : (Cell -> Bool) -> Int -> Int -> Column -> Maybe Int
-nearest accept direction from col =
-    let
-        search dir start =
-            case Array.get start col.cells of
-                Nothing ->
-                    Nothing
-
-                Just cell ->
-                    if accept cell then
-                        Just start
-
-                    else
-                        search dir (start + dir)
-    in
-    case search direction from of
-        Just j ->
-            Just j
-
-        Nothing ->
-            search (negate direction) from
 
 
 moveInResults : Env id -> Move -> Data id -> ( Data id, Cmd (Msg id) )
@@ -1911,26 +1812,6 @@ shownPath config data =
 
                                     _ ->
                                         Just NotLoadedYet
-
-
-{-| A long path with its middle left out: the top, "…", and the last label.
--}
-shorten : String -> List String -> String
-shorten separator_ labels =
-    let
-        full =
-            String.join separator_ labels
-    in
-    case labels of
-        first :: rest ->
-            if String.length full <= 44 || List.length rest < 2 then
-                full
-
-            else
-                String.join separator_ [ first, "…", List.reverse rest |> List.head |> Maybe.withDefault "" ]
-
-        [] ->
-            full
 
 
 viewControl : (Msg id -> msg) -> Config id msg -> Field.Config -> Texts -> Env id -> Data id -> Html msg
@@ -2517,11 +2398,6 @@ viewColumns toMsg config t env data cache cursor _ =
         , Internal.attrMaybe (Attr.attribute "aria-label") (FieldConfig.label config.field)
         ]
         (List.map columnView cache.columns)
-
-
-columnKey : Column -> String
-columnKey col =
-    String.fromInt col.depth ++ ":" ++ Maybe.withDefault "" col.parent
 
 
 type alias RowConfig id msg =
