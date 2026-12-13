@@ -35,6 +35,7 @@ import Klar.Internal.Css.Select as Select
 import Klar.Internal.Css.Stale as Stale
 import Klar.Internal.Css.Structured as Structured
 import Klar.Internal.Css.Table as Table
+import Klar.Internal.Css.TimeGrid as TimeGrid
 import Klar.Internal.Css.Tokens as Tokens
 import Klar.Internal.Css.Uploads as Uploads
 import Klar.Internal.Css.Workbench as Workbench
@@ -75,6 +76,7 @@ css =
         , Workbench.css
         , Comments.css
         , Kanban.css
+        , TimeGrid.css
         , Uploads.css
         , CodeQuantity.css
         , Ai.css
