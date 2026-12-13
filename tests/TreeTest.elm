@@ -444,6 +444,20 @@ loadRequestTests =
                             >> Query.first
                             >> Query.has [ Selector.text (Remote.title Locale.en retryable) ]
                         ]
+        , test "a failed branch is announced with the name of the node, so two failures are told apart" <|
+            \_ ->
+                render []
+                    (Tree.setExpandedIds Ids.string [ "box", "crate" ] start)
+                    [ Tree.lazy Ids.string "box" "Box" (Remote.Failed retryable)
+                    , Tree.lazy Ids.string "crate" "Crate" (Remote.Failed retryable)
+                    ]
+                    |> Query.find [ Selector.class "klar-tree-wrap" ]
+                    |> Query.children [ role "status", Selector.class "klar-sr-only" ]
+                    |> Query.first
+                    |> Expect.all
+                        [ Query.has [ Selector.text ("Box: " ++ Remote.title Locale.en retryable) ]
+                        , Query.has [ Selector.text ("Crate: " ++ Remote.title Locale.en retryable) ]
+                        ]
         , test "a failed tree is said by the same live region, not by an alert" <|
             \_ ->
                 renderRemote [] start (Remote.Failed retryable)
@@ -872,6 +886,41 @@ pageKeyTests =
                     |> Result.andThen (\state -> pressWith { ctrl = True, shift = True } [ Tree.multiSelect ] state many "node1" "A")
                     |> Result.map (Tree.selectedIds Ids.string >> List.length)
                     |> Expect.equal (Ok 15)
+        , test "Shift+Space in a multiSelect tree selects from the node last clicked to the focused one" <|
+            \_ ->
+                firstClicked [ Tree.multiSelect ]
+                    |> Result.andThen (\state -> press [ Tree.multiSelect ] state many "node1" "ArrowDown")
+                    |> Result.andThen (\state -> press [ Tree.multiSelect ] state many "node2" "ArrowDown")
+                    |> Result.andThen (\state -> pressWith { ctrl = False, shift = True } [ Tree.multiSelect ] state many "node3" " ")
+                    |> Result.map (\state -> ( Tree.selectedIds Ids.string state, Tree.focused Ids.string state ))
+                    |> Expect.equal (Ok ( [ "node1", "node2", "node3" ], Just "node3" ))
+        , test "Ctrl+Space in a multiSelect tree toggles the focused node and keeps the others" <|
+            \_ ->
+                firstClicked [ Tree.multiSelect ]
+                    |> Result.andThen (\state -> press [ Tree.multiSelect ] state many "node1" "ArrowDown")
+                    |> Result.andThen (\state -> pressWith { ctrl = True, shift = False } [ Tree.multiSelect ] state many "node2" " ")
+                    |> Result.map (Tree.selectedIds Ids.string)
+                    |> Expect.equal (Ok [ "node1", "node2" ])
+        , test "Shift+Space on a disabled node selects nothing" <|
+            \_ ->
+                firstClicked [ Tree.multiSelect ]
+                    |> Result.andThen (\state -> press [ Tree.multiSelect ] state many "node1" "End")
+                    |> Result.andThen (\state -> pressWith { ctrl = False, shift = True } [ Tree.multiSelect ] state many "off" " ")
+                    |> Result.map (\state -> ( Tree.selectedIds Ids.string state, Tree.focused Ids.string state ))
+                    |> Expect.equal (Ok ( [ "node1" ], Just "off" ))
+        , test "Shift+Space in a single-select tree selects the node, as Space" <|
+            \_ ->
+                firstClicked []
+                    |> Result.andThen (\state -> press [] state many "node1" "ArrowDown")
+                    |> Result.andThen (\state -> pressWith { ctrl = False, shift = True } [] state many "node2" " ")
+                    |> Result.map (Tree.selectedIds Ids.string)
+                    |> Expect.equal (Ok [ "node2" ])
+        , test "Ctrl+Shift+Home in a multiSelect tree selects up to the first node" <|
+            \_ ->
+                clickRow [ Tree.multiSelect ] start many "node3"
+                    |> Result.andThen (\state -> pressWith { ctrl = True, shift = True } [ Tree.multiSelect ] state many "node3" "Home")
+                    |> Result.map (Tree.selectedIds Ids.string)
+                    |> Expect.equal (Ok [ "node1", "node2", "node3" ])
         , test "Ctrl+A is not a key of a single-select tree" <|
             \_ ->
                 render [] start many

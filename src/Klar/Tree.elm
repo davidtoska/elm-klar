@@ -138,8 +138,9 @@ node, `PageUp` and `PageDown` move ten nodes, `Enter` calls `onOpen` (without
 it, `Enter` does what `Space` does), `Space` selects (toggles in a `multiSelect`
 tree, checks in a tree with `checkboxes`) and `*` opens all closed nodes on the
 current level. In a `multiSelect` tree `Shift` with `Up`, `Down`, `PageUp`,
-`PageDown`, `Home` or `End` extends the selection, and `Ctrl`+`A` (`Cmd`+`A`)
-selects every visible node. Typing
+`PageDown`, `Home` or `End` extends the selection, `Shift`+`Space` selects from
+the node last clicked or toggled to the focused one, `Ctrl`+`Space` toggles the
+focused node (as `Space`), and `Ctrl`+`A` (`Cmd`+`A`) selects every visible node. Typing
 letters jumps to the next visible node whose label starts with them. In the filter
 box, `Down` moves into the tree and `Escape` clears the filter. With the mouse, a
 click selects, the arrow in front of a node opens and closes it, and a double
@@ -2232,7 +2233,8 @@ rowOf w depth parent index total ((Node n) as node) open =
                     Nothing
 
                 else
-                    Just (Remote.title config.locale problem)
+                    -- Named by the node, so that two failed branches are told apart.
+                    Just (n.label ++ ": " ++ Remote.title config.locale problem)
 
             _ ->
                 Nothing
@@ -3868,7 +3870,9 @@ keyName event =
             else
                 ""
            )
-        ++ (if event.shift && String.length event.key > 1 then
+        -- Shift is part of the name of a named key and of Space (`Shift+ `), not
+        -- of a character, where it is already in the key (`*`, `A`).
+        ++ (if event.shift && (String.length event.key > 1 || event.key == " ") then
                 "Shift+"
 
             else
@@ -4004,6 +4008,18 @@ keyBindings env nodeId =
                 ( Nothing, Nothing ) ->
                     selectKey here plainSelect
 
+        -- Space selects (toggles in a `multiSelect` tree, checks with checkboxes).
+        spaceKey rows =
+            Just
+                (selectKey (current (rows ()))
+                    (if env.config.multiSelect then
+                        Toggle
+
+                     else
+                        plainSelect
+                    )
+                )
+
         -- A key that acts on the row itself: nothing to do without one.
         onRow toMsg makeRows =
             let
@@ -4069,18 +4085,7 @@ keyBindings env nodeId =
             )
       )
     , ( "Enter", \rows -> Just (enterMsg (rows ())) )
-    , ( " "
-      , \rows ->
-            Just
-                (selectKey (current (rows ()))
-                    (if env.config.multiSelect then
-                        Toggle
-
-                     else
-                        plainSelect
-                    )
-                )
-      )
+    , ( " ", spaceKey )
     , ( "PageDown", step pageSize )
     , ( "PageUp", step (negate pageSize) )
     ]
@@ -4098,8 +4103,31 @@ keyBindings env nodeId =
 
                     selectAll makeRows =
                         Just (env.toMsg (SelectAll (selectableIdsOf (makeRows ()))))
+
+                    -- Shift+Space: from the start of the range to this node, as
+                    -- a Shift+click (WAI-ARIA tree view, multi-select).
+                    rangeHere makeRows =
+                        let
+                            rows =
+                                makeRows ()
+
+                            here =
+                                current rows
+                        in
+                        if isDisabled here then
+                            Just (env.toMsg Noop)
+
+                        else
+                            Just (held (Click nodeId Range (selectableIdsOf rows)))
                 in
-                [ ( "Shift+ArrowDown", range (\_ -> 1) )
+                [ ( "Shift+ ", rangeHere )
+
+                -- Ctrl+Space toggles the node, as Space and Ctrl+click do.
+                , ( "Ctrl+ ", spaceKey )
+                , ( "Meta+ ", spaceKey )
+                , ( "Ctrl+Shift+End", range identity )
+                , ( "Ctrl+Shift+Home", range negate )
+                , ( "Shift+ArrowDown", range (\_ -> 1) )
                 , ( "Shift+ArrowUp", range (\_ -> -1) )
                 , ( "Shift+PageDown", range (\_ -> pageSize) )
                 , ( "Shift+PageUp", range (\_ -> negate pageSize) )
@@ -4114,7 +4142,8 @@ keyBindings env nodeId =
                 ]
 
             else
-                []
+                -- Without a range, Shift+Space is Space.
+                [ ( "Shift+ ", spaceKey ) ]
            )
 
 
