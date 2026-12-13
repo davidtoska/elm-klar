@@ -223,12 +223,25 @@ css =
   font-variant-numeric: tabular-nums;
 }
 
-.klar-calendar__day:hover {
-  background: var(--klar-gray-100);
+.klar-calendar__day { touch-action: manipulation; }
+
+/* A finger needs a target of at least 24px; the hit box grows into the cell margin. */
+@media (any-pointer: coarse) {
+  .klar-calendar__day::after {
+    content: "";
+    position: absolute;
+    inset: -2px;
+  }
 }
 
-.klar-calendar__cell--band .klar-calendar__day:hover {
-  background: var(--klar-blue-200);
+@media (hover: hover) {
+  .klar-calendar__day:hover {
+    background: var(--klar-gray-100);
+  }
+
+  .klar-calendar__cell--band .klar-calendar__day:hover {
+    background: var(--klar-blue-200);
+  }
 }
 
 .klar-calendar__day--weekend {

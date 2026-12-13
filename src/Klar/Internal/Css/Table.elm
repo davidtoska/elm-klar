@@ -500,11 +500,16 @@ css =
 /* ---- Rows: zebra < hover < selected ------------------------------------ */
 
 .klar-table--zebra .klar-table__row--alt > .klar-table__td { background: var(--klar-gray-50); }
-.klar-table__row:hover > .klar-table__td { background: var(--klar-surface-hover); }
-.klar-table--zebra .klar-table__row:hover > .klar-table__td { background: var(--klar-gray-100); }
+.klar-table__row { touch-action: manipulation; }
+@media (hover: hover) {
+  .klar-table__row:hover > .klar-table__td { background: var(--klar-surface-hover); }
+  .klar-table--zebra .klar-table__row:hover > .klar-table__td { background: var(--klar-gray-100); }
+}
 .klar-table__row--selected > .klar-table__td { background: var(--klar-primary-subtle); }
-.klar-table__row--selected:hover > .klar-table__td { background: var(--klar-primary-subtle-hover); }
-.klar-table__row--skeleton:hover > .klar-table__td { background: var(--klar-surface); }
+@media (hover: hover) {
+  .klar-table__row--selected:hover > .klar-table__td { background: var(--klar-primary-subtle-hover); }
+  .klar-table__row--skeleton:hover > .klar-table__td { background: var(--klar-surface); }
+}
 
 .klar-table__row--clickable { cursor: pointer; }
 
@@ -1358,7 +1363,7 @@ css =
 }
 
 /* A finger needs more to aim at than a mouse. */
-@media (pointer: coarse) {
+@media (any-pointer: coarse) {
   .klar-table__resize { width: 24px; }
 }
 

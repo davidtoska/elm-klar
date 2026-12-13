@@ -604,6 +604,11 @@ css =
   min-width: 0;
 }
 
+/* A bigger thumb for a finger; the fill math and the ticks follow --_thumb. */
+@media (any-pointer: coarse) {
+  .klar-slider { --_thumb: 24px; }
+}
+
 .klar-slider--invalid { --_color: var(--klar-danger); }
 .klar-slider--disabled { --_color: var(--klar-gray-400); }
 

@@ -384,6 +384,7 @@ css =
   white-space: nowrap;
   text-decoration: none;
   cursor: pointer;
+  touch-action: manipulation;
   -webkit-user-select: none;
   user-select: none;
   transition: background-color var(--klar-dur-fast) var(--klar-ease),
@@ -406,7 +407,9 @@ css =
   box-shadow: var(--klar-shadow-xs);
 }
 
-.klar-button--secondary:hover { --_bg: var(--klar-gray-50); --_border: var(--klar-gray-400); }
+@media (hover: hover) {
+  .klar-button--secondary:hover { --_bg: var(--klar-gray-50); --_border: var(--klar-gray-400); }
+}
 .klar-button--secondary:active { --_bg: var(--klar-gray-100); }
 
 .klar-button--primary {
@@ -414,7 +417,9 @@ css =
   --_fg: var(--klar-on-primary);
   --_border: var(--klar-primary);
 }
-.klar-button--primary:hover { --_bg: var(--klar-primary-hover); --_border: var(--klar-primary-hover); }
+@media (hover: hover) {
+  .klar-button--primary:hover { --_bg: var(--klar-primary-hover); --_border: var(--klar-primary-hover); }
+}
 .klar-button--primary:active { --_bg: var(--klar-primary-active); --_border: var(--klar-primary-active); }
 
 .klar-button--danger {
@@ -422,7 +427,9 @@ css =
   --_fg: var(--klar-on-solid);
   --_border: var(--klar-danger);
 }
-.klar-button--danger:hover { --_bg: var(--klar-danger-hover); --_border: var(--klar-danger-hover); }
+@media (hover: hover) {
+  .klar-button--danger:hover { --_bg: var(--klar-danger-hover); --_border: var(--klar-danger-hover); }
+}
 .klar-button--danger:active { --_bg: var(--klar-red-700); }
 
 .klar-button--ghost {
@@ -430,7 +437,9 @@ css =
   --_fg: var(--klar-text-secondary);
   --_border: transparent;
 }
-.klar-button--ghost:hover { --_bg: var(--klar-gray-100); --_fg: var(--klar-text); }
+@media (hover: hover) {
+  .klar-button--ghost:hover { --_bg: var(--klar-gray-100); --_fg: var(--klar-text); }
+}
 .klar-button--ghost:active { --_bg: var(--klar-gray-150); }
 
 .klar-button--link {
@@ -762,6 +771,7 @@ css =
   font-size: var(--klar-text-sm);
   line-height: 1;
   white-space: nowrap;
+  touch-action: manipulation;
 }
 
 .klar-tag--sm { height: 18px; padding-left: 6px; font-size: 11px; }
@@ -1002,9 +1012,20 @@ css =
   background: transparent;
   color: var(--klar-text-muted);
   flex: none;
+  position: relative;
+  touch-action: manipulation;
 }
 
 .klar-input__clear:hover { background: var(--klar-gray-150); color: var(--klar-text); }
+
+/* A finger needs a 24px target; the hit box grows, the circle does not. */
+@media (any-pointer: coarse) {
+  .klar-input__clear::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+  }
+}
 .klar-input__clear .klar-icon { --klar-icon-size: 12px; }
 
 .klar-input__counter {

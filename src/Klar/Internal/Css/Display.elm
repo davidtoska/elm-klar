@@ -1994,6 +1994,7 @@ css =
   border-radius: var(--klar-radius);
   color: var(--klar-text);
   cursor: pointer;
+  touch-action: manipulation;
   -webkit-user-select: none;
   user-select: none;
 }
@@ -2021,9 +2022,13 @@ css =
   pointer-events: none;
 }
 
-.klar-tree__row:hover { background: var(--klar-surface-hover); }
+@media (hover: hover) {
+  .klar-tree__row:hover { background: var(--klar-surface-hover); }
+}
 .klar-tree__row--selected { background: var(--klar-selection); }
-.klar-tree__row--selected:hover { background: var(--klar-primary-subtle-hover); }
+@media (hover: hover) {
+  .klar-tree__row--selected:hover { background: var(--klar-primary-subtle-hover); }
+}
 
 .klar-tree__item:focus-visible > .klar-tree__row {
   outline: 2px solid var(--klar-focus-color);
@@ -2051,9 +2056,20 @@ css =
   border-radius: var(--klar-radius-sm);
   color: var(--klar-gray-500);
   cursor: pointer;
+  position: relative;
+  touch-action: manipulation;
 }
 
 .klar-tree__toggle:hover { background: var(--klar-gray-150); color: var(--klar-text); }
+
+/* A finger needs a 24px target; the hit box grows, the 16px box does not. */
+@media (any-pointer: coarse) {
+  .klar-tree__toggle::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
+  }
+}
 .klar-tree__toggle .klar-icon { transition: transform var(--klar-dur-fast) var(--klar-ease); }
 .klar-tree__item[aria-expanded="true"] > .klar-tree__row .klar-tree__toggle .klar-icon { transform: rotate(90deg); }
 

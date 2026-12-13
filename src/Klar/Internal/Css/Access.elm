@@ -407,6 +407,20 @@ css =
 .klar-permissions__cell--override:hover > .klar-permissions__reset,
 .klar-permissions__cell--override:focus > .klar-permissions__reset { display: inline-flex; }
 
+/* No hover on touch screens: the mark is always there, and big enough for a finger. */
+@media (hover: none) {
+  .klar-permissions__cell--override > .klar-permissions__reset { display: inline-flex; }
+}
+
+@media (any-pointer: coarse) {
+  .klar-permissions__reset {
+    width: 24px;
+    height: 24px;
+    margin-top: -12px;
+    touch-action: manipulation;
+  }
+}
+
 /* a small corner mark tells that the cell has an own value over an inherited one */
 .klar-permissions__cell--override::before {
   content: "";
