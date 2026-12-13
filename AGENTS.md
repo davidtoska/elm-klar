@@ -108,7 +108,17 @@ file, not a heredoc; Elm reports compile errors one module at a time.
 is an opaque `Attribute (Config -> Config)` folded over the defaults; the last one of a kind
 wins, except state flags (`loading`, `failed`, `remote`), which add up. Name attributes after
 what they set (`placeholder`, `onInput`), bare names for flags (`required`), `Bool` arguments
-where the value comes from the model (`disabled`).
+where the value comes from the model (`disabled`). `label` is always text people see;
+`ariaLabel` is the accessible name of something with no visible label (an icon button, a
+checkbox in a table row) and is never shown. A component may have both, never one name
+for the other's job.
+
+**The shared settings**: what the whole application says once (language, zone, the time
+now and so today, the keyboard platform, density, theme) lives in `Klar.Settings`. A
+component that needs the zone, today, now or the platform takes
+`settings : Settings -> Attribute`, never an attribute of its own for the same value
+(`today`, `now`, `platform`). The language is the exception for now: a component with
+built-in text takes it with its own `locale` attribute (rule 6).
 
 **Form controls** embed `Field.Config` (`label`, `hint`, `error`, `errorMaybe`, `required`,
 `optionalText`, `labelHidden`, `id`) and wrap themselves with `Field.view`, which always
