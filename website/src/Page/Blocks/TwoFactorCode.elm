@@ -38,7 +38,7 @@ type alias Model =
 
 init : Model
 init =
-    { code = PinInput.init "two-factor-code"
+    { code = PinInput.init "sign-in-code"
     , checking = False
     , problem = Nothing
     , verified = False
@@ -85,7 +85,7 @@ update msg model =
                     , code = PinInput.clear model.code
                     , problem = Just "That code is wrong or has expired. Try again with the newest code."
                   }
-                , Klar.focus "two-factor-code" NoOp
+                , Klar.focus "sign-in-code" NoOp
                 )
 
         Resend ->
