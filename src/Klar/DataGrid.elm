@@ -1104,6 +1104,13 @@ editing.
 -}
 cellKeys : Env msg -> Int -> Int -> String -> Bool -> String -> Decoder ( msg, Bool )
 cellKeys env ri ci key editable shown =
+    -- The targets are worked out when a key is pressed, not on every view: a view
+    -- of 10 000 rows draws each cell with this decoder.
+    Internal.keyEvent |> Decode.andThen (cellKey env ri ci key editable shown)
+
+
+cellKey : Env msg -> Int -> Int -> String -> Bool -> String -> Internal.KeyEvent -> Decoder ( msg, Bool )
+cellKey env ri ci key editable shown event =
     let
         lastRow =
             env.lastRow
@@ -1143,21 +1150,17 @@ cellKeys env ri ci key editable shown =
                 , start "Delete" ""
                 ]
     in
-    Internal.keyEvent
-        |> Decode.andThen
-            (\event ->
-                case keyName event |> Maybe.andThen (\name -> lookup name bindings) of
-                    Just msg ->
-                        Decode.succeed ( env.toMsg msg, True )
+    case keyName event |> Maybe.andThen (\name -> lookup name bindings) of
+        Just msg ->
+            Decode.succeed ( env.toMsg msg, True )
 
-                    Nothing ->
-                        if editable && String.length event.key == 1 && not ((event.ctrl || event.meta) && not event.alt) then
-                            -- a printable key starts editing with that key as the text
-                            Decode.succeed ( env.toMsg (Started WithKey key (columnAt ci env) event.key), True )
+        Nothing ->
+            if editable && String.length event.key == 1 && not ((event.ctrl || event.meta) && not event.alt) then
+                -- a printable key starts editing with that key as the text
+                Decode.succeed ( env.toMsg (Started WithKey key (columnAt ci env) event.key), True )
 
-                        else
-                            Decode.fail "a key the grid leaves alone"
-            )
+            else
+                Decode.fail "a key the grid leaves alone"
 
 
 {-| The keys of the text box of a cell being edited. Tab and Shift+Tab at the ends

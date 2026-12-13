@@ -132,7 +132,7 @@ suite =
                         , \_ -> html |> Query.findAll [ S.attribute (Attr.attribute "aria-rowindex" "3") ] |> Query.count (Expect.equal 1)
                         ]
                         ()
-            , test "10 000 rows draw in linear time (keys looked up by index, not by walking lists)" <|
+            , test "10 000 rows draw (a smoke test: quadratic work would time out here)" <|
                 \_ ->
                     let
                         many =
