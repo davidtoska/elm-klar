@@ -76,7 +76,10 @@ save it and start from it with `setCollapsedIds`. A collapsed column is still a
 destination: Left/Right and the "Move to…" panel reach it, and after a move into it focus
 goes to its button. A column with more than 50 cards shows the first 50 and a
 "Show 50 more" button; each press reveals 50 more and moves focus to the first newly shown
-card. The card being moved and the last moved card are always drawn. Cards are never
+card; the polite status also says the count, which focus alone does not. The collapse
+buttons and "Show more" are a view preference, not a move, so they stay enabled when the
+board is `disabled`, stale or refreshing (only the open column of a card being moved
+cannot be collapsed). The card being moved and the last moved card are always drawn. Cards are never
 dropped from the data, only from the drawing: the count stays the whole column.
 
     -- Start with the finished stage folded away:
@@ -255,7 +258,8 @@ collapsedIds columnIds (State state) =
 
 {-| Collapses exactly these columns and expands every other one. Use it with `init` to
 start a board with finished stages folded away, or to restore a saved layout. An id that
-is not on the board does nothing. A column holding the card being moved is drawn open
+is not on the board is kept, returned by `collapsedIds`, and collapses that column if it
+appears later. A column holding the card being moved is drawn open
 until the move ends.
 -}
 setCollapsedIds : Ids columnId -> List columnId -> State -> State
@@ -512,11 +516,28 @@ update msg (State state) =
 
 {-| Restores focus after an asynchronous server answer moves a card. Map the command
 with the same message constructor used for `update`. When the card is in a collapsed
-column, focus goes to the board itself.
+column, focus goes to that column's expand button when the card is the one last moved on
+this board, else to the board itself.
 -}
 focusCard : Ids cardId -> cardId -> State -> Cmd Msg
 focusCard ids value (State state) =
-    Internal.focusFirst [ handleId state.id (Ids.toKey ids value), state.id ] NoOp
+    let
+        key =
+            Ids.toKey ids value
+
+        toggle =
+            case state.last of
+                Just last ->
+                    if last.card == key then
+                        [ toggleId state.id last.target ]
+
+                    else
+                        []
+
+                Nothing ->
+                    []
+    in
+    Internal.focusFirst ([ handleId state.id key ] ++ toggle ++ [ state.id ]) NoOp
 
 
 {-| A request tied to the exact board order and limits the person reviewed.
@@ -1172,7 +1193,7 @@ view toMsg attributes data (State state) =
                                     , Attr.id (toggleId state.id colKey)
                                     , Internal.cls [ "klar-kanban__toggle" ]
                                     , Attr.attribute "aria-expanded" "true"
-                                    , Attr.attribute "aria-label" col.title
+                                    , Attr.attribute "aria-label" (pick "Collapse " "Fold sammen " ++ col.title)
                                     , Attr.title (pick "Collapse stage" "Fold sammen kolonnen")
                                     , Attr.disabled holdsMoving
                                     , Events.onClick (toMsg (Toggle colKey))

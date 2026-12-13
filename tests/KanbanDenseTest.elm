@@ -150,7 +150,7 @@ suite =
                     widget board start
                         |> Query.fromHtml
                         |> Query.find (toggle "todo")
-                        |> Query.has [ S.attribute (Attr.attribute "aria-expanded" "true"), S.attribute (Attr.attribute "aria-label" "To do") ]
+                        |> Query.has [ S.attribute (Attr.attribute "aria-expanded" "true"), S.attribute (Attr.attribute "aria-label" "Collapse To do") ]
             , test "pressing it draws a strip with the title and count, and no cards" <|
                 \_ ->
                     send (toggle "todo") Event.click board start
@@ -220,6 +220,12 @@ suite =
                                     ]
                                     html
                             )
+            , test "Norwegian: the open column's button says the verb" <|
+                \_ ->
+                    widgetIn Locale.nb board start
+                        |> Query.fromHtml
+                        |> Query.find (toggle "todo")
+                        |> Query.has [ S.attribute (Attr.attribute "aria-label" "Fold sammen To do") ]
             , test "Norwegian: the strip's tooltip" <|
                 \_ ->
                     widgetIn Locale.nb board (Kanban.setCollapsedIds stageIds [ Todo ] start)
