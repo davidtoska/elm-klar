@@ -28,6 +28,13 @@
 //                             decoder holds `Decode.oneOf` without `Decode.andThen (\_ -> ...)`
 //                             around it (elm/json treats two oneOf decoders as equal, so Elm keeps
 //                             the FIRST handler and model-dependent alternatives go stale).
+// - missing-settings          (WARNING) `X.view [ ... ]` of a Klar module that has `X.settings`, with a
+//                             literal attribute list that holds no `X.settings`, in a file that imports
+//                             Klar.Settings: the component stays English and unformatted.
+// - table-without-aria-label  (WARNING) `Table.view` with a literal attribute list without `Table.ariaLabel`.
+// - tabs-without-aria-label   (WARNING) `Tabs.view` with a literal attribute list without `Tabs.ariaLabel`.
+//
+// WARNING rules print `file:line warning rule ...` and do not change the exit code.
 //
 // A finding that has been read and found sound carries a comment on one of the three lines
 // above it:
@@ -53,7 +60,13 @@ export const RULES = [
   'submission-without-summary',
   'opener-without-id',
   'oneOf-handler',
+  'missing-settings',
+  'table-without-aria-label',
+  'tabs-without-aria-label',
 ];
+
+// Rules that report but do not fail the run.
+export const WARN_RULES = new Set(['missing-settings', 'table-without-aria-label', 'tabs-without-aria-label']);
 
 // ---- Source reading
 
@@ -445,6 +458,92 @@ function oneOfHandler(files) {
   return out;
 }
 
+// The Klar modules (src/Klar/*.elm) that expose `settings : Settings -> Attribute ...`.
+let settingsModules = null;
+function modulesWithSettings() {
+  if (settingsModules) return settingsModules;
+  settingsModules = [];
+  const dir = path.join(root, 'src', 'Klar');
+  if (fs.existsSync(dir)) {
+    for (const name of fs.readdirSync(dir)) {
+      if (!name.endsWith('.elm')) continue;
+      if (/^settings\s*:\s*Settings\s*->\s*Attribute\b/m.test(fs.readFileSync(path.join(dir, name), 'utf8'))) {
+        settingsModules.push(`Klar.${name.slice(0, -4)}`);
+      }
+    }
+  }
+  return settingsModules;
+}
+
+// `Module.view <at most one simple argument> [ ... ]`: the literal attribute lists of the view calls
+// of a module, as { index, list } where list is the text of the bracketed list. A list followed by
+// `++`, `::` or `<|` style continuation, or with no literal list, is skipped.
+function literalViewCalls(src, module) {
+  const out = [];
+  for (const site of uses(src, module, ['view'])) {
+    const m = src.text.slice(site.end, site.end + 200).match(/^(?:\s+(?:[\w.']+|\([^()\[\]]*\)))?\s*\[/);
+    if (!m) continue;
+    const open = site.end + m[0].length - 1;
+    const group = balanced(src.text, open);
+    if (!group) continue;
+    if (/^\s*(\+\+|::)/.test(src.text.slice(group.end, group.end + 20))) continue;
+    const list = src.text.slice(group.start, group.end);
+    // An item that is a bare local function or value (not `Qualified.name`) may carry the attribute.
+    const items = topLevel(list).slice(1, -1).split(',').map((t) => t.trim()).filter(Boolean);
+    if (items.some((t) => /^[a-z]\w*(\s|$)/.test(t) || /(\+\+|::)/.test(t))) continue;
+    out.push({ index: site.index, list });
+  }
+  return out;
+}
+
+function missingSettings(files) {
+  const out = [];
+  for (const src of files) {
+    if (!src.imports.some((i) => i.module === 'Klar.Settings')) continue;
+    for (const module of modulesWithSettings()) {
+      const quals = qualifiers(src, module);
+      if (quals.length === 0) continue;
+      const has = new RegExp(`(?<![\\w.])(?:${quals.map(esc).join('|')})\\.settings(?![\\w'])`);
+      for (const call of literalViewCalls(src, module)) {
+        if (has.test(call.list)) continue;
+        out.push({
+          src,
+          index: call.index,
+          rule: 'missing-settings',
+          message: `${module.replace('Klar.', '')}.view has no ${module.replace('Klar.', '')}.settings, so its built-in text stays English and unformatted`,
+          fix: `AI.md "Locale and settings": add ${module.replace('Klar.', '')}.settings settings to the attribute list`,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+function withoutAttribute(module, name, rule, what) {
+  return (files) => {
+    const out = [];
+    for (const src of files) {
+      const quals = qualifiers(src, module);
+      if (quals.length === 0) continue;
+      const has = new RegExp(`(?<![\\w.])(?:${quals.map(esc).join('|')})\\.${name}(?![\\w'])`);
+      for (const call of literalViewCalls(src, module)) {
+        if (has.test(call.list)) continue;
+        out.push({
+          src,
+          index: call.index,
+          rule,
+          message: `${what} has no ${module.replace('Klar.', '')}.${name}, so screen readers hear no name for it`,
+          fix: `add ${module.replace('Klar.', '')}.${name} "<what it shows>" to the attribute list (there is no visible-caption alternative in the API)`,
+        });
+      }
+    }
+    return out;
+  };
+}
+
+const tableWithoutAriaLabel = withoutAttribute('Klar.Table', 'ariaLabel', 'table-without-aria-label', 'Table.view');
+const tabsWithoutAriaLabel = withoutAttribute('Klar.Tabs', 'ariaLabel', 'tabs-without-aria-label', 'Tabs.view');
+
 const CHECKS = [
   overlayNotHosted,
   shortcutWithoutListen,
@@ -455,6 +554,9 @@ const CHECKS = [
   submissionWithoutSummary,
   openerWithoutId,
   oneOfHandler,
+  missingSettings,
+  tableWithoutAriaLabel,
+  tabsWithoutAriaLabel,
 ];
 
 // ---- Running
@@ -488,6 +590,7 @@ export function lint(inputs) {
     rule: f.rule,
     message: f.message,
     fix: f.fix,
+    warning: WARN_RULES.has(f.rule),
   }));
   const result = [];
   let verified = 0;
@@ -518,7 +621,7 @@ export function lint(inputs) {
 
 function report(findings) {
   for (const f of findings) {
-    console.log(`${path.relative(process.cwd(), f.file).replace(/\\/g, '/')}:${f.line} ${f.rule} ${f.message} (fix: ${f.fix})`);
+    console.log(`${path.relative(process.cwd(), f.file).replace(/\\/g, '/')}:${f.line} ${f.warning ? 'warning ' : ''}${f.rule} ${f.message} (fix: ${f.fix})`);
   }
 }
 
@@ -557,8 +660,11 @@ const args = process.argv.slice(2);
     const { findings, verified } = lint(args);
     report(findings);
     if (verified > 0) console.log(`klar-lint: ${verified} finding(s) verified by hand (klar-lint: verified)`);
-    if (findings.length > 0) {
-      console.log(`${findings.length} klar-lint finding(s)`);
+    const warnings = findings.filter((f) => f.warning).length;
+    const errors = findings.length - warnings;
+    if (warnings > 0) console.log(`${warnings} klar-lint warning(s) (do not fail the run)`);
+    if (errors > 0) {
+      console.log(`${errors} klar-lint finding(s)`);
       process.exit(1);
     }
     console.log('klar-lint: ok');
