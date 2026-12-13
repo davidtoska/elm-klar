@@ -148,7 +148,7 @@ One file per exposed module, generated from the doc comments by `npm run gen:ai-
 ## Data display
 
 - [Klar.Stat](Klar.Stat.md): A KPI tile: one number with its label, the change since last time, a short note and optionally a trend line.
-- [Klar.Chart](Klar.Chart.md): Line, bar, donut, gauge, meter and sparkline charts, drawn without any chart or SVG package.
+- [Klar.Chart](Klar.Chart.md): Line, bar, combo, scatter, heat map, donut, gauge, meter and sparkline charts, drawn without any chart or SVG package.
 - [Klar.Timeline](Klar.Timeline.md): A vertical history of events: an audit trail, an order log, an activity feed.
 - [Klar.Avatar](Klar.Avatar.md): Avatars: a person, an organization or a system shown as a small badge with initials, a picture or an icon.
 - [Klar.JsonViewer](Klar.JsonViewer.md): A collapsible tree for looking at JSON: an API response, a stored document, a request body.

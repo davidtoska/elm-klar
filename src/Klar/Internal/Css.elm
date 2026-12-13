@@ -11,6 +11,7 @@ import Klar.Internal.Css.Ai as Ai
 import Klar.Internal.Css.Arranging as Arranging
 import Klar.Internal.Css.Base as Base
 import Klar.Internal.Css.Budget as Budget
+import Klar.Internal.Css.ChartMore as ChartMore
 import Klar.Internal.Css.CodeQuantity as CodeQuantity
 import Klar.Internal.Css.Comments as Comments
 import Klar.Internal.Css.Core as Core
@@ -57,6 +58,7 @@ css =
         , Budget.css
         , Navigation.css
         , Display.css
+        , ChartMore.css
         , Overlay.css
         , Rules.css
         , Arranging.css

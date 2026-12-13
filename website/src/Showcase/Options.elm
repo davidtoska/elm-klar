@@ -1557,6 +1557,16 @@ forComponent component =
             , { name = "range", type_ = "Float -> Float", description = "The scale of a gauge or meter: its lowest and its highest value. The default is 0 to 100. If the first number is the larger, the two are swapped.", control = Example }
             , { name = "thresholds", type_ = "List ( Float, Tone )", description = "Zones of a gauge or meter: the upper limit of each zone and its meaning. The zone the value falls in colors the gauge and the value of the meter. A meter also draws every zone on its track, and a gauge a tick at each limit.", control = Example }
             , { name = "maxLabels", type_ = "Int", description = "At most this many category labels on the axis of a line or bar chart. The rest are left out evenly (every second, third ... label is shown), and the label of the last category is always there. The default is 12 for a line chart and a vertical bar chart; a horizontal bar chart names every bar that has a row of at least 14 pixels. The value is kept b", control = Number }
+            , { name = "secondaryUnit", type_ = "String", description = "Like `unit`, for the series on the second axis of a `combo` chart: written after the values in the tooltips and in the data table, whose column header of such a series says it too (\"Margin (%)\"). It is ignored when `secondaryValueFormat` is set.", control = Text }
+            , { name = "secondaryValueFormat", type_ = "(Float -> String)", description = "Like `valueFormat`, for the second axis of a `combo` chart: how its ticks, its tooltip values and its table values are written.", control = Example }
+            , { name = "secondaryYMin", type_ = "Float", description = "Fixes the lower end of the second axis of a `combo` chart, like `yMin` for the first. A limit that cannot make an axis is ignored.", control = Number }
+            , { name = "secondaryYMax", type_ = "Float", description = "Fixes the upper end of the second axis of a `combo` chart, like `yMax` for the first. A limit that cannot make an axis is ignored.", control = Number }
+            , { name = "xAxisLabel", type_ = "String", description = "The title of the horizontal axis of a scatter chart (\"Distance (km)\"). It is also the header of the x column of the hidden data table.", control = Text }
+            , { name = "yAxisLabel", type_ = "String", description = "The title of the vertical axis of a scatter chart (\"Orders\"). It is also the header of the y column of the hidden data table.", control = Text }
+            , { name = "xMin", type_ = "Float", description = "Fixes the lower end of the horizontal axis of a scatter chart; the vertical axis uses `yMin`. A limit that cannot make an axis is ignored.", control = Number }
+            , { name = "xMax", type_ = "Float", description = "Fixes the upper end of the horizontal axis of a scatter chart; the vertical axis uses `yMax`. A limit that cannot make an axis is ignored.", control = Number }
+            , { name = "xValueFormat", type_ = "(Float -> String)", description = "How an x value is written on the horizontal axis of a scatter chart, in the tooltips and in the data table; the y values use `valueFormat`.", control = Example }
+            , { name = "sizeLabel", type_ = "String", description = "What the size of a bubble means, for the tooltips and the data table: with `sizeLabel \"Orders\"` they say \"Size (Orders)\".", control = Text }
             ]
 
         "Timeline" ->
@@ -5877,6 +5887,14 @@ klarChart config original =
             , Config.get config "Chart" "centerLabel" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarChart.centerLabel)
             , Config.get config "Chart" "centerCaption" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarChart.centerCaption)
             , Config.get config "Chart" "maxLabels" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarChart.maxLabels)
+            , Config.get config "Chart" "secondaryUnit" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarChart.secondaryUnit)
+            , Config.get config "Chart" "secondaryYMin" |> Maybe.andThen (\value -> String.toFloat value |> Maybe.map KlarChart.secondaryYMin)
+            , Config.get config "Chart" "secondaryYMax" |> Maybe.andThen (\value -> String.toFloat value |> Maybe.map KlarChart.secondaryYMax)
+            , Config.get config "Chart" "xAxisLabel" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarChart.xAxisLabel)
+            , Config.get config "Chart" "yAxisLabel" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarChart.yAxisLabel)
+            , Config.get config "Chart" "xMin" |> Maybe.andThen (\value -> String.toFloat value |> Maybe.map KlarChart.xMin)
+            , Config.get config "Chart" "xMax" |> Maybe.andThen (\value -> String.toFloat value |> Maybe.map KlarChart.xMax)
+            , Config.get config "Chart" "sizeLabel" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarChart.sizeLabel)
             ]
 
 

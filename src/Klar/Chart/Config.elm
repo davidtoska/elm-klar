@@ -50,6 +50,16 @@ configure attributes =
         , rangeMin = 0
         , rangeMax = 100
         , maxLabels = Nothing
+        , secondaryUnit = ""
+        , secondaryValueFormat = Nothing
+        , secondaryYMin = Nothing
+        , secondaryYMax = Nothing
+        , xAxisLabel = Nothing
+        , yAxisLabel = Nothing
+        , xMin = Nothing
+        , xMax = Nothing
+        , xValueFormat = Nothing
+        , sizeLabel = Nothing
         }
         attributes
 
@@ -233,6 +243,56 @@ thresholds zones =
 maxLabels : Int -> Attribute msg
 maxLabels n =
     Attribute (\config -> { config | maxLabels = Just (clamp 2 60 n) })
+
+
+secondaryUnit : String -> Attribute msg
+secondaryUnit text =
+    Attribute (\config -> { config | secondaryUnit = text })
+
+
+secondaryValueFormat : (Float -> String) -> Attribute msg
+secondaryValueFormat format =
+    Attribute (\config -> { config | secondaryValueFormat = Just format })
+
+
+secondaryYMin : Float -> Attribute msg
+secondaryYMin value =
+    Attribute (\config -> { config | secondaryYMin = sanitize value })
+
+
+secondaryYMax : Float -> Attribute msg
+secondaryYMax value =
+    Attribute (\config -> { config | secondaryYMax = sanitize value })
+
+
+xAxisLabel : String -> Attribute msg
+xAxisLabel text =
+    Attribute (\config -> { config | xAxisLabel = Just text })
+
+
+yAxisLabel : String -> Attribute msg
+yAxisLabel text =
+    Attribute (\config -> { config | yAxisLabel = Just text })
+
+
+xMin : Float -> Attribute msg
+xMin value =
+    Attribute (\config -> { config | xMin = sanitize value })
+
+
+xMax : Float -> Attribute msg
+xMax value =
+    Attribute (\config -> { config | xMax = sanitize value })
+
+
+xValueFormat : (Float -> String) -> Attribute msg
+xValueFormat format =
+    Attribute (\config -> { config | xValueFormat = Just format })
+
+
+sizeLabel : String -> Attribute msg
+sizeLabel text =
+    Attribute (\config -> { config | sizeLabel = Just text })
 
 
 heightOf : Config msg -> Int -> Int

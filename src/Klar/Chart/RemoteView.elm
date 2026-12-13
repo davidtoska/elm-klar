@@ -5,13 +5,16 @@ module Klar.Chart.RemoteView exposing (..)
 
 import Html exposing (Html)
 import Klar.Chart.Bar exposing (bar, barBody, barPlot)
+import Klar.Chart.Combo exposing (combo)
 import Klar.Chart.Config exposing (area, ariaLabel, categories, centerCaption, centerLabel, configure, dates, description, emptyText, height, heightOf, hideLegend, horizontal, id, includeZero, legend, locale, maxLabels, onRetry, onSelect, pointsOnHover, range, selectable, settings, showLegend, stacked, thresholds, title, tone, unit, valueFormat, valueLabels, width, yMax, yMin, zoneToneFor)
 import Klar.Chart.Data exposing (byCategory, byDate, dashed, noData, segment, segmentSlot, segmentTone, series, seriesMaybe, withSlot, withTone)
 import Klar.Chart.Donut exposing (donut, donutBody)
+import Klar.Chart.Heatmap exposing (heatmap)
 import Klar.Chart.Line exposing (line, lineBody, linePlot)
 import Klar.Chart.Scalar exposing (gauge, meter)
+import Klar.Chart.Scatter exposing (scatter)
 import Klar.Chart.Sparkline exposing (sparkline)
-import Klar.Chart.Types exposing (Attribute(..), Axis, Config, Data(..), LegendItem, PSeries, Piece, Prepared, Segment(..), Series(..), Slice, State(..), Texts)
+import Klar.Chart.Types exposing (Attribute(..), Axis, Config, Data(..), Grid(..), LegendItem, PSeries, Piece, PointSeries, Prepared, Segment(..), Series(..), Slice, State(..), Texts)
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Remote as Remote exposing (Problem, Remote)
 
@@ -99,3 +102,18 @@ meterRemote =
 sparklineRemote : List (Attribute msg) -> Remote (List Float) -> Html msg
 sparklineRemote =
     remoteWith sparkline []
+
+
+comboRemote : List (Attribute msg) -> Remote Data -> Html msg
+comboRemote =
+    remoteWith (withData combo) noData
+
+
+scatterRemote : List (Attribute msg) -> Remote (List PointSeries) -> Html msg
+scatterRemote =
+    remoteWith scatter []
+
+
+heatmapRemote : List (Attribute msg) -> Remote Grid -> Html msg
+heatmapRemote =
+    remoteWith heatmap (Grid { rows = [], columns = [], cells = [] })

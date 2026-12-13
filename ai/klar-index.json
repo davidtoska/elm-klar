@@ -4822,7 +4822,7 @@
       "name": "Klar.Chart",
       "import": "import Klar.Chart as Chart",
       "group": "Data display",
-      "purpose": "Line, bar, donut, gauge, meter and sparkline charts, drawn without any chart or SVG package.",
+      "purpose": "Line, bar, combo, scatter, heat map, donut, gauge, meter and sparkline charts, drawn without any chart or SVG package.",
       "whenToUse": "numbers are shown as a trend, a comparison of categories, parts of a whole or one value against a scale.",
       "whenNot": "the progress of a task is shown, use `Klar.Progress`; or the reader must look up exact values row by row, use `Klar.Table`.",
       "state": [],
@@ -4851,12 +4851,12 @@
       ],
       "related": [
         "Klar.Stat",
+        "Klar.Theme",
         "Klar.Color",
         "Klar.Icon",
         "Klar.Locale",
         "Klar.Progress",
-        "Klar.Remote",
-        "Klar.Theme"
+        "Klar.Remote"
       ],
       "keywords": [
         "chart",
@@ -4868,8 +4868,9 @@
         "gauge",
         "sparkline",
         "dashboard",
-        "meter",
-        "charts"
+        "combo",
+        "scatter",
+        "meter"
       ],
       "reference": "ai/modules/Klar.Chart.md"
     },

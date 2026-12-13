@@ -5,12 +5,18 @@ module Klar.Chart exposing
     , Segment, segment, segmentSlot, segmentTone
     , Attribute, title, description, ariaLabel, id, width, height, tone, settings, unit, valueFormat
     , categories, dates, area, pointsOnHover, stacked, horizontal, valueLabels, legend, hideLegend, yMin, yMax, includeZero, maxLabels
+    , combo, comboRemote, asBars, asLine, secondaryAxis
+    , secondaryUnit, secondaryValueFormat, secondaryYMin, secondaryYMax
+    , scatter, scatterRemote
+    , Point, point, withSize, withLabel, PointSeries, pointSeries, pointSlot, pointTone
+    , xAxisLabel, yAxisLabel, xMin, xMax, xValueFormat, sizeLabel
+    , Grid, grid, heatmap, heatmapRemote
     , onSelect
     , centerLabel, centerCaption, range, thresholds
     , onRetry, emptyText
     )
 
-{-| Line, bar, donut, gauge, meter and sparkline charts, drawn without any chart
+{-| Line, bar, combo, scatter, heat map, donut, gauge, meter and sparkline charts, drawn without any chart
 or SVG package.
 
 Use when: numbers are shown as a trend, a comparison of categories, parts of a whole or one value against a scale.
@@ -49,7 +55,10 @@ Quick path: `line` or `bar` with `categories` and a list of `series`; data from 
 Here `months` and `warehouses` are lists of strings with one name per value.
 
 Use `line` for a trend over categories, usually time, `bar` to compare categories
-(side by side, or `stacked` to show a total), `donut` for the parts of one whole,
+(side by side, or `stacked` to show a total), `combo` for bars and lines in one
+plot (revenue as bars and margin as a line on a second axis), `scatter` for the
+relation between two numbers (with `withSize` it is a bubble chart), `heatmap`
+for a number in every cell of a grid of rows and columns, `donut` for the parts of one whole,
 `gauge` and `meter` for one value against a scale, and `sparkline` for a tiny
 trend without axes inside a table cell or a [Klar.Stat](Klar-Stat) tile. For the
 progress of a task use [Klar.Progress](Klar-Progress) instead. Every chart takes
@@ -124,6 +133,24 @@ axes and in the tooltips follow the language too, or your own `valueFormat`.
 @docs categories, dates, area, pointsOnHover, stacked, horizontal, valueLabels, legend, hideLegend, yMin, yMax, includeZero, maxLabels
 
 
+# Combo charts
+
+@docs combo, comboRemote, asBars, asLine, secondaryAxis
+@docs secondaryUnit, secondaryValueFormat, secondaryYMin, secondaryYMax
+
+
+# Scatter and bubble charts
+
+@docs scatter, scatterRemote
+@docs Point, point, withSize, withLabel, PointSeries, pointSeries, pointSlot, pointTone
+@docs xAxisLabel, yAxisLabel, xMin, xMax, xValueFormat, sizeLabel
+
+
+# Heat maps
+
+@docs Grid, grid, heatmap, heatmapRemote
+
+
 # Selecting a category or segment
 
 @docs onSelect
@@ -145,12 +172,15 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
 import Klar.Chart.Bar as Bar
+import Klar.Chart.Combo as Combo
 import Klar.Chart.Config as Config
 import Klar.Chart.Data as Data
 import Klar.Chart.Donut as Donut
+import Klar.Chart.Heatmap as Heatmap
 import Klar.Chart.Line as Line
 import Klar.Chart.RemoteView as RemoteView
 import Klar.Chart.Scalar as Scalar
+import Klar.Chart.Scatter as Scatter
 import Klar.Chart.Sparkline as Sparkline
 import Klar.Chart.Types as Types
 import Klar.Date exposing (Date)
@@ -178,6 +208,8 @@ type Series
         , color : Maybe Int
         , tone : Maybe Tone
         , dashed : Bool
+        , kind : Types.SeriesKind
+        , secondary : Bool
         }
 
 
@@ -881,3 +913,387 @@ unwrapData (Data value) =
 fromCoreData : Types.Data -> Data
 fromCoreData (Types.Data value) =
     Data value
+
+
+{-| One point of a scatter chart: where it is on the two axes, and optionally how
+big it is and what it is called. Make one with `point`, adjust it with `withSize`
+and `withLabel`, and collect points in a `pointSeries`.
+-}
+type Point
+    = Point
+        { x : Float
+        , y : Float
+        , size : Maybe Float
+        , label : Maybe String
+        }
+
+
+{-| A named group of points that share a color and a legend entry: the data of a
+scatter chart. Make one with `pointSeries`, adjust it with `pointSlot` and
+`pointTone`, and pass a list of them to `scatter`.
+-}
+type PointSeries
+    = PointSeries
+        { name : String
+        , points : List Types.Point
+        , color : Maybe Int
+        , tone : Maybe Tone
+        }
+
+
+{-| The values of a heat map: the names of the rows, the names of the columns and
+one number (or a gap) in every cell. Make one with `grid`.
+-}
+type Grid
+    = Grid
+        { rows : List String
+        , columns : List String
+        , cells : List (List (Maybe Float))
+        }
+
+
+{-| Draws the series as bars in a `combo` chart. The bars of the series sit side
+by side in each category and the axis they are read against always includes zero.
+Without it a series in a `combo` chart is a line. `line` and `bar` ignore it.
+
+    Chart.series "Revenue" [ 120, 140, 90 ] |> Chart.asBars
+
+-}
+asBars : Series -> Series
+asBars arg1 =
+    fromCoreSeries (Data.asBars (unwrapSeries arg1))
+
+
+{-| Draws the series as a line in a `combo` chart. This is the default, so use it
+only to say it on purpose. `line` and `bar` ignore it.
+-}
+asLine : Series -> Series
+asLine arg1 =
+    fromCoreSeries (Data.asLine (unwrapSeries arg1))
+
+
+{-| Plots the series against a second value axis on the right-hand side of a
+`combo` chart, for numbers of another size or unit than the others: revenue in
+thousands next to a margin in percent. The axis has its own scale, built from the
+series on it only, and it is described by `secondaryUnit`, `secondaryValueFormat`,
+`secondaryYMin` and `secondaryYMax`. Without a series on it there is no right
+axis, and `line` and `bar` ignore it.
+
+    Chart.series "Margin" [ 12, 15, 11 ] |> Chart.secondaryAxis
+
+-}
+secondaryAxis : Series -> Series
+secondaryAxis arg1 =
+    fromCoreSeries (Data.secondaryAxis (unwrapSeries arg1))
+
+
+{-| Like `unit`, for the series on the second axis of a `combo` chart: written
+after the values in the tooltips and in the data table, whose column header of such
+a series says it too ("Margin (%)"). It is ignored when `secondaryValueFormat` is
+set.
+-}
+secondaryUnit : String -> Attribute msg
+secondaryUnit arg1 =
+    fromCoreAttribute (Config.secondaryUnit arg1)
+
+
+{-| Like `valueFormat`, for the second axis of a `combo` chart: how its ticks, its
+tooltip values and its table values are written.
+
+    Chart.secondaryValueFormat (\share -> String.fromFloat share ++ " %")
+
+-}
+secondaryValueFormat : (Float -> String) -> Attribute msg
+secondaryValueFormat arg1 =
+    fromCoreAttribute (Config.secondaryValueFormat arg1)
+
+
+{-| Fixes the lower end of the second axis of a `combo` chart, like `yMin` for the
+first. A limit that cannot make an axis is ignored.
+-}
+secondaryYMin : Float -> Attribute msg
+secondaryYMin arg1 =
+    fromCoreAttribute (Config.secondaryYMin arg1)
+
+
+{-| Fixes the upper end of the second axis of a `combo` chart, like `yMax` for the
+first. A limit that cannot make an axis is ignored.
+-}
+secondaryYMax : Float -> Attribute msg
+secondaryYMax arg1 =
+    fromCoreAttribute (Config.secondaryYMax arg1)
+
+
+{-| Bars and lines in one plot, over the same categories: revenue as bars with the
+margin as a line. A series is a line unless it says `asBars`; one that says
+`secondaryAxis` is read against a second value axis on the right.
+
+    Chart.combo [ Chart.title "Revenue and margin", Chart.categories months, Chart.secondaryUnit "%" ]
+        [ Chart.series "Revenue" [ 120, 140, 90, 160 ] |> Chart.asBars
+        , Chart.series "Margin" [ 12, 15, 11, 18 ] |> Chart.secondaryAxis
+        ]
+
+The bars sit side by side (`stacked` is ignored), the first axis always includes
+zero when there are bars, and the gridlines follow the first axis only. The legend
+shows for two or more series, each category has a tooltip with the values of all
+its series, and the hidden data table has a column per series. With `onSelect` every
+category is a button.
+
+-}
+combo : List (Attribute msg) -> List Series -> Html msg
+combo arg1 arg2 =
+    Combo.combo (List.map unwrapAttribute arg1) (List.map unwrapSeries arg2)
+
+
+{-| A combo chart from a `Remote`, with every state of `lineRemote`: it takes the
+same `Data`, with its categories (`byCategory`) or days (`byDate`) and its series
+together.
+
+    Chart.comboRemote [ Chart.secondaryUnit "%", Chart.onRetry ReloadSales ]
+        (Remote.map
+            (\rows ->
+                Chart.byCategory (List.map .month rows)
+                    [ Chart.series "Revenue" (List.map .revenue rows) |> Chart.asBars
+                    , Chart.series "Margin" (List.map .margin rows) |> Chart.secondaryAxis
+                    ]
+            )
+            model.sales
+        )
+
+-}
+comboRemote : List (Attribute msg) -> Remote Data -> Html msg
+comboRemote arg1 arg2 =
+    RemoteView.comboRemote (List.map unwrapAttribute arg1) (Remote.map unwrapData arg2)
+
+
+{-| A point at `x` and `y` on the two axes of a scatter chart. A point whose `x` or
+`y` is not a number (NaN, infinity) is dropped by `pointSeries`.
+
+    Chart.point 12.5 340
+
+-}
+point : Float -> Float -> Point
+point arg1 arg2 =
+    fromCorePoint (Data.point arg1 arg2)
+
+
+{-| Gives a point a size, which turns the scatter chart into a bubble chart: the
+area of the bubble follows the size, from 6 to 28 pixels across. A size that is not
+a positive number is ignored. `sizeLabel` says what the size means.
+
+    Chart.point 12.5 340 |> Chart.withSize 58
+
+-}
+withSize : Float -> Point -> Point
+withSize arg1 arg2 =
+    fromCorePoint (Data.withSize arg1 (unwrapPoint arg2))
+
+
+{-| Names a point. The name is written in its tooltip, in the hidden data table and
+in its text alternative.
+
+    Chart.point 12.5 340 |> Chart.withLabel "Oslo"
+
+-}
+withLabel : String -> Point -> Point
+withLabel arg1 arg2 =
+    fromCorePoint (Data.withLabel arg1 (unwrapPoint arg2))
+
+
+{-| A named list of points: one color, one entry in the legend. Points that are not
+finite numbers are dropped.
+
+    Chart.pointSeries "Warehouses" [ Chart.point 12.5 340, Chart.point 20 410 ]
+
+-}
+pointSeries : String -> List Point -> PointSeries
+pointSeries arg1 arg2 =
+    fromCorePointSeries (Data.pointSeries arg1 (List.map unwrapPoint arg2))
+
+
+{-| Gives the point series palette slot 1 to 8, like `withSlot` for a `Series`.
+-}
+pointSlot : Int -> PointSeries -> PointSeries
+pointSlot arg1 arg2 =
+    fromCorePointSeries (Data.pointSlot arg1 (unwrapPointSeries arg2))
+
+
+{-| Colors the point series by meaning (`Success`, `Warning`, `Danger` ...), like
+`withTone` for a `Series`. The `Tone` type is in [Klar.Theme](Klar-Theme).
+-}
+pointTone : Tone -> PointSeries -> PointSeries
+pointTone arg1 arg2 =
+    fromCorePointSeries (Data.pointTone arg1 (unwrapPointSeries arg2))
+
+
+{-| A scatter chart: every point at its x and y on two numeric axes, to show how two
+numbers relate. Add `withSize` to the points for a bubble chart.
+
+    Chart.scatter
+        [ Chart.title "Orders against distance"
+        , Chart.xAxisLabel "Distance (km)"
+        , Chart.yAxisLabel "Orders"
+        ]
+        [ Chart.pointSeries "Warehouses"
+            [ Chart.point 12.5 340 |> Chart.withLabel "Oslo"
+            , Chart.point 80 120 |> Chart.withLabel "Bergen"
+            ]
+        ]
+
+Both axes follow the data; `xMin`, `xMax`, `yMin` and `yMax` fix them. Points are
+drawn a little transparent, so overlapping points can be told apart, but crowded
+data is not thinned out. The legend shows for two or more series. With `onSelect`
+every point is a button that sends its index in all the points of all the series,
+counted in the order given. The hidden data table has the columns series, label, x,
+y and size.
+
+-}
+scatter : List (Attribute msg) -> List PointSeries -> Html msg
+scatter arg1 arg2 =
+    Scatter.scatter (List.map unwrapAttribute arg1) (List.map unwrapPointSeries arg2)
+
+
+{-| A scatter chart from a `Remote`, with every state of `lineRemote`.
+
+    Chart.scatterRemote [ Chart.onRetry ReloadWarehouses ]
+        (Remote.map
+            (\rows -> [ Chart.pointSeries "Warehouses" (List.map (\r -> Chart.point r.distance r.orders) rows) ])
+            model.warehouses
+        )
+
+-}
+scatterRemote : List (Attribute msg) -> Remote (List PointSeries) -> Html msg
+scatterRemote arg1 arg2 =
+    RemoteView.scatterRemote (List.map unwrapAttribute arg1) (Remote.map (List.map unwrapPointSeries) arg2)
+
+
+{-| The title of the horizontal axis of a scatter chart ("Distance (km)"). It is
+also the header of the x column of the hidden data table.
+-}
+xAxisLabel : String -> Attribute msg
+xAxisLabel arg1 =
+    fromCoreAttribute (Config.xAxisLabel arg1)
+
+
+{-| The title of the vertical axis of a scatter chart ("Orders"). It is also the
+header of the y column of the hidden data table.
+-}
+yAxisLabel : String -> Attribute msg
+yAxisLabel arg1 =
+    fromCoreAttribute (Config.yAxisLabel arg1)
+
+
+{-| Fixes the lower end of the horizontal axis of a scatter chart; the vertical axis
+uses `yMin`. A limit that cannot make an axis is ignored.
+-}
+xMin : Float -> Attribute msg
+xMin arg1 =
+    fromCoreAttribute (Config.xMin arg1)
+
+
+{-| Fixes the upper end of the horizontal axis of a scatter chart; the vertical axis
+uses `yMax`. A limit that cannot make an axis is ignored.
+-}
+xMax : Float -> Attribute msg
+xMax arg1 =
+    fromCoreAttribute (Config.xMax arg1)
+
+
+{-| How an x value is written on the horizontal axis of a scatter chart, in the
+tooltips and in the data table; the y values use `valueFormat`.
+
+    Chart.xValueFormat (\km -> String.fromFloat km ++ " km")
+
+-}
+xValueFormat : (Float -> String) -> Attribute msg
+xValueFormat arg1 =
+    fromCoreAttribute (Config.xValueFormat arg1)
+
+
+{-| What the size of a bubble means, for the tooltips and the data table: with
+`sizeLabel "Orders"` they say "Size (Orders)".
+-}
+sizeLabel : String -> Attribute msg
+sizeLabel arg1 =
+    fromCoreAttribute (Config.sizeLabel arg1)
+
+
+{-| The data of a heat map: the row names, the column names, and the cells row by
+row, each row a list with one value per column. `Nothing` is a cell without a
+measurement, drawn hatched and read as "No value". A row with fewer cells than there
+are columns is padded with gaps, and cells beyond the columns are ignored.
+
+    Chart.grid
+        { rows = [ "Mon", "Tue" ]
+        , columns = [ "Morning", "Noon", "Evening" ]
+        , cells = [ [ Just 4, Just 9, Nothing ], [ Just 2, Just 7, Just 12 ] ]
+        }
+
+-}
+grid : { rows : List String, columns : List String, cells : List (List (Maybe Float)) } -> Grid
+grid arg1 =
+    fromCoreGrid (Data.grid arg1)
+
+
+{-| A heat map: a grid of rows and columns where the color of each cell shows its
+value, darker for more. The scale runs from the smallest to the largest value, or
+from `range` low to high, in seven steps of the first chart color, and a legend bar
+with the two ends and some ticks is drawn unless you say `hideLegend`. `valueLabels`
+writes the value in each cell that is wide enough.
+
+    Chart.heatmap [ Chart.title "Orders by weekday and time", Chart.valueLabels ]
+        (Chart.grid
+            { rows = [ "Mon", "Tue" ]
+            , columns = [ "Morning", "Noon", "Evening" ]
+            , cells = [ [ Just 4, Just 9, Nothing ], [ Just 2, Just 7, Just 12 ] ]
+            }
+        )
+
+With `onSelect` every cell is a button that sends its index counted row by row
+(`row * columnCount + column`). The hidden data table has a row per grid row.
+
+-}
+heatmap : List (Attribute msg) -> Grid -> Html msg
+heatmap arg1 arg2 =
+    Heatmap.heatmap (List.map unwrapAttribute arg1) (unwrapGrid arg2)
+
+
+{-| A heat map from a `Remote`, with every state of `lineRemote`.
+
+    Chart.heatmapRemote [ Chart.onRetry ReloadOrders ]
+        (Remote.map toGrid model.orders)
+
+-}
+heatmapRemote : List (Attribute msg) -> Remote Grid -> Html msg
+heatmapRemote arg1 arg2 =
+    RemoteView.heatmapRemote (List.map unwrapAttribute arg1) (Remote.map unwrapGrid arg2)
+
+
+unwrapPoint : Point -> Types.Point
+unwrapPoint (Point value) =
+    Types.Point value
+
+
+fromCorePoint : Types.Point -> Point
+fromCorePoint (Types.Point value) =
+    Point value
+
+
+unwrapPointSeries : PointSeries -> Types.PointSeries
+unwrapPointSeries (PointSeries value) =
+    Types.PointSeries value
+
+
+fromCorePointSeries : Types.PointSeries -> PointSeries
+fromCorePointSeries (Types.PointSeries value) =
+    PointSeries value
+
+
+unwrapGrid : Grid -> Types.Grid
+unwrapGrid (Grid value) =
+    Types.Grid value
+
+
+fromCoreGrid : Types.Grid -> Grid
+fromCoreGrid (Types.Grid value) =
+    Grid value

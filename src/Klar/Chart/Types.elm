@@ -19,6 +19,41 @@ type Series
         , color : Maybe Int
         , tone : Maybe Tone
         , dashed : Bool
+        , kind : SeriesKind
+        , secondary : Bool
+        }
+
+
+{-| How a series is drawn in a combo chart.
+-}
+type SeriesKind
+    = AsLine
+    | AsBars
+
+
+type Point
+    = Point
+        { x : Float
+        , y : Float
+        , size : Maybe Float
+        , label : Maybe String
+        }
+
+
+type PointSeries
+    = PointSeries
+        { name : String
+        , points : List Point
+        , color : Maybe Int
+        , tone : Maybe Tone
+        }
+
+
+type Grid
+    = Grid
+        { rows : List String
+        , columns : List String
+        , cells : List (List (Maybe Float))
         }
 
 
@@ -77,6 +112,16 @@ type alias Config msg =
     , rangeMin : Float
     , rangeMax : Float
     , maxLabels : Maybe Int
+    , secondaryUnit : String
+    , secondaryValueFormat : Maybe (Float -> String)
+    , secondaryYMin : Maybe Float
+    , secondaryYMax : Maybe Float
+    , xAxisLabel : Maybe String
+    , yAxisLabel : Maybe String
+    , xMin : Maybe Float
+    , xMax : Maybe Float
+    , xValueFormat : Maybe (Float -> String)
+    , sizeLabel : Maybe String
     }
 
 
@@ -89,6 +134,16 @@ type alias Texts =
     , gauge : String
     , meter : String
     , sparkline : String
+    , combo : String
+    , scatter : String
+    , heatmap : String
+    , x : String
+    , y : String
+    , size : String
+    , series : String
+    , row : String
+    , column : String
+    , cell : String
     , category : String
     , value : String
     , share : String

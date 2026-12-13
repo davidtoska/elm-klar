@@ -257,6 +257,73 @@ remoteTests =
                 Chart.donutRemote [ Chart.emptyText "No orders" ] (Remote.Loaded [])
                     |> Query.fromHtml
                     |> Query.has [ Selector.text "No orders" ]
+        , test "a loading combo chart shows the skeleton" <|
+            \_ ->
+                Chart.comboRemote [] Remote.Loading
+                    |> Query.fromHtml
+                    |> Query.has [ Selector.class "klar-skeleton" ]
+        , test "a failed combo chart shows Try again, which sends onRetry" <|
+            \_ ->
+                Chart.comboRemote [ Chart.onRetry Retry ] (Remote.Failed (Remote.problem Remote.server))
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.tag "button", Selector.containing [ Selector.text "Try again" ] ]
+                    |> Event.simulate Event.click
+                    |> Event.expect Retry
+        , test "a loading scatter chart shows the skeleton" <|
+            \_ ->
+                Chart.scatterRemote [] Remote.Loading
+                    |> Query.fromHtml
+                    |> Query.has [ Selector.class "klar-skeleton" ]
+        , test "a failed scatter chart shows Try again, which sends onRetry" <|
+            \_ ->
+                Chart.scatterRemote [ Chart.onRetry Retry ] (Remote.Failed (Remote.problem Remote.server))
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.tag "button", Selector.containing [ Selector.text "Try again" ] ]
+                    |> Event.simulate Event.click
+                    |> Event.expect Retry
+        , test "a loading heat map shows the skeleton" <|
+            \_ ->
+                Chart.heatmapRemote [] Remote.Loading
+                    |> Query.fromHtml
+                    |> Query.has [ Selector.class "klar-skeleton" ]
+        , test "a failed heat map shows Try again, which sends onRetry" <|
+            \_ ->
+                Chart.heatmapRemote [ Chart.onRetry Retry ] (Remote.Failed (Remote.problem Remote.server))
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.tag "button", Selector.containing [ Selector.text "Try again" ] ]
+                    |> Event.simulate Event.click
+                    |> Event.expect Retry
+        , test "an empty scatter chart and heat map show the empty state" <|
+            \_ ->
+                Expect.all
+                    [ \_ -> Chart.scatter [ Chart.emptyText "No points" ] [] |> Query.fromHtml |> Query.has [ Selector.text "No points" ]
+                    , \_ -> Chart.heatmap [ Chart.emptyText "No cells" ] (Chart.grid { rows = [], columns = [], cells = [] }) |> Query.fromHtml |> Query.has [ Selector.text "No cells" ]
+                    ]
+                    ()
+        , test "asBars and secondaryAxis do not change the line and bar charts" <|
+            \_ ->
+                let
+                    changed =
+                        [ Chart.series "Revenue" [ 1, 2, 3 ] |> Chart.asBars
+                        , Chart.series "Margin" [ 4, 5, 6 ] |> Chart.secondaryAxis |> Chart.asLine
+                        ]
+
+                    attributes =
+                        [ Chart.categories [ "a", "b", "c" ], Chart.secondaryUnit "%" ]
+                in
+                Expect.all
+                    [ \_ ->
+                        Chart.line attributes changed
+                            |> Query.fromHtml
+                            |> Query.findAll [ Selector.class "klar-chart__line" ]
+                            |> Query.count (Expect.equal 2)
+                    , \_ ->
+                        Chart.bar attributes changed
+                            |> Query.fromHtml
+                            |> Query.findAll [ Selector.class "klar-chart__bar" ]
+                            |> Query.count (Expect.equal 6)
+                    ]
+                    ()
         ]
 
 
