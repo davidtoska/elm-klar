@@ -199,6 +199,13 @@ status :
     -> List (ColumnAttribute row msg)
     -> Column row msg
 bool : ColumnId -> String -> (row -> Bool) -> List (ColumnAttribute row msg) -> Column row msg
+progress : ColumnId -> String -> (row -> Float) -> List (ColumnAttribute row msg) -> Column row msg
+trend :
+    ColumnId
+    -> String
+    -> (row -> List Float)
+    -> List (ColumnAttribute row msg)
+    -> Column row msg
 custom : ColumnId -> String -> (row -> Html msg) -> List (ColumnAttribute row msg) -> Column row msg
 actions :
     ColumnId
@@ -824,7 +831,10 @@ A column filter, as the user set it in the header or as you restore it with
     otherwise its text (`"true"` or `"false"` for a `bool` column)
   - `Between from to` - the column number is within the bounds (inclusive); a
     `Nothing` bound is open. A row without a number does not match, and on a
-    column that has no numbers at all every row matches.
+    column that has no numbers at all every row matches. The column number is the
+    one its sorting and footers use, in the unit of the column: the number of an
+    `int` or `float`, whole units for `money`, the percentage from 0 to 100 for
+    `progress`. A server receives the bounds in that unit.
 
 ### `query`
 
@@ -2255,6 +2265,47 @@ total for each currency in the order of their codes when the column holds severa
 The search box skips it unless you add `includeInSearch`. Use it instead of `float`
 for every amount of money.
 
+**An amount that arrives as minor units** (`"balance": 123450`) becomes a `Money` where
+the row is decoded, never per row in the column: decode it with
+`Money.minorDecoder`, keep the `Money` in the row and give the column the field. The
+decoder fails on a number outside the exact range, so there is no `Maybe` left to
+handle, and `Money.encodeMinor` writes it back.
+
+    import Json.Decode as Decode exposing (Decoder)
+    import Klar.Money as Money exposing (Money)
+    import Klar.Table as Table
+
+    type alias Account =
+        { code : String, balance : Money }
+
+    accountDecoder : Decoder Account
+    accountDecoder =
+        Decode.map2 Account
+            (Decode.field "code" Decode.string)
+            (Decode.field "balance" (Money.minorDecoder Money.nok))
+
+    balanceColumn : Table.Column Account msg
+    balanceColumn =
+        Table.money (Table.columnId "balance") "Balance" .balance [ Table.footerSum ]
+
+    -- when each row carries its own currency code, read the code first
+    amountIn : String -> Decoder Money
+    amountIn field =
+        Decode.field "currency" Decode.string
+            |> Decode.andThen
+                (\code ->
+                    case Money.currency code of
+                        Just cur ->
+                            Decode.field field (Money.minorDecoder cur)
+
+                        Nothing ->
+                            Decode.fail ("Unknown currency: " ++ code)
+                )
+
+Never show amounts with `Table.text` and a formatted string: that column sorts as text
+(`900.00` after `1,000.00`), is not right-aligned, has no footer sums and exports the
+formatted text instead of a number.
+
 ### `date`
 
 ```elm
@@ -2331,6 +2382,59 @@ saved filter still matches when the language changes, and so that a backend can
 read a server-mode `Query` without knowing the language. A `Filter` you read from
 `filters` or `query` therefore holds those words, while `setFilter` also accepts
 the words of either language ("Yes", "Ja").
+
+### `progress`
+
+```elm
+progress : ColumnId -> String -> (row -> Float) -> List (ColumnAttribute row msg) -> Column row msg
+```
+
+A percentage from 0 to 100 (a task done, a fill rate, a stock level), the
+same unit as `Progress.value`, drawn as a small [Klar.Progress](Klar.Progress.md)
+bar with its text beside it: `Table.progress (Table.columnId "fill") "Fill rate" .fillPercent []`.
+A share from 0 to 1 is multiplied by 100 where the row is made.
+
+A number below 0 or above 100 is clamped (an infinity too), and NaN is no value: a
+dash that sorts last whichever way the column is sorted. The text is rounded down
+as `Klar.Progress` rounds it (99.6 reads "99%"), in the format of the language of
+the table's `settings` ("62%", "62 %"). The bar is hidden from screen readers,
+which read the text, and keeps an outline in Windows high contrast.
+
+The column is 160 pixels wide (see `width`) and sorts by the number. That same
+percentage is the column's number for `filterRange` (bounds shown with the percent
+sign) and the footers, and the value of the CSV export, a plain number with up to
+two decimals (`62.5` in English, `62,5` in Norwegian). `footerMin` and `footerMax`
+are rounded down like the cells, `footerAverage` has one decimal ("Average 61.3%"),
+and `footerSum` is ignored (a sum of percentages means nothing). The search box
+skips the column unless you add `includeInSearch`. For a number that is not a
+percentage of a whole, use `float`.
+
+### `trend`
+
+```elm
+trend :
+    ColumnId
+    -> String
+    -> (row -> List Float)
+    -> List (ColumnAttribute row msg)
+    -> Column row msg
+```
+
+A small trend line of each row's numbers, drawn by `Chart.sparkline`
+([Klar.Chart](Klar.Chart.md)): `Table.trend (Table.columnId "orders7d") "Orders, 7 days" .ordersPerDay []`.
+It is meant for a short series, about 7 to 30 numbers a row; thin a longer one
+before it goes into the row.
+
+Screen readers hear "Trend" and a summary of the numbers ("Trend: 7 points, low
+3, high 12, from 3 to 12") in the language of the table's `settings`, after the
+column header that says what it shows. NaN and infinities are left out, and a row
+with fewer than two numbers shows a dash (as `Stat.trend` draws no line). The cell
+is drawn again only when the row's list changes, so keep the list in the row
+rather than building it in `view`.
+
+The column is 120 pixels wide, is neither sorted nor searched (sort it by a number
+of your own with `sortNumber`), and the CSV export writes the numbers separated by
+spaces (`3 5 4 8`, with the locale's decimal separator).
 
 ### `custom`
 
@@ -2695,7 +2799,9 @@ empty. It needs a number column (`int`, `float`) or `sortNumber`; on a column
 without numbers there is no filter button. The bounds are read in the table's
 locale, as `NumberInput.parse` reads them: Norwegian `10.000` (ten, or ten
 thousand?) is refused with a text that says how to write it, and a bound set with
-`setQuery` or `setFilter` is shown with the locale's decimal separator.
+`setQuery` or `setFilter` is shown with the locale's decimal separator. The
+bounds are the column's number, the one its sorting and footers use (see `Between`):
+the percentage from 0 to 100 on a `progress` column, shown with the percent sign.
 
 ## Column footers
 

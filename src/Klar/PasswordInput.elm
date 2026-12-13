@@ -417,6 +417,7 @@ or the form's own `onSubmit` (leave `onEnter` out, so Enter in this field and th
 button both submit). With `onEnter` set, Enter in the email field of the same
 form still submits natively, so route both to one message and ignore it while a
 request is under way.
+
 -}
 onEnter : msg -> Attribute msg
 onEnter msg =

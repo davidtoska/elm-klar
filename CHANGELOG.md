@@ -11,7 +11,8 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
 
 ### Foundations and components
 
-- Theme (ten themes, density, light and dark mode), Settings (language, zone, today),
+- Theme (ten themes, density, light and dark mode), Settings (language, zone, today;
+  `encodePreferences`/`preferencesDecoder` keep the person's language, mode and density),
   Locale (English and Norwegian Bokmål), Layout, Card, Text and about 500 icons
   in the `Klar.Icon.*` modules.
 - Actions, feedback, inputs, choosing (Select, MultiSelect, Autocomplete, TreeSelect,
@@ -19,17 +20,20 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   CommandPalette), navigation (AppShell, SideNav, Menubar, Tabs, Stepper), structure,
   Sortable, Splitter and Kanban (with columns that load and fail on their own).
 - Dates and time: Date, DatePicker, DateRangePicker, TimePicker, DateTimePicker,
-  Calendar, Recurrence and RecurrencePicker.
+  Calendar, Recurrence and RecurrencePicker. `Date.posixFromIso`/`posixToIso` read and
+  write server timestamps (`Format.iso8601` is gone).
 - `Klar.TimeGrid`: a day, work week or week of hours with events placed by their time and
   optional resource columns with working hours of their own (shaded to the minute), and a month of events with multi-day bars and "+n more"; create, move and resize by keyboard or pointer, overlap
-  layout, remote states and a typed `Change` the application applies.
+  layout, remote states and a typed `Change` the application applies. A held event goes
+  on into the next or previous period (arrow keys, or a mouse held at the edge); in a
+  right-to-left page the arrow keys follow the screen.
 - Exact money: Money, MoneyInput and Budget.
 - Text and change: Markdown, MarkdownEditor, Diff, Compare, AuditLog,
   ConflictResolver, CodeBlock and CommentThread.
 - Charts: line, bar, combo, scatter, heat map, donut and sparkline; a time axis,
   keyboard walking of points, series told apart by marker shape, and lines of many
   thousand points drawn from buckets that keep every peak; the hidden data table reaches
-  1 000 rows.
+  1 000 rows; a scatter chart says whether y rises or falls with x.
 - Review, rules, AI and workflow: PermissionMatrix, ApprovalFlow, Rule, RuleBuilder,
   FilterBar, SavedViews, AiReview, AiChat, Workflow (with Engine and Codec),
   WorkflowNode, WorkflowBuilder, WorkflowRun, StateMachine and UploadQueue.
@@ -40,10 +44,12 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   Alt+Shift+Arrow), grouping with footers, selection, CSV export, prepared rows,
   `Table.virtual`, `Table.serverScroll` (millions of server rows) and saved views.
 - ServerList (server paging, filters and saved views, reply tickets), Pagination and
-  a virtual Tree.
+  a virtual Tree. `Rule.valuesOf` gives a choice field's values for servers that take one
+  parameter per field. `Table.progress` (a percentage bar) and `Table.trend` (a sparkline per row).
 - `Klar.DataGrid`: editable cells, range selection by keyboard or mouse drag, Tab and
   Enter inside a range, copy, cut, paste and clear, fill down and right (also by dragging
-  the fill handle), a visible cue on read-only cells, per-row save
+  the fill handle, which continues series such as 1, 2, 3 and fills down on double click),
+  Mod+A, Shift+Space and Mod+Space with the focus kept, edge scrolling while dragging, a visible cue on read-only cells, per-row save
   states, undo and redo, tap to edit on touch, and virtual scrolling.
 
 ### Forms
@@ -59,6 +65,7 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
 - Keyboard models and roving focus (Tabs, tables, trees, charts, menus), focus return
   from overlays, live regions, contrast checks of every theme color pair, and axe and
   dark-mode browser checks of every gallery page.
+- Text fields no longer point `aria-describedby` at a blank hint or error.
 - Not verified: Firefox, Safari, screen readers, touch and Windows high contrast.
 
 ### Performance
@@ -68,6 +75,8 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
 - The hidden data table of line and bar charts is drawn through `Html.Lazy` on the
   series, categories, dates, value format, unit and locale, so a re-render with the
   same data in the model no longer rebuilds and diffs up to a thousand rows.
+- PermissionMatrix walks its cells once per render and, past 48 roles, draws only the
+  role columns in view: first render at 500 x 100 about 4.5-5.3 s -> 1.4-2 s.
 
 ### Dependencies and tooling
 

@@ -269,15 +269,17 @@ note says how many were cut: use the filter or the groups). Events are caught on
 the grid, so no cell has handlers of its own, and each row, each cell and each header of a
 role is drawn from plain values with `Html.Lazy`: a render skips the rows and headers in which
 nothing changed, and in a row that changed draws only the cells that changed. The matrix is
-still walked once per render (your `cell` is called for every cell, for the counts, the group
-rows and the header checkboxes, and once more for each row that is drawn), so a key or a
-toggle costs at least one pass over the cells. Measured (`--optimize`, a laptop under load):
-500 roles and 25 permissions (12 500 cells) take 1.2 s to draw first and 50 to 95 ms per key
-or toggle; 500 roles and 100 permissions (50 000 cells) about 4 s first, 115 to 190 ms per key
-and 220 to 330 ms per toggle. Above about 10 000 cells add `virtual`, which draws only the rows
-in view: the same 500 by 100 matrix then takes 1.3 s to draw first, 55 to 80 ms per key and
-100 to 140 ms per toggle. Only rows are left out, not roles: scrolling draws each new row with all its cells,
-so with 500 roles a screenful of scrolling takes about 0.7 s (with 25 roles it is quick).
+still walked once per render (your `cell` and `saved` are called once for every cell, for the
+counts, the group rows, the header checkboxes and the drawn cells), so a key or a toggle costs
+at least one pass over the cells. With more than 48 roles only the role columns in view (and a
+few on each side) are drawn; the others keep an empty cell in their place, the column with the
+focus is always drawn, the keys reach every column, and every drawn cell says its column
+(`aria-colindex`). Measured (`--optimize`, a laptop under load): 500 roles and 25 permissions
+(12 500 cells) take 0.6 s to draw first and 35 to 70 ms per key or toggle; 500 roles and 100
+permissions (50 000 cells) about 1.7 to 2 s first, 105 to 125 ms per key and 190 to 220 ms per
+toggle, and a sideways scroll that brings new columns in 0.4 s. Above about 10 000 cells add
+`virtual`, which draws only the rows in view too: the same 500 by 100 matrix then takes 0.65 s
+to draw first, 50 to 80 ms per key, 75 to 100 ms per toggle and 0.3 s per screenful of scrolling.
 Header checkboxes act
 on every permission that matches the filter, folded groups and rows beyond the cap included.
 
@@ -757,8 +759,8 @@ with the focus stays drawn when it is scrolled away, so the focus stays on it; a
 that moves the focus to a row that is not drawn (the arrows, `PageUp`, `PageDown`,
 `Ctrl+Home`, `Ctrl+End`) scrolls it into view first. The counts above the grid, the
 header checkboxes and the announcements still cover every cell: your `cell` (and
-`saved`) are still called for every cell on each render, once (and once more for each
-drawn row), but only the drawn rows are turned into HTML. The scroll position is kept in the `State`.
+`saved`) are still called for every cell on each render, once, but only the drawn rows
+are turned into HTML. The scroll position is kept in the `State`.
 
 ### `onRetry`
 

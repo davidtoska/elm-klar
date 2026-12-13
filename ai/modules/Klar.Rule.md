@@ -121,6 +121,7 @@ isEmpty : Rule -> Bool
 
 -- JSON and servers
 settled : List (Field row) -> Rule -> Rule
+valuesOf : List (Field row) -> String -> Rule -> Maybe (List String)
 encode : Rule -> Json.Encode.Value
 decoder : Json.Decode.Decoder Rule
 ```
@@ -1117,6 +1118,9 @@ of the forgiveness of `matches`. What the server must do with it:
     (`IsNot`, `NotContains`, `NotBetween`, `IsNoneOf`).
   - A group with no children matches every row.
 
+A server that takes one parameter per field (`?status=open,pending`) instead of the
+rule reads its values with `valuesOf`.
+
 ### `settled`
 
 ```elm
@@ -1135,6 +1139,40 @@ down. `matches` gives the same rows for the settled rule as for the rule itself.
 
 Send it with the rule that the user sees kept as it is: `settled` is for the
 server, not for the editor (rule 7 of the library: what the user typed stays).
+
+### `valuesOf`
+
+```elm
+valuesOf : List (Field row) -> String -> Rule -> Maybe (List String)
+```
+
+The values that a choice field must have for a row to match, read from the `Is`
+and `IsAnyOf` conditions on it: for a server that takes one parameter per field
+(`?status=open,pending`) instead of the whole rule. Give it the fields (as to
+`matches`) and the id of the field.
+
+    Rule.valuesOf fields "status"
+        (Rule.allOf [ Rule.isAnyOf "status" [ "open", "pending" ], Rule.is "queue" "billing" ])
+    -- Just [ "open", "pending" ]
+
+    Rule.valuesOf fields "assignee" (Rule.allOf [ Rule.is "status" "open" ])
+    -- Nothing
+
+`Just values`: every row that `matches today fields rule` keeps has one of these
+`Choice` values in the field. `Nothing`: the rule does not limit the field to a list
+of values (send no filter for it); always `Nothing` for a field that is not a choice
+field. The rule is read as `matches` reads it: what `matches` leaves out (a field not in
+the list, an operator that is not among the field's operators, a condition that is not
+complete) is left out here too. Several conditions on the field in "all of" keep the
+values they share (`Just []` when they share none: no row matches); an "any of" group
+limits the field only when each of its parts does (to all their values); a negated
+group and the other operators limit nothing.
+
+A server that filters with `valuesOf` alone gets every row the rule matches, and more
+when the rule says something else (another operator, a negated group, "any of" across
+two fields). Keep such a list to these conditions (`withOperators [ Is, IsAnyOf ]` on its
+choice fields, and presets and saved views made of `allOf`, `is` and `isAnyOf`), or
+send the whole rule: `encode (settled fields rule)`.
 
 ### `encode`
 

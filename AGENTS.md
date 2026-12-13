@@ -236,6 +236,9 @@ cd .. && node scripts/generate-icons.mjs lucide/package
 npm run format && npm run check
 ```
 
+Give every new icon 2-6 English keywords in `scripts/icon-keywords.mjs` (`check:icons` requires
+two); `npm run gen:ai-docs` writes them to `ai/icons.md`, where builders look icons up by meaning.
+
 An icon of the everyday set is written by hand in `src/Klar/Icon.elm` with `Icon.fromSvg`
 and listed in `all`; add one there only when a component needs it. The license texts of
 Feather and Lucide are in `LICENSE`.

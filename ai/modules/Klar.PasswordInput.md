@@ -285,6 +285,13 @@ Ctrl, Alt or Cmd), for example to sign in. The key press is cancelled, so it
 does not submit a surrounding `form`; leave `onEnter` out to let Enter submit
 it. The Enter that confirms a word in an input method sends nothing.
 
+Inside a `form` use one of the two, never both for the same sign-in: `onEnter`
+(Enter sends your message and nothing else; the submit button still submits)
+or the form's own `onSubmit` (leave `onEnter` out, so Enter in this field and the
+button both submit). With `onEnter` set, Enter in the email field of the same
+form still submits natively, so route both to one message and ignore it while a
+request is under way.
+
 ### `onBlur`
 
 ```elm

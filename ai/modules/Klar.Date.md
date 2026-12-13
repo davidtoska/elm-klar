@@ -22,6 +22,10 @@ toIso : Date -> String
 fromPosix : Time.Zone -> Time.Posix -> Date
 toPosix : Time.Zone -> Date -> Time.Posix
 
+-- Timestamps
+posixFromIso : String -> Maybe Time.Posix
+posixToIso : Time.Posix -> String
+
 -- Comparing and counting
 compare : Date -> Date -> Order
 diffDays : Date -> Date -> Int
@@ -227,6 +231,86 @@ for a date on the other side of a change of the clock the moment is an hour off
 (in Oslo in October, 1 December comes out as 22:00 on 30 November UTC instead of
 23:00). Store and send dates as the text of `toIso`, and use `toPosix` only with
 a zone that has the rules, or for dates with the same offset as today.
+
+## Timestamps
+
+A server timestamp (when an order was placed, an entry in an audit log) is a
+moment, not a date: read it with `posixFromIso` into a `Time.Posix`, and write
+one back with `posixToIso`. Show it with `Klar.Format` in the zone of the user.
+
+### `posixFromIso`
+
+```elm
+posixFromIso : String -> Maybe Time.Posix
+```
+
+Reads an ISO 8601 timestamp with its offset from UTC, the text servers and
+APIs send for a moment, into a `Time.Posix`:
+
+  - `YYYY-MM-DD`, then `T` (or a lower-case `t` or a space, as backends often
+    send, the same as `DateTimePicker.fromIso`), then `HH:MM`, then optionally
+    `:SS`, and after the seconds optionally `.` and one or more digits of a
+    fraction of a second;
+  - then `Z` (or `z`) for UTC, or an offset `+HH:MM`, `-HH:MM`, `+HH` or `-HH`
+    from `-12:00` to `+14:00`.
+
+The date follows `fromIso` (only days that exist), the hours go from 00 to 23
+and the minutes and seconds from 00 to 59, and the moment itself must fall in
+the years 1 to 9999 in UTC, the moments `posixToIso` writes. Digits of the
+fraction after the third are dropped (the moment is cut to the millisecond,
+never rounded up). Surrounding spaces are ignored. Everything else is
+`Nothing`: a time without an offset (a local time is not a moment), `24:00`, a
+leap second `:60`, a comma before the fraction (`14:05:00,5Z`), an offset
+without its colon (`+0200`), and an offset outside the range.
+
+This reads the timestamps of JavaScript (`toISOString`), Go (`RFC3339Nano`),
+Java (`Instant`), .NET (`"o"`), Python (`isoformat` and `str` of an aware
+`datetime`) and PostgreSQL (`2026-10-20 14:05:00.123456+02`).
+
+    Date.posixFromIso "2026-10-20T14:05:00Z" -- Just (Time.millisToPosix 1792505100000)
+
+    Date.posixFromIso "2026-10-20T16:05:00.250+02:00" -- Just (Time.millisToPosix 1792505100250)
+
+    Date.posixFromIso "2026-10-20T14:05:00" -- Nothing, no offset
+
+A JSON field with a timestamp:
+
+    import Json.Decode as Decode
+
+    timestamp : Decode.Decoder Time.Posix
+    timestamp =
+        Decode.string
+            |> Decode.andThen
+                (\text ->
+                    case Date.posixFromIso text of
+                        Just posix ->
+                            Decode.succeed posix
+
+                        Nothing ->
+                            Decode.fail ("Not an ISO 8601 timestamp: " ++ text)
+                )
+
+A field that holds only a day (`2026-10-20`) is a `Date`: read it with `fromIso`.
+
+### `posixToIso`
+
+```elm
+posixToIso : Time.Posix -> String
+```
+
+Writes a moment as an ISO 8601 timestamp in UTC, always to the millisecond:
+`YYYY-MM-DDTHH:MM:SS.sssZ`, the same text as `toISOString` in JavaScript.
+`posixFromIso` reads it back to the same moment. The fixed width means that
+timestamps of the years 1 to 9999 sort as text in the order of time.
+
+    Date.posixToIso (Time.millisToPosix 0) -- "1970-01-01T00:00:00.000Z"
+
+    Date.posixToIso (Time.millisToPosix -1) -- "1969-12-31T23:59:59.999Z"
+
+Use it to store and send a moment. `posixFromIso` reads the moments of the years
+1 to 9999; a moment before year 1 is written as the first moment of year 1, and
+a year after 9999 with all its digits. For a person, write the moment in their zone with
+`Format.dateTime` from [Klar.Format](Klar.Format.md).
 
 ## Comparing and counting
 

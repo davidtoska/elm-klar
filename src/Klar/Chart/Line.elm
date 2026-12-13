@@ -6,8 +6,6 @@ module Klar.Chart.Line exposing (..)
 import Array exposing (Array)
 import Html exposing (Html)
 import Html.Lazy as Lazy
-import Klar.Date exposing (Date)
-import Klar.Locale exposing (Locale)
 import Klar.Chart.Axis exposing (axisFor, buildAxis, niceNum, verticalTicks, widen, xPos, yPos)
 import Klar.Chart.Buckets as Buckets
 import Klar.Chart.Config exposing (area, ariaLabel, categories, centerCaption, centerLabel, configure, dates, description, emptyText, height, heightOf, hideLegend, horizontal, id, includeZero, legend, locale, maxLabels, onRetry, onSelect, pointsOnHover, range, selectable, settings, showLegend, stacked, thresholds, title, tone, unit, valueFormat, valueLabels, width, yMax, yMin, zoneToneFor)
@@ -18,7 +16,9 @@ import Klar.Chart.Preparation exposing (Placement, barTableRows, barTip, categor
 import Klar.Chart.Shared exposing (categoryElementAt, dataTable, gridLine, header, legendIfWanted, legendView, maskLayer, plotFrameWithTrend, shell, slotAt, stateOf, trendNote, withState, withStateInside, xLabel, xTick, yLabel)
 import Klar.Chart.Texts exposing (summaryLine, texts)
 import Klar.Chart.Types exposing (Attribute(..), Axis, Config, Data(..), LegendItem, PSeries, Piece, Prepared, Segment(..), Series(..), Slice, State(..), Texts)
+import Klar.Date exposing (Date)
 import Klar.Internal as Internal
+import Klar.Locale exposing (Locale)
 
 
 line : List (Attribute msg) -> List Series -> Html msg

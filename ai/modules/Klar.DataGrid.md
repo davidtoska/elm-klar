@@ -242,10 +242,12 @@ selection :
 ```
 
 The range of cells the user has selected with Shift+Arrow, Shift+click, a pointer drag
-or Mod+A: `from` is the cell where the selection started, `to` its other corner (the
-range is the box between them, in the grid's row and column order). `to` is the cell
-that has the focus, unless Tab or Enter moved the focus inside the range (then
-`focusedCell` is somewhere in the box). `Nothing` when at most one cell is selected:
+Mod+A, Shift+Space or Mod+Space: `from` is the cell where the selection started, `to`
+its other corner (the range is the box between them, in the grid's row and column
+order). `to` is the cell that has the focus, unless Tab or Enter moved the focus inside
+the range or the range was selected whole by Mod+A, Shift+Space or Mod+Space (then
+`focusedCell` is somewhere in the box; for those keys `from` is the box's first cell
+and `to` its last). `Nothing` when at most one cell is selected:
 the focused cell alone is `focusedCell`. Escape, a plain arrow and a plain click end
 the range; editing the focused cell keeps it.
 
@@ -282,7 +284,8 @@ its text, so a revert never takes the focus away from someone typing.
 
 The state keeps the last 100 steps of typed text. A committed edit (Enter, Tab, leaving
 the text box with a changed text), Delete on a cell, a paste, a cut, emptying a range,
-a fill (Mod+D, Mod+R or a drag of the fill handle) and `revertRow` are one step each;
+a fill (Mod+D, Mod+R, a drag or a double click of the fill handle, a series included)
+and `revertRow` are one step each;
 Escape and an edit that ends with the text it began with are none. Mod+Z on a cell undoes,
 Mod+Y or Mod+Shift+Z redoes, and the focus goes to the cell that changed; the grid's status
 line says "Undone: Price of Hammer" (the row is named by its first column). In the text box of a cell being edited the keys are the
@@ -839,29 +842,37 @@ and `Klar.Table.focus`: map it with the grid's message.
 
 Keys on a cell: the arrows, Home and End (in the row), Mod+Arrow (to the edge of the
 grid in that direction), Mod+Home and Mod+End (the first and the last cell), PageUp
-and PageDown (ten rows). Enter or F2 starts editing with the cell's text; a printable
+and PageDown (ten rows). Enter (without a range) or F2 starts editing with the cell's text; a printable
 key starts editing with that key as the text; Backspace starts editing with an empty
 text; Delete empties the cell at once (as in a spreadsheet); a double click starts
 editing with the cell's text. A key typed before the text box has the focus is added to the text.
 Shift with any of the moves (Shift+Arrow, Shift+Home, Mod+Shift+Arrow, Shift+PageDown ...) or a click
-with Shift selects the box of cells from where it started to the cell with the focus; Mod+A selects every cell;
-Shift+Space selects the row (the focus goes to its first cell);
+with Shift selects the box of cells from where it started to the cell with the focus.
+Mod+A (or Mod+Shift+Space) selects every cell, Shift+Space the focused cell's row and
+Mod+Space its column; with each the focus stays on its cell (nothing scrolls) and the
+status line says "25 cells selected". Mod+Space is Ctrl+Space on a Mac too (Cmd+Space
+is the system's search), and where the system or an input method takes Ctrl+Space
+(switching the input language) it never reaches the grid.
 Escape, a move without Shift or a click ends the range (read it with `selection`);
 editing the focused cell keeps it.
 With a range, Tab and Shift+Tab move the focus inside it, along the rows, wrapping to
-the next row and from the last cell back to the first (read-only cells are passed over);
-the range stays, so Tab leaves the grid only after Escape has ended the range (the
-clipboard box's description says so while there is a range). Without a range Tab
-leaves the grid (one Tab stop). With the focus moved inside the range, a Shift move
-starts from the range's far corner: the box grows or shrinks at that corner and the focus
-stays (a box that would no longer hold the focused cell is made from the anchor to the
-new corner, with the focus there). Enter still starts
-editing the focused cell: in a range, the edit's own Enter and Tab move inside it (see
-below), so typing, Enter, typing, Enter fills a range as in a spreadsheet.
+the next row and from the last cell back to the first, and Enter and Shift+Enter move it
+down the columns, wrapping to the top of the next column (read-only cells are passed
+over by both); the range stays, so Tab leaves the grid only after Escape has ended the
+range (the clipboard box's description says so while there is a range). Without a
+range Tab leaves the grid (one Tab stop) and Enter edits. With the focus moved inside
+the range, a Shift move starts from the range's far corner: the box grows or shrinks at
+that corner and the focus stays (a box that would no longer hold the focused cell is
+made from the anchor to the new corner, with the focus there). In a range F2 or a
+printable key edits the focused cell, and the edit's own Enter and Tab move inside the
+range (see below), so typing, Enter, typing, Enter fills a range as in a spreadsheet.
 
 Pointer: a click focuses a cell; pressing a cell with the mouse and dragging to another
 cell selects the box between them, as Shift+click does (with Shift held, from where the
-range started); letting go or Escape ends the drag. On a touch screen (or with a pen) a
+range started); letting go or Escape ends the drag. Near the edge of the grid's scroll
+area (a `virtual` grid, or one the page gives a height) or of the window, each move of
+the mouse scrolls it a step, larger closer to the edge, so the range can grow past
+what is in view; holding the mouse still stops the scrolling. On a touch screen (or with a pen) a
 tap focuses a cell and opens no keyboard; a tap on the cell that already has the focus
 starts editing it, as Enter does (a read-only cell says why it does not).
 Delete or Backspace on a range empties every editable cell in it, as one undo step, and
@@ -874,9 +885,20 @@ status line says "Filled 6 cells". The fill handle is their pointer form: a smal
 drawn in the corner of the range (or of the focused cell) while the grid has the focus,
 the box has an editable cell and no cell is being edited. Dragging it down, up, left or
 right (one way only, the one the pointer moved further) outlines the cells it will fill;
-letting go fills them by repeating the range's values (a range of two rows fills a, b,
-a, b ...), with the same rules and status line as the keys, and the range then covers
-the range and the filled cells. Escape during the drag cancels it, and so does a button
+letting go fills them, with the same rules and status line as the keys, and the range
+then covers the range and the filled cells. As in a spreadsheet, a line of the range
+along the drag (a column dragged down or up, a row dragged left or right) that holds two
+or more numbers, amounts or dates with one step between them goes on as a series: 1, 2
+fills 3, 4, 5; 10, 20 fills 30; two dates a week apart go on weekly; up or left it counts
+back. Every other line repeats its values (a range of two rows fills a, b, a, b ...), so a
+single value, text and choices are copied. Mod (Ctrl, or Cmd on a Mac) held when letting
+go repeats the values instead of extending a series. A dragged row reads its numbers
+with the column of its first cell. A value of a series is written as typed text and
+checked as typed: one the column's rules refuse (below the `range`, say) is kept with its
+problem, never moved into range. A double click on the handle fills down as far as the
+block beside the range goes (the column before it, else the one after it, read from the
+row below the range to its first blank cell), as one fill; with nothing beside the row
+below, nothing is filled. Escape during the drag cancels it, and so does a button
 let go outside the grid (seen when the pointer next enters a cell) or the focus leaving
 the grid. It works with a finger or a pen too (the handle does not scroll the page). The handle is hidden from assistive
 technology and is no Tab stop: Mod+D and Mod+R are the way from the keyboard. Read-only cells do not edit: Enter, F2, a printable key,

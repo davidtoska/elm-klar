@@ -187,14 +187,27 @@ A gesture is made with the keyboard, by dragging with a mouse, finger or pen, or
 a mouse click on an empty slot, which makes an event of one slot there (a tap of a
 finger does not, so a scroll that stops makes nothing).
 
-An event moves to any day and resource shown, with the arrow keys or the pointer.
-The grid never shows a period it was not asked to, so a move past the first or last
-day shown stops there and says so (spoken, and for a timed event also in a note
-beside it; an all-day bar is only spoken): drop it on that day, then go on in the
-next period (PageDown on a time slot, or the application's `showNext`) and move it
-further, as a `Change` each time. A pointer drag follows the direction of the page:
-in a right-to-left page, later days are to the left. The arrow keys go by column
-order in either direction (Right is the next column).
+An event moves to any day and resource, with the arrow keys or the pointer, also past
+the days shown. A held event that goes Left or Right past the first or last column
+shows the period before or after (the same step as PageUp and PageDown, so the
+application sees `visibleRange` change and fetches it) and stays held there, in its
+last or first column, drawn by the grid until it is dropped; Escape puts it back and
+shows the period it was picked up in again. A mouse drag held past the edge for a
+moment shows the next period the same way, and again after the mouse moves on past the
+edge (a window that loses the mouse never pages on by itself). A
+finger or a pen stops at the edge and says so (spoken, and in a note beside the
+event): drop it on that day, then go on in the next period. Either way the drop is
+one `Change`; its draft is drawn in the new period even when the application's events
+of that period do not hold the booking (add the draft to them until it is saved).
+
+Left and Right follow the screen: in a right-to-left page the first column is on the
+right, and Right goes to the column before (the WAI-ARIA grid practice). A pointer
+drag follows the page the same way. The direction is the nearest `dir` attribute
+around the grid (`dir="rtl"` on the page or a container); `direction: rtl` set only in
+CSS is not seen.
+
+A held event is always drawn, even where the events of its period would put it behind
+"+n" or in the collapsed all-day lanes (the row then opens), so it keeps the focus.
 
 Times are moments in and moments out; the grid lays them out on the wall clock of the
 zone in the settings. Give it a zone with its changes of the clock (`Time.customZone`

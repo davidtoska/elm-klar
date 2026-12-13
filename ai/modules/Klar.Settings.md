@@ -34,6 +34,10 @@ pc : Platform
 mac : Platform
 platformFromUserAgent : String -> Platform
 
+-- Keeping the person's choices
+encodePreferences : Settings -> Json.Encode.Value
+preferencesDecoder : Settings -> Json.Decode.Decoder Settings
+
 -- Where the density applies
 scope : Settings -> List (Html msg) -> Html msg
 
@@ -241,8 +245,8 @@ withMode : Theme.Mode -> Settings -> Settings
 
 Light, dark, or the choice of the operating system. The default is `Light`. Like
 the theme, it is drawn by `Klar.stylesheetFor`. Offer it to the person (a switch in
-the menu of the user, with `Theme.modes` and `Theme.modeName`), and keep it in the
-model (`Theme.modeKey` to store it).
+the menu of the user, with `Theme.modes` and `Theme.modeName`), and keep it between
+visits with `encodePreferences`.
 
     Settings.withMode Dark model.settings
 
@@ -369,6 +373,117 @@ empty text) is `pc`. The text is only a guess about the keyboard, and a user can
 change it, so use it for hints and nothing else.
 
     Settings.platformFromUserAgent flags.userAgent
+
+## Keeping the person's choices
+
+The language, the mode and the density are what a person chooses in a settings page,
+and the application keeps them between visits (in `localStorage` or on its server).
+`encodePreferences` writes them as JSON and `preferencesDecoder` puts them back onto
+the application's own settings. The zone, the time now, the keyboard and the theme are
+not kept: the browser says the first three again at every start, and the theme is the
+application's (keep it yourself with `Theme.key` if people choose it).
+
+### `encodePreferences`
+
+```elm
+encodePreferences : Settings -> Json.Encode.Value
+```
+
+The person's choices in the settings as a JSON object, to keep in `localStorage` or
+send to the server: the language (`"en"` or `"nb"`, as `Settings.locale` gives it), the
+mode (`"light"`, `"dark"` or `"system"`, as `Theme.modeKey`) and the density
+(`"compact"`, `"normal"` or `"comfortable"`). The zone, the time now, the keyboard and the
+theme are not written. All three fields are always written, so saving pins the language
+shown at that moment: from then on the kept language wins over the browser's.
+
+    {"locale":"nb","mode":"dark","density":"compact"}
+
+The object has no version field (unlike `Table.encodeLayout`): `preferencesDecoder`
+never refuses anything and reads each field on its own, so a field added later is
+simply ignored by an older reader and missing for a newer one.
+
+Write it again after every change the person makes:
+
+    SetMode value ->
+        let
+            settings =
+                Settings.withMode value model.settings
+        in
+        ( { model | settings = settings }
+        , savePreferences (Encode.encode 0 (Settings.encodePreferences settings))
+        )
+
+### `preferencesDecoder`
+
+```elm
+preferencesDecoder : Settings -> Json.Decode.Decoder Settings
+```
+
+Puts what `encodePreferences` wrote back onto the settings you give it, which keep
+everything else (zone, time now, keyboard, theme). It never fails, whatever JSON it is
+given, so a broken or old preference never stops the application from starting: a
+missing field, a field of the wrong type, an unknown token (`"mode":"sepia"`), `null`
+or something that is not an object keeps the value of the settings you gave, and a field
+it does not know is ignored. The language is read with `Locale.fromCode`, so `"nb-NO"`
+and `"no"` are Bokmål too; the mode and the density must be written as
+`encodePreferences` writes them.
+
+From `localStorage`, through a flag at start (`null` when nothing is kept yet). Text
+that is not JSON at all fails in `Decode.decodeString` before the decoder runs, so keep
+`Result.withDefault`:
+
+    // index.html (a Browser.document or Browser.application, so no `node`)
+    var app = Elm.Main.init({ flags: { language: navigator.language, preferences: localStorage.getItem("preferences") } });
+    app.ports.savePreferences.subscribe(function (text) { localStorage.setItem("preferences", text); });
+
+    -- Main.elm
+    port module Main exposing (main)
+
+    port savePreferences : String -> Cmd msg
+
+    type Msg
+        = GotZone Time.Zone
+        | GotNow Time.Posix
+        | SetMode Mode
+
+    init : { language : String, preferences : Maybe String } -> ( Model, Cmd Msg )
+    init flags =
+        let
+            base =
+                Settings.default
+                    |> Settings.withTheme Theme.ocean
+                    |> Settings.withLocale (Locale.fromCode flags.language |> Maybe.withDefault Locale.default)
+        in
+        ( { settings =
+                Decode.decodeString (Settings.preferencesDecoder base) (Maybe.withDefault "" flags.preferences)
+                    |> Result.withDefault base
+          }
+        , Cmd.batch [ Task.perform GotZone Time.here, Task.perform GotNow Time.now ]
+        )
+
+When the page parses the JSON itself and passes the object (a `Decode.Value` flag,
+with `JSON.parse` in a `try` in JavaScript), use `decodeValue`, which then never fails:
+
+    Decode.decodeValue (Settings.preferencesDecoder base) flags.preferences
+        |> Result.withDefault base
+
+From a field of the server's answer (`{"name":"Kari","preferences":{"locale":"nb","mode":"dark"}}`),
+read as a `Decode.Value` and put onto the settings the model has when it arrives:
+
+    -- the request decodes  Decode.field "preferences" Decode.value
+    GotPreferences (Ok value) ->
+        ( { model
+            | settings =
+                Decode.decodeValue (Settings.preferencesDecoder model.settings) value
+                    |> Result.withDefault model.settings
+          }
+        , Cmd.none
+        )
+
+    -- and saves them with  Http.jsonBody (Settings.encodePreferences model.settings)
+
+A server that keeps these choices under other names or tokens must map them to this
+shape, or not use it: the decoder reads only `locale`, `mode` and `density`.
 
 ## Where the density applies
 
