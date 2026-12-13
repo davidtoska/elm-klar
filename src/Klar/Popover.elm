@@ -55,7 +55,8 @@ The button opens the panel with a click, `Enter`, `Space` or `ArrowDown`. Where
 the browser supports CSS anchor positioning, the panel is drawn next to the
 button, is never clipped by a table or a dialog and flips above the button when
 there is no room below; other browsers get plain positioning. Clicks inside the
-panel do not close it. A click outside, `Escape` or the close button do, and
+panel do not close it, and neither does selecting text in it with a drag that
+ends outside. A click outside, `Escape` or the close button do, and
 focus returns to the button. `Tab` out of the panel closes it too, and focus
 goes where the user was heading. `Escape` pressed in a select or a menu that is
 open inside the panel closes only that popup. The panel also leaves alone an
@@ -138,6 +139,11 @@ type State
 
         -- Where focus goes when the panel opens (the first that exists).
         , focus : List String
+
+        -- The last press of the pointer began inside the panel: the click that
+        -- ends a text selection dragged out of the panel lands on the layer, and
+        -- must not close it.
+        , pressedInside : Bool
         }
 
 
@@ -146,7 +152,7 @@ and of the panel start with it.
 -}
 init : String -> State
 init id =
-    State { id = id, open = False, focus = [] }
+    State { id = id, open = False, focus = [], pressedInside = False }
 
 
 {-| The ids of elements inside the panel that get focus when it opens, the first
@@ -177,6 +183,8 @@ it to `update`.
 type Msg
     = Toggle
     | Close
+    | Pressed Bool
+    | Dismiss
     | CloseQuiet
     | Lost
     | Noop
@@ -194,8 +202,20 @@ update msg ((State state) as current) =
         Close ->
             close current
 
+        Pressed inside ->
+            ( State { state | pressedInside = inside }, Cmd.none )
+
+        Dismiss ->
+            -- A click on the layer: outside the panel, unless the press that began
+            -- it was inside (a text selection that ended outside).
+            if state.pressedInside then
+                ( State { state | pressedInside = False }, Cmd.none )
+
+            else
+                close current
+
         CloseQuiet ->
-            ( State { state | open = False }, Cmd.none )
+            ( State { state | open = False, pressedInside = False }, Cmd.none )
 
         Lost ->
             -- The element that had focus in the panel was removed or disabled, and
@@ -217,7 +237,7 @@ element of `setInitialFocus` that exists, or else to the panel itself.
 -}
 open : State -> ( State, Cmd Msg )
 open (State state) =
-    ( State { state | open = True }
+    ( State { state | open = True, pressedInside = False }
     , Internal.focusFirst (state.focus ++ [ popupId state.id ]) Noop
     )
 
@@ -227,7 +247,7 @@ inside the panel when the work is done, such as "Apply".
 -}
 close : State -> ( State, Cmd Msg )
 close (State state) =
-    ( State { state | open = False }
+    ( State { state | open = False, pressedInside = False }
     , if state.open then
         Internal.focus (triggerId state.id) Noop
 
@@ -466,7 +486,7 @@ view toMsg attributes (State state) label content =
         ]
 
 
-viewPanel : (Msg -> msg) -> Config msg -> { id : String, open : Bool, focus : List String } -> String -> List (Html msg) -> Html msg
+viewPanel : (Msg -> msg) -> Config msg -> { id : String, open : Bool, focus : List String, pressedInside : Bool } -> String -> List (Html msg) -> Html msg
 viewPanel toMsg config state label content =
     let
         hasHeader =
@@ -474,7 +494,11 @@ viewPanel toMsg config state label content =
     in
     Html.div
         [ Internal.cls [ "klar-layer" ]
-        , Events.onClick (toMsg Close)
+
+        -- Where each press begins, without taking over the press (text selection,
+        -- focus): the click that follows closes the panel only if it began outside.
+        , Event.on "mousedown" (Decode.map (\inside -> toMsg (Pressed inside)) (Decode.field "target" (Focus.isInside (popupId state.id))))
+        , Events.onClick (toMsg Dismiss)
         , Event.preventDefaultOn "keydown" (Focus.escape (popupId state.id) (toMsg Close))
         ]
         [ Html.div

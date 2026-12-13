@@ -182,7 +182,13 @@ the dialog.
 
 A dialog can open another dialog (a [Klar.ConfirmDialog](Klar-ConfirmDialog)
 from a `Modal`, say): put the upper one after the lower one in the list of
-overlays. Focus returns to the button that opened it, inside the lower dialog.
+overlays. While the upper one is open the lower one is `inert`, as the page is:
+clicks, keys and screen readers reach only the dialog on top, so `Escape` closes
+that one alone. Focus returns to the button that opened it, inside the lower
+dialog.
+
+A click closes the dialog only when it lands on the backdrop itself: selecting
+text in the dialog with a drag that ends over the backdrop does not close it.
 
 
 # Texts
@@ -717,6 +723,12 @@ viewDialog toMsg config (State state) title firstTargets around body =
                     Nothing ->
                         ""
                 ]
+
+            -- A dialog under another one (a "Discard changes?" asked from it) is
+            -- out of reach until the upper one closes, as the page is: no clicks,
+            -- no keys, no virtual cursor of a screen reader, no tab stops of its
+            -- own. Its `Escape` cannot fire either, so only the top one closes.
+            , Internal.attrIf (not around.top) (Attr.attribute "inert" "")
             ]
             [ Html.div [ Internal.cls [ "klar-modal-lock" ] ] []
             , sentinel (toMsg (FocusLast lastTargets))
