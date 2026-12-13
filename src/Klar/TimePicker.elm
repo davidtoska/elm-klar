@@ -2,7 +2,7 @@ module Klar.TimePicker exposing
     ( view
     , State, init, Msg, update
     , Time, toString, toMinutes, fromMinutes
-    , value, isValid, text, setValue, clear, setText, setLimits
+    , value, isValid, problem, text, setValue, clear, setText, setLimits
     , isOpen, open, close
     , Attribute, min, max, step
     , label, labelHidden, hint, error, errorMaybe, required, optionalText
@@ -106,7 +106,7 @@ built-in text (placeholder, button label and error messages) comes from
 
 # The chosen time
 
-@docs value, isValid, text, setValue, clear, setText, setLimits
+@docs value, isValid, problem, text, setValue, clear, setText, setLimits
 
 
 # The list popup
@@ -300,6 +300,19 @@ isValid (State s) =
     s.problem == Nothing
 
 
+{-| The message the field shows under itself while `isValid` is `False`, in the
+language of the attributes ("Invalid time", "The time cannot be before 08:00"),
+or `Nothing` when the time is valid. Your own `error` is not part of it. For an
+error summary of your own:
+
+    TimePicker.problem cutoffAttributes model.cutoff
+
+-}
+problem : List (Attribute msg) -> State -> Maybe String
+problem attributes (State s) =
+    Maybe.map (Parse.timeMessage (configure attributes).locale) s.problem
+
+
 {-| `True` while the list of times is open. A field that is `disabled` or
 `readOnly` never draws it.
 -}
@@ -394,8 +407,8 @@ setLimits attributes (State s) =
     case ( committed.draft, committed.time ) of
         ( Nothing, Just accepted ) ->
             case Parse.time { min = rules.min, max = rules.max } (Parse.formatTime accepted) of
-                Err problem ->
-                    State { committed | time = Nothing, draft = Just (Parse.formatTime accepted), problem = Just problem, undo = Nothing }
+                Err found ->
+                    State { committed | time = Nothing, draft = Just (Parse.formatTime accepted), problem = Just found, undo = Nothing }
 
                 Ok _ ->
                     State (settle committed)
@@ -647,8 +660,8 @@ accept rules s =
                 Ok maybeTime ->
                     { s | time = maybeTime, problem = Nothing }
 
-                Err problem ->
-                    { s | time = Nothing, problem = Just problem }
+                Err found ->
+                    { s | time = Nothing, problem = Just found }
 
 
 commit : Rules -> Inner -> Inner
@@ -1150,8 +1163,8 @@ view toMsg attributes (State s) =
             config.field
                 |> Field.setId s.id
                 |> (case s.problem of
-                        Just problem ->
-                            Field.setError (Just (Parse.timeMessage config.locale problem))
+                        Just found ->
+                            Field.setError (Just (Parse.timeMessage config.locale found))
 
                         Nothing ->
                             identity

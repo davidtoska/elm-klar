@@ -1,7 +1,7 @@
 module Klar.DateTimePicker exposing
     ( view
     , State, init, Msg, update
-    , value, isValid, text, setValue, clear, setText, setLimits
+    , value, isValid, problem, text, setValue, clear, setText, setLimits
     , date, time, setDate, setTime
     , DateTime, toPosix, fromPosix, toIso, fromIso
     , isOpen, open, close, visibleMonth
@@ -99,7 +99,7 @@ from the language of `settings`; the default is English.
 
 # The value
 
-@docs value, isValid, text, setValue, clear, setText, setLimits
+@docs value, isValid, problem, text, setValue, clear, setText, setLimits
 
 
 # The two parts
@@ -420,6 +420,28 @@ leaves its input or presses `Enter`, and when you call `setLimits`, so call
 isValid : State -> Bool
 isValid (State s) =
     DatePicker.isValid s.date && TimePicker.isValid s.time
+
+
+{-| The message a part shows under its input while `isValid` is `False`, in the
+language of the attributes ("Invalid date", "The time cannot be before 08:00"),
+or `Nothing` when both parts are valid. When both parts have one, this is the
+date's. Your own `error` is not part of it. For an error summary of your own:
+
+    DateTimePicker.problem pickupAttributes model.pickup
+
+-}
+problem : List (Attribute msg) -> State -> Maybe String
+problem attributes (State s) =
+    let
+        config =
+            configure attributes
+    in
+    case DatePicker.problem (dateAttributesOf config) s.date of
+        Just found ->
+            Just found
+
+        Nothing ->
+            TimePicker.problem (timeAttributesOf config) s.time
 
 
 {-| The text in the two inputs that has not been replaced by a formatted value
