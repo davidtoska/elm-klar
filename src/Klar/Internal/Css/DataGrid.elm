@@ -93,6 +93,7 @@ css =
 }
 
 .klar-data-grid__cell {
+  position: relative;
   min-width: 0;
   min-height: var(--klar-row);
   padding: var(--klar-space-2) var(--klar-space-3);
@@ -102,9 +103,35 @@ css =
   outline: none;
 }
 
-.klar-data-grid__cell:focus-visible {
+.klar-data-grid__cell:focus-visible,
+.klar-data-grid__cell:has(> .klar-data-grid__clipboard:focus) {
   outline: 2px solid var(--klar-focus-color);
   outline-offset: -2px;
+}
+
+/* The clipboard box: a text box over the focused cell that holds the focus, so the
+   browser's own copy, cut and paste reach the grid (DataGrid.viewProxy). It is not seen
+   and takes no clicks; the cell around it shows the focus. Its font is at least 16px,
+   or iOS zooms the page when it takes the focus. */
+.klar-data-grid__clipboard {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  resize: none;
+  opacity: 0;
+  pointer-events: none;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  font: inherit;
+  font-size: max(1rem, 16px);
+  outline: none;
 }
 
 /* A cell whose typed text differs from the row: a tinted background and a corner
@@ -272,7 +299,8 @@ css =
     border-block-start-color: CanvasText;
   }
 
-  .klar-data-grid__cell:focus-visible {
+  .klar-data-grid__cell:focus-visible,
+  .klar-data-grid__cell:has(> .klar-data-grid__clipboard:focus) {
     outline-color: Highlight;
   }
 

@@ -72,7 +72,8 @@ The state holds only strings: the DOM id of the grid, the focused cell (row key 
 column id), the typed text per cell and the cell being edited. The key handlers in
 `view` know the neighbouring cell and put it in the message, so `update` needs neither
 rows nor columns, as in [Klar.Table](Klar-Table). The grid has the WAI-ARIA data grid roles and one Tab
-stop (a roving `tabindex` on the focused cell).
+stop: a hidden text box inside the focused cell holds the focus, so that the browser's own
+copy, cut and paste reach the grid (see Clipboard below).
 
 @docs view
 
@@ -85,7 +86,8 @@ stop (a roving `tabindex` on the focused cell).
 ## Undo
 
 The state keeps the last 100 steps of typed text. A committed edit (Enter, Tab, leaving
-the text box with a changed text), Delete on a cell and `revertRow` are one step each;
+the text box with a changed text), Delete on a cell, a paste, a cut, emptying a range
+and `revertRow` are one step each;
 Escape and an edit that ends with the text it began with are none. Mod+Z on a cell undoes,
 Mod+Y or Mod+Shift+Z redoes, and the focus goes to the cell that changed; the grid's status
 line says "Undone: Price of Hammer" (the row is named by its first column). In the text box of a cell being edited the keys are the
@@ -139,9 +141,13 @@ editing with the cell's text. A key typed before the text box has the focus is a
 Shift with any of the moves (Shift+Arrow, Shift+Home, Mod+Shift+Arrow, Shift+PageDown ...) or a click
 with Shift selects the box of cells from where it started to the cell with the focus; Mod+A selects every cell;
 Escape, a move without Shift, a click or editing ends the range (read it with `selection`).
-While a range exists Backspace and Delete do nothing: they are left for clearing the range.
-Read-only cells do not edit. With an input method (Japanese, Chinese, Korean) start
-with Enter or F2: a key on a cell is not composed.
+Delete or Backspace on a range empties every editable cell in it, as one undo step, and
+the status line says "Emptied 6 cells" (read-only cells are left as they are). Read-only
+cells do not edit, and a key that goes nowhere does nothing. Keys with Alt alone are left
+to the browser (Alt+ArrowLeft goes back). Text that comes without a plain key (a dead key
+such as ´ then e, Option+key on a Mac, an input method for Japanese, Chinese or Korean)
+starts editing with the finished text; to see a composition as it is typed, start with
+Enter or F2.
 
 Keys while editing: Enter keeps the text and moves down (Shift+Enter up), Tab keeps it
 and moves right (Shift+Tab left) past read-only cells, wrapping to the next row and leaving the grid at
@@ -150,6 +156,31 @@ cell. Escape puts back the text the cell had when editing started
 and keeps the focus on the cell. Leaving the text box with the pointer keeps the text.
 The arrows belong to the text box. Switching to another
 application keeps the edit open.
+
+
+# Clipboard
+
+Copy, cut and paste are the browser's own (Mod+C, Mod+X, Mod+V, the Edit menu), with
+text that spreadsheets read and write: cells separated by tabs, rows by line breaks.
+Nothing needs wiring.
+
+  - **Copy** takes the range of cells, or the focused cell, as it is shown (the typed text
+    where there is one); the status line says "Copied 6 cells". A range of more than
+    100 000 cells is not copied, and the status line says so.
+  - **Cut** copies the same and empties the editable cells of it, as one undo step.
+  - **Paste** writes the cells from the focused cell, or from the top left cell of the
+    range, to the right and down. One value pasted on a range fills the range. Every
+    pasted cell is typed text, kept as pasted and checked as if typed, so a value that
+    cannot be read shows its problem on the cell and in `problems`; a cell copied from a
+    spreadsheet with line breaks in it becomes one line (each break a space), as every
+    cell edits on one line. Read-only cells and cells beyond the last row or column are
+    skipped (the grid never adds rows), and the status line says "Pasted 4 of 6 cells",
+    or "Nothing changed: the cells are read-only." A paste is one undo step.
+
+A paste while a cell is being edited goes into its text box as plain text. The
+clipboard works on the focused cell's hidden text box, which a screen reader announces
+as a text box named by the column header (with a range: "Price, 6 cells selected"),
+holding the focused cell's text. On a touch screen a tap on a cell opens no keyboard.
 
 -}
 
@@ -160,6 +191,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Keyed as Keyed
 import Json.Decode as Decode exposing (Decoder)
+import Json.Encode as Encode
 import Klar.Calendar.Parse as Parse
 import Klar.Date exposing (Date)
 import Klar.ErrorState as ErrorState
@@ -170,6 +202,7 @@ import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness
 import Klar.Internal.Number as Number
 import Klar.Internal.Removal as Removal
+import Klar.Internal.Tsv as Tsv
 import Klar.Internal.Window as Window
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money exposing (Currency, Money)
@@ -211,25 +244,69 @@ type alias StateData =
 
     -- the scroll offset of a `virtual` grid, in pixels
     , scroll : Float
+
+    -- counts the times the clipboard box was written to by the browser (a paste, a cut):
+    -- the next view selects its text again (see `viewProxy`)
+    , rounds : Int
+
+    -- the text of the range, put in the clipboard box for the one view between a copy or
+    -- cut key (or `beforecopy`) and the copy itself; every other message drops it, so the
+    -- range is never formatted on an ordinary view (see `viewProxy`)
+    , clip : Maybe String
     }
 
 
 type alias Step =
     { typed : Dict String (Dict String String)
-    , cell : Cell
 
-    -- a `revertRow` step changed the whole row (its cell has no column)
-    , wholeRow : Bool
+    -- the cell to focus when the step is undone (the first cell of a paste or a clear)
+    , cell : Cell
+    , scope : Scope
     }
 
 
+{-| What a step changed: one cell, a whole row (`revertRow`: its cell has no column),
+or a block of cells written at once (a paste, a cut, a range cleared), with their number.
+-}
+type Scope
+    = OneCell
+    | WholeRow
+    | Cells Write Int
+
+
+{-| How a block of cells was written.
+-}
+type Write
+    = Paste
+    | Cut
+    | Clear
+
+
 type alias Said =
-    { undone : Bool
-    , cell : Cell
-    , wholeRow : Bool
+    { what : Saying
 
     -- flips with each announcement, so the same words are announced again
     , flip : Bool
+    }
+
+
+type Saying
+    = SaidStep { undone : Bool, cell : Cell, scope : Scope }
+    | SaidWrite Write { done : Int, total : Int }
+    | SaidCopy Int
+    | SaidTooMany Int
+
+
+{-| A block of cells to write, worked out by the view when the key or the clipboard
+event comes (as a move carries its target): each cell's new typed text (`Nothing` when
+it is the row's own text), the first cell of the block, how many cells were written
+(`done`, editable cells inside the grid) and how many the block had (`total`).
+-}
+type alias Writes =
+    { cells : List { row : String, column : String, text : Maybe String }
+    , at : Cell
+    , done : Int
+    , total : Int
     }
 
 
@@ -278,6 +355,11 @@ type Msg
     | Cleared { row : String, column : String, own : String }
     | Undid (Maybe Hop)
     | Redid (Maybe Hop)
+    | Wrote Write Writes
+    | Copying String
+    | Copied Int
+    | TooMany Int
+    | Restored
     | NoOp
 
 
@@ -305,13 +387,23 @@ type alias Target =
 -}
 init : String -> State id
 init id =
-    State { id = id, cell = Nothing, anchor = Nothing, typed = Dict.empty, editing = Nothing, past = [], future = [], said = Nothing, scroll = 0 }
+    State { id = id, cell = Nothing, anchor = Nothing, typed = Dict.empty, editing = Nothing, past = [], future = [], said = Nothing, scroll = 0, rounds = 0, clip = Nothing }
 
 
 {-| Keep the focused cell and the typed text, and move the focus where a key asked.
 -}
 update : Msg -> State id -> ( State id, Cmd Msg )
-update msg (State s) =
+update msg (State state) =
+    let
+        -- the text of the range lives for one view only (`clip`)
+        s =
+            case msg of
+                Copying _ ->
+                    state
+
+                _ ->
+                    { state | clip = Nothing }
+    in
     case msg of
         Focused row column ->
             -- Another cell taking the focus ends an edit whose text box is gone (its
@@ -322,15 +414,15 @@ update msg (State s) =
                         ( State { s | cell = Just { row = row, column = column } }, Cmd.none )
 
                     else
-                        ( State (record False e.row e.column (before e s.typed) (settle e s.typed) { s | cell = Just { row = row, column = column }, anchor = Nothing, editing = Nothing }), Cmd.none )
+                        ( State (record OneCell e.row e.column (before e s.typed) (settle e s.typed) { s | cell = Just { row = row, column = column }, anchor = Nothing, editing = Nothing }), holdFocus s.id )
 
                 Nothing ->
                     -- the focus that follows a Shift key or click already is the cell: the range stays
                     if s.cell == Just { row = row, column = column } then
-                        ( State s, Cmd.none )
+                        ( State s, holdFocus s.id )
 
                     else
-                        ( State { s | cell = Just { row = row, column = column }, anchor = Nothing, said = Nothing }, Cmd.none )
+                        ( State { s | cell = Just { row = row, column = column }, anchor = Nothing, said = Nothing }, holdFocus s.id )
 
         Moved t ->
             ( State { s | cell = Just { row = t.row, column = t.column }, anchor = Nothing, said = Nothing, scroll = Maybe.withDefault s.scroll (Maybe.map .offset t.top) }, moveFocus s.id t )
@@ -401,18 +493,18 @@ update msg (State s) =
                     ( State s, Cmd.none )
 
                 ( Just e, Just t ) ->
-                    ( State (record False e.row e.column (before e s.typed) (settle e s.typed) { s | editing = Nothing, anchor = Nothing, cell = Just { row = t.row, column = t.column }, scroll = Maybe.withDefault s.scroll (Maybe.map .offset t.top) })
+                    ( State (record OneCell e.row e.column (before e s.typed) (settle e s.typed) { s | editing = Nothing, anchor = Nothing, cell = Just { row = t.row, column = t.column }, scroll = Maybe.withDefault s.scroll (Maybe.map .offset t.top) })
                     , moveFocus s.id t
                     )
 
                 ( Just e, Nothing ) ->
-                    ( State (record False e.row e.column (before e s.typed) (settle e s.typed) { s | editing = Nothing }), Cmd.none )
+                    ( State (record OneCell e.row e.column (before e s.typed) (settle e s.typed) { s | editing = Nothing }), Cmd.none )
 
         Cancelled ->
             case s.editing of
                 Just e ->
                     ( State { s | editing = Nothing, typed = setTyped e.row e.column e.before s.typed }
-                    , Internal.focus (cellDomId s.id e.row e.column) NoOp
+                    , holdFocus s.id
                     )
 
                 Nothing ->
@@ -420,7 +512,7 @@ update msg (State s) =
 
         Cleared cell ->
             ( State
-                (record False
+                (record OneCell
                     cell.row
                     cell.column
                     s.typed
@@ -445,8 +537,52 @@ update msg (State s) =
         Redid hop ->
             hopped False hop s
 
+        Wrote how writes ->
+            case s.editing of
+                Just _ ->
+                    ( State s, Cmd.none )
+
+                Nothing ->
+                    let
+                        next =
+                            List.foldl (\c acc -> setTyped c.row c.column c.text acc) s.typed writes.cells
+
+                        recorded =
+                            record (Cells how writes.done) writes.at.row writes.at.column s.typed next { s | rounds = s.rounds + 1 }
+                    in
+                    ( State { recorded | said = Just { what = SaidWrite how { done = writes.done, total = writes.total }, flip = nextFlip s } }
+                    , Cmd.none
+                    )
+
+        Copying rangeText ->
+            ( State { s | clip = Just rangeText, rounds = s.rounds + 1 }, Cmd.none )
+
+        Copied count ->
+            ( State { s | said = Just { what = SaidCopy count, flip = nextFlip s } }, Cmd.none )
+
+        TooMany count ->
+            ( State { s | said = Just { what = SaidTooMany count, flip = nextFlip s } }, Cmd.none )
+
+        Restored ->
+            ( State { s | rounds = s.rounds + 1 }, Cmd.none )
+
         NoOp ->
             ( State s, Cmd.none )
+
+
+{-| Every other announcement ends differently, so the same words are read again.
+-}
+nextFlip : StateData -> Bool
+nextFlip s =
+    not (Maybe.map .flip s.said |> Maybe.withDefault False)
+
+
+{-| Give the focus to the clipboard box of the focused cell (it is drawn in the view
+that follows the message, which `Internal.focus` waits for).
+-}
+holdFocus : String -> Cmd Msg
+holdFocus gridId =
+    Internal.focus (proxyDomId gridId) NoOp
 
 
 {-| The typed text as it was when the edit began.
@@ -459,13 +595,13 @@ before e typed =
 {-| Write `next` as the typed text and, if it differs from `previous`, keep `previous` as a
 step that touched this cell. A new step forgets what could be redone.
 -}
-record : Bool -> String -> String -> Dict String (Dict String String) -> Dict String (Dict String String) -> StateData -> StateData
-record wholeRow row column previous next s =
+record : Scope -> String -> String -> Dict String (Dict String String) -> Dict String (Dict String String) -> StateData -> StateData
+record scope row column previous next s =
     if previous == next then
         { s | typed = next }
 
     else
-        { s | typed = next, past = List.take historyLimit ({ typed = previous, cell = { row = row, column = column }, wholeRow = wholeRow } :: s.past), future = [], said = Nothing }
+        { s | typed = next, past = List.take historyLimit ({ typed = previous, cell = { row = row, column = column }, scope = scope } :: s.past), future = [], said = Nothing }
 
 
 historyLimit : Int
@@ -501,7 +637,7 @@ stepped undoing skip maybeTarget s =
         ( Nothing, step :: rest ) ->
             let
                 other =
-                    { typed = s.typed, cell = step.cell, wholeRow = step.wholeRow }
+                    { typed = s.typed, cell = step.cell, scope = step.scope }
 
                 next =
                     if undoing then
@@ -523,7 +659,7 @@ stepped undoing skip maybeTarget s =
                     | typed = step.typed
                     , cell = Just cell
                     , anchor = Nothing
-                    , said = Just { undone = undoing, cell = cell, wholeRow = step.wholeRow, flip = not (Maybe.map .flip s.said |> Maybe.withDefault False) }
+                    , said = Just { what = SaidStep { undone = undoing, cell = cell, scope = step.scope }, flip = nextFlip s }
                 }
             , case maybeTarget of
                 Just t ->
@@ -682,7 +818,7 @@ revertRow ids id (State s) =
         cell =
             Dict.get key s.typed |> Maybe.andThen (Dict.keys >> List.head) |> Maybe.withDefault ""
     in
-    State (record True key cell s.typed removed { s | editing = forgetBefore (\e -> e.row == key) s.editing })
+    State (record WholeRow key cell s.typed removed { s | editing = forgetBefore (\e -> e.row == key) s.editing })
 
 
 {-| Forget everything that was typed, after a save (the application's rows now hold
@@ -1532,6 +1668,14 @@ inputDomId gridId row column =
     cellDomId gridId row column ++ "_-_input"
 
 
+{-| The DOM id of the clipboard box: there is one, in the focused cell (not while it is
+being edited), so its id is the grid's.
+-}
+proxyDomId : String -> String
+proxyDomId gridId =
+    gridId ++ "_-_clipboard"
+
+
 
 -- VIEW
 
@@ -1646,8 +1790,27 @@ view toMsg attributes (State s) =
             , changedText = Locale.pick config.locale { en = "changed", nb = "endret" }
             , locale = config.locale
             , today = config.today
-            , range = selectedRange s keys columnIds
+            , range = selected
+            , ownAt = ownAt
+            , rangeText = rangeTsv config s
             }
+
+        selected =
+            selectedRange s keys columnIds
+
+        rowArray =
+            Array.fromList (List.map Tuple.second (keyed config))
+
+        columnArray =
+            Array.fromList config.columns
+
+        ownAt r c =
+            case ( Array.get r rowArray, Array.get c columnArray ) of
+                ( Just row, Just (Column col) ) ->
+                    shownOf config.locale col row
+
+                _ ->
+                    ""
 
         problemCount =
             List.foldl (\( key, row ) n -> n + List.length (List.filter (\e -> isErr e.verdict) (editedCells config s key row))) 0 (keyed config)
@@ -1764,51 +1927,27 @@ saidText config said =
         Nothing ->
             ""
 
-        Just { undone, cell, wholeRow, flip } ->
-            let
-                header =
-                    config.columns
-                        |> List.filterMap
-                            (\(Column c) ->
-                                if c.id == cell.column then
-                                    Just c.header
+        Just { what, flip } ->
+            (case what of
+                SaidStep step ->
+                    stepText config step
 
-                                else
-                                    Nothing
-                            )
-                        |> List.head
-                        |> Maybe.withDefault cell.column
+                SaidWrite how counts ->
+                    writeText config.locale how counts
 
-                rowName =
-                    case ( config.columns, List.filter (\( k, _ ) -> k == cell.row) (keyed config) ) of
-                        ( (Column firstColumn) :: _, ( _, row ) :: _ ) ->
-                            let
-                                shown =
-                                    shownOf config.locale firstColumn row
-                            in
-                            if shown == "" then
-                                cell.row
+                SaidCopy count ->
+                    Locale.pick config.locale { en = "Copied ", nb = "Kopierte " } ++ cellCount config.locale count
 
-                            else
-                                shown
-
-                        _ ->
-                            cell.row
-
-                what =
-                    if wholeRow then
-                        Locale.pick config.locale { en = "revert of ", nb = "tilbakestilling av " } ++ rowName
-
-                    else
-                        header ++ Locale.pick config.locale { en = " of ", nb = " i " } ++ rowName
-            in
-            (if undone then
-                Locale.pick config.locale { en = "Undone: ", nb = "Angret: " }
-
-             else
-                Locale.pick config.locale { en = "Redone: ", nb = "Gjort om igjen: " }
+                SaidTooMany count ->
+                    let
+                        limit =
+                            String.fromInt copyLimit
+                    in
+                    Locale.pick config.locale
+                        { en = "Nothing copied: " ++ String.fromInt count ++ " cells are more than the limit of " ++ limit
+                        , nb = "Ingenting kopiert: " ++ String.fromInt count ++ " celler er mer enn grensen på " ++ limit
+                        }
             )
-                ++ what
                 ++ "."
                 ++ (if flip then
                         "\u{00A0}"
@@ -1816,6 +1955,146 @@ saidText config said =
                     else
                         " "
                    )
+
+
+{-| "3 cells", "1 celle": the number and the word.
+-}
+cellCount : Locale -> Int -> String
+cellCount locale count =
+    String.fromInt count
+        ++ Locale.pick locale
+            { en =
+                if count == 1 then
+                    " cell"
+
+                else
+                    " cells"
+            , nb =
+                if count == 1 then
+                    " celle"
+
+                else
+                    " celler"
+            }
+
+
+{-| "Pasted 6 cells", or "Pasted 4 of 6 cells" when some were read-only or beyond the
+grid; a cut copies every cell and empties the editable ones. When no cell could change
+(every cell of the block inside the grid is read-only: the first one always is inside),
+it says so.
+-}
+writeText : Locale -> Write -> { done : Int, total : Int } -> String
+writeText locale how { done, total } =
+    let
+        all =
+            done == total
+
+        n =
+            String.fromInt done
+
+        readOnlyText =
+            if total == 1 then
+                Locale.pick locale { en = "Nothing changed: the cell is read-only", nb = "Ingenting ble endret: cellen er skrivebeskyttet" }
+
+            else
+                Locale.pick locale { en = "Nothing changed: the cells are read-only", nb = "Ingenting ble endret: cellene er skrivebeskyttet" }
+    in
+    case ( how, done ) of
+        ( Cut, 0 ) ->
+            Locale.pick locale { en = "Copied ", nb = "Kopierte " } ++ cellCount locale total ++ ". " ++ readOnlyText
+
+        ( _, 0 ) ->
+            readOnlyText
+
+        _ ->
+            writeCount locale how { total = total, all = all, n = n }
+
+
+writeCount : Locale -> Write -> { total : Int, all : Bool, n : String } -> String
+writeCount locale how { total, all, n } =
+    case how of
+        Paste ->
+            if all then
+                Locale.pick locale { en = "Pasted ", nb = "Limte inn " } ++ cellCount locale total
+
+            else
+                Locale.pick locale { en = "Pasted " ++ n ++ " of ", nb = "Limte inn " ++ n ++ " av " } ++ cellCount locale total
+
+        Cut ->
+            if all then
+                Locale.pick locale { en = "Cut ", nb = "Klippet ut " } ++ cellCount locale total
+
+            else
+                Locale.pick locale { en = "Copied ", nb = "Kopierte " }
+                    ++ cellCount locale total
+                    ++ Locale.pick locale { en = ", emptied " ++ n, nb = ", tømte " ++ n }
+
+        Clear ->
+            if all then
+                Locale.pick locale { en = "Emptied ", nb = "Tømte " } ++ cellCount locale total
+
+            else
+                Locale.pick locale { en = "Emptied " ++ n ++ " of ", nb = "Tømte " ++ n ++ " av " } ++ cellCount locale total
+
+
+{-| "Undone: Price of Hammer", "Redone: paste of 6 cells".
+-}
+stepText : Config id row msg -> { undone : Bool, cell : Cell, scope : Scope } -> String
+stepText config { undone, cell, scope } =
+    let
+        header =
+            config.columns
+                |> List.filterMap
+                    (\(Column c) ->
+                        if c.id == cell.column then
+                            Just c.header
+
+                        else
+                            Nothing
+                    )
+                |> List.head
+                |> Maybe.withDefault cell.column
+
+        rowName =
+            case ( config.columns, List.filter (\( k, _ ) -> k == cell.row) (keyed config) ) of
+                ( (Column firstColumn) :: _, ( _, row ) :: _ ) ->
+                    let
+                        shown =
+                            shownOf config.locale firstColumn row
+                    in
+                    if shown == "" then
+                        cell.row
+
+                    else
+                        shown
+
+                _ ->
+                    cell.row
+
+        what =
+            case scope of
+                WholeRow ->
+                    Locale.pick config.locale { en = "revert of ", nb = "tilbakestilling av " } ++ rowName
+
+                OneCell ->
+                    header ++ Locale.pick config.locale { en = " of ", nb = " i " } ++ rowName
+
+                Cells Paste count ->
+                    Locale.pick config.locale { en = "paste of ", nb = "innliming av " } ++ cellCount config.locale count
+
+                Cells Cut count ->
+                    Locale.pick config.locale { en = "cut of ", nb = "utklipp av " } ++ cellCount config.locale count
+
+                Cells Clear count ->
+                    Locale.pick config.locale { en = "emptying of ", nb = "tømming av " } ++ cellCount config.locale count
+    in
+    (if undone then
+        Locale.pick config.locale { en = "Undone: ", nb = "Angret: " }
+
+     else
+        Locale.pick config.locale { en = "Redone: ", nb = "Gjort om igjen: " }
+    )
+        ++ what
 
 
 isErr : Result e a -> Bool
@@ -1990,6 +2269,148 @@ selectedRange s keys columnIds =
             Nothing
 
 
+{-| The cells of the range as a spreadsheet puts them on the clipboard: each cell's text as
+it is shown (typed, else the row's own), tab-separated (`Klar.Internal.Tsv`).
+-}
+rangeTsv : Config id row msg -> StateData -> Range -> String
+rangeTsv config s r =
+    let
+        cols =
+            config.columns |> List.drop r.start |> List.take (r.end - r.start + 1)
+    in
+    keyed config
+        |> List.drop r.top
+        |> List.take (r.bottom - r.top + 1)
+        |> List.map
+            (\( key, row ) ->
+                List.map (\(Column c) -> typedText key c.id s.typed |> Maybe.withDefault (shownOf config.locale c row)) cols
+            )
+        |> Tsv.toTsv
+
+
+{-| The text of one cell for the clipboard: as it is, unless it holds a tab or a line
+break, which would make it several cells (then it is quoted as a spreadsheet does).
+-}
+cellTsv : String -> String
+cellTsv shown =
+    if String.any (\ch -> ch == '\t' || ch == '\n' || ch == '\u{000D}') shown then
+        Tsv.toTsv [ [ shown ] ]
+
+    else
+        shown
+
+
+{-| The cells a key or a clipboard event works on: the range, else the cell itself, as
+row and column indexes.
+-}
+targetCells : Env msg -> Int -> Int -> List ( Int, Int )
+targetCells env ri ci =
+    case env.range of
+        Just r ->
+            List.concatMap (\row -> List.map (\col -> ( row, col )) (List.range r.start r.end)) (List.range r.top r.bottom)
+
+        Nothing ->
+            [ ( ri, ci ) ]
+
+
+{-| A text for the cell at a row and a column index: nothing for a read-only cell or one
+beyond the grid; no typed text when it is the row's own.
+-}
+writeAt : Env msg -> Int -> Int -> String -> Maybe { row : String, column : String, text : Maybe String }
+writeAt env r c pasted =
+    let
+        -- every cell edits in a one-line text box: a quoted field with line breaks (a
+        -- spreadsheet cell of several lines) becomes one line, its breaks spaces
+        value =
+            if String.any (\ch -> ch == '\n' || ch == '\u{000D}') pasted then
+                pasted |> String.replace "\u{000D}\n" " " |> String.replace "\u{000D}" " " |> String.replace "\n" " "
+
+            else
+                pasted
+    in
+    if Array.get c env.editable == Just True then
+        Maybe.map2
+            (\key column ->
+                { row = key
+                , column = column
+                , text =
+                    if value == env.ownAt r c then
+                        Nothing
+
+                    else
+                        Just value
+                }
+            )
+            (Array.get r env.keys)
+            (Array.get c env.columnIds)
+
+    else
+        Nothing
+
+
+{-| The block of writes for these cells and texts, and the cell the block starts at.
+-}
+writesOf : Env msg -> ( Int, Int ) -> List ( ( Int, Int ), String ) -> Writes
+writesOf env ( top, left ) cells =
+    let
+        written =
+            List.filterMap (\( ( r, c ), value ) -> writeAt env r c value) cells
+    in
+    { cells = written
+    , at = { row = Array.get top env.keys |> Maybe.withDefault "", column = columnAt left env }
+    , done = List.length written
+    , total = List.length cells
+    }
+
+
+{-| Empty the range (or the cell): Delete and Backspace on a range, and a cut.
+-}
+clearing : Env msg -> Int -> Int -> Writes
+clearing env ri ci =
+    let
+        cells =
+            targetCells env ri ci
+    in
+    writesOf env (List.head cells |> Maybe.withDefault ( ri, ci )) (List.map (\cell -> ( cell, "" )) cells)
+
+
+{-| A pasted text, read as tab-separated rows, written from the top left cell of the range
+(else from the cell). One value pasted on a range fills the range. Cells beyond the last
+row or column and read-only cells are skipped (not shifted: the columns stay aligned), and
+counted in `total`. `Nothing` for an empty text.
+-}
+pasting : Env msg -> Int -> Int -> String -> Maybe Writes
+pasting env ri ci pasted =
+    let
+        block =
+            Tsv.parseTsv pasted
+
+        origin =
+            case env.range of
+                Just r ->
+                    ( r.top, r.start )
+
+                Nothing ->
+                    ( ri, ci )
+
+        ( top, left ) =
+            origin
+    in
+    case ( block, env.range ) of
+        ( [], _ ) ->
+            Nothing
+
+        ( [ [ single ] ], Just _ ) ->
+            Just (writesOf env origin (List.map (\cell -> ( cell, single )) (targetCells env ri ci)))
+
+        _ ->
+            Just
+                (writesOf env
+                    origin
+                    (List.concat (List.indexedMap (\i fields -> List.indexedMap (\j value -> ( ( top + i, left + j ), value )) fields) block))
+                )
+
+
 type alias Env msg =
     { toMsg : Msg -> msg
     , state : StateData
@@ -2000,6 +2421,14 @@ type alias Env msg =
     , lastCol : Int
     , stop : Maybe ( String, String )
     , range : Maybe Range
+
+    -- the row's own text of the cell at a row and a column index (for a paste or a clear,
+    -- which leave nothing typed where the text is the row's own)
+    , ownAt : Int -> Int -> String
+
+    -- a range as tab-separated text, for the clipboard: called only by the decoder of a
+    -- copy or cut (never by the view itself), so a large range costs nothing per view
+    , rangeText : Range -> String
     , geometry : Maybe Window.Geometry
     , pageRows : Int
     , changedText : String
@@ -2082,6 +2511,9 @@ viewCell env ri key row ci (Column c) =
         problemId =
             domId ++ "_-_problem"
 
+        changedId =
+            domId ++ "_-_changed"
+
         choices =
             case c.kind of
                 ChoiceKind k ->
@@ -2150,19 +2582,17 @@ viewCell env ri key row ci (Column c) =
                 "false"
             )
          , Internal.attrIf (not c.editable) (Attr.attribute "aria-readonly" "true")
-         , Attr.tabindex
-            (if here && not isEditing then
-                0
 
-             else
-                -1
-            )
+         -- the Tab stop is the clipboard box inside the focused cell (viewProxy)
+         , Attr.tabindex -1
          , Event.on "focus" (Decode.succeed (env.toMsg (Focused key c.id)))
          , Internal.attrIf (c.editable && not isEditing) (Event.on "dblclick" (Decode.succeed (env.toMsg (Started WithText { row = key, column = c.id, text = shown, own = own }))))
          , Internal.attrIf (not isEditing) (Event.preventDefaultOn "mousedown" (shiftClick env ri ci key))
-         , Internal.attrIf (not isEditing) (Event.preventDefaultOn "keydown" (cellKeys env ri ci key c.editable { shown = shown, own = own }))
+         , Internal.attrIf (not isEditing) (Event.custom "keydown" (cellKeys env ri ci key c.editable { shown = shown, own = own }))
          ]
-            ++ (if isEditing then
+            -- the problem is on one element: the text box while editing, the clipboard box
+            -- in the focused cell, else the cell
+            ++ (if isEditing || here then
                     []
 
                 else
@@ -2201,15 +2631,259 @@ viewCell env ri key row ci (Column c) =
             ]
 
          else
-            [ Html.text shown
+            [ -- in the focused cell the clipboard box speaks for the cell (its value is the
+              -- text, its description the changed mark and the problem), so they are read once
+              if here then
+                Html.span [ Attr.attribute "aria-hidden" "true" ] [ Html.text shown ]
+
+              else
+                Html.text shown
             , if changed then
-                Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (" (" ++ env.changedText ++ ")") ]
+                Html.span [ Internal.cls [ "klar-sr-only" ], Attr.id changedId, Internal.attrIf here (Attr.attribute "aria-hidden" "true") ] [ Html.text (" (" ++ env.changedText ++ ")") ]
 
               else
                 Html.text ""
             , problemView
+            , if here then
+                viewProxy env
+                    ri
+                    ci
+                    key
+                    (Column c)
+                    { shown = shown
+                    , own = own
+                    , described =
+                        List.filterMap identity
+                            [ if changed then
+                                Just changedId
+
+                              else
+                                Nothing
+                            , Maybe.map (\_ -> problemId) problem
+                            ]
+                    , invalid = problem /= Nothing
+                    }
+
+              else
+                Html.text ""
             ]
         )
+
+
+{-| The clipboard box: a hidden text box in the focused cell (while it is not edited)
+that holds the focus, because Elm can neither read nor write the clipboard (no ports).
+
+  - **Paste**: the browser pastes into the focused box (Mod+V, Shift+Insert, the menu) and
+    its `input` event (`insertFromPaste`) gives the whole text, which `pasting` reads as
+    tab-separated cells.
+  - **Text that no key sent** (a dead key such as ´ then e, an input method, Option+key on a
+    Mac, a keyboard that sends `Unidentified`): on an editable cell it starts editing with
+    that text, from `insertText` or, for a composition, from `compositionend` (the
+    composition's own `input` events are left alone, or putting the box back would break
+    it). On a read-only cell, and for any other change (a cut), the box is put back.
+  - **Copy and cut**: the box holds the text of the focused cell, all of it selected, so the
+    browser's own copy takes it. For a range the text of the range is worked out only when
+    a copy or cut comes: Mod+C, Mod+X, Mod+Insert and Shift+Delete on the cell, and
+    `beforecopy` and `beforecut` (the Edit menu, in Chromium and Safari), send `Copying` with
+    it and stop the event's propagation, which makes Elm draw the view at once
+    (virtual-dom draws synchronously when a handler stops propagation), so the box holds
+    the range, selected, before the browser copies. The next message drops it (`clip`).
+    A range over `copyLimit` cells is refused at `copy` and `cut` (the default is
+    prevented: the clipboard keeps what it had) and the status line says why.
+  - **Keys** bubble to the cell's `keydown` (`cellKeys`), which prevents every key it
+    handles, so typing never reaches the box.
+
+The selection is set with the properties `selectionEnd` and `selectionStart`, after
+`value` (virtual-dom applies them in this order). Setting the value moves the caret to the
+end, so `selectionStart` must be set again whenever the value is set: Elm sets a
+property only when it differs from the last view, and `value` is always compared with the
+box itself. `selectionStart` is therefore given a text that changes with the value (the
+short text of the cell, or only "clip" and `rounds` for the range, which is never compared)
+and with `rounds` (a paste or cut changed the box behind Elm's back): the browser reads a
+text that is not a number as 0 (WebIDL `unsigned long`).
+
+What a screen reader says: the box is named by the column header and, with a range, the
+number of cells in it ("Price, 6 cells selected"); its value is the focused cell's text
+(short, never the range); the changed mark and the problem of the cell describe it, and
+`viewCell` hides them and the text from the cell around it, so each is read once. The
+cells of the range keep `aria-selected`.
+
+On a touch screen the box asks for no keyboard (`inputmode="none"`: a tap only selects a
+cell), and its font is at least 16px so that iOS does not zoom.
+
+-}
+viewProxy : Env msg -> Int -> Int -> String -> Column row -> { shown : String, own : String, described : List String, invalid : Bool } -> Html msg
+viewProxy env ri ci key (Column c) { shown, own, described, invalid } =
+    let
+        count =
+            Maybe.map rangeSize env.range |> Maybe.withDefault 1
+
+        ( value, signature ) =
+            case env.state.clip of
+                Just text_ ->
+                    ( text_, "clip" )
+
+                Nothing ->
+                    let
+                        short =
+                            boxText (cellTsv shown)
+                    in
+                    ( short, short )
+
+        label =
+            case env.range of
+                Just _ ->
+                    c.header
+                        ++ ", "
+                        ++ cellCount env.locale count
+                        ++ Locale.pick env.locale { en = " selected", nb = " valgt" }
+
+                Nothing ->
+                    c.header
+
+        startWith text_ =
+            if c.editable then
+                env.toMsg (Started WithKey { row = key, column = c.id, text = text_, own = own })
+
+            else
+                env.toMsg Restored
+    in
+    Html.textarea
+        [ Internal.cls [ "klar-data-grid__clipboard" ]
+        , Attr.id (proxyDomId env.state.id)
+        , Attr.tabindex 0
+        , Attr.attribute "aria-label" label
+        , Internal.attrIf (not c.editable) (Attr.attribute "aria-readonly" "true")
+        , Internal.attrIf invalid (Attr.attribute "aria-invalid" "true")
+        , Internal.attrIf (described /= []) (Attr.attribute "aria-describedby" (String.join " " described))
+        , Attr.attribute "autocomplete" "off"
+        , Attr.attribute "autocapitalize" "off"
+        , Attr.attribute "inputmode" "none"
+        , Attr.spellcheck False
+        , Attr.rows 1
+        , Attr.value value
+        , Attr.property "selectionEnd" (Encode.int (String.length value))
+        , Attr.property "selectionStart" (Encode.string ("start " ++ String.fromInt env.state.rounds ++ " " ++ signature))
+        , Event.on "focus" (Decode.succeed (env.toMsg (Focused key c.id)))
+        , Event.on "input" (proxyInput env ri ci startWith)
+        , Event.on "compositionend"
+            (Decode.oneOf [ Decode.field "data" Decode.string, Decode.succeed "" ]
+                |> Decode.map
+                    (\data ->
+                        if data == "" then
+                            env.toMsg Restored
+
+                        else
+                            startWith data
+                    )
+            )
+        , Event.custom "beforecopy" (clipping env)
+        , Event.custom "beforecut" (clipping env)
+        , Event.preventDefaultOn "copy"
+            (Decode.succeed
+                (if count > copyLimit then
+                    ( env.toMsg (TooMany count), True )
+
+                 else
+                    ( env.toMsg (Copied count), False )
+                )
+            )
+        , Event.preventDefaultOn "cut"
+            (Decode.lazy
+                (\_ ->
+                    Decode.succeed
+                        (if count > copyLimit then
+                            ( env.toMsg (TooMany count), True )
+
+                         else
+                            ( env.toMsg (Wrote Cut (clearing env ri ci)), False )
+                        )
+                )
+            )
+        ]
+        []
+
+
+{-| The most cells a copy or cut takes (a range over it is refused, and the status line
+says so): the text of 100 000 cells is a few megabytes, built in one go when the copy
+comes.
+-}
+copyLimit : Int
+copyLimit =
+    100000
+
+
+rangeSize : Range -> Int
+rangeSize r =
+    (r.bottom - r.top + 1) * (r.end - r.start + 1)
+
+
+{-| A text as the box holds it: a text box keeps its line breaks as \\n, and any other
+value would differ from the box's own on every view and be set again (losing the
+selection).
+-}
+boxText : String -> String
+boxText raw =
+    if String.any (\ch -> ch == '\u{000D}') raw then
+        raw |> String.replace "\u{000D}\n" "\n" |> String.replace "\u{000D}" "\n"
+
+    else
+        raw
+
+
+{-| Put the text of the range in the box just before a copy or a cut (see `viewProxy`):
+propagation is stopped, so Elm draws the box at once, before the browser copies. It sends
+nothing without a range (the box already holds the cell), for a range over `copyLimit`
+(the `copy` event refuses it) or when the box already holds the range.
+-}
+clipping : Env msg -> Decoder { message : msg, stopPropagation : Bool, preventDefault : Bool }
+clipping env =
+    case ( env.range, env.state.clip ) of
+        ( Just r, Nothing ) ->
+            if rangeSize r > copyLimit then
+                Decode.fail "too many cells to copy"
+
+            else
+                Decode.lazy (\_ -> Decode.succeed { message = env.toMsg (Copying (boxText (env.rangeText r))), stopPropagation = True, preventDefault = False })
+
+        _ ->
+            Decode.fail "the box holds what a copy takes"
+
+
+{-| The `input` event of the clipboard box: a paste is written into the cells; a text
+typed without a key the grid saw (`insertText`) starts editing; the `input` events of a
+composition are left alone (`compositionend` decides); anything else that changed the
+box is put back. A browser that gives no `inputType` pastes.
+-}
+proxyInput : Env msg -> Int -> Int -> (String -> msg) -> Decoder msg
+proxyInput env ri ci startWith =
+    Decode.map3 (\kind data composing -> { kind = kind, data = data, composing = composing })
+        (Decode.oneOf [ Decode.field "inputType" Decode.string, Decode.succeed "insertFromPaste" ])
+        (Decode.oneOf [ Decode.field "data" (Decode.nullable Decode.string) |> Decode.map (Maybe.withDefault ""), Decode.succeed "" ])
+        (Decode.oneOf [ Decode.field "isComposing" Decode.bool, Decode.succeed False ])
+        |> Decode.andThen
+            (\event ->
+                if event.composing || String.contains "Composition" event.kind then
+                    Decode.fail "a composition: compositionend starts the edit"
+
+                else if event.kind == "insertFromPaste" then
+                    Decode.at [ "target", "value" ] Decode.string
+                        |> Decode.map
+                            (\pasted ->
+                                case pasting env ri ci pasted of
+                                    Just writes ->
+                                        env.toMsg (Wrote Paste writes)
+
+                                    Nothing ->
+                                        env.toMsg Restored
+                            )
+
+                else if event.kind == "insertText" && event.data /= "" then
+                    Decode.succeed (startWith event.data)
+
+                else
+                    Decode.succeed (env.toMsg Restored)
+            )
 
 
 {-| Shift+click extends the range to the cell. The browser's own default (focus, and
@@ -2315,7 +2989,9 @@ target env r c =
         (\key column ->
             { row = key
             , column = column
-            , domId = cellDomId env.state.id key column
+
+            -- the focus goes to the clipboard box, which the view draws in the target cell
+            , domId = proxyDomId env.state.id
             , top = Maybe.map (\g -> { index = r, offset = Window.scrollToRow g env.state.scroll r }) env.geometry
             }
         )
@@ -2327,11 +3003,26 @@ target env r c =
 to; a key that would go nowhere is left to the browser) and the keys that start
 editing.
 -}
-cellKeys : Env msg -> Int -> Int -> String -> Bool -> { shown : String, own : String } -> Decoder ( msg, Bool )
+cellKeys : Env msg -> Int -> Int -> String -> Bool -> { shown : String, own : String } -> Decoder { message : msg, stopPropagation : Bool, preventDefault : Bool }
 cellKeys env ri ci key editable texts =
     -- The targets are worked out when a key is pressed, not on every view: a view
     -- of 10 000 rows draws each cell with this decoder.
-    Internal.keyEvent |> Decode.andThen (cellKey env ri ci key editable texts)
+    Internal.keyEvent
+        |> Decode.andThen
+            (\event ->
+                let
+                    otherKeys =
+                        cellKey env ri ci key editable texts event
+                            |> Decode.map (\( msg, prevent ) -> { message = msg, stopPropagation = False, preventDefault = prevent })
+                in
+                -- a copy or cut key on a range puts the range in the clipboard box first
+                -- (`clipping`); the browser then copies (its default is not prevented)
+                if List.member (keyName event) (List.map Just [ "Mod+c", "Mod+C", "Mod+x", "Mod+X", "Mod+Insert", "Shift+Delete" ]) then
+                    Decode.oneOf [ clipping env, otherKeys ]
+
+                else
+                    otherKeys
+            )
 
 
 cellKey : Env msg -> Int -> Int -> String -> Bool -> { shown : String, own : String } -> Internal.KeyEvent -> Decoder ( msg, Bool )
@@ -2410,6 +3101,8 @@ cellKey env ri ci key editable texts event =
                     Nothing
                 , start "Enter" texts.shown
                 , start "F2" texts.shown
+
+                -- on a range they empty the range (below)
                 , if env.range /= Nothing then
                     Nothing
 
@@ -2421,23 +3114,46 @@ cellKey env ri ci key editable texts event =
                   else
                     Nothing
                 ]
+
+        pressed =
+            keyName event
     in
-    case keyName event |> Maybe.andThen (\name -> lookup name bindings) of
+    case pressed |> Maybe.andThen (\n -> lookup n bindings) of
         Just msg ->
             Decode.succeed ( env.toMsg msg, True )
 
         Nothing ->
-            -- Mod+Z, Mod+Y and Mod+Shift+Z are always the grid's on a cell (never the browser's),
-            -- also when there is nothing to undo
-            if List.member (keyName event) [ Just "Mod+z", Just "Mod+Z" ] then
+            -- Delete and Backspace on a range empty it (its cells are worked out only when the
+            -- key comes); Mod+Z, Mod+Y and Mod+Shift+Z are always the grid's on a cell (never
+            -- the browser's), also when there is nothing to undo
+            if env.range /= Nothing && (pressed == Just "Delete" || pressed == Just "Backspace") then
+                Decode.succeed ( env.toMsg (Wrote Clear (clearing env ri ci)), True )
+
+            else if List.member pressed [ Just "Mod+z", Just "Mod+Z" ] then
                 Decode.succeed ( env.toMsg (Undid (hopFor env True)), True )
 
-            else if List.member (keyName event) [ Just "Mod+y", Just "Mod+Y", Just "Mod+Shift+z", Just "Mod+Shift+Z" ] then
+            else if List.member pressed [ Just "Mod+y", Just "Mod+Y", Just "Mod+Shift+z", Just "Mod+Shift+Z" ] then
                 Decode.succeed ( env.toMsg (Redid (hopFor env False)), True )
 
-            else if editable && String.length event.key == 1 && not ((event.ctrl || event.meta) && not event.alt) then
-                -- a printable key starts editing with that key as the text
-                Decode.succeed ( env.toMsg (Started WithKey { row = key, column = columnAt ci env, text = event.key, own = texts.own }), True )
+            else if event.alt && not (event.ctrl || event.meta) then
+                -- Alt alone is the browser's and the system's (Alt+ArrowLeft goes back, Alt+D
+                -- to the address bar). A character typed with Option on a Mac reaches the
+                -- clipboard box and starts editing from its `input` event (`proxyInput`).
+                Decode.fail "an Alt key the grid leaves alone"
+
+            else if String.length event.key == 1 && not ((event.ctrl || event.meta) && not event.alt) then
+                if editable then
+                    -- a printable key starts editing with that key as the text
+                    Decode.succeed ( env.toMsg (Started WithKey { row = key, column = columnAt ci env, text = event.key, own = texts.own }), True )
+
+                else
+                    -- the focus is in the clipboard box: no key may type into it
+                    Decode.succeed ( env.toMsg NoOp, True )
+
+            else if pressed /= Nothing && pressed /= Just "Shift+Delete" && List.member event.key [ "Enter", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown" ] then
+                -- a key that goes nowhere, or does nothing on a read-only cell: in the clipboard
+                -- box it would type or move the caret (and lose the selection a copy takes)
+                Decode.succeed ( env.toMsg NoOp, True )
 
             else
                 Decode.fail "a key the grid leaves alone"
@@ -2464,7 +3180,7 @@ hopFor env undoing =
                 env.state.future
 
         column step =
-            if step.wholeRow then
+            if step.scope == WholeRow then
                 List.indexedMap Tuple.pair columnList
                     |> List.filter (\( _, c ) -> typedText step.cell.row c step.typed /= typedText step.cell.row c env.state.typed)
                     |> List.head

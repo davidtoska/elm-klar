@@ -268,7 +268,7 @@ view playground settings _ model =
         [ Doc.configuredSection playground
             [ "DataGrid" ]
             "A price list"
-            "Edit a price, a stock count, a date or a status, and use Save. Hold Shift with an arrow key, or Shift+click a cell, to select a range; Mod+A selects every cell and Escape ends the range. Text that is not valid (an empty product, a stock of 1.5 or 200000) stays as typed and is listed below the grid."
+            "Edit a price, a stock count, a date or a status, and use Save. Hold Shift with an arrow key, or Shift+click a cell, to select a range; Mod+A selects every cell and Escape ends the range. Copy, cut and paste work with a spreadsheet: paste a block of cells copied from Excel or Google Sheets, or copy a range and paste it elsewhere in the grid. Delete empties a range, and Mod+Z undoes a paste. Text that is not valid (an empty product, a stock of 1.5 or 200000) stays as typed and is listed below the grid."
             [ Doc.configuredExample playground
                 [ "DataGrid" ]
                 { title = "Price list"
@@ -369,6 +369,7 @@ view playground settings _ model =
                 [ Text.paragraph "On a cell: the arrows move, Home and End go to the first and last cell of the row, Mod+Arrow to the edge of the grid, Mod+Home and Mod+End to the first and last cell, PageUp and PageDown ten rows."
                 , Text.paragraph "Enter or F2 (or a double click) edits the cell's text; a printable key starts with that key; Backspace starts with an empty text; Delete empties the cell at once. Read-only cells do not edit."
                 , Text.paragraph "Shift+Arrow extends a range of cells from the cell where it started, and so does Shift+click; Mod+A selects every cell. Escape, a plain arrow, a plain click or editing ends the range."
+                , Text.paragraph "Mod+C copies the range (or the cell) as tab-separated text, Mod+X cuts it (the editable cells are emptied), and Mod+V pastes from the focused cell or the top left cell of the range; one pasted value fills the range. Read-only cells and cells beyond the grid are skipped, and the status line says how many cells were pasted. Delete or Backspace on a range empties it. Each is one undo step (Mod+Z)."
                 , Text.paragraph "While editing: Enter keeps the text and moves down (Shift+Enter up), Tab keeps it and moves right (Shift+Tab left), Escape puts back the text the cell had when editing started. Leaving the text box with the pointer keeps the text."
                 ]
             ]

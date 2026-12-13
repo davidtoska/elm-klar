@@ -1,7 +1,8 @@
 // Klar.DataGrid in a real browser, with real key events (CDP): one Tab stop, the arrows,
 // editing (Enter, typing, Escape), a text that is not valid, a choice column with its
 // datalist, and a long (virtual) grid: Mod+End reaches the last row and keeps the cell in
-// view, and a focused cell survives scrolling its row out of the window.
+// view, and a focused cell survives scrolling its row out of the window. The focus is held by
+// the clipboard box (a hidden textarea) inside the focused cell: copy and paste go through it.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -30,12 +31,21 @@ const ctrl = 2;
 
 // The cell at a data row (1 is the first product) and a column (1 is the first column).
 const cell = (grid, row, column) => `document.querySelector('#${grid} [role=row][aria-rowindex="${row + 1}"] [role=gridcell][aria-colindex="${column}"]')`;
+// The focused cell: the active element, or the cell around the clipboard box that has the focus.
 const focused = b => b.evaluate(`(() => {
-  const e = document.activeElement;
+  const active = document.activeElement;
+  const e = active.classList.contains('klar-data-grid__clipboard') ? active.closest('[role=gridcell]') : active;
   const row = e.closest('[role=row]');
-  return { tag: e.tagName, id: e.id, role: e.getAttribute('role'), row: row && row.getAttribute('aria-rowindex'),
+  return { tag: active.tagName, id: e.id, role: e.getAttribute('role'), row: row && row.getAttribute('aria-rowindex'),
            column: e.getAttribute('aria-colindex'), text: (e.textContent || '').trim().slice(0, 40) };
 })()`);
+const status = grid => `document.querySelector('#${grid} .klar-data-grid__status').textContent`;
+// A key with an editing command, as the browser runs it for Ctrl+C, Ctrl+X and Ctrl+V.
+async function command(b, key, code, name) {
+  await b.send('Input.dispatchKeyEvent', { type: 'keyDown', key, modifiers: ctrl, windowsVirtualKeyCode: code, commands: [name] });
+  await b.send('Input.dispatchKeyEvent', { type: 'keyUp', key, modifiers: ctrl, windowsVirtualKeyCode: code });
+  await frames(b);
+}
 async function focusCell(b, grid, row, column) {
   await b.evaluate(`${cell(grid, row, column)}.focus()`);
   await frames(b);
@@ -73,8 +83,9 @@ test('the data grid in a real browser', { timeout: 240000 }, async t => {
     await press(b, 'Tab');
     const first = await focused(b);
     assert.equal(first.role, 'gridcell', `Tab lands on a cell: ${JSON.stringify(first)}`);
+    assert.equal(first.tag, 'TEXTAREA', 'the clipboard box in the cell has the focus');
     assert.equal(await b.evaluate('!!document.activeElement.closest("#price-list-grid")'), true, 'the cell is in the price grid');
-    assert.equal(await b.evaluate('document.querySelectorAll("#price-list-grid [role=gridcell][tabindex=\\"0\\"]").length'), 1, 'one Tab stop');
+    assert.equal(await b.evaluate('document.querySelectorAll("#price-list-grid [tabindex=\\"0\\"]").length'), 1, 'one Tab stop');
 
     await press(b, 'ArrowRight');
     const right = await focused(b);
@@ -161,7 +172,7 @@ test('the data grid in a real browser', { timeout: 240000 }, async t => {
     await b.wait('document.activeElement.closest("[role=row]")?.getAttribute("aria-rowindex") === "10001"', 'focus on the last row');
     await frames(b);
     const state = await b.evaluate(`(() => {
-      const e = document.activeElement;
+      const e = document.activeElement.closest('[role=gridcell]') || document.activeElement;
       const box = document.getElementById('long-grid-grid').getBoundingClientRect();
       const head = document.querySelector('#long-grid [role=columnheader]').getBoundingClientRect();
       const r = e.getBoundingClientRect();
@@ -189,7 +200,7 @@ test('the data grid in a real browser', { timeout: 240000 }, async t => {
     await frames(b);
     await frames(b);
     const state = await b.evaluate(`(() => ({
-      same: document.activeElement.id === ${JSON.stringify(before.id)},
+      same: document.activeElement.closest('[role=gridcell]')?.id === ${JSON.stringify(before.id)},
       connected: !!document.getElementById(${JSON.stringify(before.id)}),
       tag: document.activeElement.tagName,
       scrollTop: document.getElementById('long-grid-grid').scrollTop,
@@ -199,6 +210,64 @@ test('the data grid in a real browser', { timeout: 240000 }, async t => {
     assert.equal(state.connected, true, `the focused cell is still drawn: ${JSON.stringify(state)}`);
     assert.equal(state.same, true, `the cell still has focus: ${JSON.stringify(state)}`);
     assert.ok(state.rows < 80, `still only a window of rows: ${state.rows}`);
+  });
+
+  await t.test('h: copy a range, paste it elsewhere, undo the paste', async () => {
+    await open(b, base);
+    await focusCell(b, 'price-list-grid', 1, 2);
+    const names = await b.evaluate(`[1, 2, 3, 4].map(r => document.querySelector('#price-list-grid [role=row][aria-rowindex="' + (r + 1) + '"] [role=gridcell][aria-colindex="2"]').firstChild.textContent)`);
+    await press(b, 'ArrowDown', 8);
+    const box = await b.evaluate(`(() => { const t = document.activeElement; return { cls: t.className.trim(), value: t.value, label: t.getAttribute('aria-label'), start: t.selectionStart, end: t.selectionEnd }; })()`);
+    assert.equal(box.cls, 'klar-data-grid__clipboard', JSON.stringify(box));
+    // between copies the box holds only the focused cell (short for a screen reader, and the
+    // range is not formatted on every view); its name says how many cells are selected
+    assert.equal(box.value, names[1], 'the box holds the focused cell');
+    assert.match(box.label, /, 2 cells selected$/, JSON.stringify(box));
+    // What the copy takes is the box's selection when the copy event comes: the copy key
+    // puts the range there first, drawn at once (its handler stops propagation).
+    await b.evaluate(`window.__copied = null; document.addEventListener('copy', e => {
+      const t = e.target; window.__copied = t.value.slice(t.selectionStart, t.selectionEnd);
+    }, { capture: true, once: true })`);
+    await command(b, 'c', 67, 'copy');
+    assert.equal(await b.evaluate('window.__copied'), `${names[0]}\n${names[1]}`, 'the copy takes the range as rows of text');
+    assert.match(await b.evaluate(status('price-list-grid')), /Copied 2 cells/);
+    assert.equal(await b.evaluate('document.activeElement.value'), names[1], 'after the copy the box holds the focused cell again');
+    await press(b, 'Escape');
+    await press(b, 'ArrowDown');
+    await command(b, 'v', 86, 'paste');
+    const pasted = await b.evaluate(`[3, 4].map(r => document.querySelector('#price-list-grid [role=row][aria-rowindex="' + (r + 1) + '"] [role=gridcell][aria-colindex="2"]').firstChild.textContent)`);
+    assert.deepEqual(pasted, [names[0], names[1]], `rows 3 and 4 hold the copied names: ${JSON.stringify({ names, pasted })}`);
+    assert.match(await b.evaluate(status('price-list-grid')), /Pasted 2 cells/);
+    const after = await b.evaluate(`(() => { const t = document.activeElement; return { cls: t.className.trim(), value: t.value, start: t.selectionStart, end: t.selectionEnd }; })()`);
+    assert.equal(after.cls, 'klar-data-grid__clipboard', 'the box keeps the focus after the paste');
+    assert.equal(after.value, names[0], 'the box holds the cell again, not the pasted text');
+    assert.deepEqual([after.start, after.end], [0, after.value.length], 'and has it selected again');
+    await press(b, 'z', ctrl);
+    const undone = await b.evaluate(`[3, 4].map(r => document.querySelector('#price-list-grid [role=row][aria-rowindex="' + (r + 1) + '"] [role=gridcell][aria-colindex="2"]').firstChild.textContent)`);
+    assert.deepEqual(undone, [names[2], names[3]], 'one undo takes the whole paste back');
+  });
+
+  await t.test('i: a pasted block from a spreadsheet is checked like typed text', async () => {
+    await open(b, base);
+    await focusCell(b, 'price-list-grid', 1, 3);
+    // A stand-in for a paste from another application: the input event the browser sends.
+    // A spreadsheet ends its rows with \r\n, but a textarea keeps line breaks as \n (setting
+    // `value` turns \r\n into \n), so the grid reads '12.50\tabc\n' here; the \r\n of a real
+    // paste is read by Klar.Internal.Tsv and covered by the elm-test paste tests.
+    await b.evaluate(`(() => {
+      const t = document.activeElement;
+      t.value = '12.50\tabc\r\n';
+      t.dispatchEvent(new InputEvent('input', { inputType: 'insertFromPaste', bubbles: true }));
+    })()`);
+    await frames(b);
+    const state = await b.evaluate(`(() => {
+      const price = ${cell('price-list-grid', 1, 3)};
+      const stock = ${cell('price-list-grid', 1, 4)};
+      return { price: price.firstChild.textContent, priceChanged: price.classList.contains('klar-data-grid__cell--changed'),
+               stock: stock.firstChild.textContent, invalid: stock.getAttribute('aria-invalid'), focus: document.activeElement.className.trim() };
+    })()`);
+    assert.deepEqual(state, { price: '12.50', priceChanged: true, stock: 'abc', invalid: 'true', focus: 'klar-data-grid__clipboard' }, JSON.stringify(state));
+    assert.match(await b.evaluate(status('price-list-grid')), /Pasted 2 cells/);
   });
 
   await t.test('g: no console errors', async () => {

@@ -209,6 +209,24 @@ expectMove row column key ctrl target =
         |> Expect.equal (Ok (Just target))
 
 
+{-| A key the grid takes (the browser must not type it into the clipboard box or move its
+caret) but that changes nothing.
+-}
+expectInert : String -> String -> String -> Expect.Expectation
+expectInert row column key =
+    press row column key False start |> Expect.equal (Ok start)
+
+
+{-| The Tab stop is the clipboard box inside this cell.
+-}
+hasStop : String -> Query.Single msg -> Expect.Expectation
+hasStop domId html =
+    html
+        |> Query.find [ S.id domId ]
+        |> Query.find [ S.class "klar-data-grid__clipboard" ]
+        |> Query.has [ S.tag "textarea", S.attribute (Attr.tabindex 0) ]
+
+
 expectNoKey : String -> String -> String -> Expect.Expectation
 expectNoKey row column key =
     view start
@@ -223,6 +241,7 @@ suite : Test
 suite =
     describe "Klar.DataGrid"
         [ undoSuite
+        , clipboardSuite
         , describe "ARIA"
             [ test "the grid has its role, name and counts (the header row is row 1)" <|
                 \_ ->
@@ -246,7 +265,8 @@ suite =
                         , \_ -> html |> Query.findAll [ S.attribute (Attr.attribute "role" "row") ] |> Query.count (Expect.equal 26)
                         , \_ -> html |> Query.find [ S.id (cell "p2" "unit") ] |> Query.has [ S.attribute (Attr.attribute "aria-colindex" "3"), S.text "box" ]
                         , \_ -> html |> Query.find [ S.id (cell "p2" "sku") ] |> Query.has [ S.attribute (Attr.attribute "aria-readonly" "true") ]
-                        , \_ -> html |> Query.findAll [ S.attribute (Attr.attribute "aria-readonly" "true") ] |> Query.count (Expect.equal 25)
+                        , -- the 25 SKU cells and the clipboard box inside the first one
+                          \_ -> html |> Query.findAll [ S.attribute (Attr.attribute "aria-readonly" "true") ] |> Query.count (Expect.equal 26)
                         , \_ -> html |> Query.findAll [ S.attribute (Attr.attribute "aria-rowindex" "3") ] |> Query.count (Expect.equal 1)
                         ]
                         ()
@@ -262,15 +282,18 @@ suite =
                         |> Query.has [ S.text "box" ]
             ]
         , describe "one Tab stop"
-            [ test "exactly one cell is in the Tab order, the first" <|
+            [ test "exactly one element is in the Tab order: the clipboard box in the first cell" <|
                 \_ ->
-                    view start
-                        |> Query.fromHtml
-                        |> Query.findAll [ S.attribute (Attr.attribute "role" "gridcell"), S.attribute (Attr.tabindex 0) ]
-                        |> Expect.all
-                            [ Query.count (Expect.equal 1)
-                            , Query.first >> Query.has [ S.id (cell "p1" "sku") ]
-                            ]
+                    let
+                        html =
+                            view start |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.findAll [ S.attribute (Attr.tabindex 0) ] |> Query.count (Expect.equal 1)
+                        , \_ -> html |> Query.findAll [ S.tag "textarea", S.attribute (Attr.tabindex 0) ] |> Query.count (Expect.equal 1)
+                        , \_ -> hasStop (cell "p1" "sku") html
+                        ]
+                        ()
             , test "a cell that gets focus becomes the stop" <|
                 \_ ->
                     view start
@@ -279,7 +302,7 @@ suite =
                         |> Event.simulate Event.focus
                         |> Event.toResult
                         |> Result.map (\msg -> Tuple.first (Grid.update msg start))
-                        |> Result.map (\state -> view state |> Query.fromHtml |> Query.find [ S.id (cell "p3" "name") ] |> Query.has [ S.attribute (Attr.tabindex 0) ])
+                        |> Result.map (\state -> view state |> Query.fromHtml |> hasStop (cell "p3" "name"))
                         |> Result.withDefault (Expect.fail "no focus message")
             , test "a stop whose row is gone goes back to the first cell" <|
                 \_ ->
@@ -288,8 +311,7 @@ suite =
                             (\state ->
                                 Grid.view identity (attributes (List.drop 2 products)) state
                                     |> Query.fromHtml
-                                    |> Query.find [ S.id (cell "p3" "sku") ]
-                                    |> Query.has [ S.attribute (Attr.tabindex 0) ]
+                                    |> hasStop (cell "p3" "sku")
                             )
                         |> Result.withDefault (Expect.fail "no move")
             , test "the stop follows its row when the rows are sorted the other way" <|
@@ -299,8 +321,7 @@ suite =
                             (\state ->
                                 Grid.view identity (attributes (List.reverse products)) state
                                     |> Query.fromHtml
-                                    |> Query.find [ S.id (cell "p2" "sku") ]
-                                    |> Query.has [ S.attribute (Attr.tabindex 0) ]
+                                    |> hasStop (cell "p2" "sku")
                             )
                         |> Result.withDefault (Expect.fail "no move")
             ]
@@ -331,15 +352,23 @@ suite =
                         , \_ -> expectMove "p5" "name" "PageUp" False ( "p1", "name" )
                         ]
                         ()
-            , test "a key that goes nowhere is left to the browser" <|
+            , test "a key that goes nowhere changes nothing (it may not move the caret of the clipboard box)" <|
                 \_ ->
                     Expect.all
-                        [ \_ -> expectNoKey "p1" "sku" "ArrowUp"
-                        , \_ -> expectNoKey "p1" "sku" "ArrowLeft"
-                        , \_ -> expectNoKey "p25" "unit" "ArrowDown"
-                        , \_ -> expectNoKey "p25" "unit" "ArrowRight"
-                        , \_ -> expectNoKey "p1" "sku" "Home"
-                        , \_ -> expectNoKey "p3" "name" "Tab"
+                        [ \_ -> expectInert "p1" "sku" "ArrowUp"
+                        , \_ -> expectInert "p1" "sku" "ArrowLeft"
+                        , \_ -> expectInert "p25" "unit" "ArrowDown"
+                        , \_ -> expectInert "p25" "unit" "ArrowRight"
+                        , \_ -> expectInert "p1" "sku" "Home"
+                        ]
+                        ()
+            , test "Tab and the clipboard keys are left to the browser" <|
+                \_ ->
+                    Expect.all
+                        [ \_ -> expectNoKey "p3" "name" "Tab"
+                        , \_ -> press "p3" "name" "c" True start |> Result.map (always ()) |> Expect.err
+                        , \_ -> press "p3" "name" "v" True start |> Result.map (always ()) |> Expect.err
+                        , \_ -> press "p3" "name" "x" True start |> Result.map (always ()) |> Expect.err
                         ]
                         ()
             ]
@@ -372,9 +401,9 @@ suite =
                         , \_ -> pressWith { shift = True, mod = True } "p5" "name" "ArrowDown" start |> expectSelection (Just ( ( "p5", "name" ), ( "p25", "name" ) ))
                         ]
                         ()
-            , test "Shift+Arrow where the focus cannot go is left to the browser" <|
+            , test "Shift+Arrow where the focus cannot go changes nothing" <|
                 \_ ->
-                    shiftPress "p1" "sku" "ArrowUp" start |> Expect.err
+                    shiftPress "p1" "sku" "ArrowUp" start |> Expect.equal (Ok start)
             , test "a plain arrow collapses the range and moves one cell" <|
                 \_ ->
                     shiftPress "p1" "name" "ArrowDown" start
@@ -480,16 +509,16 @@ suite =
                                     |> Query.count (Expect.equal 0)
                             )
                         |> Result.withDefault (Expect.fail "no move")
-            , test "Delete and Backspace do nothing while a range exists (left for clearing the range)" <|
+            , test "Delete and Backspace on a range empty its cells and start no edit" <|
                 \_ ->
                     let
                         ranged =
                             shiftPress "p1" "name" "ArrowDown" start
                     in
                     Expect.all
-                        [ \_ -> ranged |> Result.andThen (press "p2" "name" "Delete" False) |> Result.map (always ()) |> Expect.err
-                        , \_ -> ranged |> Result.andThen (press "p2" "name" "Backspace" False) |> Result.map (always ()) |> Expect.err
-                        , \_ -> press "p2" "name" "Delete" False start |> Result.map (always ()) |> Expect.ok
+                        [ \_ -> ranged |> Result.andThen (press "p2" "name" "Delete" False) |> Result.map typedNames |> Expect.equal (Ok [ ( "p1", "" ), ( "p2", "" ) ])
+                        , \_ -> ranged |> Result.andThen (press "p2" "name" "Backspace" False) |> Result.map (\state -> ( typedNames state, Grid.editing Ids.string state )) |> Expect.equal (Ok ( [ ( "p1", "" ), ( "p2", "" ) ], Nothing ))
+                        , \_ -> ranged |> Result.andThen (press "p2" "name" "Delete" False) |> expectSelection (Just ( ( "p1", "name" ), ( "p2", "name" ) ))
                         ]
                         ()
             , test "Shift+Arrow with a stale anchor (its row is gone) starts a new range from the cell" <|
@@ -558,8 +587,8 @@ suite =
                     press "p2" "name" "Delete" False start
                         |> Result.map (\state -> ( Grid.editing Ids.string state, Grid.changes (attributes products) state |> List.map (\c -> ( c.id, c.after.name )) ))
                         |> Expect.equal (Ok ( Nothing, [ ( "p2", "" ) ] ))
-            , test "Delete on a read-only cell does nothing" <|
-                \_ -> expectNoKey "p2" "sku" "Delete"
+            , test "Delete and Backspace on a read-only cell do nothing" <|
+                \_ -> Expect.all [ \_ -> expectInert "p2" "sku" "Delete", \_ -> expectInert "p2" "sku" "Backspace" ] ()
             , test "Backspace and Enter empty the cell" <|
                 \_ ->
                     press "p2" "name" "Backspace" False start
@@ -697,7 +726,7 @@ suite =
                         |> Expect.equal (Ok ( True, 1 ))
             , test "a read-only cell does not start editing" <|
                 \_ ->
-                    Expect.all [ \_ -> expectNoKey "p2" "sku" "Enter", \_ -> expectNoKey "p2" "sku" "x" ] ()
+                    Expect.all [ \_ -> expectInert "p2" "sku" "Enter", \_ -> expectInert "p2" "sku" "x", \_ -> expectInert "p2" "sku" " " ] ()
             , test "typed text and Enter: the row is a change, the focus moves down" <|
                 \_ ->
                     edit "p2" "name" "Crate" "Enter" False
@@ -956,7 +985,7 @@ suite =
                             (\state ->
                                 Expect.all
                                     [ \_ -> focusedOf state |> Expect.equal (Just ( "p10000", "unit" ))
-                                    , \_ -> bigHtml state |> Query.find [ S.id (bigCell "p10000" "unit") ] |> Query.has [ S.attribute (Attr.tabindex 0) ]
+                                    , \_ -> bigHtml state |> hasStop (bigCell "p10000" "unit")
                                     ]
                                     ()
                             )
@@ -974,7 +1003,7 @@ suite =
                         |> Result.map
                             (\state ->
                                 Expect.all
-                                    [ \_ -> bigHtml state |> Query.find [ S.id (bigCell "p1" "name") ] |> Query.has [ S.attribute (Attr.tabindex 0) ]
+                                    [ \_ -> bigHtml state |> hasStop (bigCell "p1" "name")
                                     , \_ -> bigHtml state |> Query.has [ S.id (bigCell "p1001" "name") ]
                                     , \_ -> bigHtml state |> Query.hasNot [ S.id (bigCell "p500" "name") ]
                                     ]
@@ -1597,3 +1626,503 @@ zaEdit row column value state =
     applyWith (namedAttributes zaColumns) (cell row column) (keyDown "Enter" False) state
         |> Result.andThen (applyWith (namedAttributes zaColumns) (input row column) (Event.input value))
         |> Result.andThen (applyWith (namedAttributes zaColumns) (input row column) (keyDown "Enter" False))
+
+
+
+-- CLIPBOARD
+
+
+{-| Send an event to the clipboard box (the hidden text box in the focused cell) and apply
+the message.
+-}
+onClipboard : List (Grid.Attribute String Product Grid.Msg) -> ( String, Encode.Value ) -> Grid.State String -> Result String (Grid.State String)
+onClipboard attrs event state =
+    Grid.view identity attrs state
+        |> Query.fromHtml
+        |> Query.find [ S.class "klar-data-grid__clipboard" ]
+        |> Event.simulate event
+        |> Event.toResult
+        |> Result.map (\msg -> Tuple.first (Grid.update msg state))
+
+
+{-| The `input` event the browser sends after a paste into the box: the box then holds
+the pasted text (all of the box's text was selected, so the paste replaced it).
+-}
+pasteEvent : String -> ( String, Encode.Value )
+pasteEvent text =
+    Event.custom "input"
+        (Encode.object
+            [ ( "inputType", Encode.string "insertFromPaste" )
+            , ( "target", Encode.object [ ( "value", Encode.string text ) ] )
+            ]
+        )
+
+
+paste : String -> Grid.State String -> Result String (Grid.State String)
+paste text =
+    onClipboard (attributes products) (pasteEvent text)
+
+
+focusedAt : String -> String -> Result String (Grid.State String)
+focusedAt row column =
+    focusOn row column start
+
+
+{-| A range of four cells, Product and Unit of p1 and p2, with the focus on p2's unit.
+-}
+inRange : Result String (Grid.State String)
+inRange =
+    focusedAt "p1" "name"
+        |> Result.andThen (shiftPress "p1" "name" "ArrowDown")
+        |> Result.andThen (shiftPress "p2" "name" "ArrowRight")
+
+
+{-| An `input` event of the clipboard box that is not a paste.
+-}
+inputEvent : String -> String -> ( String, Encode.Value )
+inputEvent kind data =
+    Event.custom "input"
+        (Encode.object
+            [ ( "inputType", Encode.string kind )
+            , ( "data", Encode.string data )
+            , ( "isComposing", Encode.bool False )
+            , ( "target", Encode.object [ ( "value", Encode.string data ) ] )
+            ]
+        )
+
+
+editingOf : Grid.State String -> Maybe ( String, String )
+editingOf state =
+    Grid.editing Ids.string state |> Maybe.map (\e -> ( e.row, e.column ))
+
+
+altKey : String -> ( String, Encode.Value )
+altKey key =
+    Event.custom "keydown" (Encode.object [ ( "key", Encode.string key ), ( "ctrlKey", Encode.bool False ), ( "metaKey", Encode.bool False ), ( "shiftKey", Encode.bool False ), ( "altKey", Encode.bool True ) ])
+
+
+{-| The rows that changed, with their name and unit.
+-}
+changedRows : Grid.State String -> List ( String, String, String )
+changedRows state =
+    Grid.changes (attributes products) state |> List.map (\c -> ( c.id, c.after.name, c.after.unit ))
+
+
+says : String -> Result String (Grid.State String) -> Expect.Expectation
+says words result =
+    case result of
+        Ok state ->
+            view state |> Query.fromHtml |> Query.find [ S.class "klar-data-grid__status" ] |> Query.has [ S.text words ]
+
+        Err problem ->
+            Expect.fail problem
+
+
+clipboardSuite : Test
+clipboardSuite =
+    describe "clipboard"
+        [ test "the clipboard box is in the focused cell, named by its column" <|
+            \_ ->
+                focusedAt "p2" "name"
+                    |> Result.map
+                        (\state ->
+                            view state
+                                |> Query.fromHtml
+                                |> Query.find [ S.id (cell "p2" "name") ]
+                                |> Query.find [ S.class "klar-data-grid__clipboard" ]
+                                |> Query.has [ S.attribute (Attr.attribute "aria-label" "Product"), S.attribute (Attr.value "Product 2") ]
+                        )
+                    |> Result.withDefault (Expect.fail "no focus")
+        , test "a focused read-only cell has a clipboard box too, said to be read-only" <|
+            \_ ->
+                view start
+                    |> Query.fromHtml
+                    |> Query.find [ S.class "klar-data-grid__clipboard" ]
+                    |> Query.has [ S.attribute (Attr.attribute "aria-readonly" "true"), S.attribute (Attr.value "p1") ]
+        , test "no clipboard box while the cell is being edited" <|
+            \_ ->
+                press "p2" "name" "Enter" False start
+                    |> Result.map (\state -> view state |> Query.fromHtml |> Query.findAll [ S.class "klar-data-grid__clipboard" ] |> Query.count (Expect.equal 0))
+                    |> Result.withDefault (Expect.fail "no edit")
+        , test "with a range the box holds the focused cell's text and is named with the number of cells" <|
+            \_ ->
+                inRange
+                    |> Result.map
+                        (\state ->
+                            view state
+                                |> Query.fromHtml
+                                |> Query.find [ S.id (cell "p2" "unit") ]
+                                |> Query.find [ S.class "klar-data-grid__clipboard" ]
+                                |> Query.has [ S.attribute (Attr.value "box"), S.attribute (Attr.attribute "aria-label" "Unit, 4 cells selected") ]
+                        )
+                    |> Result.withDefault (Expect.fail "no range")
+        , test "the name says the number of cells in Norwegian" <|
+            \_ ->
+                inRange
+                    |> Result.map
+                        (\state ->
+                            Grid.view identity (Grid.settings (Settings.withLocale Locale.nb Settings.default) :: attributes products) state
+                                |> Query.fromHtml
+                                |> Query.find [ S.class "klar-data-grid__clipboard" ]
+                                |> Query.has [ S.attribute (Attr.attribute "aria-label" "Unit, 4 celler valgt") ]
+                        )
+                    |> Result.withDefault (Expect.fail "no range")
+        , test "a copy key on a range puts the range in the box as tab-separated text, drawn at once" <|
+            \_ ->
+                let
+                    copyKey =
+                        Event.custom "keydown" (Encode.object [ ( "key", Encode.string "c" ), ( "ctrlKey", Encode.bool True ), ( "metaKey", Encode.bool False ), ( "shiftKey", Encode.bool False ), ( "altKey", Encode.bool False ) ])
+                in
+                inRange
+                    |> Result.map
+                        (\state ->
+                            Expect.all
+                                [ \_ ->
+                                    -- propagation stopped: virtual-dom draws the view before the browser copies
+                                    view state |> Query.fromHtml |> Query.find [ S.id (cell "p2" "unit") ] |> Event.simulate copyKey |> Event.expectStopPropagation
+                                , \_ ->
+                                    view state |> Query.fromHtml |> Query.find [ S.id (cell "p2" "unit") ] |> Event.simulate copyKey |> Event.expectNotPreventDefault
+                                , \_ ->
+                                    mod "p2" "unit" "c" state
+                                        |> Result.map (\copying -> view copying |> Query.fromHtml |> Query.find [ S.class "klar-data-grid__clipboard" ] |> Query.has [ S.attribute (Attr.value "Product 1\tbox\nProduct 2\tbox") ])
+                                        |> Result.withDefault (Expect.fail "no copy key")
+                                , \_ ->
+                                    -- the copy that follows takes the range out of the box again
+                                    mod "p2" "unit" "c" state
+                                        |> Result.andThen (onClipboard (attributes products) (Event.custom "copy" (Encode.object [])))
+                                        |> Result.map (\copied -> view copied |> Query.fromHtml |> Query.find [ S.class "klar-data-grid__clipboard" ] |> Query.has [ S.attribute (Attr.value "box") ])
+                                        |> Result.withDefault (Expect.fail "no copy")
+                                , \_ ->
+                                    -- the Edit menu: beforecopy does the same
+                                    onClipboard (attributes products) (Event.custom "beforecopy" (Encode.object [])) state
+                                        |> Result.map (\copying -> view copying |> Query.fromHtml |> Query.find [ S.class "klar-data-grid__clipboard" ] |> Query.has [ S.attribute (Attr.value "Product 1\tbox\nProduct 2\tbox") ])
+                                        |> Result.withDefault (Expect.fail "no beforecopy")
+                                ]
+                                ()
+                        )
+                    |> Result.withDefault (Expect.fail "no range")
+        , test "without a range beforecopy sends nothing (the box already holds the cell)" <|
+            \_ ->
+                focusedAt "p2" "name"
+                    |> Result.andThen (onClipboard (attributes products) (Event.custom "beforecopy" (Encode.object [])))
+                    |> Result.map (always ())
+                    |> Expect.err
+        , test "a range of more than 100000 cells is not copied, and the status line says so" <|
+            \_ ->
+                let
+                    huge =
+                        Grid.virtual :: attributes (List.map (\i -> { sku = "p" ++ String.fromInt i, name = "n", unit = "u" }) (List.range 1 34000))
+
+                    copyEvent =
+                        Event.custom "copy" (Encode.object [])
+
+                    selectedAll =
+                        Grid.view identity huge start
+                            |> Query.fromHtml
+                            |> Query.find [ S.id (cell "p1" "name") ]
+                            |> Event.simulate (Event.custom "keydown" (Encode.object [ ( "key", Encode.string "a" ), ( "ctrlKey", Encode.bool True ), ( "metaKey", Encode.bool False ), ( "shiftKey", Encode.bool False ), ( "altKey", Encode.bool False ) ]))
+                            |> Event.toResult
+                            |> Result.map (\msg -> Tuple.first (Grid.update msg start))
+                in
+                selectedAll
+                    |> Result.map
+                        (\state ->
+                            Expect.all
+                                [ \_ -> Grid.view identity huge state |> Query.fromHtml |> Query.find [ S.class "klar-data-grid__clipboard" ] |> Event.simulate copyEvent |> Event.expectPreventDefault
+                                , \_ ->
+                                    onClipboard huge copyEvent state
+                                        |> Result.map (\refused -> Grid.view identity huge refused |> Query.fromHtml |> Query.find [ S.class "klar-data-grid__status" ] |> Query.has [ S.text "Nothing copied: 102000 cells are more than the limit of 100000." ])
+                                        |> Result.withDefault (Expect.fail "no copy")
+                                ]
+                                ()
+                        )
+                    |> Result.withDefault (Expect.fail "no range")
+        , test "the box holds typed text as it is shown" <|
+            \_ ->
+                typedAndCommitted "p2" "Crate"
+                    |> Result.andThen (press "p3" "name" "ArrowUp" False)
+                    |> Result.map (\state -> view state |> Query.fromHtml |> Query.find [ S.class "klar-data-grid__clipboard" ] |> Query.has [ S.attribute (Attr.value "Crate") ])
+                    |> Result.withDefault (Expect.fail "no edit")
+        , test "a paste writes a block of cells from the focused cell, to the right and down" <|
+            \_ ->
+                focusedAt "p2" "name"
+                    |> Result.andThen (paste "Crate\tkg\u{000D}\nPallet\tl\u{000D}\n")
+                    |> Result.map changedRows
+                    |> Expect.equal (Ok [ ( "p2", "Crate", "kg" ), ( "p3", "Pallet", "l" ) ])
+        , test "a paste starts at the top left cell of a range" <|
+            \_ ->
+                focusedAt "p3" "unit"
+                    |> Result.andThen (shiftPress "p3" "unit" "ArrowUp")
+                    |> Result.andThen (shiftPress "p2" "unit" "ArrowLeft")
+                    |> Result.andThen (paste "A\tB")
+                    |> Result.map changedRows
+                    |> Expect.equal (Ok [ ( "p2", "A", "B" ) ])
+        , test "one value pasted on a range fills the range" <|
+            \_ ->
+                focusedAt "p1" "name"
+                    |> Result.andThen (shiftPress "p1" "name" "ArrowDown")
+                    |> Result.andThen (shiftPress "p2" "name" "ArrowRight")
+                    |> Result.andThen (paste "x\n")
+                    |> Result.map changedRows
+                    |> Expect.equal (Ok [ ( "p1", "x", "x" ), ( "p2", "x", "x" ) ])
+        , test "read-only cells and cells beyond the grid are skipped, not shifted, and counted" <|
+            \_ ->
+                let
+                    pasted =
+                        focusedAt "p24" "sku"
+                            |> Result.andThen (paste "a\tb\tc\td\na2\tb2\tc2\td2\na3\tb3\tc3\td3")
+                in
+                Expect.all
+                    [ \_ -> pasted |> Result.map changedRows |> Expect.equal (Ok [ ( "p24", "b", "c" ), ( "p25", "b2", "c2" ) ])
+                    , \_ -> pasted |> says "Pasted 4 of 12 cells."
+                    ]
+                    ()
+        , test "a whole paste says how many cells" <|
+            \_ ->
+                focusedAt "p2" "name" |> Result.andThen (paste "a\tb") |> says "Pasted 2 cells."
+        , test "a pasted value is checked like a typed one, and kept as pasted" <|
+            \_ ->
+                let
+                    apply domId event state =
+                        lineHtml Locale.en state
+                            |> Query.find [ S.id domId ]
+                            |> Event.simulate event
+                            |> Event.toResult
+                            |> Result.map (\msg -> Tuple.first (Grid.update msg state))
+                in
+                Ok (Grid.init "lines")
+                    |> Result.andThen (apply (lineCell "l1" "price") Event.focus)
+                    |> Result.andThen
+                        (\state ->
+                            lineHtml Locale.en state
+                                |> Query.find [ S.class "klar-data-grid__clipboard" ]
+                                |> Event.simulate (pasteEvent "abc\t2.5")
+                                |> Event.toResult
+                                |> Result.map (\msg -> Tuple.first (Grid.update msg state))
+                        )
+                    |> Result.map
+                        (\state ->
+                            ( Grid.problems (lineAttributes Locale.en) state |> List.map (\p -> ( p.id, p.column, p.typed ))
+                            , Grid.canSave (lineAttributes Locale.en) state
+                            , problemTexts Locale.en state |> List.drop 1
+                            )
+                        )
+                    |> Expect.equal (Ok ( [ ( "l1", "price", "abc" ), ( "l1", "qty", "2.5" ) ], False, [ "Must be a whole number" ] ))
+        , test "a pasted text equal to the row's own leaves nothing typed and no step" <|
+            \_ ->
+                focusedAt "p2" "name"
+                    |> Result.andThen (paste "Product 2\u{000D}\n")
+                    |> Result.map (\state -> ( changedRows state, Grid.canUndo state ))
+                    |> Expect.equal (Ok ( [], False ))
+        , test "a paste is one undo step, and its undo is announced" <|
+            \_ ->
+                let
+                    undone =
+                        focusedAt "p2" "name"
+                            |> Result.andThen (paste "a\tb\nc\td")
+                            |> Result.andThen (mod "p2" "name" "z")
+                in
+                Expect.all
+                    [ \_ -> undone |> Result.map (\state -> ( changedRows state, Grid.canUndo state, Grid.canRedo state )) |> Expect.equal (Ok ( [], False, True ))
+                    , \_ -> undone |> says "Undone: paste of 4 cells."
+                    , \_ -> undone |> Result.andThen (mod "p2" "name" "y") |> Result.map changedRows |> Expect.equal (Ok [ ( "p2", "a", "b" ), ( "p3", "c", "d" ) ])
+                    ]
+                    ()
+        , test "an input that is neither a paste nor text is put back, not written" <|
+            \_ ->
+                focusedAt "p2" "name"
+                    |> Result.andThen (onClipboard (attributes products) (inputEvent "deleteContentBackward" ""))
+                    |> Result.map (\state -> ( changedRows state, Grid.canUndo state, editingOf state ))
+                    |> Expect.equal (Ok ( [], False, Nothing ))
+        , test "the input events of a composition are left alone (putting the box back would break it)" <|
+            \_ ->
+                Expect.all
+                    [ \_ -> focusedAt "p2" "name" |> Result.andThen (onClipboard (attributes products) (inputEvent "insertCompositionText" "´")) |> Result.map (always ()) |> Expect.err
+                    , \_ ->
+                        focusedAt "p2" "name"
+                            |> Result.andThen
+                                (onClipboard (attributes products)
+                                    (Event.custom "input" (Encode.object [ ( "inputType", Encode.string "insertText" ), ( "data", Encode.string "k" ), ( "isComposing", Encode.bool True ) ]))
+                                )
+                            |> Result.map (always ())
+                            |> Expect.err
+                    ]
+                    ()
+        , test "a finished composition (a dead key, an input method) starts editing with its text" <|
+            \_ ->
+                focusedAt "p2" "name"
+                    |> Result.andThen (onClipboard (attributes products) (Event.custom "compositionend" (Encode.object [ ( "data", Encode.string "é" ) ])))
+                    |> Result.map (\state -> ( editingOf state, view state |> Query.fromHtml |> Query.findAll [ S.id (input "p2" "name"), S.attribute (Attr.value "é") ] |> Query.count (Expect.equal 1) ))
+                    |> Result.map (\( editing, hasText ) -> Expect.all [ \_ -> editing |> Expect.equal (Just ( "p2", "name" )), \_ -> hasText ] ())
+                    |> Result.withDefault (Expect.fail "no composition")
+        , test "text inserted without a key the grid saw (Option+key, Unidentified) starts editing with it" <|
+            \_ ->
+                focusedAt "p2" "name"
+                    |> Result.andThen (onClipboard (attributes products) (inputEvent "insertText" "ø"))
+                    |> Result.map (\state -> ( editingOf state, view state |> Query.fromHtml |> Query.findAll [ S.id (input "p2" "name"), S.attribute (Attr.value "ø") ] |> Query.count (Expect.equal 1) ))
+                    |> Result.map (\( editing, hasText ) -> Expect.all [ \_ -> editing |> Expect.equal (Just ( "p2", "name" )), \_ -> hasText ] ())
+                    |> Result.withDefault (Expect.fail "no text")
+        , test "text inserted on a read-only cell is put back" <|
+            \_ ->
+                Expect.all
+                    [ \_ -> focusedAt "p2" "sku" |> Result.andThen (onClipboard (attributes products) (inputEvent "insertText" "x")) |> Result.map (\state -> ( editingOf state, changedRows state )) |> Expect.equal (Ok ( Nothing, [] ))
+                    , \_ -> focusedAt "p2" "sku" |> Result.andThen (onClipboard (attributes products) (Event.custom "compositionend" (Encode.object [ ( "data", Encode.string "é" ) ]))) |> Result.map (\state -> ( editingOf state, changedRows state )) |> Expect.equal (Ok ( Nothing, [] ))
+                    ]
+                    ()
+        , test "keys with Alt alone are left to the browser (Alt+ArrowLeft goes back)" <|
+            \_ ->
+                let
+                    altOn row column key =
+                        view start |> Query.fromHtml |> Query.find [ S.id (cell row column) ] |> Event.simulate (altKey key) |> Event.toResult |> Result.map (always ())
+                in
+                Expect.all
+                    [ \_ -> altOn "p2" "name" "ArrowLeft" |> Expect.err
+                    , \_ -> altOn "p2" "name" "ArrowRight" |> Expect.err
+                    , \_ -> altOn "p2" "sku" "ArrowLeft" |> Expect.err
+                    , \_ -> altOn "p2" "sku" "d" |> Expect.err
+                    , \_ -> altOn "p2" "name" "d" |> Expect.err
+                    ]
+                    ()
+        , test "when nothing could change, the status line says the cells are read-only" <|
+            \_ ->
+                let
+                    skuRange =
+                        focusedAt "p1" "sku" |> Result.andThen (shiftPress "p1" "sku" "ArrowDown")
+                in
+                Expect.all
+                    [ \_ -> focusedAt "p2" "sku" |> Result.andThen (paste "x") |> says "Nothing changed: the cell is read-only."
+                    , \_ -> skuRange |> Result.andThen (paste "x\ny") |> says "Nothing changed: the cells are read-only."
+                    , \_ -> skuRange |> Result.andThen (press "p2" "sku" "Delete" False) |> says "Nothing changed: the cells are read-only."
+                    , \_ -> skuRange |> Result.andThen (onClipboard (attributes products) (Event.custom "cut" (Encode.object []))) |> says "Copied 2 cells. Nothing changed: the cells are read-only."
+                    , \_ ->
+                        focusedAt "p2" "sku"
+                            |> Result.andThen (onClipboard (Grid.settings (Settings.withLocale Locale.nb Settings.default) :: attributes products) (pasteEvent "x"))
+                            |> Result.map (\state -> Grid.view identity (Grid.settings (Settings.withLocale Locale.nb Settings.default) :: attributes products) state |> Query.fromHtml |> Query.find [ S.class "klar-data-grid__status" ] |> Query.has [ S.text "Ingenting ble endret: cellen er skrivebeskyttet." ])
+                            |> Result.withDefault (Expect.fail "no paste")
+                    ]
+                    ()
+        , test "a pasted cell with line breaks (quoted by a spreadsheet) becomes one line" <|
+            \_ ->
+                focusedAt "p2" "name"
+                    |> Result.andThen (paste "\"Crate\nlarge\"\t\"k\u{000D}\ng\"\n")
+                    |> Result.map changedRows
+                    |> Expect.equal (Ok [ ( "p2", "Crate large", "k g" ) ])
+        , test "the focused cell's text, changed mark and problem are read once, from the clipboard box" <|
+            \_ ->
+                let
+                    apply domId event state =
+                        lineHtml Locale.en state
+                            |> Query.find [ S.id domId ]
+                            |> Event.simulate event
+                            |> Event.toResult
+                            |> Result.map (\msg -> Tuple.first (Grid.update msg state))
+
+                    problemId =
+                        lineCell "l1" "price" ++ "_-_problem"
+                in
+                lineEdit Locale.en "l1" "price" "abc"
+                    |> Result.andThen (apply (lineCell "l1" "price") Event.focus)
+                    |> Result.map
+                        (\state ->
+                            let
+                                html =
+                                    lineHtml Locale.en state |> Query.find [ S.id (lineCell "l1" "price") ]
+                            in
+                            Expect.all
+                                [ \_ -> lineHtml Locale.en state |> Query.findAll [ S.attribute (Attr.attribute "aria-invalid" "true") ] |> Query.each (Query.has [ S.class "klar-data-grid__clipboard" ])
+                                , \_ -> lineHtml Locale.en state |> Query.findAll [ S.attribute (Attr.attribute "aria-invalid" "true") ] |> Query.count (Expect.equal 1)
+                                , \_ -> html |> Query.find [ S.class "klar-data-grid__clipboard" ] |> Query.has [ S.attribute (Attr.attribute "aria-describedby" (lineCell "l1" "price" ++ "_-_changed " ++ problemId)) ]
+                                , \_ -> html |> Query.find [ S.class "klar-data-grid__clipboard" ] |> Query.has [ S.attribute (Attr.attribute "aria-invalid" "true"), S.attribute (Attr.value "abc") ]
+                                , \_ -> html |> Query.find [ S.class "klar-sr-only" ] |> Query.has [ S.attribute (Attr.attribute "aria-hidden" "true") ]
+                                , \_ -> html |> Query.findAll [ S.tag "span", S.attribute (Attr.attribute "aria-hidden" "true"), S.containing [ S.text "abc" ] ] |> Query.count (Expect.atLeast 1)
+                                ]
+                                ()
+                        )
+                    |> Result.withDefault (Expect.fail "no edit")
+        , test "an empty paste writes nothing" <|
+            \_ ->
+                focusedAt "p2" "name"
+                    |> Result.andThen (paste "")
+                    |> Result.map (\state -> ( changedRows state, Grid.canUndo state ))
+                    |> Expect.equal (Ok ( [], False ))
+        , test "copy says how many cells were copied" <|
+            \_ ->
+                focusedAt "p1" "name"
+                    |> Result.andThen (shiftPress "p1" "name" "ArrowDown")
+                    |> Result.andThen (shiftPress "p2" "name" "ArrowRight")
+                    |> Result.andThen (onClipboard (attributes products) (Event.custom "copy" (Encode.object [])))
+                    |> says "Copied 4 cells."
+        , test "cut empties the editable cells of the range as one step" <|
+            \_ ->
+                let
+                    cut =
+                        focusedAt "p1" "sku"
+                            |> Result.andThen (shiftPress "p1" "sku" "ArrowRight")
+                            |> Result.andThen (shiftPress "p1" "name" "ArrowDown")
+                            |> Result.andThen (onClipboard (attributes products) (Event.custom "cut" (Encode.object [])))
+                in
+                Expect.all
+                    [ \_ -> cut |> Result.map changedRows |> Expect.equal (Ok [ ( "p1", "", "box" ), ( "p2", "", "box" ) ])
+                    , \_ -> cut |> says "Copied 4 cells, emptied 2."
+                    , \_ -> cut |> Result.andThen (mod "p2" "name" "z") |> Result.map changedRows |> Expect.equal (Ok [])
+                    ]
+                    ()
+        , test "cut of a single editable cell" <|
+            \_ ->
+                focusedAt "p2" "unit"
+                    |> Result.andThen (onClipboard (attributes products) (Event.custom "cut" (Encode.object [])))
+                    |> Expect.all
+                        [ Result.map changedRows >> Expect.equal (Ok [ ( "p2", "Product 2", "" ) ])
+                        , says "Cut 1 cell."
+                        ]
+        , test "emptying a range is one undo step and says how many cells" <|
+            \_ ->
+                let
+                    emptied =
+                        focusedAt "p1" "sku"
+                            |> Result.andThen (shiftPress "p1" "sku" "ArrowRight")
+                            |> Result.andThen (shiftPress "p1" "name" "ArrowDown")
+                            |> Result.andThen (press "p2" "name" "Delete" False)
+                in
+                Expect.all
+                    [ \_ -> emptied |> says "Emptied 2 of 4 cells."
+                    , \_ -> emptied |> Result.andThen (mod "p2" "name" "z") |> Result.map (\state -> ( changedRows state, Grid.canUndo state )) |> Expect.equal (Ok ( [], False ))
+                    , \_ -> emptied |> Result.andThen (mod "p2" "name" "z") |> says "Undone: emptying of 2 cells."
+                    ]
+                    ()
+        , test "the announcements are in Norwegian" <|
+            \_ ->
+                let
+                    attrs =
+                        Grid.settings (Settings.withLocale Locale.nb Settings.default) :: attributes products
+
+                    nbView state =
+                        Grid.view identity attrs state |> Query.fromHtml |> Query.find [ S.class "klar-data-grid__status" ]
+                in
+                Expect.all
+                    [ \_ ->
+                        focusedAt "p2" "name"
+                            |> Result.andThen (onClipboard attrs (pasteEvent "a\tb"))
+                            |> Result.map (nbView >> Query.has [ S.text "Limte inn 2 celler." ])
+                            |> Result.withDefault (Expect.fail "no paste")
+                    , \_ ->
+                        focusedAt "p2" "name"
+                            |> Result.andThen (onClipboard attrs (Event.custom "copy" (Encode.object [])))
+                            |> Result.map (nbView >> Query.has [ S.text "Kopierte 1 celle." ])
+                            |> Result.withDefault (Expect.fail "no copy")
+                    ]
+                    ()
+        , test "a paste in a virtual grid writes the rows below the window too" <|
+            \_ ->
+                bigApply (bigCell "p1" "name") Event.focus start
+                    |> Result.andThen
+                        (\state ->
+                            bigHtml state
+                                |> Query.find [ S.class "klar-data-grid__clipboard" ]
+                                |> Event.simulate (pasteEvent (String.join "\n" (List.repeat 100 "n")))
+                                |> Event.toResult
+                                |> Result.map (\msg -> Tuple.first (Grid.update msg state))
+                        )
+                    |> Result.map (\state -> Grid.changes (Grid.virtual :: attributes bigProducts) state |> List.length)
+                    |> Expect.equal (Ok 100)
+        ]
