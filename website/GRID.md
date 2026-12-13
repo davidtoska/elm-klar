@@ -1,6 +1,8 @@
 # Klar.Grid: design
 
-Status: design for the first slices, nothing built yet (December 2026). This is the
+Status: slice 1 built as the unexposed module `Klar.DataGrid` (December 2026). It is
+named DataGrid, not Grid, because `Klar.Layout` already uses "grid" (and the class
+`klar-grid`) for its responsive layout grid; the name below is the provisional one. This is the
 "write the design first" step that ROADMAP asks for before a grid is implemented.
 
 ## What it is for

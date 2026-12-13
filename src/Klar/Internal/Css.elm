@@ -14,6 +14,7 @@ import Klar.Internal.Css.Budget as Budget
 import Klar.Internal.Css.CodeQuantity as CodeQuantity
 import Klar.Internal.Css.Comments as Comments
 import Klar.Internal.Css.Core as Core
+import Klar.Internal.Css.DataGrid as DataGrid
 import Klar.Internal.Css.DateTime as DateTime
 import Klar.Internal.Css.Density as Density
 import Klar.Internal.Css.Display as Display
@@ -52,6 +53,7 @@ css =
         , Select.css
         , DateTime.css
         , Table.css
+        , DataGrid.css
         , Budget.css
         , Navigation.css
         , Display.css
