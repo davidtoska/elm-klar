@@ -623,8 +623,9 @@ dot : Date.Date -> Theme.Tone -> String -> Marker
 ```
 
 A colored dot on a day. The `Tone` sets the color (see
-[Klar.Theme](Klar.Theme.md)); at most three dots are drawn on one day, and the
-texts of all of them are in its tooltip and spoken label. The text is read out
+[Klar.Theme](Klar.Theme.md)); a day draws up to three dots, or two dots and a
+small "+" when it has more, and the texts of all of them are in its tooltip and
+spoken label. The text is read out
 by screen readers after the date, so say what the dot means. The same text on
 one day several times is said once with how many there are ("Order due (3)").
 

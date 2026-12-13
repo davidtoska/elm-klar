@@ -282,7 +282,7 @@ its text, so a revert never takes the focus away from someone typing.
 
 The state keeps the last 100 steps of typed text. A committed edit (Enter, Tab, leaving
 the text box with a changed text), Delete on a cell, a paste, a cut, emptying a range,
-a fill (Mod+D, Mod+R) and `revertRow` are one step each;
+a fill (Mod+D, Mod+R or a drag of the fill handle) and `revertRow` are one step each;
 Escape and an edit that ends with the text it began with are none. Mod+Z on a cell undoes,
 Mod+Y or Mod+Shift+Z redoes, and the focus goes to the cell that changed; the grid's status
 line says "Undone: Price of Hammer" (the row is named by its first column). In the text box of a cell being edited the keys are the
@@ -870,7 +870,16 @@ Mod+D fills down: the top row of the range is written into the rows below it, an
 range of one row (or a cell alone) takes the row above; Mod+R fills right the same way
 from the left column. The text written is what the source cells show, checked as typed
 (a paste's rules: read-only cells are skipped and counted), as one undo step, and the
-status line says "Filled 6 cells". Read-only cells do not edit: Enter, F2, a printable key,
+status line says "Filled 6 cells". The fill handle is their pointer form: a small square
+drawn in the corner of the range (or of the focused cell) while the grid has the focus,
+the box has an editable cell and no cell is being edited. Dragging it down, up, left or
+right (one way only, the one the pointer moved further) outlines the cells it will fill;
+letting go fills them by repeating the range's values (a range of two rows fills a, b,
+a, b ...), with the same rules and status line as the keys, and the range then covers
+the range and the filled cells. Escape during the drag cancels it, and so does a button
+let go outside the grid (seen when the pointer next enters a cell) or the focus leaving
+the grid. It works with a finger or a pen too (the handle does not scroll the page). The handle is hidden from assistive
+technology and is no Tab stop: Mod+D and Mod+R are the way from the keyboard. Read-only cells do not edit: Enter, F2, a printable key,
 Backspace or Delete on one leaves it as it is and the status line says "SKU is read-only"
 (the column's header). A key that goes nowhere does nothing. Keys with Alt alone are left
 to the browser (Alt+ArrowLeft goes back). Text that comes without a plain key (a dead key
