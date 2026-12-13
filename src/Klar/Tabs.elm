@@ -105,6 +105,7 @@ import Html.Events as Events
 import Klar.Format as Format
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
+import Klar.Internal.Roving as Roving
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
 
@@ -456,7 +457,7 @@ view toMsg attributes (State state) =
                         , Internal.attrMaybe (Attr.attribute "aria-label") config.ariaLabel
                         , Internal.attrIf config.vertical (Attr.attribute "aria-orientation" "vertical")
                         ]
-                        (List.map (viewTab toMsg config state.id (List.map Tuple.first enabled) enabled activeIndex) indexed)
+                        (List.map (viewTab toMsg config state.id indexed activeIndex) indexed)
                     ]
                 ]
     in
@@ -498,41 +499,40 @@ view toMsg attributes (State state) =
         strip
 
 
-viewTab : (Msg key -> msg) -> Config key msg -> String -> List Int -> List ( Int, Tab key msg ) -> Maybe Int -> ( Int, Tab key msg ) -> Html msg
-viewTab toMsg config id enabledIndexes enabled activeIndex ( index, Tab data ) =
+viewTab : (Msg key -> msg) -> Config key msg -> String -> List ( Int, Tab key msg ) -> Maybe Int -> ( Int, Tab key msg ) -> Html msg
+viewTab toMsg config id allTabs activeIndex ( index, Tab data ) =
     let
         isActive =
             activeIndex == Just index
 
-        move ( target, Tab targetData ) =
-            if config.manual then
-                toMsg (FocusOnly target)
+        group =
+            { ids = List.map Tuple.first allTabs
+            , current = activeIndex
+            , disabled = \i -> List.any (\( other, Tab t ) -> other == i && t.disabled) allTabs
+            , axis =
+                if config.vertical then
+                    Roving.Vertical
 
-            else
-                toMsg (Move targetData.key target)
-
-        neighbour offset =
-            case indexOf index enabledIndexes of
-                Just position ->
-                    enabled |> List.drop (modBy (List.length enabled) (position + offset)) |> List.head
-
-                Nothing ->
-                    Nothing
-
-        ( previousKey, nextKey ) =
-            if config.vertical then
-                ( "ArrowUp", "ArrowDown" )
-
-            else
-                ( "ArrowLeft", "ArrowRight" )
+                else
+                    Roving.Horizontal
+            , wrap = True
+            }
 
         keys =
-            List.filterMap identity
-                [ neighbour 1 |> Maybe.map (\target -> ( nextKey, move target ))
-                , neighbour -1 |> Maybe.map (\target -> ( previousKey, move target ))
-                , List.head enabled |> Maybe.map (\target -> ( "Home", move target ))
-                , List.head (List.reverse enabled) |> Maybe.map (\target -> ( "End", move target ))
-                ]
+            Roving.keys group
+                (\target ->
+                    case List.drop target allTabs |> List.head of
+                        Just ( _, Tab targetData ) ->
+                            if config.manual then
+                                toMsg (FocusOnly target)
+
+                            else
+                                toMsg (Move targetData.key target)
+
+                        Nothing ->
+                            toMsg Noop
+                )
+                index
     in
     Html.button
         [ Internal.cls
@@ -561,13 +561,7 @@ viewTab toMsg config id enabledIndexes enabled activeIndex ( index, Tab data ) =
         , Internal.attrIf (isActive && data.panel /= Nothing) (Attr.attribute "aria-controls" (panelId id index))
 
         -- the one tab in the Tab order: the active one, also in manual mode
-        , Attr.tabindex
-            (if isActive then
-                0
-
-             else
-                -1
-            )
+        , Attr.tabindex (Roving.tabIndex group index)
         , Attr.disabled data.disabled
         , Internal.attrMaybe Attr.title data.title
         , if data.disabled then
@@ -587,12 +581,3 @@ viewTab toMsg config id enabledIndexes enabled activeIndex ( index, Tab data ) =
             (\n -> Html.span [ Internal.cls [ "klar-tabs__count", "klar-tabular" ] ] [ Html.text (Format.int config.locale n) ])
             data.count
         ]
-
-
-indexOf : Int -> List Int -> Maybe Int
-indexOf target list =
-    list
-        |> List.indexedMap Tuple.pair
-        |> List.filter (\( _, value ) -> value == target)
-        |> List.head
-        |> Maybe.map Tuple.first
