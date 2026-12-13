@@ -1649,8 +1649,7 @@ viewDay ctx year month day =
                 Dict.get (Date.toEpochDay day) ctx.marks |> Maybe.withDefault []
 
             labels =
-                marks
-                    |> List.filterMap (\(Marker _ _ text) -> Internal.nonEmpty text)
+                markTexts marks
 
             tooltip =
                 String.join "\n" labels
@@ -1846,6 +1845,58 @@ viewDay ctx year month day =
                     Html.text ""
                 ]
             ]
+
+
+{-| The texts of the marks of one day, for its spoken label and its tooltip, in
+the order they were given. The same text given several times is said once with
+how many there are ("Order due (3)"), so a backend that sends one mark per
+order does not make the label a long repetition. A `count` without a text says
+its number, as the day shows it; a `dot` without a text says nothing.
+-}
+markTexts : List Marker -> List String
+markTexts marks =
+    let
+        texts =
+            List.filterMap
+                (\(Marker _ kind text) ->
+                    case ( Internal.nonEmpty text, kind ) of
+                        ( Just given, _ ) ->
+                            Just given
+
+                        ( Nothing, Count n ) ->
+                            Just (String.fromInt n)
+
+                        ( Nothing, Dot _ ) ->
+                            Nothing
+                )
+                marks
+
+        times text =
+            List.length (List.filter ((==) text) texts)
+
+        firsts =
+            List.foldl
+                (\text seen ->
+                    if List.member text seen then
+                        seen
+
+                    else
+                        text :: seen
+                )
+                []
+                texts
+                |> List.reverse
+    in
+    List.map
+        (\text ->
+            case times text of
+                1 ->
+                    text
+
+                n ->
+                    text ++ " (" ++ String.fromInt n ++ ")"
+        )
+        firsts
 
 
 {-| The spoken label of a day, such as "Tuesday 20 October 2026".
