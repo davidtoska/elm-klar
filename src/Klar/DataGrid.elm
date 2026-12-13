@@ -93,7 +93,7 @@ copy, cut and paste reach the grid (see Clipboard below).
 
 The state keeps the last 100 steps of typed text. A committed edit (Enter, Tab, leaving
 the text box with a changed text), Delete on a cell, a paste, a cut, emptying a range,
-a fill (Mod+D, Mod+R) and `revertRow` are one step each;
+a fill (Mod+D, Mod+R or a drag of the fill handle) and `revertRow` are one step each;
 Escape and an edit that ends with the text it began with are none. Mod+Z on a cell undoes,
 Mod+Y or Mod+Shift+Z redoes, and the focus goes to the cell that changed; the grid's status
 line says "Undone: Price of Hammer" (the row is named by its first column). In the text box of a cell being edited the keys are the
@@ -243,7 +243,16 @@ Mod+D fills down: the top row of the range is written into the rows below it, an
 range of one row (or a cell alone) takes the row above; Mod+R fills right the same way
 from the left column. The text written is what the source cells show, checked as typed
 (a paste's rules: read-only cells are skipped and counted), as one undo step, and the
-status line says "Filled 6 cells". Read-only cells do not edit: Enter, F2, a printable key,
+status line says "Filled 6 cells". The fill handle is their pointer form: a small square
+drawn in the corner of the range (or of the focused cell) while the grid has the focus,
+the box has an editable cell and no cell is being edited. Dragging it down, up, left or
+right (one way only, the one the pointer moved further) outlines the cells it will fill;
+letting go fills them by repeating the range's values (a range of two rows fills a, b,
+a, b ...), with the same rules and status line as the keys, and the range then covers
+the range and the filled cells. Escape during the drag cancels it, and so does a button
+let go outside the grid (seen when the pointer next enters a cell) or the focus leaving
+the grid. It works with a finger or a pen too (the handle does not scroll the page). The handle is hidden from assistive
+technology and is no Tab stop: Mod+D and Mod+R are the way from the keyboard. Read-only cells do not edit: Enter, F2, a printable key,
 Backspace or Delete on one leaves it as it is and the status line says "SKU is read-only"
 (the column's header). A key that goes nowhere does nothing. Keys with Alt alone are left
 to the browser (Alt+ArrowLeft goes back). Text that comes without a plain key (a dead key
@@ -352,6 +361,10 @@ type alias StateData =
 
     -- a touch pointer pressed the cell that already had the focus: its click starts editing
     , tap : Maybe Cell
+
+    -- a drag of the fill handle: the cell the pointer is over (Nothing: no fill drag); the
+    -- source is the range (or the focused cell), the cells filled are worked out by the view
+    , fill : Maybe Cell
     , typed : Dict String (Dict String String)
     , editing : Maybe Editing
 
@@ -432,6 +445,16 @@ type alias Writes =
     }
 
 
+{-| A fill-handle drag let go: the cells it writes (as Mod+D and Mod+R do) and the range
+that follows it, the source and the filled cells together (its corners; the focus stays).
+-}
+type alias Filling =
+    { writes : Writes
+    , anchor : Cell
+    , corner : Cell
+    }
+
+
 {-| Where a key's undo goes: the first step whose row is still in the grid (the steps
 before it are dropped) and the cell to focus, as any other move.
 -}
@@ -474,6 +497,9 @@ type Msg
     | Cycled Target
     | Pressed { drag : Maybe Cell, tap : Maybe Cell }
     | Released
+    | FillPressed Cell
+    | FillOver Cell
+    | Filled (Maybe Filling)
     | Scrolled Float
     | Started Start { row : String, column : String, text : String, own : String }
     | Typed String
@@ -515,7 +541,7 @@ type alias Target =
 -}
 init : String -> State id
 init id =
-    State { id = id, cell = Nothing, anchor = Nothing, corner = Nothing, drag = Nothing, tap = Nothing, typed = Dict.empty, editing = Nothing, past = [], future = [], said = Nothing, scroll = 0, rounds = 0, clip = Nothing }
+    State { id = id, cell = Nothing, anchor = Nothing, corner = Nothing, drag = Nothing, tap = Nothing, fill = Nothing, typed = Dict.empty, editing = Nothing, past = [], future = [], said = Nothing, scroll = 0, rounds = 0, clip = Nothing }
 
 
 {-| Keep the focused cell and the typed text, and move the focus where a key asked.
@@ -586,7 +612,7 @@ update msg (State state) =
             -- Escape ends the range and a drag going on (or the next cell entered would
             -- make the range again); a plain click's `Collapsed` comes after its own press
             -- and keeps the drag that press began
-            ( State { s | anchor = Nothing, drag = Nothing }, Cmd.none )
+            ( State { s | anchor = Nothing, drag = Nothing, fill = Nothing }, Cmd.none )
 
         Stretched far ->
             -- Shift+Arrow while Tab or Enter has put the focus inside the range: the far
@@ -618,10 +644,36 @@ update msg (State state) =
             )
 
         Pressed press ->
-            ( State { s | drag = press.drag, tap = press.tap }, Cmd.none )
+            -- a new press (or a touch that became a scroll) ends a fill drag too
+            ( State { s | drag = press.drag, tap = press.tap, fill = Nothing }, Cmd.none )
 
         Released ->
             ( State { s | drag = Nothing }, Cmd.none )
+
+        FillPressed at ->
+            -- the status line keeps what it said until the fill is done
+            ( State { s | fill = Just at, drag = Nothing, tap = Nothing }, Cmd.none )
+
+        FillOver over ->
+            case s.fill of
+                Just _ ->
+                    ( State { s | fill = Just over }, Cmd.none )
+
+                Nothing ->
+                    ( State s, Cmd.none )
+
+        Filled result ->
+            -- the drag let go (`Just`: the cells it fills) or cancelled (Escape: `Nothing`)
+            case ( s.fill, s.editing, result ) of
+                ( Just _, Nothing, Just f ) ->
+                    let
+                        done =
+                            writeBlock Fill f.writes { s | fill = Nothing }
+                    in
+                    ( State { done | anchor = Just f.anchor, corner = Just f.corner }, Cmd.none )
+
+                _ ->
+                    ( State { s | fill = Nothing }, Cmd.none )
 
         Scrolled top ->
             ( State { s | scroll = max 0 top }, Cmd.none )
@@ -716,16 +768,7 @@ update msg (State state) =
                     ( State s, Cmd.none )
 
                 Nothing ->
-                    let
-                        next =
-                            List.foldl (\c acc -> setTyped c.row c.column c.text acc) s.typed writes.cells
-
-                        recorded =
-                            record (Cells how writes.done) writes.at.row writes.at.column s.typed next { s | rounds = s.rounds + 1 }
-                    in
-                    ( State { recorded | said = Just { what = SaidWrite how { done = writes.done, total = writes.total }, flip = nextFlip s } }
-                    , Cmd.none
-                    )
+                    ( State (writeBlock how writes s), Cmd.none )
 
         Copying rangeText ->
             ( State { s | clip = Just rangeText, rounds = s.rounds + 1 }, Cmd.none )
@@ -744,6 +787,21 @@ update msg (State state) =
 
         NoOp ->
             ( State s, Cmd.none )
+
+
+{-| A block of cells written at once (a paste, a cut, a range emptied, a fill), as one
+undo step, and the status line says how many.
+-}
+writeBlock : Write -> Writes -> StateData -> StateData
+writeBlock how writes s =
+    let
+        next =
+            List.foldl (\c acc -> setTyped c.row c.column c.text acc) s.typed writes.cells
+
+        recorded =
+            record (Cells how writes.done) writes.at.row writes.at.column s.typed next { s | rounds = s.rounds + 1 }
+    in
+    { recorded | said = Just { what = SaidWrite how { done = writes.done, total = writes.total }, flip = nextFlip s } }
 
 
 {-| Every other announcement ends differently, so the same words are read again.
@@ -2215,7 +2273,12 @@ view toMsg attributes (State s) =
                 Nothing ->
                     { first = 0, end = rowCount, before = 0, after = 0 }
 
+        -- the cells a fill drag going on would fill, worked out once per view (none
+        -- without a fill drag)
         env =
+            { unfilled | fill = Maybe.andThen (fillPlan unfilled) s.fill }
+
+        unfilled =
             { toMsg = toMsg
             , state = s
             , keys = Array.fromList keys
@@ -2232,6 +2295,7 @@ view toMsg attributes (State s) =
             , range = selected
             , ownAt = ownAt
             , rangeText = rangeTsv config s
+            , fill = Nothing
             }
 
         selected =
@@ -2826,20 +2890,48 @@ viewTable env config rows layout rowCount colCount =
 
               else
                 ""
-            , if s.drag /= Nothing then
+            , if s.drag /= Nothing || s.fill /= Nothing then
                 "klar-data-grid__table--dragging"
+
+              else
+                ""
+            , if s.fill /= Nothing then
+                "klar-data-grid__table--filling"
 
               else
                 ""
             ]
 
         -- a drag ends where the button is let go (outside the grid: at the next cell the
-        -- pointer enters, which sees no button held)
+        -- pointer enters, which sees no button held); a fill drag fills there (a touch's
+        -- `pointerup` comes from the handle, which holds the pointer, and bubbles here)
         -- (always attached: a fast click lets go before the view that follows the press)
-        , Event.on "pointerup" (Decode.succeed (env.toMsg Released))
+        , Event.on "pointerup"
+            (if s.fill /= Nothing then
+                Decode.lazy (\_ -> Decode.succeed (fillRelease env))
+
+             else
+                Decode.succeed (env.toMsg Released)
+            )
 
         -- a touch that became a scroll sends no click: its tap mark goes too
         , Event.on "pointercancel" (Decode.succeed (env.toMsg (Pressed { drag = Nothing, tap = Nothing })))
+
+        -- the focus leaving the grid ends a drag or a fill drag going on (a button let go
+        -- outside the grid is never heard; no cell entered later may then select or fill)
+        , Internal.attrIf (s.drag /= Nothing || s.fill /= Nothing)
+            (Event.on "focusout"
+                (Decode.oneOf [ Decode.at [ "relatedTarget", "id" ] Decode.string, Decode.succeed "" ]
+                    |> Decode.andThen
+                        (\next ->
+                            if String.startsWith (s.id ++ "_-_") next then
+                                Decode.fail "the focus stays in the grid"
+
+                            else
+                                Decode.succeed (env.toMsg (Pressed { drag = Nothing, tap = Nothing }))
+                        )
+                )
+            )
         , Internal.attrIf config.virtual (Event.on "scroll" (Decode.map (env.toMsg << Scrolled) (Decode.at [ "target", "scrollTop" ] Decode.float)))
         , Attr.id (gridDomId s.id)
         , Attr.attribute "role" "grid"
@@ -3226,6 +3318,294 @@ filling env down ri ci =
             Nothing
 
 
+{-| What a drag of the fill handle to the cell `over` would fill: the cells beyond the
+source box (the range, else the focused cell) toward the pointer, along one axis only, the
+one it moved further along (rows on a tie), as far as the pointer's row (column). Nothing
+while the pointer is inside the source box.
+-}
+fillPlan : Env msg -> Cell -> Maybe { source : Range, box : Range }
+fillPlan env over =
+    Maybe.map2 Tuple.pair (fillSource env) (positionOf env over)
+        |> Maybe.andThen
+            (\( r, ( tr, tc ) ) ->
+                let
+                    down =
+                        if tr > r.bottom then
+                            tr - r.bottom
+
+                        else if tr < r.top then
+                            r.top - tr
+
+                        else
+                            0
+
+                    across =
+                        if tc > r.end then
+                            tc - r.end
+
+                        else if tc < r.start then
+                            r.start - tc
+
+                        else
+                            0
+                in
+                if down == 0 && across == 0 then
+                    Nothing
+
+                else if down >= across then
+                    Just
+                        { source = r
+                        , box =
+                            if tr > r.bottom then
+                                { r | top = r.bottom + 1, bottom = tr }
+
+                            else
+                                { r | top = tr, bottom = r.top - 1 }
+                        }
+
+                else
+                    Just
+                        { source = r
+                        , box =
+                            if tc > r.end then
+                                { r | start = r.end + 1, end = tc }
+
+                            else
+                                { r | start = tc, end = r.start - 1 }
+                        }
+            )
+
+
+{-| The box a fill drag fills from: the range, else the focused cell.
+-}
+fillSource : Env msg -> Maybe Range
+fillSource env =
+    case env.range of
+        Just r ->
+            Just r
+
+        Nothing ->
+            env.stop
+                |> Maybe.andThen (\( row, column ) -> positionOf env { row = row, column = column })
+                |> Maybe.map (\( r, c ) -> { top = r, bottom = r, start = c, end = c })
+
+
+{-| A fill drag let go: the source box's text repeated over the cells the drag reached
+(a source of two rows fills down a, b, a, b ...; up, the row above the source takes its
+last row), each the text the source cell shows, checked as typed. As a keyboard fill:
+read-only cells are skipped and counted, one undo step. The range becomes the source and
+the filled cells together. Worked out only when the pointer is let go, from the cell it
+is let go on where the event knows it (`fillReleaseAt`), so a release in the same frame as
+the last move fills to where the pointer is, not to the cell of the last view.
+-}
+fillRelease : Env msg -> msg
+fillRelease env =
+    fillWith env env.fill
+
+
+{-| A fill drag let go over this cell.
+-}
+fillReleaseAt : Env msg -> Cell -> msg
+fillReleaseAt env over =
+    fillWith env (fillPlan env over)
+
+
+fillWith : Env msg -> Maybe { source : Range, box : Range } -> msg
+fillWith env plan =
+    env.toMsg
+        (Filled
+            (plan
+                |> Maybe.map
+                    (\{ source, box } ->
+                        let
+                            height =
+                                source.bottom - source.top + 1
+
+                            width =
+                                source.end - source.start + 1
+
+                            cells =
+                                List.concatMap
+                                    (\r ->
+                                        List.map
+                                            (\c -> ( ( r, c ), shownAt env (source.top + modBy height (r - source.top)) (source.start + modBy width (c - source.start)) ))
+                                            (List.range box.start box.end)
+                                    )
+                                    (List.range box.top box.bottom)
+
+                            cellAt r c =
+                                { row = Array.get r env.keys |> Maybe.withDefault "", column = columnAt c env }
+                        in
+                        { writes = writesOf env ( box.top, box.start ) cells
+                        , anchor = cellAt (min source.top box.top) (min source.start box.start)
+                        , corner = cellAt (max source.bottom box.bottom) (max source.end box.end)
+                        }
+                    )
+            )
+        )
+
+
+{-| The pointer of a fill drag entered a cell (a mouse; see `fillMove` for a touch): the
+fill reaches it. With no button held (it was let go outside the grid, where the grid
+cannot hear it) the drag is cancelled, as Escape does: nothing is filled.
+-}
+fillOver : Env msg -> Int -> Int -> Decoder msg
+fillOver env ri ci =
+    Decode.oneOf [ Decode.field "buttons" Decode.int, Decode.succeed 1 ]
+        |> Decode.map
+            (\buttons ->
+                if modBy 2 buttons == 1 then
+                    env.toMsg (FillOver { row = Array.get ri env.keys |> Maybe.withDefault "", column = columnAt ci env })
+
+                else
+                    env.toMsg (Filled Nothing)
+            )
+
+
+{-| A `pointermove` of a fill drag on the handle itself: the fill reaches the cell under
+the pointer (`fillCell`). A move inside the same cell sends nothing.
+-}
+fillMove : Env msg -> Int -> Int -> Decoder msg
+fillMove env ri ci =
+    fillCell env ri ci
+        |> Decode.andThen
+            (\over ->
+                -- a move inside the same cell changes nothing: no message, no view
+                if env.state.fill == Just over then
+                    Decode.fail "the fill reaches this cell already"
+
+                else
+                    Decode.succeed (env.toMsg (FillOver over))
+            )
+
+
+{-| The cell under the pointer of an event on the handle. A touch (or a pen) holds the
+pointer on the element it pressed (implicit pointer capture), so no other cell hears it:
+the cell is worked out from the handle's own geometry, read from the event. `offsetX` and
+`offsetY` are the pointer's place from the handle's corner, the handle's and its cell's
+`offsetLeft` and `offsetTop` place it in its row, and the row's cells (`children`) give
+each column's left edge and width. The rows are taken to be of equal height (true of a
+`virtual` grid, whose rows are exactly `rowPx`, and of one-line rows elsewhere): the row
+pitch is the distance from the handle's row to the next (or the previous) row, border
+included, else the row's own height. A mouse over the handle reaches the handle's own
+cell, inside the source: nothing is filled.
+-}
+fillCell : Env msg -> Int -> Int -> Decoder Cell
+fillCell env ri ci =
+    let
+        measure path =
+            Decode.at path Decode.float
+
+        rowPath =
+            [ "target", "parentElement", "parentElement" ]
+
+        columnEdge i =
+            Decode.map2 (\left w -> { left = left, width = w })
+                (measure (rowPath ++ [ "children", String.fromInt i, "offsetLeft" ]))
+                (measure (rowPath ++ [ "children", String.fromInt i, "offsetWidth" ]))
+
+        edges =
+            List.foldr (Decode.map2 (::)) (Decode.succeed []) (List.map columnEdge (List.range 0 env.lastCol))
+
+        place =
+            Decode.map5 (\x y handleLeft handleTop cellLeft -> { x = cellLeft + handleLeft + x, y = handleTop + y })
+                (measure [ "offsetX" ])
+                (measure [ "offsetY" ])
+                (measure [ "target", "offsetLeft" ])
+                (measure [ "target", "offsetTop" ])
+                (measure [ "target", "parentElement", "offsetLeft" ])
+
+        pitchTo sibling =
+            Decode.map2 (\other own -> abs (other - own))
+                (measure (rowPath ++ [ sibling, "offsetTop" ]))
+                (measure (rowPath ++ [ "offsetTop" ]))
+                |> Decode.andThen
+                    (\pitch ->
+                        if pitch > 0 then
+                            Decode.succeed pitch
+
+                        else
+                            Decode.fail "no distance between the rows"
+                    )
+
+        rowPitch =
+            Decode.oneOf [ pitchTo "nextElementSibling", pitchTo "previousElementSibling", measure (rowPath ++ [ "offsetHeight" ]) ]
+    in
+    Decode.map3
+        (\at rowHeight columnEdges ->
+            let
+                r =
+                    clamp 0 env.lastRow (ri + floor (at.y / max 1 rowHeight))
+
+                -- the column under the pointer, else the nearest (offsetLeft is the
+                -- screen's left in either direction, so this holds right to left too)
+                c =
+                    columnEdges
+                        |> List.indexedMap
+                            (\i e ->
+                                ( if at.x < e.left then
+                                    e.left - at.x
+
+                                  else if at.x >= e.left + e.width then
+                                    at.x - (e.left + e.width) + 1
+
+                                  else
+                                    0
+                                , i
+                                )
+                            )
+                        |> List.minimum
+                        |> Maybe.map Tuple.second
+                        |> Maybe.withDefault ci
+            in
+            { row = Array.get r env.keys |> Maybe.withDefault "", column = columnAt c env }
+        )
+        place
+        rowPitch
+        edges
+
+
+{-| The fill handle: a small square at the corner of the source box (as in a spreadsheet),
+the pointer's way to fill down, up, left or right (Mod+D and Mod+R are the keys' way). It
+is hidden from assistive technology and is no Tab stop. Its press starts a fill drag and
+neither focuses a cell nor starts a range drag (its `mousedown` and `click` stop there);
+the clipboard box keeps the focus, so Escape cancels the drag. A double click reaches the
+cell and edits it, as anywhere else in the cell. `touch-action: none` (in the stylesheet)
+keeps a finger on it from scrolling the page. A finger's `pointerup` comes to the handle
+(it holds the pointer), which fills to the cell under the finger at that moment.
+-}
+fillHandle : Env msg -> Int -> Int -> Cell -> Html msg
+fillHandle env ri ci at =
+    Html.span
+        [ Internal.cls [ "klar-data-grid__fill-handle" ]
+        , Attr.attribute "aria-hidden" "true"
+        , Event.custom "pointerdown"
+            (Decode.oneOf [ Decode.field "button" Decode.int, Decode.succeed 0 ]
+                |> Decode.andThen
+                    (\button ->
+                        if button == 0 then
+                            Decode.succeed { message = env.toMsg (FillPressed at), stopPropagation = True, preventDefault = True }
+
+                        else
+                            Decode.fail "not the main button: the cell's own press"
+                    )
+            )
+        , Event.custom "mousedown" (Decode.succeed { message = env.toMsg NoOp, stopPropagation = True, preventDefault = True })
+        , Event.stopPropagationOn "click" (Decode.succeed ( env.toMsg NoOp, True ))
+        , Internal.attrIf (env.state.fill /= Nothing) (Event.on "pointermove" (fillMove env ri ci))
+        , Internal.attrIf (env.state.fill /= Nothing)
+            (Event.stopPropagationOn "pointerup"
+                (Decode.oneOf
+                    [ Decode.map (fillReleaseAt env) (fillCell env ri ci)
+                    , Decode.lazy (\_ -> Decode.succeed (fillRelease env))
+                    ]
+                    |> Decode.map (\message -> ( message, True ))
+                )
+            )
+        ]
+        []
+
+
 {-| The text a cell shows: what was typed in it, else the row's own text.
 -}
 shownAt : Env msg -> Int -> Int -> String
@@ -3290,6 +3670,10 @@ type alias Env msg =
     -- a range as tab-separated text, for the clipboard: called only by the decoder of a
     -- copy or cut (never by the view itself), so a large range costs nothing per view
     , rangeText : Range -> String
+
+    -- a fill drag going on: the box it fills from (`source`) and the cells it would fill
+    -- (`box`, drawn with a dashed outline)
+    , fill : Maybe { source : Range, box : Range }
     , geometry : Maybe Window.Geometry
     , pageRows : Int
     , changedText : String
@@ -3438,6 +3822,49 @@ viewCell env ri key row shownRowSave ci (Column c) =
                 Nothing ->
                     { icon = [], word = Html.text "", ids = [] }
 
+        -- the cells a fill drag would fill: a dashed line on the outer edges of their box
+        fillTarget =
+            case env.fill of
+                Just { box } ->
+                    if ri >= box.top && ri <= box.bottom && ci >= box.start && ci <= box.end then
+                        Html.span
+                            [ Internal.cls
+                                [ "klar-data-grid__fill-target"
+                                , edgeIf "top" (ri == box.top)
+                                , edgeIf "bottom" (ri == box.bottom)
+                                , edgeIf "start" (ci == box.start)
+                                , edgeIf "end" (ci == box.end)
+                                ]
+                            , Attr.attribute "aria-hidden" "true"
+                            ]
+                            []
+
+                    else
+                        Html.text ""
+
+                Nothing ->
+                    Html.text ""
+
+        edgeIf name on =
+            if on then
+                "klar-data-grid__fill-target--" ++ name
+
+            else
+                ""
+
+        -- the fill handle, on the last cell of the source box (the range's, else the
+        -- focused cell's), while no cell is being edited and the box has an editable cell
+        hasHandle =
+            s.editing
+                == Nothing
+                && (case env.range of
+                        Just r ->
+                            ri == r.bottom && ci == r.end && List.any (\i -> Array.get i env.editable == Just True) (List.range r.start r.end)
+
+                        Nothing ->
+                            here && c.editable
+                   )
+
         describedBy =
             List.filterMap identity [ Maybe.map (\_ -> problemId) problem ] ++ saveWhy
 
@@ -3506,7 +3933,19 @@ viewCell env ri key row shownRowSave ci (Column c) =
          , Internal.attrIf (c.editable && not isEditing) (Event.on "dblclick" (Decode.succeed (env.toMsg (Started WithText { row = key, column = c.id, text = shown, own = own }))))
          , Internal.attrIf (not isEditing) (Event.preventDefaultOn "mousedown" (shiftClick env ri ci key))
          , Internal.attrIf (not isEditing) (Event.on "pointerdown" (pressing env ri ci key here))
-         , Internal.attrIf (s.drag /= Nothing && not isEditing) (Event.on "pointerenter" (dragOver env ri ci))
+         , if isEditing then
+            Internal.noAttr
+
+           else if s.fill /= Nothing then
+            Event.on "pointerenter" (fillOver env ri ci)
+
+           else
+            Internal.attrIf (s.drag /= Nothing) (Event.on "pointerenter" (dragOver env ri ci))
+
+         -- a mouse let go on a cell fills to that cell (not to the cell of the last view,
+         -- which a release in the same frame as the last move has not drawn yet)
+         , Internal.attrIf (s.fill /= Nothing && not isEditing)
+            (Event.stopPropagationOn "pointerup" (Decode.lazy (\_ -> Decode.succeed ( fillReleaseAt env { row = key, column = c.id }, True ))))
 
          -- a second tap on the focused cell (`tap`, from its touch `pointerdown`) edits it
          , Internal.attrIf (s.tap == Just { row = key, column = c.id } && not isEditing)
@@ -3617,6 +4056,12 @@ viewCell env ri key row shownRowSave ci (Column c) =
                    , if here && env.range /= Nothing then
                         Html.span [ Internal.cls [ "klar-sr-only" ], Attr.id rangeHintId, Attr.attribute "aria-hidden" "true" ]
                             [ Html.text (Locale.pick env.locale { en = "Escape ends the range.", nb = "Escape avslutter utvalget." }) ]
+
+                     else
+                        Html.text ""
+                   , fillTarget
+                   , if hasHandle then
+                        fillHandle env ri ci { row = key, column = c.id }
 
                      else
                         Html.text ""
@@ -4185,7 +4630,11 @@ cellKey env ri ci key editable texts event =
                 , selectAll "Mod+a"
                 , selectAll "Mod+A"
                 , selectRow "Shift+ "
-                , if env.state.anchor /= Nothing || env.state.drag /= Nothing then
+                , if env.state.fill /= Nothing then
+                    -- Escape cancels a fill drag; the range stays
+                    Just ( "Escape", Filled Nothing )
+
+                  else if env.state.anchor /= Nothing || env.state.drag /= Nothing then
                     Just ( "Escape", Escaped )
 
                   else
