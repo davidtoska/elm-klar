@@ -202,6 +202,8 @@ viewInbox : Model -> Html Msg
 viewInbox model =
     Card.view [ Card.title ("Notifications · " ++ String.fromInt (unread model) ++ " unread"), Card.subtitle "Calendar sharing requires acceptance. Updates appear within 15 seconds while this tab is visible." ]
         [ Button.view [ Button.onClick Refresh, Button.ariaDisabled (busy model) ] "Refresh notifications"
+
+        -- klar-lint: verified write-only actions (mark read, accept, decline): no fields, so no field problems to summarize
         , Submission.view [ FormLayout.onRetry Retry ] model.submission
         , Layout.stack [ Layout.gap 3 ]
             (RemoteView.view [ RemoteView.onRetry Refresh ]
@@ -263,6 +265,7 @@ viewShare model email share =
 viewGoogle : Model -> Html Msg
 viewGoogle model =
     Card.view [ Card.title "Google Calendar connection", Card.subtitle "Continuous one-way synchronization. Google owns the events; the local mirror is private and read only." ]
+        -- klar-lint: verified write-only actions (synchronize, disconnect): no fields, so no field problems to summarize
         [ Submission.view [ FormLayout.onRetry Retry ] model.submission
         , Layout.stack [ Layout.gap 3 ]
             (RemoteView.view [ RemoteView.onRetry Refresh ]

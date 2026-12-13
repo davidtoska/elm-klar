@@ -497,6 +497,8 @@ view model =
             , Button.view [ Button.href (Link.internal "#/") ] "Open calendar"
             , Button.view [ Button.href (Link.internal "#/invitations") ] "My invitations"
             ]
+
+        -- klar-lint: verified the submission only reports the result of the write buttons above; there is no field a problem could belong to, so there is nothing for a summary to list
         , Submission.view [ FormLayout.onRetry RetryWrite ] model.submission
         , Layout.stack []
             (RemoteView.view [ RemoteView.id "work-data", RemoteView.onRetry Reload ]

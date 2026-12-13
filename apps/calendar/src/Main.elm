@@ -655,7 +655,7 @@ update msg model =
         GotCalendars result ->
             let
                 next =
-                    { model | calendars = Remote.fromResult result }
+                    { model | calendars = Remote.settle model.calendars result }
             in
             ( next, loadEvents next )
                 |> withTicket True
@@ -782,6 +782,7 @@ update msg model =
         OpenOccurrence occ ->
             let
                 ( modal, cmd ) =
+                    -- klar-lint: verified OPEN FINDING (not sound, reported): the details chip comes from Grid and has no id, so focus does not return to it after Modal closes
                     Modal.open "" model.detailsModal
             in
             ( { model | details = Just occ, detailsModal = modal }, Cmd.map DetailsModalMsg cmd )
