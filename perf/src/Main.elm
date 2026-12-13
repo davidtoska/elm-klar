@@ -1,7 +1,7 @@
 module Main exposing (main)
 
 {-| T301: one app, the component is chosen by the flag `case`.
-Cases: table, table-virtual, tree-top, tree-all, select, multiselect, treeselect.
+Cases: table, table-virtual, tree-top, tree-all, tree-virtual, select, multiselect, treeselect.
 -}
 
 import Array
@@ -30,7 +30,7 @@ type alias Flags =
 
 type Model
     = TableM Bool (Table.Rows Order) (Table.State String)
-    | TreeM (Tree.State String) (List (Tree.Node String))
+    | TreeM Bool (Tree.State String) (List (Tree.Node String))
     | SelectM (List (Select.Option String)) (Select.State String)
     | MultiM (List (Select.Option String)) (MultiSelect.State String)
     | TreeSelectM (List (Picking.Node String)) (TreeSelect.State TreeSelect.Single String)
@@ -161,14 +161,21 @@ init flags =
                 nodes =
                     treeNodes flags.n
             in
-            ( TreeM (Tree.init "tr" |> Tree.setExpandedIds Ids.string (List.range 0 99 |> List.map (\r -> "r" ++ String.fromInt r))) nodes, Cmd.none )
+            ( TreeM False (Tree.init "tr" |> Tree.setExpandedIds Ids.string (List.range 0 99 |> List.map (\r -> "r" ++ String.fromInt r))) nodes, Cmd.none )
 
         "tree-all" ->
             let
                 nodes =
                     treeNodes flags.n
             in
-            ( TreeM (Tree.init "tr" |> Tree.expandAll nodes) nodes, Cmd.none )
+            ( TreeM False (Tree.init "tr" |> Tree.expandAll nodes) nodes, Cmd.none )
+
+        "tree-virtual" ->
+            let
+                nodes =
+                    treeNodes flags.n
+            in
+            ( TreeM True (Tree.init "tr" |> Tree.expandAll nodes) nodes, Cmd.none )
 
         "select" ->
             ( SelectM (options flags.n) (Select.init "s"), Cmd.none )
@@ -190,12 +197,12 @@ update msg model =
             in
             ( TableM v r s2, Cmd.map TableMsg c )
 
-        ( TreeMsg m, TreeM s n ) ->
+        ( TreeMsg m, TreeM v s n ) ->
             let
                 ( s2, c ) =
                     Tree.update m s
             in
-            ( TreeM s2 n, Cmd.map TreeMsg c )
+            ( TreeM v s2 n, Cmd.map TreeMsg c )
 
         ( SelectMsg m, SelectM o s ) ->
             let
@@ -222,9 +229,19 @@ update msg model =
             ( model, Cmd.none )
 
 
-treeView : Tree.State String -> List (Tree.Node String) -> Html Msg
-treeView state nodes =
-    Tree.view TreeMsg [ Tree.ariaLabel "Tree", Tree.filterBox, Tree.maxHeight 480 ] state nodes
+treeView : Bool -> Tree.State String -> List (Tree.Node String) -> Html Msg
+treeView isVirtual state nodes =
+    Tree.view TreeMsg
+        ([ Tree.ariaLabel "Tree", Tree.filterBox ]
+            ++ (if isVirtual then
+                    [ Tree.virtual { rowHeight = 32, height = 480 } ]
+
+                else
+                    [ Tree.maxHeight 480 ]
+               )
+        )
+        state
+        nodes
 
 
 view : Model -> Html Msg
@@ -249,8 +266,8 @@ view model =
                     )
                     state
 
-            TreeM state nodes ->
-                Html.Lazy.lazy2 treeView state nodes
+            TreeM v state nodes ->
+                Html.Lazy.lazy3 treeView v state nodes
 
             SelectM o state ->
                 Select.view SelectMsg [ Select.label "Pick", Select.options o ] state

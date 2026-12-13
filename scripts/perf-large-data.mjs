@@ -24,7 +24,7 @@ const arg = (name, dflt) => {
 const N = parseInt(arg('n', '100000'), 10);
 const RUNS = parseInt(arg('runs', '5'), 10);
 const OP_TIMEOUT = parseInt(arg('timeout', '60000'), 10);
-const ALL = ['table', 'table-virtual', 'tree-top', 'tree-all', 'select', 'multiselect', 'treeselect'];
+const ALL = ['table', 'table-virtual', 'tree-top', 'tree-all', 'tree-virtual', 'select', 'multiselect', 'treeselect'];
 const CASES = arg('cases', ALL.join(',')).split(',');
 const PORT = 8765;
 const DEBUG_PORT = 9444;
@@ -195,6 +195,7 @@ const SEL = {
   'table-virtual': 'Klar.Table (100k prepared rows, virtual)',
   'tree-top': 'Klar.Tree (100k nodes, 100 top branches open)',
   'tree-all': 'Klar.Tree (100k nodes, all open)',
+  'tree-virtual': 'Klar.Tree (100k nodes, all open, virtual)',
   select: 'Klar.Select (100k options)',
   multiselect: 'Klar.MultiSelect (100k options)',
   treeselect: 'Klar.TreeSelect (100k nodes)',
@@ -258,7 +259,7 @@ async function runCase(name) {
       add(label, 'scroll (2000 px step)', await runOp(tab, { act: 'const s = window.__scroller(); s.scrollTop = s.scrollTop + 2000;', frames: 3 }), T);
       add(label, 'scroll (jump 1 000 000 px)', await runOp(tab, { act: 'const s = window.__scroller(); s.scrollTop = 1000000 + i * 50000;', frames: 3 }), T);
     }
-  } else if (name === 'tree-top' || name === 'tree-all') {
+  } else if (name === 'tree-top' || name === 'tree-all' || name === 'tree-virtual') {
     add(label, 'open/close a branch (click toggle)', await runOp(tab, { act: 'document.querySelectorAll(".klar-tree__toggle")[1].click();' }), T);
     const t = typingOps('document.getElementById("tr-filter")', 'Leaf 5.5.15');
     add(label, 'filter keystroke, broad', await runOp(tab, { ...t.broad, count: 3 }), T);
