@@ -14,7 +14,6 @@ module Klar.Select.Popup exposing
     , build
     , cachedRows
     , composing
-    , emptyStatusText
     , findByValue
     , first
     , geometry
@@ -24,6 +23,7 @@ module Klar.Select.Popup exposing
     , isJust
     , last
     , listHeight
+    , liveStatusText
     , next
     , noticeRetry
     , onKeydown
@@ -45,7 +45,6 @@ module Klar.Select.Popup exposing
     , viewChevron
     , viewClearButton
     , viewEmpty
-    , viewEmptyStatus
     , viewFailure
     , viewFooter
     , viewLayer
@@ -55,6 +54,7 @@ module Klar.Select.Popup exposing
     , viewRow
     , viewSearch
     , viewSkeleton
+    , viewStatus
     )
 
 {-| Shared machinery of the select family (`Klar.Select`, `Klar.MultiSelect`,
@@ -1462,41 +1462,48 @@ viewMessage text =
         [ Html.text text ]
 
 
+{-| The visible footer text. It is not a live region: the popup's one
+`viewStatus` carries the same text, so that nothing is said twice.
+-}
 viewFooter : String -> List (Html msg) -> Html msg
 viewFooter =
-    Popup.viewFooter
+    Popup.viewFooterQuiet
 
 
-{-| A hidden polite live region that is on the page for as long as the popup is
-open, so that a change of its text is announced. The footer's count is the live
-text while there are rows; when a search leaves no row the footer goes away with
-the list, and this region says "No matches" in its place (an empty state that
-appears is not announced by itself). It says nothing while the footer is there.
+{-| The popup's one polite live region. It is on the page for as long as the
+popup is open, outside the body and the footer that come and go while the
+options load and a search empties the list, so that every change of its text
+(the loading text, the count, "No matches") is announced.
 -}
-viewEmptyStatus : String -> Html msg
-viewEmptyStatus text =
-    Html.span
-        [ Internal.cls [ "klar-sr-only" ]
-        , Attr.attribute "role" "status"
-        , Attr.attribute "aria-live" "polite"
-        ]
-        [ Html.text text ]
+viewStatus : String -> Html msg
+viewStatus =
+    Popup.viewStatus
 
 
-{-| What `viewEmptyStatus` says: the empty state's title when the options are
-loaded and no row is left, otherwise nothing.
+{-| What `viewStatus` says. `pending` is the text for a popup with no options to
+count yet (loading, "Type to search", or nothing when the load failed);
+`suffix` is appended to the count (MultiSelect's " · 2 selected").
 -}
-emptyStatusText : Texts -> Bool -> String -> Rows id -> String
-emptyStatusText t isLoaded query rows =
-    if isLoaded && rows.optionRows == 0 then
-        if String.isEmpty (String.trim query) then
-            t.noOptions
+liveStatusText :
+    Texts
+    -> { pending : Maybe String, filterLocally : Bool, query : String, suffix : String }
+    -> Rows id
+    -> String
+liveStatusText t config rows =
+    case config.pending of
+        Just text ->
+            text
 
-        else
-            t.noMatches
+        Nothing ->
+            if rows.optionRows == 0 then
+                if String.isEmpty (String.trim config.query) then
+                    t.noOptions
 
-    else
-        ""
+                else
+                    t.noMatches
+
+            else
+                statusText t config.filterLocally config.query rows ++ config.suffix
 
 
 viewSearch :

@@ -150,6 +150,7 @@ import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
+import Klar.Internal.ChoicePopup as ChoicePopup
 import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Locale as Locale exposing (Locale)
@@ -1628,7 +1629,17 @@ view toMsg attributes (State data) =
                                    )
 
                         Nothing ->
-                            ""
+                            -- the one live region also says that the items are on
+                            -- their way (the loading rows are not a live region)
+                            case config.items of
+                                Loading ->
+                                    t.loading
+
+                                NotAsked ->
+                                    t.loading
+
+                                _ ->
+                                    ""
                     )
                 ]
             ]
@@ -1983,7 +1994,7 @@ viewLoading : Texts -> Html msg
 viewLoading t =
     Html.div [ Attr.attribute "aria-busy" "true" ]
         [ View.viewSkeleton 5
-        , View.viewFooter t.loading []
+        , ChoicePopup.viewFooterQuiet t.loading []
         ]
 
 

@@ -1092,6 +1092,16 @@ sourceTests =
                     , \_ -> Expect.equal True (Drive.has [ Selector.class "klar-transfer__row--unknown", Selector.text "Loading ..." ] h)
                     ]
                     ()
+        , test "while loading, the one live region says Loading and the footer under the skeleton is not a second one" <|
+            \_ ->
+                let
+                    h =
+                        Transfer.view TR [ Transfer.label "Products", Transfer.remote ids Loading ] field
+                in
+                Expect.equal [ 1, 0 ]
+                    [ Drive.count [ Selector.class "klar-sr-only", attr "role" "status", Selector.text "Loading ..." ] h
+                    , Drive.count [ Selector.class "klar-select__status", attr "role" "status" ] h
+                    ]
         , test "a failure shows the problem with a retry button when it is worth retrying" <|
             \_ ->
                 let

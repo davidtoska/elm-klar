@@ -2037,9 +2037,8 @@ viewPopup toMsg config t env (State state) =
                 t.clearAll
             ]
 
-        status =
-            Popup.statusText t env.filterLocally state.query rows
-                ++ " · "
+        statusSuffix =
+            " · "
                 ++ (case config.maxSelected of
                         Just limit ->
                             t.selectedOfMax count limit
@@ -2047,6 +2046,9 @@ viewPopup toMsg config t env (State state) =
                         Nothing ->
                             t.selected count
                    )
+
+        status =
+            Popup.statusText t env.filterLocally state.query rows ++ statusSuffix
 
         rowConfig =
             { idBase = state.id
@@ -2190,7 +2192,34 @@ viewPopup toMsg config t env (State state) =
                 , noop = toMsg NoOp
                 }
             , body
-            , Popup.viewEmptyStatus (Popup.emptyStatusText t isLoaded state.query rows)
+            , Popup.viewStatus
+                (Popup.liveStatusText t
+                    { pending =
+                        case config.options of
+                            Loaded _ ->
+                                Nothing
+
+                            Kept _ ->
+                                Nothing
+
+                            Failed _ ->
+                                Just ""
+
+                            NotAsked ->
+                                if config.serverSearch then
+                                    Just t.typeToSearch
+
+                                else
+                                    Just t.loading
+
+                            Loading ->
+                                Just t.loading
+                    , filterLocally = env.filterLocally
+                    , query = state.query
+                    , suffix = statusSuffix
+                    }
+                    rows
+                )
             ]
         )
 

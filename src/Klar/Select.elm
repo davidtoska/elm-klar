@@ -1559,7 +1559,34 @@ viewPopup toMsg config t env (State state) =
                 , noop = toMsg NoOp
                 }
             , body
-            , Popup.viewEmptyStatus (Popup.emptyStatusText t isLoaded state.query rows)
+            , Popup.viewStatus
+                (Popup.liveStatusText t
+                    { pending =
+                        case config.options of
+                            Loaded _ ->
+                                Nothing
+
+                            Kept _ ->
+                                Nothing
+
+                            Failed _ ->
+                                Just ""
+
+                            NotAsked ->
+                                if config.serverSearch then
+                                    Just t.typeToSearch
+
+                                else
+                                    Just t.loading
+
+                            Loading ->
+                                Just t.loading
+                    , filterLocally = env.filterLocally
+                    , query = state.query
+                    , suffix = ""
+                    }
+                    rows
+                )
             ]
         )
 

@@ -160,6 +160,7 @@ import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
+import Klar.Internal.ChoicePopup as ChoicePopup
 import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Locale as Locale exposing (Locale)
@@ -2189,6 +2190,34 @@ viewPopup toMsg config t env data =
                 Nothing ->
                     Nothing
 
+        -- the one live region of the popup: it stays while the body is swapped
+        statusText =
+            case topLevel of
+                Loaded _ ->
+                    case cache of
+                        Just c ->
+                            if Index.size c.index == 0 then
+                                t.noOptions
+
+                            else if searching then
+                                if resultCount == 0 then
+                                    t.noMatches
+
+                                else
+                                    t.results resultCount
+
+                            else
+                                ""
+
+                        Nothing ->
+                            t.loading
+
+                Failed _ ->
+                    ""
+
+                _ ->
+                    t.loading
+
         hasRows =
             loaded
                 && (if searching then
@@ -2280,7 +2309,7 @@ viewPopup toMsg config t env data =
 
                                             else
                                                 [ viewResults toMsg config t env data c foundId
-                                                , View.viewFooter (t.results resultCount) []
+                                                , ChoicePopup.viewFooterQuiet (t.results resultCount) []
                                                 ]
 
                                         else
@@ -2355,6 +2384,7 @@ viewPopup toMsg config t env data =
                 , noop = toMsg NoOp
                 }
             , body
+            , ChoicePopup.viewStatus statusText
             ]
         )
 
@@ -2363,7 +2393,7 @@ viewLoading : Texts -> Html msg
 viewLoading t =
     Html.div [ Attr.attribute "aria-busy" "true" ]
         [ View.viewSkeleton 5
-        , View.viewFooter t.loading []
+        , ChoicePopup.viewFooterQuiet t.loading []
         ]
 
 

@@ -796,6 +796,30 @@ searchTests =
         , test "the number of matches is announced politely" <|
             \_ ->
                 Expect.equal True (Drive.has [ attr "role" "status", attr "aria-live" "polite", Selector.text "1 match" ] (html [] (openField |> typeText "oslo")))
+        , test "the count is said by exactly one sr-only live region, and the footer is not a second one" <|
+            \_ ->
+                let
+                    found =
+                        html [] (openField |> typeText "oslo")
+                in
+                Expect.equal [ 1, 1, 0 ]
+                    [ Drive.count [ Selector.class "klar-sr-only", attr "role" "status", Selector.containing [ Selector.text "1 match" ] ] found
+                    , Drive.count [ attr "role" "status", Selector.containing [ Selector.text "1 match" ] ] found
+                    , Drive.count [ Selector.class "klar-select__status", attr "role" "status" ] found
+                    ]
+        , test "the live region says No matches when the search finds nothing, in English and Norwegian" <|
+            \_ ->
+                let
+                    nb =
+                        [ Cascader.settings (Settings.withLocale Locale.nb Settings.default) ]
+                in
+                Expect.equal [ True, True ]
+                    [ Drive.has [ Selector.class "klar-sr-only", attr "role" "status", Selector.text "No matches" ] (html [] (openField |> typeText "zzzzqq"))
+                    , Drive.has [ Selector.class "klar-sr-only", attr "role" "status", Selector.text "Ingen treff" ] (html nb (openField |> typeText "zzzzqq"))
+                    ]
+        , test "the live region says Loading while the nodes load" <|
+            \_ ->
+                Expect.equal True (Drive.has [ Selector.class "klar-sr-only", attr "role" "status", Selector.text "Loading" ] (html [ Cascader.remote Loading ] openField))
         ]
 
 

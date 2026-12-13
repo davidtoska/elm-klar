@@ -19,8 +19,10 @@ import Html.Attributes as Attr
 import Json.Encode as Encode
 import Klar.Locale as Locale
 import Klar.MultiSelect as MultiSelect
+import Klar.Remote exposing (Remote(..))
 import Klar.Select as Select
 import Klar.Settings as Settings
+import Support.PickingDrive as Drive
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -255,14 +257,40 @@ emptyStatusTests =
                 selectView [] (openSelectWith "zzz")
                     |> popupStatus
                     |> Query.has (Selector.text "No matches" :: emptyLive)
-        , test "it is there but silent while there are rows (the footer counts them)" <|
+        , test "with rows it says the count, and it is the only live region that does" <|
             \_ ->
-                selectView [] (openSelectWith "an")
+                let
+                    html =
+                        selectView [] (openSelectWith "an")
+                in
+                Expect.all
+                    [ \_ -> html |> popupStatus |> Query.has (Selector.text " of 5 matches" :: emptyLive)
+                    , \_ -> html |> popupStatus |> Query.hasNot [ Selector.text "No matches" ]
+                    , \_ -> Expect.equal 1 (Drive.count [ Selector.attribute (Attr.attribute "role" "status"), Selector.containing [ Selector.text "matches" ] ] html)
+                    , \_ -> Expect.equal 0 (Drive.count [ Selector.class "klar-select__status", Selector.attribute (Attr.attribute "role" "status") ] html)
+                    ]
+                    ()
+        , test "the count is in Norwegian too" <|
+            \_ ->
+                selectView [ Select.settings (Settings.default |> Settings.withLocale Locale.nb) ] (openSelectWith "an")
                     |> popupStatus
-                    |> Expect.all
-                        [ Query.has emptyLive
-                        , Query.hasNot [ Selector.text "No matches" ]
-                        ]
+                    |> Query.has (Selector.text " av 5 treff" :: emptyLive)
+        , test "a multi select says the count and how many are selected, once" <|
+            \_ ->
+                let
+                    html =
+                        multiView [] (MultiSelect.init "fruits" |> MultiSelect.open |> Tuple.first)
+                in
+                Expect.all
+                    [ \_ -> html |> popupStatus |> Query.has (Selector.text " options · 0 selected" :: emptyLive)
+                    , \_ -> Expect.equal 1 (Drive.count [ Selector.attribute (Attr.attribute "role" "status"), Selector.containing [ Selector.text "0 selected" ] ] html)
+                    ]
+                    ()
+        , test "the loading text is in the same region" <|
+            \_ ->
+                Select.view SelectMsg [ Select.label "Fruit", Select.remote Loading ] (Select.init "fruit" |> Select.open |> Tuple.first)
+                    |> popupStatus
+                    |> Query.has (Selector.text "Loading" :: emptyLive)
         , test "no options at all says No options" <|
             \_ ->
                 Select.view SelectMsg [ Select.label "Fruit", Select.options [] ] (Select.init "fruit" |> Select.open |> Tuple.first)
