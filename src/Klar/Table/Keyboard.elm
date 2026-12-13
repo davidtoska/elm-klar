@@ -8,7 +8,7 @@ import Klar.Internal.Composition as Composition
 import Klar.Internal.Window as Window
 import Klar.Table.DomIds exposing (rowDomId)
 import Klar.Table.Identity exposing (isJust, keysBetween)
-import Klar.Table.Selection exposing (isLongClientTable, selectableKeys)
+import Klar.Table.Selection exposing (isLongClientTable, selectAllMsg, selectableKeys)
 import Klar.Table.Types exposing (Ctx, Msg(..), RowInfo)
 
 
@@ -85,7 +85,7 @@ rowKeysUnguarded ctx info =
 
                 else if event.command && not event.alt && String.toLower event.key == "a" && ctx.hasSelect then
                     -- Ctrl+A (Cmd+A): every row of the page, or every matching row of a table that scrolls
-                    Decode.succeed ( ctx.toMsg (RowsSelected (rangeKeys ctx) True), True )
+                    Decode.succeed ( selectAllMsg ctx (rangeKeys ctx), True )
 
                 else if event.command || event.alt then
                     Decode.fail "a key with Ctrl, Cmd or Alt"
@@ -251,7 +251,7 @@ groupRowKeys ctx index domId expanded toggle =
                         answer =
                             if event.command && not event.alt && String.toLower event.key == "a" && ctx.hasSelect then
                                 -- Ctrl+A (Cmd+A) as on a data row
-                                Just (ctx.toMsg (RowsSelected (rangeKeys ctx) True))
+                                Just (selectAllMsg ctx (rangeKeys ctx))
 
                             else if event.command || event.alt then
                                 Nothing

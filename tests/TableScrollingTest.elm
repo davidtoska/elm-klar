@@ -8,6 +8,7 @@ rest timer, and the data `process` gives the view.
 import Expect
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Json.Encode as Encode
 import Klar.Ids as Ids
 import Klar.Remote as Remote
 import Klar.Table.Blocks as Blocks exposing (Blocks, Slot(..))
@@ -16,7 +17,7 @@ import Klar.Table.Config as Config
 import Klar.Table.Processing as Processing
 import Klar.Table.Scrolling as Scrolling
 import Klar.Table.State as State
-import Klar.Table.Types exposing (Column(..), ColumnId(..), Msg(..), State(..))
+import Klar.Table.Types exposing (Attribute, Column(..), ColumnId(..), Msg(..), State(..))
 import Klar.Table.Update as Update
 import Klar.Table.View as View
 import Test exposing (Test, describe, test)
@@ -31,15 +32,36 @@ type Out
 
 
 viewBlocks : Blocks Int -> Html Out
-viewBlocks blocks =
+viewBlocks =
+    viewBlocksWith []
+
+
+viewBlocksWith : List (Attribute String Int Out) -> Blocks Int -> Html Out
+viewBlocksWith extra blocks =
     View.view Inner
-        [ Config.columns [ Columns.int (ColumnId "n") "N" identity [] ]
-        , Config.serverScroll blocks
-        , Config.rowId Ids.string String.fromInt
-        , Config.ariaLabel "Events"
-        , Config.onRetry Retry
-        ]
+        (extra
+            ++ [ Config.columns [ Columns.int (ColumnId "n") "N" identity [] ]
+               , Config.serverScroll blocks
+               , Config.rowId Ids.string String.fromInt
+               , Config.ariaLabel "Events"
+               , Config.onRetry Retry
+               ]
+        )
         table
+
+
+keyEvent : String -> String -> Bool -> Encode.Value
+keyEvent target name ctrl =
+    Encode.object
+        [ ( "key", Encode.string name )
+        , ( "ctrlKey", Encode.bool ctrl )
+        , ( "metaKey", Encode.bool False )
+        , ( "altKey", Encode.bool False )
+        , ( "shiftKey", Encode.bool False )
+        , ( "isComposing", Encode.bool False )
+        , ( "keyCode", Encode.int 0 )
+        , ( "target", Encode.object [ ( "id", Encode.string target ) ] )
+        ]
 
 
 {-| The first block asked and answered with these rows, the total known or not.
@@ -245,6 +267,34 @@ suite =
                                 |> Query.find [ S.tag "button" ]
                                 |> Event.simulate Event.click
                                 |> Event.expect Retry
+                        ]
+                        ()
+            , test "a row still to come can hold the focus and the keys move from it" <|
+                \_ ->
+                    viewBlocks (Tuple.first (Scrolling.blockRequests table start))
+                        |> Query.fromHtml
+                        |> Query.find [ S.id "events-row-0" ]
+                        |> Event.simulate (Event.custom "keydown" (keyEvent "events-row-0" "ArrowDown" False))
+                        |> Event.toResult
+                        |> Result.map (always True)
+                        |> Expect.equal (Ok True)
+            , test "the header checkbox and Ctrl+A select every matching row, loaded or not" <|
+                \_ ->
+                    let
+                        html =
+                            viewBlocksWith [ Config.selectable ] (firstBlock (Ok { rows = List.range 0 99, total = Nothing })) |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ ->
+                            html
+                                |> Query.find [ S.id "events-select-page" ]
+                                |> Event.simulate (Event.check True)
+                                |> Event.expect (Inner AllMatchingPicked)
+                        , \_ ->
+                            html
+                                |> Query.find [ S.id "events-row-1" ]
+                                |> Event.simulate (Event.custom "keydown" (keyEvent "events-row-1" "a" True))
+                                |> Event.expect (Inner AllMatchingPicked)
                         ]
                         ()
             ]

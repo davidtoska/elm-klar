@@ -4,8 +4,11 @@ module Klar.Table.Selection exposing (..)
 -}
 
 import Klar.Ids as Ids exposing (Ids)
+import Klar.Internal.Window as Window
+import Klar.Table.Blocks exposing (Slot(..))
 import Klar.Table.Identity exposing (idsOf, isJust, keysOf)
-import Klar.Table.Types exposing (Config, Ctx, Picked(..), Selection(..), State(..))
+import Klar.Table.Types exposing (Config, Ctx, Msg(..), Picked(..), Selection(..), State(..))
+import Klar.Table.Window exposing (virtualWindow)
 import Set exposing (Set)
 
 
@@ -135,6 +138,66 @@ counted, and not on every view.
 -}
 selectableKeys : Ctx row msg -> List String
 selectableKeys ctx =
+    case ctx.data.blockSlot of
+        Just slotAt ->
+            loadedKeys ctx slotAt
+
+        Nothing ->
+            matchingKeys ctx
+
+
+{-| A server table that scrolls over blocks: the keys of the loaded rows drawn, the
+only rows the table has (a Shift range is among them).
+-}
+loadedKeys : Ctx row msg -> (Int -> Slot row) -> List String
+loadedKeys ctx slotAt =
+    let
+        shown =
+            Window.window virtualWindow ctx.geometry ctx.model.scroll
+    in
+    List.range shown.first (min ctx.data.rowCount shown.end - 1)
+        |> List.filterMap
+            (\index ->
+                case slotAt index of
+                    Present row ->
+                        if rowIsDisabled ctx.config row then
+                            Nothing
+
+                        else
+                            Just (ctx.keyOf index row)
+
+                    _ ->
+                        Nothing
+            )
+
+
+{-| A server table that scrolls over blocks of rows.
+-}
+isBlockTable : Ctx row msg -> Bool
+isBlockTable ctx =
+    case ctx.data.blockSlot of
+        Just _ ->
+            True
+
+        Nothing ->
+            False
+
+
+{-| What selecting "all" means: in a server table that scrolls over blocks every
+matching row, also those not loaded (`AllMatchingPicked`); elsewhere these keys.
+-}
+selectAllMsg : Ctx row msg -> List String -> msg
+selectAllMsg ctx keys =
+    case ctx.data.blockSlot of
+        Just _ ->
+            ctx.toMsg AllMatchingPicked
+
+        Nothing ->
+            ctx.toMsg (RowsSelected keys True)
+
+
+matchingKeys : Ctx row msg -> List String
+matchingKeys ctx =
     ctx.data.matchingRows ()
         |> List.indexedMap (\index row -> ( ctx.keyOf index row, rowIsDisabled ctx.config row ))
         |> List.filter (\( _, disabled ) -> not disabled)
@@ -166,6 +229,20 @@ rows selected, and if not, are some?
 -}
 matchingSelectionState : Ctx row msg -> ( Bool, Bool )
 matchingSelectionState ctx =
+    case ( ctx.data.blockSlot, ctx.model.selection ) of
+        ( Just _, Picked keys ) ->
+            -- the rows that are not loaded cannot be told: some, never all
+            ( False, not (Set.isEmpty keys) )
+
+        ( Just _, AllPicked except ) ->
+            ( Set.isEmpty except, not (Set.isEmpty except) )
+
+        ( Nothing, _ ) ->
+            matchingSelectionCount ctx
+
+
+matchingSelectionCount : Ctx row msg -> ( Bool, Bool )
+matchingSelectionCount ctx =
     let
         selected =
             case ctx.model.selection of

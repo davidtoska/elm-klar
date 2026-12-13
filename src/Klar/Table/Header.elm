@@ -36,7 +36,7 @@ import Klar.Table.HeaderFilters exposing (viewFilterButton)
 import Klar.Table.Identity exposing (lookup)
 import Klar.Table.Layout exposing (PinSide(..), alignClass, currentWidth, gridPart, pinClasses, pinSide, pinStyle, resizeFloor, selectWidth, systemPinStyle, usableFilter)
 import Klar.Table.Resize as Resize
-import Klar.Table.Selection exposing (isLongClientTable, isPicked, matchingSelectionState, selectableKeys)
+import Klar.Table.Selection exposing (isBlockTable, isLongClientTable, isPicked, matchingSelectionState, selectableKeys)
 import Klar.Table.Types exposing (Align(..), ColumnConfig, Ctx, DataStatus(..), Direction(..), Msg(..), Popup(..))
 
 
@@ -94,7 +94,15 @@ viewHead ctx =
                                 )
                             , Checkbox.onCheck
                                 (\value ->
-                                    if isLongClientTable ctx then
+                                    if isBlockTable ctx then
+                                        -- a server table that scrolls: every matching row, loaded or not
+                                        if value then
+                                            ctx.toMsg AllMatchingPicked
+
+                                        else
+                                            ctx.toMsg (SelectionCleared (ctx.model.id ++ "-select-page"))
+
+                                    else if isLongClientTable ctx then
                                         ctx.toMsg (RowsSelected (selectableKeys ctx) value)
 
                                     else

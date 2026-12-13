@@ -125,13 +125,23 @@ blockRows ctx slotAt =
         shown =
             Window.window virtualWindow ctx.geometry ctx.model.scroll
 
+        -- every row is keyed by its position, so a skeleton row that holds the
+        -- focus becomes the loaded row in place and keeps it
+        slotKey index =
+            "slot-" ++ String.fromInt index
+
         draw index =
             case slotAt index of
                 Present row ->
-                    ( index, viewRowAndDetail ctx index row )
+                    case viewRowAndDetail ctx index row of
+                        ( _, rowHtml ) :: details ->
+                            ( index, ( slotKey index, rowHtml ) :: details )
+
+                        [] ->
+                            ( index, [] )
 
                 Missing ->
-                    ( index, [ ( "slot-" ++ String.fromInt index, skeletonRow ctx index ) ] )
+                    ( index, [ ( slotKey index, pendingRow ctx index ) ] )
 
                 Failing block ->
                     ( index
@@ -142,6 +152,47 @@ blockRows ctx slotAt =
                     )
     in
     List.map draw (List.range shown.first (min ctx.data.rowCount shown.end - 1))
+
+
+{-| A row still to come in a server table that scrolls: a skeleton that the keys
+move over like a row (it can hold the focus while its block is on its way).
+-}
+pendingRow : Ctx row msg -> Int -> Html msg
+pendingRow ctx index =
+    let
+        domId =
+            rowDomId ctx.model.id index
+
+        info =
+            { index = index
+            , key = ""
+            , domId = domId
+            , disabled = True
+            , selected = False
+            , expanded = False
+            , click = Nothing
+            , menu = Nothing
+            , menuTrigger = ""
+            }
+    in
+    Html.tr
+        [ Internal.cls [ "klar-table__row", "klar-table__row--skeleton" ]
+        , Attr.id domId
+        , gridPart ctx "row"
+        , Attr.attribute "aria-rowindex" (String.fromInt (index + 2))
+        , Attr.attribute "aria-busy" "true"
+        , Attr.attribute "aria-label" ctx.t.loading
+        , Attr.tabindex
+            (if index == ctx.activeRow then
+                0
+
+             else
+                -1
+            )
+        , Event.on "focusin" (Decode.succeed (ctx.toMsg (RowFocused index)))
+        , Event.preventDefaultOn "keydown" (rowKeys ctx info)
+        ]
+        (skeletonCells ctx index)
 
 
 {-| A row of a block that could not be loaded. The first one in view says which
@@ -441,6 +492,12 @@ skeletonRows ctx =
 
 skeletonRow : Ctx row msg -> Int -> Html msg
 skeletonRow ctx i =
+    Html.tr [ Internal.cls [ "klar-table__row", "klar-table__row--skeleton" ], Attr.attribute "aria-hidden" "true" ]
+        (skeletonCells ctx i)
+
+
+skeletonCells : Ctx row msg -> Int -> List (Html msg)
+skeletonCells ctx i =
     let
         widthFor j col =
             let
@@ -453,27 +510,25 @@ skeletonRow ctx i =
             else
                 45 + spread
     in
-    Html.tr [ Internal.cls [ "klar-table__row", "klar-table__row--skeleton" ], Attr.attribute "aria-hidden" "true" ]
-        (List.concat
-            [ systemCells ctx (\_ -> [])
-            , List.indexedMap
-                (\j col ->
-                    Html.td [ Internal.cls (dataCellClasses ctx j col), pinStyle ctx j ]
-                        [ if col.controls then
-                            Html.text ""
+    List.concat
+        [ systemCells ctx (\_ -> [])
+        , List.indexedMap
+            (\j col ->
+                Html.td [ Internal.cls (dataCellClasses ctx j col), pinStyle ctx j ]
+                    [ if col.controls then
+                        Html.text ""
 
-                          else
-                            Skeleton.line (widthFor j col)
-                        ]
-                )
-                ctx.visible
-            , if ctx.hasMenu then
-                [ Html.td [ Internal.cls [ "klar-table__td", "klar-table__td--menu" ] ] [] ]
+                      else
+                        Skeleton.line (widthFor j col)
+                    ]
+            )
+            ctx.visible
+        , if ctx.hasMenu then
+            [ Html.td [ Internal.cls [ "klar-table__td", "klar-table__td--menu" ] ] [] ]
 
-              else
-                []
-            ]
-        )
+          else
+            []
+        ]
 
 
 viewRowAndDetail : Ctx row msg -> Int -> row -> List ( String, Html msg )
