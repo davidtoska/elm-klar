@@ -440,11 +440,52 @@ suite =
             , test "Escape with no range is left to the page" <|
                 \_ ->
                     press "p2" "name" "Escape" False start |> Result.map (always ()) |> Expect.err
-            , test "Mod+A selects every cell" <|
+            , test "Mod+A selects every cell and the focus stays on its cell" <|
                 \_ ->
-                    press "p3" "name" "a" True start
+                    focusOn "p3" "name" start
+                        |> Result.andThen (press "p3" "name" "a" True)
                         |> Result.map (\state -> ( selectionOf state, focusedOf state ))
-                        |> Expect.equal (Ok ( Just ( ( "p1", "sku" ), ( "p25", "unit" ) ), Just ( "p25", "unit" ) ))
+                        |> Expect.equal (Ok ( Just ( ( "p1", "sku" ), ( "p25", "unit" ) ), Just ( "p3", "name" ) ))
+            , test "Mod+A says how many cells are selected" <|
+                \_ ->
+                    focusOn "p3" "name" start
+                        |> Result.andThen (press "p3" "name" "a" True)
+                        |> says "75 cells selected."
+            , test "Mod+Shift+Space selects every cell too" <|
+                \_ ->
+                    focusOn "p3" "name" start
+                        |> Result.andThen (pressWith { shift = True, mod = True } "p3" "name" " ")
+                        |> Result.map (\state -> ( selectionOf state, focusedOf state ))
+                        |> Expect.equal (Ok ( Just ( ( "p1", "sku" ), ( "p25", "unit" ) ), Just ( "p3", "name" ) ))
+            , test "a Shift+Arrow after Mod+A shrinks the box at its far corner and the focus stays" <|
+                \_ ->
+                    focusOn "p3" "name" start
+                        |> Result.andThen (press "p3" "name" "a" True)
+                        |> Result.andThen (shiftPress "p3" "name" "ArrowUp")
+                        |> Result.map (\state -> ( selectionOf state, focusedOf state ))
+                        |> Expect.equal (Ok ( Just ( ( "p1", "sku" ), ( "p24", "unit" ) ), Just ( "p3", "name" ) ))
+            , test "Mod+Space selects the column and the focus stays on its cell" <|
+                \_ ->
+                    focusOn "p3" "name" start
+                        |> Result.andThen (pressWith { shift = False, mod = True } "p3" "name" " ")
+                        |> Result.map (\state -> ( selectionOf state, focusedOf state, Grid.editing Ids.string state ))
+                        |> Expect.equal (Ok ( Just ( ( "p1", "name" ), ( "p25", "name" ) ), Just ( "p3", "name" ), Nothing ))
+            , test "Mod+Space says how many cells are selected, and they are aria-selected" <|
+                \_ ->
+                    focusOn "p3" "name" start
+                        |> Result.andThen (pressWith { shift = False, mod = True } "p3" "name" " ")
+                        |> Expect.all
+                            [ says "25 cells selected."
+                            , Result.map (\state -> view state |> Query.fromHtml |> Query.findAll [ S.attribute (Attr.attribute "aria-selected" "true") ] |> Query.count (Expect.equal 25))
+                                >> Result.withDefault (Expect.fail "no state")
+                            ]
+            , test "Tab after Mod+Space moves down the column inside it (one column: Tab and Enter both go down)" <|
+                \_ ->
+                    focusOn "p3" "name" start
+                        |> Result.andThen (pressWith { shift = False, mod = True } "p3" "name" " ")
+                        |> Result.andThen (pressWith { shift = False, mod = False } "p3" "name" "Tab")
+                        |> Result.map (\state -> ( selectionOf state, focusedOf state ))
+                        |> Expect.equal (Ok ( Just ( ( "p1", "name" ), ( "p25", "name" ) ), Just ( "p4", "name" ) ))
             , test "Mod+A with Caps Lock (an upper case key) selects every cell" <|
                 \_ ->
                     press "p3" "name" "A" True start
@@ -476,7 +517,7 @@ suite =
             , test "editing the focused cell keeps the range (its Enter and Tab move inside it)" <|
                 \_ ->
                     shiftPress "p1" "name" "ArrowDown" start
-                        |> Result.andThen (press "p2" "name" "Enter" False)
+                        |> Result.andThen (press "p2" "name" "F2" False)
                         |> expectSelection (Just ( ( "p1", "name" ), ( "p2", "name" ) ))
             , test "the grid is multiselectable" <|
                 \_ ->

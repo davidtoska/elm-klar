@@ -213,29 +213,37 @@ focus is not lost when the line goes away after the save succeeds.
 
 Keys on a cell: the arrows, Home and End (in the row), Mod+Arrow (to the edge of the
 grid in that direction), Mod+Home and Mod+End (the first and the last cell), PageUp
-and PageDown (ten rows). Enter or F2 starts editing with the cell's text; a printable
+and PageDown (ten rows). Enter (without a range) or F2 starts editing with the cell's text; a printable
 key starts editing with that key as the text; Backspace starts editing with an empty
 text; Delete empties the cell at once (as in a spreadsheet); a double click starts
 editing with the cell's text. A key typed before the text box has the focus is added to the text.
 Shift with any of the moves (Shift+Arrow, Shift+Home, Mod+Shift+Arrow, Shift+PageDown ...) or a click
-with Shift selects the box of cells from where it started to the cell with the focus; Mod+A selects every cell;
-Shift+Space selects the row (the focus goes to its first cell);
+with Shift selects the box of cells from where it started to the cell with the focus.
+Mod+A (or Mod+Shift+Space) selects every cell, Shift+Space the focused cell's row and
+Mod+Space its column; with each the focus stays on its cell (nothing scrolls) and the
+status line says "25 cells selected". Mod+Space is Ctrl+Space on a Mac too (Cmd+Space
+is the system's search), and where the system or an input method takes Ctrl+Space
+(switching the input language) it never reaches the grid.
 Escape, a move without Shift or a click ends the range (read it with `selection`);
 editing the focused cell keeps it.
 With a range, Tab and Shift+Tab move the focus inside it, along the rows, wrapping to
-the next row and from the last cell back to the first (read-only cells are passed over);
-the range stays, so Tab leaves the grid only after Escape has ended the range (the
-clipboard box's description says so while there is a range). Without a range Tab
-leaves the grid (one Tab stop). With the focus moved inside the range, a Shift move
-starts from the range's far corner: the box grows or shrinks at that corner and the focus
-stays (a box that would no longer hold the focused cell is made from the anchor to the
-new corner, with the focus there). Enter still starts
-editing the focused cell: in a range, the edit's own Enter and Tab move inside it (see
-below), so typing, Enter, typing, Enter fills a range as in a spreadsheet.
+the next row and from the last cell back to the first, and Enter and Shift+Enter move it
+down the columns, wrapping to the top of the next column (read-only cells are passed
+over by both); the range stays, so Tab leaves the grid only after Escape has ended the
+range (the clipboard box's description says so while there is a range). Without a
+range Tab leaves the grid (one Tab stop) and Enter edits. With the focus moved inside
+the range, a Shift move starts from the range's far corner: the box grows or shrinks at
+that corner and the focus stays (a box that would no longer hold the focused cell is
+made from the anchor to the new corner, with the focus there). In a range F2 or a
+printable key edits the focused cell, and the edit's own Enter and Tab move inside the
+range (see below), so typing, Enter, typing, Enter fills a range as in a spreadsheet.
 
 Pointer: a click focuses a cell; pressing a cell with the mouse and dragging to another
 cell selects the box between them, as Shift+click does (with Shift held, from where the
-range started); letting go or Escape ends the drag. On a touch screen (or with a pen) a
+range started); letting go or Escape ends the drag. Near the edge of the grid's scroll
+area (a `virtual` grid, or one the page gives a height) or of the window, each move of
+the mouse scrolls it a step, larger closer to the edge, so the range can grow past
+what is in view; holding the mouse still stops the scrolling. On a touch screen (or with a pen) a
 tap focuses a cell and opens no keyboard; a tap on the cell that already has the focus
 starts editing it, as Enter does (a read-only cell says why it does not).
 Delete or Backspace on a range empties every editable cell in it, as one undo step, and
@@ -443,6 +451,8 @@ type Saying
     | SaidTooMany Int
       -- a key that would edit a read-only cell: the column (its header is said)
     | SaidReadOnly String
+      -- a whole box selected by one key (Mod+A, Shift+Space, Mod+Space): its number of cells
+    | SaidSelected Int
 
 
 {-| A block of cells to write, worked out by the view when the key or the clipboard
@@ -503,7 +513,8 @@ type Msg
     = Focused String String
     | Moved Target
     | Extended Cell Target
-    | SelectedAll Target Target
+    | Boxed Box
+    | DragNearEdge Pointer
     | Collapsed
     | Escaped
     | Stretched Cell
@@ -538,6 +549,28 @@ next key adds to while the text box is not focused yet.
 type Start
     = WithText
     | WithKey
+
+
+{-| A whole box selected by one key (Mod+A, Shift+Space, Mod+Space): its anchor and far
+corner, the focused cell (it stays where it is, inside the box) and the number of cells,
+which the status line says.
+-}
+type alias Box =
+    { anchor : Cell
+    , far : Cell
+    , at : Cell
+    , count : Int
+    }
+
+
+{-| Where the pointer of a range drag is: on the page (for the grid's own scroll area,
+whose place `Dom.getElement` gives on the page) and in the window (for the page's scroll).
+-}
+type alias Pointer =
+    { pageX : Float
+    , pageY : Float
+    , clientY : Float
+    }
 
 
 type alias Target =
@@ -607,17 +640,26 @@ update msg (State state) =
             , moveFocus s.id t
             )
 
-        SelectedAll top bottom ->
+        Boxed box ->
+            -- the focus stays on its cell (inside the box), so nothing scrolls; the far
+            -- corner is kept, as after Tab inside a range, and the status line says the size
             ( State
                 { s
-                    | cell = Just { row = bottom.row, column = bottom.column }
-                    , anchor = Just { row = top.row, column = top.column }
-                    , corner = Nothing
-                    , said = Nothing
-                    , scroll = Maybe.withDefault s.scroll (Maybe.map .offset bottom.top)
+                    | cell = Just box.at
+                    , anchor = Just box.anchor
+                    , corner = Just box.far
+                    , said = Just { what = SaidSelected box.count, flip = nextFlip s }
                 }
-            , moveFocus s.id bottom
+            , Cmd.none
             )
+
+        DragNearEdge pointer ->
+            case s.drag of
+                Just _ ->
+                    ( State s, edgeScroll s.id pointer )
+
+                Nothing ->
+                    ( State s, Cmd.none )
 
         Collapsed ->
             ( State { s | anchor = Nothing }, Cmd.none )
@@ -1110,10 +1152,12 @@ focusedCell ids (State s) =
 
 
 {-| The range of cells the user has selected with Shift+Arrow, Shift+click, a pointer drag
-or Mod+A: `from` is the cell where the selection started, `to` its other corner (the
-range is the box between them, in the grid's row and column order). `to` is the cell
-that has the focus, unless Tab or Enter moved the focus inside the range (then
-`focusedCell` is somewhere in the box). `Nothing` when at most one cell is selected:
+Mod+A, Shift+Space or Mod+Space: `from` is the cell where the selection started, `to`
+its other corner (the range is the box between them, in the grid's row and column
+order). `to` is the cell that has the focus, unless Tab or Enter moved the focus inside
+the range or the range was selected whole by Mod+A, Shift+Space or Mod+Space (then
+`focusedCell` is somewhere in the box; for those keys `from` is the box's first cell
+and `to` its last). `Nothing` when at most one cell is selected:
 the focused cell alone is `focusedCell`. Escape, a plain arrow and a plain click end
 the range; editing the focused cell keeps it.
 
@@ -2774,6 +2818,9 @@ saidText config said =
 
                 SaidReadOnly column ->
                     headerOf config column ++ Locale.pick config.locale { en = " is read-only", nb = " er skrivebeskyttet" }
+
+                SaidSelected count ->
+                    cellCount config.locale count ++ Locale.pick config.locale { en = " selected", nb = " valgt" }
             )
                 ++ "."
                 ++ (if flip then
@@ -2989,21 +3036,41 @@ viewTable env config rows layout rowCount colCount =
                 Decode.succeed (env.toMsg Released)
             )
 
+        -- a mouse dragging a range near the edge of the grid's scroll area (or of the
+        -- window) scrolls it, as long as the pointer moves (`edgeScroll`)
+        , Internal.attrIf (s.drag /= Nothing) (Event.on "pointermove" (dragMove env))
+
         -- a touch that became a scroll sends no click: its tap mark goes too
         , Event.on "pointercancel" (Decode.succeed (env.toMsg (Pressed { drag = Nothing, tap = Nothing })))
 
         -- the focus leaving the grid ends a drag or a fill drag going on (a button let go
-        -- outside the grid is never heard; no cell entered later may then select or fill)
+        -- outside the grid is never heard; no cell entered later may then select or fill).
+        -- A range drag moves the clipboard box to the cell it enters: Chromium blurs the
+        -- box it takes out with no `relatedTarget`, so during a range drag a focusout to
+        -- nowhere is not the focus leaving (the button is held, so nothing outside the
+        -- grid was clicked); without this the drag ended at the first cell it entered
         , Internal.attrIf (s.drag /= Nothing || s.fill /= Nothing)
             (Event.on "focusout"
-                (Decode.oneOf [ Decode.at [ "relatedTarget", "id" ] Decode.string, Decode.succeed "" ]
+                (Decode.oneOf
+                    [ Decode.field "relatedTarget" (Decode.nullable (Decode.oneOf [ Decode.field "id" Decode.string, Decode.succeed "" ]))
+                    , Decode.succeed (Just "")
+                    ]
                     |> Decode.andThen
                         (\next ->
-                            if String.startsWith (s.id ++ "_-_") next then
-                                Decode.fail "the focus stays in the grid"
+                            case next of
+                                Nothing ->
+                                    if s.fill == Nothing then
+                                        Decode.fail "the clipboard box moved with the range drag"
 
-                            else
-                                Decode.succeed (env.toMsg (Pressed { drag = Nothing, tap = Nothing }))
+                                    else
+                                        Decode.succeed (env.toMsg (Pressed { drag = Nothing, tap = Nothing }))
+
+                                Just id ->
+                                    if String.startsWith (s.id ++ "_-_") id then
+                                        Decode.fail "the focus stays in the grid"
+
+                                    else
+                                        Decode.succeed (env.toMsg (Pressed { drag = Nothing, tap = Nothing }))
                         )
                 )
             )
@@ -4569,6 +4636,117 @@ dragOver env ri ci =
             )
 
 
+{-| A mouse moving with its main button held during a range drag: where it is, for
+`edgeScroll`. Only a mouse drags a range (a touch or a pen pans the page).
+-}
+dragMove : Env msg -> Decoder msg
+dragMove env =
+    Decode.map4
+        (\pointer pageX pageY clientY ->
+            if pointer == "mouse" then
+                Decode.succeed (env.toMsg (DragNearEdge { pageX = pageX, pageY = pageY, clientY = clientY }))
+
+            else
+                Decode.fail "only a mouse drags a range"
+        )
+        (Decode.oneOf [ Decode.field "pointerType" Decode.string, Decode.succeed "mouse" ])
+        (Decode.field "pageX" Decode.float)
+        (Decode.field "pageY" Decode.float)
+        (Decode.field "clientY" Decode.float)
+        |> Decode.andThen identity
+
+
+{-| The width of the strip along each side of the grid's scroll area (and the top and
+bottom of the window) where a range drag scrolls, in pixels; the step of one pointer move
+grows from 1 pixel at the strip's inner border to `edgeStepMax` at the edge, as a header
+drag in [Klar.Table](Klar-Table) scrolls.
+-}
+edgeZone : Float
+edgeZone =
+    40
+
+
+edgeStepMax : Float
+edgeStepMax =
+    28
+
+
+{-| How far to scroll for a pointer at `at` in a stretch from `start` of length `size`:
+negative near its start, positive near its end, 0 in the middle (and further out, past
+the edge, the largest step).
+-}
+edgeStep : Float -> Float -> Float -> Float
+edgeStep start size at =
+    let
+        zone =
+            min edgeZone (size / 3)
+
+        strength distance =
+            1 + (edgeStepMax - 1) * clamp 0 1 ((zone - distance) / zone)
+    in
+    if zone <= 0 then
+        0
+
+    else if at - start < zone then
+        -(strength (at - start))
+
+    else if start + size - at < zone then
+        strength (start + size - at)
+
+    else
+        0
+
+
+{-| Scroll the grid's own scroll area (both ways) and the window (up and down) when the
+pointer of a range drag is near their edges. There is no timer: it scrolls a step per
+pointer move, so holding the mouse still stops it, and a `virtual` grid draws the rows
+that come into view from its own `scroll` event. The next cell the pointer enters
+extends the range as any drag does. An area that cannot move further is left alone.
+-}
+edgeScroll : String -> Pointer -> Cmd Msg
+edgeScroll gridId pointer =
+    let
+        areaId =
+            gridDomId gridId
+
+        area =
+            Task.map2 Tuple.pair (Dom.getElement areaId) (Dom.getViewportOf areaId)
+                |> Task.andThen
+                    (\( el, vp ) ->
+                        let
+                            x =
+                                clamp 0 (max 0 (vp.scene.width - vp.viewport.width)) (vp.viewport.x + edgeStep el.element.x el.element.width pointer.pageX)
+
+                            y =
+                                clamp 0 (max 0 (vp.scene.height - vp.viewport.height)) (vp.viewport.y + edgeStep el.element.y el.element.height pointer.pageY)
+                        in
+                        if x == vp.viewport.x && y == vp.viewport.y then
+                            Task.succeed ()
+
+                        else
+                            Dom.setViewportOf areaId x y
+                    )
+                |> Task.attempt (\_ -> NoOp)
+
+        page =
+            Dom.getViewport
+                |> Task.andThen
+                    (\vp ->
+                        let
+                            y =
+                                clamp 0 (max 0 (vp.scene.height - vp.viewport.height)) (vp.viewport.y + edgeStep 0 vp.viewport.height pointer.clientY)
+                        in
+                        if y == vp.viewport.y then
+                            Task.succeed ()
+
+                        else
+                            Dom.setViewport vp.viewport.x y
+                    )
+                |> Task.perform (\_ -> NoOp)
+    in
+    Cmd.batch [ area, page ]
+
+
 {-| A cell's row and column index in the grid as drawn, if it is there (read when a key
 comes, never on a view).
 -}
@@ -4759,8 +4937,25 @@ cellKey env ri ci key editable texts event =
                                     ( name, Extended (rangeStart env here) t )
                         )
 
+        -- a whole box by one key: the focus stays on its cell, which is inside the box
+        box name r1 c1 r2 c2 =
+            Maybe.map2
+                (\a far ->
+                    ( name
+                    , Boxed
+                        { anchor = { row = a.row, column = a.column }
+                        , far = { row = far.row, column = far.column }
+                        , at = here
+                        , count = (r2 - r1 + 1) * (c2 - c1 + 1)
+                        }
+                    )
+                )
+                (target env r1 c1)
+                (target env r2 c2)
+
+        -- Mod+A selects every cell
         selectAll name =
-            Maybe.map2 (\corner far -> ( name, SelectedAll corner far )) (target env 0 0) (target env lastRow lastCol)
+            box name 0 0 lastRow lastCol
 
         -- a key that would edit a read-only cell says why nothing happens
         start name value =
@@ -4770,9 +4965,12 @@ cellKey env ri ci key editable texts event =
             else
                 Just ( name, Refused (columnAt ci env) )
 
-        -- Shift+Space selects the row; the focus goes to its first cell
+        -- Shift+Space selects the row, Mod+Space the column
         selectRow name =
-            Maybe.map2 (\far near -> ( name, SelectedAll far near )) (target env ri lastCol) (target env ri 0)
+            box name ri 0 ri lastCol
+
+        selectColumn name =
+            box name 0 ci lastRow ci
 
         bindings =
             List.filterMap identity
@@ -4806,7 +5004,9 @@ cellKey env ri ci key editable texts event =
                 , extend "Mod+Shift+ArrowRight" br lastCol
                 , selectAll "Mod+a"
                 , selectAll "Mod+A"
+                , selectAll "Mod+Shift+ "
                 , selectRow "Shift+ "
+                , selectColumn "Mod+ "
                 , if env.state.fill /= Nothing then
                     -- Escape cancels a fill drag; the range stays
                     Just ( "Escape", Filled Nothing )
@@ -4821,6 +5021,11 @@ cellKey env ri ci key editable texts event =
                 -- Tab leaves the grid: one Tab stop)
                 , env.range |> Maybe.andThen (\r -> cycleIn env r False 1 ri ci) |> Maybe.map (\t -> ( "Tab", Cycled t ))
                 , env.range |> Maybe.andThen (\r -> cycleIn env r False -1 ri ci) |> Maybe.map (\t -> ( "Shift+Tab", Cycled t ))
+
+                -- with a range Enter and Shift+Enter move inside it too, down the columns
+                -- (F2 or typing edits the focused cell); without one Enter edits
+                , env.range |> Maybe.andThen (\r -> cycleIn env r True 1 ri ci) |> Maybe.map (\t -> ( "Enter", Cycled t ))
+                , env.range |> Maybe.andThen (\r -> cycleIn env r True -1 ri ci) |> Maybe.map (\t -> ( "Shift+Enter", Cycled t ))
                 , start "Enter" texts.shown
                 , start "F2" texts.shown
 

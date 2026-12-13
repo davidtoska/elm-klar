@@ -79,15 +79,24 @@ The grid is for typing into cells. One way for each job.
   into the rest of it; a range of one row (or a lone cell) takes the row above (the column
   to the left). Read-only cells are skipped and counted ("Filled 4 of 6 cells"), one undo
   step. The key is the grid's while a cell has focus (no browser bookmark or reload).
-- **Shift+Space** selects the row; the focus goes to its first cell.
+- **Mod+A** (or Mod+Shift+Space) selects every cell, **Shift+Space** the row and
+  **Mod+Space** the column (Excel, Sheets, AG Grid). The focus stays on its cell, so
+  nothing scrolls: the range's anchor is the box's first cell and its far corner (kept in
+  the state, as after Tab inside a range) the last, and a Shift move afterwards grows or
+  shrinks the box at that far corner. The polite status line says "75 cells selected"
+  (the clipboard box's name changes too, but a name change of the focused element is not
+  announced reliably). Mod+Space is Ctrl+Space on a Mac as well (Cmd+Space is Spotlight);
+  where the system or an input method takes Ctrl+Space (switching the input language on
+  Windows and macOS) the grid never hears it and Shift+Arrow is the way.
 - **Mod+Z** undoes, **Mod+Y** or **Mod+Shift+Z** redoes (the focus goes to the changed cell).
 - A key that would edit a **read-only** cell says why in the status line ("SKU is read-only.").
-- **Tab inside a range**: with a range selected, Tab / Shift+Tab move the focus inside it
-  along the rows (wrapping to the next row, the last cell back to the first, read-only
-  cells passed over) and the range stays; without a range Tab still leaves the grid (one
-  Tab stop). Enter keeps starting an edit (the key model is not changed), and the edit
-  keeps the range: while editing in it, Enter moves down the range's column (wrapping to
-  the next column) and Tab along its row, Shift going back. So typing, Enter, typing,
+- **Tab and Enter inside a range**: with a range selected, Tab / Shift+Tab move the focus
+  inside it along the rows (wrapping to the next row, the last cell back to the first,
+  read-only cells passed over) and Enter / Shift+Enter down the columns (wrapping to the
+  top of the next column), as in Excel; the range stays. Without a range Tab still leaves
+  the grid (one Tab stop) and Enter still edits. In a range F2 or a printable key edits
+  the focused cell, and the edit keeps the range: while editing in it, Enter moves down
+  the range's column and Tab along its row, Shift going back. So typing, Enter, typing,
   Enter fills a range as in Excel. The range's far corner is kept in the state, so the
   focus can be inside the box (`selection`'s `to` is that corner). With the focus inside,
   Shift+Arrow moves that far corner and the focus stays; a box that would no longer hold
@@ -104,9 +113,16 @@ The grid is for typing into cells. One way for each job.
   go outside the grid, or a press that began outside it (the grid does not hold the
   focus), ends it at the next cell the pointer enters. A pen pans as a finger does, so it
   is treated as touch. The cells
-  under the pointer are the ones drawn, so it works in a `virtual` grid; there is no
-  auto-scroll at the box's edges yet (the wheel or the keys scroll). Text is not selected
-  while dragging.
+  under the pointer are the ones drawn, so it works in a `virtual` grid. Near the edges
+  of the grid's scroll area (40px strips, as a header drag in `Klar.Table`) and the top
+  and bottom of the window, each mouse move scrolls a step (1px at the strip's inner
+  border to 28px at the edge), so the range grows past what is in view. There is no
+  timer (no JavaScript, no subscription): holding the mouse still stops the scrolling,
+  and a pointer outside the grid is not heard (no pointer capture), so the strips are
+  inside the grid's box. Text is not selected while dragging. Chromium blurs the clipboard
+  box it takes out of the old cell with no `relatedTarget`; during a range drag that
+  `focusout` is not taken as the focus leaving the grid (before, a drag ended at the
+  first cell it entered).
 - **Tap to edit**: the clipboard box has `inputmode=none`, so a tap focuses a cell and
   opens no keyboard. A tap on the cell that already has the focus starts editing it (as
   Enter or F2), and the edit's text box takes the focus and brings the keyboard. Not yet
@@ -137,7 +153,7 @@ The grid is for typing into cells. One way for each job.
   the distance to the next or previous row, border included). That assumes rows of
   equal height: true of a `virtual` grid and of one-line rows; a taller row (a wrapped
   header does not count) shifts a long touch drag. `touch-action: none` on the handle
-  keeps the page from scrolling. No auto-scroll at the edges (as drag to select). The
+  keeps the page from scrolling. No auto-scroll at the edges yet (drag to select has it). The
   handle's press area reaches a little into the cell (4px, 8px on a coarse pointer): a
   press there is a fill, not a second tap to edit or a range drag, so it is kept small;
   a double click there still edits. The handle is `aria-hidden` and no Tab stop: the
@@ -264,6 +280,7 @@ rule 8 (one way, `label`/`ariaLabel`, `onChange`).
 - Since built: ranges, copy and paste as tab-separated text, undo, fill down and right
   (Mod+D, Mod+R), Shift+Space, row saves (`saves`, `onRetrySave`), the read-only marker,
   drag to select, tap to edit, Tab and Enter inside a range, the fill handle, series
-  fill and a double click on the fill handle.
-- Later: a date picker, pinned columns, Mod+Space for a column, text series ("Item 1",
+  fill and a double click on the fill handle, Mod+A / Shift+Space / Mod+Space keeping
+  the focus, Enter moving inside a range, and drag-to-select scrolling at the edges.
+- Later: a date picker, pinned columns, auto-scroll for the fill handle, text series ("Item 1",
   "Item 2"; month names) and trend fill for values that do not step evenly.

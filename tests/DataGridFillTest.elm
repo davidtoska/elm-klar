@@ -234,17 +234,30 @@ suite =
                         |> Expect.equal (Ok [ ( "p2", "Product 2", "Product 2" ) ])
             ]
         , describe "Shift+Space"
-            [ test "selects the row, the focus on its first cell" <|
+            [ test "selects the row, the focus staying on its cell" <|
                 \_ ->
                     focusedAt "p2" "name"
                         |> Result.andThen (shift "p2" "name" " ")
                         |> Result.map
                             (\state ->
                                 ( Grid.selection Ids.string state |> Maybe.map (\r -> ( ( r.from.row, Grid.columnName r.from.column ), ( r.to.row, Grid.columnName r.to.column ) ))
+                                , Grid.focusedCell Ids.string state |> Maybe.map (\c -> ( c.row, Grid.columnName c.column ))
                                 , Grid.editing Ids.string state
                                 )
                             )
-                        |> Expect.equal (Ok ( Just ( ( "p2", "unit" ), ( "p2", "sku" ) ), Nothing ))
+                        |> Expect.equal (Ok ( Just ( ( "p2", "sku" ), ( "p2", "unit" ) ), Just ( "p2", "name" ), Nothing ))
+            , test "says how many cells are selected" <|
+                \_ ->
+                    focusedAt "p2" "name"
+                        |> Result.andThen (shift "p2" "name" " ")
+                        |> says "3 cells selected."
+            , test "then Mod+R fills the row from its first cell" <|
+                \_ ->
+                    focusedAt "p2" "name"
+                        |> Result.andThen (shift "p2" "name" " ")
+                        |> Result.andThen (mod "p2" "name" "r")
+                        |> Result.map changedRows
+                        |> Expect.equal (Ok [ ( "p2", "p2", "p2" ) ])
             ]
         , describe "read-only cells say why they do not edit"
             [ test "Enter on a read-only cell" <|

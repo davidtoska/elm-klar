@@ -6,7 +6,8 @@
 // cell below the bottom of the page scrolls the page to it. The focus is held by
 // the clipboard box (a hidden textarea) inside the focused cell: copy and paste go through it.
 // The fill handle is dragged with a mouse and with a finger (touch emulation), and Escape
-// cancels its drag.
+// cancels its drag. Mod+A, Shift+Space and Mod+Space select with the focus kept, Enter
+// moves inside a range, and a range drag near the bottom of the long grid scrolls it.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -463,6 +464,73 @@ test('the data grid in a real browser', { timeout: 240000 }, async t => {
     } finally {
       await b.send('Emulation.setTouchEmulationEnabled', { enabled: false });
     }
+  });
+
+  await t.test('o: Mod+A, Shift+Space and Mod+Space keep the focus; Enter moves inside a range', async () => {
+    await open(b, base);
+    const shift = 8;
+    const selected = () => b.evaluate(`document.querySelectorAll('#price-list-grid [role=gridcell][aria-selected=true]').length`);
+    const cells = await b.evaluate(`document.querySelectorAll('#price-list-grid [role=gridcell]').length`);
+    const rows = await b.evaluate(`document.querySelectorAll('#price-list-grid .klar-data-grid__body [role=row]').length`);
+    const columns = await b.evaluate(`document.querySelectorAll('#price-list-grid [role=columnheader]').length`);
+    await b.evaluate(`${cell('price-list-grid', 2, 2)}.scrollIntoView({ block: 'center' })`);
+    await focusCell(b, 'price-list-grid', 2, 2);
+    const place = async () => { const f = await focused(b); return [f.tag, f.row, f.column]; };
+    assert.deepEqual(await place(), ['TEXTAREA', '3', '2']);
+
+    await press(b, 'a', ctrl);
+    assert.deepEqual(await place(), ['TEXTAREA', '3', '2'], 'Mod+A keeps the focus on its cell');
+    assert.equal(await selected(), cells, 'every cell is selected');
+    assert.match(await b.evaluate(status('price-list-grid')), new RegExp(`${cells} cells selected`));
+    await press(b, 'Escape');
+    assert.equal(await selected(), 0, 'Escape ends the range');
+
+    await press(b, ' ', shift);
+    assert.deepEqual(await place(), ['TEXTAREA', '3', '2'], 'Shift+Space keeps the focus');
+    assert.equal(await selected(), columns, 'Shift+Space selects the row');
+    await press(b, 'Escape');
+    await press(b, ' ', ctrl);
+    assert.deepEqual(await place(), ['TEXTAREA', '3', '2'], 'Mod+Space keeps the focus');
+    assert.equal(await selected(), rows, 'Mod+Space selects the column');
+    await press(b, 'Escape');
+
+    await press(b, 'ArrowDown', shift);
+    assert.deepEqual(await place(), ['TEXTAREA', '4', '2']);
+    await press(b, 'Enter');
+    assert.deepEqual(await place(), ['TEXTAREA', '3', '2'], 'Enter in a range wraps to its first cell and edits nothing');
+    await press(b, 'Enter');
+    assert.deepEqual(await place(), ['TEXTAREA', '4', '2'], 'Enter goes down the range');
+    assert.equal(await selected(), 2, 'the range stays');
+    await press(b, 'Escape');
+    await press(b, 'Enter');
+    assert.equal(await b.evaluate('document.activeElement.tagName'), 'INPUT', 'without a range Enter edits');
+    await press(b, 'Escape');
+  });
+
+  await t.test('p: a mouse drag held near the bottom of the long grid scrolls it and grows the range', async () => {
+    await open(b, base);
+    await b.evaluate(`document.getElementById('long-grid-grid').scrollIntoView({ block: 'center' })`);
+    await b.evaluate(`document.getElementById('long-grid-grid').scrollTop = 0`);
+    await frames(b);
+    const at = await b.evaluate(`(() => { const r = ${cell('long-grid', 1, 2)}.getBoundingClientRect(); const box = document.getElementById('long-grid-grid').getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, bottom: box.bottom }; })()`);
+    const mouse = (type, x, y, buttons) => b.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' && !buttons ? 'none' : 'left', buttons, clickCount: 1 });
+    await mouse('mouseMoved', at.x, at.y, 0);
+    await mouse('mousePressed', at.x, at.y, 1);
+    await frames(b);
+    for (let i = 0; i < 30; i++) {
+      await mouse('mouseMoved', at.x, at.bottom - 20 - (i % 2), 1);
+      await frames(b);
+    }
+    const state = await b.evaluate(`(() => ({
+      scrollTop: document.getElementById('long-grid-grid').scrollTop,
+      under: document.elementFromPoint(${at.x}, ${at.bottom - 20})?.className,
+      last: Math.max(...[...document.querySelectorAll('#long-grid [role=gridcell][aria-selected=true]')].map(c => Number(c.closest('[role=row]').getAttribute('aria-rowindex')))) }))()`);
+    await mouse('mouseReleased', at.x, at.bottom - 20, 0);
+    await frames(b);
+    assert.ok(state.scrollTop > 100, `the grid scrolled: ${JSON.stringify(state)}`);
+    assert.ok(state.last > 15, `the range grew past the rows first in view: ${JSON.stringify(state)}`);
+    await press(b, 'Escape');
   });
 
   await t.test('g: no console errors', async () => {

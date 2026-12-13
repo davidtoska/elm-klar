@@ -129,6 +129,20 @@ enter buttons row column =
     onCell row column (entered buttons "prices_-_clipboard")
 
 
+{-| A `pointermove` of this pointer type near the bottom of a window 800px high.
+-}
+moved : String -> ( String, Encode.Value )
+moved pointer =
+    Event.custom "pointermove"
+        (Encode.object
+            [ ( "pointerType", Encode.string pointer )
+            , ( "pageX", Encode.float 200 )
+            , ( "pageY", Encode.float 790 )
+            , ( "clientY", Encode.float 790 )
+            ]
+        )
+
+
 {-| A `pointerenter` with these buttons held, the page's active element having this id.
 -}
 entered : Int -> String -> ( String, Encode.Value )
@@ -224,6 +238,46 @@ suite =
                         |> Result.andThen (enter 1 "p1" "name")
                         |> Result.map selectionOf
                         |> Expect.equal (Ok Nothing)
+            , test "a mouse moving during a drag is heard on the grid (for the scroll at its edges) and changes no range" <|
+                \_ ->
+                    mouseDown "p1" "name" start
+                        |> Result.andThen (enter 1 "p2" "name")
+                        |> Result.andThen (on attributes [ S.attribute (Attr.attribute "role" "grid") ] (moved "mouse"))
+                        |> Result.map placeOf
+                        |> Expect.equal (Ok { focus = Just ( "p2", "name" ), range = Just ( ( "p1", "name" ), ( "p2", "name" ) ) })
+            , test "the clipboard box blurred to nowhere as it moves to the entered cell keeps the drag" <|
+                \_ ->
+                    mouseDown "p1" "name" start
+                        |> Result.andThen (enter 1 "p2" "name")
+                        |> Result.andThen (on attributes [ S.attribute (Attr.attribute "role" "grid") ] (Event.custom "focusout" (Encode.object [ ( "relatedTarget", Encode.null ) ])))
+                        |> Result.map (always ())
+                        |> Expect.err
+            , test "after that blur the drag goes on to the next cell" <|
+                \_ ->
+                    mouseDown "p1" "name" start
+                        |> Result.andThen (enter 1 "p2" "name")
+                        |> Result.andThen (enter 1 "p3" "unit")
+                        |> Result.map placeOf
+                        |> Expect.equal (Ok { focus = Just ( "p3", "unit" ), range = Just ( ( "p1", "name" ), ( "p3", "unit" ) ) })
+            , test "the focus going to an element outside the grid ends the drag" <|
+                \_ ->
+                    mouseDown "p1" "name" start
+                        |> Result.andThen (enter 1 "p2" "name")
+                        |> Result.andThen (on attributes [ S.attribute (Attr.attribute "role" "grid") ] (Event.custom "focusout" (Encode.object [ ( "relatedTarget", Encode.object [ ( "id", Encode.string "search" ) ] ) ])))
+                        |> Result.andThen (enter 1 "p3" "name")
+                        |> Result.map (always ())
+                        |> Expect.err
+            , test "a pointer moving with no drag going on sends nothing" <|
+                \_ ->
+                    on attributes [ S.attribute (Attr.attribute "role" "grid") ] (moved "mouse") start
+                        |> Result.map (always ())
+                        |> Expect.err
+            , test "a pen or a touch moving is no range drag's" <|
+                \_ ->
+                    mouseDown "p1" "name" start
+                        |> Result.andThen (on attributes [ S.attribute (Attr.attribute "role" "grid") ] (moved "touch"))
+                        |> Result.map (always ())
+                        |> Expect.err
             , test "a cell entered with no drag going on sends nothing" <|
                 \_ ->
                     enter 1 "p2" "name" start |> Result.map (always ()) |> Expect.err
@@ -408,17 +462,57 @@ suite =
                         |> Result.andThen (press "p1" "name" "Escape")
                         |> Result.map placeOf
                         |> Expect.equal (Ok { focus = Just ( "p1", "name" ), range = Nothing })
-            , test "Enter still starts editing in a range, and the range stays" <|
+            , test "F2 starts editing in a range, and the range stays" <|
+                \_ ->
+                    ranged
+                        |> Result.andThen (press "p2" "unit" "F2")
+                        |> Result.map (\state -> ( editingOf state, selectionOf state ))
+                        |> Expect.equal (Ok ( Just ( "p2", "unit" ), box ))
+            , test "Enter in a range (not editing) moves down the range's column, wrapping from its last cell to its first; the range stays and nothing is edited" <|
                 \_ ->
                     ranged
                         |> Result.andThen (press "p2" "unit" "Enter")
-                        |> Result.map (\state -> ( editingOf state, selectionOf state ))
-                        |> Expect.equal (Ok ( Just ( "p2", "unit" ), box ))
+                        |> Result.map (\state -> ( placeOf state, editingOf state ))
+                        |> Expect.equal (Ok ( { focus = Just ( "p1", "name" ), range = box }, Nothing ))
+            , test "Enter again goes down the column" <|
+                \_ ->
+                    ranged
+                        |> Result.andThen (press "p2" "unit" "Enter")
+                        |> Result.andThen (press "p1" "name" "Enter")
+                        |> Result.map placeOf
+                        |> Expect.equal (Ok { focus = Just ( "p2", "name" ), range = box })
+            , test "Enter at the bottom of the range's column goes to the top of the next column" <|
+                \_ ->
+                    ranged
+                        |> Result.andThen (press "p2" "unit" "Enter")
+                        |> Result.andThen (press "p1" "name" "Enter")
+                        |> Result.andThen (press "p2" "name" "Enter")
+                        |> Result.map focusedOf
+                        |> Expect.equal (Ok (Just ( "p1", "unit" )))
+            , test "Shift+Enter in a range goes up, from the top of a column to the bottom of the one before" <|
+                \_ ->
+                    ranged
+                        |> Result.andThen (shiftPress "p2" "unit" "Enter")
+                        |> Result.map placeOf
+                        |> Expect.equal (Ok { focus = Just ( "p1", "unit" ), range = box })
+            , test "Enter passes over read-only cells in the range" <|
+                \_ ->
+                    shiftPress "p1" "name" "ArrowLeft" start
+                        |> Result.andThen (shiftPress "p1" "sku" "ArrowDown")
+                        |> Result.andThen (press "p2" "sku" "Enter")
+                        |> Result.andThen (shiftPress "p1" "name" "Enter")
+                        |> Result.map focusedOf
+                        |> Expect.equal (Ok (Just ( "p2", "name" )))
+            , test "Enter without a range still starts editing" <|
+                \_ ->
+                    press "p2" "name" "Enter" start
+                        |> Result.map editingOf
+                        |> Expect.equal (Ok (Just ( "p2", "name" )))
             , test "Enter while editing in a range keeps the text and moves down the column, wrapping to the next column" <|
                 \_ ->
                     ranged
                         |> Result.andThen (press "p2" "unit" "Tab")
-                        |> Result.andThen (press "p1" "name" "Enter")
+                        |> Result.andThen (press "p1" "name" "F2")
                         |> Result.andThen (typeInInput "p1" "name" "Drill")
                         |> Result.andThen (pressInInput { shift = False } "p1" "name" "Enter")
                         |> Result.map
@@ -435,14 +529,14 @@ suite =
                         |> Result.andThen (press "p2" "unit" "Tab")
                         |> Result.andThen (press "p1" "name" "Tab")
                         |> Result.andThen (press "p1" "unit" "Tab")
-                        |> Result.andThen (press "p2" "name" "Enter")
+                        |> Result.andThen (press "p2" "name" "F2")
                         |> Result.andThen (pressInInput { shift = False } "p2" "name" "Enter")
                         |> Result.map focusedOf
                         |> Expect.equal (Ok (Just ( "p1", "unit" )))
             , test "Tab while editing in a range moves along the row and wraps" <|
                 \_ ->
                     ranged
-                        |> Result.andThen (press "p2" "unit" "Enter")
+                        |> Result.andThen (press "p2" "unit" "F2")
                         |> Result.andThen (pressInInput { shift = False } "p2" "unit" "Tab")
                         |> Result.map placeOf
                         |> Expect.equal (Ok { focus = Just ( "p1", "name" ), range = box })
@@ -450,7 +544,7 @@ suite =
                 \_ ->
                     ranged
                         |> Result.andThen (press "p2" "unit" "Tab")
-                        |> Result.andThen (press "p1" "name" "Enter")
+                        |> Result.andThen (press "p1" "name" "F2")
                         |> Result.andThen (pressInInput { shift = True } "p1" "name" "Enter")
                         |> Result.map focusedOf
                         |> Expect.equal (Ok (Just ( "p2", "unit" )))
