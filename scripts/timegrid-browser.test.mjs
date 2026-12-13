@@ -3,8 +3,9 @@
 // made from the slots with the keyboard (Enter, Shift+Down, Enter) and by a mouse click on a
 // slot, a selection that Tab drops, an event picked up with Space, moved with the arrows and
 // dropped with Enter (the focus stays on it after the page applied the change), Escape that
-// puts a held event back, a mouse drag that moves an event, and the states of the events
-// (loading busy, failed with Try again, Norwegian text).
+// puts a held event back, a mouse drag that moves an event, working hours to the minute and
+// per resource, a move held at the last day shown (its note drawn and said), and the states
+// of the events (loading busy, failed with Try again, Norwegian text).
 //
 // The page is the gallery page `website/src/Page/Gallery/TimeGrid.elm`, compiled here on its
 // own with a small main module in a temporary directory (it needs no wiring in the website), and
@@ -325,6 +326,82 @@ test('the time grid with the keyboard, the mouse and the screen reader', { timeo
     assert.ok(covered.rowheader, 'the hours are on top: ' + covered.hit);
   });
 
+  await t.test('a week of five docks: working hours to the minute and per dock, a move held at the last day', async () => {
+    await b.evaluate('document.getElementById("timegrid-dock-week").scrollIntoView()');
+    await frames(b);
+    const shade = await b.evaluate(`(() => {
+      const grid = document.getElementById('timegrid-dock-week-grid');
+      const cell = (column, minute) => grid.querySelector('[role=gridcell][data-column="' + column + '"][data-minute="' + minute + '"]');
+      const has = (e, name) => e.classList.contains('klar-time-grid__cell--' + name);
+      // Monday is columns 0 to 4 (Dock 1 to Dock 5), Saturday 25 to 29
+      const quarter = cell(3, 840);
+      const r = quarter.getBoundingClientRect();
+      return {
+        quarterPart: has(quarter, 'off-part'), quarterImage: getComputedStyle(quarter).backgroundImage,
+        quarterWhole: has(quarter, 'off-hours'), quarterHeight: r.height,
+        dock4Early: has(cell(3, 360), 'off-hours'), dock1Early: has(cell(0, 420), 'off-hours'),
+        dock1HalfPast: has(cell(0, 450), 'off-hours') || has(cell(0, 450), 'off-part'),
+        dock5Saturday: has(cell(29, 600), 'off-hours'), dock3Saturday: has(cell(27, 600), 'off-hours') };
+    })()`);
+    assert.ok(shade.quarterPart, 'Dock 4 works to 14:15: its 14:00 slot is partly shaded');
+    assert.ok(!shade.quarterWhole, 'and not shaded whole');
+    assert.match(shade.quarterImage, /^linear-gradient\(/, 'a band to the minute: ' + shade.quarterImage);
+    assert.ok(!shade.dock4Early, 'Dock 4 works from 06:00, not the hours of all');
+    assert.ok(shade.dock1Early, 'Dock 1 starts at 07:30: 07:00 is outside');
+    assert.ok(!shade.dock1HalfPast, 'and 07:30 is inside');
+    assert.ok(shade.dock5Saturday, 'Dock 5 is closed on Saturday');
+    assert.ok(!shade.dock3Saturday, 'Dock 3 works on Saturday morning');
+
+    await focus(b, '#timegrid-dock-week-grid [role=gridcell][data-column="3"][data-minute="840"]');
+    assert.match(await b.evaluate('document.activeElement.getAttribute("aria-label")'), /, Dock 4, 14:00, \w+ events?, partly outside working hours$/);
+
+    // Friday's pick-up at Dock 5 (column 24), carried right to Sunday's Dock 5 (34) and past it
+    await focus(b, '#timegrid-dock-week-event-w6');
+    await press(b, ' ');
+    for (let i = 0; i < 11; i++) await press(b, 'ArrowRight');
+    const held = await b.evaluate(`(() => {
+      const hint = document.querySelector('#timegrid-dock-week .klar-time-grid__edge-hint');
+      const body = document.getElementById('timegrid-dock-week-body').getBoundingClientRect();
+      const r = hint && hint.getBoundingClientRect();
+      return { text: hint && hint.textContent, hidden: hint && hint.getAttribute('aria-hidden'),
+        column: hint && hint.closest('[role=group]').dataset.column,
+        inView: !!r && r.left >= body.left - 1 && r.right <= body.right + 1 && r.width > 0,
+        spoken: document.querySelector('#timegrid-dock-week [role=status]').textContent,
+        focus: document.activeElement.id };
+    })()`);
+    assert.match(held.text || '', /^Last day shown: drop it here, then show the next period/);
+    assert.equal(held.hidden, 'true');
+    assert.equal(held.column, '34', 'the note is in the column the event would land in');
+    assert.ok(held.inView, 'the note is in view beside the event');
+    assert.match(held.spoken, /^Last day shown/, 'and it is said');
+    assert.equal(held.focus, 'timegrid-dock-week-event-w6', 'the held event keeps the focus');
+    await press(b, 'Escape');
+    assert.equal(await count(b, '#timegrid-dock-week .klar-time-grid__edge-hint'), 0, 'Escape puts it back and the note goes');
+
+    // Monday's first delivery at Dock 1 (column 0), carried left past the first day: the
+    // note spills over the next columns and is on top of them, clear of the sticky header
+    await focus(b, '#timegrid-dock-week-event-w1');
+    await press(b, ' ');
+    await press(b, 'ArrowLeft');
+    const first = await b.evaluate(`(() => {
+      const hint = document.querySelector('#timegrid-dock-week .klar-time-grid__edge-hint');
+      if (!hint) return { text: null };
+      hint.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const r = hint.getBoundingClientRect();
+      const head = document.querySelector('#timegrid-dock-week-grid > [role=rowgroup]').getBoundingClientRect();
+      // the note takes no pointer events; let it be hit for this one reading
+      hint.style.pointerEvents = 'auto';
+      const points = [[r.left + r.width / 2, r.top + r.height / 2], [r.right - 4, r.top + r.height / 2]];
+      const onTop = points.map(([x, y]) => { const e = document.elementFromPoint(x, y); return !!e && hint.contains(e); });
+      hint.style.removeProperty('pointer-events');
+      return { text: hint.textContent, onTop, belowHead: r.top >= head.bottom - 1 };
+    })()`);
+    assert.match(first.text || '', /^First day shown: drop it here, then show the previous period/);
+    assert.deepEqual(first.onTop, [true, true], 'the note is on top of the events and cells it covers');
+    assert.ok(first.belowHead, 'the note is not under the sticky header');
+    await press(b, 'Escape');
+  });
+
   await t.test('a week of five docks right to left: the focus stays clear of the hours on the right', async () => {
     await b.evaluate('document.getElementById("timegrid-dock-week").parentElement.setAttribute("dir", "rtl")');
     await frames(b);
@@ -350,6 +427,16 @@ test('the time grid with the keyboard, the mouse and the screen reader', { timeo
       const back = await where();
       assert.equal(back.column, '0');
       assert.ok(back.clear, 'back at the first dock, clear of the hours: ' + JSON.stringify(back));
+
+      // a mouse drag follows the page: to the left is the next dock (Dock 3 to Dock 4)
+      const from = await center(b, '#timegrid-dock-week-event-w2');
+      const width = await b.evaluate('document.querySelector("#timegrid-dock-week-grid [role=gridcell][data-column=\\"2\\"]").getBoundingClientRect().width');
+      await mouse(b, 'mousePressed', from, 1);
+      for (let i = 1; i <= 4; i++) await mouse(b, 'mouseMoved', { x: from.x - (width * i) / 4, y: from.y }, 1);
+      await frames(b);
+      await mouse(b, 'mouseReleased', { x: from.x - width, y: from.y }, 0);
+      await frames(b);
+      assert.match(await b.evaluate('document.getElementById("timegrid-dock-week-read").textContent'), /^change: w2 moved to \S+ 09:00–10:00, Dock 4$/);
     } finally {
       await b.evaluate('document.getElementById("timegrid-dock-week").parentElement.removeAttribute("dir")');
       await frames(b);

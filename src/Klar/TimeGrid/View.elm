@@ -426,33 +426,155 @@ validWorking w =
     0 <= w.from && w.from < w.to && w.to <= 1440
 
 
-{-| The working stretches of a date (minutes of the day, `from` inclusive, `to`
-exclusive) from the valid entries of `TimeGrid.workingHours`; `Nothing` when no valid
-entry was given, so nothing is shaded.
+{-| The keys of `TimeGrid.resourceWorkingHours` that name no resource of
+`TimeGrid.resources`, and those named more than once (the first is used), for the
+warnings.
 -}
-workingOn : List { days : List Time.Weekday, from : Int, to : Int } -> Date -> Maybe (List { from : Int, to : Int })
-workingOn entries date =
-    case List.filter validWorking entries of
-        [] ->
-            Nothing
+resourceHoursMistakes : Config id msg -> { unknown : Bool, twice : Bool }
+resourceHoursMistakes config =
+    let
+        keys =
+            List.map .key config.resourceWorkingHours
 
-        valid ->
-            valid
-                |> List.filter (\w -> List.any (\d -> Span.weekdayNumber d == Date.weekday date) w.days)
+        known =
+            Set.fromList (List.map .key config.resources)
+    in
+    { unknown = List.any (\k -> not (Set.member k known)) keys
+    , twice = Set.size (Set.fromList keys) /= List.length keys
+    }
+
+
+{-| The working stretches of a column (minutes of the day, `from` inclusive, `to`
+exclusive): its resource's own entries of `TimeGrid.resourceWorkingHours` when it
+has some (none valid on the weekday: off all day), else the valid entries of
+`TimeGrid.workingHours`; `Nothing` when neither gives one, so nothing is shaded.
+-}
+workingOn : Config id msg -> Maybe String -> Date -> Maybe (List { from : Int, to : Int })
+workingOn config resource date =
+    let
+        onDay entries =
+            entries
+                |> List.filter (\w -> validWorking w && List.any (\d -> Span.weekdayNumber d == Date.weekday date) w.days)
                 |> List.map (\w -> { from = w.from, to = w.to })
-                |> Just
 
-
-{-| Whether a slot that starts at a minute is outside working hours.
--}
-offHours : Maybe (List { from : Int, to : Int }) -> Int -> Bool
-offHours working minute =
-    case working of
-        Just open ->
-            not (List.any (\s -> s.from <= minute && minute < s.to) open)
+        own =
+            resource
+                |> Maybe.andThen (\key -> List.filter (\r -> r.key == key) config.resourceWorkingHours |> List.head)
+    in
+    case own of
+        Just r ->
+            Just (onDay r.workingHours)
 
         Nothing ->
-            False
+            if List.any validWorking config.workingHours then
+                Just (onDay config.workingHours)
+
+            else
+                Nothing
+
+
+{-| The stretches of a slot (`minute` to `minute + slot`) outside the working
+stretches, in order, as minutes of the day: none when the slot is all working time,
+the whole slot when none of it is. Exact to the minute, so 08:15 shades the first
+half of a 30-minute slot.
+-}
+offParts : Int -> Int -> List { from : Int, to : Int } -> List { from : Int, to : Int }
+offParts minute slot working =
+    let
+        end =
+            minute + slot
+
+        clipped =
+            working
+                |> List.map (\s -> { from = max minute s.from, to = min end s.to })
+                |> List.filter (\s -> s.from < s.to)
+                |> List.sortBy .from
+
+        step s ( cursor, gaps ) =
+            if s.from > cursor then
+                ( max cursor s.to, { from = cursor, to = s.from } :: gaps )
+
+            else
+                ( max cursor s.to, gaps )
+
+        ( reached, found ) =
+            List.foldl step ( minute, [] ) clipped
+    in
+    List.reverse
+        (if reached < end then
+            { from = reached, to = end } :: found
+
+         else
+            found
+        )
+
+
+{-| How much of a slot is outside working hours.
+-}
+type Off
+    = Working
+    | PartlyOff (List { from : Int, to : Int })
+    | AllOff
+
+
+offOf : Maybe (List { from : Int, to : Int }) -> Int -> Int -> Off
+offOf working minute slot =
+    case working of
+        Just open ->
+            case offParts minute slot open of
+                [] ->
+                    Working
+
+                [ one ] ->
+                    if one.from == minute && one.to == minute + slot then
+                        AllOff
+
+                    else
+                        PartlyOff [ one ]
+
+                parts ->
+                    PartlyOff parts
+
+        Nothing ->
+            Working
+
+
+{-| The shading of a slot that is partly outside working hours: a vertical gradient
+with a band of `--klar-time-grid-off-bg` over each stretch outside, the rest
+transparent. Vertical, so the same in a right-to-left page.
+-}
+offBand : Int -> Int -> List { from : Int, to : Int } -> String
+offBand minute slot parts =
+    let
+        at m =
+            String.fromFloat (toFloat ((m - minute) * 100) / toFloat (max 1 slot)) ++ "%"
+
+        step part ( cursor, stops ) =
+            ( part.to
+            , stops
+                ++ (if part.from > cursor then
+                        [ "transparent " ++ at cursor ++ " " ++ at part.from ]
+
+                    else
+                        []
+                   )
+                ++ [ "var(--klar-time-grid-off-bg) " ++ at part.from ++ " " ++ at part.to ]
+            )
+
+        ( reached, all ) =
+            List.foldl step ( minute, [] ) parts
+    in
+    "linear-gradient(to bottom, "
+        ++ String.join ", "
+            (all
+                ++ (if reached < minute + slot then
+                        [ "transparent " ++ at reached ++ " 100%" ]
+
+                    else
+                        []
+                   )
+            )
+        ++ ")"
 
 
 {-| The events that belong in no column: with resources, those with no resource or
@@ -804,6 +926,21 @@ warnings frame duplicates unplaced =
 
           else
             Nothing
+        , if List.any (\w -> not (validWorking w)) (List.concatMap .workingHours config.resourceWorkingHours) then
+            Just t.badResourceWorkingHours
+
+          else
+            Nothing
+        , if (resourceHoursMistakes config).unknown then
+            Just t.unknownWorkingResource
+
+          else
+            Nothing
+        , if (resourceHoursMistakes config).twice then
+            Just t.twiceWorkingResource
+
+          else
+            Nothing
         , if cells > 3000 then
             Just (t.tooManyCells (Format.int frame.locale cells))
 
@@ -1002,8 +1139,91 @@ viewColumn frame c col =
                         Nothing
                 )
                 frame.more
-            ++ [ ( "\u{0001}preview", viewPreview frame c ), ( "\u{0001}now", viewNow frame c col ) ]
+            ++ [ ( "\u{0001}preview", viewPreview frame c ), ( "\u{0001}edge", viewEdge frame c ), ( "\u{0001}now", viewNow frame c col ) ]
         )
+
+
+{-| The note of a timed move held at the first or last column shown (`Core.NoteEdge`,
+from the keyboard's Left and Right or a pointer past the edge), drawn beside where the
+event would land so a mouse user sees it too: the grid shows no day of its own, so the
+event is dropped on the edge and moved on in the next period. Hidden from assistive
+technology, which hears the same text from the live region.
+-}
+viewEdge : Frame id msg -> Int -> Html msg
+viewEdge frame c =
+    let
+        held =
+            case ( frame.model.drag, frame.model.grab ) of
+                ( Core.Dragging d, _ ) ->
+                    case d.target of
+                        Just (Drag.Placing place) ->
+                            Just place
+
+                        _ ->
+                            Nothing
+
+                ( _, Just g ) ->
+                    if g.allDay then
+                        Nothing
+
+                    else
+                        Just g.to
+
+                _ ->
+                    Nothing
+    in
+    case ( frame.model.note, held ) of
+        ( Core.NoteEdge later, Just place ) ->
+            if placeColumn frame place == Just c then
+                let
+                    top =
+                        clamp frame.hours.from frame.hours.to (Wall.minuteOfDay place.start)
+
+                    bottom =
+                        clamp top frame.hours.to (top + (place.end - place.start))
+
+                    -- under an event in the upper half of the hours shown, so it is
+                    -- never lifted under the sticky header; above one in the lower half
+                    below =
+                        2 * (top - frame.hours.from) < frame.hours.to - frame.hours.from
+                in
+                Html.div
+                    [ Internal.cls
+                        [ "klar-time-grid__edge-hint"
+                        , flag later "klar-time-grid__edge-hint--end"
+                        , flag below "klar-time-grid__edge-hint--below"
+                        ]
+                    , Attr.attribute "aria-hidden" "true"
+                    , Internal.styleVars
+                        [ ( "--klar-time-grid-top", slots frame (top - frame.hours.from) )
+                        , ( "--klar-time-grid-size", slots frame (max frame.slot (bottom - top)) )
+                        ]
+                    ]
+                    [ Html.text (Core.edgeText frame.locale later) ]
+
+            else
+                Html.text ""
+
+        _ ->
+            Html.text ""
+
+
+{-| The index of the column a place is in (its day, and its resource with resources).
+-}
+placeColumn : Frame id msg -> Core.Place -> Maybe Int
+placeColumn frame place =
+    let
+        day =
+            Wall.dayOf place.start
+
+        withResources =
+            frame.config.resources /= []
+    in
+    frame.columns
+        |> List.indexedMap Tuple.pair
+        |> List.filter (\( _, col ) -> col.date == day && (not withResources || col.resource == place.resource))
+        |> List.head
+        |> Maybe.map Tuple.first
 
 
 {-| A "+n" button in the last overlap column a cluster may draw, over the time of the
@@ -1735,6 +1955,8 @@ pressDecoder frame =
         sampleDecoder
         (Decode.map2 Drag.Point (Decode.field "offsetX" Decode.float) (Decode.field "offsetY" Decode.float))
         (Decode.field "target" (hitDecoder 0 { x = 0, y = 0 } False))
+        |> Decode.map2 (\rtl -> Maybe.map (\p -> { p | rtl = rtl }))
+            (Decode.oneOf [ Decode.field "currentTarget" (rtlDecoder 0), Decode.succeed False ])
         |> Decode.andThen
             (\press ->
                 case press of
@@ -1804,6 +2026,29 @@ hitDecoder depth acc handle =
             )
 
 
+{-| Whether the grid is drawn right to left: the `dir` attribute of the nearest element
+from the body up that has one (`rtl` or `ltr`; `auto` and none go on up). Read once,
+at a press.
+-}
+rtlDecoder : Int -> Decoder Bool
+rtlDecoder depth =
+    Decode.oneOf [ Decode.field "dir" Decode.string, Decode.succeed "" ]
+        |> Decode.andThen
+            (\dir ->
+                if String.toLower dir == "rtl" then
+                    Decode.succeed True
+
+                else if String.toLower dir == "ltr" || depth >= 60 then
+                    Decode.succeed False
+
+                else
+                    Decode.oneOf
+                        [ Decode.field "parentElement" (Decode.lazy (\_ -> rtlDecoder (depth + 1)))
+                        , Decode.succeed False
+                        ]
+            )
+
+
 numberField : String -> Decoder Float
 numberField name =
     Decode.oneOf [ Decode.field name Decode.float, Decode.succeed 0 ]
@@ -1831,6 +2076,7 @@ pressOf frame pointer sample offset hit =
             , pointer = pointer
             , at = sample
             , column = column
+            , rtl = False
             , inColumn = within
             , columnWidth = width
             , slotHeight = height
@@ -2274,8 +2520,8 @@ viewRows frame =
 a cell id that names it (`Core.columnIdPart`, with no space, comma, colon or slash),
 `1` when it is today, the stretches of its day that do not exist
 (`from:to/from:to`), `1` when it is the first column of a day after another in a split
-header, and the working stretches of its day (`*` without `TimeGrid.workingHours`),
-separated by commas.
+header, the working stretches of its day and resource (`*` when nothing is shaded,
+`workingOn`), and the slot length, separated by commas.
 -}
 columnsKeyOf : Frame id msg -> String
 columnsKeyOf frame =
@@ -2304,13 +2550,15 @@ columnsKeyOf frame =
                             "0"
                        )
                     ++ ","
-                    ++ (case workingOn frame.config.workingHours col.date of
+                    ++ (case workingOn frame.config col.resource col.date of
                             Just working ->
                                 stretches working
 
                             Nothing ->
                                 "*"
                        )
+                    ++ ","
+                    ++ String.fromInt frame.slot
             )
         |> String.join " "
 
@@ -2385,7 +2633,11 @@ slotRow keys gridDomId columnsKey doesNotExist minute selectedColumn stopColumn 
                             List.any (\r -> r.from <= minute && minute < r.to) (readStretches (part 2))
 
                         off =
-                            part 4 /= "*" && offHours (Just (readStretches (part 4))) minute
+                            if part 4 == "*" then
+                                Working
+
+                            else
+                                offOf (Just (readStretches (part 4))) minute (Maybe.withDefault 30 (String.toInt (part 5)))
 
                         stop =
                             c == stopColumn
@@ -2402,8 +2654,20 @@ slotRow keys gridDomId columnsKey doesNotExist minute selectedColumn stopColumn 
                             , flag selected "klar-time-grid__cell--selected"
                             , flag (part 1 == "1") "klar-time-grid__cell--today"
                             , flag (part 3 == "1") "klar-time-grid__cell--day-start"
-                            , flag off "klar-time-grid__cell--off-hours"
+                            , flag (off == AllOff) "klar-time-grid__cell--off-hours"
+                            , case off of
+                                PartlyOff _ ->
+                                    "klar-time-grid__cell--off-part"
+
+                                _ ->
+                                    ""
                             ]
+                         , case off of
+                            PartlyOff outside ->
+                                Internal.styleVars [ ( "--klar-time-grid-off-band", offBand minute (Maybe.withDefault 30 (String.toInt (part 5))) outside ) ]
+
+                            _ ->
+                                Internal.noAttr
                          , Attr.tabindex
                             (if stop then
                                 0
@@ -2446,8 +2710,9 @@ slotRow keys gridDomId columnsKey doesNotExist minute selectedColumn stopColumn 
 
 
 {-| What the focused cell says: its column, its time, how many timed events cover
-it and whether it is outside working hours ("Tuesday 15 December, Room 1, 18:00, 2
-events, outside working hours"). Only the Tab stop has it, so the cells stay lean.
+it and whether it is outside working hours, all of it or a part ("Tuesday 15
+December, Room 1, 18:00, 2 events, outside working hours"; "..., partly outside
+working hours"). Only the Tab stop has it, so the cells stay lean.
 -}
 cellLabel : Frame id msg -> Int -> Core.Cell -> String
 cellLabel frame c cell =
@@ -2477,11 +2742,15 @@ cellLabel frame c cell =
         ++ Core.timeText frame.settings (Wall.slotMoment frame.zone cell.date cell.minute)
         ++ ", "
         ++ Slots.countText frame.locale covering
-        ++ (if offHours (workingOn frame.config.workingHours cell.date) cell.minute then
-                ", " ++ frame.t.outsideWorkingHours
+        ++ (case offOf (workingOn frame.config cell.resource cell.date) cell.minute frame.slot of
+                AllOff ->
+                    ", " ++ frame.t.outsideWorkingHours
 
-            else
-                ""
+                PartlyOff _ ->
+                    ", " ++ frame.t.partlyOutsideWorkingHours
+
+                Working ->
+                    ""
            )
 
 
@@ -2550,7 +2819,11 @@ type alias Texts =
     , badSlot : String -> String
     , badHours : String
     , badWorkingHours : String
+    , badResourceWorkingHours : String
+    , unknownWorkingResource : String
+    , twiceWorkingResource : String
     , outsideWorkingHours : String
+    , partlyOutsideWorkingHours : String
     , noResource : String -> String
     , duplicates : String
     , tooManyCells : String -> String
@@ -2607,7 +2880,17 @@ texts locale =
     , badWorkingHours =
         pick "TimeGrid.workingHours takes minutes of the day with 0 <= from < to <= 1440: an entry outside is left out."
             "TimeGrid.workingHours tar minutter av døgnet med 0 <= from < to <= 1440: en oppføring utenfor er utelatt."
+    , badResourceWorkingHours =
+        pick "TimeGrid.resourceWorkingHours takes minutes of the day with 0 <= from < to <= 1440: an entry outside is left out."
+            "TimeGrid.resourceWorkingHours tar minutter av døgnet med 0 <= from < to <= 1440: en oppføring utenfor er utelatt."
+    , unknownWorkingResource =
+        pick "TimeGrid.resourceWorkingHours names a resource that is not in TimeGrid.resources: its hours are not used."
+            "TimeGrid.resourceWorkingHours nevner en ressurs som ikke er i TimeGrid.resources: arbeidstiden dens brukes ikke."
+    , twiceWorkingResource =
+        pick "TimeGrid.resourceWorkingHours names a resource more than once: the first is used."
+            "TimeGrid.resourceWorkingHours nevner en ressurs mer enn én gang: den første brukes."
     , outsideWorkingHours = pick "outside working hours" "utenfor arbeidstid"
+    , partlyOutsideWorkingHours = pick "partly outside working hours" "delvis utenfor arbeidstid"
     , noResource =
         \n ->
             pick (n ++ " events have no resource of TimeGrid.resources: they are not drawn.")

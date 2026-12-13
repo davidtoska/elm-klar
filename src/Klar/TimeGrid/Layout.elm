@@ -11,8 +11,8 @@ column (at midnight and at the shown hours), laid out in columns per overlap
 cluster, and all-day bars in lanes. Pure and not exposed; all times are wall
 minutes (`Klar.TimeGrid.Wall`), so a change of the clock is already in them.
 
-Overlaps (the reference is FullCalendar's default and the calendar application's
-`Occurrence.layoutDay`): the pieces of a day are sorted by (top, longer first, key);
+Overlaps (the usual layout of calendar day views, and that of the calendar
+application's `Occurrence.layoutDay`): the pieces of a day are sorted by (top, longer first, key);
 a cluster is a run of pieces that overlap one another directly or through others;
 each piece takes the first column that is free at its top; then it widens to the
 right over the columns that are free for its whole height. No cascading offsets.
