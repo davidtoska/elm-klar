@@ -41,6 +41,7 @@ import Klar.Compare as Compare
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.ConflictResolver as ConflictResolver
 import Klar.ContextMenu as ContextMenu
+import Klar.DataGrid as DataGrid
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
 import Klar.DateRangePicker as DateRangePicker
@@ -222,6 +223,7 @@ type alias Model =
     , splitButton : SplitButton.State
     , menu : Menu.State
     , menubar : Menubar.State
+    , dataGrid : DataGrid.State String
     , numberInput : NumberInput.State
     , passwordInput : PasswordInput.State
     , searchInput : SearchInput.State
@@ -349,6 +351,7 @@ type Msg
     | SplitButtonMsg SplitButton.Msg
     | MenuMsg Menu.Msg
     | MenubarMsg Menubar.Msg
+    | DataGridMsg DataGrid.Msg
     | NumberInputMsg NumberInput.Msg
     | PasswordInputMsg PasswordInput.Msg
     | SearchInputMsg SearchInput.Msg
@@ -470,6 +473,7 @@ init _ url key =
       , splitButton = SplitButton.init "split"
       , menu = Menu.init "menu"
       , menubar = Menubar.init "menubar"
+      , dataGrid = DataGrid.init "stock-grid"
       , numberInput = NumberInput.init "demo-numberinput"
       , passwordInput = PasswordInput.init "demo-passwordinput"
       , searchInput = SearchInput.init "demo-searchinput"
@@ -767,6 +771,13 @@ update msg model =
                     SplitButton.update inner model.splitButton
             in
             ( { model | splitButton = next }, Cmd.map SplitButtonMsg cmd )
+
+        DataGridMsg inner ->
+            let
+                ( next, cmd ) =
+                    DataGrid.update inner model.dataGrid
+            in
+            ( { model | dataGrid = next }, Cmd.map DataGridMsg cmd )
 
         MenubarMsg inner ->
             let
@@ -2069,6 +2080,7 @@ viewPage model =
                 [ Card.view [ Card.title "Tree", Card.id "component-Tree" ] [ Tree.view TreeMsg [ Tree.settings model.settings, Tree.ariaLabel "Warehouses", Tree.checkboxes, Tree.filterBox ] model.tree [ Tree.branch choiceIds (Choice "north") "Northern region" [ Tree.leaf choiceIds (Choice "oslo") "Oslo", Tree.leaf choiceIds (Choice "bergen") "Bergen" ] ] ]
                 , Card.view [ Card.title "VirtualList", Card.id "component-VirtualList" ] [ VirtualList.list VirtualListMsg [ VirtualList.height 240, VirtualList.onSelect (String.fromInt >> Notify) ] { label = "Ten thousand locations", items = Array.fromList (List.range 1 10000), viewRow = \n -> Text.text ("Location " ++ String.fromInt n) } model.virtualList ]
                 , Card.view [ Card.title "Table", Card.id "component-Table" ] [ Table.view TableMsg [ Table.columns [ Table.text (Table.columnId "id") "Order" (\r -> recordKey r.id) [], Table.text (Table.columnId "customer") "Customer" .customer [ Table.filterText ], Table.money (Table.columnId "total") "Total" (\r -> money r.total) [ Table.footerSum ] ], Table.rowId recordIds .id, Table.remote model.orders, Table.onRetry Reload, Table.ariaLabel "Orders from SQLite", Table.settings model.settings ] model.table ]
+                , Card.view [ Card.title "DataGrid", Card.id "component-DataGrid" ] [ DataGrid.view DataGridMsg [ DataGrid.columns [ DataGrid.text "item" { header = "Item", get = .item, set = \v r -> { r | item = v } }, DataGrid.number "count" { header = "On hand", get = .count, set = \v r -> { r | count = v } } ], DataGrid.rowId Ids.string .sku, DataGrid.remote (Loaded stockRows), DataGrid.ariaLabel "Stock counts", DataGrid.settings model.settings ] model.dataGrid ]
                 , Card.view [ Card.title "Pagination", Card.id "component-Pagination" ] [ Pagination.view [ Pagination.settings (Settings.default |> Settings.withLocale locale), Pagination.onPage SetPageNumber, Pagination.jumpToPage ] { page = model.pageNumber, pageSize = 20, total = 500 } ]
                 , Card.view [ Card.title "ListItem", Card.id "component-ListItem" ] [ ListItem.list [ ListItem.settings model.settings, ListItem.ariaLabel "Recent activity", ListItem.bordered ] [ ListItem.view [ ListItem.avatar "Aurora Logistics", ListItem.secondary "Order ready", ListItem.onClick (Notify "Order selected") ] "Aurora Logistics", ListItem.view [ ListItem.meta "Pending" ] "Fjord Foods" ] ]
                 , Card.view [ Card.title "Budget", Card.id "component-Budget" ] [ Layout.stack [ Layout.gap 2 ] [ Budget.view BudgetMsg [ Budget.settings model.settings, Budget.title "Dispatch budget" ] model.budget, Button.view [ Button.onClick SaveBudget ] "Save budget to SQLite" ] ]
@@ -2459,3 +2471,11 @@ initialWorkflow =
 initialMachine : StateMachine.Machine Choice
 initialMachine =
     { current = Choice "draft", states = [ { id = Choice "draft", label = "Draft", terminal = False }, { id = Choice "ready", label = "Ready", terminal = False }, { id = Choice "done", label = "Done", terminal = True } ], transitions = [ { from = Choice "draft", to = Choice "ready", event = "Prepare" }, { from = Choice "ready", to = Choice "done", event = "Dispatch" } ] }
+
+
+stockRows : List { sku : String, item : String, count : Maybe Float }
+stockRows =
+    [ { sku = "sku-1", item = "Pallet wrap", count = Just 40 }
+    , { sku = "sku-2", item = "Label roll", count = Just 125 }
+    , { sku = "sku-3", item = "Strapping", count = Nothing }
+    ]

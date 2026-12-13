@@ -63,11 +63,12 @@ test('menus run the highlighted item on the keyboard, not the first one', { time
   const b = await browser();
   t.after(() => b.close());
 
-  await t.test('Table column menu: ArrowDown x3 + Enter moves the column right, it does not sort', async () => {
+  await t.test('Table column menu: ArrowDown x2 + Enter moves the column right, it does not sort', async () => {
     await openTable(b, base);
     await openMenu(b, `${table}-email-trigger`);
-    await press(b, 'ArrowDown', 3);
-    assert.equal(await b.evaluate('document.activeElement.getAttribute("aria-activedescendant")'), `${table}-email-item-3`);
+    // Sort ascending, Sort descending, Move right (Customer is pinned, so no Move left), Pin to start, Pin to end, Hide
+    await press(b, 'ArrowDown', 2);
+    assert.equal(await b.evaluate('document.activeElement.getAttribute("aria-activedescendant")'), `${table}-email-item-2`);
     await press(b, 'Enter');
     await b.wait(`${headers}.join() === 'Order,Customer,City,Email,Status,Total'`, 'Email moved after City');
     assert.equal(await b.evaluate('[...document.querySelectorAll(\'[aria-label="Orders with resizable columns"] th[aria-sort]\')].filter(e => /^(ascending|descending)$/.test(e.getAttribute("aria-sort"))).length'), 0, 'no column is sorted');
@@ -83,10 +84,10 @@ test('menus run the highlighted item on the keyboard, not the first one', { time
     assert.deepEqual(await b.evaluate(headers), ['Order', 'Customer', 'Email', 'City', 'Status', 'Total']);
   });
 
-  await t.test('Table column menu: ArrowDown x4 + Enter hides the column', async () => {
+  await t.test('Table column menu: ArrowDown x5 + Enter hides the column', async () => {
     await openTable(b, base);
     await openMenu(b, `${table}-email-trigger`);
-    await press(b, 'ArrowDown', 4);
+    await press(b, 'ArrowDown', 5);
     await press(b, 'Enter');
     await b.wait(`!${headers}.includes('Email')`, 'Email column hidden');
     assert.deepEqual(await b.evaluate(headers), ['Order', 'Customer', 'City', 'Status', 'Total']);

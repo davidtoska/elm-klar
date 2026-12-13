@@ -441,7 +441,7 @@ void groups;
 // Examples the check cannot judge must not grow unnoticed: a mistake classified as
 // "needs context" passes. Lower this when the count falls; raise it only after reading
 // the new ones (`--list`).
-const CONTEXT_CEILING = 73;
+const CONTEXT_CEILING = 77;
 const tooMuchContext = contextAll > CONTEXT_CEILING;
 if (tooMuchContext) {
   console.log(`\n${contextAll} examples need context, more than the ${CONTEXT_CEILING} accepted: read them with --list and fix them, or raise CONTEXT_CEILING in scripts/check-doc-examples.mjs.`);

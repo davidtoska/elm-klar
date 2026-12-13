@@ -552,6 +552,14 @@
     "interactionVerified": true
   },
   {
+    "module": "Klar.DataGrid",
+    "group": "Tables and lists",
+    "scenario": "Data",
+    "implemented": true,
+    "browserRenderVerified": true,
+    "interactionVerified": false
+  },
+  {
     "module": "Klar.Budget",
     "group": "Tables and lists",
     "scenario": "Data",
