@@ -5,8 +5,8 @@ module Page.Gallery.TimeGrid exposing (Model, Msg, init, subscriptions, update, 
 A week of loading-dock bookings that the reader moves, resizes and creates with the
 mouse or the keyboard (the page applies every `TimeGrid.change` at once, as an
 application does with a pending draft); the docks of one day as columns; every state
-of the events (loading, failed, empty, refreshing, old); and the grid in Norwegian,
-read only. The gallery pretends it is `Showcase.Sample.today`, 10:00 UTC.
+of the events (loading, failed, empty, refreshing, old); a month of bookings
+(`TimeGrid.month`) in the same states; and the grid in Norwegian, read only. The gallery pretends it is `Showcase.Sample.today`, 10:00 UTC.
 
 -}
 
@@ -79,6 +79,9 @@ type alias Model =
     , states : TimeGrid.State
     , eventsState : EventsState
     , norwegian : TimeGrid.State
+    , month : TimeGrid.State
+    , monthState : EventsState
+    , monthRead : String
     }
 
 
@@ -95,6 +98,13 @@ type Msg
     | ChooseState EventsState
     | Retry
     | NorwegianMsg TimeGrid.Msg
+    | MonthGridMsg TimeGrid.Msg
+    | MonthPrevious
+    | MonthNext
+    | MonthToday
+    | ChooseMonthState EventsState
+    | MonthOpened String
+    | MonthRetry
 
 
 today : Date
@@ -118,6 +128,9 @@ init =
       , states = TimeGrid.init "timegrid-states" |> TimeGrid.showDate today
       , eventsState = IsLoading
       , norwegian = TimeGrid.init "timegrid-norwegian" |> TimeGrid.showDate today |> TimeGrid.setSpan (TimeGrid.days 3)
+      , month = TimeGrid.init "timegrid-month" |> TimeGrid.showDate today |> TimeGrid.setSpan (TimeGrid.month Time.Mon)
+      , monthState = HasData
+      , monthRead = ""
       }
     , Cmd.map DocksMsg (TimeGrid.reveal (7 * 60) dockGrid)
     )
@@ -217,6 +230,32 @@ update msg model =
                     TimeGrid.update inner model.norwegian
             in
             ( { model | norwegian = grid }, Cmd.map NorwegianMsg cmd )
+
+        MonthGridMsg inner ->
+            let
+                ( grid, cmd ) =
+                    TimeGrid.update inner model.month
+            in
+            ( { model | month = grid }, Cmd.map MonthGridMsg cmd )
+
+        MonthPrevious ->
+            ( { model | month = TimeGrid.showPrevious model.month }, Cmd.none )
+
+        MonthNext ->
+            ( { model | month = TimeGrid.showNext model.month }, Cmd.none )
+
+        MonthToday ->
+            ( { model | month = TimeGrid.showDate today model.month }, Cmd.none )
+
+        ChooseMonthState state ->
+            ( { model | monthState = state }, Cmd.none )
+
+        MonthOpened id ->
+            ( { model | monthRead = "onOpen " ++ id }, Cmd.none )
+
+        MonthRetry ->
+            -- Try again goes away with the failure: the focus goes back to the grid
+            ( { model | monthState = HasData }, Cmd.map MonthGridMsg (TimeGrid.focus model.month) )
 
 
 {-| Applies a finished gesture to the bookings, as an application applies it as a
@@ -360,6 +399,47 @@ dockDay =
     ]
 
 
+{-| A moment on a day of the pretend month (0 is its first day), in UTC.
+-}
+inMonth : Int -> Int -> Int -> Time.Posix
+inMonth day hour minute =
+    Time.millisToPosix ((Date.toEpochDay (Date.addDays day (Date.startOfMonth today)) * 1440 + hour * 60 + minute) * 60000)
+
+
+monthDay : Int -> Date
+monthDay day =
+    Date.addDays day (Date.startOfMonth today)
+
+
+{-| The pretend month: a move that began last month, a stock count over a week, a
+busy tenth with five bookings (two of them behind "+2 more"), a night shift past
+midnight, a trade fair and the month-end close.
+-}
+monthBookings : List Booking
+monthBookings =
+    let
+        timedOn id title day ( h1, m1 ) ( h2, m2 ) look =
+            { id = id, title = title, dock = "Dock 1", when = TimeGrid.Timed { start = inMonth day h1 m1, end = inMonth day h2 m2 }, detail = "", look = look }
+
+        allDayOn id title from to look =
+            { id = id, title = title, dock = "Dock 1", when = TimeGrid.AllDay { from = monthDay from, to = monthDay to }, detail = "", look = look }
+    in
+    [ allDayOn "m1" "Warehouse move" -3 1 (Toned Neutral)
+    , timedOn "m2" "Opening count" 0 ( 9, 0 ) ( 10, 0 ) Plain
+    , allDayOn "m3" "Quarterly stock count" 2 8 (Category 1)
+    , timedOn "m4" "Delivery, Nordic Supply" 9 ( 8, 0 ) ( 9, 0 ) Plain
+    , timedOn "m5" "Pick-up, Harbor Freight" 9 ( 9, 30 ) ( 10, 30 ) (Category 2)
+    , timedOn "m6" "Returns" 9 ( 11, 0 ) ( 12, 0 ) Plain
+    , timedOn "m7" "Inspection" 9 ( 13, 0 ) ( 14, 0 ) Tentative
+    , timedOn "m8" "Delivery, Polar Paper" 9 ( 15, 0 ) ( 16, 0 ) Cancelled
+    , allDayOn "m9" "Supplier visit" 13 13 (Toned Success)
+    , { id = "m10", title = "Night shift loading", dock = "Dock 4", when = TimeGrid.Timed { start = inMonth 16 22 0, end = inMonth 17 4 0 }, detail = "", look = Category 5 }
+    , allDayOn "m11" "Trade fair" 19 22 (Toned Info)
+    , timedOn "m12" "Pick-up, Coastal Trade" 24 ( 14, 0 ) ( 15, 0 ) Plain
+    , allDayOn "m13" "Month-end close" (Date.diffDays (Date.startOfMonth today) (Date.endOfMonth today)) (Date.diffDays (Date.startOfMonth today) (Date.endOfMonth today)) (Toned Warning)
+    ]
+
+
 docks : List { id : String, label : String }
 docks =
     List.map (\n -> { id = "Dock " ++ String.fromInt n, label = "Dock " ++ String.fromInt n }) (List.range 1 4)
@@ -424,6 +504,7 @@ view playground locale model =
         [ weekSection playground settings model
         , docksSection playground settings model
         , statesSection playground settings model
+        , monthSection playground settings model
         , norwegianSection playground model
         ]
 
@@ -594,6 +675,111 @@ statesSection playground settings model =
                 ]
             )
         ]
+
+
+monthSection : Config.Config -> Settings -> Model -> Html Msg
+monthSection playground settings model =
+    let
+        events =
+            List.map (toEvent False) monthBookings
+
+        remote : Remote (List (TimeGrid.Event String))
+        remote =
+            case model.monthState of
+                HasData ->
+                    Remote.Loaded events
+
+                IsLoading ->
+                    Remote.Loading
+
+                HasFailed ->
+                    Remote.Failed (Remote.problem Remote.network)
+
+                IsEmpty ->
+                    Remote.Loaded []
+
+                IsRefreshing ->
+                    Remote.refresh (Remote.Loaded events)
+
+                IsOld ->
+                    Remote.settle (Remote.Loaded events) (Err (Remote.problem Remote.timeout))
+    in
+    Doc.configuredSection playground
+        [ "TimeGrid" ]
+        "A month of events"
+        "TimeGrid.month shows the weeks of a month with the same events: all-day events and events over several days are bars (cut at the end of a week, named once with their whole range), events within a day are lines with their start time. A week shows three lanes; a fuller day has \"+n more\", which lists every event of the day, as Enter on the day does. Days outside the month are muted and today is marked. With the keyboard: Tab to the events (arrows go between them, Enter opens) or on to the days (arrows move by a day and a week, Home and End to the week's ends, Page Up and Page Down by a month)."
+        [ Doc.configuredExample playground
+            [ "TimeGrid" ]
+            { title = "Bookings of the month, in every state"
+            , description = Just "Choose a state of the events; the buttons call showPrevious, showDate and showNext. Try again on the failure shows the data."
+            , code = Just monthCode
+            }
+            (Layout.stack [ Layout.gap 3 ]
+                [ Layout.row [ Layout.gap 2, Layout.wrap ]
+                    [ Button.view [ Button.secondary, Button.small, Button.icon Icon.chevronLeft, Button.onClick MonthPrevious ] "Previous month"
+                    , Button.view [ Button.secondary, Button.small, Button.onClick MonthToday ] "This month"
+                    , Button.view [ Button.secondary, Button.small, Button.iconRight Icon.chevronRight, Button.onClick MonthNext ] "Next month"
+                    , SegmentedControl.view
+                        [ SegmentedControl.id "timegrid-month-state"
+                        , SegmentedControl.label "State of the month's events"
+                        , SegmentedControl.labelHidden
+                        , SegmentedControl.size Klar.Theme.Small
+                        , SegmentedControl.options
+                            [ SegmentedControl.option HasData "Data"
+                            , SegmentedControl.option IsLoading "Loading"
+                            , SegmentedControl.option HasFailed "Failed"
+                            , SegmentedControl.option IsEmpty "Empty"
+                            , SegmentedControl.option IsRefreshing "Refreshing"
+                            , SegmentedControl.option IsOld "Old"
+                            ]
+                        , SegmentedControl.selected model.monthState
+                        , SegmentedControl.onChange ChooseMonthState
+                        ]
+                    ]
+                , TimeGrid.view MonthGridMsg
+                    [ TimeGrid.ariaLabel "Dock bookings"
+                    , TimeGrid.settings settings
+                    , TimeGrid.remote Ids.string fetched remote
+                    , TimeGrid.onOpen MonthOpened
+                    , TimeGrid.onRetry MonthRetry
+                    ]
+                    model.month
+                , Layout.stack [ Layout.gap 1 ]
+                    [ Text.caption "What the application read last (onOpen)"
+                    , Html.code [ Attr.id "timegrid-month-read", Attr.style "font-size" "var(--klar-text-sm)" ]
+                        [ Html.text
+                            (if model.monthRead == "" then
+                                "nothing yet"
+
+                             else
+                                model.monthRead
+                            )
+                        ]
+                    ]
+                ]
+            )
+        ]
+
+
+monthCode : String
+monthCode =
+    """-- init: the same grid, another span
+TimeGrid.init "dock-month"
+    |> TimeGrid.showDate today
+    |> TimeGrid.setSpan (TimeGrid.month Time.Mon)
+
+-- view: the same attributes as for the hours
+TimeGrid.view GridMsg
+    [ TimeGrid.ariaLabel "Dock bookings"
+    , TimeGrid.settings model.settings
+    , TimeGrid.remote bookingIds model.range (Remote.map (List.map toEvent) model.bookings)
+    , TimeGrid.onOpen OpenBooking
+    , TimeGrid.onRetry RetryBookings
+    ]
+    model.grid
+
+-- fetch the whole weeks shown after showNext or showPrevious
+fetchBookings (TimeGrid.visibleRange grid)"""
 
 
 norwegianSection : Config.Config -> Model -> Html Msg

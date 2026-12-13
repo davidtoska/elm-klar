@@ -13,6 +13,7 @@ module Klar.TimeGrid.Core exposing
     , GrabMsg(..)
     , LayoutMsg(..)
     , Model
+    , MonthMsg(..)
     , Msg(..)
     , Note(..)
     , Place
@@ -30,7 +31,9 @@ module Klar.TimeGrid.Core exposing
     , cellId
     , cellIdOf
     , columnIdPart
+    , dayId
     , dayLabel
+    , dayTabStop
     , defaultConfig
     , defaultExtra
     , eventDomId
@@ -44,6 +47,7 @@ module Klar.TimeGrid.Core exposing
     , helpId
     , init
     , liveText
+    , monthLabel
     , moreKey
     , moreListId
     , noteText
@@ -128,7 +132,10 @@ type State
   - `grab`: a keyboard move or resize in progress (S4).
   - `drag`, `dragTimer`: the pointer gesture and the counter of its long-press timer (S5).
   - `allDayOpen`: the all-day row shows all its lanes ("+n more" pressed, S7).
-  - `overflow`: the cell whose "+n" list of hidden events is open (S7).
+  - `overflow`: the cell whose "+n" list of hidden events is open (S7); in a month,
+    the day whose list is open (minute 0), opened from its "+n more" button (surface
+    `Events`) or from the day itself (surface `Slots`), where the focus goes back.
+  - `day`: the day of a month that holds the Tab stop of the days.
   - `serial`, `finished`: the last finished gesture (see `finish`).
   - `note`: what the live region says about the last step.
 
@@ -146,6 +153,7 @@ type alias Model =
     , dragTimer : Int
     , allDayOpen : Bool
     , overflow : Maybe Cell
+    , day : Maybe Date
     , serial : Int
     , finished : Maybe Finished
     , note : Note
@@ -169,6 +177,7 @@ init domId =
         , dragTimer = 0
         , allDayOpen = False
         , overflow = Nothing
+        , day = Nothing
         , serial = 0
         , finished = Nothing
         , note = Quiet
@@ -287,6 +296,23 @@ type Msg
     | GrabMsg GrabMsg
     | DragMsg DragMsg
     | LayoutMsg LayoutMsg
+    | MonthMsg MonthMsg
+
+
+{-| The days of a month (`Klar.TimeGrid.MonthView`). Targets are computed in the view.
+
+  - `DayFocus`: a day got the focus (it holds the Tab stop now).
+  - `DayGo`: an arrow or Home/End: focus this day, showing its month when it is
+    outside the shown weeks.
+  - `DayPeriod`: PageUp, PageDown or `t`: show this date's month and focus it.
+  - `DayOpen`: Enter or Space on a day with events: open the list of its events.
+
+-}
+type MonthMsg
+    = DayFocus Date
+    | DayGo Date
+    | DayPeriod Date
+    | DayOpen Date
 
 
 {-| The slot grid (S3). Targets are computed in the view (`slotKeys`).
@@ -377,8 +403,69 @@ update msg (State model) =
 
                 LayoutMsg m ->
                     updateLayout m model
+
+                MonthMsg m ->
+                    updateMonth m model
     in
     ( State next, cmd )
+
+
+{-| The days of a month: focus, moves (a move out of the shown weeks shows the month
+of the day it lands on), months, and opening a day's list of events.
+-}
+updateMonth : MonthMsg -> Model -> ( Model, Cmd Msg )
+updateMonth msg model =
+    case msg of
+        DayFocus date ->
+            ( { model | day = Just date, surface = Slots }, Cmd.none )
+
+        DayGo date ->
+            let
+                range =
+                    Span.range model.span model.shown
+
+                outside =
+                    Date.compare date range.from == LT || Date.compare date range.to == GT
+            in
+            ( { model
+                | day = Just date
+                , surface = Slots
+                , shown =
+                    if outside then
+                        date
+
+                    else
+                        model.shown
+                , note =
+                    if outside then
+                        NotePeriod
+
+                    else
+                        Quiet
+              }
+            , Internal.focusFirst [ dayId model.id date, model.id ] NoOp
+            )
+
+        DayPeriod date ->
+            ( { model
+                | day = Just date
+                , surface = Slots
+                , shown = date
+                , overflow = Nothing
+                , note =
+                    if Span.range model.span date /= Span.range model.span model.shown then
+                        NotePeriod
+
+                    else
+                        Quiet
+              }
+            , Internal.focusFirst [ dayId model.id date, model.id ] NoOp
+            )
+
+        DayOpen date ->
+            ( { model | overflow = Just { date = date, resource = Nothing, minute = 0 }, day = Just date, surface = Slots }
+            , Internal.focus (moreListId model.id) NoOp
+            )
 
 
 {-| The slot grid: focus, moves (a move past the first or last column shows the
@@ -765,11 +852,17 @@ updateLayout msg model =
             )
 
         CloseOverflow ->
-            -- Escape or a click away: focus goes back to the "+n" button
+            -- Escape or a click away: focus goes back to the "+n" button, or to the
+            -- day of a month whose list was opened from the day itself
             case model.overflow of
                 Just cell ->
                     ( { model | overflow = Nothing }
-                    , Internal.focusFirst [ eventDomId model.id (moreKey cell), model.id ] NoOp
+                    , case model.surface of
+                        Slots ->
+                            Internal.focusFirst [ dayId model.id cell.date, model.id ] NoOp
+
+                        Events ->
+                            Internal.focusFirst [ eventDomId model.id (moreKey cell), model.id ] NoOp
                     )
 
                 Nothing ->
@@ -1286,7 +1379,10 @@ noteText locale settings model =
                     Span.range model.span model.shown
 
                 shown =
-                    if range.from == range.to then
+                    if Span.isMonth model.span then
+                        monthLabel locale model.shown
+
+                    else if range.from == range.to then
                         dayLabel locale range.from
 
                     else
@@ -1379,7 +1475,26 @@ noteText locale settings model =
 -}
 showDate : Date -> State -> State
 showDate date (State model) =
-    State { model | shown = date, selection = Nothing, grab = Nothing, drag = Idle, overflow = Nothing }
+    State
+        { model
+            | shown = date
+            , selection = Nothing
+            , grab = Nothing
+            , drag = Idle
+            , overflow = Nothing
+            , day =
+                -- a focused day of a month is kept only in the new month
+                case model.day of
+                    Just day ->
+                        if Date.startOfMonth day == Date.startOfMonth date then
+                            Just day
+
+                        else
+                            Nothing
+
+                    Nothing ->
+                        Nothing
+        }
 
 
 {-| Shows the next period: the same step as PageDown.
@@ -1420,13 +1535,47 @@ focus : State -> Cmd Msg
 focus (State model) =
     case ( model.surface, model.event, model.cell ) of
         ( Events, Just key, _ ) ->
-            Internal.focusFirst [ eventDomId model.id key, model.id ] NoOp
-
-        ( _, _, Just cell ) ->
-            Internal.focusFirst [ cellId model.id cell, model.id ] NoOp
+            focusEventOf model key
 
         _ ->
+            if Span.isMonth model.span then
+                Internal.focusFirst [ dayId model.id (dayTabStop model), model.id ] NoOp
+
+            else
+                focusSlots model
+
+
+focusSlots : Model -> Cmd Msg
+focusSlots model =
+    case model.cell of
+        Just cell ->
+            Internal.focusFirst [ cellId model.id cell, model.id ] NoOp
+
+        Nothing ->
             Internal.focus model.id NoOp
+
+
+{-| The day of a month that holds the Tab stop of the days: the last focused day
+when it is shown, else the shown date (today after `showDate today`). One rule for the
+view and for `focus`, which has no settings (`showDate` forgets a day outside the new
+month, so the stop never stays on a muted day of another month).
+-}
+dayTabStop : Model -> Date
+dayTabStop model =
+    let
+        range =
+            Span.range model.span model.shown
+    in
+    case model.day of
+        Just day ->
+            if Date.compare day range.from /= LT && Date.compare day range.to /= GT then
+                day
+
+            else
+                model.shown
+
+        Nothing ->
+            model.shown
 
 
 {-| Scrolls the body so the hour that holds a minute of the day is at its top.
@@ -1453,7 +1602,19 @@ reveal minuteOfTheDay (State model) =
 -}
 focusEvent : String -> State -> Cmd Msg
 focusEvent key (State model) =
-    Internal.focusFirst [ eventDomId model.id key, model.id ] NoOp
+    focusEventOf model key
+
+
+{-| Focuses an event; in a month, an event that is not drawn (hidden behind "+n
+more", or gone after a refresh) gives the focus to the day Tab stop instead of the root.
+-}
+focusEventOf : Model -> String -> Cmd Msg
+focusEventOf model key =
+    if Span.isMonth model.span then
+        Internal.focusFirst [ eventDomId model.id key, dayId model.id (dayTabStop model), model.id ] NoOp
+
+    else
+        Internal.focusFirst [ eventDomId model.id key, model.id ] NoOp
 
 
 
@@ -1539,6 +1700,13 @@ moreKey cell =
         ++ String.fromInt cell.minute
 
 
+{-| A day of a month (`TimeGrid.month`).
+-}
+dayId : String -> Date -> String
+dayId id date =
+    id ++ "-day-" ++ String.fromInt (Date.toEpochDay date)
+
+
 {-| The "+n more" / "Show fewer" button of the all-day row.
 -}
 allDayToggleId : String -> String
@@ -1575,6 +1743,13 @@ dayLabel locale date =
         { en = weekday ++ " " ++ dayNumber ++ " " ++ month
         , nb = weekday ++ " " ++ dayNumber ++ ". " ++ month
         }
+
+
+{-| "March 2026" / "mars 2026".
+-}
+monthLabel : Locale -> Date -> String
+monthLabel locale date =
+    Locale.monthLong locale (Date.month date) ++ " " ++ String.fromInt (Date.year date)
 
 
 {-| A time in words: "Tuesday 15 December, 10:00 to 11:30", across midnight with both

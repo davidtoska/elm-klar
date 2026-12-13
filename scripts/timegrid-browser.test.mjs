@@ -42,7 +42,7 @@ main =
         }
 `;
 
-const html = `<!doctype html><html lang="en"><meta charset="utf-8"><title>TimeGrid</title>
+const html = `<!doctype html><html lang="en"><meta charset="utf-8"><title>TimeGrid</title><link rel="icon" href="data:,">
 <body><div id="app"></div><script src="main.js"></script><script>Elm.TimeGridHarness.init({ node: document.getElementById('app') });</script></body></html>`;
 
 // Compiles the page with a Main of its own into a fresh temporary directory.
@@ -214,6 +214,10 @@ test('the time grid with the keyboard, the mouse and the screen reader', { timeo
     // Friday 18:00, a slot with nothing in it
     const cell = '#timegrid-week-grid [role=gridcell][data-column="4"][data-minute="1080"]';
     const at = await center(b, cell);
+    // the mouse goes there first, as a real one does: a press with no move before it
+    // is sometimes not delivered to the page by headless Chromium
+    await mouse(b, 'mouseMoved', at, 0);
+    await frames(b);
     await mouse(b, 'mousePressed', at, 1);
     await mouse(b, 'mouseReleased', at, 0);
     await frames(b);
@@ -243,6 +247,85 @@ test('the time grid with the keyboard, the mouse and the screen reader', { timeo
     await frames(b);
     assert.equal(await count(b, '#timegrid-states button.klar-time-grid__event--timed'), 5, 'Try again shows the data');
     assert.match(await b.evaluate('document.getElementById("timegrid-norwegian-help").textContent'), /^Hendelser: piltastene går mellom hendelser, Enter åpner\./);
+  });
+
+  await t.test('a month: roles, a bar named once, the "+n more" list and the day keys', async () => {
+    await b.evaluate('document.getElementById("timegrid-month").scrollIntoView()');
+    const aria = await b.evaluate(`(() => {
+      const grid = document.getElementById('timegrid-month-grid');
+      const ids = [...document.querySelectorAll('[id]')].map(e => e.id);
+      return {
+        role: grid.getAttribute('role'), label: grid.getAttribute('aria-label'),
+        rows: grid.querySelectorAll(':scope > [role=row]').length,
+        headers: grid.querySelectorAll('[role=columnheader]').length,
+        cells: grid.querySelectorAll('[role=gridcell]').length,
+        stops: grid.querySelectorAll('[tabindex="0"]').length,
+        eventStops: document.querySelectorAll('#timegrid-month .klar-time-grid__month-events [tabindex="0"]').length,
+        today: grid.querySelectorAll('[aria-current=date]').length,
+        bars: [...document.querySelectorAll('#timegrid-month button')].filter(e => (e.getAttribute('aria-label') || '').startsWith('Quarterly stock count')).map(e => e.getAttribute('aria-label')),
+        hiddenPieces: [...document.querySelectorAll('#timegrid-month [aria-hidden=true].klar-time-grid__event')].filter(e => e.textContent.includes('Quarterly stock count')).length,
+        dupes: ids.filter((id, i) => ids.indexOf(id) !== i),
+        aligned: (() => {
+          // a lane of a week lines up with the day cells under it
+          const week = document.querySelectorAll('#timegrid-month .klar-time-grid__week-events')[1].getBoundingClientRect();
+          const row = grid.querySelectorAll(':scope > [role=row]')[2].getBoundingClientRect();
+          return Math.abs(week.top - row.top) < 1.5 && Math.abs(week.height - row.height) < 1.5;
+        })() };
+    })()`);
+    assert.equal(aria.role, 'grid');
+    assert.equal(aria.label, 'Dock bookings, October 2026');
+    // a header row and the five weeks from Monday 28 September to Sunday 1 November
+    assert.equal(aria.rows, 6);
+    assert.equal(aria.headers, 7);
+    assert.equal(aria.cells, 35);
+    assert.equal(aria.stops, 1, 'one Tab stop in the days');
+    assert.equal(aria.eventStops, 1, 'one Tab stop in the events');
+    assert.equal(aria.today, 1);
+    assert.deepEqual(aria.bars, ['Quarterly stock count, Saturday 3 October to Friday 9 October, all day'], 'a bar over two weeks is named once');
+    assert.equal(aria.hiddenPieces, 1, 'its piece in the next week is for the eye only');
+    assert.deepEqual(aria.dupes, [], 'no duplicate ids');
+    assert.ok(aria.aligned, 'the events of a week line up with its days');
+
+    const more = await b.evaluate('document.querySelector("#timegrid-month .klar-time-grid__month-more-button").id');
+    await focus(b, `[id="${more}"]`);
+    assert.equal((await active(b)).id, more);
+    await press(b, 'Enter');
+    assert.equal((await active(b)).id, 'timegrid-month-more-list', 'the list is focused on open');
+    assert.equal(await count(b, '#timegrid-month-more-list button'), 5, 'the list holds every event of the day');
+    await press(b, 'Escape');
+    assert.equal((await active(b)).id, more, 'Escape gives the focus back to "+2 more"');
+    await press(b, 'Enter');
+    await press(b, 'Tab');
+    await press(b, 'Enter');
+    assert.equal(await b.evaluate('document.getElementById("timegrid-month-read").textContent'), 'onOpen m4', 'a pick opens the event');
+    assert.equal(await count(b, '#timegrid-month-more-list'), 0, 'and closes the list');
+
+    await focus(b, '#timegrid-month-grid [role=gridcell][tabindex="0"]');
+    const first = await b.evaluate('document.activeElement.getAttribute("aria-label")');
+    await press(b, 'ArrowRight');
+    const next = await b.evaluate('document.activeElement.getAttribute("aria-label")');
+    assert.notEqual(next, first, 'ArrowRight moves to the next day');
+    await press(b, 'PageDown');
+    assert.equal(await b.evaluate('document.getElementById("timegrid-month-grid").getAttribute("aria-label")'), 'Dock bookings, November 2026', 'PageDown shows the next month');
+    assert.match(await b.evaluate('document.activeElement.getAttribute("aria-label")'), / November, /, 'the focus is on the same day of November');
+    await press(b, 'PageUp');
+    assert.equal(await b.evaluate('document.activeElement.getAttribute("aria-label")'), next, 'PageUp comes back');
+  });
+
+  await t.test('the states of a month', async () => {
+    await b.click('#timegrid-month-state-group label', 'Loading');
+    await frames(b);
+    assert.equal(await b.evaluate('document.querySelector("#timegrid-month .klar-time-grid__month-events").getAttribute("aria-busy")'), 'true', 'loading is busy');
+    await b.click('#timegrid-month-state-group label', 'Empty');
+    await frames(b);
+    assert.match(await b.evaluate('document.getElementById("timegrid-month").innerText'), /No events this month/);
+    await b.click('#timegrid-month-state-group label', 'Failed');
+    await frames(b);
+    assert.match(await b.evaluate('document.getElementById("timegrid-month").innerText'), /Events could not be loaded/);
+    await b.click('#timegrid-month button', 'Try again');
+    await frames(b);
+    assert.ok(await count(b, '#timegrid-month .klar-time-grid__event') > 5, 'Try again shows the data');
+    assert.notEqual((await active(b)).tag, 'BODY', 'the focus is not lost with the Try again button');
   });
 
   assert.deepEqual(b.errors, [], 'no console errors');

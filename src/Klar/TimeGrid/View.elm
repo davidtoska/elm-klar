@@ -1,6 +1,18 @@
-module Klar.TimeGrid.View exposing (view)
+module Klar.TimeGrid.View exposing
+    ( Prepared
+    , Texts
+    , flag
+    , focusLeft
+    , prepare
+    , remoteFor
+    , texts
+    , uniqueEvents
+    , view
+    )
 
-{-| The markup of `Klar.TimeGrid`. Not exposed.
+{-| The markup of `Klar.TimeGrid`. Not exposed. A month span is drawn by
+`Klar.TimeGrid.MonthView`, which shares the parts on the second line of the exposing
+list.
 
 The root is `Freshness.region` with the grid's id, the same element in every state of
 the data, so `Klar.focus id` after Try again lands on it. Inside it: the help line
@@ -174,17 +186,7 @@ view toMsg config (State model) =
 
         -- The first event of a key wins; a second one is reported, not drawn.
         ( events, unique ) =
-            List.foldl
-                (\p ( seen, kept ) ->
-                    if Dict.member p.key seen then
-                        ( seen, kept )
-
-                    else
-                        ( Dict.insert p.key p seen, p :: kept )
-                )
-                ( Dict.empty, [] )
-                prepared
-                |> Tuple.mapSecond List.reverse
+            uniqueEvents prepared
 
         limited =
             placeTimed zone hours slot columns (config.resources /= []) unique
@@ -359,6 +361,24 @@ covers outer inner =
         <= Date.toEpochDay inner.from
         && Date.toEpochDay inner.to
         <= Date.toEpochDay outer.to
+
+
+{-| The events by key and in the order given: the first event of a key wins (a
+second one is reported by the view, not drawn).
+-}
+uniqueEvents : List (Prepared id) -> ( Dict String (Prepared id), List (Prepared id) )
+uniqueEvents prepared =
+    List.foldl
+        (\p ( seen, kept ) ->
+            if Dict.member p.key seen then
+                ( seen, kept )
+
+            else
+                ( Dict.insert p.key p seen, p :: kept )
+        )
+        ( Dict.empty, [] )
+        prepared
+        |> Tuple.mapSecond List.reverse
 
 
 prepare : Config id msg -> List (Event id) -> List (Prepared id)
@@ -2335,6 +2355,9 @@ type alias Texts =
     , noResource : String -> String
     , duplicates : String
     , tooManyCells : String -> String
+    , monthHelp : String
+    , monthEmpty : String
+    , dayEvents : Int -> String
     }
 
 
@@ -2391,4 +2414,18 @@ texts locale =
         \n ->
             pick ("The grid draws " ++ n ++ " cells: bound it with TimeGrid.hours, a larger slot or fewer days.")
                 ("Rutenettet tegner " ++ n ++ " celler: begrens det med TimeGrid.hours, større tidsluker eller færre dager.")
+    , monthHelp =
+        pick "Events: arrow keys go between events, Enter opens. Days: arrow keys move by a day or a week, Home and End go to the start and end of the week, Page Up and Page Down change the month, Enter lists the events of the day."
+            "Hendelser: piltastene går mellom hendelser, Enter åpner. Dager: piltastene flytter en dag eller en uke, Home og End går til starten og slutten av uka, Page Up og Page Down bytter måned, Enter viser hendelsene den dagen."
+    , monthEmpty = pick "No events this month" "Ingen hendelser denne måneden"
+    , dayEvents =
+        \n ->
+            if n == 0 then
+                pick "no events" "ingen hendelser"
+
+            else if n == 1 then
+                pick "1 event" "1 hendelse"
+
+            else
+                pick (String.fromInt n ++ " events") (String.fromInt n ++ " hendelser")
     }

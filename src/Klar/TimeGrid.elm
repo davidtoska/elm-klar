@@ -1,7 +1,7 @@
 module Klar.TimeGrid exposing
     ( view
     , State, init, Msg, update
-    , Span, day, days, workWeek, week, showDate, showNext, showPrevious, setSpan, visibleRange
+    , Span, day, days, workWeek, week, month, showDate, showNext, showPrevious, setSpan, visibleRange
     , focus, reveal, focusEvent
     , Event, event
     , EventAttribute, resource, detail, tone, category, tentative, cancelled, pending, locked
@@ -10,10 +10,11 @@ module Klar.TimeGrid exposing
     )
 
 {-| A day, work week or week of hours with events placed by their time, optionally
-split into resources (rooms, people, machines) as columns: the scheduling surface of a
-booking, staffing or meeting application.
+split into resources (rooms, people, machines) as columns, or a month of days with
+the same events as chips and bars (`month`): the scheduling surface of a booking,
+staffing or meeting application.
 
-Use when: people see what is booked by the hour, open an event, and create, move or resize one.
+Use when: people see what is booked by the hour or the month, open an event, and create, move or resize one.
 Do not use when: you choose a day or a period, or mark days of a month; use `Klar.Calendar`.
 Quick path: `init`, `showDate`, `update`, `change`, `view` with `remote`
 
@@ -91,6 +92,16 @@ change being saved is the same constructor with the change's time:
 `TimeGrid.event id { title = b.title, when = TimeGrid.changeWhen c } [ TimeGrid.pending ]`,
 drawn in place of the booking it moves.
 
+The same grid shows a month of the same events when the application sets the span
+to `month`, with the same view call and the same fetch on a new `visibleRange`:
+
+    ShowMonth ->
+        let
+            grid =
+                TimeGrid.setSpan (TimeGrid.month Time.Mon) model.grid
+        in
+        ( { model | grid = grid }, fetchBookings (TimeGrid.visibleRange grid) )
+
 The grid never owns the events: they stay the application's records, and the state
 holds only what the user is doing (the shown days, the focus, a gesture in progress).
 A finished gesture is a `Change`, read by comparing the states before and after
@@ -119,7 +130,7 @@ changes would be drawn with one offset.
 
 # Shown days
 
-@docs Span, day, days, workWeek, week, showDate, showNext, showPrevious, setSpan, visibleRange
+@docs Span, day, days, workWeek, week, month, showDate, showNext, showPrevious, setSpan, visibleRange
 
 
 # Focus and scroll
@@ -151,6 +162,7 @@ import Klar.Remote exposing (Remote)
 import Klar.Settings exposing (Settings)
 import Klar.Theme exposing (Tone)
 import Klar.TimeGrid.Core as Core
+import Klar.TimeGrid.MonthView as MonthView
 import Klar.TimeGrid.Span as Span
 import Klar.TimeGrid.View as View
 import Time
@@ -163,11 +175,21 @@ import Time
 {-| Draws the grid: the day headers, the all-day row, the hours of the shown days in
 slots, the events placed by their time (side by side where they overlap), and the now
 line. The grid works in every state of the events: while they load, after a failure
-(with Try again from `onRetry`) and with old data, the slots stay usable.
+(with Try again from `onRetry`) and with old data, the slots stay usable. With the
+`month` span it draws the weekday headers and the days of the month's weeks with the
+events on them instead, in the same states ("No events this month" when empty).
 -}
 view : (Msg -> msg) -> List (Attribute id msg) -> State -> Html msg
-view toMsg attributes state =
-    View.view toMsg (List.foldl (\(Attribute f) c -> f c) Core.defaultConfig attributes) state
+view toMsg attributes ((Core.State model) as state) =
+    let
+        config =
+            List.foldl (\(Attribute f) c -> f c) Core.defaultConfig attributes
+    in
+    if Span.isMonth model.span then
+        MonthView.view toMsg config state
+
+    else
+        View.view toMsg config state
 
 
 
@@ -242,6 +264,30 @@ week =
     Span.week
 
 
+{-| The month that holds the shown date, as whole weeks from the given weekday (four
+to six), drawn as a month of days instead of hours: `TimeGrid.month Time.Mon`. The
+same events go in: an all-day event, or one that covers more than one day, is a bar
+over its days (cut at the end of a week and drawn again in the next, but named once,
+with its whole range, on its first piece); an event within one day is a line with its
+start time. A week shows three lanes and a row under them, always kept so the weeks
+do not change height when the data does, for a "+n more" button on a day with more;
+it lists every event of the day, as Enter on the day does. Days outside the month are
+muted and today is marked.
+
+People open events here (`onOpen`); nothing is created, moved or resized in a month,
+so `change` gives `Nothing`. A month shows the events of every resource together:
+`resources`, `resource`, `hours`, `slotMinutes` and `readOnly` are not used, and an
+event with an unknown resource is drawn, not warned about. PageUp and PageDown,
+`showNext` and `showPrevious` go by a month (Shift+PageUp and Shift+PageDown by a
+year); `visibleRange` is the whole weeks shown, so fetch that range. `focusEvent` on
+an event hidden behind "+n more" focuses the days instead.
+
+-}
+month : Time.Weekday -> Span
+month =
+    Span.month
+
+
 {-| Shows the period that holds a date. Cancels a gesture in progress.
 -}
 showDate : Date -> State -> State
@@ -250,7 +296,8 @@ showDate =
 
 
 {-| Shows the next period, for a "Next" button of the application: the same step as
-PageDown (one day for `day`, the number of days for `days`, a week for the weeks).
+PageDown (one day for `day`, the number of days for `days`, a week for the weeks, a
+month for `month`).
 Cancels a gesture in progress. Fetch the events of the new `visibleRange`.
 -}
 showNext : State -> State
@@ -466,8 +513,8 @@ maxHeight value =
     Attribute (\c -> { c | maxHeight = Just value })
 
 
-{-| Opens an event: a click on it, Enter, or a pick in the list of a "+n" button.
-Receives the event's id.
+{-| Opens an event: a click on it, Enter, or a pick in the list of a "+n" button (in a
+`month`, also in the list of a day). Receives the event's id.
 
 After a pick in a "+n" list, the list closes and the item that had focus is gone,
 so move the focus to what you open: a [Klar.Modal](Klar-Modal) or a

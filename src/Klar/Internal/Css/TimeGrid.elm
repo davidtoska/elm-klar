@@ -264,6 +264,8 @@ css =
 .klar-time-grid__event--continues-after { border-end-start-radius: 0; border-end-end-radius: 0; border-block-end-style: dashed; }
 .klar-time-grid__event--bar.klar-time-grid__event--continues-before { border-start-end-radius: var(--klar-radius-sm); border-end-start-radius: 0; border-block-start-style: solid; }
 .klar-time-grid__event--bar.klar-time-grid__event--continues-after { border-end-start-radius: var(--klar-radius-sm); border-start-end-radius: 0; border-block-end-style: solid; border-inline-end-style: dashed; }
+/* a bar that goes on at both ends (a middle week of a long event): square at both ends */
+.klar-time-grid__event--bar.klar-time-grid__event--continues-before.klar-time-grid__event--continues-after { border-radius: 0; }
 .klar-time-grid__event--cut-top { border-block-start-style: dotted; }
 .klar-time-grid__event--cut-bottom { border-block-end-style: dotted; }
 .klar-time-grid__event--mark { min-block-size: var(--klar-space-2); padding: 0; }
@@ -321,7 +323,7 @@ css =
 }
 .klar-time-grid__more-item:hover { background: var(--klar-tint-hover); }
 .klar-time-grid__more-item:focus-visible { outline: 2px solid var(--klar-focus-color); outline-offset: -2px; }
-.klar-time-grid__more-item--cancelled.klar-time-grid__event-title { text-decoration: line-through; }
+.klar-time-grid__more-item--cancelled .klar-time-grid__event-title { text-decoration: line-through; }
 .klar-time-grid__all-day-toggle {
   pointer-events: auto;
   grid-column: 1 / -1;
@@ -357,6 +359,134 @@ css =
   color: var(--klar-danger);
   font-size: var(--klar-text-xs);
   font-variant-numeric: tabular-nums;
+}
+
+/* ---- Month (TimeGrid.month): the days and the events in one grid area ------- */
+
+/* The events layer and the days share the head height and the week height, so a
+   lane of a week lines up with the day cells under it. */
+.klar-time-grid--month {
+  --klar-time-grid-month-head-h: 32px;
+  --klar-time-grid-month-number-h: 26px;
+  --klar-time-grid-chip-h: 22px;
+  --klar-time-grid-week-h: calc(var(--klar-time-grid-month-number-h) + (var(--klar-time-grid-month-lanes) + 1) * var(--klar-time-grid-chip-h) + var(--klar-space-1));
+}
+:where([data-klar-density="compact"]) .klar-time-grid--month { --klar-time-grid-chip-h: 20px; --klar-time-grid-month-number-h: 22px; }
+:where([data-klar-density="comfortable"]) .klar-time-grid--month { --klar-time-grid-chip-h: 26px; --klar-time-grid-month-number-h: 30px; }
+.klar-time-grid__month {
+  display: grid;
+  min-inline-size: calc(7 * var(--klar-time-grid-column-min-w));
+}
+.klar-time-grid__month > * { grid-area: 1 / 1; min-inline-size: 0; }
+.klar-time-grid__month-head, .klar-time-grid__month-week, .klar-time-grid__week-events {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  box-sizing: border-box;
+}
+.klar-time-grid__month-head {
+  block-size: var(--klar-time-grid-month-head-h);
+  border-block-end: 1px solid var(--klar-border);
+}
+.klar-time-grid__month-weekday {
+  align-self: center;
+  overflow: hidden;
+  color: var(--klar-text-secondary);
+  font-size: var(--klar-text-xs);
+  font-weight: var(--klar-weight-medium);
+  text-align: center;
+  white-space: nowrap;
+}
+.klar-time-grid__month-week { block-size: var(--klar-time-grid-week-h); }
+.klar-time-grid__month-week + .klar-time-grid__month-week { border-block-start: 1px solid var(--klar-border-subtle); }
+.klar-time-grid__month-day {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  padding: var(--klar-space-1);
+  border-inline-start: 1px solid var(--klar-border-subtle);
+  color: var(--klar-text);
+}
+.klar-time-grid__month-day:first-child { border-inline-start: 0; }
+.klar-time-grid__month-day--outside { background: var(--klar-surface-subtle); color: var(--klar-text-muted); }
+.klar-time-grid__month-day:focus-visible { outline: 2px solid var(--klar-focus-color); outline-offset: -2px; }
+.klar-time-grid__month-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: calc(var(--klar-time-grid-month-number-h) - var(--klar-space-2));
+  block-size: calc(var(--klar-time-grid-month-number-h) - var(--klar-space-2));
+  padding-inline: var(--klar-space-1);
+  box-sizing: border-box;
+  border-radius: var(--klar-radius-full);
+  font-size: var(--klar-text-xs);
+  font-weight: var(--klar-weight-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.klar-time-grid__month-day--today .klar-time-grid__month-number { background: var(--klar-primary); color: var(--klar-on-primary); }
+.klar-time-grid__month-events {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding-block-start: var(--klar-time-grid-month-head-h);
+  pointer-events: none;
+}
+.klar-time-grid__week-events {
+  grid-template-rows: repeat(calc(var(--klar-time-grid-month-lanes) + 1), var(--klar-time-grid-chip-h));
+  align-content: start;
+  block-size: var(--klar-time-grid-week-h);
+  padding-block-start: var(--klar-time-grid-month-number-h);
+}
+.klar-time-grid__week-events + .klar-time-grid__week-events { border-block-start: 1px solid transparent; }
+.klar-time-grid__week-events > .klar-time-grid__event {
+  block-size: calc(var(--klar-time-grid-chip-h) - 2px);
+  margin: 0 var(--klar-space-1) 2px;
+}
+.klar-time-grid__event--chip {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--klar-space-1);
+  border-block-color: transparent;
+  border-inline-end-color: transparent;
+  background: transparent;
+}
+.klar-time-grid__event--chip:hover { background: var(--klar-tint-hover); }
+.klar-time-grid__event--chip.klar-time-grid__event--tentative {
+  background-image: repeating-linear-gradient(135deg, transparent 0 6px, var(--klar-tint-hover) 6px 8px);
+}
+.klar-time-grid__event--chip .klar-time-grid__event-time { flex: none; color: var(--klar-text-secondary); }
+.klar-time-grid__event--chip .klar-time-grid__event-title { font-weight: normal; }
+.klar-time-grid__month-grid { display: flex; flex-direction: column; }
+.klar-time-grid__more-empty { padding: var(--klar-space-1) var(--klar-space-2); color: var(--klar-text-secondary); font-size: var(--klar-text-sm); }
+.klar-anchor.klar-time-grid__month-more {
+  display: block;
+  min-inline-size: 0;
+  margin: 0 var(--klar-space-1);
+  pointer-events: auto;
+}
+.klar-time-grid__month-more-button {
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  padding: 0 var(--klar-space-1);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--klar-radius-sm);
+  background: transparent;
+  color: var(--klar-text-secondary);
+  font: inherit;
+  font-size: var(--klar-text-xs);
+  font-weight: var(--klar-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.klar-time-grid__month-more-button:hover { background: var(--klar-tint-hover); color: var(--klar-text); }
+.klar-time-grid__month-more-button:focus-visible { outline: 2px solid var(--klar-focus-color); outline-offset: -2px; }
+
+@media (forced-colors: active) {
+  .klar-time-grid__month-day:focus-visible, .klar-time-grid__month-more-button:focus-visible { outline: 2px solid Highlight; }
+  .klar-time-grid__month-day--today .klar-time-grid__month-number { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
 
 @media (forced-colors: active) {
