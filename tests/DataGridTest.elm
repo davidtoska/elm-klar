@@ -1439,8 +1439,24 @@ undoSuite =
                 -- the open edit's text box went away without a blur (its row was taken out)
                 typeIn "p2" "name" "x"
                     |> Result.andThen (on (cell "p3" "name") (Event.custom "dblclick" (Encode.object [])))
-                    |> Result.map (\state -> ( typedNames state, Grid.canUndo state, Grid.editing Ids.string state ))
-                    |> Expect.equal (Ok ( [ ( "p2", "x" ) ], True, Just { row = "p3", column = Grid.columnId "name" } ))
+                    |> Result.andThen
+                        (\editingP3 ->
+                            -- the undo history is offered once no cell is being edited
+                            on (input "p3" "name")
+                                (Event.custom "keydown"
+                                    (Encode.object
+                                        [ ( "key", Encode.string "Escape" )
+                                        , ( "ctrlKey", Encode.bool False )
+                                        , ( "metaKey", Encode.bool False )
+                                        , ( "shiftKey", Encode.bool False )
+                                        , ( "altKey", Encode.bool False )
+                                        ]
+                                    )
+                                )
+                                editingP3
+                                |> Result.map (\done -> ( ( typedNames editingP3, Grid.editing Ids.string editingP3 ), Grid.canUndo done ))
+                        )
+                    |> Expect.equal (Ok ( ( [ ( "p2", "x" ) ], Just { row = "p3", column = Grid.columnId "name" } ), True ))
         , test "an open edit with the cell's own text, ended by an edit in another cell, leaves nothing typed" <|
             \_ ->
                 typeIn "p2" "name" "Product 2"
