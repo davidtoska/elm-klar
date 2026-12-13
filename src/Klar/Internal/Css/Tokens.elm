@@ -46,7 +46,7 @@ css =
   --klar-green-50: #ecf7f1;
   --klar-green-100: #d3eddf;
   --klar-green-500: #2a9461;
-  --klar-green-600: #1e7d50;
+  --klar-green-600: #1d7a4e;
   --klar-green-700: #17653f;
 
   --klar-amber-50: #fff7e6;

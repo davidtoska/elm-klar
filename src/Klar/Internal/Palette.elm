@@ -286,7 +286,7 @@ fitLight colors =
         blue600 =
             darken
                 (\c ->
-                    contrast c white >= 4.6 && contrast c gray50 >= 4.6 && contrast c blue50 >= 4.6
+                    contrast c white >= 4.6 && contrast c gray50 >= 4.6 && contrast c gray100 >= 4.6 && contrast c blue50 >= 4.6
                 )
                 (get "blue-600")
 
