@@ -1852,8 +1852,8 @@ A changed search, sort or filter drops the rows and starts over; an answer to a
 request for an older query changes nothing. To load the same rows again (a refresh
 button, after an edit) use `refreshBlocks`: the rows stay on the screen, dimmed,
 until their answers come, and a refresh that fails keeps them as old data with
-Try again (`onRetry`, then `retryBlocks`). When a rule outside the table changed,
-the rows are other rows: use `resetBlocks`. Selection
+Try again (`onRetry`, then `retryBlocks`). Only when a rule outside the table
+changed are the rows other rows: then use `resetBlocks`. Selection
 works as in server mode: "Select all" picks `AllMatching`; pass `blocksTotal`
 to `selectedCount`.
 
@@ -1905,8 +1905,11 @@ retryBlocks =
     Blocks.retry
 
 
-{-| Asks for the same rows again, for the same query, keeping them on the screen:
-the rows in view are asked again by the next `blockRequests` and are drawn
+{-| Asks for the same rows again, for the same query, keeping them on the screen.
+Use it when the query is the same but the rows on the server may have changed: a
+refresh button, or after an edit (yours or another user's) was saved. When the
+query itself changed outside the table (a rule of a filter bar), use `resetBlocks`.
+The rows in view are asked again by the next `blockRequests` and are drawn
 refreshing (dimmed, busy) until their answers come; rows out of view are asked
 when they come into view. A refresh that fails keeps the rows, marked old, with
 Try again (`onRetry`). Answers to the requests made before are dropped. Call
@@ -1917,10 +1920,14 @@ refreshBlocks =
     Blocks.refresh
 
 
-{-| Forgets every row and the total, to ask again: after an edit, or when a rule
-outside the table changed. Answers to the requests made before are dropped (do
-not make new `emptyBlocks` for this: answers to the old requests would be
-taken). Call `blockRequests` after it.
+{-| Forgets every row and the total, to ask again. Use it only when the query
+changed outside the table, so that the rows are other rows: a rule of a filter bar
+or another filter the table does not know of. After an edit, or for a refresh
+button, use `refreshBlocks`, which keeps the rows on the screen until their answers
+come. A search, sort or filter of the table's own needs neither: it starts over
+by itself. Answers to the requests made before are dropped (do not make new
+`emptyBlocks` for this: answers to the old requests would be taken). Call
+`blockRequests` after it.
 -}
 resetBlocks : Blocks row -> Blocks row
 resetBlocks =
@@ -1958,6 +1965,9 @@ type Rows row
 
         -- the exact totals of the money columns with a footer, over every row
         , moneyTotals : Dict String (List Types.MoneyTotal)
+
+        -- the texts of the searched columns as numbers, for `groupBy`
+        , groupTexts : Dict String Types.GroupTexts
         }
 
 

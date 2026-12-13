@@ -14,6 +14,8 @@ module Klar.Table.Blocks exposing
     , refresh
     , requests
     , reset
+    , resetToTop
+    , restOffset
     , retry
     , slotAt
     , total
@@ -62,7 +64,20 @@ type alias Data row =
     , total : Maybe Int
     , blocks : Dict Int (Status row)
     , nextTicket : Int
+    , top : Top
     }
+
+
+{-| Whether the next blocks are asked from the first rows, whatever the table's
+offset where scrolling rested (`resetToTop`): `ToTop` until `restOffset` has seen
+that offset, then `ToTopWhileResting` it while the table still rests there (its
+scroll area is on its way to the top), and `Kept` (the table's own offset) once
+scrolling rested anywhere else.
+-}
+type Top
+    = Kept
+    | ToTop
+    | ToTopWhileResting Float
 
 
 type Status row
@@ -155,6 +170,7 @@ empty config =
         , total = Nothing
         , blocks = Dict.empty
         , nextTicket = 1
+        , top = Kept
         }
 
 
@@ -527,6 +543,47 @@ freshness (Blocks b) =
 reset : Blocks row -> Blocks row
 reset (Blocks b) =
     Blocks { b | blocks = Dict.empty, total = Nothing }
+
+
+{-| Forget every block and the total, and start over from the first rows (a new
+query that the table's own messages did not make, so its offset where scrolling
+rested is still the one of the query before): the next `requests` are for the
+first rows until scrolling rests somewhere else. The caller moves the scroll area
+to the top (`Klar.ServerList`).
+-}
+resetToTop : Blocks row -> Blocks row
+resetToTop blocks =
+    let
+        (Blocks b) =
+            reset blocks
+    in
+    Blocks { b | top = ToTop }
+
+
+{-| The offset to ask the blocks for, given the table's offset where scrolling
+rested: 0 after `resetToTop` while the table still rests where it did then (its
+scroll event at the top has not come yet), else the table's. The blocks remember
+which.
+-}
+restOffset : Float -> Blocks row -> ( Float, Blocks row )
+restOffset settled (Blocks b) =
+    case b.top of
+        Kept ->
+            ( settled, Blocks b )
+
+        ToTop ->
+            if settled <= 0 then
+                ( 0, Blocks { b | top = Kept } )
+
+            else
+                ( 0, Blocks { b | top = ToTopWhileResting settled } )
+
+        ToTopWhileResting before ->
+            if settled == before then
+                ( 0, Blocks b )
+
+            else
+                ( settled, Blocks { b | top = Kept } )
 
 
 {-| Keep at most `maxKept` loaded or failed blocks, the nearest to `center`; asked

@@ -4,6 +4,7 @@ module Klar.Table.Scrolling exposing
     , gotBlock
     , queryKey
     , restWindow
+    , scrollToTop
     )
 
 {-| The application's side of a server table that scrolls over blocks, exposed by
@@ -19,14 +20,17 @@ default height of a table that scrolls.
 
 -}
 
+import Browser.Dom as Dom
 import Json.Encode as Encode
 import Klar.Internal.Window as Window
 import Klar.Remote as Remote
 import Klar.Table.Blocks as Blocks exposing (Blocks)
+import Klar.Table.DomIds exposing (scrollDomId)
 import Klar.Table.Query exposing (encodeQuery)
 import Klar.Table.State as State
 import Klar.Table.Types exposing (Model, Query, State(..))
 import Klar.Table.Window exposing (defaultVirtualHeight, headPx, rowPx, virtualWindow)
+import Task
 
 
 {-| A block to ask the server for: the query of the table (its search, sort and
@@ -50,11 +54,11 @@ queryKey q =
     Encode.encode 0 (encodeQuery { q | page = 1, pageSize = 0 })
 
 
-{-| The rows drawn when scrolling is at rest: from `first` up to, not including,
-`end`, for this many rows.
+{-| The rows drawn when scrolling is at rest at this offset: from `first` up to,
+not including, `end`, for this many rows.
 -}
-restWindow : Model -> Int -> { first : Int, end : Int }
-restWindow model count =
+restWindow : Model -> Float -> Int -> { first : Int, end : Int }
+restWindow model settled count =
     let
         rowHeight =
             rowPx model.density
@@ -69,15 +73,16 @@ restWindow model count =
         shown =
             Window.window virtualWindow
                 { rowHeight = rowHeight, viewport = max rowHeight area, count = count }
-                model.settled
+                settled
     in
     { first = shown.first, end = shown.end }
 
 
 {-| The blocks to ask for now: those that hold rows drawn at rest and are not
 asked, loaded or failed yet (at most three in flight). A changed search, sort or
-filter drops every block first. Call it after every `update` of the table, after
-every `gotBlock` and at the start (block 0).
+filter drops every block first. After `Blocks.resetToTop` they are the first rows
+until scrolling rests somewhere else. Call it after every `update` of the table,
+after every `gotBlock` and at the start (block 0).
 -}
 blockRequests : State id -> Blocks row -> ( Blocks row, List BlockRequest )
 blockRequests ((State model) as state) blocks =
@@ -88,11 +93,14 @@ blockRequests ((State model) as state) blocks =
         key =
             queryKey q
 
+        ( settled, resting ) =
+            Blocks.restOffset model.settled blocks
+
         window =
-            restWindow model (Blocks.estimateCount blocks)
+            restWindow model settled (Blocks.estimateCount resting)
 
         ( next, made ) =
-            Blocks.requests { queryKey = key, first = window.first, end = window.end } blocks
+            Blocks.requests { queryKey = key, first = window.first, end = window.end } resting
 
         -- a block is a page of the block size, for a backend that pages
         asked r =
@@ -110,3 +118,15 @@ changed, the block was dropped, or it was answered already) changes nothing.
 gotBlock : BlockRequest -> Result Remote.Problem { rows : List row, total : Maybe Int } -> Blocks row -> Blocks row
 gotBlock request result blocks =
     Blocks.received { offset = request.offset, limit = request.limit, ticket = request.ticket } result blocks
+
+
+{-| Moves the scroll area of the table with this id to the top, keeping its
+horizontal position, then sends `done` (also when the table is not on the page).
+With `Blocks.resetToTop`: the scroll event at the top gives the table its new
+offset, and the blocks are asked from the first rows meanwhile.
+-}
+scrollToTop : String -> msg -> Cmd msg
+scrollToTop tableId done =
+    Dom.getViewportOf (scrollDomId tableId)
+        |> Task.andThen (\viewport -> Dom.setViewportOf (scrollDomId tableId) viewport.viewport.x 0)
+        |> Task.attempt (\_ -> done)

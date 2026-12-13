@@ -11,6 +11,7 @@ page mode's `offset` and `limit` are here too.
 
 import Expect exposing (Expectation)
 import Html exposing (Html)
+import Json.Encode as Json
 import Klar.FilterBar as FilterBar
 import Klar.Ids as Ids
 import Klar.Remote as Remote
@@ -140,6 +141,23 @@ noticeRetry state =
         |> Event.simulate Event.click
         |> Event.toResult
         |> Result.mapError (\problem -> "Try again of the notice: " ++ problem)
+
+
+{-| The message of a scroll event of the table's scroll area at this offset.
+-}
+scrolledTo : Float -> State -> Result String Msg
+scrolledTo top state =
+    everything state
+        |> Query.fromHtml
+        |> Query.find [ Selector.id "events-scroll" ]
+        |> Event.simulate
+            (Event.custom "scroll"
+                (Json.object
+                    [ ( "target", Json.object [ ( "scrollTop", Json.float top ), ( "clientHeight", Json.int 400 ) ] ) ]
+                )
+            )
+        |> Event.toResult
+        |> Result.mapError (\problem -> "scroll: " ++ problem)
 
 
 type Encode
@@ -434,6 +452,27 @@ suite =
                 \_ ->
                     ServerList.setRule failing loaded
                         |> first (\request -> Expect.equal ( request.offset, request.rule ) ( 0, failing ))
+            , test "a new rule after scrolling far down asks only for the first rows" <|
+                \_ ->
+                    case scrolledTo 180000 loaded of
+                        Ok msg ->
+                            let
+                                down =
+                                    (ServerList.update msg loaded).state
+
+                                ruled =
+                                    ServerList.setRule failing down
+                            in
+                            case ruled.requests of
+                                [ request ] ->
+                                    Expect.equal ( request.offset, (answer request (full request) ruled.state).requests )
+                                        ( 0, [] )
+
+                                other ->
+                                    Expect.fail ("one request for the first rows was expected, not " ++ String.fromInt (List.length other))
+
+                        Err problem ->
+                            Expect.fail problem
             , test "an answer for the rule before is dropped" <|
                 \_ ->
                     started

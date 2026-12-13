@@ -243,7 +243,10 @@ rowKeyMsg ctx info key shift =
             Nothing
 
 
-{-| The drawn index of the group row above a data row, if it is drawn.
+{-| The index of the group row above a data row. On a page it is drawn (a page
+that starts inside a group draws its group row again). A virtual table draws a
+window of the rows: when the group row is above the window, its index among all
+the rows, and `focusRow` scrolls it into view before it gets the focus.
 -}
 groupRowAbove : Ctx row msg -> Int -> Maybe Int
 groupRowAbove ctx index =
@@ -263,7 +266,16 @@ groupRowAbove ctx index =
                     Nothing ->
                         Nothing
     in
-    search (index - ctx.data.first - 1)
+    case search (index - ctx.data.first - 1) of
+        Just found ->
+            Just found
+
+        Nothing ->
+            if ctx.config.virtual then
+                ctx.data.groupRowAbove index
+
+            else
+                Nothing
 
 
 {-| Keys on a group row: the keys that move between rows, as on any row, and

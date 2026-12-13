@@ -212,6 +212,72 @@ suite =
                 apply (SortClicked "time" False) (restingAt 3600 400 table)
                     |> (\(State model) -> ( model.scroll, model.settled ))
                     |> Expect.equal ( 0, 0 )
+        , describe "starting over from the top (a rule from outside the table, M1)"
+            (let
+                far =
+                    restingAt (5000 * 36) 400 table
+
+                loadedFar =
+                    let
+                        ( first, requests ) =
+                            Scrolling.blockRequests far start
+                    in
+                    List.foldl (answer 100 (Just 100000)) first requests
+
+                offsets ( _, requests ) =
+                    List.map .offset requests
+
+                restarted =
+                    Scrolling.blockRequests far (Blocks.resetToTop loadedFar)
+             in
+             [ test "a plain reset asks again where scrolling rests, once the total is back" <|
+                \_ ->
+                    let
+                        ( asked, requests ) =
+                            Scrolling.blockRequests far (Blocks.reset loadedFar)
+                    in
+                    Scrolling.blockRequests far (List.foldl (answer 100 (Just 90000)) asked requests)
+                        |> offsets
+                        |> Expect.equal [ 4900, 5000 ]
+             , test "a reset to the top asks for the first rows" <|
+                \_ -> restarted |> offsets |> Expect.equal [ 0 ]
+             , test "while the table still rests where it was, nothing is asked there when the total is back" <|
+                \_ ->
+                    let
+                        ( asked, requests ) =
+                            restarted
+                    in
+                    Scrolling.blockRequests far (List.foldl (answer 100 (Just 90000)) asked requests)
+                        |> offsets
+                        |> Expect.equal []
+             , test "the table at the top (its scroll event came) asks nothing more" <|
+                \_ ->
+                    let
+                        ( asked, requests ) =
+                            restarted
+
+                        top =
+                            apply (ScrollSettled 1) (apply (BlockScrolled 0 400) far)
+                    in
+                    Scrolling.blockRequests top (List.foldl (answer 100 (Just 90000)) asked requests)
+                        |> offsets
+                        |> Expect.equal []
+             , test "once scrolling rests somewhere else, the blocks there are asked" <|
+                \_ ->
+                    let
+                        ( asked, requests ) =
+                            restarted
+                    in
+                    Scrolling.blockRequests (restingAt (300 * 36) 400 table) (List.foldl (answer 100 (Just 90000)) asked requests)
+                        |> offsets
+                        |> Expect.equal [ 200, 300 ]
+             , test "a reset to the top of a table at the top asks the first rows" <|
+                \_ ->
+                    Scrolling.blockRequests table (Blocks.resetToTop loadedFar)
+                        |> offsets
+                        |> Expect.equal [ 0 ]
+             ]
+            )
         , test "the table makes room for the rows the blocks know of and draws the loaded ones in view" <|
             \_ ->
                 let

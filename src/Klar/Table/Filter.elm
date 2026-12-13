@@ -373,8 +373,15 @@ columns, one on each line, in lower case and without accents.
 -}
 searchText : Locale -> List (ColumnConfig row msg) -> row -> String
 searchText loc searched row =
-    searched
-        |> List.map (\col -> col.value loc row)
+    searchTextOf (List.map (\col -> col.value loc row) searched)
+
+
+{-| The text to search in, from the texts of the searched columns of a row (in the
+order of the columns).
+-}
+searchTextOf : List String -> String
+searchTextOf texts =
+    texts
         |> String.join "\n"
         |> String.replace "\u{00A0}" " "
         |> fold

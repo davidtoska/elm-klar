@@ -387,7 +387,21 @@ type Rows row
 
         -- the exact totals of the money columns with a footer, over every row
         , moneyTotals : Dict String (List MoneyTotal)
+
+        -- the text of a searched column for every row, as a number per row and
+        -- the texts by number, for `groupBy` (see `Klar.Table.Rows.maxGroupTexts`)
+        , groupTexts : Dict String GroupTexts
         }
+
+
+{-| The distinct texts of one column (`names`, by number) and the number of the
+text of each row (`codes`, by position): two rows have the same number exactly
+when they have the same text.
+-}
+type alias GroupTexts =
+    { names : Array String
+    , codes : Array Int
+    }
 
 
 type Source row
@@ -466,6 +480,12 @@ type alias Data row =
     -- drawn, each with its `keyPosition` (a Shift range runs over these). Empty for a
     -- table that does not group.
     , openRows : () -> List ( Int, row )
+
+    -- In a grouped table: the visual position of the group row above the row at
+    -- this visual position, among all the visual rows (not only the drawn ones: a
+    -- virtual table draws a window of them). `Nothing` for a table that does not
+    -- group.
+    , groupRowAbove : Int -> Maybe Int
     }
 
 

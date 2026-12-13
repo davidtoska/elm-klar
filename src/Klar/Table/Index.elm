@@ -13,6 +13,7 @@ module Klar.Table.Index exposing
     , pageIndices
     , totalsOf
     , totalsOver
+    , withHaystack
     )
 
 {-| What a client-mode table works out once per list of rows, and the one pipeline
@@ -104,6 +105,15 @@ build rows spec =
         , totals = Dict.map (\_ ( total, _ ) -> total) measured
         , numbers = Dict.map (\_ ( _, numbers ) -> numbers) measured
         }
+
+
+{-| The texts to search in, one per row in the order of the rows, made by the
+caller (`Klar.Table.Rows` makes them in the same pass that keeps the group texts),
+instead of a `search` function given to `build`.
+-}
+withHaystack : Array String -> Index -> Index
+withHaystack texts (Index index) =
+    Index { index | haystack = Just texts, scanText = Just (Array.toList texts) }
 
 
 nan : Float

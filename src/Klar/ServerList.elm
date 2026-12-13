@@ -253,6 +253,7 @@ import Klar.RuleBuilder.Support as Support
 import Klar.SavedViews as SavedViews exposing (SavedView)
 import Klar.Table as Table
 import Klar.Table.Blocks as Blocks
+import Klar.Table.Scrolling as Scrolling
 import Task
 import Time
 import Url
@@ -271,7 +272,8 @@ type State id row
 
 
 type alias Inner id row =
-    { table : Table.State id
+    { id : String
+    , table : Table.State id
     , filterBar : FilterBar.State
     , views : SavedViews.State
     , rows : Remote (List row)
@@ -322,6 +324,7 @@ type Msg row
     | Refresh
     | RetryBlocks
     | ClearFilters
+    | ScrolledToTop
 
 
 {-| What happened: the new `state`, a command (to map into your message with `Cmd.map`),
@@ -421,7 +424,8 @@ start id views scroll =
         step =
             setViews views
                 (State
-                    { table = Table.init id
+                    { id = id
+                    , table = Table.init id
                     , filterBar = FilterBar.init (id ++ "-filters")
                     , views = SavedViews.init (id ++ "-views")
                     , rows =
@@ -461,6 +465,17 @@ answer to an old request is dropped.
 -}
 update : Msg row -> State id row -> Step id row
 update msg (State inner) =
+    case msg of
+        ScrolledToTop ->
+            -- the end of a command of the list itself, not a message that it runs
+            idle inner
+
+        _ ->
+            updateRunning msg inner
+
+
+updateRunning : Msg row -> Inner id row -> Step id row
+updateRunning msg inner =
     let
         -- a message means the list runs: the first request went out
         step =
@@ -599,6 +614,11 @@ updateInner msg before =
 
         ClearFilters ->
             clearFilters (State before)
+
+        ScrolledToTop ->
+            -- handled in `update`; the table's own scroll event at the top gives it
+            -- its new offset
+            idle before
 
 
 {-| A block answer given to a list with pages: a server that does not count says
@@ -814,7 +834,10 @@ settle before after cmd =
 {-| Ask now: a new ticket, and the rows that are on the screen stay (dimmed and busy)
 until the answer comes. For a new query a list that scrolls forgets its blocks and asks
 for the rows in view again; the answers to the blocks asked before are dropped (a
-refresh of the same query is `refreshInner`).
+refresh of the same query is `refreshInner`). A new query starts over from the first
+rows, so a list that scrolls also goes back to the top: the blocks asked are the first
+ones, not those where scrolling rested for the query before (a sort or search of
+the table's own is at the top already; a rule or an `applyView` is not).
 -}
 ask : Inner id row -> Cmd (Msg row) -> Step id row
 ask inner cmd =
@@ -822,11 +845,11 @@ ask inner cmd =
         Just blocks ->
             moreBlocks
                 { inner
-                    | scroll = Just (Table.resetBlocks blocks)
+                    | scroll = Just (Blocks.resetToTop blocks)
                     , ticket = inner.issued
                     , rows = Remote.refresh inner.rows
                 }
-                cmd
+                (Cmd.batch [ cmd, Scrolling.scrollToTop inner.id ScrolledToTop ])
 
         Nothing ->
             let

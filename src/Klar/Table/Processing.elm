@@ -14,10 +14,10 @@ import Klar.Table.Columns exposing (status)
 import Klar.Table.Filter exposing (filterTest, searchTest, searchWords)
 import Klar.Table.Index as Index exposing (Index)
 import Klar.Table.Numeric exposing (moneyTotals)
-import Klar.Table.Rows exposing (sourceArray, sourceList, usablePrepared)
+import Klar.Table.Rows exposing (groupTextsFor, sourceArray, sourceList, usablePrepared)
 import Klar.Table.Sort as Sorting
 import Klar.Table.State exposing (page)
-import Klar.Table.Types exposing (ColumnConfig, Config, Data, DataStatus(..), Direction(..), Model, Rows(..), SortBy(..), Source(..), VisualRow(..))
+import Klar.Table.Types exposing (ColumnConfig, Config, Data, DataStatus(..), Direction(..), GroupTexts, Model, Rows(..), SortBy(..), Source(..), VisualRow(..))
 import Klar.Table.Window exposing (pageWindow, virtualGeometry, virtualWindow)
 import Set
 
@@ -54,6 +54,7 @@ process config model allColumns visible =
             , visual = Array.empty
             , groupRows = \_ -> []
             , openRows = \_ -> []
+            , groupRowAbove = \_ -> Nothing
             }
     in
     case config.blocks of
@@ -117,6 +118,7 @@ processRemote config model allColumns visible nothing =
                     , visual = Array.empty
                     , groupRows = \_ -> []
                     , openRows = \_ -> []
+                    , groupRowAbove = \_ -> Nothing
                     }
 
                 Nothing ->
@@ -180,6 +182,7 @@ processBlocks config model blocks =
     , visual = Array.empty
     , groupRows = \_ -> []
     , openRows = \_ -> []
+    , groupRowAbove = \_ -> Nothing
     }
 
 
@@ -200,7 +203,7 @@ processClient config model allColumns visible source =
         Just col ->
             let
                 grouped =
-                    groupedPage config model col (sourceArray source) matches
+                    groupedPage config model col (groupTextsFor config.locale allColumns col.id source) (sourceArray source) matches
             in
             { plain
                 | pageRows = grouped.pageRows
@@ -225,6 +228,7 @@ processClient config model allColumns visible source =
                 , visual = grouped.visual
                 , groupRows = grouped.groupRows
                 , openRows = grouped.openRows
+                , groupRowAbove = grouped.groupRowAbove
             }
 
 
@@ -232,7 +236,9 @@ processClient config model allColumns visible source =
 
 The matching rows (after filter, search and sort) are split into groups by the text
 of the group column, the text the filters and the search see. One pass over the
-positions; a `Dict` per group, not per row. Order of the groups: the order the
+positions; a `Dict` per group, not per row. With prepared rows that kept the
+column's texts (`kept`, `Klar.Table.Rows.groupTextsFor`) no text is formatted: the
+pass reads the number of each row's text. The rest is worked out on each view. Order of the groups: the order the
 user's sort gives when the primary sort is on the group column (the rows are
 sorted by it, so the first row of each group comes in that order, in either
 direction), otherwise by the group key ascending, compared as the table's text
@@ -254,10 +260,11 @@ groupedPage :
     Config row msg
     -> Model
     -> ColumnConfig row msg
+    -> Maybe GroupTexts
     -> Array row
     -> Index.Matches
-    -> { pageRows : List row, first : Int, rowCount : Int, page : Int, pageCount : Int, offset : Int, pagedTotal : Int, dataBefore : Int -> Int, keyPosition : Int -> Int, matchingRows : () -> List row, visualOffset : Int, pageStartOf : Int -> Int, allRows : Int, visual : Array VisualRow, groupRows : String -> List row, openRows : () -> List ( Int, row ) }
-groupedPage config model col array matches =
+    -> { pageRows : List row, first : Int, rowCount : Int, page : Int, pageCount : Int, offset : Int, pagedTotal : Int, dataBefore : Int -> Int, keyPosition : Int -> Int, matchingRows : () -> List row, visualOffset : Int, pageStartOf : Int -> Int, allRows : Int, visual : Array VisualRow, groupRows : String -> List row, openRows : () -> List ( Int, row ), groupRowAbove : Int -> Maybe Int }
+groupedPage config model col kept array matches =
     let
         loc =
             config.locale
@@ -283,7 +290,12 @@ groupedPage config model col array matches =
                     ( key :: order, Dict.insert key [ position ] members )
 
         ( firstSeen, byKey ) =
-            List.foldl collect ( [], Dict.empty ) (Index.allIndices matches)
+            case kept of
+                Just texts ->
+                    groupsByNumber texts (Index.allIndices matches)
+
+                Nothing ->
+                    List.foldl collect ( [], Dict.empty ) (Index.allIndices matches)
 
         sortedOnGroup =
             (List.head model.sort |> Maybe.map Tuple.first) == Just col.id
@@ -505,7 +517,62 @@ groupedPage config model col array matches =
                             GroupRow _ ->
                                 Nothing
                     )
+    , groupRowAbove = \index -> groupRowBefore everything (index - 1)
     }
+
+
+{-| The position of the nearest group row at or before this position among the
+visual rows.
+-}
+groupRowBefore : Array VisualRow -> Int -> Maybe Int
+groupRowBefore everything position =
+    if position < 0 then
+        Nothing
+
+    else
+        case Array.get position everything of
+            Just (GroupRow _) ->
+                Just position
+
+            Just (DataRow _) ->
+                groupRowBefore everything (position - 1)
+
+            Nothing ->
+                Nothing
+
+
+{-| The groups of these positions (in order) from the group texts the prepared rows
+kept, with no text formatted: the same as folding `collect` over the texts, since
+two rows have the same number exactly when they have the same text. The texts in
+the reverse order they were first met, and the positions of each text, last first.
+-}
+groupsByNumber : GroupTexts -> List Int -> ( List String, Dict String (List Int) )
+groupsByNumber texts positions =
+    let
+        numberAt position =
+            Array.get position texts.codes |> Maybe.withDefault -1
+
+        nameOf number =
+            Array.get number texts.names |> Maybe.withDefault ""
+
+        step position ( order, members ) =
+            let
+                number =
+                    numberAt position
+            in
+            case Dict.get number members of
+                Just found ->
+                    ( order, Dict.insert number (position :: found) members )
+
+                Nothing ->
+                    ( number :: order, Dict.insert number [ position ] members )
+
+        ( seen, byNumber ) =
+            List.foldl step ( [], Dict.empty ) positions
+    in
+    ( List.map nameOf seen
+    , Dict.foldl (\number found acc -> Dict.insert (nameOf number) found acc) Dict.empty byNumber
+    )
 
 
 processMatches : Config row msg -> Model -> List (ColumnConfig row msg) -> List (ColumnConfig row msg) -> Source row -> ( Data row, Index.Matches )
@@ -669,6 +736,7 @@ processMatches config model allColumns visible source =
       , visual = Array.empty
       , groupRows = \_ -> []
       , openRows = \_ -> []
+      , groupRowAbove = \_ -> Nothing
       }
     , matches
     )
