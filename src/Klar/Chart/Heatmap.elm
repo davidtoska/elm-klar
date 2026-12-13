@@ -1,17 +1,19 @@
-module Klar.Chart.Heatmap exposing (cellsInside, gridRange, heatmap, heatmapBody)
+module Klar.Chart.Heatmap exposing (cellsInside, gridRange, heatmap, heatmapBody, stepOf)
 
 {-| Heat map: a grid of rows and columns, each cell colored by its value.
 
-This is the scaffold (slice S1): the states, the text alternative and the hidden
-data table are drawn, the grid itself is an empty placeholder until the drawing is
-built.
+The cells are a CSS grid with the row names on the left and the column names on top.
+Each cell has one of seven color steps; a gap is hatched and read as "No value".
 
 -}
 
 import Html exposing (Html)
+import Html.Attributes as Attr
+import Html.Events as Events
 import Klar.Chart.Config exposing (configure, heightOf)
-import Klar.Chart.Numbers exposing (formatValue)
-import Klar.Chart.Shared exposing (dataTable, header, plotFrame, shell, withState)
+import Klar.Chart.Numbers exposing (formatLabel, formatValue, pct)
+import Klar.Chart.Preparation exposing (labelledIndexes)
+import Klar.Chart.Shared exposing (dataTable, header, plotFrame, shell, withState, xLabel)
 import Klar.Chart.Texts exposing (gridSummaryLine, texts)
 import Klar.Chart.Types exposing (Attribute, Config, Grid(..))
 import Klar.Internal as Internal
@@ -64,6 +66,46 @@ gridRange config grid_ =
     ( min first second, max first second )
 
 
+{-| The color step, 0 (lightest) to 6 (darkest), of a value on a scale. The scale
+is cut in seven equal parts; a value outside it takes the nearest end step, and
+a scale without width (constant data) uses the middle step.
+-}
+stepOf : { lo : Float, hi : Float } -> Float -> Int
+stepOf scale v =
+    if scale.hi <= scale.lo || isNaN v || isInfinite v then
+        3
+
+    else
+        clamp 0 6 (floor ((v - scale.lo) / (scale.hi - scale.lo) * 7))
+
+
+{-| The class of a color step.
+-}
+stepClass : Int -> String
+stepClass step =
+    case step of
+        0 ->
+            "klar-chart-h0"
+
+        1 ->
+            "klar-chart-h1"
+
+        2 ->
+            "klar-chart-h2"
+
+        3 ->
+            "klar-chart-h3"
+
+        4 ->
+            "klar-chart-h4"
+
+        5 ->
+            "klar-chart-h5"
+
+        _ ->
+            "klar-chart-h6"
+
+
 heatmapBody : Config msg -> Grid -> Html msg
 heatmapBody config (Grid value) =
     let
@@ -73,12 +115,21 @@ heatmapBody config (Grid value) =
         columnCount =
             List.length value.columns
 
+        rowCount =
+            List.length value.rows
+
         -- a row shorter than the columns is padded with gaps
-        padded cells =
-            List.take columnCount (cells ++ List.repeat columnCount Nothing)
+        padded row =
+            List.take columnCount (row ++ List.repeat columnCount Nothing)
 
         cellsOf index =
             value.cells |> List.drop index |> List.head |> Maybe.withDefault [] |> padded
+
+        ( lo, hi ) =
+            gridRange config (Grid value)
+
+        scale =
+            { lo = lo, hi = hi }
 
         rows =
             value.rows
@@ -86,8 +137,8 @@ heatmapBody config (Grid value) =
                     (\index name ->
                         name
                             :: List.map
-                                (\cell ->
-                                    case cell of
+                                (\entry ->
+                                    case entry of
                                         Just v ->
                                             formatValue config v
 
@@ -96,6 +147,118 @@ heatmapBody config (Grid value) =
                                 )
                                 (cellsOf index)
                     )
+
+        -- labels need room: skip the values in the cells when the grid is dense
+        roomForLabels =
+            config.valueLabels && columnCount <= 24 && rowCount <= 60
+
+        cell rowIndex rowName columnIndex columnName maybeValue =
+            let
+                shown =
+                    case maybeValue of
+                        Just v ->
+                            formatValue config v
+
+                        Nothing ->
+                            t.noValue
+
+                tip =
+                    rowName ++ " · " ++ columnName ++ ": " ++ shown
+
+                inner =
+                    case maybeValue of
+                        Just v ->
+                            Html.span
+                                [ Internal.cls [ "klar-chart__cell", stepClass (stepOf scale v) ] ]
+                                (if roomForLabels then
+                                    [ Html.span [ Internal.cls [ "klar-chart__cell-value", "klar-tabular" ] ] [ Html.text (formatLabel config v) ] ]
+
+                                 else
+                                    []
+                                )
+
+                        Nothing ->
+                            Html.span [ Internal.cls [ "klar-chart__cell", "klar-chart__cell--gap" ] ] []
+            in
+            cellElement config columnCount columnIndex (rowIndex * columnCount + columnIndex) tip inner
+
+        cells =
+            value.rows
+                |> List.indexedMap
+                    (\rowIndex rowName ->
+                        List.map3 (\columnIndex columnName maybeValue -> cell rowIndex rowName columnIndex columnName maybeValue)
+                            (List.range 0 (columnCount - 1))
+                            value.columns
+                            (cellsOf rowIndex)
+                    )
+                |> List.concat
+
+        rowSize =
+            100 / toFloat (max 1 rowCount)
+
+        columnSize =
+            100 / toFloat (max 1 columnCount)
+
+        everyRow =
+            max 1 (ceiling (14 * toFloat rowCount / toFloat (heightOf config 220)))
+
+        everyColumn =
+            max 1 (ceiling (toFloat columnCount / toFloat (Maybe.withDefault 12 config.maxLabels)))
+
+        rowLabels =
+            labelledIndexes rowCount everyRow
+                |> List.filterMap
+                    (\i ->
+                        value.rows
+                            |> List.drop i
+                            |> List.head
+                            |> Maybe.map
+                                (\name ->
+                                    Html.span
+                                        [ Internal.cls [ "klar-chart__ylabel" ]
+                                        , Internal.styleVars [ ( "top", pct ((toFloat i + 0.5) * rowSize) ) ]
+                                        , Attr.title name
+                                        ]
+                                        [ Html.text name ]
+                                )
+                    )
+
+        columnLabels =
+            labelledIndexes columnCount everyColumn
+                |> List.filterMap
+                    (\i ->
+                        value.columns
+                            |> List.drop i
+                            |> List.head
+                            |> Maybe.map (\name -> xLabel ((toFloat i + 0.5) * columnSize) (columnSize * toFloat everyColumn) name name)
+                    )
+
+        gutter =
+            value.rows
+                |> List.map String.length
+                |> List.maximum
+                |> Maybe.withDefault 3
+                |> (\longest -> clamp 48 168 (longest * 7 + 10))
+
+        plot =
+            Html.div [ Internal.cls [ "klar-chart__plot" ] ]
+                [ Html.div
+                    [ Internal.cls [ "klar-chart__cells" ]
+                    , Internal.styleVars [ ( "--klar-cols", String.fromInt columnCount ), ( "--klar-rows", String.fromInt rowCount ) ]
+                    ]
+                    cells
+                ]
+
+        legend =
+            if config.legend == Just False then
+                Html.text ""
+
+            else
+                Html.div [ Internal.cls [ "klar-chart__scale", "klar-tabular" ] ]
+                    [ Html.span [ Internal.cls [ "klar-chart__scale-end" ] ] [ Html.text (formatValue config lo) ]
+                    , Html.span [ Internal.cls [ "klar-chart__scale-bar" ], Attr.attribute "aria-hidden" "true" ] []
+                    , Html.span [ Internal.cls [ "klar-chart__scale-end" ] ] [ Html.text (formatValue config hi) ]
+                    ]
     in
     shell config
         "heatmap"
@@ -103,10 +266,43 @@ heatmapBody config (Grid value) =
         [ header config
         , plotFrame config
             (heightOf config 220)
-            40
-            (gridSummaryLine config (List.length value.rows) columnCount)
-            (Html.div [ Internal.cls [ "klar-chart__plot" ] ] [])
-            []
-            []
+            gutter
+            (gridSummaryLine config rowCount columnCount)
+            plot
+            rowLabels
+            columnLabels
+        , legend
         , dataTable config (t.row :: value.columns) rows
         ]
+
+
+{-| A cell: a button that sends its index counted row by row when the chart has
+`onSelect`, otherwise a plain element with a native tooltip. The tooltip of a cell
+in the first or last third of its row is aligned with the start or the end.
+-}
+cellElement : Config msg -> Int -> Int -> Int -> String -> Html msg -> Html msg
+cellElement config columnCount columnIndex flatIndex tip inner =
+    case config.onSelect of
+        Just toMsg ->
+            Html.button
+                [ Attr.type_ "button"
+                , Internal.cls
+                    [ "klar-chart__slot"
+                    , "klar-chart__slot--button"
+                    , if 3 * columnIndex < columnCount - 1 then
+                        "klar-chart__slot--tip-start"
+
+                      else if 3 * columnIndex > 2 * (columnCount - 1) then
+                        "klar-chart__slot--tip-end"
+
+                      else
+                        ""
+                    ]
+                , Events.onClick (toMsg flatIndex)
+                , Attr.attribute "aria-label" tip
+                , Attr.attribute "data-tip" tip
+                ]
+                [ inner ]
+
+        Nothing ->
+            Html.div [ Internal.cls [ "klar-chart__slot" ], Attr.title tip ] [ inner ]

@@ -25,4 +25,84 @@ css =
   position: relative;
   min-width: 0;
 }
+
+/* Heat map: a grid of cells; seven steps of the first chart color over the surface. */
+.klar-chart__cells {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--klar-cols, 1), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--klar-rows, 1), minmax(0, 1fr));
+  gap: 1px;
+}
+
+.klar-chart--heatmap .klar-chart__slot:hover { background: transparent; }
+
+.klar-chart--heatmap .klar-chart__slot--button:focus-visible { background: transparent; }
+
+.klar-chart__cell {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: var(--klar-radius-sm);
+  font-size: var(--klar-text-xs);
+}
+
+.klar-chart--heatmap .klar-chart__slot--button:hover .klar-chart__cell,
+.klar-chart--heatmap .klar-chart__slot--button:focus-visible .klar-chart__cell {
+  box-shadow: inset 0 0 0 2px var(--klar-text);
+}
+
+.klar-chart__cell-value {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+.klar-chart-h0 { background: color-mix(in srgb, var(--klar-chart-1) 8%, var(--klar-surface)); color: var(--klar-text); }
+.klar-chart-h1 { background: color-mix(in srgb, var(--klar-chart-1) 20%, var(--klar-surface)); color: var(--klar-text); }
+.klar-chart-h2 { background: color-mix(in srgb, var(--klar-chart-1) 34%, var(--klar-surface)); color: var(--klar-text); }
+.klar-chart-h3 { background: color-mix(in srgb, var(--klar-chart-1) 50%, var(--klar-surface)); color: var(--klar-text); }
+.klar-chart-h4 { background: color-mix(in srgb, var(--klar-chart-1) 66%, var(--klar-surface)); color: var(--klar-text); }
+.klar-chart-h5 { background: color-mix(in srgb, var(--klar-chart-1) 82%, var(--klar-surface)); color: var(--klar-text); }
+.klar-chart-h6 { background: color-mix(in srgb, var(--klar-chart-1) 100%, var(--klar-surface)); color: var(--klar-on-accent); }
+
+.klar-chart__cell--gap {
+  background: repeating-linear-gradient(
+    135deg,
+    transparent 0,
+    transparent 3px,
+    var(--klar-chart-track) 3px,
+    var(--klar-chart-track) 4px
+  );
+  box-shadow: inset 0 0 0 1px var(--klar-chart-track);
+  color: var(--klar-text-muted);
+}
+
+/* The legend: a gradient bar with the low and the high end written beside it. */
+.klar-chart__scale {
+  display: flex;
+  align-items: center;
+  gap: var(--klar-space-2);
+  font-size: var(--klar-text-xs);
+  color: var(--klar-text-secondary);
+}
+
+.klar-chart__scale-end { white-space: nowrap; }
+
+.klar-chart__scale-bar {
+  flex: 0 1 calc(5 * var(--klar-space-12));
+  min-width: var(--klar-space-12);
+  height: var(--klar-space-2);
+  border-radius: var(--klar-radius-sm);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--klar-chart-1) 8%, var(--klar-surface)),
+    var(--klar-chart-1)
+  );
+}
 """

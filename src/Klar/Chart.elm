@@ -1242,8 +1242,9 @@ grid arg1 =
 {-| A heat map: a grid of rows and columns where the color of each cell shows its
 value, darker for more. The scale runs from the smallest to the largest value, or
 from `range` low to high, in seven steps of the first chart color, and a legend bar
-with the two ends and some ticks is drawn unless you say `hideLegend`. `valueLabels`
-writes the value in each cell that is wide enough.
+with the lowest and the highest value is drawn unless you say `hideLegend`.
+`valueLabels` writes the value in each cell (not on a grid of more than 24 columns
+or 60 rows).
 
     Chart.heatmap [ Chart.title "Orders by weekday and time", Chart.valueLabels ]
         (Chart.grid
