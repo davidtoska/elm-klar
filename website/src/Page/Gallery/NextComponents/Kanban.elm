@@ -82,6 +82,11 @@ type alias Model =
     , lazyMode : ColumnMode
     , lazyIssue : Maybe Kanban.Problem
     , loads : Int
+    , refuse : Bool
+    , before : List (Kanban.Column Stage Order)
+    , pending : Maybe (Kanban.Move OrderId Stage)
+    , moveSave : Remote ()
+    , saveRound : Int
     }
 
 
@@ -107,6 +112,9 @@ type Msg
     | LazyMode ColumnMode
     | LoadColumn Stage
     | ColumnArrived Int
+    | Refuse Bool
+    | SaveAnswered Int
+    | RetryMove OrderId
     | NoOp
 
 
@@ -207,6 +215,11 @@ init =
       , lazyMode = ColumnLoading
       , lazyIssue = Nothing
       , loads = 0
+      , refuse = False
+      , before = initialColumns
+      , pending = Nothing
+      , moveSave = Remote.NotAsked
+      , saveRound = 0
       }
     , Process.sleep 2500 |> Task.perform (\_ -> ColumnArrived 0)
     )
@@ -224,7 +237,20 @@ update msg model =
                 ( Data, Just change ) ->
                     case Kanban.applyMove orderIds stageIds .id change model.columns of
                         Ok columns ->
-                            ( { model | board = board, columns = columns, issue = Nothing, lastMove = Just ("Moved order " ++ Ids.toKey orderIds (Kanban.cardId change) ++ " to " ++ Ids.toKey stageIds (Kanban.target change) ++ ", position " ++ String.fromInt (Kanban.position change + 1)) }, Cmd.map BoardMsg cmd )
+                            -- Optimistic: the card moves at once and the "server" answers later;
+                            -- the board marks the card saving, then saved or not saved.
+                            ( { model
+                                | board = board
+                                , columns = columns
+                                , issue = Nothing
+                                , lastMove = Just ("Moved order " ++ Ids.toKey orderIds (Kanban.cardId change) ++ " to " ++ Ids.toKey stageIds (Kanban.target change) ++ ", position " ++ String.fromInt (Kanban.position change + 1))
+                                , before = model.columns
+                                , pending = Just change
+                                , moveSave = Remote.Loading
+                                , saveRound = model.saveRound + 1
+                              }
+                            , Cmd.batch [ Cmd.map BoardMsg cmd, answerLater (model.saveRound + 1) ]
+                            )
 
                         Err issue ->
                             ( { model | board = board, issue = Just issue }, Cmd.map BoardMsg cmd )
@@ -245,6 +271,9 @@ update msg model =
                 , mode = Data
                 , issue = Nothing
                 , lastMove = Nothing
+                , pending = Nothing
+                , moveSave = Remote.NotAsked
+                , saveRound = model.saveRound + 1
               }
             , Cmd.none
             )
@@ -323,8 +352,69 @@ update msg model =
             else
                 ( model, Cmd.none )
 
+        Refuse value ->
+            ( { model | refuse = value }, Cmd.none )
+
+        SaveAnswered round ->
+            if round /= model.saveRound then
+                ( model, Cmd.none )
+
+            else if model.refuse then
+                -- Refused: the card goes back to where it was, marked "not saved". (A demo:
+                -- `before` holds an earlier move whose answer was overtaken by this one; a
+                -- real application keeps one save per card and undoes only the refused one.)
+                ( { model
+                    | columns = model.before
+                    , lastMove = Nothing
+                    , moveSave = Remote.settle model.moveSave (Err (Remote.problem Remote.server |> Remote.withDetail "The warehouse system did not answer."))
+                  }
+                , case model.pending of
+                    Just change ->
+                        Cmd.map BoardMsg (Kanban.focusCard orderIds (Kanban.cardId change) model.board)
+
+                    Nothing ->
+                        Cmd.none
+                )
+
+            else
+                ( { model | moveSave = Remote.settle model.moveSave (Ok ()) }, Cmd.none )
+
+        RetryMove _ ->
+            -- The columns are back to what the move was made against, so it applies again.
+            case model.pending of
+                Just change ->
+                    case Kanban.applyMove orderIds stageIds .id change model.columns of
+                        Ok columns ->
+                            ( { model | before = model.columns, columns = columns, moveSave = Remote.refresh model.moveSave, saveRound = model.saveRound + 1 }
+                            , answerLater (model.saveRound + 1)
+                            )
+
+                        Err issue ->
+                            ( { model | issue = Just issue, pending = Nothing, moveSave = Remote.NotAsked }, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
         NoOp ->
             ( model, Cmd.none )
+
+
+{-| A stand-in for the server's answer to a saved move, after a pause.
+-}
+answerLater : Int -> Cmd Msg
+answerLater round =
+    Process.sleep 1200 |> Task.perform (\_ -> SaveAnswered round)
+
+
+{-| The save of a card: only the card of the last move has one.
+-}
+saveOf : Model -> OrderId -> Remote ()
+saveOf model orderId =
+    if Maybe.map Kanban.cardId model.pending == Just orderId then
+        model.moveSave
+
+    else
+        Remote.NotAsked
 
 
 remote : Model -> Remote (List (Kanban.Column Stage Order))
@@ -352,16 +442,17 @@ remote model =
 view : Config.Config -> Settings -> Locale -> Model -> Html Msg
 view playground settings locale model =
     Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
-        [ Text.paragraph "Move orders between stages without dragging. Picking is deliberately full; arrow navigation skips that stage, while the empty Dispatched stage is available. A move stays a proposal until you confirm it. Many orders loads 210 orders: Waiting shows 50 at a time, and Dispatched starts collapsed, yet stays a destination for moves."
+        [ Text.paragraph "Move orders between stages without dragging. Picking is deliberately full; arrow navigation skips that stage, while the empty Dispatched stage is available. A move stays a proposal until you confirm it. Many orders loads 210 orders: Waiting shows 50 at a time, and Dispatched starts collapsed, yet stays a destination for moves. Each move is saved optimistically: the card shows saving, then saved. With Server refuses moves on, the card goes back to its stage marked not saved, with the server's message and Try again (saves, onRetrySave)."
         , Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "wrap" Layout.wrap, Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
             (List.map (\( title, mode ) -> Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "pressed" (Button.pressed (model.mode == mode)), Config.keep playground "Button" "onClick" (Button.onClick (Mode mode)) ])) title)
                 [ ( "Data", Data ), ( "Loading", Loading ), ( "Failure", Failure ), ( "Refreshing", Refreshing ), ( "Old data", Stale ), ( "No stages", Empty ) ]
-                ++ [ Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "onClick" (Button.onClick ManyOrders) ])) "Many orders"
+                ++ [ Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "pressed" (Button.pressed model.refuse), Config.keep playground "Button" "onClick" (Button.onClick (Refuse (not model.refuse))) ])) "Server refuses moves"
+                   , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "onClick" (Button.onClick ManyOrders) ])) "Many orders"
                    , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "onClick" (Button.onClick Reset) ])) "Reset board"
                    ]
             )
         , Kanban.view BoardMsg
-            (Options.klarKanban playground (List.concat [ Config.keep playground "Kanban" "settings" (Kanban.settings (Settings.withLocale locale settings)), Config.keep playground "Kanban" "onRetry" (Kanban.onRetry Retry), Config.keep playground "Kanban" "onOpen" (Kanban.onOpen Open) ]))
+            (Options.klarKanban playground (List.concat [ Config.keep playground "Kanban" "settings" (Kanban.settings (Settings.withLocale locale settings)), Config.keep playground "Kanban" "onRetry" (Kanban.onRetry Retry), Config.keep playground "Kanban" "onOpen" (Kanban.onOpen Open), Config.keep playground "Kanban" "saves" (Kanban.saves (saveOf model)), Config.keep playground "Kanban" "onRetrySave" (Kanban.onRetrySave RetryMove) ]))
             { label = "Dispatch stages"
             , columns = remote model
             , columnIds = stageIds

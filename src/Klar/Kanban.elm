@@ -3,7 +3,7 @@ module Klar.Kanban exposing
     , Column, column, remoteColumn, cards, Limit, limit, withLimit
     , State, init, Msg, update, focusCard, collapsedIds, setCollapsedIds
     , Move, move, cardId, source, target, position, applyMove, Problem, problemText
-    , Attribute, onOpen, disabled, headingLevel, onRetry, onRetryColumn, settings
+    , Attribute, onOpen, disabled, headingLevel, onRetry, onRetryColumn, saves, onRetrySave, settings
     )
 
 {-| A dense board of ordered work columns, with explicit card moves, work-in-progress
@@ -87,17 +87,46 @@ dropped from the data, only from the drawing: the count stays the whole column.
 
 Keep the command from `update`: it restores focus to the moved card after a local
 move. For a server-confirmed move, call `focusCard` after applying the answer.
-For an optimistic move, apply it at once, keep the columns from before, and put them
-back if the server refuses, with your own message beside the board (a
-[Klar.Alert](Klar-Alert) saying the card is back in its stage):
+For an optimistic move, apply it at once, keep the columns and the `Move` from before,
+and put the columns back if the server refuses. Give the board the save of each card
+with `saves` (the same [Klar.Remote](Klar-Remote) `()` as `DataGrid.saves`): the card
+shows "saving", then "not saved" with the server's problem and "Try again"
+(`onRetrySave`), and a polite line counts the cards. Applying the kept `Move` again
+works, as the columns are back to what it was made against. If the board changed in
+the meantime (a refresh, another move), `applyMove` returns a `Problem`: drop the kept
+move and its save, and show `problemText` instead of trying again:
 
+    -- model: before : List (Kanban.Column StageId Order), pending : Maybe (Kanban.Move OrderId StageId)
+    --        moveSave : Remote ()
     -- Ok columns from applyMove:
-    ( { next | columns = columns, beforeMove = Just model.columns }, saveMove change )
+    ( { next | columns = columns, before = model.columns, pending = Just change, moveSave = Remote.Loading }, saveMove change )
 
-    -- SavedMove (Err _):
-    ( { model | columns = Maybe.withDefault model.columns model.beforeMove, beforeMove = Nothing, saveFailed = True }
+    -- SavedMove result: on Err, the card goes back to where it was, marked "not saved"
+    ( { model
+        | columns =
+            if result == Ok () then
+                model.columns
+
+            else
+                model.before
+        , moveSave = Remote.settle model.moveSave result
+      }
     , Cmd.none
     )
+
+    -- RetryMove _: apply model.pending to model.columns again and send it, with
+    -- moveSave = Remote.refresh model.moveSave (the line stays, its button busy)
+    -- view:
+    Kanban.saves
+        (\id ->
+            if Maybe.map Kanban.cardId model.pending == Just id then
+                model.moveSave
+
+            else
+                Remote.NotAsked
+        )
+
+    Kanban.onRetrySave RetryMove
 
 Use the root id from `init` with `Klar.focus` in a retry handler. Every `Remote`
 state is drawn; stale or refreshing data remains visible but cannot be moved.
@@ -151,7 +180,7 @@ needs wiring for focus. A collapsed failed column shows "Try again" on its strip
 
 # Attributes
 
-@docs Attribute, onOpen, disabled, headingLevel, onRetry, onRetryColumn, settings
+@docs Attribute, onOpen, disabled, headingLevel, onRetry, onRetryColumn, saves, onRetrySave, settings
 
 -}
 
@@ -375,6 +404,7 @@ type Msg
     | Toggle String
     | ShowMore String Int String
     | Retried String
+    | RetriedSave String
     | SourceLost String
     | NoOp
 
@@ -651,6 +681,13 @@ update msg (State state) =
             , Internal.focusFirst [ focusId, state.id ] NoOp
             )
 
+        RetriedSave key ->
+            -- A card's "Try again" goes away once the save succeeds (and the card may move
+            -- to another stage when the application applies the move again): its move
+            -- button keeps its id wherever the card is drawn. In a collapsed stage it has no
+            -- button: then the expand button of the stage it was last moved to, as `focusCard`.
+            ( State state, Internal.focusFirst (cardFocusIds state key) NoOp )
+
         Retried key ->
             -- Try again goes away with the failure; the column's body is there in every state
             -- of an open column, its expand button in a collapsed one.
@@ -741,10 +778,15 @@ this board, else to the board itself.
 -}
 focusCard : Ids cardId -> cardId -> State -> Cmd Msg
 focusCard ids value (State state) =
-    let
-        key =
-            Ids.toKey ids value
+    Internal.focusFirst (cardFocusIds state (Ids.toKey ids value)) NoOp
 
+
+{-| Where the focus goes for a card: its move button, else (in a collapsed stage) the
+expand button of the stage it was last moved to on this board, else the board.
+-}
+cardFocusIds : { a | id : String, last : Maybe Session } -> String -> List String
+cardFocusIds state key =
+    let
         toggle =
             case state.last of
                 Just last ->
@@ -757,7 +799,7 @@ focusCard ids value (State state) =
                 Nothing ->
                     []
     in
-    Internal.focusFirst ([ handleId state.id key ] ++ toggle ++ [ state.id ]) NoOp
+    [ handleId state.id key ] ++ toggle ++ [ state.id ]
 
 
 {-| A request tied to the exact board order and limits the person reviewed.
@@ -961,7 +1003,7 @@ type Attribute cardId msg
 
 
 type alias Config cardId msg =
-    { onOpen : Maybe (cardId -> msg), disabled : Bool, headingLevel : Int, onRetry : Maybe msg, onRetryColumn : Maybe (String -> Maybe msg), locale : Locale, settings : Settings }
+    { onOpen : Maybe (cardId -> msg), disabled : Bool, headingLevel : Int, onRetry : Maybe msg, onRetryColumn : Maybe (String -> Maybe msg), saves : Maybe (cardId -> Remote ()), onRetrySave : Maybe (cardId -> msg), locale : Locale, settings : Settings }
 
 
 {-| Turns card titles into buttons sending their application id. Absent by default.
@@ -1013,6 +1055,109 @@ onRetryColumn columnIds toMsg =
     Attribute (\c -> { c | onRetryColumn = Just (Ids.fromKey columnIds >> Maybe.map toMsg) })
 
 
+{-| The save of each card, for an application that saves moves (or any change of a
+card) on a server: the same [Klar.Remote](Klar-Remote) vocabulary and the same meaning as
+`DataGrid.saves`, given a card's id. A card whose save is `NotAsked` (the default for
+every card) shows nothing.
+
+  - `Loading`, or `Remote.refresh` of an earlier save: **saving**. A clock beside the
+    card's title, and "(saving)" for a screen reader.
+  - `Loaded ()` (and a fresh `Kept`): **saved**, a check mark and "(saved)".
+  - `Failed problem` (and a `Kept` whose last save failed): **not saved**. A warning
+    mark, and a line in the card with "Not saved." and the problem's `Remote.title` and
+    `Remote.detail` (the server's message, from `Remote.withDetail`); the card's move
+    button is described by it. "Try again" (named "Try again: ORD-1042", the card's
+    title) sends `onRetrySave` and moves the focus to the card's move button, so it is
+    not lost when the line goes away, also when the card moves to another stage (to
+    that stage's expand button when it is collapsed, as with `focusCard`).
+    The button is left out when `Remote.isRetryable` says the same request would fail
+    the same way (a conflict, a validation problem). `Remote.refresh` of the failure
+    keeps the line, with its button busy, while the save is sent again.
+
+A card with a save (saving, saved or not saved) is always drawn, also past the 50
+cards a long column shows (with the cards before it), so a saved card does not vanish
+under the focus; it goes back into the page once its save is `NotAsked`. A polite line
+under the help text counts the cards of the whole board: "Saving 1 card", "1 card not
+saved", "Saved 2 cards" (a failed card sent again counts as saving; the saved ones only
+once nothing is saving). A card in a collapsed column is counted there, and shown when
+the column is opened. The board keeps no copy: start a save with `Remote.Loading` (or
+`Remote.refresh`), end it with `Remote.settle`, and drop it (`NotAsked`) when it no
+longer matters. Whether the card stays in its new stage or goes back is the
+application's choice (see the module documentation).
+
+    Kanban.saves (\id -> Dict.get (Ids.toKey orderIds id) model.moveSaves |> Maybe.withDefault Remote.NotAsked)
+
+-}
+saves : (cardId -> Remote ()) -> Attribute cardId msg
+saves saveOf =
+    Attribute (\c -> { c | saves = Just saveOf })
+
+
+{-| The message of "Try again" on a card that was not saved (see `saves`), with the
+card's id. Without it a card that was not saved shows its problem and no button.
+-}
+onRetrySave : (cardId -> msg) -> Attribute cardId msg
+onRetrySave toMsg =
+    Attribute (\c -> { c | onRetrySave = Just toMsg })
+
+
+{-| Where a card's save stands, read from its `Remote ()` (see `saves`).
+-}
+type CardSave
+    = Saving
+    | Saved
+    | NotSaved { problem : Remote.Problem, retrying : Bool }
+
+
+cardSaveOf : Remote () -> Maybe CardSave
+cardSaveOf save =
+    case save of
+        Remote.NotAsked ->
+            Nothing
+
+        Remote.Loading ->
+            Just Saving
+
+        Remote.Loaded () ->
+            Just Saved
+
+        Remote.Failed problem ->
+            Just (NotSaved { problem = problem, retrying = Remote.isRefreshing save })
+
+        Remote.Kept _ ->
+            case Remote.staleProblem save of
+                Just problem ->
+                    Just (NotSaved { problem = problem, retrying = Remote.isRefreshing save })
+
+                Nothing ->
+                    if Remote.isRefreshing save then
+                        Just Saving
+
+                    else
+                        Just Saved
+
+
+{-| A card that must stay drawn past the page of a long column: it has a save. A saved
+one too, so the move button that has the focus after "Try again" is not taken away when
+the save succeeds; the application drops the save (`NotAsked`) when it no longer matters.
+-}
+holdsSave : Maybe CardSave -> Bool
+holdsSave save =
+    save /= Nothing
+
+
+{-| The DOM id of the line in a card that says why it was not saved.
+-}
+saveId : String -> String -> String
+saveId domId key =
+    domId ++ "-save-" ++ Internal.percentEncode key
+
+
+saveRetryId : String -> String -> String
+saveRetryId domId key =
+    domId ++ "-save-retry-" ++ Internal.percentEncode key
+
+
 {-| Built-in text language and formatting of retained-data timestamps in the application's zone. Defaults to
 `Settings.default`: English, explicitly UTC.
 -}
@@ -1029,13 +1174,92 @@ view : (Msg -> msg) -> List (Attribute cardId msg) -> { label : String, columns 
 view toMsg attributes data (State state) =
     let
         c =
-            List.foldl (\(Attribute change) acc -> change acc) { onOpen = Nothing, disabled = False, headingLevel = 3, onRetry = Nothing, onRetryColumn = Nothing, locale = Locale.default, settings = Settings.default } attributes
+            List.foldl (\(Attribute change) acc -> change acc) { onOpen = Nothing, disabled = False, headingLevel = 3, onRetry = Nothing, onRetryColumn = Nothing, saves = Nothing, onRetrySave = Nothing, locale = Locale.default, settings = Settings.default } attributes
 
         pick en nb =
             Locale.pick c.locale { en = en, nb = nb }
 
         helpId =
             state.id ++ "-help"
+
+        saveOfCard card =
+            c.saves |> Maybe.andThen (\saveOf -> cardSaveOf (saveOf (data.cardId card)))
+
+        -- The polite line that counts the cards' saves (`saves`), drawn always (empty
+        -- without saves) so a change of its text is announced. The saved cards are
+        -- counted only when nothing is saving, so a batch is said as it starts and ends.
+        saveStatus =
+            case c.saves of
+                Nothing ->
+                    ""
+
+                Just _ ->
+                    let
+                        found =
+                            Remote.toMaybe data.columns |> Maybe.withDefault [] |> List.concatMap cards |> List.filterMap saveOfCard
+
+                        countOf wanted =
+                            List.length (List.filter wanted found)
+
+                        saving =
+                            countOf
+                                (\save ->
+                                    case save of
+                                        Saving ->
+                                            True
+
+                                        NotSaved f ->
+                                            -- A failed card sent again counts as saving.
+                                            f.retrying
+
+                                        Saved ->
+                                            False
+                                )
+
+                        failed =
+                            countOf
+                                (\save ->
+                                    case save of
+                                        NotSaved f ->
+                                            not f.retrying
+
+                                        _ ->
+                                            False
+                                )
+
+                        saved =
+                            if saving > 0 then
+                                0
+
+                            else
+                                countOf ((==) Saved)
+
+                        cardsWord n =
+                            if n == 1 then
+                                pick " card" " kort"
+
+                            else
+                                pick " cards" " kort"
+
+                        part n words =
+                            if n == 0 then
+                                Nothing
+
+                            else
+                                Just (words (number n ++ cardsWord n))
+
+                        parts =
+                            List.filterMap identity
+                                [ part saving (\n -> pick "Saving " "Lagrer " ++ n)
+                                , part failed (\n -> n ++ pick " not saved" " ikke lagret")
+                                , part saved (\n -> pick "Saved " "Lagret " ++ n)
+                                ]
+                    in
+                    if List.isEmpty parts then
+                        ""
+
+                    else
+                        String.join ". " parts ++ "."
 
         number =
             Format.int c.locale
@@ -1214,6 +1438,11 @@ view toMsg attributes data (State state) =
                 available =
                     not c.disabled && not (Remote.isRefreshing data.columns) && not (Remote.isStale data.columns) && good
 
+                -- Once per view: it compares every card id of the board, so a card must not
+                -- ask for it (200 drawn cards x 8000 ids took 750 ms per keystroke).
+                sessionIntact =
+                    state.session |> Maybe.map (\moving -> intact moving current) |> Maybe.withDefault False
+
                 stageLabel key =
                     columns
                         |> List.filterMap
@@ -1235,7 +1464,7 @@ view toMsg attributes data (State state) =
                         Just session ->
                             let
                                 unchanged =
-                                    intact session current
+                                    sessionIntact
 
                                 destination =
                                     findStage session.target current
@@ -1364,14 +1593,15 @@ view toMsg attributes data (State state) =
                                             ((col.limit |> Maybe.map (\cap -> [ Html.text (limitText cap) ]) |> Maybe.withDefault []) ++ state_)
 
                         -- The card being moved and the last moved card are always drawn, so
-                        -- their move buttons exist for the keyboard and for focus after a move.
+                        -- their move buttons exist for the keyboard and for focus after a move;
+                        -- so is a card whose save is on its way or failed (`saves`).
                         pinned =
                             [ Maybe.map .card state.session, Maybe.map .card state.last ] |> List.filterMap identity
 
                         pinnedEnd =
                             items
-                                |> List.indexedMap (\index card -> ( index, Ids.toKey data.cardIds (data.cardId card) ))
-                                |> List.filter (\( _, key ) -> List.member key pinned)
+                                |> List.indexedMap (\index card -> ( index, card ))
+                                |> List.filter (\( _, card ) -> List.member (Ids.toKey data.cardIds (data.cardId card)) pinned || holdsSave (saveOfCard card))
                                 |> List.map (Tuple.first >> (+) 1)
                                 |> List.maximum
                                 |> Maybe.withDefault 0
@@ -1420,7 +1650,7 @@ view toMsg attributes data (State state) =
                                     { card = key, source = colKey, target = colKey, position = index, origin = index, title = data.title card, snapshot = current }
 
                                 canCommit =
-                                    movable && (state.session |> Maybe.map (\moving -> intact moving current) |> Maybe.withDefault False)
+                                    movable && sessionIntact
 
                                 keys =
                                     if active then
@@ -1434,13 +1664,154 @@ view toMsg attributes data (State state) =
 
                                     else
                                         []
+
+                                save =
+                                    saveOfCard card
+
+                                -- A mark beside the title for every state of the save (a shape
+                                -- each, never a colour alone) with its word for a screen reader.
+                                saveMark =
+                                    case save of
+                                        Just known ->
+                                            let
+                                                ( modifier, icon, word ) =
+                                                    case known of
+                                                        Saving ->
+                                                            ( "saving", Icon.clock, pick "saving" "lagrer" )
+
+                                                        Saved ->
+                                                            ( "saved", Icon.checkCircle, pick "saved" "lagret" )
+
+                                                        NotSaved _ ->
+                                                            ( "not-saved", Icon.errorCircle, pick "not saved" "ikke lagret" )
+                                            in
+                                            Html.span [ Internal.cls [ "klar-kanban__save-mark", "klar-kanban__save-mark--" ++ modifier ] ]
+                                                [ Icon.view icon, Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (" (" ++ word ++ ")") ] ]
+
+                                        Nothing ->
+                                            Html.text ""
+
+                                failure =
+                                    case save of
+                                        Just (NotSaved f) ->
+                                            Just f
+
+                                        _ ->
+                                            Nothing
+
+                                -- On a board with duplicate ids the cards that share one are told
+                                -- apart by their place, so no two save lines share an id.
+                                domKey =
+                                    if good then
+                                        key
+
+                                    else
+                                        key ++ "-duplicate-" ++ String.fromInt index
+
+                                retryButtonId =
+                                    saveRetryId state.id domKey
+
+                                saveLineId =
+                                    saveId state.id domKey
+
+                                -- "Try again" sends the application's message from the button; the
+                                -- click bubbles to the card, whose handler (only for that button,
+                                -- and not while it is busy) moves the focus to the move button,
+                                -- as `update` has no `msg` to send and `Msg` holds no functions.
+                                -- The few levels cover the button's icon and label.
+                                onSaveRetryClick =
+                                    let
+                                        idAt path =
+                                            Decode.oneOf [ Decode.at (path ++ [ "id" ]) Decode.string, Decode.succeed "" ]
+                                    in
+                                    Decode.map3 (\a b d -> List.member retryButtonId [ a, b, d ])
+                                        (idAt [ "target" ])
+                                        (idAt [ "target", "parentElement" ])
+                                        (idAt [ "target", "parentElement", "parentElement" ])
+                                        |> Decode.andThen
+                                            (\clicked ->
+                                                if clicked then
+                                                    Decode.succeed (toMsg (RetriedSave key))
+
+                                                else
+                                                    Decode.fail "not the retry of this card's save"
+                                            )
+
+                                saveRetry =
+                                    case ( failure, c.onRetrySave ) of
+                                        ( Just f, Just toApp ) ->
+                                            if Remote.isRetryable f.problem then
+                                                Just ( f, toApp )
+
+                                            else
+                                                Nothing
+
+                                        _ ->
+                                            Nothing
+
+                                sentence words =
+                                    if List.any (\end -> String.endsWith end words) [ ".", "!", "?" ] then
+                                        words
+
+                                    else
+                                        words ++ "."
+
+                                saveLine =
+                                    case failure of
+                                        Just f ->
+                                            Html.div [ Internal.cls [ "klar-kanban__save-problem" ] ]
+                                                [ Html.p [ Attr.id saveLineId ]
+                                                    [ Html.text
+                                                        ([ pick "Not saved." "Ikke lagret."
+                                                         , sentence (Remote.title c.locale f.problem)
+                                                         , Remote.detail c.locale f.problem |> Maybe.withDefault ""
+                                                         ]
+                                                            |> List.filter ((/=) "")
+                                                            |> String.join " "
+                                                        )
+                                                    ]
+                                                , case saveRetry of
+                                                    Just ( _, toApp ) ->
+                                                        Button.view
+                                                            [ Button.small
+                                                            , Button.secondary
+                                                            , Button.id retryButtonId
+                                                            , Button.loading f.retrying
+                                                            , Button.onClick (toApp (data.cardId card))
+                                                            , Button.ariaLabel (pick "Try again: " "Prøv igjen: " ++ data.title card)
+                                                            , Button.htmlAttrs [ Attr.attribute "aria-describedby" saveLineId ]
+                                                            ]
+                                                            (pick "Try again" "Prøv igjen")
+
+                                                    Nothing ->
+                                                        Html.text ""
+                                                ]
+
+                                        Nothing ->
+                                            Html.text ""
+
+                                describedBy =
+                                    case failure of
+                                        Just _ ->
+                                            helpId ++ " " ++ saveLineId
+
+                                        Nothing ->
+                                            helpId
                             in
                             ( if good then
                                 key
 
                               else
                                 key ++ "-duplicate-" ++ String.fromInt index
-                            , Html.li [ Internal.classes [ ( "klar-kanban__card", True ), ( "klar-kanban__card--moving", active ) ] ]
+                            , Html.li
+                                [ Internal.classes [ ( "klar-kanban__card", True ), ( "klar-kanban__card--moving", active ), ( "klar-kanban__card--not-saved", failure /= Nothing ) ]
+                                , case saveRetry of
+                                    Just ( f, _ ) ->
+                                        Internal.attrIf (not f.retrying) (Event.on "click" onSaveRetryClick)
+
+                                    Nothing ->
+                                        Internal.attrIf False (Event.on "click" onSaveRetryClick)
+                                ]
                                 [ Html.div [ Internal.cls [ "klar-kanban__card-head" ] ]
                                     [ if good then
                                         Html.button
@@ -1448,7 +1819,7 @@ view toMsg attributes data (State state) =
                                             , Attr.id (handleId state.id key)
                                             , Internal.cls [ "klar-kanban__handle" ]
                                             , Attr.attribute "aria-label" (pick "Move " "Flytt " ++ data.title card)
-                                            , Attr.attribute "aria-describedby" helpId
+                                            , Attr.attribute "aria-describedby" describedBy
                                             , Attr.attribute "aria-pressed"
                                                 (if active then
                                                     "true"
@@ -1461,21 +1832,26 @@ view toMsg attributes data (State state) =
                                             -- button that has focus keeps it while the data settles.
                                             , Attr.disabled (not movable && not active && c.disabled)
                                             , Internal.attrIf (not movable && not active && not c.disabled) (Attr.attribute "aria-disabled" "true")
-                                            , Events.onClick
-                                                (toMsg
-                                                    (if active then
-                                                        if canCommit then
-                                                            Commit current
 
-                                                        else
-                                                            Cancel
+                                            -- Event.on, not Events.onClick: the message carries the board's
+                                            -- snapshot, and Elm would compare it with the last view's in
+                                            -- full, card by card (every card id of the board, per card).
+                                            , Event.on "click"
+                                                (Decode.succeed <|
+                                                    toMsg
+                                                        (if active then
+                                                            if canCommit then
+                                                                Commit current
 
-                                                     else if movable then
-                                                        Begin session
+                                                            else
+                                                                Cancel
 
-                                                     else
-                                                        NoOp
-                                                    )
+                                                         else if movable then
+                                                            Begin session
+
+                                                         else
+                                                            NoOp
+                                                        )
                                                 )
                                             , Event.preventDefaultOn "keydown"
                                                 (Internal.keyEvent
@@ -1507,8 +1883,10 @@ view toMsg attributes data (State state) =
 
                                         Nothing ->
                                             Html.strong [ Internal.cls [ "klar-kanban__card-title" ] ] [ Html.text (data.title card) ]
+                                    , saveMark
                                     ]
                                 , data.content card
+                                , saveLine
                                 ]
                             )
 
@@ -1738,6 +2116,7 @@ view toMsg attributes data (State state) =
     Html.section [ Attr.id state.id, Attr.tabindex -1, Attr.attribute "aria-label" data.label, Internal.cls [ "klar-kanban" ] ]
         [ Html.p [ Attr.id helpId, Internal.cls [ "klar-kanban__help" ] ] [ Html.text (pick "Choose a move button. Arrow keys choose a stage and position; Enter confirms, Escape or Tab cancels. Destination controls also work with a pointer." "Velg en flytteknapp. Piltastene velger kolonne og plassering; Enter bekrefter, Escape eller Tab avbryter. Mål og plassering kan også velges med pekeren.") ]
         , Html.div [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status", Attr.attribute "aria-live" "polite", Attr.attribute "aria-atomic" "true" ] [ Html.text announce ]
+        , Html.div [ Internal.cls [ "klar-kanban__save-status" ], Attr.attribute "role" "status" ] [ Html.text saveStatus ]
         , Html.div [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "alert" ] [ Html.text boardAlert ]
         , Html.div [] (Collection.view { locale = c.locale, settings = c.settings, onRetry = c.onRetry, onLoadMore = Nothing } (pick "No stages" "Ingen kolonner") data.columns render)
         ]

@@ -61,6 +61,17 @@ css =
   .klar-kanban__title:hover { text-decoration: underline; }
 }
 .klar-kanban__card-title { min-inline-size: 0; overflow-wrap: anywhere; }
+/* The save of a card (Kanban.saves): a clock, a check mark or a warning mark beside the
+   title with a hidden word, never a colour alone; a card not saved gets a line saying why. */
+.klar-kanban__save-mark { display: inline-flex; flex: none; margin-inline-start: auto; }
+.klar-kanban__save-mark--saving { color: var(--klar-text-muted); }
+.klar-kanban__save-mark--saved { color: var(--klar-success); }
+.klar-kanban__save-mark--not-saved { color: var(--klar-danger); }
+.klar-kanban__card--not-saved { border-color: var(--klar-danger-border); }
+.klar-kanban__save-problem { display: flex; flex-direction: column; align-items: flex-start; gap: var(--klar-space-2); margin-block-start: var(--klar-space-2); padding: var(--klar-space-2); border-radius: var(--klar-radius); background: var(--klar-danger-subtle); }
+.klar-kanban__save-problem > p { margin: 0; overflow-wrap: anywhere; }
+.klar-kanban__save-status { color: var(--klar-text-secondary); font-size: var(--klar-text-xs); }
+.klar-kanban__save-status:not(:empty) { margin-block-end: var(--klar-space-2); }
 .klar-kanban__empty { padding: var(--klar-space-4); margin: 0; color: var(--klar-text-secondary); }
 .klar-kanban__body { min-inline-size: 0; border-radius: 0 0 var(--klar-radius-lg) var(--klar-radius-lg); }
 .klar-kanban__skeleton > .klar-kanban__card { border-color: var(--klar-border-subtle); }
