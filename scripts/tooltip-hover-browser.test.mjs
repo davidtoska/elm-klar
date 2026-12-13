@@ -25,22 +25,23 @@ function serve() {
 }
 
 async function frames(b) { await b.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 150))))'); }
+// Two animation frames after the Elm app has rendered, so layout is settled before geometry is read.
 async function open(b, base, page, ready) {
   // The page sometimes renders a route after the first paint only; one reload settles it.
   for (let attempt = 0; ; attempt++) {
     await b.navigate('about:blank');
     // Not b.navigate for the page: it waits for the exact URL, which the site may rewrite.
     await b.send('Page.navigate', { url: `${base}/#/components/${page}` });
-    try { await b.wait(`${ready}`); break; } catch (error) { if (attempt === 2) throw error; }
+    try { await b.wait(`document.body.innerText.length > 50 && ${ready}`, 'the page to render'); break; } catch (error) { if (attempt === 2) throw error; }
   }
   await frames(b);
 }
 
-test('a wrapped tooltip stays while the pointer moves from the element onto the tip', { timeout: 60000 }, async t => {
+test('a wrapped tooltip stays while the pointer moves from the element onto the tip', { timeout: 120000 }, async t => {
   const server = await serve();
   t.after(() => new Promise(resolve => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}`;
-  const b = await browser();
+  const b = await browser({ waitMs: 45000 });
   t.after(() => b.close());
 
   await open(b, base, 'overlays', '!!document.querySelector(".klar-tip-wrap")');

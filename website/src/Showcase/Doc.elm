@@ -178,9 +178,9 @@ reference modules =
         )
 
 
-{-| A color swatch with its token name and value. `textOnColor` says the color is
-strong enough for white text, so the "Aa" sample on it is white; on a light color
-it is the normal text color.
+{-| A color swatch with its token name and value. The "Aa" sample sits on a small
+neutral chip on top of the color, so it reads in every theme whatever the color is;
+`textOnColor` is kept for the callers but no longer picks the text color.
 -}
 swatch : { token : String, value : String, textOnColor : Bool } -> Html msg
 swatch options =
@@ -188,15 +188,8 @@ swatch options =
         [ Html.div
             [ Attr.class "showcase-doc__swatch-color"
             , Attr.style "background" ("var(" ++ options.token ++ ")")
-            , Attr.style "color"
-                (if options.textOnColor then
-                    "var(--klar-on-solid)"
-
-                 else
-                    "var(--klar-text)"
-                )
             ]
-            [ Html.text "Aa" ]
+            [ Html.span [ Attr.class "showcase-doc__swatch-label" ] [ Html.text "Aa" ] ]
         , Html.div [ Attr.class "showcase-doc__swatch-token" ] [ Html.text options.token ]
         , Html.div [ Attr.class "showcase-doc__swatch-value" ] [ Html.text options.value ]
         ]

@@ -21,7 +21,6 @@ const textSampleCap = 150;
 const known = [
   ...['klar', 'theme', 'color', 'settings', 'locale'].flatMap(page => [
     { page, kind: 'inline-light', key: 'swatch-color inline background #ffffff', source: 'false-positive', reason: 'the palette swatch deliberately shows the white token' },
-    { page, kind: 'low-contrast', key: 'swatch-color #eef0f1 on #d29b2d', source: 'website', reason: 'the amber-500 palette swatch labels itself with the light dark-mode text colour (2.17:1)' },
   ]),
 ];
 

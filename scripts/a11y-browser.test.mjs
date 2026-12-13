@@ -70,12 +70,13 @@ async function unnamed(b) {
   return found;
 }
 
-test('component pages: ids, ARIA references, accessible names and roles', { timeout: 180000 }, async t => {
+test('component pages: ids, ARIA references, accessible names and roles', { timeout: 600000 }, async t => {
   const started = Date.now();
   const server = await serve();
   t.after(() => new Promise(resolve => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}`;
-  const b = await browser();
+  // waitMs: the sweep runs in parallel with other browser tests, so loads can be slow.
+  const b = await browser({ waitMs: 45000 });
   t.after(() => b.close());
   await b.send('DOM.enable');
   await b.send('Accessibility.enable');
