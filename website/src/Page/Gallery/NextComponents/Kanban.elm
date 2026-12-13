@@ -16,8 +16,10 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Klar.Theme exposing (Tone(..))
+import Process
 import Showcase.Config as Config
 import Showcase.Options as Options
+import Task
 import Time
 
 
@@ -73,7 +75,25 @@ type alias Model =
     , issue : Maybe Kanban.Problem
     , lastMove : Maybe String
     , opened : Maybe OrderId
+    , lazyBoard : Kanban.State
+    , lazyWaiting : List Order
+    , lazyPicking : List Order
+    , lazyDispatched : List Order
+    , lazyMode : ColumnMode
+    , lazyIssue : Maybe Kanban.Problem
+    , loads : Int
     }
+
+
+{-| The state of the Dispatched column on the board whose columns load on their own.
+-}
+type ColumnMode
+    = ColumnLoaded
+    | ColumnLoading
+    | ColumnFailed
+    | ColumnEmpty
+    | ColumnRefreshing
+    | ColumnOld
 
 
 type Msg
@@ -83,6 +103,10 @@ type Msg
     | ManyOrders
     | Retry
     | Open OrderId
+    | LazyMsg Kanban.Msg
+    | LazyMode ColumnMode
+    | LoadColumn Stage
+    | ColumnArrived Int
     | NoOp
 
 
@@ -120,9 +144,72 @@ manyColumns =
     ]
 
 
+{-| The orders Dispatched holds "on the server": what it shows once it has loaded.
+-}
+dispatchedOrders : List Order
+dispatchedOrders =
+    [ { id = OrderId 3101, number = "ORD-3101", customer = "Northline Tools", summary = "4 lines · Bergen" }
+    , { id = OrderId 3102, number = "ORD-3102", customer = "Fjord Supply", summary = "1 line · Oslo" }
+    ]
+
+
+{-| The Remote of Dispatched in the chosen state, around the orders it holds.
+-}
+dispatchedRemote : Model -> Remote (List Order)
+dispatchedRemote model =
+    let
+        problem =
+            Remote.problem Remote.network
+    in
+    case model.lazyMode of
+        ColumnLoading ->
+            Remote.Loading
+
+        ColumnFailed ->
+            Remote.Failed problem
+
+        ColumnRefreshing ->
+            Remote.refresh (Remote.Loaded model.lazyDispatched)
+
+        ColumnOld ->
+            Remote.refreshWith (Remote.Loaded model.lazyDispatched) (Err problem) (Time.millisToPosix 0)
+
+        _ ->
+            Remote.Loaded model.lazyDispatched
+
+
+{-| Waiting and Picking are loaded; Dispatched loads on its own. Built from the model in
+every view, so moves are kept whatever state Dispatched is in.
+-}
+lazyColumns : Model -> List (Kanban.Column Stage Order)
+lazyColumns model =
+    [ Kanban.column Waiting "Waiting" model.lazyWaiting
+    , Kanban.column Picking "Picking" model.lazyPicking
+    , Kanban.remoteColumn Dispatched "Dispatched" (dispatchedRemote model)
+    ]
+
+
 init : ( Model, Cmd Msg )
 init =
-    ( { board = Kanban.init "dispatch-board", columns = initialColumns, mode = Data, issue = Nothing, lastMove = Nothing, opened = Nothing }, Cmd.none )
+    ( { board = Kanban.init "dispatch-board"
+      , columns = initialColumns
+      , mode = Data
+      , issue = Nothing
+      , lastMove = Nothing
+      , opened = Nothing
+      , lazyBoard = Kanban.init "lazy-dispatch-board"
+      , lazyWaiting =
+            [ { id = OrderId 3001, number = "ORD-3001", customer = "Coastal Goods", summary = "6 lines · Stavanger" }
+            , { id = OrderId 3002, number = "ORD-3002", customer = "Harbour Workshop", summary = "2 lines · Trondheim" }
+            ]
+      , lazyPicking = [ { id = OrderId 3050, number = "ORD-3050", customer = "Fjord Supply", summary = "9 lines · Oslo" } ]
+      , lazyDispatched = dispatchedOrders
+      , lazyMode = ColumnLoading
+      , lazyIssue = Nothing
+      , loads = 0
+      }
+    , Process.sleep 2500 |> Task.perform (\_ -> ColumnArrived 0)
+    )
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -167,6 +254,74 @@ update msg model =
 
         Open orderId ->
             ( { model | opened = Just orderId }, Cmd.none )
+
+        LazyMsg inner ->
+            let
+                ( board, cmd ) =
+                    Kanban.update inner model.lazyBoard
+            in
+            case Kanban.move orderIds stageIds model.lazyBoard board of
+                Just change ->
+                    case Kanban.applyMove orderIds stageIds .id change (lazyColumns model) of
+                        Ok columns ->
+                            let
+                                cardsOf index =
+                                    columns |> List.drop index |> List.head |> Maybe.map Kanban.cards |> Maybe.withDefault []
+                            in
+                            -- A move only touches columns that have their cards, so reading
+                            -- them back is safe; Dispatched keeps its own list while not loaded.
+                            ( { model
+                                | lazyBoard = board
+                                , lazyWaiting = cardsOf 0
+                                , lazyPicking = cardsOf 1
+                                , lazyDispatched =
+                                    if Remote.toMaybe (dispatchedRemote model) == Nothing then
+                                        model.lazyDispatched
+
+                                    else
+                                        cardsOf 2
+                                , lazyIssue = Nothing
+                              }
+                            , Cmd.map LazyMsg cmd
+                            )
+
+                        Err issue ->
+                            ( { model | lazyBoard = board, lazyIssue = Just issue }, Cmd.map LazyMsg cmd )
+
+                Nothing ->
+                    ( { model | lazyBoard = board }, Cmd.map LazyMsg cmd )
+
+        LazyMode mode ->
+            ( { model
+                | lazyMode = mode
+                , lazyDispatched =
+                    if mode == ColumnEmpty then
+                        []
+
+                    else if List.isEmpty model.lazyDispatched then
+                        dispatchedOrders
+
+                    else
+                        model.lazyDispatched
+                , lazyIssue = Nothing
+                , loads = model.loads + 1
+              }
+            , Cmd.none
+            )
+
+        LoadColumn _ ->
+            -- A stand-in for the request: the column loads again and arrives after a pause,
+            -- long enough to start a move while it loads. Moves made meanwhile are kept.
+            ( { model | lazyMode = ColumnLoading, loads = model.loads + 1 }
+            , Process.sleep 2500 |> Task.perform (\_ -> ColumnArrived (model.loads + 1))
+            )
+
+        ColumnArrived load ->
+            if load == model.loads && model.lazyMode == ColumnLoading then
+                ( { model | lazyMode = ColumnLoaded }, Cmd.none )
+
+            else
+                ( model, Cmd.none )
 
         NoOp ->
             ( model, Cmd.none )
@@ -230,6 +385,30 @@ view playground settings locale model =
         , case model.opened of
             Just orderId ->
                 Text.secondary ("Opened order " ++ Ids.toKey orderIds orderId ++ ". The card-title action is separate from moving.")
+
+            Nothing ->
+                Html.text ""
+        , Text.subheading "Columns that load on their own"
+        , Text.paragraph "Dispatched is a remoteColumn with its own Remote. It starts loading and arrives after a pause: pick a Waiting order meanwhile, and the move goes on while the column loads; Right arrow passes over it and says why, then reaches it once it is there. Failed shows Try again (onRetryColumn), which loads the column again and keeps the focus on the column. Refreshing and Old data keep the cards, dimmed, and they cannot be moved."
+        , Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "wrap" Layout.wrap, Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
+            (List.map (\( title, mode ) -> Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "pressed" (Button.pressed (model.lazyMode == mode)), Config.keep playground "Button" "onClick" (Button.onClick (LazyMode mode)) ])) title)
+                [ ( "Loaded", ColumnLoaded ), ( "Loading", ColumnLoading ), ( "Failed", ColumnFailed ), ( "No cards", ColumnEmpty ), ( "Refreshing", ColumnRefreshing ), ( "Old data", ColumnOld ) ]
+                ++ [ Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "onClick" (Button.onClick (LoadColumn Dispatched)) ])) "Load slowly" ]
+            )
+        , Kanban.view LazyMsg
+            (Options.klarKanban playground (List.concat [ Config.keep playground "Kanban" "settings" (Kanban.settings (Settings.withLocale locale settings)), Config.keep playground "Kanban" "onRetryColumn" (Kanban.onRetryColumn stageIds LoadColumn), Config.keep playground "Kanban" "headingLevel" (Kanban.headingLevel 4) ]))
+            { label = "Dispatch stages, loaded per column"
+            , columns = Remote.Loaded (lazyColumns model)
+            , columnIds = stageIds
+            , cardIds = orderIds
+            , cardId = .id
+            , title = .number
+            , content = \order -> Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2) ])) [ Text.text order.customer, Text.secondary order.summary ]
+            }
+            model.lazyBoard
+        , case model.lazyIssue of
+            Just issue ->
+                Options.alertView playground (Options.klarAlert playground (List.concat [ Config.keep playground "Alert" "tone" (Alert.tone Danger), Config.keep playground "Alert" "polite" Alert.polite ])) (Kanban.problemText locale issue)
 
             Nothing ->
                 Html.text ""

@@ -1,9 +1,9 @@
 module Klar.Kanban exposing
     ( view
-    , Column, column, cards, Limit, limit, withLimit
+    , Column, column, remoteColumn, cards, Limit, limit, withLimit
     , State, init, Msg, update, focusCard, collapsedIds, setCollapsedIds
     , Move, move, cardId, source, target, position, applyMove, Problem, problemText
-    , Attribute, onOpen, disabled, headingLevel, onRetry, settings
+    , Attribute, onOpen, disabled, headingLevel, onRetry, onRetryColumn, settings
     )
 
 {-| A dense board of ordered work columns, with explicit card moves, work-in-progress
@@ -102,12 +102,41 @@ back if the server refuses, with your own message beside the board (a
 Use the root id from `init` with `Klar.focus` in a retry handler. Every `Remote`
 state is drawn; stale or refreshing data remains visible but cannot be moved.
 
+Columns that load on their own: make them with `remoteColumn` and a `Remote` of the
+cards, and give `onRetryColumn` the message that loads one column again. A loading
+column shows placeholder cards and says once, politely, that it is loading; a failed
+one shows the problem and "Try again"; a refreshing or old one keeps its cards, dimmed,
+with the old-data marker. Its count shows only what is known: no count and never "full"
+before the cards are there. Cards cannot be moved into or out of a column that is not
+loaded, refreshing or old; the arrow keys pass over it and say so, and the "Move to…"
+panel shows it disabled with its state. A column that finishes loading during a move
+does not cancel it: it becomes a destination. A column that loses its cards while one
+of them is being moved ends that move ("The board changed") and focus goes to the
+column. After "Try again" the board puts the focus on the column's body, so nothing
+needs wiring for focus. A collapsed failed column shows "Try again" on its strip.
+
+    -- model: received : List Order, shipped : Remote (List Order)
+    Kanban.view BoardMsg
+        [ Kanban.onRetryColumn stageIds LoadStage ]
+        { label = "Order fulfilment"
+        , columns =
+            Remote.Loaded
+                [ Kanban.column Received "Received" model.received
+                , Kanban.remoteColumn Shipped "Shipped" model.shipped
+                ]
+        , columnIds = stageIds, cardIds = orderIds, cardId = .id
+        , title = .number, content = viewOrderSummary
+        }
+        model.board
+
+    -- update: LoadStage Shipped -> ( { model | shipped = Remote.Loading }, fetchShipped )
+
 @docs view
 
 
 # Columns
 
-@docs Column, column, cards, Limit, limit, withLimit
+@docs Column, column, remoteColumn, cards, Limit, limit, withLimit
 
 
 # State
@@ -122,7 +151,7 @@ state is drawn; stale or refreshing data remains visible but cannot be moved.
 
 # Attributes
 
-@docs Attribute, onOpen, disabled, headingLevel, onRetry, settings
+@docs Attribute, onOpen, disabled, headingLevel, onRetry, onRetryColumn, settings
 
 -}
 
@@ -139,30 +168,92 @@ import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Internal.Collection as Collection
 import Klar.Internal.Event as Event
+import Klar.Internal.Freshness as Freshness
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
+import Klar.Skeleton as Skeleton
 import Set
 
 
 {-| One stage, containing your records in their displayed order.
 -}
 type Column columnId card
-    = Column { id : columnId, title : String, cards : List card, limit : Maybe Int }
+    = Column { id : columnId, title : String, cards : Remote (List card), limit : Maybe Int }
 
 
 {-| Creates a stage without a WIP limit. The label is your text; empty stages stay visible.
 -}
 column : columnId -> String -> List card -> Column columnId card
 column columnId_ title items =
+    Column { id = columnId_, title = title, cards = Remote.Loaded items, limit = Nothing }
+
+
+{-| Creates a stage whose cards load on their own, as `column` with a `Remote` of the
+cards. `Loading` and `NotAsked` draw placeholder cards, `Failed` the problem with
+"Try again" (sent by `onRetryColumn`), `Loaded` the cards or "No cards", and `Kept`
+the cards dimmed with the old-data marker. Only a loaded column that is not being
+refreshed takes part in moves. `withLimit` works the same; the limit is shown, but a
+column without cards is never "full".
+
+    Kanban.remoteColumn Shipped "Shipped" model.shipped
+
+-}
+remoteColumn : columnId -> String -> Remote (List card) -> Column columnId card
+remoteColumn columnId_ title items =
     Column { id = columnId_, title = title, cards = items, limit = Nothing }
 
 
-{-| Records in a stage, in order. The application owns these values.
+{-| Records in a stage, in order. The application owns these values. A `remoteColumn`
+whose cards are not there yet (loading or failed) has none.
 -}
 cards : Column columnId card -> List card
 cards (Column data) =
-    data.cards
+    cardList data
+
+
+cardList : { a | cards : Remote (List card) } -> List card
+cardList data =
+    Remote.toMaybe data.cards |> Maybe.withDefault []
+
+
+{-| Whether a stage can take part in a move now: `Ready` is loaded and fresh. The others
+keep cards out (and in), each with its own reason. `Waiting` and `Broken` have no cards.
+-}
+type Readiness
+    = Ready
+    | Waiting
+    | Broken
+    | Busy
+    | Old
+
+
+readiness : Remote a -> Readiness
+readiness remote =
+    case remote of
+        Remote.NotAsked ->
+            Waiting
+
+        Remote.Loading ->
+            Waiting
+
+        Remote.Failed _ ->
+            Broken
+
+        _ ->
+            if Remote.isStale remote then
+                Old
+
+            else if Remote.isRefreshing remote then
+                Busy
+
+            else
+                Ready
+
+
+hasData : Readiness -> Bool
+hasData ready =
+    ready /= Waiting && ready /= Broken
 
 
 {-| A validated maximum number of cards permitted to enter a stage.
@@ -190,7 +281,7 @@ withLimit (Limit maximum) (Column data) =
 
 
 type alias Stage =
-    { key : String, cards : List String, limit : Maybe Int }
+    { key : String, cards : List String, limit : Maybe Int, ready : Readiness }
 
 
 type alias Snapshot =
@@ -208,12 +299,13 @@ sees (the dnd-kit announcement model: picked up, over, dropped, cancelled).
 type Note
     = Quiet
     | Picked Session
-    | Placed { target : String, at : Int, total : Int, skipped : List String }
+    | Placed { target : String, at : Int, total : Int, skipped : List String, unready : List String }
     | Submitted String String Int
     | Returned String
     | Cancelled Session
     | Full String
-    | EndOfStages (List String)
+    | Unavailable String Readiness
+    | EndOfStages (List String) (List String)
     | Changed
     | Revealed String Int
 
@@ -271,9 +363,9 @@ setCollapsedIds columnIds values (State state) =
 -}
 type Msg
     = Begin Session
-    | SelectColumn String
+    | SelectColumn String Snapshot
     | SelectPosition Int
-    | StepColumn Int
+    | StepColumn Int Snapshot
     | StepPosition Int
     | First
     | Last
@@ -282,12 +374,51 @@ type Msg
     | Leave
     | Toggle String
     | ShowMore String Int String
+    | Retried String
+    | SourceLost String
     | NoOp
 
 
 findStage : String -> Snapshot -> Maybe Stage
 findStage key stages =
     stages |> List.filter (.key >> (==) key) |> List.head
+
+
+{-| The revision guard of a move: the same stages in the same order, and every stage
+that had cards then and has cards now has the same cards and limit. A stage without
+cards on either side (loading or failed) is not compared, so a column that finishes
+loading (or starts again) during a move does not cancel it; such a column takes no
+part in the move until it is `Ready`, which `accepts` checks.
+-}
+sourceHasData : Session -> Snapshot -> Bool
+sourceHasData session current =
+    findStage session.source current |> Maybe.map (.ready >> hasData) |> Maybe.withDefault True
+
+
+{-| The move can go on against the board as it is now: `sameBoard`, and the moving
+card's own column still has its cards.
+-}
+intact : Session -> Snapshot -> Bool
+intact session current =
+    sameBoard session.snapshot current && sourceHasData session current
+
+
+sameBoard : Snapshot -> Snapshot -> Bool
+sameBoard before now =
+    List.map .key before
+        == List.map .key now
+        && List.all identity
+            (List.map2
+                (\was is ->
+                    if hasData was.ready && hasData is.ready then
+                        was.cards == is.cards && was.limit == is.limit
+
+                    else
+                        True
+                )
+                before
+                now
+            )
 
 
 sizeWithout : Session -> Stage -> Int
@@ -301,9 +432,28 @@ sizeWithout session stage =
           )
 
 
+{-| Room for the card: its own stage, or one under its limit. Readiness aside.
+-}
+fits : Session -> Stage -> Bool
+fits session stage =
+    stage.key == session.source || (stage.limit |> Maybe.map (\maximum -> List.length stage.cards < maximum) |> Maybe.withDefault True)
+
+
+{-| A stage the card may be proposed into now: loaded, fresh and with room.
+-}
 accepts : Session -> Stage -> Bool
 accepts session stage =
-    stage.key == session.source || (stage.limit |> Maybe.map (\maximum -> List.length stage.cards < maximum) |> Maybe.withDefault True)
+    stage.ready == Ready && fits session stage
+
+
+regionId : String -> String -> String
+regionId domId key =
+    domId ++ "-stage-" ++ Internal.percentEncode key
+
+
+retryId : String -> String -> String
+retryId domId key =
+    domId ++ "-retry-" ++ Internal.percentEncode key
 
 
 takeWhile : (a -> Bool) -> List a -> List a
@@ -344,10 +494,17 @@ update msg (State state) =
         quiet updated =
             ( State updated, Cmd.none )
 
-        placed skipped next stage =
-            Placed { target = next.target, at = next.position + 1, total = sizeWithout next stage + 1, skipped = skipped }
+        placed skipped unready next stage =
+            Placed { target = next.target, at = next.position + 1, total = sizeWithout next stage + 1, skipped = skipped, unready = unready }
 
-        preview skipped wanted session =
+        refused stage =
+            if stage.ready == Ready then
+                Full stage.key
+
+            else
+                Unavailable stage.key stage.ready
+
+        preview skipped unready wanted session =
             case findStage wanted session.snapshot of
                 Just stage ->
                     if accepts session stage then
@@ -355,13 +512,44 @@ update msg (State state) =
                             next =
                                 { session | target = wanted, position = min session.position (sizeWithout session stage) }
                         in
-                        quiet { state | session = Just next, note = placed skipped next stage }
+                        quiet { state | session = Just next, note = placed skipped unready next stage }
 
                     else
-                        quiet { state | note = Full wanted }
+                        quiet { state | session = Just session, note = refused stage }
 
                 Nothing ->
                     quiet { state | note = Changed }
+
+        -- The view sends the board as drawn; a move survives columns that loaded since
+        -- it began (`sameBoard`) and from then on sees them as they are now.
+        -- The position is clamped again to the destination as it is now, in case it
+        -- reloaded with other cards while it had none.
+        adopt current session continue =
+            if not (sourceHasData session current) then
+                endLost session.source
+
+            else if sameBoard session.snapshot current then
+                continue
+                    { session
+                        | snapshot = current
+                        , position =
+                            case findStage session.target current of
+                                Just stage ->
+                                    clamp 0 (sizeWithout session stage) session.position
+
+                                Nothing ->
+                                    session.position
+                    }
+
+            else
+                quiet { state | note = Changed }
+
+        -- The moving card's own column lost its cards (it loads again or failed): the
+        -- card and its button are gone, so the move ends and focus goes to that column.
+        endLost key =
+            ( State { state | session = Nothing, note = Changed }
+            , Internal.focusFirst [ regionId state.id key, toggleId state.id key, state.id ] NoOp
+            )
 
         positionAt wanted session =
             case findStage session.target session.snapshot of
@@ -370,10 +558,52 @@ update msg (State state) =
                         next =
                             { session | position = clamp 0 (sizeWithout session stage) wanted }
                     in
-                    quiet { state | session = Just next, note = placed [] next stage }
+                    quiet { state | session = Just next, note = placed [] [] next stage }
 
                 Nothing ->
                     quiet { state | note = Changed }
+
+        stepColumn delta session =
+            let
+                current =
+                    session.snapshot |> List.indexedMap (\index stage -> ( index, stage )) |> List.filter (Tuple.second >> .key >> (==) session.target) |> List.head |> Maybe.map Tuple.first |> Maybe.withDefault 0
+
+                candidates =
+                    session.snapshot
+                        |> List.indexedMap Tuple.pair
+                        |> List.filter
+                            (\( index, _ ) ->
+                                if delta < 0 then
+                                    index < current
+
+                                else
+                                    index > current
+                            )
+                        |> (if delta < 0 then
+                                List.reverse
+
+                            else
+                                identity
+                           )
+                        |> List.map Tuple.second
+
+                -- Stages on the way that cannot take the card are passed over and named,
+                -- never silently: full ones, and ones that are not loaded or not fresh.
+                passed =
+                    takeWhile (accepts session >> not) candidates
+
+                skipped =
+                    passed |> List.filter (.ready >> (==) Ready) |> List.map .key
+
+                unready =
+                    passed |> List.filter (.ready >> (/=) Ready) |> List.map .key
+            in
+            case candidates |> List.filter (accepts session) |> List.head of
+                Just stage ->
+                    preview skipped unready stage.key session
+
+                Nothing ->
+                    quiet { state | session = Just session, note = EndOfStages skipped unready }
     in
     case msg of
         Begin session ->
@@ -382,7 +612,7 @@ update msg (State state) =
         Cancel ->
             case state.session of
                 Just session ->
-                    ( State { state | session = Nothing, note = Cancelled session }, Internal.focusFirst [ handleId state.id session.card, state.id ] NoOp )
+                    ( State { state | session = Nothing, note = Cancelled session }, Internal.focusFirst [ handleId state.id session.card, regionId state.id session.source, state.id ] NoOp )
 
                 Nothing ->
                     quiet state
@@ -421,6 +651,18 @@ update msg (State state) =
             , Internal.focusFirst [ focusId, state.id ] NoOp
             )
 
+        Retried key ->
+            -- Try again goes away with the failure; the column's body is there in every state
+            -- of an open column, its expand button in a collapsed one.
+            ( State state, Internal.focusFirst [ regionId state.id key, toggleId state.id key, state.id ] NoOp )
+
+        SourceLost key ->
+            if Maybe.map .source state.session == Just key then
+                endLost key
+
+            else
+                quiet state
+
         NoOp ->
             quiet state
 
@@ -431,8 +673,8 @@ update msg (State state) =
 
                 Just session ->
                     case msg of
-                        SelectColumn wanted ->
-                            preview [] wanted session
+                        SelectColumn wanted current ->
+                            adopt current session (preview [] [] wanted)
 
                         SelectPosition wanted ->
                             positionAt wanted session
@@ -451,40 +693,8 @@ update msg (State state) =
                                 Nothing ->
                                     quiet { state | note = Changed }
 
-                        StepColumn delta ->
-                            let
-                                current =
-                                    session.snapshot |> List.indexedMap (\index stage -> ( index, stage )) |> List.filter (Tuple.second >> .key >> (==) session.target) |> List.head |> Maybe.map Tuple.first |> Maybe.withDefault 0
-
-                                candidates =
-                                    session.snapshot
-                                        |> List.indexedMap Tuple.pair
-                                        |> List.filter
-                                            (\( index, _ ) ->
-                                                if delta < 0 then
-                                                    index < current
-
-                                                else
-                                                    index > current
-                                            )
-                                        |> (if delta < 0 then
-                                                List.reverse
-
-                                            else
-                                                identity
-                                           )
-                                        |> List.map Tuple.second
-
-                                -- Full stages on the way are passed over and named, never silently.
-                                skipped =
-                                    takeWhile (accepts session >> not) candidates |> List.map .key
-                            in
-                            case candidates |> List.filter (accepts session) |> List.head of
-                                Just stage ->
-                                    preview skipped stage.key session
-
-                                Nothing ->
-                                    quiet { state | note = EndOfStages skipped }
+                        StepColumn delta board ->
+                            adopt board session (stepColumn delta)
 
                         Commit current ->
                             case findStage session.target current of
@@ -495,14 +705,24 @@ update msg (State state) =
                                         , Internal.focusFirst [ handleId state.id session.card, state.id ] NoOp
                                         )
 
-                                    else if current /= session.snapshot then
+                                    else if not (sameBoard session.snapshot current) then
+                                        quiet { state | note = Changed }
+
+                                    else if not (sourceHasData session current) then
+                                        endLost session.source
+
+                                    else if Maybe.map .ready (findStage session.source current) /= Just Ready then
                                         quiet { state | note = Changed }
 
                                     else if not (accepts session stage) then
-                                        quiet { state | note = Full session.target }
+                                        quiet { state | session = Just { session | snapshot = current }, note = refused stage }
 
                                     else
-                                        ( State { state | session = Nothing, serial = state.serial + 1, last = Just session, note = Submitted session.title session.target (session.position + 1) }
+                                        let
+                                            sent =
+                                                { session | snapshot = current }
+                                        in
+                                        ( State { state | session = Nothing, serial = state.serial + 1, last = Just sent, note = Submitted session.title session.target (session.position + 1) }
                                           -- A card moved into a collapsed column has no button: its column's has.
                                         , Internal.focusFirst [ handleId state.id session.card, toggleId state.id session.target, state.id ] NoOp
                                         )
@@ -628,7 +848,12 @@ problemText loc problem =
 
 snapshot : Ids cardId -> Ids columnId -> (card -> cardId) -> List (Column columnId card) -> Snapshot
 snapshot cardIds columnIds toId columns =
-    List.map (\(Column data) -> { key = Ids.toKey columnIds data.id, cards = List.map (toId >> Ids.toKey cardIds) data.cards, limit = data.limit }) columns
+    List.map (stageOf cardIds columnIds toId) columns
+
+
+stageOf : Ids cardId -> Ids columnId -> (card -> cardId) -> Column columnId card -> Stage
+stageOf cardIds columnIds toId (Column data) =
+    { key = Ids.toKey columnIds data.id, cards = List.map (toId >> Ids.toKey cardIds) (cardList data), limit = data.limit, ready = readiness data.cards }
 
 
 valid : Snapshot -> Bool
@@ -649,6 +874,11 @@ valid stages =
 {-| Applies one request to current application data, or returns a problem without
 changing it. Uses exact ids/order/limits as a revision guard; card content may change.
 Reordering an already over-limit stage is allowed because it does not increase WIP.
+Only columns that have cards on both sides are compared, so a `remoteColumn` that
+loaded since the move does not reject it; a source or destination whose cards are not
+there (loading or failed) is a problem ("The card or destination is no longer
+available."). A column's `Remote` state is kept:
+a refreshing column stays refreshing with the card in it.
 -}
 applyMove : Ids cardId -> Ids columnId -> (card -> cardId) -> Move cardId columnId -> List (Column columnId card) -> Result Problem (List (Column columnId card))
 applyMove cardIds columnIds toId (Move change) columns =
@@ -674,13 +904,16 @@ applyMove cardIds columnIds toId (Move change) columns =
     if not (valid current) then
         Err InvalidBoard
 
-    else if current /= change.snapshot then
+    else if not (sameBoard change.snapshot current) then
         Err BoardChanged
 
     else
         case ( found, findStage targetKey current ) of
             ( Just item, Just stage ) ->
-                if not (accepts session stage) then
+                if not (hasData stage.ready) then
+                    Err InvalidMove
+
+                else if not (fits session stage) then
                     Err ColumnFull
 
                 else if change.position < 0 || change.position > sizeWithout session stage then
@@ -696,10 +929,10 @@ applyMove cardIds columnIds toId (Move change) columns =
 
                                     without =
                                         if key == sourceKey then
-                                            List.filter (toId >> Ids.toKey cardIds >> (/=) cardKey) data.cards
+                                            List.filter (toId >> Ids.toKey cardIds >> (/=) cardKey) (cardList data)
 
                                         else
-                                            data.cards
+                                            cardList data
 
                                     next =
                                         if key == targetKey then
@@ -708,7 +941,11 @@ applyMove cardIds columnIds toId (Move change) columns =
                                         else
                                             without
                                 in
-                                Column { data | cards = next }
+                                if key == sourceKey || key == targetKey then
+                                    Column { data | cards = Remote.map (always next) data.cards }
+
+                                else
+                                    Column data
                             )
                             columns
                         )
@@ -724,7 +961,7 @@ type Attribute cardId msg
 
 
 type alias Config cardId msg =
-    { onOpen : Maybe (cardId -> msg), disabled : Bool, headingLevel : Int, onRetry : Maybe msg, locale : Locale, settings : Settings }
+    { onOpen : Maybe (cardId -> msg), disabled : Bool, headingLevel : Int, onRetry : Maybe msg, onRetryColumn : Maybe (String -> Maybe msg), locale : Locale, settings : Settings }
 
 
 {-| Turns card titles into buttons sending their application id. Absent by default.
@@ -755,6 +992,27 @@ onRetry msg =
     Attribute (\c -> { c | onRetry = Just msg })
 
 
+{-| The message that loads one `remoteColumn` again, given its id: sent by "Try again"
+in a failed column (also on its strip when it is collapsed) and by the old-data marker of
+a column whose refresh failed. Set the column to `Loading` (or `Remote.refresh` it) and
+fetch it; either way the board moves the focus to the column's body (to its expand
+button when collapsed), so it does not fall to the page when the button goes away. The
+button is shown only when the problem is worth retrying (`Remote.isRetryable`). Absent by
+default (no button). `onRetry` stays the retry of the whole board.
+
+The `Ids` are the board's `columnIds`: the board reads the column's id back from them.
+Other components' retries (`Tree.onRetryChildren`) take only the message, but here
+neither `Column` (it has no `msg` type) nor `Attribute` (it has no `columnId` type) can
+carry one.
+
+    Kanban.onRetryColumn stageIds LoadStage
+
+-}
+onRetryColumn : Ids columnId -> (columnId -> msg) -> Attribute cardId msg
+onRetryColumn columnIds toMsg =
+    Attribute (\c -> { c | onRetryColumn = Just (Ids.fromKey columnIds >> Maybe.map toMsg) })
+
+
 {-| Built-in text language and formatting of retained-data timestamps in the application's zone. Defaults to
 `Settings.default`: English, explicitly UTC.
 -}
@@ -771,7 +1029,7 @@ view : (Msg -> msg) -> List (Attribute cardId msg) -> { label : String, columns 
 view toMsg attributes data (State state) =
     let
         c =
-            List.foldl (\(Attribute change) acc -> change acc) { onOpen = Nothing, disabled = False, headingLevel = 3, onRetry = Nothing, locale = Locale.default, settings = Settings.default } attributes
+            List.foldl (\(Attribute change) acc -> change acc) { onOpen = Nothing, disabled = False, headingLevel = 3, onRetry = Nothing, onRetryColumn = Nothing, locale = Locale.default, settings = Settings.default } attributes
 
         pick en nb =
             Locale.pick c.locale { en = en, nb = nb }
@@ -799,12 +1057,58 @@ view toMsg attributes data (State state) =
         place key at total =
             stageName key ++ pick ", position " ", plassering " ++ number at ++ pick " of " " av " ++ number total
 
-        skippedText skipped =
-            if List.isEmpty skipped then
+        skippedText skipped unready =
+            (if List.isEmpty skipped then
                 ""
 
-            else
+             else
                 pick " Skipped full stages: " " Hoppet over fulle kolonner: " ++ String.join ", " (List.map stageName skipped) ++ "."
+            )
+                ++ (if List.isEmpty unready then
+                        ""
+
+                    else
+                        pick " Skipped stages that are not ready: " " Hoppet over kolonner som ikke er klare: " ++ String.join ", " (List.map stageName unready) ++ "."
+                   )
+
+        -- The state of a column that is not ready, in a word or two (badges, options).
+        readinessWord ready =
+            case ready of
+                Waiting ->
+                    pick "loading" "laster"
+
+                Broken ->
+                    pick "not loaded" "ikke lastet"
+
+                Busy ->
+                    pick "refreshing" "oppdateres"
+
+                Old ->
+                    pick "old data" "gamle data"
+
+                Ready ->
+                    ""
+
+        limitText cap =
+            pick "limit " "grense " ++ number cap
+
+        -- Why a stage takes no cards now, after its name.
+        unavailableText ready =
+            case ready of
+                Waiting ->
+                    pick " is still loading. Cards cannot be moved there yet." " lastes fortsatt inn. Kort kan ikke flyttes dit ennå."
+
+                Broken ->
+                    pick " could not be loaded. Cards cannot be moved there." " kunne ikke lastes inn. Kort kan ikke flyttes dit."
+
+                Busy ->
+                    pick " is being refreshed. Cards cannot be moved there until it is done." " oppdateres. Kort kan ikke flyttes dit før det er ferdig."
+
+                Old ->
+                    pick " shows old data. Cards cannot be moved there until it is refreshed." " viser gamle data. Kort kan ikke flyttes dit før den er oppdatert."
+
+                Ready ->
+                    ""
 
         announce =
             case state.note of
@@ -821,7 +1125,7 @@ view toMsg attributes data (State state) =
                     pick "Proposed: " "Foreslått: "
                         ++ place proposal.target proposal.at proposal.total
                         ++ "."
-                        ++ skippedText proposal.skipped
+                        ++ skippedText proposal.skipped proposal.unready
 
                 Submitted title destination at ->
                     title ++ pick ": move requested to " ": flytting forespurt til " ++ stageName destination ++ pick ", position " ", plassering " ++ number at
@@ -839,8 +1143,11 @@ view toMsg attributes data (State state) =
                 Full key ->
                     stageName key ++ ": " ++ problemText c.locale ColumnFull
 
-                EndOfStages skipped ->
-                    pick "No available stage in that direction." "Ingen tilgjengelig kolonne i den retningen." ++ skippedText skipped
+                Unavailable key ready ->
+                    stageName key ++ unavailableText ready
+
+                EndOfStages skipped unready ->
+                    pick "No available stage in that direction." "Ingen tilgjengelig kolonne i den retningen." ++ skippedText skipped unready
 
                 Changed ->
                     problemText c.locale BoardChanged
@@ -853,7 +1160,7 @@ view toMsg attributes data (State state) =
                                 |> List.filterMap
                                     (\(Column col) ->
                                         if Ids.toKey data.columnIds col.id == key then
-                                            Just (List.length col.cards)
+                                            Just (List.length (cardList col))
 
                                         else
                                             Nothing
@@ -887,7 +1194,7 @@ view toMsg attributes data (State state) =
                     else
                         case state.session of
                             Just session ->
-                                if current /= session.snapshot then
+                                if not (intact session current) then
                                     problemText c.locale BoardChanged
 
                                 else
@@ -928,7 +1235,7 @@ view toMsg attributes data (State state) =
                         Just session ->
                             let
                                 unchanged =
-                                    current == session.snapshot
+                                    intact session current
 
                                 destination =
                                     findStage session.target current
@@ -948,35 +1255,43 @@ view toMsg attributes data (State state) =
                                     Html.p [] [ Html.text (problemText c.locale BoardChanged) ]
                                 , Html.label [ Internal.cls [ "klar-kanban__control" ] ]
                                     [ Html.span [] [ Html.text (pick "Destination" "Mål") ]
-                                    , Html.select [ Attr.value session.target, Attr.disabled (not safe), Events.onInput (SelectColumn >> toMsg) ]
+                                    , Html.select [ Attr.value session.target, Attr.disabled (not safe), Events.onInput (\key -> toMsg (SelectColumn key current)) ]
                                         (List.map
                                             (\(Column col) ->
                                                 let
-                                                    key =
-                                                        Ids.toKey data.columnIds col.id
-
                                                     stage =
-                                                        { key = key, cards = List.map (data.cardId >> Ids.toKey data.cardIds) col.cards, limit = col.limit }
-                                                in
-                                                let
+                                                        stageOf data.cardIds data.columnIds data.cardId (Column col)
+
+                                                    key =
+                                                        stage.key
+
                                                     open =
                                                         accepts session stage
+
+                                                    capText =
+                                                        col.limit |> Maybe.map (\cap -> " / " ++ number cap) |> Maybe.withDefault ""
+
+                                                    -- A column without cards gets no invented count: its limit and its state.
+                                                    facts =
+                                                        if hasData stage.ready then
+                                                            number (List.length stage.cards)
+                                                                ++ capText
+                                                                ++ (if stage.ready /= Ready then
+                                                                        ", " ++ readinessWord stage.ready
+
+                                                                    else if open then
+                                                                        ""
+
+                                                                    else
+                                                                        pick ", full" ", full"
+                                                                   )
+
+                                                        else
+                                                            (col.limit |> Maybe.map (\cap -> limitText cap ++ ", ") |> Maybe.withDefault "")
+                                                                ++ readinessWord stage.ready
                                                 in
                                                 Html.option [ Attr.value key, Attr.selected (key == session.target), Attr.disabled (not open) ]
-                                                    [ Html.text
-                                                        (col.title
-                                                            ++ " ("
-                                                            ++ number (List.length col.cards)
-                                                            ++ (col.limit |> Maybe.map (\cap -> " / " ++ number cap) |> Maybe.withDefault "")
-                                                            ++ (if open then
-                                                                    ""
-
-                                                                else
-                                                                    pick ", full" ", full"
-                                                               )
-                                                            ++ ")"
-                                                        )
-                                                    ]
+                                                    [ Html.text (col.title ++ " (" ++ facts ++ ")") ]
                                             )
                                             columns
                                         )
@@ -999,11 +1314,21 @@ view toMsg attributes data (State state) =
                         titleId =
                             state.id ++ "-column-" ++ String.fromInt columnIndex
 
-                        count =
-                            List.length col.cards
+                        items =
+                            cardList col
 
+                        ready =
+                            readiness col.cards
+
+                        count =
+                            List.length items
+
+                        -- A column without cards is never full: its count is not known.
                         full =
-                            col.limit |> Maybe.map (\maximum -> count >= maximum) |> Maybe.withDefault False
+                            hasData ready && (col.limit |> Maybe.map (\maximum -> count >= maximum) |> Maybe.withDefault False)
+
+                        movable =
+                            available && ready == Ready
 
                         holdsMoving =
                             Maybe.map .source state.session == Just colKey
@@ -1011,10 +1336,32 @@ view toMsg attributes data (State state) =
                         collapsedNow =
                             Set.member colKey state.collapsed && not holdsMoving
 
-                        countText =
-                            [ Html.text (number count ++ (col.limit |> Maybe.map (\cap -> " / " ++ number cap) |> Maybe.withDefault ""))
-                            , Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (pick " cards" " kort") ]
-                            ]
+                        -- Only what is known: the count once there are cards, else the limit alone.
+                        countBadge strip =
+                            let
+                                state_ =
+                                    if strip && ready /= Ready then
+                                        [ Html.span [ Internal.cls [ "klar-kanban__state" ] ] [ Html.text (readinessWord ready) ] ]
+
+                                    else
+                                        []
+                            in
+                            if hasData ready then
+                                Html.span [ Internal.classes [ ( "klar-kanban__count", True ), ( "klar-kanban__count--full", full ) ] ]
+                                    ([ Html.text (number count ++ (col.limit |> Maybe.map (\cap -> " / " ++ number cap) |> Maybe.withDefault ""))
+                                     , Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (pick " cards" " kort") ]
+                                     ]
+                                        ++ state_
+                                    )
+
+                            else
+                                case ( col.limit, strip ) of
+                                    ( Nothing, False ) ->
+                                        Html.text ""
+
+                                    _ ->
+                                        Html.span [ Internal.cls [ "klar-kanban__count" ] ]
+                                            ((col.limit |> Maybe.map (\cap -> [ Html.text (limitText cap) ]) |> Maybe.withDefault []) ++ state_)
 
                         -- The card being moved and the last moved card are always drawn, so
                         -- their move buttons exist for the keyboard and for focus after a move.
@@ -1022,7 +1369,7 @@ view toMsg attributes data (State state) =
                             [ Maybe.map .card state.session, Maybe.map .card state.last ] |> List.filterMap identity
 
                         pinnedEnd =
-                            col.cards
+                            items
                                 |> List.indexedMap (\index card -> ( index, Ids.toKey data.cardIds (data.cardId card) ))
                                 |> List.filter (\( _, key ) -> List.member key pinned)
                                 |> List.map (Tuple.first >> (+) 1)
@@ -1039,10 +1386,10 @@ view toMsg attributes data (State state) =
                             if hidden > 0 then
                                 let
                                     firstNew =
-                                        col.cards |> List.drop drawn |> List.head |> Maybe.map (data.cardId >> Ids.toKey data.cardIds) |> Maybe.withDefault ""
+                                        items |> List.drop drawn |> List.head |> Maybe.map (data.cardId >> Ids.toKey data.cardIds) |> Maybe.withDefault ""
 
                                     focusId =
-                                        if good && available then
+                                        if good && movable then
                                             handleId state.id firstNew
 
                                         else if hidden > pageSize then
@@ -1073,13 +1420,13 @@ view toMsg attributes data (State state) =
                                     { card = key, source = colKey, target = colKey, position = index, origin = index, title = data.title card, snapshot = current }
 
                                 canCommit =
-                                    available && (state.session |> Maybe.map (.snapshot >> (==) current) |> Maybe.withDefault False)
+                                    movable && (state.session |> Maybe.map (\moving -> intact moving current) |> Maybe.withDefault False)
 
                                 keys =
                                     if active then
                                         [ ( "Escape", toMsg Cancel ) ]
                                             ++ (if canCommit then
-                                                    [ ( "ArrowUp", toMsg (StepPosition -1) ), ( "ArrowDown", toMsg (StepPosition 1) ), ( "ArrowLeft", toMsg (StepColumn -1) ), ( "ArrowRight", toMsg (StepColumn 1) ), ( "Home", toMsg First ), ( "End", toMsg Last ), ( "Enter", toMsg (Commit current) ), ( " ", toMsg (Commit current) ) ]
+                                                    [ ( "ArrowUp", toMsg (StepPosition -1) ), ( "ArrowDown", toMsg (StepPosition 1) ), ( "ArrowLeft", toMsg (StepColumn -1 current) ), ( "ArrowRight", toMsg (StepColumn 1 current) ), ( "Home", toMsg First ), ( "End", toMsg Last ), ( "Enter", toMsg (Commit current) ), ( " ", toMsg (Commit current) ) ]
 
                                                 else
                                                     []
@@ -1109,7 +1456,11 @@ view toMsg attributes data (State state) =
                                                  else
                                                     "false"
                                                 )
-                                            , Attr.disabled (not available && not active)
+
+                                            -- Refreshing or old data: aria-disabled, not disabled, so a
+                                            -- button that has focus keeps it while the data settles.
+                                            , Attr.disabled (not movable && not active && c.disabled)
+                                            , Internal.attrIf (not movable && not active && not c.disabled) (Attr.attribute "aria-disabled" "true")
                                             , Events.onClick
                                                 (toMsg
                                                     (if active then
@@ -1119,8 +1470,11 @@ view toMsg attributes data (State state) =
                                                         else
                                                             Cancel
 
-                                                     else
+                                                     else if movable then
                                                         Begin session
+
+                                                     else
+                                                        NoOp
                                                     )
                                                 )
                                             , Event.preventDefaultOn "keydown"
@@ -1157,6 +1511,165 @@ view toMsg attributes data (State state) =
                                 , data.content card
                                 ]
                             )
+
+                        -- The body of an open column is one `Freshness.region` in every state of its
+                        -- cards, so focus after "Try again" (whose button goes away) lands on it.
+                        -- Its status line says once that the column loads, failed or is old.
+                        retryMsg =
+                            c.onRetryColumn |> Maybe.andThen (\toApp -> toApp colKey)
+
+                        buttonId =
+                            retryId state.id colKey
+
+                        -- A retry click bubbles up to the column: the application's message from
+                        -- the button, then the board's, which moves focus to the column's body
+                        -- (or its expand button) once the button has gone. Both retry buttons
+                        -- count: this column's own (by id) and the old-data marker's (by the
+                        -- class of the span around it). The few levels cover the button's
+                        -- icon and label.
+                        onRetryClick =
+                            let
+                                at path =
+                                    Decode.map2 Tuple.pair
+                                        (Decode.oneOf [ Decode.at (path ++ [ "id" ]) Decode.string, Decode.succeed "" ])
+                                        (Decode.oneOf [ Decode.at (path ++ [ "className" ]) Decode.string, Decode.succeed "" ])
+
+                                isRetry ( elementId, className ) =
+                                    elementId == buttonId || List.member "klar-stale__action" (String.words className)
+                            in
+                            Decode.map4 (\a b d e -> List.any isRetry [ a, b, d, e ])
+                                (at [ "target" ])
+                                (at [ "target", "parentElement" ])
+                                (at [ "target", "parentElement", "parentElement" ])
+                                (at [ "target", "parentElement", "parentElement", "parentElement" ])
+                                |> Decode.andThen
+                                    (\clicked ->
+                                        if clicked && retryMsg /= Nothing then
+                                            Decode.succeed (toMsg (Retried colKey))
+
+                                        else
+                                            Decode.fail "not a retry button"
+                                    )
+
+                        retryButton problem compact =
+                            case ( retryMsg, Remote.isRetryable problem ) of
+                                ( Just msg, True ) ->
+                                    if compact then
+                                        -- A collapsed strip has room for the icon only.
+                                        Button.iconOnly
+                                            [ Button.small
+                                            , Button.ghost
+                                            , Button.id buttonId
+                                            , Button.loading (Remote.isRefreshing col.cards)
+                                            , Button.onClick msg
+                                            ]
+                                            Icon.refresh
+                                            (pick "Try again: " "Prøv igjen: " ++ col.title)
+
+                                    else
+                                        Button.view
+                                            [ Button.small
+                                            , Button.id buttonId
+                                            , Button.icon Icon.refresh
+                                            , Button.loading (Remote.isRefreshing col.cards)
+                                            , Button.onClick msg
+                                            , Button.ariaLabel (pick "Try again: " "Prøv igjen: " ++ col.title)
+                                            ]
+                                            (pick "Try again" "Prøv igjen")
+
+                                _ ->
+                                    Html.text ""
+
+                        -- The moving card's own column lost its cards: this invisible element's
+                        -- animation start (it does nothing visible) ends the move.
+                        lostSignal =
+                            if holdsMoving then
+                                Html.span
+                                    [ Internal.cls [ "klar-kanban__lost" ]
+                                    , Attr.attribute "aria-hidden" "true"
+                                    , Event.on "animationstart"
+                                        (Decode.field "animationName" Decode.string
+                                            |> Decode.andThen
+                                                (\name ->
+                                                    -- The keyframes share the element's class name.
+                                                    if name == "klar-kanban__lost" then
+                                                        Decode.succeed (toMsg (SourceLost colKey))
+
+                                                    else
+                                                        Decode.fail "another animation"
+                                                )
+                                        )
+                                    ]
+                                    []
+
+                            else
+                                Html.text ""
+
+                        drawBody =
+                            let
+                                ( settled, freshness ) =
+                                    Freshness.settle col.cards
+
+                                spoken =
+                                    case settled of
+                                        Remote.Loaded _ ->
+                                            if ready == Old then
+                                                col.title ++ ": " ++ Freshness.announcement c.locale c.settings freshness
+
+                                            else
+                                                ""
+
+                                        Remote.Failed problem ->
+                                            col.title ++ ": " ++ Remote.title c.locale problem
+
+                                        _ ->
+                                            pick "Loading cards in " "Laster kort i " ++ col.title
+                            in
+                            Freshness.region (regionId state.id colKey)
+                                [ Internal.cls [ "klar-kanban__body" ], Internal.attrIf (ready == Waiting) (Attr.attribute "aria-busy" "true") ]
+                                spoken
+                                (case settled of
+                                    Remote.Loaded _ ->
+                                        [ Freshness.wrap { locale = c.locale, settings = c.settings, onRetry = retryMsg, inline = True }
+                                            []
+                                            freshness
+                                            [ if full then
+                                                Html.p [ Internal.cls [ "klar-kanban__limit" ] ] [ Html.text (pick "WIP limit reached" "Grensen for pågående arbeid er nådd") ]
+
+                                              else
+                                                Html.text ""
+                                            , if List.isEmpty items then
+                                                Html.p [ Internal.cls [ "klar-kanban__empty" ] ] [ Html.text (pick "No cards" "Ingen kort") ]
+
+                                              else
+                                                Keyed.ol [ Internal.cls [ "klar-kanban__cards" ] ] (List.indexedMap drawCard (List.take drawn items))
+                                            , showMore
+                                            ]
+                                        ]
+
+                                    Remote.Failed problem ->
+                                        [ Html.div [ Internal.cls [ "klar-kanban__failed" ] ]
+                                            [ Html.p [ Internal.cls [ "klar-kanban__problem" ] ]
+                                                [ Icon.view Icon.errorCircle
+                                                , Html.span [] [ Html.text (Remote.title c.locale problem) ]
+                                                ]
+                                            , case Remote.detail c.locale problem of
+                                                Just detail ->
+                                                    Html.p [ Internal.cls [ "klar-kanban__detail" ] ] [ Html.text detail ]
+
+                                                Nothing ->
+                                                    Html.text ""
+                                            , retryButton problem False
+                                            , lostSignal
+                                            ]
+                                        ]
+
+                                    _ ->
+                                        [ Html.ol [ Internal.cls [ "klar-kanban__cards", "klar-kanban__skeleton" ], Attr.attribute "aria-hidden" "true" ]
+                                            (List.repeat 3 (Html.li [ Internal.cls [ "klar-kanban__card" ] ] [ Skeleton.lines 2 ]))
+                                        , lostSignal
+                                        ]
+                                )
                     in
                     ( if good then
                         colKey
@@ -1165,7 +1678,7 @@ view toMsg attributes data (State state) =
                         colKey ++ "-duplicate-" ++ String.fromInt columnIndex
                     , if collapsedNow then
                         -- A narrow strip: the heading holds the one button, named by the title and count.
-                        Html.section [ Internal.classes [ ( "klar-kanban__column", True ), ( "klar-kanban__column--collapsed", True ) ], Attr.attribute "aria-labelledby" titleId ]
+                        Html.section [ Internal.classes [ ( "klar-kanban__column", True ), ( "klar-kanban__column--collapsed", True ) ], Attr.attribute "aria-labelledby" titleId, Event.on "click" onRetryClick ]
                             [ Internal.heading c.headingLevel
                                 [ Attr.id titleId, Internal.cls [ "klar-kanban__strip-heading" ] ]
                                 [ Html.button
@@ -1178,16 +1691,24 @@ view toMsg attributes data (State state) =
                                     ]
                                     [ Icon.view Icon.chevronRight
                                     , Html.span [ Internal.cls [ "klar-kanban__strip-title" ] ] [ Html.text col.title ]
-                                    , Html.span [ Internal.classes [ ( "klar-kanban__count", True ), ( "klar-kanban__count--full", full ) ] ] countText
+                                    , countBadge True
                                     ]
                                 ]
+
+                            -- A failed column can be tried again without opening it.
+                            , case col.cards of
+                                Remote.Failed problem ->
+                                    Html.div [ Internal.cls [ "klar-kanban__strip-retry" ] ] [ retryButton problem True ]
+
+                                _ ->
+                                    Html.text ""
                             ]
 
                       else
-                        Html.section [ Internal.cls [ "klar-kanban__column" ], Attr.attribute "aria-labelledby" titleId ]
+                        Html.section [ Internal.cls [ "klar-kanban__column" ], Attr.attribute "aria-labelledby" titleId, Event.on "click" onRetryClick ]
                             [ Html.header [ Internal.cls [ "klar-kanban__column-head" ] ]
                                 [ Internal.heading c.headingLevel [ Attr.id titleId ] [ Html.text col.title ]
-                                , Html.span [ Internal.classes [ ( "klar-kanban__count", True ), ( "klar-kanban__count--full", full ) ] ] countText
+                                , countBadge False
                                 , Html.button
                                     [ Attr.type_ "button"
                                     , Attr.id (toggleId state.id colKey)
@@ -1200,17 +1721,7 @@ view toMsg attributes data (State state) =
                                     ]
                                     [ Icon.view Icon.chevronLeft ]
                                 ]
-                            , if full then
-                                Html.p [ Internal.cls [ "klar-kanban__limit" ] ] [ Html.text (pick "WIP limit reached" "Grensen for pågående arbeid er nådd") ]
-
-                              else
-                                Html.text ""
-                            , if List.isEmpty col.cards then
-                                Html.p [ Internal.cls [ "klar-kanban__empty" ] ] [ Html.text (pick "No cards" "Ingen kort") ]
-
-                              else
-                                Keyed.ol [ Internal.cls [ "klar-kanban__cards" ] ] (List.indexedMap drawCard (List.take drawn col.cards))
-                            , showMore
+                            , drawBody
                             ]
                     )
             in

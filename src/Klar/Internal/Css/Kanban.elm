@@ -46,13 +46,29 @@ css =
   .klar-kanban__handle:hover { background: var(--klar-surface-hover); color: var(--klar-text); }
 }
 .klar-kanban__handle[aria-pressed="true"] { color: var(--klar-primary); border-color: var(--klar-primary); }
-.klar-kanban__handle:disabled { color: var(--klar-text-disabled); cursor: default; }
+.klar-kanban__handle:disabled, .klar-kanban__handle[aria-disabled="true"] { color: var(--klar-text-disabled); cursor: default; }
+@media (hover: hover) {
+  .klar-kanban__handle[aria-disabled="true"]:hover { background: var(--klar-surface); color: var(--klar-text-disabled); }
+}
+.klar-kanban__strip-retry { display: flex; justify-content: center; padding: 0 var(--klar-space-1) var(--klar-space-2); }
+/* In a column that lost the moving card's data: the start of this animation (it does
+   nothing visible) is the message that ends the move. Its length is not a motion token,
+   so reduced motion does not switch it off. */
+.klar-kanban__lost { position: absolute; width: 0; height: 0; pointer-events: none; animation: klar-kanban__lost 1ms; }
+@keyframes klar-kanban__lost { from { opacity: 0.99; } to { opacity: 1; } }
 .klar-kanban__title { min-inline-size: 0; padding: 0; border: 0; border-radius: var(--klar-radius-sm); background: transparent; color: var(--klar-text-link); font: inherit; font-weight: var(--klar-weight-bold); text-align: start; cursor: pointer; overflow-wrap: anywhere; }
 @media (hover: hover) {
   .klar-kanban__title:hover { text-decoration: underline; }
 }
 .klar-kanban__card-title { min-inline-size: 0; overflow-wrap: anywhere; }
 .klar-kanban__empty { padding: var(--klar-space-4); margin: 0; color: var(--klar-text-secondary); }
+.klar-kanban__body { min-inline-size: 0; border-radius: 0 0 var(--klar-radius-lg) var(--klar-radius-lg); }
+.klar-kanban__skeleton > .klar-kanban__card { border-color: var(--klar-border-subtle); }
+.klar-kanban__failed { display: flex; flex-direction: column; align-items: flex-start; gap: var(--klar-space-2); padding: var(--klar-space-3); }
+.klar-kanban__problem { display: flex; align-items: center; gap: var(--klar-space-2); margin: 0; color: var(--klar-danger); font-weight: var(--klar-weight-medium); overflow-wrap: anywhere; }
+.klar-kanban__detail { margin: 0; color: var(--klar-text-secondary); font-size: var(--klar-text-xs); overflow-wrap: anywhere; }
+.klar-kanban__state { margin-inline-start: var(--klar-space-1); font-family: var(--klar-font); font-size: var(--klar-text-xs); }
+.klar-kanban__strip > .klar-kanban__count { display: flex; flex-direction: column; align-items: center; }
 .klar-kanban__move { display: flex; align-items: end; flex-wrap: wrap; gap: var(--klar-space-3); padding: var(--klar-space-3); margin-block-end: var(--klar-space-3); border: 1px solid var(--klar-primary-border); border-radius: var(--klar-radius); background: var(--klar-primary-subtle); }
 .klar-kanban__move > strong { flex: 1 0 100%; overflow-wrap: anywhere; }
 .klar-kanban__move > p { flex: 1 0 100%; margin: 0; }
