@@ -1056,11 +1056,28 @@ datePicker playground pageLocale model key =
 
                 state =
                     lookup DatePicker.init key model.dates
+
+                attributes =
+                    demo.attributes ++ [ DatePicker.settings (Settings.withLocale lang Sample.settings) ]
             in
             Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 1) ]))
-                [ DatePicker.view (DateMsg key) (demo.attributes ++ [ DatePicker.settings (Settings.withLocale lang Sample.settings) ]) state
-                , Text.caption (describeDate lang state)
-                ]
+                (DatePicker.view (DateMsg key) attributes state
+                    :: Text.caption (describeDate lang state)
+                    :: problemLine (DatePicker.problem attributes state)
+                )
+
+
+{-| The built-in message of a field, for an error summary of the application's own
+(`DatePicker.problem`, `TimePicker.problem` and `DateTimePicker.problem` return it).
+-}
+problemLine : Maybe String -> List (Html Msg)
+problemLine maybeMessage =
+    case maybeMessage of
+        Just message ->
+            [ Text.caption ("problem: " ++ message) ]
+
+        Nothing ->
+            []
 
 
 describeDate : Locale -> DatePicker.State -> String
@@ -1234,11 +1251,15 @@ timePicker playground pageLocale model key =
 
                 state =
                     lookup TimePicker.init key model.times
+
+                attributes =
+                    TimePicker.settings (Settings.withLocale lang Settings.default) :: demo.attributes
             in
             Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 1) ]))
-                [ TimePicker.view (TimeMsg key) (TimePicker.settings (Settings.withLocale lang Settings.default) :: demo.attributes) state
-                , Text.caption (describeTime state)
-                ]
+                (TimePicker.view (TimeMsg key) attributes state
+                    :: Text.caption (describeTime state)
+                    :: problemLine (TimePicker.problem attributes state)
+                )
 
 
 describeTime : TimePicker.State -> String
@@ -1308,11 +1329,15 @@ dateTimePicker playground pageLocale model key =
 
                 state =
                     lookup DateTimePicker.init key model.dateTimes
+
+                attributes =
+                    demo.attributes ++ [ DateTimePicker.settings (Settings.withLocale lang Sample.settings) ]
             in
             Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 1) ]))
-                [ DateTimePicker.view (DateTimeMsg key) (demo.attributes ++ [ DateTimePicker.settings (Settings.withLocale lang Sample.settings) ]) state
-                , Text.caption (describeDateTime lang state)
-                ]
+                (DateTimePicker.view (DateTimeMsg key) attributes state
+                    :: Text.caption (describeDateTime lang state)
+                    :: problemLine (DateTimePicker.problem attributes state)
+                )
 
 
 describeDateTime : Locale -> DateTimePicker.State -> String

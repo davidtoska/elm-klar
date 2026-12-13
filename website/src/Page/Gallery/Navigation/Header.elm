@@ -78,6 +78,7 @@ type alias Model =
     , manualTabs : Tabs.State Choice
     , overflowTabs : Tabs.State Int
     , verticalTabs : Tabs.State Section
+    , formTabs : Tabs.State Section
     }
 
 
@@ -94,6 +95,7 @@ init =
     , manualTabs = Tabs.init "nav-manual-tabs" First
     , overflowTabs = Tabs.init "nav-overflow-tabs" 1
     , verticalTabs = Tabs.init "nav-vertical-tabs" Overview
+    , formTabs = Tabs.init "nav-form-tabs" Overview
     }
 
 
@@ -112,6 +114,8 @@ type Msg
     | ManualTabsMsg (Tabs.Msg Choice)
     | OverflowTabsMsg (Tabs.Msg Int)
     | VerticalTabsMsg (Tabs.Msg Section)
+    | FormTabsMsg (Tabs.Msg Section)
+    | GoToTab Int
     | Action String
 
 
@@ -157,6 +161,17 @@ update msg model =
         VerticalTabsMsg inner ->
             Tabs.update inner model.verticalTabs
                 |> Tuple.mapBoth (\state -> { model | verticalTabs = state }) (Cmd.map VerticalTabsMsg)
+
+        FormTabsMsg inner ->
+            Tabs.update inner model.formTabs
+                |> Tuple.mapBoth (\state -> { model | formTabs = state }) (Cmd.map FormTabsMsg)
+
+        GoToTab n ->
+            let
+                tabs =
+                    Tabs.setActive n model.overflowTabs
+            in
+            ( { model | overflowTabs = tabs }, Cmd.map OverflowTabsMsg (Tabs.reveal tabs) )
 
         Action name ->
             ( { model | lastAction = Just name }, Cmd.none )
@@ -619,6 +634,36 @@ tabsSection playground locale model =
             )
         , Doc.configuredExample playground
             [ "Tabs" ]
+            { title = "A badge on a tab"
+            , description = Just "withBadge puts a badge after the label (and the count), such as an error marker on a tab of a form. The badge text is part of the tab's accessible name, and it must not be a button or a link."
+            , code = Just "Tabs.tab Delivery \"Delivery\"\n    |> Tabs.withBadge (Badge.view [ Badge.tone Danger ] \"2 errors\")"
+            }
+            (Tabs.view FormTabsMsg
+                (Options.klarTabs playground
+                    (List.concat
+                        [ Config.keep playground "Tabs" "ariaLabel" (Tabs.ariaLabel "Order form")
+                        , Config.keep playground "Tabs" "settings" (Tabs.settings (Settings.withLocale locale Settings.default))
+                        , Config.keep playground
+                            "Tabs"
+                            "tabs"
+                            (Tabs.tabs
+                                [ Tabs.tab Overview "General" |> Tabs.withPanel (\_ -> Text.paragraph "The name, the customer and the warehouse of the order.")
+                                , Tabs.tab Documents "Delivery"
+                                    |> Tabs.withBadge (Badge.view [ Badge.tone Danger ] "2 errors")
+                                    |> Tabs.withPanel (\_ -> Text.paragraph "The address and the delivery date need attention.")
+                                , Tabs.tab Notes "Notes"
+                                    |> Tabs.withCount 3
+                                    |> Tabs.withBadge (Badge.view [ Badge.tone Warning ] "Draft")
+                                    |> Tabs.withPanel (\_ -> Text.paragraph "A count and a badge can sit on the same tab.")
+                                ]
+                            )
+                        ]
+                    )
+                )
+                model.formTabs
+            )
+        , Doc.configuredExample playground
+            [ "Tabs" ]
             { title = "Manual activation"
             , description = Just "Arrow Right and Left only move focus. Enter or Space selects the tab. Good when switching is expensive."
             , code = Just "Tabs.view TabsMsg [ Tabs.manual, Tabs.tabs tabs ] model.tabs"
@@ -645,11 +690,12 @@ tabsSection playground locale model =
         , Doc.configuredExample playground
             [ "Tabs" ]
             { title = "Many tabs in a narrow space"
-            , description = Just "The tab list scrolls sideways when there is no room. Focus on a tab outside the picture scrolls it into view."
-            , code = Nothing
+            , description = Just "The tab list scrolls sideways when there is no room. Focus on a tab outside the picture scrolls it into view. When something outside the strip chooses the tab, call reveal after setActive: the button below does so for tab 12."
+            , code = Just "GoToTab n ->\n    let\n        tabs =\n            Tabs.setActive n model.tabs\n    in\n    ( { model | tabs = tabs }, Cmd.map TabsMsg (Tabs.reveal tabs) )"
             }
             (Layout.container (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "maxWidth" (Layout.maxWidth 460), Config.keep playground "Layout" "alignStart" Layout.alignStart ]))
-                [ Tabs.view OverflowTabsMsg
+                [ Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "onClick" (Button.onClick (GoToTab 12)) ])) "Go to tab 12"
+                , Tabs.view OverflowTabsMsg
                     (Options.klarTabs playground
                         (List.concat
                             [ Config.keep playground "Tabs" "ariaLabel" (Tabs.ariaLabel "Many tabs")
@@ -659,7 +705,7 @@ tabsSection playground locale model =
                                 (Tabs.tabs
                                     (List.map
                                         (\n -> Tabs.tab n ("Tab number " ++ String.fromInt n))
-                                        (List.range 1 10)
+                                        (List.range 1 12)
                                     )
                                 )
                             ]

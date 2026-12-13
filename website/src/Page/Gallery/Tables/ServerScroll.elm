@@ -334,7 +334,7 @@ view playground locale model =
         [ Doc.configuredExample playground
             [ "Table" ]
             { title = "Audit events"
-            , description = Just "1,000,000 events. Drag the scroll bar far down, search for “denied export” or sort by time. Reload asks for every block again. The states, per block: loading is the skeleton rows until the block arrives (Reload, or scroll far); failed is a row with Try again (every seventh block once, or all of them with “The server is down”); empty is a search with no match (try “zzzz”); data is the rows. There is no refreshing or old state: Table.Blocks has no Remote, and Reload drops the rows to skeleton rows."
+            , description = Just "1,000,000 events. Drag the scroll bar far down, search for “denied export” or sort by time. Reload asks for every block again. The states, per block: loading is the skeleton rows until the block arrives (Reload, or scroll far); failed is a row with Try again (every seventh block once, or all of them with “The server is down”); empty is a search with no match (try “zzzz”); data is the rows. Refreshing is Reload: the rows stay, dimmed, until their answers come; old is a Reload that fails, which keeps the rows with Try again."
             , code = Just serverScrollCode
             }
             (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
@@ -434,7 +434,7 @@ Retry ->
     Table.blockRequests model.table (Table.retryBlocks model.rows)
 
 Reload ->
-    Table.blockRequests model.table (Table.resetBlocks model.rows)
+    Table.blockRequests model.table (Table.refreshBlocks model.rows)
 
 -- in view:
 Table.view TableMsg

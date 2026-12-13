@@ -193,7 +193,7 @@ view playground _ locale model =
         "Choose files, inspect validation and control every transfer. The example simulates transport; no file is read or sent."
         [ Doc.configuredExample playground
             [ "UploadQueue" ]
-            { title = "Validated staging and exact byte progress", description = Just "Advance the simulation once to send remaining bytes, and again to acknowledge completion. The nearly finished sample never rounds into a false completion.", code = Nothing }
+            { title = "Validated staging and exact byte progress", description = Just "Advance the simulation once to send remaining bytes, and again to acknowledge completion. The nearly finished sample never rounds into a false completion. While transfers with known sizes are in progress, an aggregate progress bar above the list shows the bytes sent of the bytes in total.", code = Nothing }
             (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 4) ]))
                 [ Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2), Config.keep playground "Layout" "wrap" Layout.wrap ]))
                     [ Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "onClick" (Button.onClick Advance) ])) "Advance simulation"
