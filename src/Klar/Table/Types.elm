@@ -252,6 +252,9 @@ type FilterKind
 type Footer row
     = FooterSum
     | FooterAverage
+    | FooterCount
+    | FooterMin
+    | FooterMax
     | FooterCustom (List row -> String)
 
 

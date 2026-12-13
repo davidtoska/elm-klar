@@ -14,7 +14,7 @@ import Klar.Settings as Settings
 import Klar.Spinner as Spinner
 import Klar.Table.ColumnLogic exposing (hasFooter)
 import Klar.Table.Layout exposing (dataCellClasses, gridPart, isFiltered, pinStyle, systemCells)
-import Klar.Table.Numeric exposing (formatNumber, moneyTotals)
+import Klar.Table.Numeric exposing (formatNumber, moneyExtremes, moneyTotals)
 import Klar.Table.State exposing (page, pageSize)
 import Klar.Table.Types exposing (ColumnConfig, Ctx, DataStatus(..), Footer(..), Msg(..))
 import Klar.Theme as Theme
@@ -98,6 +98,23 @@ footerContent ctx matched index col =
                             |> List.map (\group -> Maybe.withDefault "–" (Maybe.map (Money.toString ctx.loc) (Maybe.andThen (toValue group.count) group.total)))
                             |> String.join " · "
                         )
+
+        -- the smallest or largest amount of each currency, compared exactly
+        moneyExtreme name wanted toMoney =
+            case moneyExtremes wanted toMoney (matched ()) of
+                [] ->
+                    aggregate name "–"
+
+                amounts ->
+                    aggregate name (amounts |> List.map (Money.toString ctx.loc) |> String.join " · ")
+
+        numberExtreme name pick =
+            case pick (numbers ()) of
+                Just value ->
+                    aggregate name (formatNumber ctx.loc col.decimals value)
+
+                Nothing ->
+                    aggregate name "–"
     in
     case ( col.footer, col.money ) of
         ( Just FooterSum, Just toMoney ) ->
@@ -119,6 +136,35 @@ footerContent ctx matched index col =
 
             else
                 aggregate t.average (Format.decimal ctx.loc (max 1 col.decimals) (kept.sum / toFloat kept.count))
+
+        ( Just FooterCount, _ ) ->
+            let
+                count =
+                    case ( col.money, col.number ) of
+                        ( Just _, _ ) ->
+                            List.length (matched ())
+
+                        ( Nothing, Just _ ) ->
+                            List.length (numbers ())
+
+                        ( Nothing, Nothing ) ->
+                            matched ()
+                                |> List.filter (\row -> col.value ctx.loc row /= "")
+                                |> List.length
+            in
+            aggregate t.count (Format.int ctx.loc count)
+
+        ( Just FooterMin, Just toMoney ) ->
+            moneyExtreme t.min LT toMoney
+
+        ( Just FooterMax, Just toMoney ) ->
+            moneyExtreme t.max GT toMoney
+
+        ( Just FooterMin, Nothing ) ->
+            numberExtreme t.min List.minimum
+
+        ( Just FooterMax, Nothing ) ->
+            numberExtreme t.max List.maximum
 
         ( Just (FooterCustom summarize), _ ) ->
             [ Html.text (summarize (matched ())) ]

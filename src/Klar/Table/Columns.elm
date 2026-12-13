@@ -436,3 +436,24 @@ footerSum =
 footerAverage : ColumnAttribute row msg
 footerAverage =
     ColumnAttribute (\config -> { config | footer = Just FooterAverage })
+
+
+{-| The number of rows that have a value in this column, as in "Count 42".
+-}
+footerCount : ColumnAttribute row msg
+footerCount =
+    ColumnAttribute (\config -> { config | footer = Just FooterCount })
+
+
+{-| The smallest value of a number or money column in the footer.
+-}
+footerMin : ColumnAttribute row msg
+footerMin =
+    ColumnAttribute (\config -> { config | footer = Just FooterMin })
+
+
+{-| The largest value of a number or money column in the footer.
+-}
+footerMax : ColumnAttribute row msg
+footerMax =
+    ColumnAttribute (\config -> { config | footer = Just FooterMax })

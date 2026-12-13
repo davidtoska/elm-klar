@@ -227,6 +227,9 @@ filterRange : ColumnAttribute row msg
 footer : (List row -> String) -> ColumnAttribute row msg
 footerSum : ColumnAttribute row msg
 footerAverage : ColumnAttribute row msg
+footerCount : ColumnAttribute row msg
+footerMin : ColumnAttribute row msg
+footerMax : ColumnAttribute row msg
 ```
 
 ## Documentation
@@ -2411,3 +2414,34 @@ The average of a number column in the footer, as in "Avg 51.2". It is written
 with the decimals of the column (one at least, so an average of whole numbers is
 not rounded to a whole number): cents stay cents in a money column. It averages
 the same rows as `footer`; a dash is shown when there is nothing to average.
+
+### `footerCount`
+
+```elm
+footerCount : ColumnAttribute row msg
+```
+
+The number of rows that have a value in this column, as in "Count 42". In a
+number or money column that is the rows with a number or an amount, in a text
+column the rows whose text is not empty. It counts the same rows as `footer`.
+
+### `footerMin`
+
+```elm
+footerMin : ColumnAttribute row msg
+```
+
+The smallest value of a number or money column in the footer, as in "Min 3".
+A money column shows the smallest amount of each currency, compared exactly as
+`Money` and not as `Float`, as `EUR 1.00 · NOK 5.00`. It uses the same rows as
+`footer`. It applies to number and money columns only: a text column shows a dash.
+
+### `footerMax`
+
+```elm
+footerMax : ColumnAttribute row msg
+```
+
+The largest value of a number or money column in the footer, as in "Max 90".
+It works like `footerMin`: exact per currency for money, and a dash in a text
+column.

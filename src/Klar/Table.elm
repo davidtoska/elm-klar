@@ -18,7 +18,7 @@ module Klar.Table exposing
     , sortText, sortNumber, sortMaybeNumber, sortDate, sortWith, unsortable
     , notSearchable, includeInSearch, exportAs, notExported
     , filterText, filterSelect, filterOptions, filterValue, filterRange
-    , footer, footerSum, footerAverage
+    , footer, footerSum, footerAverage, footerCount, footerMin, footerMax
     )
 
 {-| A data table for records: search, column filters, sorting, selection with
@@ -516,7 +516,7 @@ rows" at the top).
 
 # Column footers
 
-@docs footer, footerSum, footerAverage
+@docs footer, footerSum, footerAverage, footerCount, footerMin, footerMax
 
 -}
 
@@ -1646,6 +1646,34 @@ the same rows as `footer`; a dash is shown when there is nothing to average.
 footerAverage : ColumnAttribute row msg
 footerAverage =
     fromCoreColumnAttribute Columns.footerAverage
+
+
+{-| The number of rows that have a value in this column, as in "Count 42". In a
+number or money column that is the rows with a number or an amount, in a text
+column the rows whose text is not empty. It counts the same rows as `footer`.
+-}
+footerCount : ColumnAttribute row msg
+footerCount =
+    fromCoreColumnAttribute Columns.footerCount
+
+
+{-| The smallest value of a number or money column in the footer, as in "Min 3".
+A money column shows the smallest amount of each currency, compared exactly as
+`Money` and not as `Float`, as `EUR 1.00 · NOK 5.00`. It uses the same rows as
+`footer`. It applies to number and money columns only: a text column shows a dash.
+-}
+footerMin : ColumnAttribute row msg
+footerMin =
+    fromCoreColumnAttribute Columns.footerMin
+
+
+{-| The largest value of a number or money column in the footer, as in "Max 90".
+It works like `footerMin`: exact per currency for money, and a dash in a text
+column.
+-}
+footerMax : ColumnAttribute row msg
+footerMax =
+    fromCoreColumnAttribute Columns.footerMax
 
 
 {-| A setting of the table as a whole (`columns`, `remote`, `searchable` ...). Make

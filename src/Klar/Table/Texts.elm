@@ -81,6 +81,9 @@ type alias Texts =
     , total : String
     , sum : String
     , average : String
+    , count : String
+    , min : String
+    , max : String
     , summary : Int -> Int -> Int -> String
     , noRows : String
     , sortedBy : String -> Bool -> String
@@ -230,6 +233,9 @@ texts loc =
             , total = "Totalt"
             , sum = "Sum"
             , average = "Snitt"
+            , count = "Antall"
+            , min = "Min"
+            , max = "Maks"
             , summary = \first last count -> "Viser " ++ n first ++ "–" ++ n last ++ " av " ++ n count ++ " rader."
             , noRows = "Ingen rader."
             , sortedBy =
@@ -372,6 +378,9 @@ texts loc =
             , total = "Total"
             , sum = "Sum"
             , average = "Avg"
+            , count = "Count"
+            , min = "Min"
+            , max = "Max"
             , summary = \first last count -> "Showing " ++ n first ++ "–" ++ n last ++ " of " ++ n count ++ " rows."
             , noRows = "No rows."
             , sortedBy =

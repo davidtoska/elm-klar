@@ -48,6 +48,35 @@ moneyTotals toMoney someRows =
         |> Dict.values
 
 
+{-| The smallest (`LT`) or largest (`GT`) amount of each currency, in the order of
+the currency codes. The amounts of one currency are compared as `Money`, exactly.
+-}
+moneyExtremes : Order -> (row -> Money) -> List row -> List Money
+moneyExtremes wanted toMoney someRows =
+    let
+        keep row found =
+            let
+                amount =
+                    toMoney row
+
+                code =
+                    Money.currencyCode (Money.currencyOf amount)
+            in
+            case Dict.get code found of
+                Just best ->
+                    if Money.compare amount best == wanted then
+                        Dict.insert code amount found
+
+                    else
+                        found
+
+                Nothing ->
+                    Dict.insert code amount found
+    in
+    List.foldl keep Dict.empty someRows
+        |> Dict.values
+
+
 {-| A number with the locale's decimal separator and no thousands separator,
 which spreadsheets read as a number.
 -}
