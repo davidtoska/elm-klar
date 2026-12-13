@@ -4,6 +4,8 @@ module Klar.MarkdownEditor exposing
     , Attribute, label, labelHidden, hint, error, errorMaybe, required, optionalText
     , rows, placeholder, maxLength, disabled, readOnly, onFocus, onBlur
     , tabbed, sideBySide, preview, syntaxHelp, settings
+    , toolbar, Tool, bold, italic, code, link, heading, quote, bulletList, numberedList, taskList, separator
+    , wrapTool, insertTool
     )
 
 {-| A text area for Markdown with a toolbar and a live preview: the editor of a
@@ -59,11 +61,13 @@ is as wide as its content (a flex item without a width, an inline block, a table
 cell) it falls back to a minimum of 16em. Give such a place a width.
 
 **The toolbar** has bold, italic, code, link, heading, quote, bullet list, numbered
-list and task list. They act on the selection, or on the lines it touches, and give
+list and task list, unless you choose the tools with `toolbar` (see
+[the toolbar](#toolbar)). They act on the selection, or on the lines it touches, and give
 the selection back: the text that was selected stays selected, so a button pressed
 twice undoes itself. Bold, italic and link also have the keyboard shortcuts
 `Ctrl B`, `Ctrl I` and `Ctrl K` (`Cmd` on a Mac), on every keyboard layout (on one
-that does not write Latin letters the physical key counts). Those, and `Ctrl Z`, `Ctrl Y` and
+that does not write Latin letters the physical key counts), while their tool is in the
+toolbar. Those, and `Ctrl Z`, `Ctrl Y` and
 `Ctrl Shift Z` while the text is exactly what the last button left (see below), are
 the only keys the text area takes over; every other key is the browser's. A key the
 text area takes over goes no further: when the application has a shortcut of its own on
@@ -125,6 +129,34 @@ in English and Norwegian Bokmål (`settings`).
 # Layout and preview
 
 @docs tabbed, sideBySide, preview, syntaxHelp, settings
+
+
+# Toolbar
+
+The toolbar is yours to choose: which tools, in what order, and where the separators
+go. Without `toolbar` the editor has all the built-in tools (`toolbar` lists them).
+An editor for the messages of an order, with two tools of the application:
+
+    MarkdownEditor.toolbar
+        [ MarkdownEditor.bold
+        , MarkdownEditor.italic
+        , MarkdownEditor.link
+        , MarkdownEditor.separator
+        , MarkdownEditor.bulletList
+        , MarkdownEditor.separator
+        , MarkdownEditor.insertTool { label = "Customer name", icon = Icon.user, text = "{{customer.name}}" }
+        , MarkdownEditor.wrapTool { label = "Placeholder", icon = Icon.braces, before = "{{", after = "}}" }
+        ]
+
+A tool of your own is data, not a function: `wrapTool` puts two strings around the
+selection (and takes them off again, as bold does), `insertTool` puts a text in place
+of the selection. Both are undone with `Ctrl Z` like the built-in tools. Every tool is
+an icon button with a name for screen readers and a tooltip: the built-in tools name
+themselves in the language of `settings`, yours bring their `label`. The buttons are
+reached with Tab, one after the other, as in [Klar.Toolbar](Klar-Toolbar).
+
+@docs toolbar, Tool, bold, italic, code, link, heading, quote, bulletList, numberedList, taskList, separator
+@docs wrapTool, insertTool
 
 -}
 
@@ -247,7 +279,7 @@ setValue : String -> State -> State
 setValue text (State state) =
     let
         normal =
-            text |> String.replace "\u{000D}\n" "\n" |> String.replace "\u{000D}" "\n"
+            lineBreaks text
     in
     State
         { state
@@ -492,6 +524,7 @@ type alias Config msg =
     , layout : Layout
     , preview : List (Markdown.Attribute msg)
     , syntaxHelp : Bool
+    , tools : List Tool
     , locale : Locale
     }
 
@@ -510,6 +543,7 @@ configure attributes =
         , layout = ResponsiveLayout
         , preview = []
         , syntaxHelp = False
+        , tools = defaultTools
         , locale = Locale.default
         }
         attributes
@@ -691,6 +725,190 @@ settings given =
 
 
 
+-- THE TOOLS
+
+
+{-| A button of the toolbar, or a `separator` between groups of them. Make them with
+the functions below and give a list to `toolbar`. The set of built-in tools may grow.
+-}
+type Tool
+    = ActionTool Action
+    | CustomTool { label : String, icon : Icon, action : Action }
+    | SeparatorTool
+
+
+{-| The tools of the toolbar, in this order. A `separator` starts a new group; one at
+the start or the end, or two in a row, draw nothing. `toolbar []` leaves the toolbar
+out: on a narrow editor the tabs "Write" and "Preview" are still there, on a wide one
+the bar goes away. A built-in tool with a keyboard shortcut (`bold`, `italic`, `link`)
+has its shortcut only while it is in the toolbar, so the keys of an editor without
+bold are the browser's. Default: all the built-in tools, as
+
+    MarkdownEditor.toolbar
+        [ MarkdownEditor.bold
+        , MarkdownEditor.italic
+        , MarkdownEditor.code
+        , MarkdownEditor.link
+        , MarkdownEditor.separator
+        , MarkdownEditor.heading
+        , MarkdownEditor.quote
+        , MarkdownEditor.separator
+        , MarkdownEditor.bulletList
+        , MarkdownEditor.numberedList
+        , MarkdownEditor.taskList
+        ]
+
+-}
+toolbar : List Tool -> Attribute msg
+toolbar tools =
+    Attribute (\config -> { config | tools = tools })
+
+
+defaultTools : List Tool
+defaultTools =
+    [ bold, italic, code, link, separator, heading, quote, separator, bulletList, numberedList, taskList ]
+
+
+{-| Bold, `**text**`, also with `Ctrl B` (`Cmd B` on a Mac). Pressed again on the
+bold text, it takes the marks off.
+-}
+bold : Tool
+bold =
+    ActionTool Bold
+
+
+{-| Italic, `*text*`, also with `Ctrl I` (`Cmd I`). A toggle, like `bold`.
+-}
+italic : Tool
+italic =
+    ActionTool Italic
+
+
+{-| Code in a line, `` `text` ``. A toggle, like `bold`.
+-}
+code : Tool
+code =
+    ActionTool Code
+
+
+{-| A link, `[text](https://)`, also with `Ctrl K` (`Cmd K`). The selected words
+become the words of the link and the address is selected, to be typed over; a
+selected address becomes the address. On a whole link that is selected it takes the
+link out and leaves its words.
+-}
+link : Tool
+link =
+    ActionTool Link
+
+
+{-| A heading on the lines of the selection: `##`, then `###`, `####` and none again.
+-}
+heading : Tool
+heading =
+    ActionTool Heading
+
+
+{-| A quote, `>` in front of the lines of the selection. A toggle.
+-}
+quote : Tool
+quote =
+    ActionTool Quote
+
+
+{-| A bulleted list, `-` in front of the lines of the selection. A toggle; it takes
+the place of another kind of list marker.
+-}
+bulletList : Tool
+bulletList =
+    ActionTool BulletList
+
+
+{-| A numbered list, `1.`, `2.` ... in front of the lines of the selection. A toggle.
+-}
+numberedList : Tool
+numberedList =
+    ActionTool NumberedList
+
+
+{-| A task list, `- [ ]` in front of the lines of the selection. A toggle.
+-}
+taskList : Tool
+taskList =
+    ActionTool TaskList
+
+
+{-| A line between two groups of tools.
+-}
+separator : Tool
+separator =
+    SeparatorTool
+
+
+{-| A tool of your own that puts `before` and `after` around the selection: a template
+variable, a shortcode, a mark of a Markdown dialect the built-in tools do not know.
+Pressed again on the same text, it takes them off, as `bold` does; at a caret it puts
+in the empty pair with the caret between. Unlike `bold` the pair goes around the whole
+selection, also over several lines. With one side empty (`before = "@", after = ""`)
+it is a toggle only for a mark inside the selection: an `@` the user typed in front of
+the caret is left alone, and a new one goes in.
+
+The `label` is required: it is the name of the button for screen readers and its
+tooltip, in the language of the page. An empty label is replaced by the marks
+(`{{…}}`), so the button is never without a name, but that name says little.
+
+    MarkdownEditor.wrapTool { label = "Placeholder", icon = Icon.braces, before = "{{", after = "}}" }
+
+-}
+wrapTool : { label : String, icon : Icon, before : String, after : String } -> Tool
+wrapTool given =
+    CustomTool
+        { label = labelOr (given.before ++ "…" ++ given.after) given.label
+        , icon = given.icon
+        , action = Wrap (lineBreaks given.before) (lineBreaks given.after)
+        }
+
+
+{-| A tool of your own that puts a text in place of the selection, as pasting it
+would, with the caret after it: a template variable, a signature, a block to fill in.
+The `label` is required: it is the name of the button for screen readers and its
+tooltip. An empty label is replaced by the text (its first 40 characters), so the
+button is never without a name.
+
+    MarkdownEditor.insertTool { label = "Order number", icon = Icon.hash, text = "{{order.number}}" }
+
+-}
+insertTool : { label : String, icon : Icon, text : String } -> Tool
+insertTool given =
+    CustomTool
+        { label = labelOr (String.left 40 given.text) given.label
+        , icon = given.icon
+        , action = Insert (lineBreaks given.text)
+        }
+
+
+{-| The label of a tool of the application, or, when it has none, what the tool writes:
+an icon button with no name is a button a screen reader cannot tell about.
+-}
+labelOr : String -> String -> String
+labelOr fallback given =
+    if String.trim given /= "" then
+        given
+
+    else if String.trim fallback /= "" then
+        String.trim fallback
+
+    else
+        "…"
+
+
+{-| Line breaks as a text area has them (see `setValue`).
+-}
+lineBreaks : String -> String
+lineBreaks text =
+    text |> String.replace "\u{000D}\n" "\n" |> String.replace "\u{000D}" "\n"
+
+
+
 -- TEXTS
 
 
@@ -808,6 +1026,12 @@ view toMsg attributes (State state) =
         inactive =
             config.disabled || config.readOnly
 
+        groups =
+            toolGroups config.tools
+
+        hasToolbar =
+            not (List.isEmpty groups)
+
         box =
             Html.div
                 [ Internal.cls
@@ -841,6 +1065,11 @@ view toMsg attributes (State state) =
 
                       else
                         ""
+                    , if hasToolbar then
+                        ""
+
+                      else
+                        "klar-mdeditor--no-toolbar"
                     ]
                 , Internal.styleVars [ ( "--klar-mdeditor-rows", String.fromInt config.rows ) ]
                 ]
@@ -853,7 +1082,11 @@ view toMsg attributes (State state) =
                             ]
                             state.tabs
                         ]
-                    , Html.div [ Internal.cls [ "klar-mdeditor__toolbar" ] ] [ viewToolbar toMsg words state.id inactive ]
+                    , if hasToolbar then
+                        Html.div [ Internal.cls [ "klar-mdeditor__toolbar" ] ] [ viewToolbar toMsg words state.id inactive groups ]
+
+                      else
+                        Html.text ""
                     ]
                 , Html.div [ Internal.cls [ "klar-mdeditor__panes" ] ]
                     [ Html.div [ Internal.cls [ "klar-mdeditor__pane", "klar-mdeditor__pane--write" ] ]
@@ -975,7 +1208,7 @@ viewControl toMsg config words field state =
                     -- the shortcut of the application on the same keys (Ctrl K opens a command
                     -- palette) does not fire as well
                     (Event.custom "keydown"
-                        (shortcutDecoder toMsg placeholders canUndo canRedo
+                        (shortcutDecoder toMsg placeholders (shortcutsOf config.tools) canUndo canRedo
                             |> Decode.map (\( message, _ ) -> { message = message, stopPropagation = True, preventDefault = True })
                         )
                     )
@@ -1031,14 +1264,23 @@ readingDecoder =
         )
 
 
-{-| Ctrl or Cmd with B, I or K are bold, italic and link; Z and Y undo and redo the
-last changes of the buttons while that is what the text is. Any other key is left to
+{-| Ctrl or Cmd with B, I or K are bold, italic and link, while that tool is in the
+toolbar (`shortcuts`); Z and Y undo and redo the last changes of the buttons while that
+is what the text is. Any other key is left to
 the browser: the handler fails, so the default is not prevented. A key that is handled
 is not passed on either (see the call): an application that has Ctrl K for something of
 its own gets the link of the editor while the cursor is in the text.
 -}
-shortcutDecoder : (Msg -> msg) -> Edit.Placeholders -> Bool -> Bool -> Decoder ( msg, Bool )
-shortcutDecoder toMsg placeholders canUndo canRedo =
+shortcutDecoder : (Msg -> msg) -> Edit.Placeholders -> List Action -> Bool -> Bool -> Decoder ( msg, Bool )
+shortcutDecoder toMsg placeholders shortcuts canUndo canRedo =
+    let
+        formattingIf action =
+            if List.member action shortcuts then
+                formatting toMsg placeholders action
+
+            else
+                Decode.fail "the tool is not in the toolbar"
+    in
     Decode.map5
         (\key ctrl meta shift alt -> { key = key, modifier = ctrl || meta, shift = shift, alt = alt })
         (Decode.map2 shortcutLetter
@@ -1060,13 +1302,13 @@ shortcutDecoder toMsg placeholders canUndo canRedo =
                             else
                                 case ( event.key, event.shift ) of
                                     ( "b", False ) ->
-                                        formatting toMsg placeholders Bold
+                                        formattingIf Bold
 
                                     ( "i", False ) ->
-                                        formatting toMsg placeholders Italic
+                                        formattingIf Italic
 
                                     ( "k", False ) ->
-                                        formatting toMsg placeholders Link
+                                        formattingIf Link
 
                                     ( "z", False ) ->
                                         if canUndo then
@@ -1100,7 +1342,7 @@ letters (Russian, Greek) Ctrl B gives the key "и", so the physical key (`code`,
 is read instead, and the shortcuts work on every layout.
 -}
 shortcutLetter : String -> String -> String
-shortcutLetter key code =
+shortcutLetter key physical =
     let
         lower =
             String.toLower key
@@ -1108,8 +1350,8 @@ shortcutLetter key code =
     if String.length lower == 1 && String.all (\c -> c >= 'a' && c <= 'z') lower then
         lower
 
-    else if String.startsWith "Key" code && String.length code == 4 then
-        String.toLower (String.dropLeft 3 code)
+    else if String.startsWith "Key" physical && String.length physical == 4 then
+        String.toLower (String.dropLeft 3 physical)
 
     else
         lower
@@ -1124,8 +1366,56 @@ formatting toMsg placeholders action =
 -- THE TOOLBAR
 
 
-viewToolbar : (Msg -> msg) -> Texts -> String -> Bool -> Html msg
-viewToolbar toMsg words id inactive =
+{-| The tools in groups: a separator ends a group, and a group with no tool in it
+(a separator at an end, two in a row) is left out.
+-}
+toolGroups : List Tool -> List (List Tool)
+toolGroups tools =
+    let
+        close current groups =
+            if List.isEmpty current then
+                groups
+
+            else
+                List.reverse current :: groups
+    in
+    tools
+        |> List.foldl
+            (\tool ( current, groups ) ->
+                case tool of
+                    SeparatorTool ->
+                        ( [], close current groups )
+
+                    _ ->
+                        ( tool :: current, groups )
+            )
+            ( [], [] )
+        |> (\( current, groups ) -> close current groups)
+        |> List.reverse
+
+
+{-| The built-in tools whose keyboard shortcut is on: those in the toolbar.
+-}
+shortcutsOf : List Tool -> List Action
+shortcutsOf tools =
+    List.filterMap
+        (\tool ->
+            case tool of
+                ActionTool action ->
+                    if shortcutKeys action /= "" then
+                        Just action
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+        )
+        tools
+
+
+viewToolbar : (Msg -> msg) -> Texts -> String -> Bool -> List (List Tool) -> Html msg
+viewToolbar toMsg words id inactive groups =
     let
         button action icon name shortcut =
             Button.iconOnly
@@ -1150,26 +1440,67 @@ viewToolbar toMsg words id inactive =
                 ]
                 icon
                 name
+
+        viewTool tool =
+            case tool of
+                ActionTool action ->
+                    let
+                        look =
+                            builtIn words action
+                    in
+                    button action look.icon look.name look.shortcut
+
+                CustomTool custom ->
+                    button custom.action custom.icon custom.label Nothing
+
+                SeparatorTool ->
+                    Html.text ""
     in
     Toolbar.view [ Toolbar.ariaLabel words.formatting, Toolbar.small, Toolbar.plain ]
-        [ Toolbar.group
-            [ button Bold Icon.bold words.bold (Just "B")
-            , button Italic Icon.italic words.italic (Just "I")
-            , button Code Icon.code words.code Nothing
-            , button Link Icon.link words.link (Just "K")
-            ]
-        , Toolbar.separator
-        , Toolbar.group
-            [ button Heading Icon.heading words.heading Nothing
-            , button Quote EditorIcon.quote words.quote Nothing
-            ]
-        , Toolbar.separator
-        , Toolbar.group
-            [ button BulletList Icon.list words.bullets Nothing
-            , button NumberedList Icon.listOrdered words.numbers Nothing
-            , button TaskList EditorIcon.listTodo words.tasks Nothing
-            ]
-        ]
+        (groups
+            |> List.map (\group -> Toolbar.group (List.map viewTool group))
+            |> List.intersperse Toolbar.separator
+        )
+
+
+{-| The icon, the name and the shortcut letter of a built-in tool.
+-}
+builtIn : Texts -> Action -> { icon : Icon, name : String, shortcut : Maybe String }
+builtIn words action =
+    case action of
+        Bold ->
+            { icon = Icon.bold, name = words.bold, shortcut = Just "B" }
+
+        Italic ->
+            { icon = Icon.italic, name = words.italic, shortcut = Just "I" }
+
+        Code ->
+            { icon = Icon.code, name = words.code, shortcut = Nothing }
+
+        Link ->
+            { icon = Icon.link, name = words.link, shortcut = Just "K" }
+
+        Heading ->
+            { icon = Icon.heading, name = words.heading, shortcut = Nothing }
+
+        Quote ->
+            { icon = EditorIcon.quote, name = words.quote, shortcut = Nothing }
+
+        BulletList ->
+            { icon = Icon.list, name = words.bullets, shortcut = Nothing }
+
+        NumberedList ->
+            { icon = Icon.listOrdered, name = words.numbers, shortcut = Nothing }
+
+        TaskList ->
+            { icon = EditorIcon.listTodo, name = words.tasks, shortcut = Nothing }
+
+        Wrap _ _ ->
+            -- only a tool of the application wraps; it brings its own look
+            { icon = Icon.braces, name = "", shortcut = Nothing }
+
+        Insert _ ->
+            { icon = Icon.braces, name = "", shortcut = Nothing }
 
 
 shortcutKeys : Action -> String
