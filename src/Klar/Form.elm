@@ -6,7 +6,7 @@ module Klar.Form exposing
     , problems, hasProblems, outside, problem, problemInRow, rejected, reveal, focus, domId, goToProblem
     , currentStep, attempted, advance, back, goTo
     , edit, left, problemText
-    , bind, textInput, textArea, markdownEditor, numberInput, select, multiSelect, radio, segmented, slider, switch, checkbox, datePicker, dateRangePicker, moneyInput, maskedInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, stepper, stepBody, summary
+    , bind, textInput, textArea, markdownEditor, numberInput, select, multiSelect, radio, segmented, slider, switch, checkbox, datePicker, dateRangePicker, moneyInput, maskedInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, moveRowUp, moveRowDown, stepper, stepBody, summary
     )
 
 {-| A form as one value: the text and choices of every field, which fields the
@@ -286,7 +286,7 @@ at `RuleBuilder.focusId`), and they are then in the summary, the stepper marks a
 
 # Drawing the form
 
-@docs bind, textInput, textArea, markdownEditor, numberInput, select, multiSelect, radio, segmented, slider, switch, checkbox, datePicker, dateRangePicker, moneyInput, maskedInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, stepper, stepBody, summary
+@docs bind, textInput, textArea, markdownEditor, numberInput, select, multiSelect, radio, segmented, slider, switch, checkbox, datePicker, dateRangePicker, moneyInput, maskedInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, moveRowUp, moveRowDown, stepper, stepBody, summary
 
 -}
 
@@ -1107,7 +1107,12 @@ maskedInput =
 {-| The button that adds a row to a group, with the group's problem under it
 ("Add at least 1") when that is showing. The new row is added at the end and its
 first field gets the focus. The button's DOM id is the group's: it is where the
-summary and the focus after removing the last row lead.
+summary and the focus after removing the last row lead. At the limit of
+`Spec.atMost` the button is unavailable (it keeps its place and focus).
+
+It also carries the group's status line, out of sight: after each change a
+screen reader hears what happened ("Contact 3 added. Rows: 3."), so draw
+`addRow` for every group that changes, also when it is unavailable.
 
     Form.addRow v f.contacts [] "Add contact"
 
@@ -1125,6 +1130,36 @@ previous one, or the add button when no row is left.
 removeRow : View msg -> Field (Rows rowFields) -> Int -> List (Button.Attribute msg) -> Html msg
 removeRow =
     Core.removeRow
+
+
+{-| The button that moves the row at this position (counted from 0) one place up:
+an icon button named "Move contact 2 up". The row keeps its values and problems,
+the form is dirty, and the focus stays on the button, now at the row's new place.
+On the first row it is unavailable but keeps its place.
+
+    List.indexedMap
+        (\position row ->
+            FormLayout.row
+                [ Form.textInput v row.name []
+                , Form.moveRowUp v f.contacts position []
+                , Form.moveRowDown v f.contacts position []
+                , Form.removeRow v f.contacts position []
+                ]
+        )
+        (Form.rowFields f.contacts model.form)
+
+-}
+moveRowUp : View msg -> Field (Rows rowFields) -> Int -> List (Button.Attribute msg) -> Html msg
+moveRowUp view field =
+    Core.moveRow view field -1
+
+
+{-| The button that moves the row at this position one place down, as
+`moveRowUp`; unavailable on the last row.
+-}
+moveRowDown : View msg -> Field (Rows rowFields) -> Int -> List (Button.Attribute msg) -> Html msg
+moveRowDown view field =
+    Core.moveRow view field 1
 
 
 {-| The steps of the form as a stepper, with the step the form is on and a red

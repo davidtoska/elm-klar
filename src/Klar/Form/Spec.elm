@@ -1,7 +1,7 @@
 module Klar.Form.Spec exposing
     ( Builder, define, with, step, check, checkFields, shownWhen, requiredWhen, build
     , Spec, text, number, choice, choices, toggle, date, dateRange, money, masked, tags, files, conditions, rows
-    , required, atLeast, one, rule, rules, range, whole, minDate, maxDate, minMoney, maxMoney, hint, serverKey, withMessage
+    , required, atLeast, atMost, one, rule, rules, range, whole, minDate, maxDate, minMoney, maxMoney, hint, serverKey, withMessage
     )
 
 {-| The declaration of a form: its fields in order, each with a label and its
@@ -143,7 +143,7 @@ the DOM id.
 
 # Rules
 
-@docs required, atLeast, one, rule, rules, range, whole, minDate, maxDate, minMoney, maxMoney, hint, serverKey, withMessage
+@docs required, atLeast, atMost, one, rule, rules, range, whole, minDate, maxDate, minMoney, maxMoney, hint, serverKey, withMessage
 
 -}
 
@@ -563,6 +563,19 @@ how many. On a `rows` group it also starts the form with that many empty rows.
 atLeast : Int -> Spec c (List a) -> Spec c (List a)
 atLeast =
     Core.atLeast
+
+
+{-| A list with at most this many items; more is a problem that says the limit
+("No more than 5"). On a `rows` group the add button is unavailable at the limit,
+so the user cannot go past it; rows loaded with `fillRows` beyond it are kept
+and the problem shows.
+
+    Spec.rows { label = "Contacts", item = "Contact" } contact |> Spec.atMost 5
+
+-}
+atMost : Int -> Spec c (List a) -> Spec c (List a)
+atMost =
+    Core.atMost
 
 
 {-| At most one item: the output is `Maybe a` instead of a list.

@@ -100,7 +100,19 @@ type alias Data =
     , attempted : Set Int
     , submission : Submission.State
     , submitted : Maybe (Dict String Raw)
+    , rowNotes : Dict String RowNote
     }
+
+
+{-| The last change to the rows of a group, for its status line: the position (from
+
+1.  of the row that was added, removed or moved to.
+
+-}
+type RowNote
+    = RowAdded Int
+    | RowRemoved Int
+    | RowMoved Int
 
 
 type alias Outside =
@@ -131,6 +143,7 @@ type Msg
     | Toggled String Bool
     | AddRow String
     | RemoveRow String Int
+    | MoveRow String Int Int
     | GoStep Int
     | FocusField Int String
     | NoOp
@@ -234,6 +247,7 @@ type View msg
         , defs : Dict String Def
         , slots : Dict String Slot
         , byField : Dict String String
+        , rowNotes : Dict String RowNote
         , listed : List Listed
         , stepInfo : List { label : String, failed : Bool }
         , current : Int
@@ -309,6 +323,7 @@ type RowsPlan
     = RowsPlan
         { item : String
         , minimum : Int
+        , maximum : Maybe Int
         , defsAt : String -> List Def
         , conditionsAt : String -> List Condition
         , liveAt : String -> Locale -> Data -> List Found
@@ -1006,7 +1021,7 @@ rows names (Form sub) =
         , toRaw = \_ -> RRows []
         , fromData = \key data -> Rows (List.map (\id -> sub.fieldsAt (rowPrefix key id)) (rowIds key data))
         , limits = noLimits
-        , rows = Just (RowsPlan { item = names.item, minimum = 0, defsAt = sub.defsAt, conditionsAt = sub.conditionsAt, liveAt = sub.liveAt })
+        , rows = Just (RowsPlan { item = names.item, minimum = 0, maximum = Nothing, defsAt = sub.defsAt, conditionsAt = sub.conditionsAt, liveAt = sub.liveAt })
         , few = \locale n -> Locale.pick locale { nb = "Legg til minst " ++ String.fromInt n, en = "Add at least " ++ String.fromInt n }
         , read =
             \key locale data ->
@@ -1224,6 +1239,41 @@ atLeastWith n message (Spec spec) =
                         Err found ->
                             Err found
             , reword = Just (\replacement -> atLeastWith n replacement (Spec spec))
+        }
+
+
+{-| A list with at most this many items. More is a problem that says how many,
+and on a `rows` group the add button is unavailable at the limit.
+-}
+atMost : Int -> Spec c (List a) -> Spec c (List a)
+atMost n =
+    atMostWith n
+        (\locale ->
+            Locale.pick locale
+                { nb = "Ikke flere enn " ++ String.fromInt n
+                , en = "No more than " ++ String.fromInt n
+                }
+        )
+
+
+atMostWith : Int -> (Locale -> String) -> Spec c (List a) -> Spec c (List a)
+atMostWith n message (Spec spec) =
+    Spec
+        { spec
+            | rows = Maybe.map (\(RowsPlan plan) -> RowsPlan { plan | maximum = Just n }) spec.rows
+            , read =
+                \key locale data ->
+                    case spec.read key locale data of
+                        Ok list ->
+                            if List.length list > n then
+                                Err [ { field = key, target = key, label = spec.label, message = message locale } ]
+
+                            else
+                                Ok list
+
+                        Err found ->
+                            Err found
+            , reword = Just (\replacement -> atMostWith n replacement (Spec spec))
         }
 
 
@@ -1891,6 +1941,7 @@ init (Form form) =
         , attempted = Set.empty
         , submission = Submission.init form.prefix
         , submitted = Nothing
+        , rowNotes = Dict.empty
         }
 
 
@@ -2138,6 +2189,7 @@ revert (Form form) (State data) =
             , attempted = Set.empty
             , submission = Submission.reset data.submission
             , submitted = Nothing
+            , rowNotes = Dict.empty
         }
 
 
@@ -2424,6 +2476,9 @@ updateReady declared msg ((State data) as current) =
         RemoveRow key id ->
             removeRowFrom declared key id current
 
+        MoveRow key id delta ->
+            moveRowIn key id delta current
+
         GoStep index ->
             goToIndex declared index current
 
@@ -2510,14 +2565,21 @@ addRowTo declared key (State data) =
                 prefix =
                     rowPrefix key id
 
+                order =
+                    group.order ++ [ id ]
+
                 slots =
                     seed (plan.defsAt prefix)
                         |> Dict.union data.slots
-                        |> Dict.insert key (SRows { order = group.order ++ [ id ], next = id + 1 })
+                        |> Dict.insert key (SRows { order = order, next = id + 1 })
             in
-            ( State { data | slots = slots }
-            , focusOn (rowFirstKey (RowsPlan plan) prefix key)
-            )
+            if atLimit (RowsPlan plan) group.order then
+                ( State data, Cmd.none )
+
+            else
+                ( State { data | slots = slots, rowNotes = Dict.insert key (RowAdded (List.length order)) data.rowNotes }
+                , focusOn (rowFirstKey (RowsPlan plan) prefix key)
+                )
 
         _ ->
             ( State data, Cmd.none )
@@ -2535,7 +2597,7 @@ removeRowFrom declared key id (State data) =
                     List.filter (\other -> other /= id) group.order
 
                 position =
-                    List.length (List.filter (\other -> other < id) group.order)
+                    indexOf id group.order |> Maybe.withDefault 0
 
                 neighbour =
                     case List.drop position remaining of
@@ -2558,12 +2620,79 @@ removeRowFrom declared key id (State data) =
                             |> Dict.insert key (SRows { group | order = remaining })
                     , touched = Set.filter (not << under) data.touched
                     , server = Dict.filter (\k _ -> not (under k)) data.server
+                    , rowNotes = Dict.insert key (RowRemoved (position + 1)) data.rowNotes
                 }
             , focusOn target
             )
 
         _ ->
             ( State data, Cmd.none )
+
+
+{-| Moves a row one place up (`-1`) or down (`1`) in its group. Only the order
+changes: the row's values, problems and touched marks are keyed by its id and go
+with it. The focus goes back to the button that was pressed, which is drawn again
+at the row's new place.
+-}
+moveRowIn : String -> Int -> Int -> State step -> ( State step, Cmd Msg )
+moveRowIn key id delta (State data) =
+    case ( Dict.get key data.slots, indexOf id (rowIds key data) ) of
+        ( Just (SRows group), Just from ) ->
+            let
+                to =
+                    from + delta
+
+                without =
+                    List.filter (\other -> other /= id) group.order
+
+                order =
+                    List.take to without ++ id :: List.drop to without
+            in
+            if to < 0 || to >= List.length group.order then
+                ( State data, Cmd.none )
+
+            else
+                ( State
+                    { data
+                        | slots = Dict.insert key (SRows { group | order = order }) data.slots
+                        , rowNotes = Dict.insert key (RowMoved (to + 1)) data.rowNotes
+                        , submission = Submission.edited key data.submission
+                    }
+                , focusOn (moveButtonId key id delta)
+                )
+
+        _ ->
+            ( State data, Cmd.none )
+
+
+moveButtonId : String -> Int -> Int -> String
+moveButtonId key id delta =
+    rowPrefix key id
+        ++ (if delta < 0 then
+                "-up"
+
+            else
+                "-down"
+           )
+
+
+atLimit : RowsPlan -> List Int -> Bool
+atLimit (RowsPlan plan) order =
+    case plan.maximum of
+        Just most ->
+            List.length order >= most
+
+        Nothing ->
+            False
+
+
+indexOf : a -> List a -> Maybe Int
+indexOf wanted list =
+    list
+        |> List.indexedMap Tuple.pair
+        |> List.filter (\( _, item ) -> item == wanted)
+        |> List.head
+        |> Maybe.map Tuple.first
 
 
 {-| The DOM id of the first field of a row, or the group's own id (the add
@@ -3636,6 +3765,7 @@ bind locale toMsg ((Form form) as declared) (State data) =
         , defs = Dict.fromList (List.map (\def -> ( def.key, def )) drawn)
         , slots = data.slots
         , byField = byField
+        , rowNotes = data.rowNotes
         , listed = listed
         , stepInfo =
             form.steps
@@ -4212,12 +4342,25 @@ addRow : View msg -> Field (Rows rowFields) -> List (Button.Attribute msg) -> St
 addRow ((View view) as bound) (Field field) attributes label =
     case Dict.get field.key view.defs of
         Just def ->
+            let
+                order =
+                    case Dict.get field.key view.slots of
+                        Just (SRows group) ->
+                            group.order
+
+                        _ ->
+                            []
+
+                full =
+                    Maybe.map (\plan -> atLimit plan order) def.rows |> Maybe.withDefault False
+            in
             Html.div []
                 [ Button.view
                     (Button.icon Icon.plus
                         :: attributes
                         ++ [ Button.id def.key
                            , Button.disabled view.submitting
+                           , Button.ariaDisabled full
                            , Button.onClick (view.toMsg (AddRow def.key))
                            ]
                     )
@@ -4228,9 +4371,97 @@ addRow ((View view) as bound) (Field field) attributes label =
 
                     Nothing ->
                         Html.text ""
+
+                -- Always drawn, so a screen reader hears each change to the rows.
+                , Html.p [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ]
+                    [ Html.text (rowNoteText bound def (List.length order) (Dict.get field.key view.rowNotes)) ]
                 ]
 
         Nothing ->
+            Html.text ""
+
+
+rowNoteText : View msg -> Def -> Int -> Maybe RowNote -> String
+rowNoteText (View view) def count note =
+    case ( def.rows, note ) of
+        ( Just (RowsPlan plan), Just change ) ->
+            let
+                item =
+                    plan.item
+
+                total =
+                    Locale.pick view.locale
+                        { nb = " Antall: " ++ String.fromInt count ++ "."
+                        , en = " Rows: " ++ String.fromInt count ++ "."
+                        }
+            in
+            case change of
+                RowAdded position ->
+                    Locale.pick view.locale
+                        { nb = item ++ " " ++ String.fromInt position ++ " er lagt til."
+                        , en = item ++ " " ++ String.fromInt position ++ " added."
+                        }
+                        ++ total
+
+                RowRemoved position ->
+                    Locale.pick view.locale
+                        { nb = item ++ " " ++ String.fromInt position ++ " er fjernet."
+                        , en = item ++ " " ++ String.fromInt position ++ " removed."
+                        }
+                        ++ total
+
+                RowMoved position ->
+                    Locale.pick view.locale
+                        { nb = item ++ " er flyttet til plass " ++ String.fromInt position ++ " av " ++ String.fromInt count ++ "."
+                        , en = item ++ " moved to position " ++ String.fromInt position ++ " of " ++ String.fromInt count ++ "."
+                        }
+
+        _ ->
+            ""
+
+
+{-| A button that moves the row at this position one place up or down (`-1`, `1`).
+-}
+moveRow : View msg -> Field (Rows rowFields) -> Int -> Int -> List (Button.Attribute msg) -> Html msg
+moveRow (View view) (Field field) delta position attributes =
+    case
+        ( Dict.get field.key view.defs |> Maybe.andThen .rows
+        , Dict.get field.key view.slots
+        )
+    of
+        ( Just (RowsPlan plan), Just (SRows group) ) ->
+            case List.drop position group.order |> List.head of
+                Just id ->
+                    let
+                        item =
+                            String.toLower plan.item ++ " " ++ String.fromInt (position + 1)
+                    in
+                    Button.iconOnly
+                        (Button.ghost
+                            :: attributes
+                            ++ [ Button.id (moveButtonId field.key id delta)
+                               , Button.disabled view.submitting
+                               , Button.ariaDisabled (position + delta < 0 || position + delta >= List.length group.order)
+                               , Button.onClick (view.toMsg (MoveRow field.key id delta))
+                               ]
+                        )
+                        (if delta < 0 then
+                            Icon.arrowUp
+
+                         else
+                            Icon.arrowDown
+                        )
+                        (if delta < 0 then
+                            Locale.pick view.locale { nb = "Flytt " ++ item ++ " opp", en = "Move " ++ item ++ " up" }
+
+                         else
+                            Locale.pick view.locale { nb = "Flytt " ++ item ++ " ned", en = "Move " ++ item ++ " down" }
+                        )
+
+                Nothing ->
+                    Html.text ""
+
+        _ ->
             Html.text ""
 
 
