@@ -80,6 +80,7 @@ The grid is for typing into cells. One way for each job.
   to the left). Read-only cells are skipped and counted ("Filled 4 of 6 cells"), one undo
   step. The key is the grid's while a cell has focus (no browser bookmark or reload).
 - **Shift+Space** selects the row; the focus goes to its first cell.
+- **Mod+Z** undoes, **Mod+Y** or **Mod+Shift+Z** redoes (the focus goes to the changed cell).
 - A key that would edit a **read-only** cell says why in the status line ("SKU is read-only.").
 - **Tab inside a range**: with a range selected, Tab / Shift+Tab move the focus inside it
   along the rows (wrapping to the next row, the last cell back to the first, read-only
@@ -142,7 +143,10 @@ undo history, so with rows saved one by one each answer ends what can be undone.
 
 The header of a read-only column has a lock on the line of its last word (no hidden
 word: the cells' `aria-readonly` says it, and saying it in the header too would make a
-screen reader say it twice); its cells have muted text and `aria-readonly`.
+screen reader say it twice); its cells have muted text, a sunken background
+(`--klar-surface-sunken`, not on selected or changed cells), the modifier class
+`klar-data-grid__cell--read-only` and `aria-readonly`. In forced colors the background
+is the system's, so a 2px dotted start border says it without colour.
 
 ## Accessibility
 

@@ -292,6 +292,13 @@ css =
   color: var(--klar-text-secondary);
 }
 
+/* A muted ground on the read-only cells (as AG Grid and Handsontable dim them). A
+   selected or changed cell keeps its own tint, so the range and the change mark stay
+   readable. */
+.klar-data-grid__cell--read-only:not(.klar-data-grid__cell--selected):not(.klar-data-grid__cell--changed) {
+  background: var(--klar-surface-sunken);
+}
+
 /* The save of a row (DataGrid.saves): an icon at the start of the row's first cell, a
    different shape for each state (a clock, a check mark, a warning mark) and a hidden
    word, never a colour alone. */
@@ -412,6 +419,12 @@ css =
   .klar-data-grid__save-mark,
   .klar-data-grid__read-only-mark {
     color: CanvasText;
+  }
+
+  /* The muted ground is dropped in forced colors: a dotted line on the cell's start
+     edge says "read only" without colour. */
+  .klar-data-grid__cell--read-only {
+    border-inline-start: 2px dotted CanvasText;
   }
 
   .klar-data-grid__save-problem {
