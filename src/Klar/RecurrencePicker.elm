@@ -1595,7 +1595,7 @@ viewInterval toMsg config text s =
                    , NumberInput.prefixText words.prefix
                    , NumberInput.suffixText words.unit
                    , NumberInput.size config.size
-                   , NumberInput.settings (Settings.default |> Settings.withLocale config.locale)
+                   , NumberInput.settings config.settings
                    , NumberInput.disabled config.disabled
                    ]
             )
@@ -1733,7 +1733,7 @@ viewEnd toMsg config text s =
                                            , NumberInput.prefixText text.afterPrefix
                                            , NumberInput.suffixText (timesWord config.locale (NumberInput.value s.count))
                                            , NumberInput.size config.size
-                                           , NumberInput.settings (Settings.default |> Settings.withLocale config.locale)
+                                           , NumberInput.settings config.settings
                                            , NumberInput.disabled config.disabled
                                            ]
                                     )
@@ -1804,7 +1804,7 @@ viewSkipped toMsg config text s =
                 (\date ->
                     Html.li [ Internal.cls [ "klar-recurrence__skipped-item" ] ]
                         [ Tag.view
-                            ([ Tag.size config.size, Tag.settings (Settings.withLocale config.locale Settings.default) ]
+                            ([ Tag.size config.size, Tag.settings config.settings ]
                                 ++ (if config.disabled then
                                         []
 

@@ -22,6 +22,7 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.MultiSelect as MultiSelect
 import Klar.Remote as Remote
 import Klar.Select as Select
+import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Validate as Validate
@@ -325,7 +326,7 @@ accountForm playground locale model =
     in
     FormLayout.view (Options.klarFormLayout playground (List.concat [ Config.keep playground "Form.Layout" "id" (FormLayout.id "account"), Config.keep playground "Form.Layout" "onSubmit" (FormLayout.onSubmit Save) ]))
         [ Form.summary v
-        , FormLayout.unsavedFlag (Options.klarFormLayout playground (List.concat [ Config.keep playground "Form.Layout" "locale" (FormLayout.locale locale) ])) (Form.isDirty model.form)
+        , FormLayout.unsavedFlag (Options.klarFormLayout playground (List.concat [ Config.keep playground "Form.Layout" "settings" (FormLayout.settings (Settings.withLocale locale Settings.default)) ])) (Form.isDirty model.form)
         , FormLayout.section "Account"
             "Who the customer is, as registered."
             [ FormLayout.grid 2
@@ -338,7 +339,7 @@ accountForm playground locale model =
                 ]
             ]
         , FormLayout.actions
-            [ Submission.view [ FormLayout.locale locale ] (Form.submission model.form)
+            [ Submission.view [ FormLayout.settings (Settings.withLocale locale Settings.default) ] (Form.submission model.form)
             , Layout.spacer
             , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "onClick" (Button.onClick Revert), Config.keep playground "Button" "disabled" (Button.disabled (not (Form.isDirty model.form))) ])) "Revert"
             , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "onClick" (Button.onClick Load) ])) "Load saved account"

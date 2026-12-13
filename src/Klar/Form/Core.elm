@@ -4718,7 +4718,7 @@ summary (View view) =
     else
         FormLayout.errorSummary
             [ FormLayout.id view.prefix
-            , FormLayout.locale view.locale
+            , FormLayout.settings (Settings.withLocale view.locale Settings.default)
             , FormLayout.labels (List.map (\p -> ( p.field, p.label )) view.listed)
             , FormLayout.onFocusField (\key -> view.toMsg (FocusField (stepOfListed view.listed key) key))
             ]

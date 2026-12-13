@@ -36,7 +36,7 @@ id : String -> Attribute msg
 ariaLabel : String -> Attribute msg
 onSubmit : msg -> Attribute msg
 stacked : Attribute msg
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 labels : List ( String, String ) -> Attribute msg
 onFocusField : (String -> msg) -> Attribute msg
 onRetry : msg -> Attribute msg
@@ -254,7 +254,7 @@ it is pressed, which is why `Retry` moves the focus to the status line with
 A form that edits existing data can also show `unsavedChanges`, a banner for as
 long as the data differs from what was loaded or saved, or `unsavedFlag`, a
 small mark for the footer of a dialog or drawer. The texts the functions draw
-are English; `FormLayout.locale Locale.nb` makes them Norwegian.
+are English; `FormLayout.settings (Settings.withLocale Locale.nb Settings.default)` makes them Norwegian.
 
 ## Layout
 
@@ -361,7 +361,7 @@ records from [Klar.Validate](Klar.Validate.md) fit. Each line is a button that
 sends `onFocusField` with the id of its field (a plain link to `#<field id>`
 when there is no `onFocusField`), and the box itself can take focus
 (`focusSummary`). It is announced by screen readers when it appears
-(`role="alert"`). Reads `id`, `labels`, `onFocusField` and `locale`.
+(`role="alert"`). Reads `id`, `labels`, `onFocusField` and `settings`.
 
 ### `focusSummary`
 
@@ -404,7 +404,7 @@ spinner with "Saving ..." while `Submitting`, a line with a check mark and the
 text of `Succeeded` (and a close button with `onDismiss`), and a red message
 with the title, detail and code of the problem in `Failed` and, when `onRetry`
 is given and trying again could help, a "Try again" button. Put it in the button
-row (`actions`). Reads `id`, `onRetry`, `onDismiss` and `locale`.
+row (`actions`). Reads `id`, `onRetry`, `onDismiss` and `settings`.
 
 **Focus.** The message sits in a region that can take focus (`tabindex="-1"`,
 with the DOM id `<form id>-status`), and the region is always in the page, in
@@ -448,7 +448,7 @@ not saved. The `Bool` says whether there are some: compare the data in the form
 with what was loaded or saved. Nothing is drawn for `False`. The buttons "Save"
 and "Discard" are there when `onSave` and `onDiscard` are given. The banner is
 announced politely (`role="status"`), as it appears while the user is typing.
-Reads `onSave`, `onDiscard`, `saving`, `sticky` and `locale`.
+Reads `onSave`, `onDiscard`, `saving`, `sticky` and `settings`.
 
     FormLayout.unsavedChanges
         [ FormLayout.onSave SaveOrder, FormLayout.onDiscard DiscardChanges, FormLayout.saving model.saving ]
@@ -473,7 +473,7 @@ A small mark, "Unsaved changes", for the footer of a drawer or dialog
 takes no room of its own while the form is clean and does not push the fields
 around when the first key is typed, which the banner of `unsavedChanges` does:
 this is the one for a long form or flow. The empty live region is always there, so a
-screen reader announces the text when it appears. Reads `locale`. The question
+screen reader announces the text when it appears. Reads `settings`. The question
 "Leave without saving?" when the user goes away is
 [`LeaveGuard`](Klar.LeaveGuard.md), fed with the same `Bool`.
 
@@ -539,18 +539,19 @@ of beside them (`view`). Sections already stack on a narrow window; use this for
 a form in a narrow place such as a dialog or a drawer, where the width of the
 window says nothing about the room the form has.
 
-The language of the texts that `errorSummary`, `status`, `unsavedChanges` and
-`unsavedFlag` draw:
+The settings of the application, which give the language of the texts that
+`errorSummary`, `status`, `unsavedChanges` and `unsavedFlag` draw:
 
-### `locale`
+### `settings`
 
 ```elm
-locale : Locale.Locale -> Attribute msg
+settings : Settings.Settings -> Attribute msg
 ```
 
-The language of the texts that `errorSummary`, `status`, `unsavedChanges`
-and `unsavedFlag` draw ("The form has 2 errors", "Saving ...", "Try again",
-"Unsaved changes" ...). The default is `Locale.default`, which is English.
+The settings of the application (`Klar.Settings`): the language of the texts
+that `errorSummary`, `status`, `unsavedChanges` and `unsavedFlag` draw ("The form
+has 2 errors", "Saving ...", "Try again", "Unsaved changes" ...). English by
+default.
 
 The error summary (`errorSummary`):
 

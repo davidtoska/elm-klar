@@ -521,7 +521,7 @@ newOrder playground lang order =
                 )
 
         formAttributes =
-            Options.klarFormLayout playground (List.concat [ Config.keep playground "Form.Layout" "id" (FormLayout.id formId), Config.keep playground "Form.Layout" "locale" (FormLayout.locale lang) ])
+            Options.klarFormLayout playground (List.concat [ Config.keep playground "Form.Layout" "id" (FormLayout.id formId), Config.keep playground "Form.Layout" "settings" (FormLayout.settings (Settings.withLocale lang Settings.default)) ])
     in
     Doc.configuredSection playground
         [ "Form.Layout" ]

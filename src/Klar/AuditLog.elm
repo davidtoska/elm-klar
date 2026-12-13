@@ -199,7 +199,7 @@ view attributes data =
                 [ Html.div [ Internal.cls [ "klar-workbench__bar" ] ]
                     [ case c.search of
                         Just ( value, toMsg ) ->
-                            TextInput.view ([ TextInput.label (pick "Search loaded history" "Søk i innlastet historikk"), TextInput.value value, TextInput.onInput toMsg, TextInput.search, TextInput.settings (Settings.withLocale c.locale Settings.default) ] ++ (Maybe.map (\domId -> [ TextInput.id (domId ++ "-search") ]) c.id |> Maybe.withDefault []))
+                            TextInput.view ([ TextInput.label (pick "Search loaded history" "Søk i innlastet historikk"), TextInput.value value, TextInput.onInput toMsg, TextInput.search, TextInput.settings c.settings ] ++ (Maybe.map (\domId -> [ TextInput.id (domId ++ "-search") ]) c.id |> Maybe.withDefault []))
 
                         Nothing ->
                             Html.text ""

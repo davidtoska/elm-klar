@@ -255,7 +255,7 @@ view attributes data toBody =
                     (List.filterMap identity
                         [ Just ErrorState.compact
                         , Just ErrorStateSetup.silent
-                        , Just (ErrorState.settings (Settings.default |> Settings.withLocale config.locale))
+                        , Just (ErrorState.settings config.settings)
                         , Maybe.map ErrorState.onRetry config.onRetry
                         ]
                     )

@@ -5,7 +5,7 @@ module Klar.Form.Layout exposing
     , unsavedChanges, unsavedFlag
     , Attribute
     , id, ariaLabel, onSubmit, stacked
-    , locale
+    , settings
     , labels, onFocusField
     , onRetry, onDismiss
     , onSave, onDiscard, saving, sticky
@@ -216,7 +216,7 @@ it is pressed, which is why `Retry` moves the focus to the status line with
 A form that edits existing data can also show `unsavedChanges`, a banner for as
 long as the data differs from what was loaded or saved, or `unsavedFlag`, a
 small mark for the footer of a dialog or drawer. The texts the functions draw
-are English; `FormLayout.locale Locale.nb` makes them Norwegian.
+are English; `FormLayout.settings (Settings.withLocale Locale.nb Settings.default)` makes them Norwegian.
 
 
 # Layout
@@ -247,10 +247,10 @@ The form itself (`view`). The `id` is also read by `errorSummary` and `status`:
 
 @docs id, ariaLabel, onSubmit, stacked
 
-The language of the texts that `errorSummary`, `status`, `unsavedChanges` and
-`unsavedFlag` draw:
+The settings of the application, which give the language of the texts that
+`errorSummary`, `status`, `unsavedChanges` and `unsavedFlag` draw:
 
-@docs locale
+@docs settings
 
 The error summary (`errorSummary`):
 
@@ -278,7 +278,7 @@ import Klar.Internal as Internal
 import Klar.Internal.QuietAlert as QuietAlert
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Problem)
-import Klar.Settings as Settings
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme exposing (Tone(..))
 
 
@@ -300,7 +300,7 @@ type alias Config msg =
     , ariaLabel : Maybe String
     , onSubmit : Maybe msg
     , stacked : Bool
-    , locale : Locale
+    , settings : Settings
     , labels : List ( String, String )
     , onFocusField : Maybe (String -> msg)
     , onRetry : Maybe msg
@@ -319,7 +319,7 @@ configure attributes =
         , ariaLabel = Nothing
         , onSubmit = Nothing
         , stacked = False
-        , locale = Locale.default
+        , settings = Settings.default
         , labels = []
         , onFocusField = Nothing
         , onRetry = Nothing
@@ -373,13 +373,14 @@ stacked =
     Attribute (\config -> { config | stacked = True })
 
 
-{-| The language of the texts that `errorSummary`, `status`, `unsavedChanges`
-and `unsavedFlag` draw ("The form has 2 errors", "Saving ...", "Try again",
-"Unsaved changes" ...). The default is `Locale.default`, which is English.
+{-| The settings of the application (`Klar.Settings`): the language of the texts
+that `errorSummary`, `status`, `unsavedChanges` and `unsavedFlag` draw ("The form
+has 2 errors", "Saving ...", "Try again", "Unsaved changes" ...). English by
+default.
 -}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | settings = given })
 
 
 {-| Pairs of a field's DOM id and its label, so that a problem reads "Email:
@@ -645,7 +646,7 @@ records from [Klar.Validate](Klar-Validate) fit. Each line is a button that
 sends `onFocusField` with the id of its field (a plain link to `#<field id>`
 when there is no `onFocusField`), and the box itself can take focus
 (`focusSummary`). It is announced by screen readers when it appears
-(`role="alert"`). Reads `id`, `labels`, `onFocusField` and `locale`.
+(`role="alert"`). Reads `id`, `labels`, `onFocusField` and `settings`.
 -}
 errorSummary : List (Attribute msg) -> List { field : String, message : String } -> Html msg
 errorSummary attributes problems =
@@ -660,13 +661,13 @@ errorSummary attributes problems =
             Maybe.withDefault "form" config.id
 
         title =
-            Locale.pick config.locale
+            Locale.pick (Settings.locale config.settings)
                 { nb = "Skjemaet har " ++ String.fromInt count ++ " feil"
-                , en = "The form has " ++ String.fromInt count ++ " " ++ Format.plural config.locale count { one = "error", other = "errors" }
+                , en = "The form has " ++ String.fromInt count ++ " " ++ Format.plural (Settings.locale config.settings) count { one = "error", other = "errors" }
                 }
 
         intro =
-            Locale.pick config.locale
+            Locale.pick (Settings.locale config.settings)
                 { nb = "Rett opp feilene under før du fortsetter."
                 , en = "Fix the problems below before you continue."
                 }
@@ -682,7 +683,7 @@ errorSummary attributes problems =
             , Attr.tabindex -1
             ]
             [ Alert.viewWith
-                [ Alert.tone Danger, Alert.title title, Alert.settings (Settings.withLocale config.locale Settings.default) ]
+                [ Alert.tone Danger, Alert.title title, Alert.settings config.settings ]
                 [ Html.p [ Internal.cls [ "klar-form-summary__intro" ] ] [ Html.text intro ]
                 , Html.ul [ Internal.cls [ "klar-form-summary__list" ] ]
                     (List.map (summaryItem config) problems)
@@ -757,7 +758,7 @@ spinner with "Saving ..." while `Submitting`, a line with a check mark and the
 text of `Succeeded` (and a close button with `onDismiss`), and a red message
 with the title, detail and code of the problem in `Failed` and, when `onRetry`
 is given and trying again could help, a "Try again" button. Put it in the button
-row (`actions`). Reads `id`, `onRetry`, `onDismiss` and `locale`.
+row (`actions`). Reads `id`, `onRetry`, `onDismiss` and `settings`.
 
 **Focus.** The message sits in a region that can take focus (`tabindex="-1"`,
 with the DOM id `<form id>-status`), and the region is always in the page, in
@@ -814,7 +815,7 @@ status attributes current =
         Submitting ->
             region ""
                 [ Html.span [ Internal.cls [ "klar-spinner", "klar-spinner--sm" ], Attr.attribute "aria-hidden" "true" ] []
-                , Html.text (Locale.pick config.locale { nb = "Lagrer ...", en = "Saving ..." })
+                , Html.text (Locale.pick (Settings.locale config.settings) { nb = "Lagrer ...", en = "Saving ..." })
                 ]
                 (Html.text "")
 
@@ -829,7 +830,7 @@ status attributes current =
                     Just msg ->
                         Button.iconOnly [ Button.ghost, Button.small, Button.onClick msg ]
                             Icon.close
-                            (Locale.pick config.locale { nb = "Lukk", en = "Close" })
+                            (Locale.pick (Settings.locale config.settings) { nb = "Lukk", en = "Close" })
 
                     Nothing ->
                         Html.text ""
@@ -843,13 +844,13 @@ status attributes current =
                 (Alert.viewWith
                     ([ Alert.tone Danger
                      , Alert.compact
-                     , Alert.title (Remote.title config.locale problem)
-                     , Alert.settings (Settings.withLocale config.locale Settings.default)
+                     , Alert.title (Remote.title (Settings.locale config.settings) problem)
+                     , Alert.settings config.settings
                      , Alert.actions
                         (case ( config.onRetry, Remote.isRetryable problem ) of
                             ( Just msg, True ) ->
                                 [ Button.view [ Button.small, Button.onClick msg ]
-                                    (Locale.pick config.locale { nb = "Prøv igjen", en = "Try again" })
+                                    (Locale.pick (Settings.locale config.settings) { nb = "Prøv igjen", en = "Try again" })
                                 ]
 
                             _ ->
@@ -858,7 +859,7 @@ status attributes current =
                      ]
                         ++ dismiss
                     )
-                    [ Html.text (Maybe.withDefault "" (Remote.detail config.locale problem))
+                    [ Html.text (Maybe.withDefault "" (Remote.detail (Settings.locale config.settings) problem))
                     , case Remote.code problem of
                         Just code ->
                             Html.span [ Internal.cls [ "klar-form-status__code" ] ] [ Html.text (" (" ++ code ++ ")") ]
@@ -895,7 +896,7 @@ not saved. The `Bool` says whether there are some: compare the data in the form
 with what was loaded or saved. Nothing is drawn for `False`. The buttons "Save"
 and "Discard" are there when `onSave` and `onDiscard` are given. The banner is
 announced politely (`role="status"`), as it appears while the user is typing.
-Reads `onSave`, `onDiscard`, `saving`, `sticky` and `locale`.
+Reads `onSave`, `onDiscard`, `saving`, `sticky` and `settings`.
 
     FormLayout.unsavedChanges
         [ FormLayout.onSave SaveOrder, FormLayout.onDiscard DiscardChanges, FormLayout.saving model.saving ]
@@ -926,7 +927,7 @@ unsavedChanges attributes dirty =
                                 , Button.loading config.saving
                                 , Button.onClick msg
                                 ]
-                                (Locale.pick config.locale { nb = "Lagre", en = "Save" })
+                                (Locale.pick (Settings.locale config.settings) { nb = "Lagre", en = "Save" })
                         )
                 , config.onDiscard
                     |> Maybe.map
@@ -936,7 +937,7 @@ unsavedChanges attributes dirty =
                                 , Button.disabled config.saving
                                 , Button.onClick msg
                                 ]
-                                (Locale.pick config.locale { nb = "Forkast", en = "Discard" })
+                                (Locale.pick (Settings.locale config.settings) { nb = "Forkast", en = "Discard" })
                         )
                 ]
     in
@@ -958,11 +959,11 @@ unsavedChanges attributes dirty =
               QuietAlert.view
                 { tone = Warning
                 , icon = Icon.warning
-                , title = Just (Locale.pick config.locale { nb = "Du har ulagrede endringer", en = "You have unsaved changes" })
+                , title = Just (Locale.pick (Settings.locale config.settings) { nb = "Du har ulagrede endringer", en = "You have unsaved changes" })
                 , actions = buttons
                 }
                 [ Html.text
-                    (Locale.pick config.locale
+                    (Locale.pick (Settings.locale config.settings)
                         { nb = "Endringene går tapt hvis du forlater siden uten å lagre."
                         , en = "The changes are lost if you leave the page without saving."
                         }
@@ -980,7 +981,7 @@ unsavedChanges attributes dirty =
 takes no room of its own while the form is clean and does not push the fields
 around when the first key is typed, which the banner of `unsavedChanges` does:
 this is the one for a long form or flow. The empty live region is always there, so a
-screen reader announces the text when it appears. Reads `locale`. The question
+screen reader announces the text when it appears. Reads `settings`. The question
 "Leave without saving?" when the user goes away is
 [`LeaveGuard`](Klar-LeaveGuard), fed with the same `Bool`.
 
@@ -999,7 +1000,7 @@ unsavedFlag attributes dirty =
         ]
         (if dirty then
             [ Html.span [ Internal.cls [ "klar-form-flag__dot" ], Attr.attribute "aria-hidden" "true" ] []
-            , Html.text (Locale.pick config.locale { nb = "Ulagrede endringer", en = "Unsaved changes" })
+            , Html.text (Locale.pick (Settings.locale config.settings) { nb = "Ulagrede endringer", en = "Unsaved changes" })
             ]
 
          else

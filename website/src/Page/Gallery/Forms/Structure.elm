@@ -13,6 +13,7 @@ import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote
 import Klar.SegmentedControl as SegmentedControl
+import Klar.Settings as Settings
 import Klar.Switch as Switch
 import Klar.Text as Text
 import Klar.TextInput as TextInput
@@ -293,7 +294,7 @@ formLayout playground lang model =
                         )
                     )
                 , FormLayout.view
-                    (Options.klarFormLayout playground (List.concat [ Config.keep playground "Form.Layout" "onSubmit" (FormLayout.onSubmit NoOp), Config.keep playground "Form.Layout" "ariaLabel" (FormLayout.ariaLabel "Example form"), Config.keep playground "Form.Layout" "locale" (FormLayout.locale lang) ])
+                    (Options.klarFormLayout playground (List.concat [ Config.keep playground "Form.Layout" "onSubmit" (FormLayout.onSubmit NoOp), Config.keep playground "Form.Layout" "ariaLabel" (FormLayout.ariaLabel "Example form"), Config.keep playground "Form.Layout" "settings" (FormLayout.settings (Settings.withLocale lang Settings.default)) ])
                         ++ (if model.stacked then
                                 Options.klarFormLayout playground (List.concat [ Config.keep playground "Form.Layout" "stacked" FormLayout.stacked ])
 
@@ -348,7 +349,7 @@ FocusField fieldId ->
                         (Options.klarFormLayout playground
                             (List.concat
                                 [ Config.keep playground "Form.Layout" "id" (FormLayout.id "mini-form")
-                                , Config.keep playground "Form.Layout" "locale" (FormLayout.locale lang)
+                                , Config.keep playground "Form.Layout" "settings" (FormLayout.settings (Settings.withLocale lang Settings.default))
                                 , Config.keep playground "Form.Layout" "onFocusField" (FormLayout.onFocusField FocusField)
                                 , Config.keep playground "Form.Layout" "labels" (FormLayout.labels [ ( "mini-name", "Name" ), ( "mini-email", "Email" ), ( "mini-phone", "Phone" ) ])
                                 ]
@@ -437,7 +438,7 @@ FormLayout.status [ FormLayout.id "order-form", FormLayout.onRetry Retry, FormLa
                             [ Config.keep playground "Form.Layout" "id" (FormLayout.id statusDemoId)
                             , Config.keep playground "Form.Layout" "onRetry" (FormLayout.onRetry StatusRetry)
                             , Config.keep playground "Form.Layout" "onDismiss" (FormLayout.onDismiss StatusDismiss)
-                            , Config.keep playground "Form.Layout" "locale" (FormLayout.locale lang)
+                            , Config.keep playground "Form.Layout" "settings" (FormLayout.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )
@@ -458,7 +459,7 @@ FormLayout.unsavedFlag [] (model.draft /= model.saved)"""
                         (List.concat
                             [ Config.keep playground "Form.Layout" "onSave" (FormLayout.onSave UnsavedSave)
                             , Config.keep playground "Form.Layout" "onDiscard" (FormLayout.onDiscard UnsavedDiscard)
-                            , Config.keep playground "Form.Layout" "locale" (FormLayout.locale lang)
+                            , Config.keep playground "Form.Layout" "settings" (FormLayout.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )
@@ -476,7 +477,7 @@ FormLayout.unsavedFlag [] (model.draft /= model.saved)"""
                     )
                 , Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
                     [ Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "primary" Button.primary, Config.keep playground "Button" "disabled" (Button.disabled (not dirty)), Config.keep playground "Button" "onClick" (Button.onClick UnsavedSave) ])) "Save"
-                    , FormLayout.unsavedFlag (Options.klarFormLayout playground (List.concat [ Config.keep playground "Form.Layout" "locale" (FormLayout.locale lang) ])) dirty
+                    , FormLayout.unsavedFlag (Options.klarFormLayout playground (List.concat [ Config.keep playground "Form.Layout" "settings" (FormLayout.settings (Settings.withLocale lang Settings.default)) ])) dirty
                     ]
                 ]
             )

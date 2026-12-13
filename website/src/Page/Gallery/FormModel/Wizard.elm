@@ -25,6 +25,7 @@ import Klar.MultiSelect as MultiSelect
 import Klar.NumberInput as NumberInput
 import Klar.Remote as Remote
 import Klar.Select as Select
+import Klar.Settings as Settings
 import Klar.Stepper as Stepper
 import Klar.TagInput as TagInput
 import Klar.Text as Text
@@ -500,7 +501,7 @@ view playground locale model =
     in
     Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 4) ]))
         [ Form.stepper v (Options.klarStepper playground (List.concat [ Config.keep playground "Stepper" "ariaLabel" (Stepper.ariaLabel "Customer onboarding") ]))
-        , FormLayout.view (Options.klarFormLayout playground (List.concat [ Config.keep playground "Form.Layout" "id" (FormLayout.id "wizard-form"), Config.keep playground "Form.Layout" "onSubmit" (FormLayout.onSubmit Next), Config.keep playground "Form.Layout" "ariaLabel" (FormLayout.ariaLabel "Customer onboarding"), Config.keep playground "Form.Layout" "locale" (FormLayout.locale locale) ]))
+        , FormLayout.view (Options.klarFormLayout playground (List.concat [ Config.keep playground "Form.Layout" "id" (FormLayout.id "wizard-form"), Config.keep playground "Form.Layout" "onSubmit" (FormLayout.onSubmit Next), Config.keep playground "Form.Layout" "ariaLabel" (FormLayout.ariaLabel "Customer onboarding"), Config.keep playground "Form.Layout" "settings" (FormLayout.settings (Settings.withLocale locale Settings.default)) ]))
             [ -- The body of the step is keyed by the step: the inputs of one step are
               -- not reused for the next, which would blur the focused one.
               Form.stepBody v
@@ -517,9 +518,9 @@ view playground locale model =
                     _ ->
                         viewReview playground v model
                 ]
-            , FormLayout.unsavedFlag (Options.klarFormLayout playground (List.concat [ Config.keep playground "Form.Layout" "locale" (FormLayout.locale locale) ])) (isDirty model)
+            , FormLayout.unsavedFlag (Options.klarFormLayout playground (List.concat [ Config.keep playground "Form.Layout" "settings" (FormLayout.settings (Settings.withLocale locale Settings.default)) ])) (isDirty model)
             , FormLayout.actions
-                [ FormLayout.status (Options.klarFormLayout playground (List.concat [ Config.keep playground "Form.Layout" "id" (FormLayout.id "wizard-form"), Config.keep playground "Form.Layout" "locale" (FormLayout.locale locale) ])) model.status
+                [ FormLayout.status (Options.klarFormLayout playground (List.concat [ Config.keep playground "Form.Layout" "id" (FormLayout.id "wizard-form"), Config.keep playground "Form.Layout" "settings" (FormLayout.settings (Settings.withLocale locale Settings.default)) ])) model.status
                 , Layout.spacer
                 , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "onClick" (Button.onClick Revert), Config.keep playground "Button" "disabled" (Button.disabled (not (isDirty model))) ])) "Revert"
                 , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "onClick" (Button.onClick Load) ])) "Load saved customer"

@@ -109,7 +109,7 @@ record or editor session when it replaces that state with a new `init`.
 view : List (Form.Layout.Attribute msg) -> State -> Html msg
 ```
 
-A stable status region using `Form.Layout`'s locale and retry attributes.
+A stable status region using `Form.Layout`'s settings and retry attributes.
 Its id comes from `init`; the caller supplies `Form.Layout.onRetry` to request
 another attempt. Keep this region in the view even while idle.
 

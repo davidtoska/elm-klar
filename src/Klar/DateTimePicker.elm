@@ -1035,7 +1035,7 @@ timeAttributesOf config =
     List.filterMap identity
         [ Just (TimePicker.label (partLabel config (partNames config.locale).time))
         , Just TimePicker.labelHidden
-        , Just (TimePicker.settings (Settings.withLocale config.locale Settings.default))
+        , Just (TimePicker.settings config.settings)
         , Just (TimePicker.size config.size)
         , Just (TimePicker.disabled config.disabled)
         , Just (TimePicker.readOnly config.readOnly)

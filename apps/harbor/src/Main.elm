@@ -1638,10 +1638,10 @@ editorView model editor =
 
           else
             Button.view [ Button.secondary, Button.onClick RecoverDraft ] (t model "Recover saved draft")
-        , FormLayout.view [ FormLayout.id "command-form", FormLayout.onSubmit Submit, FormLayout.locale (Settings.locale model.settings) ]
-            [ FormLayout.errorSummary [ FormLayout.id "command-form", FormLayout.locale (Settings.locale model.settings), FormLayout.labels (List.map (\field -> ( field.key, field.label )) editor.action.fields), FormLayout.onFocusField FocusField ] (Submission.problems editor.submission)
+        , FormLayout.view [ FormLayout.id "command-form", FormLayout.onSubmit Submit, FormLayout.settings model.settings ]
+            [ FormLayout.errorSummary [ FormLayout.id "command-form", FormLayout.settings model.settings, FormLayout.labels (List.map (\field -> ( field.key, field.label )) editor.action.fields), FormLayout.onFocusField FocusField ] (Submission.problems editor.submission)
             , FormLayout.grid 2 (List.map (fieldView model editor) editor.action.fields)
-            , Submission.view [ FormLayout.locale (Settings.locale model.settings), FormLayout.onRetry Submit, FormLayout.labels (List.map (\field -> ( field.key, field.label )) editor.action.fields), FormLayout.onFocusField FocusField ] editor.submission
+            , Submission.view [ FormLayout.settings model.settings, FormLayout.onRetry Submit, FormLayout.labels (List.map (\field -> ( field.key, field.label )) editor.action.fields), FormLayout.onFocusField FocusField ] editor.submission
             , if model.uncertain then
                 Alert.view [ Alert.tone Theme.Warning, Alert.title "Outcome unknown", Alert.actions [ Button.view [ Button.primary, Button.onClick Reconcile ] (t model "Check command outcome"), Button.view [ Button.secondary, Button.onClick RetryCommand ] (t model "Retry exact command") ] ] "The server may have committed this command. Reconcile its identity before starting another business action."
 
@@ -1651,7 +1651,7 @@ editorView model editor =
                 [ Button.view [ Button.primary, Button.submit, Button.loading (model.pending /= Nothing && not model.uncertain), Button.disabled (model.pending /= Nothing) ] (t model "Review and submit")
                 , Button.view [ Button.secondary, Button.onClick SaveDraft, Button.disabled (model.pending /= Nothing) ] (t model "Save draft")
                 , Button.view [ Button.ghost, Button.onClick CloseEditor, Button.disabled (model.pending /= Nothing) ] (t model "Cancel editing")
-                , FormLayout.unsavedFlag [ FormLayout.locale (Settings.locale model.settings) ] editor.dirty
+                , FormLayout.unsavedFlag [ FormLayout.settings model.settings ] editor.dirty
                 ]
             ]
         ]

@@ -873,7 +873,7 @@ guardSection playground locale model =
                                             )
                                         , Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2), Config.keep playground "Layout" "alignCenter" Layout.alignCenter ]))
                                             [ Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "onClick" (Button.onClick SaveNote), Config.keep playground "Button" "disabled" (Button.disabled (model.note == model.noteSaved)) ])) "Save note"
-                                            , FormLayout.unsavedFlag (Options.klarFormLayout playground (List.concat [ Config.keep playground "Form.Layout" "locale" (FormLayout.locale locale) ])) (model.note /= model.noteSaved)
+                                            , FormLayout.unsavedFlag (Options.klarFormLayout playground (List.concat [ Config.keep playground "Form.Layout" "settings" (FormLayout.settings (Settings.withLocale locale Settings.default)) ])) (model.note /= model.noteSaved)
                                             ]
                                         ]
                                     , Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
@@ -890,7 +890,7 @@ guardSection playground locale model =
                                             )
                                         , Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2), Config.keep playground "Layout" "alignCenter" Layout.alignCenter ]))
                                             [ Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "onClick" (Button.onClick SaveAddress), Config.keep playground "Button" "disabled" (Button.disabled (model.address == model.addressSaved)) ])) "Save address"
-                                            , FormLayout.unsavedFlag (Options.klarFormLayout playground (List.concat [ Config.keep playground "Form.Layout" "locale" (FormLayout.locale locale) ])) (model.address /= model.addressSaved)
+                                            , FormLayout.unsavedFlag (Options.klarFormLayout playground (List.concat [ Config.keep playground "Form.Layout" "settings" (FormLayout.settings (Settings.withLocale locale Settings.default)) ])) (model.address /= model.addressSaved)
                                             ]
                                         ]
                                     ]
@@ -1016,7 +1016,7 @@ historySection playground locale model =
                     , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "icon" (Button.icon Icon.save), Config.keep playground "Button" "onClick" (Button.onClick MarkSaved), Config.keep playground "Button" "disabled" (Button.disabled (History.isAtSavedPoint model.history)) ])) "Mark saved"
                     , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "icon" (Button.icon Icon.refresh), Config.keep playground "Button" "onClick" (Button.onClick DiscardChanges), Config.keep playground "Button" "disabled" (Button.disabled (History.isAtSavedPoint model.history)) ])) "Discard changes"
                     , Toolbar.spacer
-                    , FormLayout.unsavedFlag (Options.klarFormLayout playground (List.concat [ Config.keep playground "Form.Layout" "locale" (FormLayout.locale locale) ])) (not (History.isAtSavedPoint model.history))
+                    , FormLayout.unsavedFlag (Options.klarFormLayout playground (List.concat [ Config.keep playground "Form.Layout" "settings" (FormLayout.settings (Settings.withLocale locale Settings.default)) ])) (not (History.isAtSavedPoint model.history))
                     ]
                 , Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 240), Config.keep playground "Layout" "gap" (Layout.gap 4) ]))
                     [ TextInput.view
