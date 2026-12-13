@@ -1005,6 +1005,37 @@ groupTests =
                         , Query.has [ H.attr "aria-label" "Stock, Supervisor: 1 of 2 granted", Selector.text "1/2" ]
                         , Query.has [ Selector.class "klar-permissions__th--group", H.attr "aria-expanded" "false" ]
                         ]
+        , test "every group row counts its members per role from the one pass, folded or open, also under a filter" <|
+            \_ ->
+                let
+                    labels collapsed query =
+                        viewWith editable (state |> PermissionMatrix.setCollapsedGroups collapsed |> PermissionMatrix.setQuery query)
+                            |> Query.fromHtml
+                            |> Query.findAll [ Selector.class "klar-permissions__cell--summary" ]
+                            |> Query.count (Expect.equal 8)
+                in
+                Expect.all
+                    [ \_ -> labels [] ""
+                    , \_ ->
+                        viewWith editable (PermissionMatrix.setCollapsedGroups [ "Orders", "Stock" ] state)
+                            |> Query.fromHtml
+                            |> Expect.all
+                                [ Query.has [ H.attr "aria-label" "Orders, Picker: 1 of 3 granted" ]
+                                , Query.has [ H.attr "aria-label" "Orders, Supervisor: 2 of 3 granted" ]
+                                , Query.has [ H.attr "aria-label" "Orders, Administrator: 3 of 3 granted" ]
+                                , Query.has [ H.attr "aria-label" "Stock, Dispatcher: 1 of 2 granted" ]
+                                , Query.has [ H.attr "aria-label" "Stock, Administrator: 2 of 2 granted" ]
+                                ]
+                    , \_ ->
+                        -- the filter shows "view orders" and "view stock": the groups count those only
+                        viewWith editable (PermissionMatrix.setQuery "view" state)
+                            |> Query.fromHtml
+                            |> Expect.all
+                                [ Query.has [ H.attr "aria-label" "Orders, Supervisor: 1 of 1 granted" ]
+                                , Query.has [ H.attr "aria-label" "Stock, Dispatcher: 1 of 1 granted" ]
+                                ]
+                    ]
+                    ()
         , test "the folded groups are in the state, in order" <|
             \_ ->
                 PermissionMatrix.collapsedGroups (PermissionMatrix.setCollapsedGroups [ "Stock", "Orders" ] state)

@@ -196,8 +196,8 @@ note says how many were cut: use the filter or the groups). Events are caught on
 the grid, so no cell has handlers of its own, and each row and each cell is drawn from plain
 values with `Html.Lazy`: a render skips the rows in which nothing changed, and in a row that
 changed draws only the cells that changed. The matrix is still walked once per render (your
-`cell` is called for every cell, for the counts and the header checkboxes), so a key or a
-toggle costs at least one pass over the cells. Measured (`--optimize`, a laptop under load):
+`cell` is called for every cell, for the counts, the group rows and the header checkboxes,
+and once more for each row that is drawn), so a key or a toggle costs at least one pass over the cells. Measured (`--optimize`, a laptop under load):
 500 roles and 25 permissions (12 500 cells) take 1.2 s to draw first and 70 to 105 ms per key
 or toggle; 500 roles and 100 permissions (50 000 cells) about 4 s first and 170 to 270 ms per
 message. Above about 10 000 cells add `virtual`, which draws only the rows in view: the same
@@ -841,8 +841,8 @@ with the focus stays drawn when it is scrolled away, so the focus stays on it; a
 that moves the focus to a row that is not drawn (the arrows, `PageUp`, `PageDown`,
 `Ctrl+Home`, `Ctrl+End`) scrolls it into view first. The counts above the grid, the
 header checkboxes and the announcements still cover every cell: your `cell` (and
-`saved`) are still called for every cell on each render, once, but only the drawn
-rows are turned into HTML. The scroll position is kept in the `State`.
+`saved`) are still called for every cell on each render, once (and once more for each
+drawn row), but only the drawn rows are turned into HTML. The scroll position is kept in the `State`.
 
 -}
 virtual : { rowHeight : Int, height : Int } -> Attribute role permission msg
@@ -1339,6 +1339,9 @@ type alias Env role permission msg =
     -- there are in each column (over the rows the filter shows)
     , columnCounts : Array { granted : Int, total : Int }
 
+    -- also from the one pass: for each group row, how many of its members each role is granted
+    , groupGranted : Dict String (List Int)
+
     -- how many cells differ from `saved` (0 without it)
     , changed : Int
 
@@ -1477,7 +1480,21 @@ prepare toMsg config state freshness (Matrix data) =
 
         -- each permission with whether the filter shows it: the header of a role counts those
         shownPermissions =
-            List.map (\p -> ( p, Set.member p.index matched )) permissions
+            List.map (\p -> ( p, Set.member p.index matched, Dict.get p.index memberGroup )) permissions
+
+        -- the group each member of a group row belongs to, for the counts of the group rows
+        memberGroup =
+            List.foldl
+                (\row acc ->
+                    case row of
+                        Grid.GroupRow name members ->
+                            List.foldl (\index -> Dict.insert index name) acc members
+
+                        Grid.PermissionRow _ ->
+                            acc
+                )
+                Dict.empty
+                layout.rows
 
         wantsHash =
             state.acted /= Nothing
@@ -1492,12 +1509,23 @@ prepare toMsg config state freshness (Matrix data) =
                     let
                         column =
                             List.foldl
-                                (\( p, shown ) acc ->
+                                (\( p, shown, group ) acc ->
                                     let
                                         (Cell c) =
                                             data.cell r.value p.value
                                     in
-                                    { granted = acc.granted + bitOf (shown && dataGranted c)
+                                    { groups =
+                                        case group of
+                                            Just name ->
+                                                if dataGranted c then
+                                                    Dict.update name (\count -> Just (Maybe.withDefault 0 count + 1)) acc.groups
+
+                                                else
+                                                    acc.groups
+
+                                            Nothing ->
+                                                acc.groups
+                                    , granted = acc.granted + bitOf (shown && dataGranted c)
                                     , total = acc.total + bitOf shown
                                     , changed =
                                         case config.saved of
@@ -1527,17 +1555,33 @@ prepare toMsg config state freshness (Matrix data) =
                                                )
                                     }
                                 )
-                                { granted = 0, total = 0, changed = done.changed, hash = done.hash, inherits = done.inherits }
+                                { groups = Dict.empty, granted = 0, total = 0, changed = done.changed, hash = done.hash, inherits = done.inherits }
                                 shownPermissions
                     in
                     { columns = { granted = column.granted, total = column.total } :: done.columns
+                    , groupColumns = column.groups :: done.groupColumns
                     , changed = column.changed
                     , hash = column.hash
                     , inherits = column.inherits
                     }
                 )
-                { columns = [], changed = 0, hash = 0, inherits = False }
+                { columns = [], groupColumns = [], changed = 0, hash = 0, inherits = False }
                 roles
+
+        -- for each group row, how many of its members each role is granted, in the order of
+        -- the roles: read from the one pass, so the group rows never call `cell` themselves
+        groupGranted =
+            layout.rows
+                |> List.filterMap
+                    (\row ->
+                        case row of
+                            Grid.GroupRow name _ ->
+                                Just ( name, List.map (\counts -> Dict.get name counts |> Maybe.withDefault 0) (List.reverse pass.groupColumns) )
+
+                            Grid.PermissionRow _ ->
+                                Nothing
+                    )
+                |> Dict.fromList
 
         bodyRows =
             Array.fromList layout.rows
@@ -1635,6 +1679,7 @@ prepare toMsg config state freshness (Matrix data) =
     , columnTokens = Array.fromList columnTokenList
     , inherits = pass.inherits
     , columnCounts = Array.fromList (List.reverse pass.columns)
+    , groupGranted = groupGranted
     , changed = pass.changed
     , fingerprinted = pass.hash
     }
@@ -2556,24 +2601,9 @@ viewGroupRow env rowNumber name members =
             List.length members
 
         -- how many of the members each role is granted, in the order of the roles
-        memberInfos =
-            List.filterMap (permissionAt env) members
-
+        -- (counted in `prepare`, in the one pass over the cells)
         grantedCounts =
-            List.map
-                (\r ->
-                    List.foldl
-                        (\p count ->
-                            let
-                                (Cell c) =
-                                    env.lookup r.value p.value
-                            in
-                            count + bitOf (dataGranted c)
-                        )
-                        0
-                        memberInfos
-                )
-                env.roleList
+            Dict.get name env.groupGranted |> Maybe.withDefault (List.map (\_ -> 0) env.roleList)
     in
     Lazy.lazy8 drawGroupRow
         env.t
