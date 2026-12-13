@@ -20,6 +20,14 @@ Closing:
   - Escape closes (and does not reach an enclosing modal),
   - Tab or Shift+Tab out of the dialog closes without taking focus back.
 
+The dialog is non-modal on purpose, so it has no `aria-modal`: focus is not
+trapped (Tab out closes it and moves on, the quick way through a data-dense
+form), and the page beside it stays reachable. `aria-modal="true"` would tell a
+screen reader that the rest of the page is inert while it is not, and would make
+`Klar.Shortcut` treat the popup as a modal. Like every Klar popup it still takes
+focus on open (the day in the grid) and gives it back to the field on Escape, a
+pick or a press on the layer.
+
 Not meant for application code.
 
 -}
