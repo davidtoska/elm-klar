@@ -86,6 +86,7 @@
             "Klar.TimePicker",
             "Klar.DateTimePicker",
             "Klar.Calendar",
+            "Klar.TimeGrid",
             "Klar.Recurrence",
             "Klar.RecurrencePicker"
         ],

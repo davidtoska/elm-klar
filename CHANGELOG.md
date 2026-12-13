@@ -1,21 +1,75 @@
 # Changelog
 
-## Unreleased - first publication
+## Unreleased
 
-Klar is under development; no stable release history is recorded yet. The first
-release will establish the public API. Current contracts and examples live in the
-[module documentation](ai/modules/README.md); outstanding work is in [ROADMAP.md](ROADMAP.md).
+The first release, 1.0.0, establishes the public API; the date is set when it is
+published. There is no earlier history, so this is a feature list. Current contracts
+and examples live in the [module documentation](ai/modules/README.md); possible
+future work is in [ROADMAP.md](ROADMAP.md).
 
-- Data-intensive Elm interfaces: tables, server lists, pickers, forms, exact money,
-  dates and recurrence, charts, overlays, navigation, review and workflow components.
-- Shared remote-data and form-submission lifecycles, typed identities, keyboard and
-  focus handling, English/Norwegian text and themes with automated contrast checks.
-- A component showcase, complete example programs, simulated failure/retry paths
-  and a generated AI reference derived from the public Elm documentation.
-- Only official `elm/*` library dependencies: `core`, `html`, `browser`, `json`,
-  `time`, `url` (application navigation and leave guards) and `file` (file controls
-  hand values to applications; table CSV export uses `File.Download.string`).
-  The library has no ports, JavaScript or transport dependency. Applications own
-  persistence, networking and external integrations.
+Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
+
+### Foundations and components
+
+- Theme (ten themes, density, light and dark mode), Settings (language, zone, today),
+  Locale (English and Norwegian Bokmål), Layout, Card, Text and about 500 icons
+  in the `Klar.Icon.*` modules.
+- Actions, feedback, inputs, choosing (Select, MultiSelect, Autocomplete, TreeSelect,
+  Cascader, Transfer, VirtualList), overlays (Modal, Drawer, Popover, Tooltip,
+  CommandPalette), navigation (AppShell, SideNav, Menubar, Tabs, Stepper), structure,
+  Sortable, Splitter and Kanban.
+- Dates and time: Date, DatePicker, DateRangePicker, TimePicker, DateTimePicker,
+  Calendar, Recurrence and RecurrencePicker.
+- `Klar.TimeGrid`: a day, work week or week of hours with events placed by their time and
+  optional resource columns; create, move and resize by keyboard or pointer, overlap
+  layout, remote states and a typed `Change` the application applies.
+- Exact money: Money, MoneyInput and Budget.
+- Text and change: Markdown, MarkdownEditor, Diff, Compare, AuditLog,
+  ConflictResolver, CodeBlock and CommentThread.
+- Charts: line, bar, combo, scatter, heat map, donut and sparkline; a time axis and
+  keyboard walking of points.
+- Review, rules, AI and workflow: PermissionMatrix, ApprovalFlow, Rule, RuleBuilder,
+  FilterBar, SavedViews, AiReview, AiChat, Workflow (with Engine and Codec),
+  WorkflowNode, WorkflowBuilder, WorkflowRun, StateMachine and UploadQueue.
+
+### Tables and data grid
+
+- Table: sorting, filters, pinned, resizable and reorderable columns (mouse and
+  Alt+Shift+Arrow), grouping with footers, selection, CSV export, prepared rows,
+  `Table.virtual`, `Table.serverScroll` (millions of server rows) and saved views.
+- ServerList (server paging, filters and saved views, reply tickets), Pagination and
+  a virtual Tree.
+- `Klar.DataGrid`: editable cells, range selection, copy, cut, paste and clear,
+  undo and redo, and virtual scrolling.
+
+### Forms
+
+- Form with Form.Spec, Layout, Submission and Check; Field and Validate. One
+  submission lifecycle (`Form.submit` and `finish`), stable row keys and server
+  problems mapped by `Spec.serverKey`. MaskedInput, QuantityInput, TagInput and FileDrop.
+- Remote and RemoteView: data kept across loading, failure and refresh, with every
+  state shown in the gallery.
+
+### Accessibility
+
+- Keyboard models and roving focus (Tabs, tables, trees, charts, menus), focus return
+  from overlays, live regions, contrast checks of every theme color pair, and axe and
+  dark-mode browser checks of every gallery page.
+- Not verified: Firefox, Safari, screen readers, touch and Windows high contrast.
+
+### Performance
+
+- Prepared Table rows, virtual Table, Tree, VirtualList and PermissionMatrix, one-pass
+  permission counts, cheap Tree key presses, and `npm run perf:large` (100 000+ rows).
+
+### Dependencies and tooling
+
+- Only the official `elm/*` packages: `core`, `html`, `browser`, `json`, `time`, `url`
+  (application navigation and leave guards) and `file` (file controls hand values to
+  applications; table CSV export uses `File.Download.string`). No ports, JavaScript or
+  transport dependency; applications own persistence, networking and integrations.
+- Elm 0.19.0 to 0.19.3, checked against 0.19.1 and the oldest allowed dependencies.
+- A generated AI reference (`ai/`), a library website with a component gallery, and the
+  Kitchen Sink, RealWorld, Harbor and Calendar applications.
 
 After publication, record changes and migration guidance by released version.

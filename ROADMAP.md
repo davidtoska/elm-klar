@@ -1,14 +1,16 @@
 # Roadmap
 
-Klar is in development before its first publication. The API can still change.
+Klar is ready for its first release (1.0.0), which the owner publishes. Once published, the API is a promise: changes follow semantic versioning.
 This file tracks future decisions, not completed work or a second component catalog.
 Development rules live in [AGENTS.md](AGENTS.md); current public contracts live in
 the [module reference](ai/modules/README.md).
 
-## Before the first release
+## Before the first release and after
 
-Work through these priorities before freezing the API. Investigate existing reports
-against the current code before fixing them; a roadmap item is not a confirmed test.
+These were the priorities before freezing the API. Those that remain open are either
+additive (they can ship in a minor version) or need a breaking change, which waits for
+2.0.0. Investigate existing reports against the current code before fixing them; a
+roadmap item is not a confirmed test.
 
 ### 1. Input, remote state and API consistency
 
@@ -35,15 +37,15 @@ against the current code before fixing them; a roadmap item is not a confirmed t
 
 ### 3. Scale and shared internals
 
-- Add large-data checks for Table, Tree and Select, including a 100 000-row case.
-  Investigate Tree navigation with many open nodes and PermissionMatrix's full
-  grid traversal; prepare or virtualize where necessary.
+- Large-data checks exist (`npm run perf:large`, 100 000+ rows; prepared Table rows,
+  `Table.virtual`, `Table.serverScroll`, virtual Tree, VirtualList and PermissionMatrix).
+  Keep them current and extend them to Select when a real list needs it.
 - Audit per-file upload failure/retry/cancel presentation in `FileDrop` and its
   composition with `UploadQueue`; keep transport and actual uploading in the app.
 
 ### Release gate
 
-- Resolve the priorities above, then run `npm run check` and `npm run check:compat`.
+- Run `npm run check` and `npm run check:compat` (separate; the second needs the network).
 - Review the independent [kitchen-sink trial](apps/kitchen-sink/FINDINGS.md),
   resolve confirmed gaps and preserve its distinction between rendering and
   interaction coverage. Keep the [HTTP integration guide](website/HTTP.md) tied
@@ -58,22 +60,21 @@ commitment to build the whole list before publication.
 
 | Area | Possible work |
 | --- | --- |
-| Navigation and overlays | Menubar, NavigationMenu, Popconfirm, HoverCard, Tour; tab overflow/closing/reordering, breadcrumb collapse, cursor pagination, workspace switching, favourites/recent items, Anchor/Affix and a notification bell |
-| Table family | Grid, TreeTable and PivotTable; shared typed column concepts where useful, card/table interoperability, conditional formatting, sparklines and Stat trend/target views |
+| Navigation and overlays | NavigationMenu, Popconfirm, HoverCard, Tour; tab overflow/closing/reordering, breadcrumb collapse, cursor pagination, workspace switching, favourites/recent items, Anchor/Affix and a notification bell |
+| Table family | TreeTable and PivotTable; shared typed column concepts where useful, card/table interoperability, conditional formatting and Stat target views (`Klar.DataGrid` and Stat trends exist) |
 | Review and rules | Typed query language for FilterBar, mention suggestions in CommentThread, user/role pickers and sharing dialogs |
 | Existing interaction components | Menu submenus/checkable items, non-modal Drawer, hoverable/Escape-dismissable Tooltip, Kanban dragging/swimlanes, MarkdownEditor typing history |
 | AI conversation | Grouping, date separators, jump-to-latest, virtualization, composer attachments/slash commands, typed turn parts, tool/reasoning cards, citations, provenance and usage displays |
 | AI editing | Natural language to a reviewable Rule, per-hunk proposals, suggested form values, message regeneration/branches/feedback, schema forms, prompt variables, history and recorded redaction reveals |
 | Forms | Persistable wizard drafts, ColorPicker, remaining conditional field-group needs, time-zone-aware fields, session timeout; OTP/PIN, ratings and watermarks only when needed |
 | Files and media | Upload previews, CSV import/mapping/validation, media metadata, native audio/video compositions, ICS/vCard export; ZIP/XLSX/PDF generation, file management and lightboxes are separate projects |
-| Planning and graphics | Library day/week event grids, moving/resizing calendar events, chart time scales/curves/treemaps/heatmaps; Scheduler, Gantt, Sankey, org charts and barcodes are separate projects |
+| Planning and graphics | Month and agenda event views, a second time zone in the TimeGrid gutter, chart curves and treemaps (`Klar.TimeGrid`, chart time axes and heat maps exist); Scheduler, Gantt, Sankey, org charts and barcodes are separate projects |
 | Cross-cutting | More locales, right-to-left CSS/keyboard behavior and report printing refinements |
 
-Before implementing Grid, write a reviewable design: price-list editing, bulk
-correction and order lines; typed columns and validation; range selection,
-fill/paste, undo and pinned/resizable columns. Define a minimal public API,
-keyboard/focus behavior and performance limits, and divide the work into small
-testable slices. Keep formulas and merged cells outside the initial scope.
+`Klar.DataGrid` (editable cells, range selection, copy and paste, undo, virtual scrolling) is built;
+its design is in [website/GRID.md](website/GRID.md). Formulas and merged cells stay outside
+its scope until a real application needs them. `Klar.TimeGrid` is described in
+[website/TIMEGRID.md](website/TIMEGRID.md).
 
 Rich-text editing, maps, embedded PDF viewers, signature pads and image cropping
 remain outside the library's current scope. Application integrations may supply

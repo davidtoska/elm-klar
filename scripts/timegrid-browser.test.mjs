@@ -1,0 +1,249 @@
+// Klar.TimeGrid in a real browser, with real key and mouse events (CDP): the ARIA of the
+// grid (roles, counts, references that name ids that exist, no duplicate ids), a new event
+// made from the slots with the keyboard (Enter, Shift+Down, Enter) and by a mouse click on a
+// slot, a selection that Tab drops, an event picked up with Space, moved with the arrows and
+// dropped with Enter (the focus stays on it after the page applied the change), Escape that
+// puts a held event back, a mouse drag that moves an event, and the states of the events
+// (loading busy, failed with Try again, Norwegian text).
+//
+// The page is the gallery page `website/src/Page/Gallery/TimeGrid.elm`, compiled here on its
+// own with a small main module in a temporary directory (it needs no wiring in the website), and
+// served from that directory. Elm draws in requestAnimationFrame: every read waits two frames.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { browser } from './lib/browser.mjs';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const elm = path.join(root, 'node_modules', '.bin', process.platform === 'win32' ? 'elm.cmd' : 'elm');
+
+const main = `module TimeGridHarness exposing (main)
+
+import Browser
+import Html
+import Klar
+import Klar.Locale as Locale
+import Page.Gallery.TimeGrid as Page
+import Showcase.Config as Config
+
+
+main : Program () Page.Model Page.Msg
+main =
+    Browser.element
+        { init = \\_ -> Page.init
+        , update = Page.update
+        , subscriptions = Page.subscriptions
+        , view = \\model -> Html.main_ [] [ Klar.stylesheet, Page.view Config.empty Locale.en model, Html.button [] [ Html.text "After the page" ] ]
+        }
+`;
+
+const html = `<!doctype html><html lang="en"><meta charset="utf-8"><title>TimeGrid</title>
+<body><div id="app"></div><script src="main.js"></script><script>Elm.TimeGridHarness.init({ node: document.getElementById('app') });</script></body></html>`;
+
+// Compiles the page with a Main of its own into a fresh temporary directory.
+function build() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'klar-timegrid-'));
+  const outline = JSON.parse(fs.readFileSync(path.join(root, 'website', 'elm.json'), 'utf8'));
+  outline['source-directories'] = ['src', path.join(root, 'website', 'src'), path.join(root, 'src')];
+  fs.mkdirSync(path.join(dir, 'src'));
+  fs.writeFileSync(path.join(dir, 'elm.json'), JSON.stringify(outline, null, 4));
+  fs.writeFileSync(path.join(dir, 'src', 'TimeGridHarness.elm'), main);
+  fs.writeFileSync(path.join(dir, 'index.html'), html);
+  const run = spawnSync(`"${elm}" make src/TimeGridHarness.elm --output=main.js`, { cwd: dir, shell: true, encoding: 'utf8' });
+  if (run.status !== 0) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    throw new Error('The time grid page did not compile:\n' + run.stdout + run.stderr);
+  }
+  return dir;
+}
+
+function serve(dir) {
+  const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
+  const server = http.createServer((request, response) => {
+    const name = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+    const file = path.join(dir, name === '/' ? 'index.html' : name);
+    if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { response.writeHead(404); response.end(); return; }
+    response.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+    response.end(fs.readFileSync(file));
+  });
+  return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server)));
+}
+
+async function frames(b) { await b.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 120))))'); }
+
+const shift = 8;
+const codes = { ' ': 32, Enter: 13, Tab: 9, Escape: 27, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, PageDown: 34, PageUp: 33 };
+async function press(b, key, modifiers = 0) {
+  const text = key === 'Enter' ? '\r' : key === ' ' ? ' ' : undefined;
+  await b.send('Input.dispatchKeyEvent', { type: 'keyDown', key, modifiers, windowsVirtualKeyCode: codes[key] || 0, ...(text ? { text, unmodifiedText: text } : {}) });
+  await b.send('Input.dispatchKeyEvent', { type: 'keyUp', key, modifiers, windowsVirtualKeyCode: codes[key] || 0 });
+  await frames(b);
+}
+async function focus(b, selector) {
+  await b.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({ block: 'center' }); e.focus(); })()`);
+  await frames(b);
+}
+const active = b => b.evaluate('({ tag: document.activeElement.tagName, id: document.activeElement.id, cls: document.activeElement.className })');
+const read = b => b.evaluate('document.getElementById("timegrid-read").textContent');
+const count = (b, selector) => b.evaluate(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
+const stop = '#timegrid-week-grid [role=gridcell][tabindex="0"]';
+async function center(b, selector) {
+  return b.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({ block: 'center' });
+    const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + Math.min(r.height / 2, 12), h: r.height }; })()`);
+}
+async function mouse(b, type, at, buttons) {
+  await b.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1 });
+}
+
+test('the time grid with the keyboard, the mouse and the screen reader', { timeout: 300000 }, async t => {
+  const dir = build();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+  const server = await serve(dir);
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}/`;
+  const b = await browser();
+  t.after(() => b.close());
+  await b.navigate(base);
+  await b.wait('!!document.getElementById("timegrid-week-grid")', 'the week grid');
+  await frames(b);
+
+  await t.test('roles, counts and references', async () => {
+    const aria = await b.evaluate(`(() => {
+      const grid = document.getElementById('timegrid-week-grid');
+      const ids = [...document.querySelectorAll('[id]')].map(e => e.id);
+      const dupes = ids.filter((id, i) => ids.indexOf(id) !== i);
+      const refs = [...document.querySelectorAll('[aria-describedby], [aria-labelledby], [aria-controls]')]
+        .flatMap(e => ['aria-describedby', 'aria-labelledby', 'aria-controls'].flatMap(a => (e.getAttribute(a) || '').split(' ').filter(Boolean)))
+        .filter(id => !document.getElementById(id));
+      return {
+        role: grid.getAttribute('role'), label: grid.getAttribute('aria-label'),
+        rowcount: grid.getAttribute('aria-rowcount'), colcount: grid.getAttribute('aria-colcount'),
+        rows: grid.querySelectorAll(':scope > [role=row]').length,
+        headers: grid.querySelectorAll('[role=columnheader]').length,
+        rowheaders: grid.querySelectorAll('[role=rowheader]').length,
+        stops: grid.querySelectorAll('[tabindex="0"]').length,
+        eventStops: document.querySelectorAll('#timegrid-week .klar-time-grid__events [tabindex="0"]').length,
+        today: document.querySelectorAll('#timegrid-week [aria-current=date]').length,
+        status: document.querySelectorAll('#timegrid-week [role=status]').length,
+        allDayFocusable: grid.querySelectorAll('.klar-time-grid__cell--all-day[tabindex]').length,
+        dupes, refs };
+    })()`);
+    assert.equal(aria.role, 'grid');
+    assert.equal(aria.label, 'Dock bookings');
+    // a header row, the all-day row and 28 half hours from 06:00 to 20:00; the gutter and 7 days
+    assert.equal(aria.rowcount, '30');
+    assert.equal(aria.rows, 30);
+    assert.equal(aria.colcount, '8');
+    assert.equal(aria.headers, 8);
+    assert.equal(aria.rowheaders, 29);
+    assert.equal(aria.stops, 1, 'one Tab stop in the slots');
+    assert.equal(aria.eventStops, 1, 'one Tab stop in the events');
+    assert.equal(aria.today, 1);
+    assert.ok(aria.status >= 1, 'a live region');
+    assert.equal(aria.allDayFocusable, 0, 'the all-day cells are not focusable');
+    assert.deepEqual(aria.dupes, [], 'no duplicate ids');
+    assert.deepEqual(aria.refs, [], 'every ARIA reference names an id that exists');
+    const event = await b.evaluate('(() => { const e = document.getElementById("timegrid-week-event-b1"); return { tag: e.tagName, label: e.getAttribute("aria-label"), described: e.getAttribute("aria-describedby") }; })()');
+    assert.equal(event.tag, 'BUTTON');
+    assert.match(event.label, /^Delivery, Nordic Supply, Monday 19 October, 08:00 to 09:30/);
+    assert.equal(event.described, 'timegrid-week-help');
+  });
+
+  await t.test('a new event from the slots with the keyboard', async () => {
+    await focus(b, stop);
+    assert.match((await active(b)).id, /^timegrid-week-cell-/);
+    await press(b, 'ArrowDown');
+    await press(b, 'ArrowDown');
+    const label = await b.evaluate('document.activeElement.getAttribute("aria-label")');
+    assert.match(label, /^Monday 19 October, 07:00, no events$/);
+    await press(b, 'Enter');
+    assert.equal(await count(b, '#timegrid-week-grid [aria-selected=true]'), 1, 'Enter selects the slot');
+    await press(b, 'ArrowDown', shift);
+    assert.equal(await count(b, '#timegrid-week-grid [aria-selected=true]'), 2, 'Shift+Down stretches it');
+    await press(b, 'Enter');
+    assert.match(await read(b), /^change: a new event, 2026-10-19 07:00–08:00$/);
+    assert.equal(await count(b, '#timegrid-week-grid [aria-selected=true]'), 0);
+    assert.equal(await b.evaluate('[...document.querySelectorAll("#timegrid-week button")].filter(e => e.textContent.includes("New booking")).length'), 1);
+    assert.notEqual((await active(b)).tag, 'BODY', 'the focus stays in the grid');
+  });
+
+  await t.test('Tab drops a selection', async () => {
+    await focus(b, stop);
+    await press(b, 'Enter');
+    assert.equal(await count(b, '#timegrid-week-grid [aria-selected=true]'), 1);
+    await press(b, 'Tab');
+    assert.doesNotMatch((await active(b)).id, /^timegrid-week-cell-/, 'Tab left the grid');
+    assert.equal(await count(b, '#timegrid-week-grid [aria-selected=true]'), 0, 'the selection is gone');
+  });
+
+  await t.test('an event picked up with Space, moved with the arrows and dropped with Enter', async () => {
+    await focus(b, '#timegrid-week-event-b1');
+    assert.equal((await active(b)).id, 'timegrid-week-event-b1');
+    await press(b, ' ');
+    assert.match((await active(b)).cls, /klar-time-grid__event--grabbed/, 'Space picks it up');
+    await press(b, 'ArrowDown');
+    await press(b, 'ArrowDown');
+    await press(b, 'ArrowRight');
+    await press(b, 'Enter');
+    assert.match(await read(b), /^change: b1 moved to 2026-10-20 09:00–10:30$/);
+    const now = await active(b);
+    assert.equal(now.id, 'timegrid-week-event-b1', 'the moved event keeps the focus');
+    assert.doesNotMatch(now.cls, /--grabbed/);
+    const label = await b.evaluate('document.getElementById("timegrid-week-event-b1").getAttribute("aria-label")');
+    assert.match(label, /Tuesday 20 October, 09:00 to 10:30/);
+  });
+
+  await t.test('Escape puts a held event back', async () => {
+    const before = await read(b);
+    await focus(b, '#timegrid-week-event-b5');
+    await press(b, ' ');
+    await press(b, 'ArrowDown');
+    await press(b, 'Escape');
+    assert.equal(await read(b), before, 'nothing changed');
+    const now = await active(b);
+    assert.equal(now.id, 'timegrid-week-event-b5');
+    assert.doesNotMatch(now.cls, /--grabbed/);
+  });
+
+  await t.test('a mouse click on an empty slot makes an event of one slot', async () => {
+    // Friday 18:00, a slot with nothing in it
+    const cell = '#timegrid-week-grid [role=gridcell][data-column="4"][data-minute="1080"]';
+    const at = await center(b, cell);
+    await mouse(b, 'mousePressed', at, 1);
+    await mouse(b, 'mouseReleased', at, 0);
+    await frames(b);
+    assert.match(await read(b), /^change: a new event, 2026-10-23 18:00–18:30$/);
+  });
+
+  await t.test('a mouse drag moves an event', async () => {
+    const from = await center(b, '#timegrid-week-event-b9');
+    const slot = await b.evaluate('document.querySelector("#timegrid-week-grid [role=gridcell][data-minute=\\"600\\"]").getBoundingClientRect().height');
+    await mouse(b, 'mousePressed', from, 1);
+    for (let i = 1; i <= 4; i++) await mouse(b, 'mouseMoved', { x: from.x, y: from.y + (slot * 2 * i) / 4 }, 1);
+    await frames(b);
+    assert.ok(await count(b, '#timegrid-week .klar-time-grid__preview') === 1, 'a preview shows where it lands');
+    await mouse(b, 'mouseReleased', { x: from.x, y: from.y + slot * 2 }, 0);
+    await frames(b);
+    assert.match(await read(b), /^change: b9 moved to 2026-10-23 15:00–16:00$/);
+  });
+
+  await t.test('the states of the events', async () => {
+    await b.evaluate('document.getElementById("timegrid-states").scrollIntoView()');
+    assert.equal(await b.evaluate('document.querySelector("#timegrid-states .klar-time-grid__events").getAttribute("aria-busy")'), 'true', 'loading is busy');
+    await b.click('#timegrid-state-group label', 'Failed');
+    await frames(b);
+    const failed = await b.evaluate('document.getElementById("timegrid-states").innerText');
+    assert.match(failed, /Events could not be loaded/);
+    await b.click('#timegrid-states button', 'Try again');
+    await frames(b);
+    assert.equal(await count(b, '#timegrid-states button.klar-time-grid__event--timed'), 5, 'Try again shows the data');
+    assert.match(await b.evaluate('document.getElementById("timegrid-norwegian-help").textContent'), /^Hendelser: piltastene går mellom hendelser, Enter åpner\./);
+  });
+
+  assert.deepEqual(b.errors, [], 'no console errors');
+});

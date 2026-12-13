@@ -7,18 +7,17 @@ where people work with tables, filters, forms, dates, dialogs and dashboards all
 day. Complexity belongs inside the components; applications keep their own data,
 identities and business logic.
 
-The package is in active development before its first publication. The public
-API may change until then. See [ROADMAP.md](ROADMAP.md) for remaining work.
+See [ROADMAP.md](https://github.com/davidtoska/elm-klar/blob/main/ROADMAP.md) for remaining work.
 
 ## Start here
 
-- Building an application: [AI.md](AI.md).
-- Full module reference: [generated documentation](ai/modules/README.md).
-- Standalone Elm/Go/SQLite applications: [apps/](apps/README.md).
-- Developing the library: [AGENTS.md](AGENTS.md).
+- Building an application: [AI.md](https://github.com/davidtoska/elm-klar/blob/main/AI.md).
+- Full module reference: [generated documentation](https://github.com/davidtoska/elm-klar/blob/main/ai/modules/README.md).
+- Standalone Elm/Go/SQLite applications: [apps/](https://github.com/davidtoska/elm-klar/blob/main/apps/README.md).
+- Developing the library: [AGENTS.md](https://github.com/davidtoska/elm-klar/blob/main/AGENTS.md).
 
 After publication, install with `elm install davidtoska/elm-klar`. For now,
-use the source-directory setup in [AI.md](AI.md#getting-klar-into-a-project).
+use the source-directory setup in [AI.md](https://github.com/davidtoska/elm-klar/blob/main/AI.md#getting-klar-into-a-project).
 Klar supports Elm 0.19.x and is developed with 0.19.3.
 
 ## A small example
@@ -42,15 +41,16 @@ Table.view TableMsg
 The application owns the rows and requests. `Table.remote` presents loading,
 failure, empty, refreshing and retained old data. Stateful components follow the
 Elm Architecture with `State`, `Msg`, `update` and `view`.
-The [Kitchen Sink application](apps/kitchen-sink/README.md) shows complete
+The [Kitchen Sink application](https://github.com/davidtoska/elm-klar/blob/main/apps/kitchen-sink/README.md) shows complete
 wiring for the shell, settings, table, HTTP requests and overlays.
 
 ## What Klar provides
 
 The toolkit includes tables and server lists, searchable and hierarchical
-pickers, forms and validation, exact money, dates and recurrence, charts,
+pickers, forms and validation, an editable data grid, exact money, dates and
+recurrence, a day and week time grid, charts,
 overlays, keyboard navigation, Markdown, diffs and review workflows.
-Use the [generated module index](ai/modules/README.md) for the complete catalog.
+Use the [generated module index](https://github.com/davidtoska/elm-klar/blob/main/ai/modules/README.md) for the complete catalog.
 
 - **Plain Elm.** The library depends only on official `elm/*` packages. It has
   no ports, JavaScript, external fonts, CDN or transport dependency.
@@ -80,15 +80,15 @@ separate Go processes, with persistent SQLite databases. Open them from Applicat
 Ctrl+C stops all processes. `npm start` runs the same launcher. To choose another
 port, use `npm run dev -- 8001`. The terminal prints links to Calendar, the company
 workspace, invitations, Google connections, Kitchen Sink and RealWorld; the website's
-Applications page links to them too. See [website/](website/README.md) for static hosting.
+Applications page links to them too. See [website/](https://github.com/davidtoska/elm-klar/blob/main/website/README.md) for static hosting.
 
 Useful walkthroughs:
 
-- [Application architecture and scenario migration](apps/README.md).
-- [Real Elm/Go/SQLite consumer and its findings](apps/kitchen-sink/README.md).
-- [RealWorld publishing app with demo identities and consumer findings](apps/realworld/README.md).
-- [Go HTTP query and upload contracts](website/HTTP.md).
-- [Calendar application and its Go/SQLite backend](apps/calendar/README.md).
+- [Application architecture and scenario migration](https://github.com/davidtoska/elm-klar/blob/main/apps/README.md).
+- [Real Elm/Go/SQLite consumer and its findings](https://github.com/davidtoska/elm-klar/blob/main/apps/kitchen-sink/README.md).
+- [RealWorld publishing app with demo identities and consumer findings](https://github.com/davidtoska/elm-klar/blob/main/apps/realworld/README.md).
+- [Go HTTP query and upload contracts](https://github.com/davidtoska/elm-klar/blob/main/website/HTTP.md).
+- [Calendar application and its Go/SQLite backend](https://github.com/davidtoska/elm-klar/blob/main/apps/calendar/README.md).
 
 Run `npm run check` for the repository checks, tests and builds. Browser checks
 require Node 22+ and Chromium, Chrome or Edge; `KLAR_BROWSER` selects the executable.
@@ -99,7 +99,7 @@ The calendar backend also needs Go 1.26+ on PATH (or `KLAR_GO` pointing to Go).
 The stylesheet includes a small page reset, so Klar assumes it owns the page.
 With a content security policy that requires a nonce, put `Klar.css` in a style
 element with your nonce. Themes, modes and design tokens are documented in
-[Klar.Theme](ai/modules/Klar.Theme.md).
+[Klar.Theme](https://github.com/davidtoska/elm-klar/blob/main/ai/modules/Klar.Theme.md).
 
 Klar targets current evergreen browsers. Popups use CSS anchor positioning where
 available, with a positioning fallback. Development and browser regression tests
@@ -109,8 +109,8 @@ have not been tested systematically.
 Components include keyboard handling, ARIA wiring, focus management and live
 regions. Theme color pairs have automated contrast tests. These checks do not
 replace testing with assistive technology; see the remaining accessibility work
-in [ROADMAP.md](ROADMAP.md).
+in [ROADMAP.md](https://github.com/davidtoska/elm-klar/blob/main/ROADMAP.md).
 
 ## License
 
-BSD-3-Clause. Feather and Lucide icon license texts are included in [LICENSE](LICENSE).
+BSD-3-Clause. Feather and Lucide icon license texts are included in [LICENSE](https://github.com/davidtoska/elm-klar/blob/main/LICENSE).

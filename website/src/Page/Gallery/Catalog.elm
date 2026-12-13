@@ -30,6 +30,7 @@ type Section
     | Forms
     | FormModel
     | DateTime
+    | Scheduling
     | Overlays
     | Navigation
     | DataDisplay
@@ -55,7 +56,7 @@ type Section
 
 all : List Section
 all =
-    [ Examples, Foundations, Basics, Selects, Tables, Forms, FormModel, DateTime, Overlays, Navigation, DataDisplay, Rules, Arranging, Actions, Flow, Markdown, Review, Structured, Picking, Access, Recurring, StaleData, ServerLists, DataGrids, Workbench, NextComponents, Ai, Processes ]
+    [ Examples, Foundations, Basics, Selects, Tables, Forms, FormModel, DateTime, Scheduling, Overlays, Navigation, DataDisplay, Rules, Arranging, Actions, Flow, Markdown, Review, Structured, Picking, Access, Recurring, StaleData, ServerLists, DataGrids, Workbench, NextComponents, Ai, Processes ]
 
 
 slug : Section -> String
@@ -84,6 +85,9 @@ slug section =
 
         DateTime ->
             "date-and-time"
+
+        Scheduling ->
+            "scheduling"
 
         Overlays ->
             "overlays"
@@ -181,6 +185,9 @@ title section =
         DateTime ->
             "Date and time"
 
+        Scheduling ->
+            "Scheduling"
+
         Overlays ->
             "Dialogs and overlays"
 
@@ -270,6 +277,9 @@ icon section =
             Icon.clipboardCheck
 
         DateTime ->
+            Icon.calendar
+
+        Scheduling ->
             Icon.calendar
 
         Overlays ->
@@ -363,6 +373,9 @@ description section =
         DateTime ->
             "Date, period and time pickers, and the calendar."
 
+        Scheduling ->
+            "A day or week of hours with events by their time and resources as columns: create, move and resize with mouse or keyboard."
+
         Overlays ->
             "Modals, confirmations, drawers, toasts, the command palette and shortcuts."
 
@@ -455,6 +468,9 @@ components section =
 
         DateTime ->
             [ "Date", "DatePicker", "DateRangePicker", "TimePicker", "DateTimePicker", "Calendar" ]
+
+        Scheduling ->
+            [ "TimeGrid" ]
 
         Overlays ->
             [ "Overlay", "Modal", "ConfirmDialog", "Drawer", "Toast", "Popover", "Tooltip", "ContextMenu", "CommandPalette", "ShortcutHelp" ]

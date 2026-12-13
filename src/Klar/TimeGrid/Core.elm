@@ -28,6 +28,8 @@ module Klar.TimeGrid.Core exposing
     , allDayToggleId
     , bodyId
     , cellId
+    , cellIdOf
+    , columnIdPart
     , dayLabel
     , defaultConfig
     , defaultExtra
@@ -763,7 +765,7 @@ updateLayout msg model =
             )
 
         CloseOverflow ->
-            -- Escape, a click away or a pick: focus goes back to the "+n" button
+            -- Escape or a click away: focus goes back to the "+n" button
             case model.overflow of
                 Just cell ->
                     ( { model | overflow = Nothing }
@@ -774,7 +776,8 @@ updateLayout msg model =
                     ( model, Cmd.none )
 
         LeaveOverflow ->
-            -- Tab: the focus goes on where the browser takes it
+            -- Tab, or a pick that opened the event: the focus goes on where the browser
+            -- or the application takes it
             ( { model | overflow = Nothing }, Cmd.none )
 
 
@@ -1496,13 +1499,23 @@ rowId id minute =
 -}
 cellId : String -> Cell -> String
 cellId id cell =
-    id
-        ++ "-cell-"
-        ++ String.fromInt (Date.toEpochDay cell.date)
-        ++ "-"
-        ++ Internal.percentEncode (Maybe.withDefault "" cell.resource)
-        ++ "-"
-        ++ String.fromInt cell.minute
+    cellIdOf id (columnIdPart cell.date cell.resource) cell.minute
+
+
+{-| A slot cell's id from the part that names its column (`columnIdPart`), as the
+lazy rows of the view build it from plain text.
+-}
+cellIdOf : String -> String -> Int -> String
+cellIdOf id column minute =
+    id ++ "-cell-" ++ column ++ "-" ++ String.fromInt minute
+
+
+{-| The part of a cell id that names its column: the epoch day and the resource key,
+percent-encoded (so it holds no space, comma, colon or slash).
+-}
+columnIdPart : Date -> Maybe String -> String
+columnIdPart date resource =
+    String.fromInt (Date.toEpochDay date) ++ "-" ++ Internal.percentEncode (Maybe.withDefault "" resource)
 
 
 {-| An event's button.

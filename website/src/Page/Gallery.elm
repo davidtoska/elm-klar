@@ -44,6 +44,7 @@ import Page.Gallery.ServerLists as ServerLists
 import Page.Gallery.StaleData as StaleData
 import Page.Gallery.Structured as Structured
 import Page.Gallery.Tables as Tables
+import Page.Gallery.TimeGrid as TimeGrid
 import Page.Gallery.Workbench as Workbench
 import Showcase.Config as Config
 import Showcase.Playground as Playground
@@ -63,6 +64,7 @@ type alias Model =
     , forms : Maybe Forms.Model
     , formModel : Maybe FormModel.Model
     , dateTime : Maybe DateTime.Model
+    , scheduling : Maybe TimeGrid.Model
     , overlays : Maybe Overlays.Model
     , navigation : Maybe Navigation.Model
     , dataDisplay : Maybe DataDisplay.Model
@@ -97,6 +99,7 @@ init =
     , forms = Nothing
     , formModel = Nothing
     , dateTime = Nothing
+    , scheduling = Nothing
     , overlays = Nothing
     , navigation = Nothing
     , dataDisplay = Nothing
@@ -134,6 +137,7 @@ type Msg
     | FormsMsg Forms.Msg
     | FormModelMsg FormModel.Msg
     | DateTimeMsg DateTime.Msg
+    | SchedulingMsg TimeGrid.Msg
     | OverlaysMsg Overlays.Msg
     | NavigationMsg Navigation.Msg
     | DataDisplayMsg DataDisplay.Msg
@@ -208,6 +212,9 @@ ensureGroup section model =
 
         DateTime ->
             create model.dateTime (DateTime.init (Playground.current model.playground)) (\page -> { model | dateTime = page }) DateTimeMsg model
+
+        Scheduling ->
+            create model.scheduling TimeGrid.init (\page -> { model | scheduling = page }) SchedulingMsg model
 
         Overlays ->
             create model.overlays Overlays.init (\page -> { model | overlays = page }) OverlaysMsg model
@@ -312,6 +319,9 @@ update msg model =
 
         DateTimeMsg inner ->
             step model.dateTime (DateTime.update inner) (\page -> { model | dateTime = page }) DateTimeMsg model
+
+        SchedulingMsg inner ->
+            step model.scheduling (TimeGrid.update inner) (\page -> { model | scheduling = page }) SchedulingMsg model
 
         OverlaysMsg inner ->
             step model.overlays (Overlays.update (Playground.current model.playground) inner) (\page -> { model | overlays = page }) OverlaysMsg model
@@ -440,6 +450,9 @@ viewContent settings locale maybeSection model =
                 DateTime ->
                     show DateTimeMsg DateTime.view (Playground.current model.playground) locale model.dateTime
 
+                Scheduling ->
+                    show SchedulingMsg TimeGrid.view (Playground.current model.playground) locale model.scheduling
+
                 Overlays ->
                     show OverlaysMsg Overlays.view (Playground.current model.playground) locale model.overlays
 
@@ -566,6 +579,9 @@ subscriptions maybeSection model =
 
                 DateTime ->
                     sub DateTimeMsg DateTime.subscriptions model.dateTime
+
+                Scheduling ->
+                    sub SchedulingMsg TimeGrid.subscriptions model.scheduling
 
                 Overlays ->
                     sub OverlaysMsg Overlays.subscriptions model.overlays

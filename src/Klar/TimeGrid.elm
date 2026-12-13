@@ -24,7 +24,7 @@ Quick path: `init`, `showDate`, `update`, `change`, `view` with `remote`
     --        bookings : { range : { from : Date, to : Date }, data : Remote (List Booking) }
     --        saving : Maybe (TimeGrid.Change BookingId)
     -- init:  TimeGrid.init "room-bookings" |> TimeGrid.showDate today
-    toEvent : Booking -> TimeGrid.Event BookingId
+    -- a booking is the application's record: { id, title, start, end, room, organiser }
     toEvent b =
         TimeGrid.event b.id
             { title = b.title, when = TimeGrid.Timed { start = b.start, end = b.end } }
@@ -369,19 +369,20 @@ detail text =
     Core.EventAttribute (\e -> { e | detail = Just text })
 
 
-{-| The color of the event, as a tone. The default is the primary look.
+{-| The color of the event, as a tone. The default is the primary look. An event has
+one color: the last of `tone` and `category` wins.
 -}
 tone : Tone -> EventAttribute
 tone value =
-    Core.EventAttribute (\e -> { e | tone = Just value })
+    Core.EventAttribute (\e -> { e | tone = Just value, category = Nothing })
 
 
 {-| The color of the event, as one of the eight categorical colors of the charts
-(0 to 7; a number outside is held to it).
+(0 to 7; a number outside is held to it). The last of `tone` and `category` wins.
 -}
 category : Int -> EventAttribute
 category n =
-    Core.EventAttribute (\e -> { e | category = Just (clamp 0 7 n) })
+    Core.EventAttribute (\e -> { e | category = Just (clamp 0 7 n), tone = Nothing })
 
 
 {-| Not confirmed yet: drawn outlined with a pattern, and said.
@@ -465,7 +466,8 @@ maxHeight value =
     Attribute (\c -> { c | maxHeight = Just value })
 
 
-{-| Opens an event: a click on it, or Enter. Receives the event's id.
+{-| Opens an event: a click on it, Enter, or a pick in the list of a "+n" button
+(the list closes and leaves the focus to what you open). Receives the event's id.
 -}
 onOpen : (id -> msg) -> Attribute id msg
 onOpen toMsg =

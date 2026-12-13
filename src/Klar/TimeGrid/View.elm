@@ -45,6 +45,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
 import Html.Keyed as Keyed
+import Html.Lazy as Lazy
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Button as Button
 import Klar.Date as Date exposing (Date)
@@ -121,6 +122,8 @@ type alias Frame id msg =
     , slotStop : Maybe Core.Cell
     , eventStop : Maybe String
     , today : Maybe Date
+    , spotOf : Dict String Spot
+    , skippedRanges : Dict Int (List { from : Int, to : Int })
     }
 
 
@@ -274,6 +277,8 @@ view toMsg config (State model) =
             , slotStop = Core.slotTabStop context model
             , eventStop = Core.eventTabStop context model
             , today = Settings.today settings
+            , spotOf = Dict.fromList (List.map (\s -> ( s.key, s )) spots)
+            , skippedRanges = skippedByColumn
             }
     in
     Freshness.region (Core.rootId model.id)
@@ -928,7 +933,8 @@ viewColumn frame c col =
 events it hides. It is a stop of the events' roving (`moreSpots`); Enter, Space or a
 click opens a list of the hidden events (a popup: focused on open, Escape or a click
 away closes it and focus goes back to the button, Tab closes it and goes on). Picking
-an event in the list opens it (`onOpen`) and closes the list.
+an event in the list opens it (`onOpen`) and closes the list without moving the focus,
+so what the application opened keeps it.
 -}
 viewMore : Frame id msg -> Shown -> Layout.More -> Html msg
 viewMore frame col m =
@@ -952,7 +958,7 @@ viewMore frame col m =
             List.filterMap (\k -> Dict.get k frame.events) m.keys
 
         spot =
-            List.filter (\s -> s.key == key) frame.context.spots |> List.head
+            Dict.get key frame.spotOf
 
         navigation =
             case spot of
@@ -1016,7 +1022,29 @@ viewMore frame col m =
                     [ Html.ul [ Internal.cls [ "klar-time-grid__more-items" ] ]
                         (List.map
                             (\p ->
-                                Html.li []
+                                -- a pick opens the event (the button's `onOpen`), then
+                                -- closes the list here without taking the focus back, and
+                                -- stops the click before the layer, whose close would
+                                -- focus "+n" one frame later and take the focus from
+                                -- whatever the application opened (with no `onOpen`
+                                -- nothing opens, and the focus goes back to "+n")
+                                Html.li
+                                    [ Event.stopPropagationOn "click"
+                                        (Decode.succeed
+                                            ( frame.toMsg
+                                                (LayoutMsg
+                                                    (case frame.config.onOpen of
+                                                        Just _ ->
+                                                            Core.LeaveOverflow
+
+                                                        Nothing ->
+                                                            Core.CloseOverflow
+                                                    )
+                                                )
+                                            , True
+                                            )
+                                        )
+                                    ]
                                     [ Html.button
                                         [ Attr.type_ "button"
                                         , Internal.cls [ "klar-time-grid__more-item", flag p.extra.cancelled "klar-time-grid__more-item--cancelled" ]
@@ -1231,7 +1259,7 @@ eventButton frame p classes position continues endShown shownTime =
             frame.model
 
         spot =
-            List.filter (\s -> s.key == p.key) frame.context.spots |> List.head
+            Dict.get p.key frame.spotOf
 
         handle =
             -- the pointer's resize handle (a press on it is read by the body's handler)
@@ -1897,8 +1925,13 @@ viewGrid frame =
         , Internal.attrIf frame.config.readOnly (Attr.attribute "aria-readonly" "true")
         , Internal.cls [ "klar-time-grid__grid" ]
         , Event.on "focusin" (focusedCell frame |> Decode.map frame.toMsg)
+        , -- Tab, or a click on another control, drops a keyboard selection: it is
+          -- not drawn on after the focus left, and a later Enter does not create it.
+          -- Focus that leaves the window (no related target) keeps it.
+          Internal.attrIf (model.selection /= Nothing && not (dragging model))
+            (focusLeft (Core.gridId model.id) (frame.toMsg (SlotMsg Core.SlotCancel)))
         ]
-        (viewHead frame :: viewAllDayRow frame :: List.map (viewRow frame) frame.rows)
+        (viewHead frame :: viewAllDayRow frame :: viewRows frame)
 
 
 {-| The cell that got the focus, from its data attributes: one handler for the grid.
@@ -1955,6 +1988,10 @@ viewHead frame =
         )
 
 
+{-| The all-day row of the grid: a row header and one empty cell per column, under
+the all-day bars of the events layer. The cells are not focusable: the arrows never
+reach them, so a click must not leave the focus on a cell with no name and no keys.
+-}
 viewAllDayRow : Frame id msg -> Html msg
 viewAllDayRow frame =
     Html.div [ Attr.attribute "role" "row", Internal.cls [ "klar-time-grid__row", "klar-time-grid__row--all-day" ] ]
@@ -1969,7 +2006,6 @@ viewAllDayRow frame =
                             , "klar-time-grid__cell--all-day"
                             , flag (frame.today == Just col.date) "klar-time-grid__cell--today"
                             ]
-                        , Attr.tabindex -1
                         ]
                         []
                 )
@@ -1977,15 +2013,140 @@ viewAllDayRow frame =
         )
 
 
-viewRow : Frame id msg -> Int -> Html msg
-viewRow frame minute =
+{-| The slot rows, each drawn lazily from plain values only (`slotRow`): the grid's
+id, the columns as one text (`columnsKey`), the words of a cell that does not exist,
+the row's minute, the column of a selection that covers it and the column of the Tab
+stop with its label. So a pointer move, the events' data or a gesture on the events
+draws none of the (up to 3 000) cells again: a row is drawn again only when one of
+those values changes. The row of the Tab stop also takes the stop's keys, which are
+new on every view, so it is always drawn again. Every row is the same kind of node (a
+lazy one), so a row that gets or loses the Tab stop is patched, not replaced, and the
+focused cell keeps the focus.
+-}
+viewRows : Frame id msg -> List (Html msg)
+viewRows frame =
+    let
+        model =
+            frame.model
+
+        columnsKey =
+            columnsKeyOf frame
+
+        indexOf cell =
+            frame.columns
+                |> List.indexedMap Tuple.pair
+                |> List.filter (\( _, col ) -> col.date == cell.date && col.resource == cell.resource)
+                |> List.head
+                |> Maybe.map Tuple.first
+
+        selection =
+            model.selection
+                |> Maybe.andThen
+                    (\s ->
+                        indexOf s.anchor
+                            |> Maybe.map
+                                (\c ->
+                                    { column = c
+                                    , from = min s.anchor.minute s.end.minute
+                                    , to = max s.anchor.minute s.end.minute
+                                    }
+                                )
+                    )
+
+        stop =
+            frame.slotStop
+                |> Maybe.andThen (\cell -> indexOf cell |> Maybe.map (\c -> ( c, cell )))
+
+        plain minute selectedColumn =
+            Lazy.lazy8 slotRow Nothing model.id columnsKey frame.t.doesNotExist minute selectedColumn -1 ""
+    in
+    List.map
+        (\minute ->
+            let
+                selectedColumn =
+                    case selection of
+                        Just s ->
+                            if s.from <= minute && minute <= s.to then
+                                s.column
+
+                            else
+                                -1
+
+                        Nothing ->
+                            -1
+            in
+            case stop of
+                Just ( c, cell ) ->
+                    if cell.minute == minute then
+                        Lazy.lazy8 slotRow
+                            (Just (Internal.onKeys (List.map (Tuple.mapSecond frame.toMsg) (Core.slotKeys frame.context model cell))))
+                            model.id
+                            columnsKey
+                            frame.t.doesNotExist
+                            minute
+                            selectedColumn
+                            c
+                            (cellLabel frame c cell)
+
+                    else
+                        plain minute selectedColumn
+
+                Nothing ->
+                    plain minute selectedColumn
+        )
+        frame.rows
+
+
+{-| The columns as one plain text for the lazy rows, a word per column: the part of
+a cell id that names it (`Core.columnIdPart`, with no space, comma, colon or slash),
+`1` when it is today, and the stretches of its day that do not exist
+(`from:to/from:to`), separated by commas.
+-}
+columnsKeyOf : Frame id msg -> String
+columnsKeyOf frame =
+    frame.columns
+        |> List.indexedMap
+            (\c col ->
+                Core.columnIdPart col.date col.resource
+                    ++ ","
+                    ++ (if frame.today == Just col.date then
+                            "1"
+
+                        else
+                            "0"
+                       )
+                    ++ ","
+                    ++ (Dict.get c frame.skippedRanges
+                            |> Maybe.withDefault []
+                            |> List.map (\r -> String.fromInt r.from ++ ":" ++ String.fromInt r.to)
+                            |> String.join "/"
+                       )
+            )
+        |> String.join " "
+
+
+{-| A slot row from plain values (see `viewRows`): `keys` are the keys of the Tab stop
+when it is in this row, in column `stopColumn` with its label; `selectedColumn` is
+the column whose cell in this row is selected (`-1` for none). The cells have no
+handlers of their own: focus is followed by the grid's `focusin` and a press by the
+body's `pointerdown`.
+-}
+slotRow : Maybe (Html.Attribute msg) -> String -> String -> String -> Int -> Int -> Int -> String -> Html msg
+slotRow keys gridDomId columnsKey doesNotExist minute selectedColumn stopColumn stopLabel =
     let
         hour =
             modBy 60 minute == 0
+
+        columns =
+            if String.isEmpty columnsKey then
+                []
+
+            else
+                String.split " " columnsKey
     in
     Html.div
         [ Attr.attribute "role" "row"
-        , Attr.id (Core.rowId frame.model.id minute)
+        , Attr.id (Core.rowId gridDomId minute)
         , Internal.cls [ "klar-time-grid__row", flag hour "klar-time-grid__row--hour" ]
         ]
         (Html.div [ Attr.attribute "role" "rowheader", Internal.cls [ "klar-time-grid__time", flag (not hour) "klar-time-grid__time--minor" ] ]
@@ -1995,71 +2156,77 @@ viewRow frame minute =
               else
                 Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (clock minute) ]
             ]
-            :: List.indexedMap (viewCell frame minute) frame.columns
-        )
+            :: List.indexedMap
+                (\c word ->
+                    let
+                        parts =
+                            String.split "," word
 
+                        part i =
+                            List.drop i parts |> List.head |> Maybe.withDefault ""
 
-viewCell : Frame id msg -> Int -> Int -> Shown -> Html msg
-viewCell frame minute c col =
-    let
-        model =
-            frame.model
+                        skipped =
+                            part 2
+                                |> String.split "/"
+                                |> List.any
+                                    (\stretch ->
+                                        case List.map String.toInt (String.split ":" stretch) of
+                                            [ Just from, Just to ] ->
+                                                from <= minute && minute < to
 
-        cell =
-            { date = col.date, resource = col.resource, minute = minute }
+                                            _ ->
+                                                False
+                                    )
 
-        stop =
-            frame.slotStop == Just cell
+                        stop =
+                            c == stopColumn
 
-        skipped =
-            frame.context.skipped c minute
+                        selected =
+                            c == selectedColumn
+                    in
+                    Html.div
+                        ([ Attr.attribute "role" "gridcell"
+                         , Attr.id (Core.cellIdOf gridDomId (part 0) minute)
+                         , Internal.cls
+                            [ "klar-time-grid__cell"
+                            , flag skipped "klar-time-grid__cell--skipped"
+                            , flag selected "klar-time-grid__cell--selected"
+                            , flag (part 1 == "1") "klar-time-grid__cell--today"
+                            ]
+                         , Attr.tabindex
+                            (if stop then
+                                0
 
-        selected =
-            case model.selection of
-                Just s ->
-                    (s.anchor.date == col.date)
-                        && (s.anchor.resource == col.resource)
-                        && (min s.anchor.minute s.end.minute <= minute)
-                        && (minute <= max s.anchor.minute s.end.minute)
+                             else
+                                -1
+                            )
+                         , Attr.attribute "data-column" (String.fromInt c)
+                         , Attr.attribute "data-minute" (String.fromInt minute)
+                         , Internal.attrIf skipped (Attr.attribute "aria-disabled" "true")
+                         , Internal.attrIf selected (Attr.attribute "aria-selected" "true")
+                         ]
+                            ++ (if stop then
+                                    Attr.attribute "aria-label" stopLabel
+                                        :: (case keys of
+                                                Just onKeys ->
+                                                    [ onKeys ]
 
-                Nothing ->
-                    False
-    in
-    Html.div
-        ([ Attr.attribute "role" "gridcell"
-         , Attr.id (Core.cellId model.id cell)
-         , Internal.cls
-            [ "klar-time-grid__cell"
-            , flag skipped "klar-time-grid__cell--skipped"
-            , flag selected "klar-time-grid__cell--selected"
-            , flag (frame.today == Just col.date) "klar-time-grid__cell--today"
-            ]
-         , Attr.tabindex
-            (if stop then
-                0
+                                                Nothing ->
+                                                    []
+                                           )
 
-             else
-                -1
-            )
-         , Attr.attribute "data-column" (String.fromInt c)
-         , Attr.attribute "data-minute" (String.fromInt minute)
-         , Internal.attrIf skipped (Attr.attribute "aria-disabled" "true")
-         , Internal.attrIf selected (Attr.attribute "aria-selected" "true")
-         ]
-            ++ (if stop then
-                    [ Internal.onKeys (List.map (Tuple.mapSecond frame.toMsg) (Core.slotKeys frame.context model cell))
-                    , Attr.attribute "aria-label" (cellLabel frame c cell)
-                    ]
+                                else
+                                    []
+                               )
+                        )
+                        (if skipped then
+                            [ Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text doesNotExist ] ]
 
-                else
-                    []
-               )
-        )
-        (if skipped then
-            [ Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text frame.t.doesNotExist ] ]
-
-         else
-            []
+                         else
+                            []
+                        )
+                )
+                columns
         )
 
 

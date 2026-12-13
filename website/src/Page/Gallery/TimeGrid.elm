@@ -1,0 +1,620 @@
+module Page.Gallery.TimeGrid exposing (Model, Msg, init, subscriptions, update, view)
+
+{-| Gallery page: scheduling by the hour (`Klar.TimeGrid`).
+
+A week of loading-dock bookings that the reader moves, resizes and creates with the
+mouse or the keyboard (the page applies every `TimeGrid.change` at once, as an
+application does with a pending draft); the docks of one day as columns; every state
+of the events (loading, failed, empty, refreshing, old); and the grid in Norwegian,
+read only. The gallery pretends it is `Showcase.Sample.today`, 10:00 UTC.
+
+-}
+
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Klar.Button as Button
+import Klar.Date as Date exposing (Date)
+import Klar.Icon as Icon
+import Klar.Ids as Ids
+import Klar.Layout as Layout
+import Klar.Locale as Locale exposing (Locale)
+import Klar.Remote as Remote exposing (Remote)
+import Klar.SegmentedControl as SegmentedControl
+import Klar.Settings as Settings exposing (Settings)
+import Klar.Text as Text
+import Klar.Theme exposing (Tone(..))
+import Klar.TimeGrid as TimeGrid
+import Showcase.Config as Config
+import Showcase.Doc as Doc
+import Showcase.Sample as Sample
+import Time
+
+
+
+-- MODEL
+
+
+type alias Booking =
+    { id : String
+    , title : String
+    , dock : String
+    , when : TimeGrid.When
+    , detail : String
+    , look : Look
+    }
+
+
+type Look
+    = Plain
+    | Tentative
+    | Cancelled
+    | Locked
+    | Category Int
+    | Toned Tone
+
+
+type Shown
+    = OneDay
+    | WorkWeek
+    | WholeWeek
+
+
+type EventsState
+    = HasData
+    | IsLoading
+    | HasFailed
+    | IsEmpty
+    | IsRefreshing
+    | IsOld
+
+
+type alias Model =
+    { week : TimeGrid.State
+    , shown : Shown
+    , bookings : List Booking
+    , created : Int
+    , read : String
+    , docks : TimeGrid.State
+    , dockBookings : List Booking
+    , states : TimeGrid.State
+    , eventsState : EventsState
+    , norwegian : TimeGrid.State
+    }
+
+
+type Msg
+    = WeekMsg TimeGrid.Msg
+    | Show Shown
+    | Previous
+    | Next
+    | Today
+    | Opened String
+    | DocksMsg TimeGrid.Msg
+    | DockOpened String
+    | StatesMsg TimeGrid.Msg
+    | ChooseState EventsState
+    | Retry
+    | NorwegianMsg TimeGrid.Msg
+
+
+today : Date
+today =
+    Sample.today
+
+
+init : ( Model, Cmd Msg )
+init =
+    let
+        dockGrid =
+            TimeGrid.init "timegrid-docks" |> TimeGrid.showDate today |> TimeGrid.setSpan TimeGrid.day
+    in
+    ( { week = TimeGrid.init "timegrid-week" |> TimeGrid.showDate today |> TimeGrid.setSpan weekSpan
+      , shown = WholeWeek
+      , bookings = weekBookings
+      , created = 0
+      , read = ""
+      , docks = dockGrid
+      , dockBookings = dockDay
+      , states = TimeGrid.init "timegrid-states" |> TimeGrid.showDate today
+      , eventsState = IsLoading
+      , norwegian = TimeGrid.init "timegrid-norwegian" |> TimeGrid.showDate today |> TimeGrid.setSpan (TimeGrid.days 3)
+      }
+    , Cmd.map DocksMsg (TimeGrid.reveal (7 * 60) dockGrid)
+    )
+
+
+weekSpan : TimeGrid.Span
+weekSpan =
+    TimeGrid.week Time.Mon
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+        WeekMsg inner ->
+            let
+                ( grid, cmd ) =
+                    TimeGrid.update inner model.week
+            in
+            case TimeGrid.change Ids.string model.week grid of
+                Just c ->
+                    let
+                        ( bookings, created, words ) =
+                            apply c model.created model.bookings
+                    in
+                    ( { model | week = grid, bookings = bookings, created = created, read = words }, Cmd.map WeekMsg cmd )
+
+                Nothing ->
+                    ( { model | week = grid }, Cmd.map WeekMsg cmd )
+
+        Show shown ->
+            ( { model
+                | shown = shown
+                , week =
+                    TimeGrid.setSpan
+                        (case shown of
+                            OneDay ->
+                                TimeGrid.day
+
+                            WorkWeek ->
+                                TimeGrid.workWeek
+
+                            WholeWeek ->
+                                weekSpan
+                        )
+                        model.week
+              }
+            , Cmd.none
+            )
+
+        Previous ->
+            ( { model | week = TimeGrid.showPrevious model.week }, Cmd.none )
+
+        Next ->
+            ( { model | week = TimeGrid.showNext model.week }, Cmd.none )
+
+        Today ->
+            ( { model | week = TimeGrid.showDate today model.week }, Cmd.none )
+
+        Opened id ->
+            ( { model | read = "onOpen " ++ id }, Cmd.none )
+
+        DocksMsg inner ->
+            let
+                ( grid, cmd ) =
+                    TimeGrid.update inner model.docks
+            in
+            case TimeGrid.change Ids.string model.docks grid of
+                Just c ->
+                    let
+                        ( bookings, _, _ ) =
+                            apply c 0 model.dockBookings
+                    in
+                    ( { model | docks = grid, dockBookings = bookings }, Cmd.map DocksMsg cmd )
+
+                Nothing ->
+                    ( { model | docks = grid }, Cmd.map DocksMsg cmd )
+
+        DockOpened _ ->
+            ( model, Cmd.none )
+
+        StatesMsg inner ->
+            let
+                ( grid, cmd ) =
+                    TimeGrid.update inner model.states
+            in
+            ( { model | states = grid }, Cmd.map StatesMsg cmd )
+
+        ChooseState state ->
+            ( { model | eventsState = state }, Cmd.none )
+
+        Retry ->
+            ( { model | eventsState = HasData }, Cmd.none )
+
+        NorwegianMsg inner ->
+            let
+                ( grid, cmd ) =
+                    TimeGrid.update inner model.norwegian
+            in
+            ( { model | norwegian = grid }, Cmd.map NorwegianMsg cmd )
+
+
+{-| Applies a finished gesture to the bookings, as an application applies it as a
+pending draft before it saves: a moved or resized booking takes the new time (and
+dock), a new one is added. Also says what the application read.
+-}
+apply : TimeGrid.Change String -> Int -> List Booking -> ( List Booking, Int, String )
+apply c created bookings =
+    let
+        when =
+            TimeGrid.changeWhen c
+
+        dock =
+            TimeGrid.changeResource Ids.string c
+
+        words =
+            whenText when
+                ++ (case dock of
+                        Just d ->
+                            ", " ++ d
+
+                        Nothing ->
+                            ""
+                   )
+    in
+    case TimeGrid.changeEvent c of
+        Just id ->
+            ( List.map
+                (\b ->
+                    if b.id == id then
+                        { b | when = when, dock = Maybe.withDefault b.dock dock }
+
+                    else
+                        b
+                )
+                bookings
+            , created
+            , "change: " ++ id ++ " moved to " ++ words
+            )
+
+        Nothing ->
+            let
+                id =
+                    "new-" ++ String.fromInt (created + 1)
+            in
+            ( bookings ++ [ { id = id, title = "New booking", dock = Maybe.withDefault "Dock 1" dock, when = when, detail = "", look = Plain } ]
+            , created + 1
+            , "change: a new event, " ++ words
+            )
+
+
+whenText : TimeGrid.When -> String
+whenText when =
+    case when of
+        TimeGrid.Timed w ->
+            Date.toIso (Date.fromPosix Time.utc w.start) ++ " " ++ clock w.start ++ "–" ++ clock w.end
+
+        TimeGrid.AllDay d ->
+            Date.toIso d.from ++ " to " ++ Date.toIso d.to ++ ", all day"
+
+
+clock : Time.Posix -> String
+clock posix =
+    pad (Time.toHour Time.utc posix) ++ ":" ++ pad (Time.toMinute Time.utc posix)
+
+
+pad : Int -> String
+pad n =
+    String.padLeft 2 '0' (String.fromInt n)
+
+
+subscriptions : Model -> Sub Msg
+subscriptions _ =
+    Sub.none
+
+
+
+-- DATA
+
+
+{-| The Monday of the pretend week.
+-}
+monday : Date
+monday =
+    Date.addDays (1 - Date.weekday today) today
+
+
+{-| A moment on a day of the pretend week (0 is Monday), in UTC like the settings.
+-}
+at : Int -> Int -> Int -> Time.Posix
+at dayOfWeek hour minute =
+    Time.millisToPosix ((Date.toEpochDay (Date.addDays dayOfWeek monday) * 1440 + hour * 60 + minute) * 60000)
+
+
+timed : String -> String -> String -> { day : Int, from : ( Int, Int ), to : ( Int, Int ) } -> Look -> Booking
+timed id title dock w look =
+    { id = id
+    , title = title
+    , dock = dock
+    , when = TimeGrid.Timed { start = at w.day (Tuple.first w.from) (Tuple.second w.from), end = at w.day (Tuple.first w.to) (Tuple.second w.to) }
+    , detail = dock
+    , look = look
+    }
+
+
+weekBookings : List Booking
+weekBookings =
+    [ timed "b1" "Delivery, Nordic Supply" "Dock 1" { day = 0, from = ( 8, 0 ), to = ( 9, 30 ) } Plain
+    , timed "b2" "Pick-up, Harbor Freight" "Dock 2" { day = 0, from = ( 9, 0 ), to = ( 10, 0 ) } (Category 2)
+    , timed "b3" "Stock count" "Dock 3" { day = 0, from = ( 9, 15 ), to = ( 11, 0 ) } (Toned Warning)
+    , timed "b4" "Delivery, Fjord Foods" "Dock 1" { day = 1, from = ( 10, 0 ), to = ( 11, 0 ) } Tentative
+    , timed "b5" "Returns" "Dock 2" { day = 1, from = ( 13, 0 ), to = ( 14, 30 ) } Plain
+    , timed "b6" "Inspection" "Dock 3" { day = 2, from = ( 7, 30 ), to = ( 8, 30 ) } Locked
+    , timed "b7" "Delivery, Polar Paper" "Dock 1" { day = 2, from = ( 11, 0 ), to = ( 12, 0 ) } Cancelled
+    , timed "b8" "Night shift loading" "Dock 4" { day = 3, from = ( 22, 0 ), to = ( 26, 0 ) } (Category 5)
+    , timed "b9" "Pick-up, Coastal Trade" "Dock 2" { day = 4, from = ( 14, 0 ), to = ( 15, 0 ) } Plain
+    , { id = "b10"
+      , title = "Warehouse audit"
+      , dock = "Dock 1"
+      , when = TimeGrid.AllDay { from = Date.addDays 1 monday, to = Date.addDays 2 monday }
+      , detail = ""
+      , look = Toned Info
+      }
+    , { id = "b11", title = "Inventory week", dock = "Dock 1", when = TimeGrid.AllDay { from = monday, to = Date.addDays 4 monday }, detail = "", look = Category 1 }
+    ]
+
+
+dayIndex : Int
+dayIndex =
+    Date.weekday today - 1
+
+
+dockDay : List Booking
+dockDay =
+    [ timed "d1" "Delivery, Nordic Supply" "Dock 1" { day = dayIndex, from = ( 7, 0 ), to = ( 8, 15 ) } Plain
+    , timed "d2" "Pick-up, Harbor Freight" "Dock 2" { day = dayIndex, from = ( 7, 30 ), to = ( 9, 0 ) } (Category 2)
+    , timed "d3" "Delivery, Fjord Foods" "Dock 2" { day = dayIndex, from = ( 8, 30 ), to = ( 9, 15 ) } Tentative
+    , timed "d4" "Returns" "Dock 3" { day = dayIndex, from = ( 9, 0 ), to = ( 10, 30 ) } Plain
+    , timed "d5" "Inspection" "Dock 4" { day = dayIndex, from = ( 10, 0 ), to = ( 10, 45 ) } Locked
+    , timed "d6" "Pick-up, Coastal Trade" "Dock 1" { day = dayIndex, from = ( 11, 0 ), to = ( 12, 0 ) } (Toned Success)
+    ]
+
+
+docks : List { id : String, label : String }
+docks =
+    List.map (\n -> { id = "Dock " ++ String.fromInt n, label = "Dock " ++ String.fromInt n }) (List.range 1 4)
+
+
+toEvent : Bool -> Booking -> TimeGrid.Event String
+toEvent withDock b =
+    TimeGrid.event b.id
+        { title = b.title, when = b.when }
+        ((if withDock then
+            [ TimeGrid.resource Ids.string b.dock ]
+
+          else if b.detail /= "" then
+            [ TimeGrid.detail b.detail ]
+
+          else
+            []
+         )
+            ++ (case b.look of
+                    Plain ->
+                        []
+
+                    Tentative ->
+                        [ TimeGrid.tentative ]
+
+                    Cancelled ->
+                        [ TimeGrid.cancelled ]
+
+                    Locked ->
+                        [ TimeGrid.locked ]
+
+                    Category n ->
+                        [ TimeGrid.category n ]
+
+                    Toned tone ->
+                        [ TimeGrid.tone tone ]
+               )
+        )
+
+
+{-| The whole pretend year: the data covers every period the reader can page to.
+-}
+fetched : { from : Date, to : Date }
+fetched =
+    { from = Date.addDays -366 today, to = Date.addDays 366 today }
+
+
+
+-- VIEW
+
+
+view : Config.Config -> Locale -> Model -> Html Msg
+view playground locale model =
+    let
+        settings =
+            Settings.withLocale locale Sample.settings
+    in
+    Doc.configuredPage playground
+        { title = "Scheduling"
+        , description = "A day, work week or week of hours with events placed by their time, optionally split into resources as columns. People open an event, and create, move or resize one with the mouse, a finger or the keyboard; the application reads each finished gesture as a TimeGrid.change and saves it."
+        }
+        [ weekSection playground settings model
+        , docksSection playground settings model
+        , statesSection playground settings model
+        , norwegianSection playground model
+        ]
+
+
+weekSection : Config.Config -> Settings -> Model -> Html Msg
+weekSection playground settings model =
+    Doc.configuredSection playground
+        [ "TimeGrid" ]
+        "A week of bookings"
+        "Drag an empty slot to create, drag an event to move it or its lower edge to resize it, or click a slot for a booking of one slot. With the keyboard: Tab to the events (arrows go between them, Space picks one up, arrows move it, Shift+arrows resize, Enter drops) or on to the slots (arrows move, Enter starts a new event, Shift+Down stretches it, Enter creates). Page Up and Page Down change the period; the buttons call showPrevious, showNext and showDate."
+        [ Doc.configuredExample playground
+            [ "TimeGrid" ]
+            { title = "Move, resize and create"
+            , description = Just "The page applies every change at once. The locked inspection on Wednesday cannot be moved; the cancelled and tentative deliveries say so; the night shift on Thursday continues past midnight; the all-day row holds the audit and the inventory week."
+            , code = Just weekCode
+            }
+            (Layout.stack [ Layout.gap 3 ]
+                [ Layout.row [ Layout.gap 2, Layout.wrap ]
+                    [ Button.view [ Button.secondary, Button.small, Button.icon Icon.chevronLeft, Button.onClick Previous ] "Previous"
+                    , Button.view [ Button.secondary, Button.small, Button.onClick Today ] "Today"
+                    , Button.view [ Button.secondary, Button.small, Button.iconRight Icon.chevronRight, Button.onClick Next ] "Next"
+                    , SegmentedControl.view
+                        [ SegmentedControl.id "timegrid-span"
+                        , SegmentedControl.label "Shown days"
+                        , SegmentedControl.labelHidden
+                        , SegmentedControl.size Klar.Theme.Small
+                        , SegmentedControl.options
+                            [ SegmentedControl.option OneDay "Day"
+                            , SegmentedControl.option WorkWeek "Work week"
+                            , SegmentedControl.option WholeWeek "Week"
+                            ]
+                        , SegmentedControl.selected model.shown
+                        , SegmentedControl.onChange Show
+                        ]
+                    ]
+                , TimeGrid.view WeekMsg
+                    [ TimeGrid.ariaLabel "Dock bookings"
+                    , TimeGrid.settings settings
+                    , TimeGrid.remote Ids.string fetched (Remote.Loaded (List.map (toEvent False) model.bookings))
+                    , TimeGrid.hours { from = 6, to = 20 }
+                    , TimeGrid.maxHeight 520
+                    , TimeGrid.onOpen Opened
+                    ]
+                    model.week
+                , Layout.stack [ Layout.gap 1 ]
+                    [ Text.caption "What the application read last (TimeGrid.change, onOpen)"
+                    , Html.code [ Attr.id "timegrid-read", Attr.style "font-size" "var(--klar-text-sm)" ]
+                        [ Html.text
+                            (if model.read == "" then
+                                "nothing yet"
+
+                             else
+                                model.read
+                            )
+                        ]
+                    ]
+                ]
+            )
+        ]
+
+
+weekCode : String
+weekCode =
+    """TimeGrid.view GridMsg
+    [ TimeGrid.ariaLabel "Dock bookings"
+    , TimeGrid.settings model.settings
+    , TimeGrid.remote bookingIds model.range (Remote.map (List.map toEvent) model.bookings)
+    , TimeGrid.hours { from = 6, to = 20 }
+    , TimeGrid.maxHeight 520
+    , TimeGrid.onOpen OpenBooking
+    ]
+    model.grid
+
+-- update: read a finished gesture once
+case TimeGrid.change bookingIds model.grid grid of
+    Just c -> save (TimeGrid.changeEvent c) (TimeGrid.changeWhen c)
+    Nothing -> ..."""
+
+
+docksSection : Config.Config -> Settings -> Model -> Html Msg
+docksSection playground settings model =
+    Doc.configuredSection playground
+        [ "TimeGrid" ]
+        "Resources as columns"
+        "TimeGrid.resources splits each day into a column per resource, in the order given; every event names its resource with TimeGrid.resource. A move to another column changes the resource, and the change gives it with changeResource. Overlapping events share a column; past the room they have, a \"+n\" button lists the rest."
+        [ Doc.configuredExample playground
+            [ "TimeGrid" ]
+            { title = "Four docks, 15-minute slots"
+            , description = Just "The body scrolls inside maxHeight; TimeGrid.reveal opened it at 07:00."
+            , code = Just "TimeGrid.view DocksMsg\n    [ TimeGrid.resources dockIds docks\n    , TimeGrid.slotMinutes 15\n    , TimeGrid.maxHeight 420\n    , ...\n    ]\n    (TimeGrid.setSpan TimeGrid.day model.docks)"
+            }
+            (TimeGrid.view DocksMsg
+                [ TimeGrid.ariaLabel "Docks today"
+                , TimeGrid.settings settings
+                , TimeGrid.remote Ids.string fetched (Remote.Loaded (List.map (toEvent True) model.dockBookings))
+                , TimeGrid.resources Ids.string docks
+                , TimeGrid.slotMinutes 15
+                , TimeGrid.maxHeight 420
+                , TimeGrid.onOpen DockOpened
+                ]
+                model.docks
+            )
+        ]
+
+
+statesSection : Config.Config -> Settings -> Model -> Html Msg
+statesSection playground settings model =
+    let
+        events =
+            List.map (toEvent False) (List.take 5 weekBookings)
+
+        remote : Remote (List (TimeGrid.Event String))
+        remote =
+            case model.eventsState of
+                HasData ->
+                    Remote.Loaded events
+
+                IsLoading ->
+                    Remote.Loading
+
+                HasFailed ->
+                    Remote.Failed (Remote.problem Remote.network)
+
+                IsEmpty ->
+                    Remote.Loaded []
+
+                IsRefreshing ->
+                    Remote.refresh (Remote.Loaded events)
+
+                IsOld ->
+                    Remote.settle (Remote.Loaded events) (Err (Remote.problem Remote.timeout))
+    in
+    Doc.configuredSection playground
+        [ "TimeGrid" ]
+        "Every state of the events"
+        "The events are a Remote of the range they were fetched for. The grid is usable in every state: the slots stay, so people can create while the events load. A failure shows Try again (onRetry); refreshing and old data stay drawn, dimmed and marked."
+        [ Doc.configuredExample playground
+            [ "TimeGrid" ]
+            { title = "Loading, failed, empty, refreshing and old"
+            , description = Just "Choose a state. Try again on the failure shows the data."
+            , code = Just "TimeGrid.remote bookingIds range model.bookings   -- a Remote (List (TimeGrid.Event id))\nTimeGrid.onRetry RetryBookings"
+            }
+            (Layout.stack [ Layout.gap 3 ]
+                [ SegmentedControl.view
+                    [ SegmentedControl.id "timegrid-state"
+                    , SegmentedControl.label "State of the events"
+                    , SegmentedControl.size Klar.Theme.Small
+                    , SegmentedControl.options
+                        [ SegmentedControl.option IsLoading "Loading"
+                        , SegmentedControl.option HasFailed "Failed"
+                        , SegmentedControl.option IsEmpty "Empty"
+                        , SegmentedControl.option HasData "Data"
+                        , SegmentedControl.option IsRefreshing "Refreshing"
+                        , SegmentedControl.option IsOld "Old"
+                        ]
+                    , SegmentedControl.selected model.eventsState
+                    , SegmentedControl.onChange ChooseState
+                    ]
+                , TimeGrid.view StatesMsg
+                    [ TimeGrid.ariaLabel "Dock bookings, states"
+                    , TimeGrid.settings settings
+                    , TimeGrid.remote Ids.string fetched remote
+                    , TimeGrid.hours { from = 7, to = 15 }
+                    , TimeGrid.slotMinutes 60
+                    , TimeGrid.onRetry Retry
+                    ]
+                    model.states
+                ]
+            )
+        ]
+
+
+norwegianSection : Config.Config -> Model -> Html Msg
+norwegianSection playground model =
+    Doc.configuredSection playground
+        [ "TimeGrid" ]
+        "Norwegian, read only"
+        "The built-in text follows the language of the settings, whatever the switch in the top bar says. With readOnly the events can be opened, but nothing is created, moved or resized."
+        [ Doc.configuredExample playground
+            [ "TimeGrid" ]
+            { title = "Three days in Norwegian Bokmål"
+            , description = Nothing
+            , code = Just "TimeGrid.view GridMsg\n    [ TimeGrid.settings (Settings.withLocale Locale.nb model.settings)\n    , TimeGrid.readOnly True\n    , ...\n    ]\n    (TimeGrid.setSpan (TimeGrid.days 3) model.grid)"
+            }
+            (TimeGrid.view NorwegianMsg
+                [ TimeGrid.ariaLabel "Bookinger"
+                , TimeGrid.settings (Settings.withLocale Locale.nb Sample.settings)
+                , TimeGrid.remote Ids.string fetched (Remote.Loaded (List.map (toEvent False) weekBookings))
+                , TimeGrid.hours { from = 7, to = 17 }
+                , TimeGrid.readOnly True
+                ]
+                model.norwegian
+            )
+        ]

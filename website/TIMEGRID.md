@@ -1,8 +1,10 @@
 # Klar.TimeGrid: design
 
-Status: design only (T407, December 2026). Nothing is built yet. This is the "write the
-design first" step, like [GRID.md](GRID.md). The name `Klar.TimeGrid` (class prefix
-`klar-timegrid`) is provisional until slice S2 is reviewed against AGENTS.md rule 8.
+Status: built and exposed as `Klar.TimeGrid` (December 2026). The slices below are built: pure wall-clock core, keyboard and pointer create, move and resize,
+resource columns, remote states and the shown range, and the module is in `exposed-modules`. The module documentation is the
+current contract; this file keeps the design reasons and the decisions behind it. Read
+it as design history where it speaks of what is "planned" or "later". Like
+[GRID.md](GRID.md), it was written before any code, as AGENTS.md asks.
 
 ## What it is for
 
@@ -284,8 +286,8 @@ TimeGrid.view GridMsg
 
 Each slice is one lane of about 60 to 90 minutes. S2 fixes every `Msg` variant and `State`
 field (stubs that do nothing) so S3, S4 and S5 only fill in their own internal modules and
-can run side by side. The module stays out of `exposed-modules` until S8 (tests import it
-from `src` directly); the website can only use exposed modules, so its section comes last.
+can run side by side. The module stayed out of `exposed-modules` until S8 (tests import it
+from `src` directly); the website can only use exposed modules, so its section came last.
 
 - **S1 Pure core.** `TimeGrid/Wall.elm` (moment <-> wall minute in a `Time.Zone`, skipped and
   repeated wall hours of a date, slot -> moment with the forward/first-pass rules),
