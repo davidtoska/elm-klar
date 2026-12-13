@@ -529,6 +529,9 @@ css =
 
 .klar-chart__area { opacity: 0.1; }
 
+/* The dashed bridge over a gap in the dates (no data there). */
+.klar-chart__line--gap { opacity: 0.55; }
+
 /* One slot per category, laid over the plot: it carries the tooltip, the hover
    wash and the markers of that category. */
 
@@ -550,7 +553,9 @@ css =
   min-height: 0;
 }
 
-.klar-chart__slot:hover { background: var(--klar-chart-hover); }
+@media (hover: hover) {
+  .klar-chart__slot:hover { background: var(--klar-chart-hover); }
+}
 
 .klar-chart__slots:not(.klar-chart__bars) .klar-chart__slot::before {
   content: "";
@@ -1086,7 +1091,9 @@ css =
   cursor: pointer;
 }
 
-.klar-chart__legend-item--button:hover { background: var(--klar-chart-hover); }
+@media (hover: hover) {
+  .klar-chart__legend-item--button:hover { background: var(--klar-chart-hover); }
+}
 
 .klar-chart__legend-item--button:focus-visible {
   outline: 2px solid var(--klar-focus-color);
@@ -1139,7 +1146,9 @@ css =
   transition: border-color var(--klar-dur-fast) var(--klar-ease), background-color var(--klar-dur-fast) var(--klar-ease);
 }
 
-.klar-stat--interactive:hover { border-color: var(--klar-gray-300); background: var(--klar-surface-subtle); }
+@media (hover: hover) {
+  .klar-stat--interactive:hover { border-color: var(--klar-gray-300); background: var(--klar-surface-subtle); }
+}
 .klar-stat--interactive:focus-visible { outline: 2px solid var(--klar-focus-color); outline-offset: -2px; }
 
 .klar-stat__head {
@@ -1372,8 +1381,12 @@ css =
 }
 
 .klar-list-item--interactive .klar-list-item__main { cursor: pointer; }
-.klar-list-item--interactive:hover { background: var(--klar-surface-hover); }
-.klar-list-item--interactive .klar-list-item__main:hover { text-decoration: none; }
+@media (hover: hover) {
+  .klar-list-item--interactive:hover { background: var(--klar-surface-hover); }
+}
+@media (hover: hover) {
+  .klar-list-item--interactive .klar-list-item__main:hover { text-decoration: none; }
+}
 
 .klar-list-item__main:focus-visible {
   outline: 2px solid var(--klar-focus-color);
@@ -1385,7 +1398,9 @@ css =
   background: var(--klar-primary-subtle);
 }
 
-.klar-list-item--selected.klar-list-item--interactive:hover { background: var(--klar-primary-subtle-hover); }
+@media (hover: hover) {
+  .klar-list-item--selected.klar-list-item--interactive:hover { background: var(--klar-primary-subtle-hover); }
+}
 
 .klar-list-item--accent-neutral { --_a: var(--klar-gray-400); }
 .klar-list-item--accent-primary { --_a: var(--klar-primary); }
@@ -1662,7 +1677,9 @@ css =
   cursor: pointer;
 }
 
-.klar-timeline__title--link:hover { text-decoration: underline; }
+@media (hover: hover) {
+  .klar-timeline__title--link:hover { text-decoration: underline; }
+}
 
 .klar-timeline__title--link:focus-visible {
   outline: 2px solid var(--klar-focus-color);
@@ -1719,7 +1736,9 @@ css =
 }
 
 .klar-timeline__summary::-webkit-details-marker { display: none; }
-.klar-timeline__summary:hover { text-decoration: underline; }
+@media (hover: hover) {
+  .klar-timeline__summary:hover { text-decoration: underline; }
+}
 
 .klar-timeline__summary .klar-icon { transition: transform var(--klar-dur-fast) var(--klar-ease); }
 .klar-timeline__details[open] > .klar-timeline__summary .klar-icon { transform: rotate(90deg); }
@@ -1913,7 +1932,9 @@ css =
   cursor: pointer;
 }
 
-.klar-json__toggle:hover { background: var(--klar-gray-100); }
+@media (hover: hover) {
+  .klar-json__toggle:hover { background: var(--klar-gray-100); }
+}
 
 .klar-json__text {
   min-width: 0;
@@ -1960,7 +1981,9 @@ css =
   cursor: pointer;
 }
 
-.klar-json__more:hover { text-decoration: underline; }
+@media (hover: hover) {
+  .klar-json__more:hover { text-decoration: underline; }
+}
 
 /* "Show all" after a cut string: for the mouse; the keyboard uses Enter on the row. */
 .klar-json__expand {
@@ -1971,7 +1994,9 @@ css =
   cursor: pointer;
 }
 
-.klar-json__expand:hover { text-decoration: underline; }
+@media (hover: hover) {
+  .klar-json__expand:hover { text-decoration: underline; }
+}
 
 @media (forced-colors: active) {
   .klar-json__row:focus-visible,
@@ -2096,7 +2121,9 @@ css =
 }
 
 /* A node that cannot be selected does not light up under the pointer. */
-.klar-tree__row--disabled:not(.klar-tree__row--selected):hover { background: transparent; }
+@media (hover: hover) {
+  .klar-tree__row--disabled:not(.klar-tree__row--selected):hover { background: transparent; }
+}
 
 .klar-tree__toggle {
   display: inline-flex;
@@ -2115,7 +2142,9 @@ css =
   touch-action: manipulation;
 }
 
-.klar-tree__toggle:hover { background: var(--klar-gray-150); color: var(--klar-text); }
+@media (hover: hover) {
+  .klar-tree__toggle:hover { background: var(--klar-gray-150); color: var(--klar-text); }
+}
 
 /* A finger needs a 24px target; the hit box grows, the 16px box does not. */
 @media (any-pointer: coarse) {

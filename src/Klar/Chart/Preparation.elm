@@ -8,8 +8,10 @@ import Klar.Chart.Colors exposing (colorClass, toneClass, toneClassFor)
 import Klar.Chart.Data exposing (byCategory, byDate, dashed, noData, segment, segmentSlot, segmentTone, series, seriesMaybe, withSlot, withTone)
 import Klar.Chart.Numbers exposing (compact, dropTrailingZeros, firstJust, formatLabel, formatTick, formatValue, isWhole, missingOr, num, pct, percentText, roundTo, sanitize, smartFormat, stepDecimals, tickGutter, trimFraction)
 import Klar.Chart.Texts exposing (summaryLine, texts)
+import Klar.Chart.TimeAxis as TimeAxis
 import Klar.Chart.Types exposing (Attribute(..), Axis, Config, Data(..), LegendItem, PSeries, Piece, Prepared, Segment(..), Series(..), Slice, State(..), Texts)
 import Klar.Format as Format
+import Set exposing (Set)
 
 
 prepare : Config msg -> List Series -> Prepared
@@ -267,3 +269,178 @@ barTip config prepared i =
 
     else
         base
+
+
+{-| Where the categories of a chart with `dates` sit on the horizontal axis when the dates are
+not evenly spaced. Evenly spaced dates give no placement: the chart keeps its slots by index.
+
+  - `xs`: for each input index, its x position in percent of the plot width.
+  - `places`: for each input index, its place in the sorted dates.
+  - `order`: the input indices from the earliest date to the latest.
+  - `width`: the width in percent of one smallest step (the room of a slot).
+  - `gaps`: pairs of input indices, neighbours in time, with a hole between them.
+  - `ticks`: the ticks of the axis: x position, full date, short label, major.
+
+The plot is as long as the span of the dates plus one smallest step, so that a point sits half
+a step from the edge, exactly as a slot does when the dates are evenly spaced.
+
+-}
+type alias Placement =
+    { xs : Array Float
+    , places : Array Int
+    , order : List Int
+    , width : Float
+    , gaps : List ( Int, Int )
+    , ticks : List PlacedTick
+    }
+
+
+type alias PlacedTick =
+    { x : Float
+    , full : String
+    , label : String
+    , major : Bool
+    }
+
+
+placement : Config msg -> Prepared -> Maybe Placement
+placement config prepared =
+    if List.isEmpty config.dates || List.length config.dates /= prepared.n then
+        Nothing
+
+    else
+        let
+            layout =
+                TimeAxis.layout config.dates
+
+            days =
+                layout.days
+
+            first =
+                List.head days |> Maybe.withDefault 0
+
+            last =
+                List.reverse days |> List.head |> Maybe.withDefault 0
+
+            smallest =
+                List.map2 (-) (List.drop 1 days) days
+                    |> List.filter (\d -> d > 0)
+                    |> List.minimum
+        in
+        case ( layout.even, smallest ) of
+            ( False, Just step ) ->
+                let
+                    total =
+                        toFloat (last - first + step)
+
+                    xOf day =
+                        (toFloat (day - first) + toFloat step / 2) / total * 100
+
+                    dayArray =
+                        Array.fromList days
+
+                    orderArray =
+                        Array.fromList layout.order
+
+                    xs =
+                        layout.rank
+                            |> List.map (\place -> Array.get place dayArray |> Maybe.withDefault first |> xOf)
+
+                    inputAt place =
+                        Array.get place orderArray |> Maybe.withDefault 0
+
+                    wanted =
+                        Maybe.withDefault 12 config.maxLabels
+                in
+                Just
+                    { xs = Array.fromList xs
+                    , places = Array.fromList layout.rank
+                    , order = layout.order
+                    , width = toFloat step / total * 100
+                    , gaps = List.map (\( a, b ) -> ( inputAt a, inputAt b )) layout.gaps
+                    , ticks =
+                        TimeAxis.ticks config.locale wanted config.dates
+                            |> List.map
+                                (\tick ->
+                                    { x = xOf tick.day
+                                    , full = Format.date config.locale tick.date
+                                    , label = tick.label
+                                    , major = tick.major
+                                    }
+                                )
+                    }
+
+            _ ->
+                Nothing
+
+
+xAtIndex : Placement -> Int -> Float
+xAtIndex placed i =
+    Array.get i placed.xs |> Maybe.withDefault 0
+
+
+{-| The room each tick label may use: the distance to the nearest neighbouring tick.
+-}
+tickRoom : List PlacedTick -> PlacedTick -> Float
+tickRoom ticks tick =
+    ticks
+        |> List.filter (\other -> other.x /= tick.x)
+        |> List.map (\other -> abs (other.x - tick.x))
+        |> List.minimum
+        |> Maybe.withDefault 100
+
+
+{-| Unbroken stretches of a series on a time axis: a missing value, or a hole in the dates
+(`gaps`, pairs of input indices), ends a run. The points of a run are in time order.
+-}
+timeRuns : Placement -> Array (Maybe Float) -> List (List ( Int, Float ))
+timeRuns placed values =
+    let
+        breaksBefore : Set Int
+        breaksBefore =
+            placed.gaps |> List.map Tuple.second |> Set.fromList
+
+        close current done =
+            if List.isEmpty current then
+                done
+
+            else
+                List.reverse current :: done
+
+        step i ( current, done ) =
+            let
+                ( open, finished ) =
+                    if Set.member i breaksBefore then
+                        ( [], close current done )
+
+                    else
+                        ( current, done )
+            in
+            case Array.get i values |> Maybe.andThen identity of
+                Just v ->
+                    ( ( i, v ) :: open, finished )
+
+                Nothing ->
+                    ( [], close open finished )
+
+        ( rest, all ) =
+            List.foldl step ( [], [] ) placed.order
+    in
+    List.reverse (close rest all)
+
+
+{-| The dashed bridges over the holes of the dates: for each hole where the series has a
+value on both sides, the two points.
+-}
+timeBridges : Placement -> Array (Maybe Float) -> List (List ( Int, Float ))
+timeBridges placed values =
+    placed.gaps
+        |> List.filterMap
+            (\( a, b ) ->
+                case ( Array.get a values |> Maybe.andThen identity, Array.get b values |> Maybe.andThen identity ) of
+                    ( Just va, Just vb ) ->
+                        Just [ ( a, va ), ( b, vb ) ]
+
+                    _ ->
+                        Nothing
+            )

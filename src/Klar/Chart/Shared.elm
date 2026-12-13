@@ -29,14 +29,23 @@ its start or its end, so it stays over the chart instead of sticking out past it
 -}
 categoryElement : Config msg -> Int -> Int -> String -> List (Html.Attribute msg) -> List (Html msg) -> Html msg
 categoryElement config count index tip attributes children =
+    categoryElementAt config count index index tip attributes children
+
+
+{-| A category button whose place along the axis is not its index: `place` is its place from the
+left (the tooltip alignment), `index` is what `onSelect` sends (the position in the application's
+list). Used when dates are placed in time order.
+-}
+categoryElementAt : Config msg -> Int -> Int -> Int -> String -> List (Html.Attribute msg) -> List (Html msg) -> Html msg
+categoryElementAt config count place index tip attributes children =
     case config.onSelect of
         Just toMsg ->
             let
                 align =
-                    if 3 * index < count - 1 then
+                    if 3 * place < count - 1 then
                         "klar-chart__slot--tip-start"
 
-                    else if 3 * index > 2 * (count - 1) then
+                    else if 3 * place > 2 * (count - 1) then
                         "klar-chart__slot--tip-end"
 
                     else
@@ -394,3 +403,16 @@ legendIfWanted config shape prepared =
 
     else
         Html.text ""
+
+
+{-| The style that puts a category slot at `x` percent of the plot, `width` percent wide (a time axis).
+-}
+slotAt : Float -> Float -> Html.Attribute msg
+slotAt x width =
+    Internal.styleVars
+        [ ( "position", "absolute" )
+        , ( "top", "0" )
+        , ( "bottom", "0" )
+        , ( "left", pct (x - width / 2) )
+        , ( "width", pct width )
+        ]

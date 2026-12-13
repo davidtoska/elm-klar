@@ -375,6 +375,11 @@ in English, `21. sep.` in Norwegian, see `Format.dateShort`), so that eight of t
 fit under a half page chart, and the tooltip and the text alternative write the
 whole date. `categories` and `dates` replace each other.
 
+A line or vertical bar chart puts dates that are not evenly spaced at their place
+in time, with ticks by day, week, month, quarter or year, and a dashed line over
+a gap where no data is. The text alternative and the table still list every
+value, in the order given.
+
     Chart.line [ Chart.dates (List.map .day model.sales) ]
 
 -}

@@ -3,13 +3,14 @@ module Klar.Chart.Bar exposing (..)
 {-| Grouped/stacked horizontal and vertical bar chart rendering.
 -}
 
+import Array
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.Chart.Axis exposing (axisFor, buildAxis, niceNum, verticalTicks, widen, xPos, yPos)
 import Klar.Chart.Config exposing (area, ariaLabel, categories, centerCaption, centerLabel, configure, dates, description, emptyText, height, heightOf, hideLegend, horizontal, id, includeZero, legend, locale, maxLabels, onRetry, onSelect, pointsOnHover, range, selectable, settings, showLegend, stacked, thresholds, title, tone, unit, valueFormat, valueLabels, width, yMax, yMin, zoneToneFor)
 import Klar.Chart.Numbers exposing (compact, dropTrailingZeros, firstJust, formatLabel, formatTick, formatValue, isWhole, missingOr, num, pct, percentText, roundTo, sanitize, smartFormat, stepDecimals, tickGutter, trimFraction)
-import Klar.Chart.Preparation exposing (barTableRows, barTip, categoryAt, hasAnyValue, horizontalHeight, labelledIndexes, piecesOf, prepare, runs, shortAt, slotTip, tableRows, valueAt)
-import Klar.Chart.Shared exposing (categoryElement, dataTable, gridLine, header, legendIfWanted, legendView, maskLayer, plotFrame, shell, stateOf, withState, withStateInside, xLabel, xTick, yLabel)
+import Klar.Chart.Preparation exposing (Placement, barTableRows, barTip, categoryAt, hasAnyValue, horizontalHeight, labelledIndexes, piecesOf, placement, prepare, runs, shortAt, slotTip, tableRows, tickRoom, valueAt, xAtIndex)
+import Klar.Chart.Shared exposing (categoryElementAt, dataTable, gridLine, header, legendIfWanted, legendView, maskLayer, plotFrame, shell, slotAt, stateOf, withState, withStateInside, xLabel, xTick, yLabel)
 import Klar.Chart.Texts exposing (summaryLine, texts)
 import Klar.Chart.Types exposing (Attribute(..), Axis, Config, Data(..), LegendItem, PSeries, Piece, Prepared, Segment(..), Series(..), Slice, State(..), Texts)
 import Klar.Internal as Internal
@@ -89,21 +90,34 @@ barBody config prepared =
         label =
             summaryLine config t.bar (List.length prepared.series) n
 
-        categoryLabels =
-            labelledIndexes n every
-                |> List.map
-                    (\i ->
-                        if config.horizontal then
-                            Html.span
-                                [ Internal.cls [ "klar-chart__ylabel" ]
-                                , Internal.styleVars [ ( "top", pct ((toFloat i + 0.5) * slotSize) ) ]
-                                , Attr.title (categoryAt prepared i)
-                                ]
-                                [ Html.text (categoryAt prepared i) ]
+        -- dates that are not evenly spaced sit at their true place (vertical bars only)
+        placed =
+            if config.horizontal then
+                Nothing
 
-                        else
-                            xLabel ((toFloat i + 0.5) * slotSize) (slotSize * toFloat every) (categoryAt prepared i) (shortAt prepared i)
-                    )
+            else
+                placement config prepared
+
+        categoryLabels =
+            case placed of
+                Just p ->
+                    List.map (\tick -> xLabel tick.x (tickRoom p.ticks tick) tick.full tick.label) p.ticks
+
+                Nothing ->
+                    labelledIndexes n every
+                        |> List.map
+                            (\i ->
+                                if config.horizontal then
+                                    Html.span
+                                        [ Internal.cls [ "klar-chart__ylabel" ]
+                                        , Internal.styleVars [ ( "top", pct ((toFloat i + 0.5) * slotSize) ) ]
+                                        , Attr.title (categoryAt prepared i)
+                                        ]
+                                        [ Html.text (categoryAt prepared i) ]
+
+                                else
+                                    xLabel ((toFloat i + 0.5) * slotSize) (slotSize * toFloat every) (categoryAt prepared i) (shortAt prepared i)
+                            )
 
         tickLabels =
             List.map
@@ -160,7 +174,7 @@ barBody config prepared =
             heightPx
             gutter
             label
-            (barPlot config axis prepared)
+            (barPlot config axis prepared placed)
             yLabels
             xLabels
         , legendIfWanted config "bar" prepared
@@ -170,8 +184,8 @@ barBody config prepared =
         ]
 
 
-barPlot : Config msg -> Axis -> Prepared -> Html msg
-barPlot config axis prepared =
+barPlot : Config msg -> Axis -> Prepared -> Maybe Placement -> Html msg
+barPlot config axis prepared placed =
     let
         n =
             prepared.n
@@ -364,11 +378,24 @@ barPlot config axis prepared =
                                             Html.span [ Internal.cls [ "klar-chart__lane" ] ] []
                                 )
             in
-            categoryElement config
+            categoryElementAt config
                 prepared.n
+                (case placed of
+                    Just p ->
+                        Array.get i p.places |> Maybe.withDefault i
+
+                    Nothing ->
+                        i
+                )
                 i
                 (barTip config prepared i)
-                []
+                (case placed of
+                    Just p ->
+                        [ slotAt (xAtIndex p i) p.width ]
+
+                    Nothing ->
+                        []
+                )
                 [ Html.span [ Internal.cls [ "klar-chart__lanes" ] ] lanes ]
     in
     Html.div
@@ -386,7 +413,15 @@ barPlot config axis prepared =
                     [ Internal.cls [ "klar-chart__slots", "klar-chart__bars" ]
                     , Internal.styleVars [ ( "--klar-n", String.fromInt n ) ]
                     ]
-                    (List.map slot (List.range 0 (n - 1)))
+                    (List.map slot
+                        (case placed of
+                            Just p ->
+                                p.order
+
+                            Nothing ->
+                                List.range 0 (n - 1)
+                        )
+                    )
                , gridLine horizontalBars "klar-chart__axis" zero
                ]
         )

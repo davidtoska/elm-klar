@@ -9,8 +9,8 @@ import Klar.Chart.Axis exposing (axisFor, buildAxis, niceNum, verticalTicks, wid
 import Klar.Chart.Config exposing (area, ariaLabel, categories, centerCaption, centerLabel, configure, dates, description, emptyText, height, heightOf, hideLegend, horizontal, id, includeZero, legend, locale, maxLabels, onRetry, onSelect, pointsOnHover, range, selectable, settings, showLegend, stacked, thresholds, title, tone, unit, valueFormat, valueLabels, width, yMax, yMin, zoneToneFor)
 import Klar.Chart.Masks exposing (maskUrl, polygonShape, polylineShape, ringPolygon)
 import Klar.Chart.Numbers exposing (compact, dropTrailingZeros, firstJust, formatLabel, formatTick, formatValue, isWhole, missingOr, num, pct, percentText, roundTo, sanitize, smartFormat, stepDecimals, tickGutter, trimFraction)
-import Klar.Chart.Preparation exposing (barTableRows, barTip, categoryAt, hasAnyValue, horizontalHeight, labelledIndexes, piecesOf, prepare, runs, shortAt, slotTip, tableRows, valueAt)
-import Klar.Chart.Shared exposing (categoryElement, dataTable, gridLine, header, legendIfWanted, legendView, maskLayer, plotFrame, shell, stateOf, withState, withStateInside, xLabel, xTick, yLabel)
+import Klar.Chart.Preparation exposing (Placement, barTableRows, barTip, categoryAt, hasAnyValue, horizontalHeight, labelledIndexes, piecesOf, placement, prepare, runs, shortAt, slotTip, tableRows, tickRoom, timeBridges, timeRuns, valueAt, xAtIndex)
+import Klar.Chart.Shared exposing (categoryElementAt, dataTable, gridLine, header, legendIfWanted, legendView, maskLayer, plotFrame, shell, slotAt, stateOf, withState, withStateInside, xLabel, xTick, yLabel)
 import Klar.Chart.Texts exposing (summaryLine, texts)
 import Klar.Chart.Types exposing (Attribute(..), Axis, Config, Data(..), LegendItem, PSeries, Piece, Prepared, Segment(..), Series(..), Slice, State(..), Texts)
 import Klar.Internal as Internal
@@ -53,12 +53,20 @@ lineBody config prepared =
         slotWidth =
             100 / toFloat n
 
+        placed =
+            placement config prepared
+
         xLabels =
-            labelledIndexes n every
-                |> List.map
-                    (\i ->
-                        xLabel ((toFloat i + 0.5) * slotWidth) (slotWidth * toFloat every) (categoryAt prepared i) (shortAt prepared i)
-                    )
+            case placed of
+                Just p ->
+                    List.map (\tick -> xLabel tick.x (tickRoom p.ticks tick) tick.full tick.label) p.ticks
+
+                Nothing ->
+                    labelledIndexes n every
+                        |> List.map
+                            (\i ->
+                                xLabel ((toFloat i + 0.5) * slotWidth) (slotWidth * toFloat every) (categoryAt prepared i) (shortAt prepared i)
+                            )
 
         yLabels =
             List.map (\tick -> yLabel (yPos axis tick) (formatTick config axis tick)) axis.ticks
@@ -74,7 +82,7 @@ lineBody config prepared =
             (heightOf config 220)
             (tickGutter config axis)
             label
-            (linePlot config axis prepared showPoints)
+            (linePlot config axis prepared placed showPoints)
             yLabels
             xLabels
         , legendIfWanted config "line" prepared
@@ -84,14 +92,19 @@ lineBody config prepared =
         ]
 
 
-linePlot : Config msg -> Axis -> Prepared -> Bool -> Html msg
-linePlot config axis prepared showPoints =
+linePlot : Config msg -> Axis -> Prepared -> Maybe Placement -> Bool -> Html msg
+linePlot config axis prepared placed showPoints =
     let
         n =
             prepared.n
 
         xAt i =
-            (toFloat i + 0.5) / toFloat n * 100
+            case placed of
+                Just p ->
+                    xAtIndex p i
+
+                Nothing ->
+                    (toFloat i + 0.5) / toFloat n * 100
 
         yAt v =
             yPos axis v
@@ -107,10 +120,26 @@ linePlot config axis prepared showPoints =
         seriesLayers s =
             let
                 stretches =
-                    runs n s.values |> List.filter (\run -> List.length run >= 2)
+                    (case placed of
+                        Just p ->
+                            timeRuns p s.values
+
+                        Nothing ->
+                            runs n s.values
+                    )
+                        |> List.filter (\run -> List.length run >= 2)
 
                 lineShapes =
                     List.map (\run -> polylineShape 2 s.dashed (pointsOf run)) stretches
+
+                -- a hole in the dates is bridged by a dashed line
+                bridgeShapes =
+                    case placed of
+                        Just p ->
+                            List.map (\run -> polylineShape 2 True (pointsOf run)) (timeBridges p s.values)
+
+                        Nothing ->
+                            []
 
                 areaShapes =
                     if config.area then
@@ -152,13 +181,32 @@ linePlot config axis prepared showPoints =
                     else
                         [ maskLayer [ "klar-chart__line", s.cls ] (maskUrl 0 (String.concat lineShapes)) ]
                    )
+                ++ (if List.isEmpty bridgeShapes then
+                        []
+
+                    else
+                        [ maskLayer [ "klar-chart__line", "klar-chart__line--gap", s.cls ] (maskUrl 0 (String.concat bridgeShapes)) ]
+                   )
 
         slot i =
-            categoryElement config
+            categoryElementAt config
                 prepared.n
+                (case placed of
+                    Just p ->
+                        Array.get i p.places |> Maybe.withDefault i
+
+                    Nothing ->
+                        i
+                )
                 i
                 (slotTip config prepared i)
-                []
+                (case placed of
+                    Just p ->
+                        [ slotAt (xAtIndex p i) p.width ]
+
+                    Nothing ->
+                        []
+                )
                 (prepared.series
                     |> List.filterMap
                         (\s ->
@@ -191,6 +239,14 @@ linePlot config axis prepared showPoints =
                     [ Internal.cls [ "klar-chart__slots" ]
                     , Internal.styleVars [ ( "--klar-n", String.fromInt n ) ]
                     ]
-                    (List.map slot (List.range 0 (n - 1)))
+                    (List.map slot
+                        (case placed of
+                            Just p ->
+                                p.order
+
+                            Nothing ->
+                                List.range 0 (n - 1)
+                        )
+                    )
                ]
         )
