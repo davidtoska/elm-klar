@@ -111,9 +111,10 @@ type alias Editing =
     -- what was typed in the cell before this edit, for Escape
     , before : Maybe String
 
-    -- the text the edit started with: an edit that ends with it and had nothing
-    -- typed before leaves nothing typed (Enter, Enter down a column pins no copies)
-    , started : String
+    -- the row's own text for this cell: an edit that ends with it leaves nothing
+    -- typed (Enter, Enter down a column pins no copies, and a later refresh of the
+    -- row shows through)
+    , own : String
     }
 
 
@@ -122,7 +123,7 @@ type alias Editing =
 type Msg
     = Focused String String
     | Moved String String String
-    | Started Start String String String
+    | Started Start { row : String, column : String, text : String, own : String }
     | Typed String
     | Committed (Maybe Target)
     | Cancelled
@@ -174,14 +175,18 @@ update msg (State s) =
         Moved row column domId ->
             ( State { s | cell = Just { row = row, column = column } }, Internal.focus domId NoOp )
 
-        Started how row column startText ->
+        Started how start ->
+            let
+                { row, column, own } =
+                    start
+            in
             case s.editing of
                 Just e ->
                     if e.row == row && e.column == column then
                         -- a key that came before the text box had the focus
                         case how of
                             WithKey ->
-                                ( State { s | typed = setTyped row column (Just (Maybe.withDefault "" (typedText row column s.typed) ++ startText)) s.typed }
+                                ( State { s | typed = setTyped row column (Just (Maybe.withDefault "" (typedText row column s.typed) ++ start.text)) s.typed }
                                 , Cmd.none
                                 )
 
@@ -189,10 +194,10 @@ update msg (State s) =
                                 ( State s, Cmd.none )
 
                     else
-                        beginEdit row column startText s
+                        beginEdit row column start.text own s
 
                 Nothing ->
-                    beginEdit row column startText s
+                    beginEdit row column start.text own s
 
         Typed value ->
             case s.editing of
@@ -229,24 +234,24 @@ update msg (State s) =
             ( State s, Cmd.none )
 
 
-beginEdit : String -> String -> String -> StateData -> ( State id, Cmd Msg )
-beginEdit row column startText s =
+beginEdit : String -> String -> String -> String -> StateData -> ( State id, Cmd Msg )
+beginEdit row column startText own s =
     ( State
         { s
             | cell = Just { row = row, column = column }
-            , editing = Just { row = row, column = column, before = typedText row column s.typed, started = startText }
+            , editing = Just { row = row, column = column, before = typedText row column s.typed, own = own }
             , typed = setTyped row column (Just startText) s.typed
         }
     , Internal.focus (inputDomId s.id row column) NoOp
     )
 
 
-{-| An edit that ends with the text it started with, in a cell where nothing was
-typed before, leaves nothing typed: the cell shows the row's value again.
+{-| An edit that ends with the row's own text leaves nothing typed: the cell shows
+the row's value again, and follows it when the application refreshes the row.
 -}
 settle : Editing -> Dict String (Dict String String) -> Dict String (Dict String String)
 settle e typed =
-    if e.before == Nothing && typedText e.row e.column typed == Just e.started then
+    if typedText e.row e.column typed == Just e.own then
         setTyped e.row e.column Nothing typed
 
     else
@@ -311,7 +316,7 @@ revertRow ids id (State s) =
         key =
             Ids.toKey ids id
     in
-    State { s | typed = keepEditing s (Dict.remove key s.typed) }
+    State { s | typed = keepEditing s (Dict.remove key s.typed), editing = forgetBefore (\e -> e.row == key) s.editing }
 
 
 {-| Forget everything that was typed, after a save (the application's rows now hold
@@ -320,7 +325,21 @@ its text, so a revert never takes the focus away from someone typing.
 -}
 revertAll : State id -> State id
 revertAll (State s) =
-    State { s | typed = keepEditing s Dict.empty }
+    State { s | typed = keepEditing s Dict.empty, editing = forgetBefore (\_ -> True) s.editing }
+
+
+{-| A revert empties what Escape would put back in the cell being edited.
+-}
+forgetBefore : (Editing -> Bool) -> Maybe Editing -> Maybe Editing
+forgetBefore reverted =
+    Maybe.map
+        (\e ->
+            if reverted e then
+                { e | before = Nothing }
+
+            else
+                e
+        )
 
 
 keepEditing : StateData -> Dict String (Dict String String) -> Dict String (Dict String String)
@@ -373,14 +392,25 @@ keyed config =
 
 configure : List (Attribute id row msg) -> Config id row
 configure attributes =
-    List.foldl (\(Attribute f) config -> f config) defaults attributes
+    let
+        config =
+            List.foldl (\(Attribute f) c -> f c) defaults attributes
+    in
+    case config.toId of
+        Just _ ->
+            config
+
+        Nothing ->
+            -- Without row ids no edit could be read back by changes, and typed text
+            -- would stay at its place when rows move: every column is read-only.
+            { config | columns = List.map (\(Column c) -> Column { c | editable = False }) config.columns }
 
 
 {-| How a row is known: its id, with the `Ids` of the id type. Every row needs one,
 unique in the grid; the focused cell and the typed text follow their row when the
-rows are sorted. Without it a row is known by its position (as in `Klar.Table`):
-the typed text stays at its place when the order changes, and `changes`,
-`problems` and `accept` need it, so give it whenever the rows are edited.
+rows are sorted. Without it a row is known by its position (as in `Klar.Table`)
+and every column is read-only: `changes` could not name the rows, and typed text
+would stay at its place when the order changes.
 -}
 rowId : Ids id -> (row -> id) -> Attribute id row msg
 rowId ids toId =
@@ -804,8 +834,8 @@ made safe for an id.
 -}
 cellDomId : String -> String -> String -> String
 cellDomId gridId row column =
-    -- "_-_" is never made by sanitizeId (its "_" is followed by "_" or hex), so
-    -- two cells never share an id whatever their keys hold
+    -- sanitizeId escapes every "_" of a key ("_" becomes "_5f_"), so a key that holds
+    -- the separator cannot end early; the tests check keys that hold it
     gridId ++ "_-_c_-_" ++ Internal.sanitizeId row ++ "_-_" ++ Internal.sanitizeId column
 
 
@@ -1095,8 +1125,8 @@ viewCell env ri key row ci (Column c) =
                 -1
             )
          , Event.on "focus" (Decode.succeed (env.toMsg (Focused key c.id)))
-         , Internal.attrIf (c.editable && not isEditing) (Event.on "dblclick" (Decode.succeed (env.toMsg (Started WithText key c.id shown))))
-         , Internal.attrIf (not isEditing) (Event.preventDefaultOn "keydown" (cellKeys env ri ci key c.editable shown))
+         , Internal.attrIf (c.editable && not isEditing) (Event.on "dblclick" (Decode.succeed (env.toMsg (Started WithText { row = key, column = c.id, text = shown, own = own }))))
+         , Internal.attrIf (not isEditing) (Event.preventDefaultOn "keydown" (cellKeys env ri ci key c.editable { shown = shown, own = own }))
          ]
             ++ (if isEditing then
                     []
@@ -1134,8 +1164,7 @@ viewCell env ri key row ci (Column c) =
         )
 
 
-{-| The name of a key press as the bindings below spell it: `Mod+` for Ctrl or Meta,
-then `Shift+`, then the key. A key with Alt is not bound.
+{-| A blur of the text box commits the edit, unless the window lost the focus.
 -}
 blurDecoder : msg -> String -> Decoder msg
 blurDecoder commit boxId =
@@ -1152,6 +1181,9 @@ blurDecoder commit boxId =
             )
 
 
+{-| The name of a key press as the bindings below spell it: `Mod+` for Ctrl or Meta,
+then `Shift+`, then the key. A key with Alt is not bound.
+-}
 keyName : Internal.KeyEvent -> Maybe String
 keyName event =
     if event.alt then
@@ -1188,15 +1220,15 @@ target env r c =
 to; a key that would go nowhere is left to the browser) and the keys that start
 editing.
 -}
-cellKeys : Env msg -> Int -> Int -> String -> Bool -> String -> Decoder ( msg, Bool )
-cellKeys env ri ci key editable shown =
+cellKeys : Env msg -> Int -> Int -> String -> Bool -> { shown : String, own : String } -> Decoder ( msg, Bool )
+cellKeys env ri ci key editable texts =
     -- The targets are worked out when a key is pressed, not on every view: a view
     -- of 10 000 rows draws each cell with this decoder.
-    Internal.keyEvent |> Decode.andThen (cellKey env ri ci key editable shown)
+    Internal.keyEvent |> Decode.andThen (cellKey env ri ci key editable texts)
 
 
-cellKey : Env msg -> Int -> Int -> String -> Bool -> String -> Internal.KeyEvent -> Decoder ( msg, Bool )
-cellKey env ri ci key editable shown event =
+cellKey : Env msg -> Int -> Int -> String -> Bool -> { shown : String, own : String } -> Internal.KeyEvent -> Decoder ( msg, Bool )
+cellKey env ri ci key editable texts event =
     let
         lastRow =
             env.lastRow
@@ -1213,7 +1245,7 @@ cellKey env ri ci key editable shown event =
 
         start name value =
             if editable then
-                Just ( name, Started WithText key (columnAt ci env) value )
+                Just ( name, Started WithText { row = key, column = columnAt ci env, text = value, own = texts.own } )
 
             else
                 Nothing
@@ -1230,8 +1262,8 @@ cellKey env ri ci key editable shown event =
                 , go "Mod+End" lastRow lastCol
                 , go "PageUp" (max 0 (ri - pageSize)) ci
                 , go "PageDown" (min lastRow (ri + pageSize)) ci
-                , start "Enter" shown
-                , start "F2" shown
+                , start "Enter" texts.shown
+                , start "F2" texts.shown
                 , start "Backspace" ""
                 , start "Delete" ""
                 ]
@@ -1243,7 +1275,7 @@ cellKey env ri ci key editable shown event =
         Nothing ->
             if editable && String.length event.key == 1 && not ((event.ctrl || event.meta) && not event.alt) then
                 -- a printable key starts editing with that key as the text
-                Decode.succeed ( env.toMsg (Started WithKey key (columnAt ci env) event.key), True )
+                Decode.succeed ( env.toMsg (Started WithKey { row = key, column = columnAt ci env, text = event.key, own = texts.own }), True )
 
             else
                 Decode.fail "a key the grid leaves alone"

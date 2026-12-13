@@ -236,6 +236,49 @@ suite =
                     press "p2" "name" "x" False start
                         |> Result.map (\state -> view state |> Query.fromHtml |> Query.find [ S.id (input "p2" "name") ] |> Query.has [ S.attribute (Attr.value "x") ])
                         |> Result.withDefault (Expect.fail "no start")
+            , test "one printable key and Enter: the key is the new value" <|
+                \_ ->
+                    press "p2" "name" "x" False start
+                        |> Result.andThen (on (input "p2" "name") (keyDown "Enter" False))
+                        |> Result.map (\state -> Grid.changes (attributes products) state |> List.map (\c -> ( c.id, c.after.name )))
+                        |> Expect.equal (Ok [ ( "p2", "x" ) ])
+            , test "Delete and Enter empty the cell" <|
+                \_ ->
+                    press "p2" "name" "Delete" False start
+                        |> Result.andThen (on (input "p2" "name") (keyDown "Enter" False))
+                        |> Result.map (\state -> Grid.changes (attributes products) state |> List.map (\c -> ( c.id, c.after.name )))
+                        |> Expect.equal (Ok [ ( "p2", "" ) ])
+            , test "a value typed back to the row's own leaves nothing typed" <|
+                \_ ->
+                    edit "p2" "name" "Product 2" "Enter" False
+                        |> Result.map
+                            (\state ->
+                                Expect.all
+                                    [ \_ -> Grid.changes (attributes products) state |> Expect.equal []
+                                    , \_ ->
+                                        -- a refresh of the row shows through
+                                        Grid.view identity (attributes (List.map (\p -> { p | name = p.name ++ "b" }) products)) state
+                                            |> Query.fromHtml
+                                            |> Query.find [ S.id (cell "p2" "name") ]
+                                            |> Query.has [ S.text "Product 2b" ]
+                                    ]
+                                    ()
+                            )
+                        |> Result.withDefault (Expect.fail "no edit")
+            , test "Escape after a revert does not bring the discarded text back" <|
+                \_ ->
+                    edit "p2" "name" "A" "Enter" False
+                        |> Result.andThen (press "p2" "name" "Enter" False)
+                        |> Result.map (Grid.revertRow Ids.string "p2")
+                        |> Result.andThen (on (input "p2" "name") (keyDown "Escape" False))
+                        |> Result.map (Grid.changes (attributes products))
+                        |> Expect.equal (Ok [])
+            , test "without rowId every column is read-only" <|
+                \_ ->
+                    Grid.view identity [ Grid.rows products, Grid.columns [ Grid.text "name" { header = "Product", get = .name, set = \v p -> { p | name = v } } ] ] start
+                        |> Query.fromHtml
+                        |> Query.find [ S.id (cell "0" "name") ]
+                        |> Query.has [ S.attribute (Attr.attribute "aria-readonly" "true") ]
             , test "a read-only cell does not start editing" <|
                 \_ ->
                     Expect.all [ \_ -> expectNoKey "p2" "sku" "Enter", \_ -> expectNoKey "p2" "sku" "x" ] ()
