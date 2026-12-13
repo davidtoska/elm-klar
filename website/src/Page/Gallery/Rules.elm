@@ -1030,7 +1030,7 @@ viewTable playground locale applied counting table =
                 , Config.keep playground "Table" "activeExternalFilters" (Table.activeExternalFilters (completeConditions orderFields applied))
                 , Config.keep playground "Table" "onResetFilters" (Table.onResetFilters ResetAll)
                 , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Orders")
-                , Config.keep playground "Table" "locale" (Table.locale locale)
+                , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale Settings.default))
                 , Config.keep playground "Table" "maxHeight" (Table.maxHeight 420)
                 , Config.keep playground "Table" "pageSizes" (Table.pageSizes [ 25, 50, 100 ])
                 ]

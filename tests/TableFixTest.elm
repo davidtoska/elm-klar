@@ -26,6 +26,7 @@ import Json.Encode as Encode
 import Klar.Locale as Locale
 import Klar.Menu as Menu
 import Klar.Remote exposing (Remote(..))
+import Klar.Settings as Settings
 import Klar.Table as Table exposing (Filter(..))
 import Support.Ids as Ids
 import Test exposing (Test, describe, test)
@@ -735,12 +736,12 @@ resetButtonTests =
         , describe "in Norwegian"
             [ test "the summary says 'Nullstill filtre'" <|
                 \_ ->
-                    page [ Table.locale Locale.nb ] filteredAndSearched
+                    page [ Table.settings (Settings.withLocale Locale.nb Settings.default) ] filteredAndSearched
                         |> Query.find [ Selector.tag "button", Selector.attribute (Attr.attribute "aria-label" "Nullstill filtre") ]
                         |> Query.has []
             , test "the 'No matches' state says 'Nullstill søk og filtre'" <|
                 \_ ->
-                    page [ Table.locale Locale.nb ] nothingMatches
+                    page [ Table.settings (Settings.withLocale Locale.nb Settings.default) ] nothingMatches
                         |> Query.find (buttonSaying "Nullstill søk og filtre")
                         |> Query.has []
             ]

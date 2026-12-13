@@ -5,6 +5,7 @@ import Expect
 import Fuzz exposing (Fuzzer)
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote exposing (Remote(..))
+import Klar.Settings as Settings
 import Klar.Table as Table exposing (Direction(..), Filter(..))
 import Support.Orders as Orders exposing (Msg, Order, columns, curated, generated, passes)
 import Test exposing (Test, describe, fuzzWith, test)
@@ -89,13 +90,13 @@ rowsUnderTest =
 
 plain : Locale -> List (Table.Attribute String Order Msg)
 plain locale =
-    [ Table.remote (Loaded rowsUnderTest), Table.locale locale, Table.pageSizes [ 5, 10 ] ]
+    [ Table.remote (Loaded rowsUnderTest), Table.settings (Settings.withLocale locale Settings.default), Table.pageSizes [ 5, 10 ] ]
 
 
 prepared : Locale -> Locale -> List (Table.Column Order Msg) -> List (Table.Attribute String Order Msg)
 prepared viewLocale preparedLocale forColumns =
     [ Table.remotePrepared (Loaded (Table.prepareRows preparedLocale forColumns (Array.fromList rowsUnderTest)))
-    , Table.locale viewLocale
+    , Table.settings (Settings.withLocale viewLocale Settings.default)
     , Table.pageSizes [ 5, 10 ]
     ]
 

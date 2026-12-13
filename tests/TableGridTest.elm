@@ -18,6 +18,7 @@ import Json.Encode as Encode
 import Klar.Locale as Locale
 import Klar.Money as Money exposing (Money)
 import Klar.Remote exposing (Remote(..))
+import Klar.Settings as Settings
 import Klar.Table as Table exposing (Filter(..))
 import Support.Ids as Ids
 import Support.Orders as Orders exposing (Msg(..), Order, expectRows, render)
@@ -504,7 +505,7 @@ moneyTests =
         [ test "an amount is shown with its currency code in the format of the locale" <|
             \_ -> saleTable [] start |> Query.fromHtml |> Query.has [ Selector.text (en (nok 123450)) ]
         , test "in Norwegian with the format of Norwegian" <|
-            \_ -> saleTable [ Table.locale Locale.nb ] start |> Query.fromHtml |> Query.has [ Selector.text (Money.toString Locale.nb (nok 123450)) ]
+            \_ -> saleTable [ Table.settings (Settings.withLocale Locale.nb Settings.default) ] start |> Query.fromHtml |> Query.has [ Selector.text (Money.toString Locale.nb (nok 123450)) ]
         , test "it sorts by amount, a negative amount first" <|
             \_ ->
                 saleTable [] (Table.setSort [ ( amount, Table.Ascending ) ] start)
@@ -546,7 +547,7 @@ moneyTests =
             \_ ->
                 let
                     attributes =
-                        [ Table.exportCsv "sales.csv", Table.locale Locale.nb ]
+                        [ Table.exportCsv "sales.csv", Table.settings (Settings.withLocale Locale.nb Settings.default) ]
 
                     click selectors state =
                         saleTable attributes state

@@ -1505,7 +1505,6 @@ listView model =
         , Table.searchable
         , Table.searchPlaceholder (t model "Search records")
         , Table.pageSizes [ 25, 50, 100 ]
-        , Table.locale (Settings.locale model.settings)
         , Table.settings model.settings
         , Table.onRetry Refresh
         , Table.onRefresh Refresh
@@ -1622,7 +1621,7 @@ sectionView model index section =
             , Table.columns (List.indexedMap (\column label -> Table.text (Table.columnId (String.fromInt column)) label (Tuple.second >> List.drop column >> List.head >> Maybe.withDefault "") [ Table.unsortable, Table.wrap ]) section.columns)
             , Table.unpaged
             , Table.maxHeight 520
-            , Table.locale (Settings.locale model.settings)
+            , Table.settings model.settings
             ]
             (Table.init ("detail-table-" ++ String.fromInt index))
         ]

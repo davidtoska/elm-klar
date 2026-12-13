@@ -28,6 +28,7 @@ import Klar.Progress as Progress
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Search as Search
 import Klar.SegmentedControl as SegmentedControl
+import Klar.Settings as Settings
 import Klar.Switch as Switch
 import Klar.Table as Table
 import Klar.Text as Text
@@ -1798,7 +1799,7 @@ clientSection playground locale client =
                             , Config.keep playground "Table" "rowId" (Table.rowId orderRows .id)
                             , Config.keep playground "Table" "rowLabel" (Table.rowLabel orderLabel)
                             , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Orders")
-                            , Config.keep playground "Table" "locale" (Table.locale locale)
+                            , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale Settings.default))
                             , Config.keep playground "Table" "searchable" Table.searchable
                             , Config.keep playground "Table" "searchDebounce" (Table.searchDebounce 120)
                             , Config.keep playground "Table" "multiSort" Table.multiSort
@@ -1946,7 +1947,7 @@ serverSection playground locale server =
                             , Config.keep playground "Table" "rowId" (Table.rowId orderRows .id)
                             , Config.keep playground "Table" "rowLabel" (Table.rowLabel orderLabel)
                             , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Orders from the server")
-                            , Config.keep playground "Table" "locale" (Table.locale locale)
+                            , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale Settings.default))
                             , Config.keep playground "Table" "searchable" Table.searchable
                             , Config.keep playground "Table" "multiSort" Table.multiSort
                             , Config.keep playground "Table" "bulkActions" (Table.bulkActions [ Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "icon" (Button.icon Icon.download), Config.keep playground "Button" "onClick" (Button.onClick ServerExportSelected) ])) "Export on the server" ])
@@ -2031,7 +2032,7 @@ columnsSection playground locale columns =
                             , Config.keep playground "Table" "rowId" (Table.rowId orderRows .id)
                             , Config.keep playground "Table" "rowLabel" (Table.rowLabel (.id >> orderIdText))
                             , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Order columns")
-                            , Config.keep playground "Table" "locale" (Table.locale locale)
+                            , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale Settings.default))
                             , Config.keep playground "Table" "exportCsv" (Table.exportCsv "orders-kinds.csv")
                             , Config.keep playground "Table" "pageSizes" (Table.pageSizes [ 10, 25, 50 ])
                             ]
@@ -2056,7 +2057,7 @@ columnsSection playground locale columns =
                             , Config.keep playground "Table" "rowId" (Table.rowId orderRows .id)
                             , Config.keep playground "Table" "rowLabel" (Table.rowLabel (.id >> orderIdText))
                             , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Order sorting and export")
-                            , Config.keep playground "Table" "locale" (Table.locale locale)
+                            , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale Settings.default))
                             , Config.keep playground "Table" "searchable" Table.searchable
                             , Config.keep playground "Table" "searchPlaceholder" (Table.searchPlaceholder "Search orders, owners, notes ...")
                             , Config.keep playground "Table" "exportCsv" (Table.exportCsv "orders-columns.csv")
@@ -2191,7 +2192,7 @@ viewsSection playground locale views =
                             , Config.keep playground "Table" "rowId" (Table.rowId orderRows .id)
                             , Config.keep playground "Table" "rowLabel" (Table.rowLabel orderLabel)
                             , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Orders with saved views")
-                            , Config.keep playground "Table" "locale" (Table.locale locale)
+                            , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale Settings.default))
                             , Config.keep playground "Table" "searchable" Table.searchable
                             , Config.keep playground "Table" "selectable" Table.selectable
                             , Config.keep playground "Table" "expandedRow" (Table.expandedRow (orderDetail playground locale))
@@ -2275,7 +2276,7 @@ simpleSection playground locale simple =
                         , Config.keep playground "Table" "remote" (Table.remote (Config.remote playground "Table" "remote" ownerRows))
                         , Config.keep playground "Table" "rowId" (Table.rowId Ids.string .name)
                         , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Owners")
-                        , Config.keep playground "Table" "locale" (Table.locale locale)
+                        , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale Settings.default))
                         , Config.keep playground "Table" "unpaged" Table.unpaged
                         , Config.keep playground "Table" "zebra" Table.zebra
                         ]
@@ -2297,7 +2298,7 @@ simpleSection playground locale simple =
                             , Config.keep playground "Table" "remote" (Table.remote (Config.remote playground "Table" "remote" ownerRows))
                             , Config.keep playground "Table" "rowId" (Table.rowId Ids.string .name)
                             , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Owners with selection")
-                            , Config.keep playground "Table" "locale" (Table.locale locale)
+                            , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale Settings.default))
                             , Config.keep playground "Table" "unpaged" Table.unpaged
                             , Config.keep playground "Table" "bulkActions" (Table.bulkActions [ Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "icon" (Button.icon Icon.send), Config.keep playground "Button" "onClick" (Button.onClick PickingNotified) ])) "Send summary" ])
                             ]
@@ -2371,7 +2372,7 @@ statesSection playground locale states =
                             , Config.keep playground "Table" "remote" (Table.remote (Config.remote playground "Table" "remote" noOrders))
                             , Config.keep playground "Table" "rowId" (Table.rowId orderRows .id)
                             , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "No orders")
-                            , Config.keep playground "Table" "locale" (Table.locale locale)
+                            , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale Settings.default))
                             , Config.keep playground "Table" "searchable" Table.searchable
                             , Config.keep playground
                                 "Table"
@@ -2406,7 +2407,7 @@ statesSection playground locale states =
                         , Config.keep playground "Table" "remote" (Table.remote (Config.remote playground "Table" "remote" allOrders))
                         , Config.keep playground "Table" "rowId" (Table.rowId orderRows .id)
                         , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Orders without matches")
-                        , Config.keep playground "Table" "locale" (Table.locale locale)
+                        , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale Settings.default))
                         , Config.keep playground "Table" "searchable" Table.searchable
                         , Config.keep playground "Table" "maxHeight" (Table.maxHeight 360)
                         ]
@@ -2427,7 +2428,7 @@ statesSection playground locale states =
                         , Config.keep playground "Table" "remote" (Table.remote (Config.remote playground "Table" "remote" Remote.Loading))
                         , Config.keep playground "Table" "rowId" (Table.rowId orderRows .id)
                         , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Orders that are loading")
-                        , Config.keep playground "Table" "locale" (Table.locale locale)
+                        , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale Settings.default))
                         , Config.keep playground "Table" "searchable" Table.searchable
                         , Config.keep playground "Table" "selectable" Table.selectable
                         ]
@@ -2479,7 +2480,7 @@ statesSection playground locale states =
                             , Config.keep playground "Table" "remote" (Table.remote (Config.remote playground "Table" "remote" lifecycle.rows))
                             , Config.keep playground "Table" "rowId" (Table.rowId orderRows .id)
                             , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Orders that failed to load")
-                            , Config.keep playground "Table" "locale" (Table.locale locale)
+                            , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale Settings.default))
                             , Config.keep playground "Table" "onRetry" (Table.onRetry FailedRetry)
                             , Config.keep playground "Table" "onRefresh" (Table.onRefresh FailedRetry)
                             , Config.keep playground "Table" "unpaged" Table.unpaged
@@ -2559,7 +2560,7 @@ narrowSection playground locale table =
                             , Config.keep playground "Table" "rowId" (Table.rowId orderRows .id)
                             , Config.keep playground "Table" "rowLabel" (Table.rowLabel orderLabel)
                             , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Orders in a narrow container")
-                            , Config.keep playground "Table" "locale" (Table.locale locale)
+                            , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale Settings.default))
                             , Config.keep playground "Table" "searchable" Table.searchable
                             , Config.keep playground "Table" "densityToggle" Table.densityToggle
                             , Config.keep playground "Table" "exportCsv" (Table.exportCsv "orders-narrow.csv")
@@ -2639,7 +2640,7 @@ resizableSection playground locale table =
                             , Config.keep playground "Table" "rowId" (Table.rowId orderRows .id)
                             , Config.keep playground "Table" "rowLabel" (Table.rowLabel orderLabel)
                             , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Orders with resizable columns")
-                            , Config.keep playground "Table" "locale" (Table.locale locale)
+                            , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale Settings.default))
                             , Config.keep playground "Table" "pageSizes" (Table.pageSizes [ 10, 25 ])
                             , [ Table.resizable, Table.columnMenu ]
                             ]
@@ -2690,7 +2691,7 @@ norwegianSection playground table =
         [ Doc.configuredExample playground
             [ "Table" ]
             { title = "The same table in Norwegian"
-            , description = Just "Table.locale Locale.nb, whatever the language of the page: the search box, the filters, the footer and the pagination speak Norwegian, numbers get a decimal comma and a space between thousands (1 234,50 $), dates are written 20.10.2026, and the CSV file uses semicolons."
+            , description = Just "Table.settings with Locale.nb, whatever the language of the page: the search box, the filters, the footer and the pagination speak Norwegian, numbers get a decimal comma and a space between thousands (1 234,50 $), dates are written 20.10.2026, and the CSV file uses semicolons."
             , code = Just norwegianCode
             }
             (Table.view NorwegianTable
@@ -2700,7 +2701,7 @@ norwegianSection playground table =
                         , Config.keep playground "Table" "remote" (Table.remote (Config.remote playground "Table" "remote" allOrders))
                         , Config.keep playground "Table" "rowId" (Table.rowId orderRows .id)
                         , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Orders in Norwegian")
-                        , Config.keep playground "Table" "locale" (Table.locale Locale.nb)
+                        , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale Locale.nb Settings.default))
                         , Config.keep playground "Table" "searchable" Table.searchable
                         , Config.keep playground "Table" "exportCsv" (Table.exportCsv "orders-nb.csv")
                         , Config.keep playground "Table" "maxHeight" (Table.maxHeight 420)
@@ -2717,7 +2718,7 @@ norwegianCode =
     """Table.view TableMsg
     [ Table.columns columns
     , Table.remote model.orders
-    , Table.locale Locale.nb -- text, formats, sort order and CSV separator
+    , Table.settings (Settings.withLocale Locale.nb Settings.default) -- text, formats, sort order and CSV separator
     , Table.exportCsv "orders.csv"
     ]
     model.table"""

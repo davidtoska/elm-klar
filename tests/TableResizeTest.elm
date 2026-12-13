@@ -10,6 +10,7 @@ import Html.Attributes as Attr
 import Json.Encode as Encode
 import Klar.Locale as Locale
 import Klar.Remote exposing (Remote(..))
+import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Table.Resize as Resize
 import Support.Orders as Orders exposing (Msg, Order, generated)
@@ -225,7 +226,7 @@ handles =
                         ]
         , test "the label is in the language of the table" <|
             \_ ->
-                view (Table.locale Locale.nb :: attributes) start
+                view (Table.settings (Settings.withLocale Locale.nb Settings.default) :: attributes) start
                     |> Query.has [ Selector.attribute (Attr.attribute "aria-label" "Endre bredden på kolonnen Customer") ]
         ]
 

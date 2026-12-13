@@ -16,6 +16,7 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Pagination as Pagination
 import Klar.Remote as Remote exposing (Remote(..))
+import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Tabs as Tabs
 import Klar.TextInput as TextInput
@@ -1636,7 +1637,7 @@ tableTests =
             , test "nor for a missing permission" <|
                 \_ -> noneInTable (button "Try again") (table [ Table.remote (failure Remote.forbidden), withRetry ])
             , test "the button is in the language of the table" <|
-                \_ -> inTable (button "Prøv igjen") [] (table [ Table.remote (failure Remote.network), withRetry, Table.locale Locale.nb ])
+                \_ -> inTable (button "Prøv igjen") [] (table [ Table.remote (failure Remote.network), withRetry, Table.settings (Settings.withLocale Locale.nb Settings.default) ])
             , test "the table does not know its row count" <|
                 \_ -> inTable [ Selector.tag "table" ] [ attr "aria-rowcount" "-1" ] (table [ Table.remote (failure Remote.network) ])
             , test "there are no rows and no totals" <|

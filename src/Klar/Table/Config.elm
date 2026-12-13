@@ -7,7 +7,7 @@ import Html exposing (Html)
 import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
-import Klar.Locale as Locale exposing (Locale)
+import Klar.Locale as Locale
 import Klar.Menu as Menu
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
@@ -131,12 +131,7 @@ ariaLabel value =
 
 settings : Settings -> Attribute id row msg
 settings given =
-    Attribute (\config -> { config | settings = given })
-
-
-locale : Locale -> Attribute id row msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+    Attribute (\config -> { config | settings = given, locale = Settings.locale given })
 
 
 searchable : Attribute id row msg

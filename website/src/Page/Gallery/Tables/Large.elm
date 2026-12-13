@@ -16,6 +16,7 @@ import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Search as Search
 import Klar.SearchInput as SearchInput
+import Klar.Settings as Settings
 import Klar.Switch as Switch
 import Klar.Table as Table
 import Klar.Text as Text
@@ -317,7 +318,7 @@ view playground locale model =
                         , Config.keep playground "Table" "rowId" (Table.rowId itemIds .id)
                         , Config.keep playground "Table" "searchable" Table.searchable
                         , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Items, in pages")
-                        , Config.keep playground "Table" "locale" (Table.locale locale)
+                        , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale Settings.default))
                         ]
                     )
                 )
@@ -340,7 +341,7 @@ view playground locale model =
                         , Config.keep playground "Table" "selectable" Table.selectable
                         , Config.keep playground "Table" "densityToggle" Table.densityToggle
                         , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Items, scrolling")
-                        , Config.keep playground "Table" "locale" (Table.locale locale)
+                        , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale Settings.default))
                         ]
                     )
                 )

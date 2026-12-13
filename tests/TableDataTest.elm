@@ -6,6 +6,7 @@ import Html.Attributes as Attr
 import Klar.Date as Date
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote(..))
+import Klar.Settings as Settings
 import Klar.Table as Table exposing (Direction(..), Filter(..))
 import Klar.Table.Csv as Csv
 import Support.Ids as Ids
@@ -524,9 +525,9 @@ filterTests =
         , test "both yes and no" <|
             \_ -> filtered allCodes "express" (OneOf [ "Yes", "No" ])
         , test "in a Norwegian table a saved filter in English still works" <|
-            \_ -> shows [ 2002, 2005, 2006, 2008 ] [ Table.locale Locale.nb ] (Table.setFilter (Table.columnId "express") (Just (OneOf [ "No" ])) start)
+            \_ -> shows [ 2002, 2005, 2006, 2008 ] [ Table.settings (Settings.withLocale Locale.nb Settings.default) ] (Table.setFilter (Table.columnId "express") (Just (OneOf [ "No" ])) start)
         , test "and one that holds the words that belong to no language" <|
-            \_ -> shows [ 2001, 2003, 2004, 2007 ] [ Table.locale Locale.nb ] (Table.setFilter (Table.columnId "express") (Just (OneOf [ "true" ])) start)
+            \_ -> shows [ 2001, 2003, 2004, 2007 ] [ Table.settings (Settings.withLocale Locale.nb Settings.default) ] (Table.setFilter (Table.columnId "express") (Just (OneOf [ "true" ])) start)
         ]
 
 
@@ -625,7 +626,7 @@ localeTests : Test
 localeTests =
     let
         norwegian =
-            [ Table.locale Locale.nb ]
+            [ Table.settings (Settings.withLocale Locale.nb Settings.default) ]
     in
     describe "locale"
         [ test "numbers in English" <|
@@ -818,7 +819,7 @@ exportTests =
             \_ ->
                 let
                     norwegian =
-                        [ Table.exportCsv "orders.csv", Table.locale Locale.nb ]
+                        [ Table.exportCsv "orders.csv", Table.settings (Settings.withLocale Locale.nb Settings.default) ]
                 in
                 open norwegian start |> expectOk (\s -> saves 0 norwegian (csvOf ';' allCodes exportedInNorwegian) "orders.csv" s)
         , test "csvSeparator chooses another" <|

@@ -454,8 +454,7 @@ tableExample playground settings locale model =
             (Options.klarTable playground
                 (List.concat
                     [ Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Orders")
-                    , Config.keep playground "Table" "locale" (Table.locale locale)
-                    , Config.keep playground "Table" "settings" (Table.settings settings)
+                    , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale settings))
                     , Config.keep playground
                         "Table"
                         "columns"

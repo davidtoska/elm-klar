@@ -465,8 +465,7 @@ inbox playground locale model =
                         )
                     , Config.keep playground "Table" "rowId" (Table.rowId Ids.string .id)
                     , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Orders")
-                    , Config.keep playground "Table" "locale" (Table.locale locale)
-                    , Config.keep playground "Table" "settings" (Table.settings (Settings.withZone model.zone Settings.default))
+                    , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale (Settings.withZone model.zone Settings.default)))
                     , Config.keep playground "Table" "searchable" Table.searchable
                     , Config.keep playground "Table" "selectable" Table.selectable
                     , Config.keep playground "Table" "bulkActions" (Table.bulkActions [ Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "icon" (Button.icon Icon.download), Config.keep playground "Button" "onClick" (Button.onClick ExportAll) ])) "Export all selected ..." ])

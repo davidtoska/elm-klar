@@ -301,7 +301,7 @@ components =
         , test "a table with fresh data says nothing about age" <|
             \_ -> orders (Remote.refreshWith Loading (Ok Orders.curated) fourteenOhFive) [] |> Query.hasNot [ text "Old data" ]
         , test "the table speaks Norwegian when asked" <|
-            \_ -> orders oldOrders [ Table.locale Locale.nb ] |> Query.has [ text "Gamle data fra kl. 14:05" ]
+            \_ -> orders oldOrders [ Table.settings (Settings.withLocale Locale.nb Settings.default) ] |> Query.has [ text "Gamle data fra kl. 14:05" ]
         , test "the zone decides the time" <|
             \_ -> orders oldOrders [ Table.settings (Settings.withZone (Time.customZone 120 []) Settings.default) ] |> Query.has [ text "Old data from 16:05" ]
         , test "a zone that was never given says so: the time ends in UTC" <|

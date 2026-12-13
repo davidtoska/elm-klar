@@ -6,7 +6,7 @@ module Klar.Table exposing
     , Selection(..), selection, selectedIds, selectedCount, isSelected, select, deselect, setSelectedIds, clearSelection, dropAllMatching
     , expandedIds, isExpanded, expand, collapse, toggle, setExpandedIds, collapseAll, isColumnVisible, setColumnVisible, columnOrder, setColumnOrder, columnWidth, setColumnWidth, density, setDensity
     , Layout, layout, setLayout, encodeLayout, layoutDecoder
-    , Attribute, columns, remote, rowId, rowLabel, server, ariaLabel, locale, settings
+    , Attribute, columns, remote, rowId, rowLabel, server, ariaLabel, settings
     , searchable, searchPlaceholder, searchDebounce, rowFilter, activeExternalFilters, onResetFilters, multiSort
     , selectable, bulkActions, rowActions, onRowClick, currentRow, expandedRow, rowTone, rowDisabled
     , onRefresh, onRetry, emptyState
@@ -288,8 +288,8 @@ defaults for common kinds: `text`, `int`, `float`, `date`, `maybeDate`, `badge`,
 
 **Locale.** The built-in text (the search placeholder, the filter popovers, the
 labels read by screen readers, the Yes and No of `bool` columns) comes from the
-table's `locale`: English by default, Norwegian with `Locale.nb`
-([Klar.Locale](Klar-Locale)). The locale also decides number and date formats,
+language of the table's `settings`: English by default, Norwegian with
+`Locale.nb` ([Klar.Locale](Klar-Locale)). The locale also decides number and date formats,
 the alphabetical order of text columns and the default CSV separator. Titles and
 everything else you pass in are your own text.
 
@@ -443,7 +443,7 @@ search, filters, page) is kept apart, with `query`.
 
 # Basic attributes
 
-@docs Attribute, columns, remote, rowId, rowLabel, server, ariaLabel, locale, settings
+@docs Attribute, columns, remote, rowId, rowLabel, server, ariaLabel, settings
 
 
 # Search, filters and sorting
@@ -1169,8 +1169,8 @@ type ColumnAttribute row msg
 column id (unique in the table), the title for the header and a function that
 reads the text from a row.
 
-The text is searched, sorted alphabetically (in the order of the table's
-`locale`), exported to CSV and highlighted where it matches the search. A long
+The text is searched, sorted alphabetically (in the order of the language of
+the table's `settings`), exported to CSV and highlighted where it matches the search. A long
 text is cut with an ellipsis and a tooltip, a blank one is shown as a dash and
 sorts last, and the column is at least 120 pixels wide (see `minWidth`).
 
@@ -1204,7 +1204,7 @@ float arg1 arg2 arg3 arg4 arg5 =
 
 {-| An amount of money ([Klar.Money](Klar-Money)), exact to the minor unit:
 `Table.money (Table.columnId "total") "Total" .total []`. It is shown with its
-currency code in the format of the table's locale (`NOK 1,234.50` in English,
+currency code in the format of the locale of the table's `settings` (`NOK 1,234.50` in English,
 `1 234,50 NOK` in Norwegian), right-aligned with tabular digits and 136 pixels wide.
 
 It sorts by amount, `filterRange` filters by the amount in whole units of the
@@ -1449,7 +1449,7 @@ hint arg1 =
     fromCoreColumnAttribute (Columns.hint arg1)
 
 
-{-| Sorts alphabetically (in the order of the table's `locale`) by another text
+{-| Sorts alphabetically (in the order of the language of the table's `settings`) by another text
 than the one shown.
 -}
 sortText : (row -> String) -> ColumnAttribute row msg
@@ -1713,8 +1713,8 @@ type Rows row
         }
 
 
-{-| Prepares the rows for a table with these columns in this locale (the `Locale`
-you give to `locale`). Take the same columns you give to `columns`. Every sortable
+{-| Prepares the rows for a table with these columns in this locale (the one of the
+`settings` you give to the table, `Settings.locale`). Take the same columns you give to `columns`. Every sortable
 column is sorted once here, so this takes about as long as sorting by each column
 would, a few hundred milliseconds for 50 000 rows. A table given the result reads
 a sort by one column from it and does not sort again; a sort by several columns
@@ -1780,8 +1780,11 @@ ariaLabel arg1 =
     fromCoreAttribute (Config.ariaLabel arg1)
 
 
-{-| The settings of the application (`Klar.Settings`): the time zone of the time in
-"Old data from 14:05". Without it the time is written in UTC and ends in "UTC".
+{-| The settings of the application (`Klar.Settings`): the language of the built-in text
+and the conventions that go with it (number and date formats, the alphabetical order of
+text columns and the default CSV separator; English by default, see
+[Klar.Locale](Klar-Locale)), and the time zone of the time in "Old data from 14:05".
+Without it the time is written in UTC and ends in "UTC".
 
     Table.settings model.settings
 
@@ -1789,16 +1792,6 @@ ariaLabel arg1 =
 settings : Settings -> Attribute id row msg
 settings arg1 =
     fromCoreAttribute (Config.settings arg1)
-
-
-{-| The language of the built-in text, and the conventions that go with it:
-number and date formats, the alphabetical order of text columns and the default
-CSV separator. The default is `Locale.default`, which is English; see
-[Klar.Locale](Klar-Locale).
--}
-locale : Locale -> Attribute id row msg
-locale arg1 =
-    fromCoreAttribute (Config.locale arg1)
 
 
 {-| Adds a search box to the toolbar. Every word the user types must be found in

@@ -16,7 +16,7 @@ import Klar.Pagination as Pagination
 import Klar.Remote as Remote
 import Klar.Table.Body exposing (retryClicked, viewBodies)
 import Klar.Table.ColumnLogic exposing (findColumn, visibleColumns)
-import Klar.Table.Config exposing (configure, locale, onRetry, settings)
+import Klar.Table.Config exposing (configure, onRetry, settings)
 import Klar.Table.DomIds exposing (scrollDomId)
 import Klar.Table.Footer exposing (viewFoot, viewFooter)
 import Klar.Table.Header exposing (viewHead)
