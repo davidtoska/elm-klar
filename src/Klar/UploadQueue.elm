@@ -913,6 +913,23 @@ viewStatus lang problemId fileName status =
                 waiting =
                     report.total == Just report.sent
 
+                -- what a screen reader says for the bar: "45%, 2.1 MB of 4.6 MB" (percent rounded down)
+                valueText =
+                    case report.total of
+                        Just total ->
+                            if total > 0 && not invalid then
+                                Format.percent lang 0 (toFloat (report.sent * 100 // total) / 100)
+                                    ++ ", "
+                                    ++ Format.bytes lang report.sent
+                                    ++ pick " of " " av "
+                                    ++ Format.bytes lang total
+
+                            else
+                                exact
+
+                        Nothing ->
+                            Format.bytes lang report.sent ++ pick " sent" " sendt"
+
                 label =
                     if waiting then
                         pick "Waiting for confirmation" "Venter på bekreftelse"
@@ -948,7 +965,7 @@ viewStatus lang problemId fileName status =
                     Html.progress
                         ([ Internal.cls [ "klar-upload-queue__progress" ]
                          , Attr.attribute "aria-label" (pick "Bytes sent: " "Byte sendt: " ++ fileName)
-                         , Attr.attribute "aria-valuetext" exact
+                         , Attr.attribute "aria-valuetext" valueText
                          ]
                             ++ (case determinate of
                                     Just total ->

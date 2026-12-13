@@ -268,8 +268,8 @@ problemText lang problem =
 
         TooMany count ->
             Locale.pick lang
-                { nb = "For mange filer (maks " ++ String.fromInt count ++ ")"
-                , en = "Too many files (max " ++ String.fromInt count ++ ")"
+                { nb = "For mange filer (maks " ++ Format.int lang count ++ ")"
+                , en = "Too many files (max " ++ Format.int lang count ++ ")"
                 }
 
         Duplicate ->
@@ -1055,7 +1055,7 @@ view toMsg attributes (State state) =
                 ]
             ]
             (hintBefore
-                ++ [ viewZone toMsg config rules field state.id
+                ++ [ viewZone toMsg config rules field state.id dragging
                    , viewList toMsg config rules state
                    , viewAnnouncement config state.change
                    ]
@@ -1063,8 +1063,8 @@ view toMsg attributes (State state) =
         )
 
 
-viewZone : (Msg -> msg) -> Config -> Rules -> Field.Config -> String -> Html msg
-viewZone toMsg config rules field inputId =
+viewZone : (Msg -> msg) -> Config -> Rules -> Field.Config -> String -> Bool -> Html msg
+viewZone toMsg config rules field inputId dragging =
     let
         buttonText =
             if isMultiple config then
@@ -1073,8 +1073,16 @@ viewZone toMsg config rules field inputId =
             else
                 Locale.pick config.locale { nb = "Velg fil", en = "Choose file" }
 
+        -- while files are dragged over, the words change too: the state is not colour only
         titleText =
-            if isMultiple config then
+            if dragging then
+                if isMultiple config then
+                    Locale.pick config.locale { nb = "Slipp for å legge til filer", en = "Drop to add files" }
+
+                else
+                    Locale.pick config.locale { nb = "Slipp for å legge til filen", en = "Drop to add the file" }
+
+            else if isMultiple config then
                 Locale.pick config.locale { nb = "Dra og slipp filer her", en = "Drag and drop files here" }
 
             else
@@ -1246,7 +1254,7 @@ announcementText lang change =
                 Locale.pick lang { nb = "1 fil", en = "1 file" }
 
             else
-                String.fromInt n ++ Locale.pick lang { nb = " filer", en = " files" }
+                Format.int lang n ++ Locale.pick lang { nb = " filer", en = " files" }
     in
     case change of
         Unchanged ->
@@ -1273,7 +1281,7 @@ announcementText lang change =
                 _ ->
                     files accepted
                         ++ Locale.pick lang { nb = " lagt til, ", en = " added, " }
-                        ++ String.fromInt (List.length refused)
+                        ++ Format.int lang (List.length refused)
                         ++ Locale.pick lang { nb = " avvist", en = " refused" }
 
         Removed name ->
@@ -1374,8 +1382,8 @@ ruleSummary config =
                 else
                     Just
                         (Locale.pick config.locale
-                            { nb = "Opptil " ++ String.fromInt count ++ " filer"
-                            , en = "Up to " ++ String.fromInt count ++ " files"
+                            { nb = "Opptil " ++ Format.int config.locale count ++ " filer"
+                            , en = "Up to " ++ Format.int config.locale count ++ " files"
                             }
                         )
             )
