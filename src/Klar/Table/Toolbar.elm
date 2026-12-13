@@ -18,7 +18,7 @@ import Klar.Table.Export exposing (viewExportMenu)
 import Klar.Table.Filter exposing (activeDrafts, boundValue, canonicalChoice, choiceLabels)
 import Klar.Table.HeaderFilters exposing (loadedRows, rangeDecimals)
 import Klar.Table.Identity exposing (isJust)
-import Klar.Table.Numeric exposing (formatNumber)
+import Klar.Table.Numeric exposing (columnNumber)
 import Klar.Table.Popup exposing (viewPopup)
 import Klar.Table.Selection exposing (selectionTotal)
 import Klar.Table.Types exposing (ColumnConfig, Ctx, DataStatus(..), Draft(..), Msg(..), Popup(..))
@@ -294,7 +294,7 @@ describeDraft ctx col draft =
         RangeDraft from to ->
             let
                 show =
-                    formatNumber ctx.loc (rangeDecimals ctx col)
+                    columnNumber ctx.loc col (rangeDecimals ctx col)
             in
             col.title
                 ++ ": "

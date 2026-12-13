@@ -281,6 +281,11 @@ type alias ColumnConfig row msg =
     , numeric : Bool
     , boolean : Bool
 
+    -- a percentage column (`Table.progress`): its number is 0..100, and its
+    -- footers, range filter hint and filter chip show it with the percent sign
+    -- (footers rounded down like the cells, the bounds as typed)
+    , percent : Bool
+
     -- a money column: its footers add the amounts exactly, per currency
     , money : Maybe (row -> Money)
     }

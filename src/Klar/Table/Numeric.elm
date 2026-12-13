@@ -87,6 +87,45 @@ plainDecimal loc decimals n =
         |> String.replace "−" "-"
 
 
+{-| Like `plainDecimal`, with up to this many decimals and no zeros at the end
+(`62.5`, `100`). A negative zero is written `0`.
+-}
+plainDecimalUpTo : Locale -> Int -> Float -> String
+plainDecimalUpTo loc decimals n =
+    Format.decimalUpTo loc decimals (n + 0)
+        |> String.replace (Locale.thousandSeparator loc) ""
+        |> String.replace "−" "-"
+        |> (\text ->
+                if text == "-0" then
+                    "0"
+
+                else
+                    text
+           )
+
+
+{-| A percentage from 0 to 100 as the cells of `Table.progress` show it: rounded
+down (with a margin for the error of a float, so 29 is not 28.999… and "28 %"),
+so that only 100 reads "100 %".
+-}
+percentFloor : Locale -> Float -> String
+percentFloor loc p =
+    Format.percent loc 0 (toFloat (floor (p + 1.0e-9)) / 100)
+
+
+{-| A number of a column as its range filter hint and filter chip show it: a
+percentage column with up to two decimals and the locale's percent sign (`62.5%`,
+`62,5 %`; a bound is shown as typed, not rounded down), else with the given decimals.
+-}
+columnNumber : Locale -> { a | percent : Bool } -> Int -> Float -> String
+columnNumber loc col decimals n =
+    if col.percent then
+        Format.decimalUpTo loc 2 n ++ String.dropLeft 1 (Format.percent loc 0 0)
+
+    else
+        formatNumber loc decimals n
+
+
 formatNumber : Locale -> Int -> Float -> String
 formatNumber loc decimals n =
     if decimals <= 0 && toFloat (round n) == n then

@@ -20,7 +20,7 @@ import Klar.Settings as Settings
 import Klar.Table.DomIds exposing (filterInputId, triggerDomId)
 import Klar.Table.Filter exposing (boundIsBlank, boundProblem, boundText, canonicalChoice, choiceLabels, choiceOf, choicesOf, toFilter)
 import Klar.Table.Layout exposing (usableFilter)
-import Klar.Table.Numeric exposing (formatNumber)
+import Klar.Table.Numeric exposing (columnNumber)
 import Klar.Table.Popup exposing (viewPopup)
 import Klar.Table.Processing exposing (keepMatching)
 import Klar.Table.Rows exposing (sourceList)
@@ -260,7 +260,7 @@ viewFilterContent ctx col =
                 , Internal.viewMaybe
                     (\( low, high ) ->
                         Html.p [ Internal.cls [ "klar-table__popover-note" ] ]
-                            [ Html.text (t.rangeHint (formatNumber ctx.loc (rangeDecimals ctx col) low) (formatNumber ctx.loc (rangeDecimals ctx col) high)) ]
+                            [ Html.text (t.rangeHint (columnNumber ctx.loc col (rangeDecimals ctx col) low) (columnNumber ctx.loc col (rangeDecimals ctx col) high)) ]
                     )
                     bounds
                 ]

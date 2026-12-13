@@ -5,17 +5,21 @@ module Klar.Table.Columns exposing (..)
 
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Html.Lazy
 import Klar.Badge as Badge
+import Klar.Chart as Chart
 import Klar.Date as Date exposing (Date)
 import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money exposing (Money)
-import Klar.Table.Numeric exposing (majorAmount, plainDecimal)
+import Klar.Progress as Progress
+import Klar.Settings as Settings
+import Klar.Table.Numeric exposing (majorAmount, percentFloor, plainDecimal, plainDecimalUpTo)
 import Klar.Table.Texts as Texts exposing (Texts)
 import Klar.Table.Types exposing (Align(..), Column(..), ColumnAttribute(..), ColumnConfig, ColumnId(..), FilterKind(..), Footer(..), SortBy(..))
-import Klar.Theme as Theme exposing (Tone)
+import Klar.Theme as Theme exposing (Size(..), Tone)
 
 
 baseColumn : String -> String -> (Locale -> row -> String) -> ColumnConfig row msg
@@ -47,6 +51,7 @@ baseColumn colId title value =
     , controls = False
     , numeric = False
     , boolean = False
+    , percent = False
     , money = Nothing
     }
 
@@ -233,6 +238,108 @@ bool (ColumnId colId) title toBool attributes =
             , boolean = True
         }
         attributes
+
+
+{-| A percentage from 0 to 100 as a bar and its text. The number is clamped to
+0..100 (infinity included) and NaN is no value: a dash that sorts last. The text
+is rounded down as `Klar.Progress` does, so only a full bar reads 100 %. The bar
+is hidden from screen readers; the visible text is what they read. The column's
+number (sorting, `filterRange`, the footers) and the CSV export are the same
+percentage.
+-}
+progress : ColumnId -> String -> (row -> Float) -> List (ColumnAttribute row msg) -> Column row msg
+progress (ColumnId colId) title toPercent attributes =
+    let
+        base =
+            baseColumn colId title (\loc row -> progressText loc (toPercent row))
+
+        percent row =
+            progressPercent (toPercent row)
+    in
+    build
+        { base
+            | cell =
+                Just
+                    (\loc row ->
+                        case percent row of
+                            Just p ->
+                                Html.div [ Internal.cls [ "klar-table__meter" ] ]
+                                    [ Html.div [ Internal.cls [ "klar-table__meter-bar" ], Attr.attribute "aria-hidden" "true" ]
+                                        [ Progress.view [ Progress.value p, Progress.size Small ] ]
+                                    , Html.span [ Internal.cls [ "klar-table__meter-value" ] ] [ Html.text (percentFloor loc p) ]
+                                    ]
+
+                            Nothing ->
+                                Html.span [ Internal.cls [ "klar-table__empty" ] ] [ Html.text "–" ]
+                    )
+            , sortBy = SortByNumber percent
+            , number = Just percent
+            , export = Just (\loc row -> percent row |> Maybe.map (plainDecimalUpTo loc 2) |> Maybe.withDefault "")
+            , width = Just 160
+            , searchable = False
+            , numeric = True
+            , percent = True
+            , tooltip = False
+        }
+        attributes
+
+
+{-| The percentage clamped to 0..100 (a negative zero made 0); `Nothing` for NaN.
+-}
+progressPercent : Float -> Maybe Float
+progressPercent value =
+    if isNaN value then
+        Nothing
+
+    else
+        Just (clamp 0 100 value + 0)
+
+
+{-| The text of a progress cell; empty for NaN.
+-}
+progressText : Locale -> Float -> String
+progressText loc value =
+    progressPercent value |> Maybe.map (percentFloor loc) |> Maybe.withDefault ""
+
+
+{-| A sparkline of each row's numbers (`Chart.sparkline`), named "Trend" and a
+summary of the numbers for screen readers (the column header says what it is).
+Fewer than two numbers draw a dash, as `Stat.trend` draws nothing. Not sorted or
+searched; the CSV export writes the numbers separated by spaces.
+-}
+trend : ColumnId -> String -> (row -> List Float) -> List (ColumnAttribute row msg) -> Column row msg
+trend (ColumnId colId) title toValues attributes =
+    let
+        base =
+            baseColumn colId title (\_ _ -> "")
+    in
+    build
+        { base
+            | cell = Just (\loc row -> Html.Lazy.lazy2 trendCell loc (toValues row))
+            , sortBy = NotSortable
+            , export = Just (\loc row -> toValues row |> List.filter isFinite |> List.map (plainDecimalUpTo loc 4) |> String.join " ")
+            , searchable = False
+            , tooltip = False
+            , width = Just 120
+        }
+        attributes
+
+
+{-| One trend cell. Lazy on the locale and the list, so a table that re-renders
+(scrolling, hovering) does not build the line again while the row keeps its list.
+-}
+trendCell : Locale -> List Float -> Html msg
+trendCell loc values =
+    if List.length (List.filter isFinite values) < 2 then
+        Html.span [ Internal.cls [ "klar-table__empty" ] ] [ Html.text "–" ]
+
+    else
+        Chart.sparkline [ Chart.settings (Settings.withLocale loc Settings.default), Chart.height 20 ] values
+
+
+isFinite : Float -> Bool
+isFinite v =
+    not (isNaN v || isInfinite v)
 
 
 custom : ColumnId -> String -> (row -> Html msg) -> List (ColumnAttribute row msg) -> Column row msg

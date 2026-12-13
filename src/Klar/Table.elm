@@ -14,7 +14,7 @@ module Klar.Table exposing
     , pageSizes, rangeText, unpaged, virtual, groupBy, resizable, columnMenu, zebra, maxHeight, fillHeight
     , Rows, prepareRows, rowsArray, remotePrepared
     , Blocks, emptyBlocks, serverScroll, BlockRequest, blockRequests, gotBlock, retryBlocks, refreshBlocks, resetBlocks, blocksTotal
-    , Column, text, int, float, money, date, maybeDate, badge, status, bool, custom, actions
+    , Column, text, int, float, money, date, maybeDate, badge, status, bool, progress, trend, custom, actions
     , ColumnAttribute, width, minWidth, alignRight, alignCenter, pinned, pinnedEnd, hiddenByDefault, alwaysVisible, wrap, noTooltip, cell, hint
     , sortText, sortNumber, sortMaybeNumber, sortDate, sortWith, unsortable
     , notSearchable, includeInSearch, exportAs, notExported
@@ -514,7 +514,7 @@ beyond (the scroll room is scaled above ten million pixels).
 
 # Columns
 
-@docs Column, text, int, float, money, date, maybeDate, badge, status, bool, custom, actions
+@docs Column, text, int, float, money, date, maybeDate, badge, status, bool, progress, trend, custom, actions
 
 
 # Column layout and content
@@ -590,7 +590,10 @@ type Direction
     otherwise its text (`"true"` or `"false"` for a `bool` column)
   - `Between from to` - the column number is within the bounds (inclusive); a
     `Nothing` bound is open. A row without a number does not match, and on a
-    column that has no numbers at all every row matches.
+    column that has no numbers at all every row matches. The column number is the
+    one its sorting and footers use, in the unit of the column: the number of an
+    `int` or `float`, whole units for `money`, the percentage from 0 to 100 for
+    `progress`. A server receives the bounds in that unit.
 
 -}
 type Filter
@@ -1347,6 +1350,54 @@ bool arg1 arg2 arg3 arg4 =
     fromCoreColumn (Columns.bool (unwrapColumnId arg1) arg2 arg3 (List.map unwrapColumnAttribute arg4))
 
 
+{-| A percentage from 0 to 100 (a task done, a fill rate, a stock level), the
+same unit as `Progress.value`, drawn as a small [Klar.Progress](Klar-Progress)
+bar with its text beside it: `Table.progress (Table.columnId "fill") "Fill rate" .fillPercent []`.
+A share from 0 to 1 is multiplied by 100 where the row is made.
+
+A number below 0 or above 100 is clamped (an infinity too), and NaN is no value: a
+dash that sorts last whichever way the column is sorted. The text is rounded down
+as `Klar.Progress` rounds it (99.6 reads "99%"), in the format of the language of
+the table's `settings` ("62%", "62 %"). The bar is hidden from screen readers,
+which read the text, and keeps an outline in Windows high contrast.
+
+The column is 160 pixels wide (see `width`) and sorts by the number. That same
+percentage is the column's number for `filterRange` (bounds shown with the percent
+sign) and the footers, and the value of the CSV export, a plain number with up to
+two decimals (`62.5` in English, `62,5` in Norwegian). `footerMin` and `footerMax`
+are rounded down like the cells, `footerAverage` has one decimal ("Average 61.3%"),
+and `footerSum` is ignored (a sum of percentages means nothing). The search box
+skips the column unless you add `includeInSearch`. For a number that is not a
+percentage of a whole, use `float`.
+
+-}
+progress : ColumnId -> String -> (row -> Float) -> List (ColumnAttribute row msg) -> Column row msg
+progress arg1 arg2 arg3 arg4 =
+    fromCoreColumn (Columns.progress (unwrapColumnId arg1) arg2 arg3 (List.map unwrapColumnAttribute arg4))
+
+
+{-| A small trend line of each row's numbers, drawn by `Chart.sparkline`
+([Klar.Chart](Klar-Chart)): `Table.trend (Table.columnId "orders7d") "Orders, 7 days" .ordersPerDay []`.
+It is meant for a short series, about 7 to 30 numbers a row; thin a longer one
+before it goes into the row.
+
+Screen readers hear "Trend" and a summary of the numbers ("Trend: 7 points, low
+3, high 12, from 3 to 12") in the language of the table's `settings`, after the
+column header that says what it shows. NaN and infinities are left out, and a row
+with fewer than two numbers shows a dash (as `Stat.trend` draws no line). The cell
+is drawn again only when the row's list changes, so keep the list in the row
+rather than building it in `view`.
+
+The column is 120 pixels wide, is neither sorted nor searched (sort it by a number
+of your own with `sortNumber`), and the CSV export writes the numbers separated by
+spaces (`3 5 4 8`, with the locale's decimal separator).
+
+-}
+trend : ColumnId -> String -> (row -> List Float) -> List (ColumnAttribute row msg) -> Column row msg
+trend arg1 arg2 arg3 arg4 =
+    fromCoreColumn (Columns.trend (unwrapColumnId arg1) arg2 arg3 (List.map unwrapColumnAttribute arg4))
+
+
 {-| A column with your own HTML and no text: `render` draws the cell. Without
 text the column is not searched, sorted or exported; turn sorting back on with
 `sortText`, `sortNumber`, `sortMaybeNumber`, `sortDate` or `sortWith`, and export
@@ -1662,7 +1713,9 @@ empty. It needs a number column (`int`, `float`) or `sortNumber`; on a column
 without numbers there is no filter button. The bounds are read in the table's
 locale, as `NumberInput.parse` reads them: Norwegian `10.000` (ten, or ten
 thousand?) is refused with a text that says how to write it, and a bound set with
-`setQuery` or `setFilter` is shown with the locale's decimal separator.
+`setQuery` or `setFilter` is shown with the locale's decimal separator. The
+bounds are the column's number, the one its sorting and footers use (see `Between`):
+the percentage from 0 to 100 on a `progress` column, shown with the percent sign.
 -}
 filterRange : ColumnAttribute row msg
 filterRange =

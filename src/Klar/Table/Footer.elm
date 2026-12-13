@@ -15,7 +15,7 @@ import Klar.Settings as Settings
 import Klar.Spinner as Spinner
 import Klar.Table.ColumnLogic exposing (hasFooter)
 import Klar.Table.Layout exposing (dataCellClasses, gridPart, isFiltered, pinStyle, systemCells)
-import Klar.Table.Numeric exposing (formatNumber, moneyExtremes, moneyTotals)
+import Klar.Table.Numeric exposing (formatNumber, moneyExtremes, moneyTotals, percentFloor)
 import Klar.Table.State exposing (page, pageSize)
 import Klar.Table.Types exposing (ColumnConfig, Ctx, DataStatus(..), Footer(..), Msg(..))
 import Klar.Theme as Theme
@@ -112,7 +112,13 @@ footerContent ctx matched index col =
         numberExtreme name pick =
             case pick (numbers ()) of
                 Just value ->
-                    aggregate name (formatNumber ctx.loc col.decimals value)
+                    aggregate name
+                        (if col.percent then
+                            percentFloor ctx.loc value
+
+                         else
+                            formatNumber ctx.loc col.decimals value
+                        )
 
                 Nothing ->
                     aggregate name "–"
@@ -125,7 +131,12 @@ footerContent ctx matched index col =
             moneyAggregate t.average (\count total -> Result.toMaybe (Money.fraction 1 count total)) toMoney
 
         ( Just FooterSum, Nothing ) ->
-            aggregate t.sum (formatNumber ctx.loc col.decimals (totals ()).sum)
+            -- the sum of percentages means nothing: a progress column ignores it
+            if col.percent then
+                []
+
+            else
+                aggregate t.sum (formatNumber ctx.loc col.decimals (totals ()).sum)
 
         ( Just FooterAverage, Nothing ) ->
             let
@@ -136,7 +147,13 @@ footerContent ctx matched index col =
                 aggregate t.average "–"
 
             else
-                aggregate t.average (Format.decimal ctx.loc (max 1 col.decimals) (kept.sum / toFloat kept.count))
+                aggregate t.average
+                    (if col.percent then
+                        Format.percent ctx.loc 1 (kept.sum / toFloat kept.count / 100)
+
+                     else
+                        Format.decimal ctx.loc (max 1 col.decimals) (kept.sum / toFloat kept.count)
+                    )
 
         ( Just FooterCount, _ ) ->
             let

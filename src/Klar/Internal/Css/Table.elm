@@ -586,6 +586,13 @@ css =
   .klar-table .klar-table__row--current.klar-table__row--selected > .klar-table__td:first-child { border-inline-start-color: HighlightText; }
   .klar-table__row--disabled > .klar-table__td { color: GrayText; }
 
+  /* Table.progress and Table.trend keep their palette colors (forced-color-adjust:
+     none); on the Highlight of a selected row they are drawn in HighlightText */
+  .klar-table__row--selected .klar-chart__line,
+  .klar-table__row--selected .klar-chart__point,
+  .klar-table__row--selected .klar-progress__bar { background: HighlightText; }
+  .klar-table__row--selected .klar-progress__track { outline-color: HighlightText; }
+
   .klar-table__sort-icon--active {
     color: Highlight;
     opacity: 1;
@@ -798,6 +805,24 @@ css =
 .klar-table__bool { display: inline-flex; align-items: center; vertical-align: middle; }
 .klar-table__bool--yes { color: var(--klar-success); }
 .klar-table__bool--no { color: var(--klar-text-disabled); }
+
+/* Table.progress: a small Klar.Progress bar (its own colors and high-contrast
+   outline) and the percentage, which keeps a fixed slot so the bars line up. */
+.klar-table__meter {
+  display: flex;
+  align-items: center;
+  gap: var(--klar-space-2);
+  min-width: 0;
+}
+
+.klar-table__meter-bar { flex: 1 1 auto; min-width: 0; }
+
+.klar-table__meter-value {
+  flex: none;
+  min-width: 5.5ch;
+  text-align: right;
+  color: var(--klar-text-secondary);
+}
 
 /* ---- Expanded detail ---------------------------------------------------- */
 
