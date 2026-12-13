@@ -60,6 +60,9 @@ type alias Model =
     , composer : Form.State ()
     , registration : Form.State ()
     , epoch : Int
+    , started : Int
+    , writes : Int
+    , unconfirmed : Maybe { request : String, key : String }
     , busy : String
     , notice : Maybe ( Theme.Tone, String )
     , confirm : Confirm.State
@@ -151,6 +154,9 @@ init _ url key =
       , composer = Form.init Forms.comment
       , registration = Form.init Forms.registration
       , epoch = 0
+      , started = 0
+      , writes = 0
+      , unconfirmed = Nothing
       , busy = ""
       , notice = Nothing
       , confirm = Confirm.init "delete-confirmation"
@@ -158,6 +164,44 @@ init _ url key =
       }
     , Cmd.batch [ Api.get "/user" Api.user Boot, Task.map2 Clock Time.here Time.now |> Task.perform identity ]
     )
+
+
+{-| The `Idempotency-Key` of a create (POST). The same request sent again (Try again
+after a lost reply) gets the key it had, so the server replays its first answer instead
+of creating twice; a changed request gets a new key. The key is the page's start time
+and a counter, so another tab does not collide with it.
+-}
+writeKey : String -> E.Value -> Model -> ( Model, String )
+writeKey path body model =
+    let
+        request =
+            path ++ "\n" ++ E.encode 0 body
+
+        fresh =
+            String.fromInt model.started ++ "-" ++ String.fromInt (model.writes + 1)
+    in
+    case model.unconfirmed of
+        Just open ->
+            if open.request == request then
+                ( model, open.key )
+
+            else
+                ( { model | writes = model.writes + 1, unconfirmed = Just { request = request, key = fresh } }, fresh )
+
+        Nothing ->
+            ( { model | writes = model.writes + 1, unconfirmed = Just { request = request, key = fresh } }, fresh )
+
+
+{-| A create that succeeded has been written: its key is not sent again.
+-}
+confirmWrite : Result error a -> Model -> Model
+confirmWrite result model =
+    case result of
+        Ok _ ->
+            { model | unconfirmed = Nothing }
+
+        Err _ ->
+            model
 
 
 currentUser : Model -> Maybe Api.User
@@ -352,7 +396,17 @@ update msg model =
             ( model, Cmd.none )
 
         Clock zone now ->
-            ( { model | settings = model.settings |> Settings.withZone zone |> Settings.withNow now }, Cmd.none )
+            ( { model
+                | settings = model.settings |> Settings.withZone zone |> Settings.withNow now
+                , started =
+                    if model.started == 0 then
+                        Time.posixToMillis now
+
+                    else
+                        model.started
+              }
+            , Cmd.none
+            )
 
         ToggleTheme ->
             ( { model
@@ -670,21 +724,44 @@ update msg model =
                         _ ->
                             ( "POST", "/articles" )
 
-                command =
-                    attempt.request |> Maybe.map (\request -> Api.request method path (Just (Forms.encodeArticle request.values)) (D.field "article" Api.article) (ArticleSaved model.epoch request.ticket)) |> Maybe.withDefault Cmd.none
+                next =
+                    { model | editor = attempt.state }
             in
-            ( { model | editor = attempt.state }, Cmd.batch [ Cmd.map EditorMsg attempt.cmd, command ] )
+            case attempt.request of
+                Nothing ->
+                    ( next, Cmd.map EditorMsg attempt.cmd )
+
+                Just request ->
+                    let
+                        body =
+                            Forms.encodeArticle request.values
+
+                        receive =
+                            ArticleSaved model.epoch request.ticket
+                    in
+                    if method == "POST" then
+                        let
+                            ( keyed, key ) =
+                                writeKey path body next
+                        in
+                        ( keyed, Cmd.batch [ Cmd.map EditorMsg attempt.cmd, Api.create key path body (D.field "article" Api.article) receive ] )
+
+                    else
+                        ( next, Cmd.batch [ Cmd.map EditorMsg attempt.cmd, Api.request method path (Just body) (D.field "article" Api.article) receive ] )
 
         ArticleSaved epoch ticket result ->
             if epoch /= model.epoch then
-                ( model, Cmd.none )
+                ( confirmWrite result model, Cmd.none )
 
             else
                 let
                     ( state, command ) =
                         finishForm Forms.article ticket result model.editor
+
+                    confirmed =
+                        confirmWrite result model
                 in
-                ( { model | editor = state, guard = LeaveGuard.setDirty "draft" (Form.isDirty state) model.guard }
+                ( { confirmed | editor = state, guard = LeaveGuard.setDirty "draft" (Form.isDirty state) model.guard }
                 , Cmd.batch [ Cmd.map EditorMsg command, Result.map (\article -> Nav.pushUrl model.key (Route.href (Article article.slug))) result |> Result.withDefault Cmd.none ]
                 )
 
@@ -734,15 +811,33 @@ update msg model =
                     let
                         attempt =
                             Form.submit Locale.default Forms.comment model.composer
+
+                        next =
+                            { model | composer = attempt.state }
                     in
-                    ( { model | composer = attempt.state }, Cmd.batch [ Cmd.map ComposerMsg attempt.cmd, attempt.request |> Maybe.map (\request -> Api.request "POST" (articlePath slug ++ "/comments") (Just (E.object [ ( "comment", E.object [ ( "body", E.string request.values.body ) ] ) ])) (D.field "comment" Api.comment) (CommentPosted model.epoch request.ticket)) |> Maybe.withDefault Cmd.none ] )
+                    case attempt.request of
+                        Nothing ->
+                            ( next, Cmd.map ComposerMsg attempt.cmd )
+
+                        Just request ->
+                            let
+                                path =
+                                    articlePath slug ++ "/comments"
+
+                                body =
+                                    E.object [ ( "comment", E.object [ ( "body", E.string request.values.body ) ] ) ]
+
+                                ( keyed, key ) =
+                                    writeKey path body next
+                            in
+                            ( keyed, Cmd.batch [ Cmd.map ComposerMsg attempt.cmd, Api.create key path body (D.field "comment" Api.comment) (CommentPosted model.epoch request.ticket) ] )
 
                 _ ->
                     ( model, Cmd.none )
 
         CommentPosted epoch ticket result ->
             if epoch /= model.epoch then
-                ( model, Cmd.none )
+                ( confirmWrite result model, Cmd.none )
 
             else
                 let
@@ -754,7 +849,7 @@ update msg model =
                         ( { model | composer = state }, Cmd.map ComposerMsg command )
 
                     Ok comment ->
-                        ( { model | composer = Form.init Forms.comment, comments = Remote.map (\items -> items ++ [ comment ]) model.comments, guard = LeaveGuard.setDirty "draft" False model.guard, notice = Just ( Theme.Success, "Comment posted." ) }, Cmd.batch [ Cmd.map ComposerMsg command, Klar.focus "comments" NoOp ] )
+                        ( { model | unconfirmed = Nothing, composer = Form.init Forms.comment, comments = Remote.map (\items -> items ++ [ comment ]) model.comments, guard = LeaveGuard.setDirty "draft" False model.guard, notice = Just ( Theme.Success, "Comment posted." ) }, Cmd.batch [ Cmd.map ComposerMsg command, Klar.focus "comments" NoOp ] )
 
         RegistrationMsg inner ->
             let
@@ -768,13 +863,25 @@ update msg model =
                 attempt =
                     Form.submit Locale.default Forms.registration model.registration
             in
-            ( { model | registration = attempt.state, authPending = attempt.request /= Nothing }, Cmd.batch [ Cmd.map RegistrationMsg attempt.cmd, attempt.request |> Maybe.map (\request -> Api.request "POST" "/users" (Just (E.object [ ( "user", E.object [ ( "username", E.string request.values.username ) ] ) ])) Api.user (Registered model.epoch request.ticket)) |> Maybe.withDefault Cmd.none ] )
+            case attempt.request of
+                Nothing ->
+                    ( { model | registration = attempt.state, authPending = False }, Cmd.map RegistrationMsg attempt.cmd )
+
+                Just request ->
+                    let
+                        body =
+                            E.object [ ( "user", E.object [ ( "username", E.string request.values.username ) ] ) ]
+
+                        ( keyed, key ) =
+                            writeKey "/users" body { model | registration = attempt.state, authPending = True }
+                    in
+                    ( keyed, Cmd.batch [ Cmd.map RegistrationMsg attempt.cmd, Api.create key "/users" body Api.user (Registered model.epoch request.ticket) ] )
 
         Registered epoch ticket result ->
             if epoch /= model.epoch then
                 case result of
                     Ok user ->
-                        enter model.route { model | session = Remote.Loaded (Just user), authPending = False }
+                        enter model.route { model | session = Remote.Loaded (Just user), authPending = False, unconfirmed = Nothing }
 
                     Err error ->
                         ( showError error { model | authPending = False }, Cmd.none )
@@ -789,7 +896,7 @@ update msg model =
                 in
                 case result of
                     Ok user ->
-                        ( { next | session = Remote.Loaded (Just user) }, Cmd.batch [ Cmd.map RegistrationMsg command, Nav.pushUrl model.key (Route.href (Home Personal 1)) ] )
+                        ( { next | session = Remote.Loaded (Just user), unconfirmed = Nothing }, Cmd.batch [ Cmd.map RegistrationMsg command, Nav.pushUrl model.key (Route.href (Home Personal 1)) ] )
 
                     Err _ ->
                         ( next, Cmd.map RegistrationMsg command )

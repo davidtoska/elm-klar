@@ -70,6 +70,7 @@ import Task
 import Time
 import Url exposing (Url)
 import Workplace
+import WriteKey
 
 
 main : Program () Model Msg
@@ -173,6 +174,7 @@ type alias Model =
     , workplace : Workplace.Model
     , connections : Connections.Model
     , workSession : Int
+    , writeKey : WriteKey.State
     , page : Page
     , key : Nav.Key
     , settings : Settings.Settings
@@ -231,6 +233,7 @@ init _ url key =
       , workplace = Workplace.init
       , connections = Connections.init
       , workSession = 0
+      , writeKey = WriteKey.init
       , zone = Time.utc
       , zoneName = "UTC"
       , now = Time.millisToPosix 0
@@ -527,6 +530,7 @@ update msg model =
             in
             ( { model
                 | now = now
+                , writeKey = WriteKey.start (Time.posixToMillis now) model.writeKey
                 , settings = Settings.withNow now model.settings
                 , today = today
                 , focus =
@@ -978,14 +982,20 @@ update msg model =
                     ( { model | editor = { editor | problem = Just problem } }, Cmd.none )
 
                 Ok ( calendarId, event ) ->
-                    ( { model | editor = { editor | busy = True, problem = Nothing } }
-                    , case editor.original of
+                    let
+                        next =
+                            { model | editor = { editor | busy = True, problem = Nothing } }
+                    in
+                    case editor.original of
                         Just occ ->
-                            Api.patchEvent occ.calendar.id occ.event.id model.zoneName (Gcal.encodeEvent event) GotSaved
+                            ( next, Api.patchEvent occ.calendar.id occ.event.id model.zoneName (Gcal.encodeEvent event) GotSaved )
 
                         Nothing ->
-                            Api.insertEvent calendarId model.zoneName event GotSaved
-                    )
+                            let
+                                ( writeKey, key ) =
+                                    WriteKey.for calendarId (Gcal.encodeEvent event) model.writeKey
+                            in
+                            ( { next | writeKey = writeKey }, Api.insertEvent key calendarId model.zoneName event GotSaved )
 
         GotSaved (Ok event) ->
             let
@@ -1004,7 +1014,7 @@ update msg model =
                  )
                     ++ " was saved."
                 )
-                { model | editor = { editor | busy = False }, editorModal = modal }
+                { model | editor = { editor | busy = False }, editorModal = modal, writeKey = WriteKey.confirm model.writeKey }
                 |> andThen reloadAll
                 |> Tuple.mapSecond (\c -> Cmd.batch [ c, Cmd.map EditorModalMsg cmd ])
 
@@ -1179,21 +1189,30 @@ update msg model =
                 updateCalendarForm (\f -> { f | problem = Just "Give the calendar a name." }) model
 
             else
-                ( { model | calendarForm = { form | busy = True, problem = Nothing } }
-                , case form.entry of
+                let
+                    next =
+                        { model | calendarForm = { form | busy = True, problem = Nothing } }
+                in
+                case form.entry of
                     Just entry ->
-                        Api.patchCalendar entry.id { summary = String.trim form.name, description = form.description } GotCalendarSaved
+                        ( next, Api.patchCalendar entry.id { summary = String.trim form.name, description = form.description } GotCalendarSaved )
 
                     Nothing ->
-                        Api.createCalendar { summary = String.trim form.name, description = form.description, timeZone = model.zoneName } GotCalendarCreated
-                )
+                        let
+                            calendar =
+                                { summary = String.trim form.name, description = form.description, timeZone = model.zoneName }
+
+                            ( writeKey, key ) =
+                                WriteKey.for Api.calendarsUrl (Api.calendarBody calendar) model.writeKey
+                        in
+                        ( { next | writeKey = writeKey }, Api.createCalendarOnce key calendar GotCalendarCreated )
 
         GotCalendarCreated (Ok _) ->
             let
                 ( modal, cmd ) =
                     Modal.close model.calendarModal
             in
-            toast Theme.Success ("The calendar “" ++ String.trim model.calendarForm.name ++ "” was created. Share it from its settings.") { model | calendarModal = modal, calendarForm = emptyCalendarForm }
+            toast Theme.Success ("The calendar “" ++ String.trim model.calendarForm.name ++ "” was created. Share it from its settings.") { model | calendarModal = modal, calendarForm = emptyCalendarForm, writeKey = WriteKey.confirm model.writeKey }
                 |> andThen reloadAll
                 |> Tuple.mapSecond (\c -> Cmd.batch [ c, Cmd.map CalendarModalMsg cmd ])
 

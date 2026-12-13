@@ -1,4 +1,4 @@
-module Api exposing (Article, Comment, Error, Feed, Profile, User, article, comment, empty, feed, get, problem, profile, request, submissionError, user)
+module Api exposing (Article, Comment, Error, Feed, Profile, User, article, comment, create, empty, feed, get, problem, profile, request, submissionError, user)
 
 import Http
 import Json.Decode as D exposing (Decoder)
@@ -101,6 +101,22 @@ request method path body decoder receive =
         , headers = []
         , url = "/api" ++ path
         , body = Maybe.map Http.jsonBody body |> Maybe.withDefault Http.emptyBody
+        , expect = Http.expectStringResponse receive (resolve decoder)
+        , timeout = Just 15000
+        , tracker = Nothing
+        }
+
+
+{-| A create (POST) the user may send again: it carries an `Idempotency-Key`, so the
+server answers a repeat of the same key with the first reply instead of creating twice.
+-}
+create : String -> String -> E.Value -> Decoder a -> (Result Error a -> msg) -> Cmd msg
+create key path body decoder receive =
+    Http.request
+        { method = "POST"
+        , headers = [ Http.header "Idempotency-Key" key ]
+        , url = "/api" ++ path
+        , body = Http.jsonBody body
         , expect = Http.expectStringResponse receive (resolve decoder)
         , timeout = Just 15000
         , tracker = Nothing

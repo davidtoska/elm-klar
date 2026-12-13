@@ -5,10 +5,13 @@ module Api exposing
     , aclDelete
     , aclInsert
     , aclList
+    , calendarBody
     , calendarList
+    , calendarsUrl
     , config
     , connection
     , createCalendar
+    , createCalendarOnce
     , deleteCalendar
     , deleteEvent
     , demoLogin
@@ -212,6 +215,21 @@ send method url body =
     request { method = method, url = url, body = Just body, token = Nothing }
 
 
+{-| A create (POST) the user may send again, with its `Idempotency-Key` (see WriteKey).
+-}
+create : String -> String -> Encode.Value -> (Result Problem a -> msg) -> Decoder a -> Cmd msg
+create key url body toMsg decoder =
+    Http.request
+        { method = "POST"
+        , headers = Http.header "Idempotency-Key" key :: authorization Nothing
+        , url = localUrl url
+        , body = Http.jsonBody body
+        , expect = expect toMsg decoder
+        , timeout = Just 30000
+        , tracker = Nothing
+        }
+
+
 remove : String -> (Result Problem () -> msg) -> Cmd msg
 remove url toMsg =
     request { method = "DELETE", url = url, body = Nothing, token = Nothing } toMsg (Decode.succeed ())
@@ -310,16 +328,28 @@ unsubscribe id =
 
 createCalendar : { summary : String, description : String, timeZone : String } -> (Result Problem String -> msg) -> Cmd msg
 createCalendar r toMsg =
-    send "POST"
-        "/calendar/v3/calendars"
-        (Encode.object
-            [ ( "summary", Encode.string r.summary )
-            , ( "description", Encode.string r.description )
-            , ( "timeZone", Encode.string r.timeZone )
-            ]
-        )
-        toMsg
-        (Decode.field "id" Decode.string)
+    send "POST" calendarsUrl (calendarBody r) toMsg (Decode.field "id" Decode.string)
+
+
+{-| `createCalendar` with an `Idempotency-Key`: the dialog's Save may be pressed again.
+-}
+createCalendarOnce : String -> { summary : String, description : String, timeZone : String } -> (Result Problem String -> msg) -> Cmd msg
+createCalendarOnce key r toMsg =
+    create key calendarsUrl (calendarBody r) toMsg (Decode.field "id" Decode.string)
+
+
+calendarsUrl : String
+calendarsUrl =
+    "/calendar/v3/calendars"
+
+
+calendarBody : { summary : String, description : String, timeZone : String } -> Encode.Value
+calendarBody r =
+    Encode.object
+        [ ( "summary", Encode.string r.summary )
+        , ( "description", Encode.string r.description )
+        , ( "timeZone", Encode.string r.timeZone )
+        ]
 
 
 patchCalendar : String -> { summary : String, description : String } -> (Result Problem () -> msg) -> Cmd msg
@@ -394,9 +424,12 @@ events r toMsg =
         (Decode.field "items" (Decode.list Gcal.eventDecoder))
 
 
-insertEvent : String -> String -> Event -> (Result Problem Event -> msg) -> Cmd msg
-insertEvent calendarId zone event toMsg =
-    send "POST" (calendarUrl calendarId [ "events" ] [ Builder.string "timeZone" zone ]) (Gcal.encodeEvent event) toMsg Gcal.eventDecoder
+{-| Adds an event; `key` is its `Idempotency-Key`, so Save pressed again after a lost
+reply does not add it twice.
+-}
+insertEvent : String -> String -> String -> Event -> (Result Problem Event -> msg) -> Cmd msg
+insertEvent key calendarId zone event toMsg =
+    create key (calendarUrl calendarId [ "events" ] [ Builder.string "timeZone" zone ]) (Gcal.encodeEvent event) toMsg Gcal.eventDecoder
 
 
 patchEvent : String -> String -> String -> Encode.Value -> (Result Problem Event -> msg) -> Cmd msg
