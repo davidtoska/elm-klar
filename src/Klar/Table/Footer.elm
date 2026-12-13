@@ -7,6 +7,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.Format as Format
 import Klar.Internal as Internal
+import Klar.Internal.Pagination as PaginationCore
 import Klar.Internal.Window as Window
 import Klar.Money as Money exposing (Money)
 import Klar.Pagination as Pagination
@@ -292,12 +293,14 @@ viewPagination ctx summary =
                 , Just (Pagination.pageSizes ctx.config.pageSizes)
                 , Just Pagination.jumpToPage
                 , Just (Pagination.settings (Settings.default |> Settings.withLocale ctx.loc))
+                , Maybe.map Pagination.rangeText ctx.config.rangeText
                 , if ctx.data.totalKnown then
-                    Maybe.map Pagination.rangeText ctx.config.rangeText
+                    Nothing
 
                   else
-                    -- a server that did not count: "1–50 of more than 50" (the total is one more)
-                    Just (Pagination.rangeText (\first last _ -> ctx.t.rangeMoreThan first last))
+                    -- a server that did not count: the total is the rows so far plus one, so
+                    -- "1–50 of more than 50", no last page and no maximum to "Go to page"
+                    Just PaginationCore.lowerBound
                 , -- the landmark is named after the table, so that two tables on a page are told apart
                   Maybe.map (\name -> Pagination.ariaLabel (ctx.t.pagination name)) (Internal.nonEmpty (Maybe.withDefault "" ctx.config.label))
                 , Maybe.map Pagination.summary summary

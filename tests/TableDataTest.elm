@@ -752,6 +752,48 @@ uncountedTests =
             \_ -> element fullPage (ariaLabelled "Page 2") [] start
         , test "screen readers hear the same words as the pager" <|
             \_ -> root fullPage [ Selector.text "Showing 1–25 of more than 25 rows." ] start
+        , test "the pager and the live region say 'more than' in Norwegian too" <|
+            \_ ->
+                let
+                    inNorwegian =
+                        Table.settings (Settings.withLocale Locale.nb Settings.default) :: fullPage
+                in
+                allOf
+                    [ element inNorwegian summary [ Selector.text "1–25 av flere enn 25" ] start
+                    , root inNorwegian [ Selector.text "Viser 1–25 av flere enn 25 rader." ] start
+                    ]
+        , test "no page is called the last one: 'Last page' is aria-disabled" <|
+            \_ -> element fullPage (ariaLabelled "Last page") [ ariaAttribute "aria-disabled" "true" ] start
+        , test "the page numbers end in a gap after the next page" <|
+            \_ ->
+                render fullPage start
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.class "klar-pagination__pages" ]
+                    |> Query.children []
+                    |> Query.index -1
+                    |> Query.has [ Selector.class "klar-pagination__gap" ]
+        , test "'Go to page' has no maximum" <|
+            \_ ->
+                allOf
+                    [ element fullPage (byId "orders-pagination-jump") [] start
+                    , noElement fullPage [ Selector.id "orders-pagination-jump", Selector.attribute (Attr.max "2") ] start
+                    ]
+        , test "'Go to page' past the known pages asks for that page" <|
+            \_ ->
+                press fullPage (byId "orders-pagination-jump") (Orders.chosen "7") start
+                    |> Result.map Table.page
+                    |> Expect.equal (Ok 7)
+        , test "a counting server keeps its last page and maximum" <|
+            \_ ->
+                let
+                    counting =
+                        [ Table.server { total = Just 57 }, Table.remote (Loaded (generated 25)) ]
+                in
+                allOf
+                    [ noElement counting [ Selector.attribute (Attr.attribute "aria-label" "Last page"), ariaAttribute "aria-disabled" "true" ] start
+                    , element counting (byId "orders-pagination-jump") [ Selector.attribute (Attr.max "3") ] start
+                    , noElement counting [ Selector.class "klar-pagination__gap" ] start
+                    ]
         , test "a short page is the last one: its count is exact" <|
             \_ ->
                 allOf

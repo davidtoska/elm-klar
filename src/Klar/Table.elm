@@ -2029,7 +2029,10 @@ client mode.
 page loads either is fine. Without a count the table counts the rows up to its page:
 a page shorter than the page size is the last one, and after a full page the next
 one can be reached, with the range "1–50 of more than 50" (the same words for
-screen readers). While a page loads the count is not said as exact. After "Select
+screen readers). No page is called the last one then: "Last page" is disabled, the
+page numbers end in a gap after the next page, and "Go to page" takes any page (one
+past the end comes back empty, as below). While a page loads the count is not said
+as exact. After "Select
 all matching" the bulk bar says "All matching selected" with no number: the count
 comes from your bulk endpoint. With exactly a multiple of the page size, the next
 page is empty when opened: ask for the page before it again, **and from then on pass

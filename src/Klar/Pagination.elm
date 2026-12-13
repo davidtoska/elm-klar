@@ -82,6 +82,7 @@ import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
+import Klar.Internal.Pagination as Core
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
 
@@ -89,43 +90,17 @@ import Klar.Settings as Settings exposing (Settings)
 {-| A setting of a pagination. Make them with the functions below and pass a list
 to `view`; later attributes win over earlier ones.
 -}
-type Attribute msg
-    = Attribute (Config msg -> Config msg)
+type alias Attribute msg =
+    Core.Attribute msg
 
 
 type alias Config msg =
-    { onPage : Maybe (Int -> msg)
-    , onPageSize : Maybe (Int -> msg)
-    , pageSizes : List Int
-    , compact : Bool
-    , jumpToPage : Bool
-    , siblings : Int
-    , disabled : Bool
-    , id : String
-    , ariaLabel : Maybe String
-    , locale : Locale
-    , summary : Maybe (List (Html msg))
-    , rangeText : Maybe (Int -> Int -> Int -> String)
-    }
+    Core.Config msg
 
 
 configure : List (Attribute msg) -> Config msg
-configure attributes =
-    List.foldl (\(Attribute change) config -> change config)
-        { onPage = Nothing
-        , onPageSize = Nothing
-        , pageSizes = [ 10, 25, 50, 100 ]
-        , compact = False
-        , jumpToPage = False
-        , siblings = 1
-        , disabled = False
-        , id = "klar-pagination"
-        , ariaLabel = Nothing
-        , locale = Locale.default
-        , summary = Nothing
-        , rangeText = Nothing
-        }
-        attributes
+configure =
+    Core.configure
 
 
 
@@ -142,7 +117,7 @@ buttons, by first / previous / next / last, and by "Go to page". Without
 -}
 onPage : (Int -> msg) -> Attribute msg
 onPage toMsg =
-    Attribute (\config -> { config | onPage = Just toMsg })
+    Core.Attribute (\config -> { config | onPage = Just toMsg })
 
 
 {-| Shows the "Rows per page" choice (full variant only) and sends the new size
@@ -154,7 +129,7 @@ page may no longer exist with a new size, so change `page` too, usually back to 
 -}
 onPageSize : (Int -> msg) -> Attribute msg
 onPageSize toMsg =
-    Attribute (\config -> { config | onPageSize = Just toMsg })
+    Core.Attribute (\config -> { config | onPageSize = Just toMsg })
 
 
 {-| The sizes offered in the "Rows per page" choice. The default is
@@ -163,7 +138,7 @@ not in the list. Sizes below 1 are dropped.
 -}
 pageSizes : List Int -> Attribute msg
 pageSizes sizes =
-    Attribute (\config -> { config | pageSizes = List.filter (\n -> n > 0) sizes })
+    Core.Attribute (\config -> { config | pageSizes = List.filter (\n -> n > 0) sizes })
 
 
 {-| Only the range and previous / next: "1–25 of 3,000 ‹ ›". For narrow places
@@ -172,7 +147,7 @@ like cards and side panels. The compact variant has no page numbers, no
 -}
 compact : Attribute msg
 compact =
-    Attribute (\config -> { config | compact = True })
+    Core.Attribute (\config -> { config | compact = True })
 
 
 {-| Adds a "Go to page" number input after the page buttons. It is shown in the
@@ -182,7 +157,7 @@ goes to the nearest page.
 -}
 jumpToPage : Attribute msg
 jumpToPage =
-    Attribute (\config -> { config | jumpToPage = True })
+    Core.Attribute (\config -> { config | jumpToPage = True })
 
 
 {-| How many page numbers to show on each side of the current page. The default
@@ -190,7 +165,7 @@ is 1.
 -}
 siblings : Int -> Attribute msg
 siblings n =
-    Attribute (\config -> { config | siblings = max 0 n })
+    Core.Attribute (\config -> { config | siblings = max 0 n })
 
 
 {-| While `True` no control does anything, for example while a page is loading. The
@@ -200,7 +175,7 @@ is still focused when the page has loaded.
 -}
 disabled : Bool -> Attribute msg
 disabled value =
-    Attribute (\config -> { config | disabled = value })
+    Core.Attribute (\config -> { config | disabled = value })
 
 
 {-| The DOM id of the navigation. The default is `"klar-pagination"`. The
@@ -213,7 +188,7 @@ its own id.
 -}
 id : String -> Attribute msg
 id value =
-    Attribute (\config -> { config | id = value })
+    Core.Attribute (\config -> { config | id = value })
 
 
 {-| The accessible name of the navigation landmark, heard by screen readers only. The
@@ -222,7 +197,7 @@ has several paginations, such as "Orders pages".
 -}
 ariaLabel : String -> Attribute msg
 ariaLabel value =
-    Attribute (\config -> { config | ariaLabel = Just value })
+    Core.Attribute (\config -> { config | ariaLabel = Just value })
 
 
 {-| The settings of the application (`Klar.Settings`), which give the language of the built-in text: the range, "Rows per page", the button
@@ -234,7 +209,7 @@ default is `Locale.default`, which is English. See [Klar.Locale](Klar-Locale).
 -}
 settings : Settings -> Attribute msg
 settings given =
-    Attribute (\config -> { config | locale = Settings.locale given })
+    Core.Attribute (\config -> { config | locale = Settings.locale given })
 
 
 {-| Replaces the range text ("1–25 of 3,000") with your own content, for
@@ -247,7 +222,7 @@ stay.
 -}
 summary : List (Html msg) -> Attribute msg
 summary content =
-    Attribute (\config -> { config | summary = Just content })
+    Core.Attribute (\config -> { config | summary = Just content })
 
 
 {-| Words the range yourself: the first and last item of the page and the total in,
@@ -264,7 +239,7 @@ Format the numbers with [Klar.Format](Klar-Format).
 -}
 rangeText : (Int -> Int -> Int -> String) -> Attribute msg
 rangeText words =
-    Attribute (\config -> { config | rangeText = Just words })
+    Core.Attribute (\config -> { config | rangeText = Just words })
 
 
 
@@ -401,6 +376,7 @@ pageItems options =
 type alias Texts =
     { label : String
     , range : Int -> Int -> Int -> String
+    , rangeMoreThan : Int -> Int -> Int -> String
     , rowsPerPage : String
     , first : String
     , previous : String
@@ -427,6 +403,7 @@ texts loc =
 
                     else
                         n first ++ "–" ++ n last ++ " av " ++ n total
+            , rangeMoreThan = \first last atLeast -> n first ++ "–" ++ n last ++ " av flere enn " ++ n (atLeast - 1)
             , rowsPerPage = "Rader per side"
             , first = "Første side"
             , previous = "Forrige side"
@@ -444,6 +421,7 @@ texts loc =
 
                     else
                         n first ++ "–" ++ n last ++ " of " ++ n total
+            , rangeMoreThan = \first last atLeast -> n first ++ "–" ++ n last ++ " of more than " ++ n (atLeast - 1)
             , rowsPerPage = "Rows per page"
             , first = "First page"
             , previous = "Previous page"
@@ -511,16 +489,15 @@ view attributes model =
                 Nothing ->
                     Html.span live
                         [ Html.text
-                            (case config.rangeText of
-                                Just words ->
-                                    if total <= 0 then
-                                        t.range first last total
+                            (if total <= 0 then
+                                t.range first last total
 
-                                    else
-                                        words first last total
+                             else if config.lowerBound then
+                                -- three numbers cannot say "more than": the own words
+                                t.rangeMoreThan first last total
 
-                                Nothing ->
-                                    t.range first last total
+                             else
+                                Maybe.withDefault t.range config.rangeText first last total
                             )
                         ]
 
@@ -586,14 +563,23 @@ view attributes model =
                     , -- keyed by page: the button that was pressed keeps the focus
                       -- when the row of numbers moves under it
                       Keyed.ul [ Internal.cls [ "klar-pagination__pages" ] ]
-                        (pageItems { siblings = config.siblings, page = current, pageCount = count }
+                        ((pageItems { siblings = config.siblings, page = current, pageCount = count }
                             |> keyedItems
+                         )
+                            ++ (if config.lowerBound then
+                                    -- more pages may follow the highest one known to exist
+                                    [ ( "gap-more", Ellipsis ) ]
+
+                                else
+                                    []
+                               )
                             |> List.map (\( key, item ) -> ( key, viewItem config t current item ))
                         )
                     , next
-                    , stepButton Icon.chevronsRight t.last count (current < count)
+                    , -- with only a lower bound no page is known to be the last
+                      stepButton Icon.chevronsRight t.last count (current < count && not config.lowerBound)
                     ]
-                , case ( config.jumpToPage && count > 1, config.onPage ) of
+                , case ( config.jumpToPage && (count > 1 || config.lowerBound), config.onPage ) of
                     ( True, Just toMsg ) ->
                         viewJump config t current count toMsg
 
@@ -711,8 +697,20 @@ viewJump config t current count toMsg =
         inputId =
             config.id ++ "-jump"
 
+        -- with only a lower bound there is no maximum: a page past the end is the
+        -- owner's to answer (the table asks the server, which says where the rows end)
         jump =
-            intValue |> Decode.map (\n -> toMsg (clamp 1 count n))
+            intValue
+                |> Decode.map
+                    (\n ->
+                        toMsg
+                            (if config.lowerBound then
+                                max 1 n
+
+                             else
+                                clamp 1 count n
+                            )
+                    )
     in
     Html.div [ Internal.cls [ "klar-pagination__jump" ] ]
         [ Html.label [ Internal.cls [ "klar-pagination__jump-label" ], Attr.for inputId ] [ Html.text t.goTo ]
@@ -721,7 +719,7 @@ viewJump config t current count toMsg =
             , Attr.id inputId
             , Attr.type_ "number"
             , Attr.min "1"
-            , Attr.max (String.fromInt count)
+            , Internal.attrIf (not config.lowerBound) (Attr.max (String.fromInt count))
             , Attr.step "1"
             , Attr.attribute "inputmode" "numeric"
             , Attr.value (String.fromInt current)

@@ -94,7 +94,6 @@ type alias Texts =
     , summary : Int -> Int -> Int -> String
     , noRows : String
     , summaryAtLeast : Int -> Int -> Int -> String
-    , rangeMoreThan : Int -> Int -> String
     , summaryMoreThan : Int -> Int -> String
     , blockFailed : Int -> Int -> String
     , tryAgain : String
@@ -280,7 +279,6 @@ texts loc =
             , summary = \first last count -> "Viser " ++ n first ++ "–" ++ n last ++ " av " ++ n count ++ " rader."
             , noRows = "Ingen rader."
             , summaryAtLeast = \first last count -> "Viser " ++ n first ++ "–" ++ n last ++ " av minst " ++ n count ++ " rader."
-            , rangeMoreThan = \first last -> n first ++ "–" ++ n last ++ " av flere enn " ++ n last
             , summaryMoreThan = \first last -> "Viser " ++ n first ++ "–" ++ n last ++ " av flere enn " ++ n last ++ " rader."
             , blockFailed = \first last -> "Radene " ++ n first ++ "–" ++ n last ++ " kunne ikke lastes."
             , tryAgain = "Prøv igjen"
@@ -455,7 +453,6 @@ texts loc =
             , summary = \first last count -> "Showing " ++ n first ++ "–" ++ n last ++ " of " ++ n count ++ " rows."
             , noRows = "No rows."
             , summaryAtLeast = \first last count -> "Showing " ++ n first ++ "–" ++ n last ++ " of at least " ++ n count ++ " rows."
-            , rangeMoreThan = \first last -> n first ++ "–" ++ n last ++ " of more than " ++ n last
             , summaryMoreThan = \first last -> "Showing " ++ n first ++ "–" ++ n last ++ " of more than " ++ n last ++ " rows."
             , blockFailed = \first last -> "Rows " ++ n first ++ "–" ++ n last ++ " could not be loaded."
             , tryAgain = "Try again"

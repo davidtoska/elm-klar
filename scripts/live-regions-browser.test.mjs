@@ -100,11 +100,18 @@ test('one user action speaks through exactly one live region', { timeout: 120000
     const stage = '[data-live-stage]';
     await b.wait('Array.from(document.querySelectorAll("button")).some(e => e.textContent.trim() === "Network error once")');
     await b.evaluate('Array.from(document.querySelectorAll("button")).find(e => e.textContent.trim() === "Network error once").closest(".showcase-doc__stage").setAttribute("data-live-stage", "")');
+    // The demo loads its orders when the page opens (900 ms). Start from the loaded orders:
+    // a click while that first load is still on its way hears no "Loading" (the status
+    // already says it), one after it does, so the outcome would depend on the machine's speed.
+    await b.wait('!document.querySelector("[data-live-stage] [aria-busy=true]") && !![...document.querySelectorAll("[data-live-stage] [role=status]")].length');
     await begin(b);
     await b.click(stage + ' button', 'Network error once');
     await b.wait('[...document.querySelectorAll("[data-live-stage] button")].some(e => e.textContent.trim() === "Try again")');
     const failed = await end(b);
-    assert.deepEqual(failed.regions.map(r => [r.role, r.text]), [['status', "Can't reach the service"]], JSON.stringify(failed));
+    // one region says where the request stands, in order: loading, then the failure
+    assert.deepEqual(failed.regions.map(r => [r.role, r.text]), [['status', 'Loading orders'], ['status', "Can't reach the service"]], JSON.stringify(failed));
+    assert.equal(new Set(failed.regions.map(r => r.selector)).size, 1, JSON.stringify(failed));
+    assert.deepEqual(failed.inserted, [], 'the status slot of RemoteView stays in place from loaded to loading to failed');
     assert.equal(await b.evaluate('document.querySelectorAll("[data-live-stage] [role=alert]").length'), 0, 'the inner error state of RemoteView is silent');
     await begin(b);
     await b.click(stage + ' button', 'Try again');
