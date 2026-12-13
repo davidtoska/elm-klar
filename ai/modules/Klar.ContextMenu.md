@@ -90,6 +90,14 @@ The menu's name for a screen reader is `ariaLabel` ("Actions" by default, in the
 language of `settings`). [Klar.Modal](Klar.Modal.md) describes the rules that all
 popups share.
 
+**On a touch screen** a finger held still for half a second (550 ms, moving less
+than 10px) marks the element and opens the menu when it lifts, as Windows does:
+iOS sends no `contextmenu` for a long press, and opening on the lift keeps the
+click that follows from closing the menu at once. An `area` also cancels that
+click; an element with `attrs` gets it, so give an element that acts on a click
+an `area` or a visible "⋯" button (`openFor`). A context menu is never the only
+way to an action: touch users find it late, if at all.
+
 **The browser's own menu** stays where it is needed: a right-click in a text
 field, a text area or an editable element inside an area opens the browser's
 menu (paste, spelling), and so does a right-click with `Shift` held, anywhere.
@@ -191,7 +199,8 @@ the browser's own context menu is suppressed, except in a text field and with
 focus when it opened, or else to the element that carries these attributes,
 provided that element has an `id`. For the keyboard the element must be able to
 take focus (add `tabindex` yourself; an `area` has it already), and with nested
-elements only the innermost one opens its menu.
+elements only the innermost one opens its menu. A long press of a finger opens it
+too, when the finger lifts (see "On a touch screen" above).
 
 ## State
 

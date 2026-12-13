@@ -56,6 +56,14 @@ The menu's name for a screen reader is `ariaLabel` ("Actions" by default, in the
 language of `settings`). [Klar.Modal](Klar-Modal) describes the rules that all
 popups share.
 
+**On a touch screen** a finger held still for half a second (550 ms, moving less
+than 10px) marks the element and opens the menu when it lifts, as Windows does:
+iOS sends no `contextmenu` for a long press, and opening on the lift keeps the
+click that follows from closing the menu at once. An `area` also cancels that
+click; an element with `attrs` gets it, so give an element that acts on a click
+an `area` or a visible "⋯" button (`openFor`). A context menu is never the only
+way to an action: touch users find it late, if at all.
+
 **The browser's own menu** stays where it is needed: a right-click in a text
 field, a text area or an editable element inside an area opens the browser's
 menu (paste, spelling), and so does a right-click with `Shift` held, anywhere.
@@ -109,6 +117,7 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Menu.Core as MenuCore
 import Klar.Settings as Settings exposing (Settings)
+import Process
 import Task
 
 
@@ -128,6 +137,12 @@ type State a
         , x : Int
         , y : Int
         , restore : String
+
+        -- a finger held down on a target: the timer of this ticket arms it, unless it
+        -- moved, lifted or was cancelled first, and an armed press opens the menu
+        -- when the finger lifts
+        , press : Maybe { what : a, pointer : Pointer, ticket : Int, stamp : Float, armed : Bool }
+        , ticket : Int
         }
 
 
@@ -136,7 +151,7 @@ menu start with it.
 -}
 init : String -> State a
 init id =
-    State { id = id, menu = Menu.init id, target = Nothing, x = 0, y = 0, restore = "" }
+    State { id = id, menu = Menu.init id, target = Nothing, x = 0, y = 0, restore = "", press = Nothing, ticket = 0 }
 
 
 {-| Is the menu open?
@@ -164,6 +179,11 @@ message type, such as `ContextMsg (ContextMenu.Msg Order)`, and hand it to
 -}
 type Msg a
     = OpenAt a Pointer
+    | PressStarted a Pointer Float
+    | PressMoved Int Int
+    | PressLifted
+    | PressCancelled
+    | PressHeld Int
     | MenuMsg Menu.Msg
     | Dismiss
     | Noop
@@ -199,6 +219,7 @@ update msg ((State state) as current) =
             ( State
                 { state
                     | menu = menu
+                    , press = Nothing
                     , target = Just what
                     , x = clamp 0 (max 0 (pointer.width - 8)) pointer.x
                     , y = clamp 0 (max 0 (pointer.height - 8)) pointer.y
@@ -206,6 +227,59 @@ update msg ((State state) as current) =
                 }
             , Cmd.map MenuMsg cmd
             )
+
+        PressStarted what pointer stamp ->
+            if Maybe.map .stamp state.press == Just stamp then
+                -- the same touch bubbling up from a nested target: the innermost wins
+                ( current, Cmd.none )
+
+            else
+                let
+                    ticket =
+                        state.ticket + 1
+                in
+                ( State { state | press = Just { what = what, pointer = pointer, ticket = ticket, stamp = stamp, armed = False }, ticket = ticket }
+                , Process.sleep longPress |> Task.perform (\_ -> PressHeld ticket)
+                )
+
+        PressMoved x y ->
+            case state.press of
+                Just press ->
+                    if abs (x - press.pointer.x) > slop || abs (y - press.pointer.y) > slop then
+                        ( State { state | press = Nothing }, Cmd.none )
+
+                    else
+                        ( current, Cmd.none )
+
+                Nothing ->
+                    ( current, Cmd.none )
+
+        PressLifted ->
+            case state.press of
+                Just press ->
+                    if press.armed then
+                        update (OpenAt press.what press.pointer) current
+
+                    else
+                        ( State { state | press = Nothing }, Cmd.none )
+
+                Nothing ->
+                    ( current, Cmd.none )
+
+        PressCancelled ->
+            ( State { state | press = Nothing }, Cmd.none )
+
+        PressHeld ticket ->
+            case state.press of
+                Just press ->
+                    if press.ticket == ticket then
+                        ( State { state | press = Just { press | armed = True } }, Cmd.none )
+
+                    else
+                        ( current, Cmd.none )
+
+                Nothing ->
+                    ( current, Cmd.none )
 
         MenuMsg inner ->
             let
@@ -316,11 +390,12 @@ the browser's own context menu is suppressed, except in a text field and with
 focus when it opened, or else to the element that carries these attributes,
 provided that element has an `id`. For the keyboard the element must be able to
 take focus (add `tabindex` yourself; an `area` has it already), and with nested
-elements only the innermost one opens its menu.
+elements only the innermost one opens its menu. A long press of a finger opens it
+too, when the finger lifts (see "On a touch screen" above).
 -}
 attrs : (Msg a -> msg) -> a -> List (Html.Attribute msg)
 attrs toMsg what =
-    [ Event.custom "contextmenu"
+    Event.custom "contextmenu"
         (keepsBrowserMenu
             |> Decode.andThen
                 (\keep ->
@@ -338,7 +413,7 @@ attrs toMsg what =
                     }
                 )
         )
-    ]
+        :: pressAttrs toMsg what
 
 
 {-| A box that opens the menu for `target` when it, or anything inside it, is
@@ -349,14 +424,25 @@ it lets the box take focus back when the menu closes.
 -}
 area : (Msg a -> msg) -> State a -> { id : String, target : a } -> List (Html msg) -> Html msg
 area toMsg (State state) options children =
+    let
+        armed =
+            case state.press of
+                Just press ->
+                    press.armed && press.what == options.target
+
+                Nothing ->
+                    False
+    in
     Html.div
         (Internal.classes
             [ ( "klar-context-area", True )
-            , ( "klar-context-area--active", Menu.isOpen state.menu && state.target == Just options.target )
+            , ( "klar-context-area--active", (Menu.isOpen state.menu && state.target == Just options.target) || armed )
             ]
             :: Attr.id options.id
             :: Attr.tabindex 0
             :: Attr.attribute "aria-keyshortcuts" "Shift+F10"
+            -- the finger that lifts from a long press opens the menu, not a click
+            :: Internal.attrIf armed (Event.preventDefaultOn "touchend" (Decode.succeed ( toMsg Noop, True )))
             :: attrs toMsg options.target
         )
         children
@@ -401,6 +487,70 @@ pointerDecoder =
             ]
         )
         fromKeyboard
+
+
+{-| How long a finger is held still before the menu opens, in milliseconds (as
+Radix and Fluent: a little longer than a tap, shorter than the system callout).
+-}
+longPress : Float
+longPress =
+    550
+
+
+{-| How far, in pixels, a held finger may move and still open the menu; more is a
+scroll or a drag.
+-}
+slop : Int
+slop =
+    10
+
+
+{-| A finger on the element: the start of a long press. Only touch (a mouse has
+its right button, a pen its barrel button, both sending `contextmenu`), and not in
+a text field, which keeps the browser's own long press (select, paste).
+-}
+pressAttrs : (Msg a -> msg) -> a -> List (Html.Attribute msg)
+pressAttrs toMsg what =
+    let
+        touch decoder =
+            Decode.field "pointerType" Decode.string
+                |> Decode.andThen
+                    (\kind ->
+                        if kind == "touch" then
+                            decoder
+
+                        else
+                            Decode.fail "not a finger"
+                    )
+    in
+    [ Event.on "pointerdown"
+        (touch
+            (keepsBrowserMenu
+                |> Decode.andThen
+                    (\keep ->
+                        if keep then
+                            Decode.fail "the browser's own long press"
+
+                        else
+                            Decode.map2 (\pointer stamp -> toMsg (PressStarted what pointer stamp))
+                                pointerDecoder
+                                (Decode.oneOf [ Decode.field "timeStamp" Decode.float, Decode.succeed -1 ])
+                    )
+            )
+        )
+    , Event.on "pointermove"
+        (touch
+            (Decode.map2 (\x y -> toMsg (PressMoved (round x) (round y)))
+                (Decode.field "clientX" Decode.float)
+                (Decode.field "clientY" Decode.float)
+            )
+        )
+    , Event.on "pointerup" (touch (Decode.succeed (toMsg PressLifted)))
+    , Event.on "pointercancel" (touch (Decode.succeed (toMsg PressCancelled)))
+
+    -- iOS: no callout (copy, share) over the menu
+    , Attr.style "-webkit-touch-callout" "none"
+    ]
 
 
 {-| Was the menu asked for with the context menu key or `Shift+F10`? Chrome and

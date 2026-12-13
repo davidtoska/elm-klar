@@ -150,3 +150,43 @@ test('Escape hides a tooltip until the pointer moves', { timeout: 60000 }, async
   assert.equal(await b.evaluate(tip), 'block', 'the tip shows again while the button has focus');
   assert.deepEqual(b.errors, []);
 });
+
+// A long press opens a context menu on a touch screen (iOS sends no contextmenu).
+test('touch: a long press opens the context menu when the finger lifts, a tap or a drag does not', { timeout: 60000 }, async t => {
+  const server = await serve();
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const b = await browser();
+  t.after(() => b.close());
+  await b.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+
+  await open(b, base, 'overlays', '!!document.querySelector(".klar-context-area")');
+  const point = await b.evaluate(`(() => { const e = document.querySelector(".klar-context-area"); e.scrollIntoView({ block: "center" });
+    const r = e.getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; })()`);
+  const menuOpen = '!!document.querySelector("[role=menu]")';
+  const sleep = ms => b.evaluate(`new Promise(r => setTimeout(r, ${ms}))`);
+  const touch = (type, at) => b.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [{ x: at.x, y: at.y }] : [] });
+
+  await touch('touchStart', point);
+  await sleep(150);
+  await touch('touchEnd');
+  await sleep(800);
+  assert.equal(await b.evaluate(menuOpen), false, 'a tap opens no menu');
+
+  await touch('touchStart', point);
+  await sleep(100);
+  await touch('touchMove', { x: point.x, y: point.y + 40 });
+  await sleep(800);
+  await touch('touchEnd');
+  assert.equal(await b.evaluate(menuOpen), false, 'a finger that moved opens no menu');
+
+  await touch('touchStart', point);
+  await sleep(900);
+  await frames(b);
+  assert.equal(await b.evaluate('!!document.querySelector(".klar-context-area--active")'), true, 'a held finger marks the area');
+  await touch('touchEnd');
+  await frames(b);
+  await sleep(300);
+  assert.equal(await b.evaluate(menuOpen), true, 'lifting the finger opens the menu, and no click closes it');
+  assert.deepEqual(b.errors, []);
+});
