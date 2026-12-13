@@ -412,6 +412,9 @@ type alias Data row =
     -- a row still to come or a row of a failed block. Nothing for other tables.
     , blockSlot : Maybe (Int -> Slot row)
 
+    -- the number of rows is known (False only for blocks whose total is not known yet)
+    , totalKnown : Bool
+
     -- The rows of the page (or of the scrolled window) as the table draws them when
     -- it groups its rows: group rows between the data rows. Empty when the table
     -- does not group. The `DataRow` entries come in the order of `pageRows`, so

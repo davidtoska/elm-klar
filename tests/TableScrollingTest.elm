@@ -6,6 +6,9 @@ rest timer, and the data `process` gives the view.
 -}
 
 import Expect
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Klar.Ids as Ids
 import Klar.Remote as Remote
 import Klar.Table.Blocks as Blocks exposing (Blocks, Slot(..))
 import Klar.Table.Columns as Columns
@@ -15,7 +18,39 @@ import Klar.Table.Scrolling as Scrolling
 import Klar.Table.State as State
 import Klar.Table.Types exposing (Column(..), ColumnId(..), Msg(..), State(..))
 import Klar.Table.Update as Update
+import Klar.Table.View as View
 import Test exposing (Test, describe, test)
+import Test.Html.Event as Event
+import Test.Html.Query as Query
+import Test.Html.Selector as S
+
+
+type Out
+    = Inner Msg
+    | Retry
+
+
+viewBlocks : Blocks Int -> Html Out
+viewBlocks blocks =
+    View.view Inner
+        [ Config.columns [ Columns.int (ColumnId "n") "N" identity [] ]
+        , Config.serverScroll blocks
+        , Config.rowId Ids.string String.fromInt
+        , Config.ariaLabel "Events"
+        , Config.onRetry Retry
+        ]
+        table
+
+
+{-| The first block asked and answered with these rows, the total known or not.
+-}
+firstBlock : Result Remote.Problem { rows : List Int, total : Maybe Int } -> Blocks Int
+firstBlock result =
+    let
+        ( asked, requests ) =
+            Scrolling.blockRequests table start
+    in
+    List.foldl (\r -> Scrolling.gotBlock r result) asked requests
 
 
 start : Blocks Int
@@ -166,4 +201,51 @@ suite =
                     , List.take 3 data.pageRows == [ 0, 1, 2 ]
                     , Maybe.map (\slot -> slot 3) data.blockSlot
                     )
+        , describe "drawing"
+            [ test "while the first block is on its way the rows are skeletons, and the row count is not known" <|
+                \_ ->
+                    let
+                        html =
+                            viewBlocks (Tuple.first (Scrolling.blockRequests table start)) |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.findAll [ S.class "klar-table__row--skeleton" ] |> Query.count (Expect.greaterThan 5)
+                        , \_ -> html |> Query.find [ S.tag "table" ] |> Query.has [ S.attribute (Attr.attribute "aria-rowcount" "-1") ]
+                        ]
+                        ()
+            , test "loaded rows are drawn, and the count is said once the total is known" <|
+                \_ ->
+                    let
+                        html =
+                            viewBlocks (firstBlock (Ok { rows = List.range 0 99, total = Just 5000 })) |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.has [ S.text "10" ]
+                        , \_ -> html |> Query.find [ S.tag "table" ] |> Query.has [ S.attribute (Attr.attribute "aria-rowcount" "5001") ]
+                        ]
+                        ()
+            , test "without a total the range says at least" <|
+                \_ ->
+                    viewBlocks (firstBlock (Ok { rows = List.range 0 99, total = Nothing }))
+                        |> Query.fromHtml
+                        |> Query.find [ S.class "klar-table__footer-range" ]
+                        |> Query.has [ S.text "of at least 200 rows" ]
+            , test "a failed block says which rows, once, with Try again" <|
+                \_ ->
+                    let
+                        html =
+                            viewBlocks (firstBlock (Err (Remote.problem Remote.server))) |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.findAll [ S.class "klar-table__failed-text" ] |> Query.count (Expect.equal 1)
+                        , \_ -> html |> Query.find [ S.class "klar-table__failed-text" ] |> Query.has [ S.text "Rows 1–100 could not be loaded." ]
+                        , \_ ->
+                            html
+                                |> Query.find [ S.class "klar-table__row--failed", S.containing [ S.tag "button" ] ]
+                                |> Query.find [ S.tag "button" ]
+                                |> Event.simulate Event.click
+                                |> Event.expect Retry
+                        ]
+                        ()
+            ]
         ]

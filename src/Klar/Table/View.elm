@@ -294,6 +294,10 @@ liveSummary ctx =
                         if ctx.data.total == 0 then
                             ctx.t.noRows
 
+                        else if not ctx.data.totalKnown then
+                            -- a server table that scrolls, before the server said how many
+                            ctx.t.summaryAtLeast first last ctx.data.pagedTotal
+
                         else if ctx.data.pagedTotal == 0 then
                             -- every group collapsed: no range to say
                             ctx.t.groupRows ctx.data.total ++ "."
@@ -402,7 +406,7 @@ viewFrame ctx =
                     , Internal.attrIf (isTreegrid ctx && ctx.hasSelect) (Attr.attribute "aria-multiselectable" "true")
                     , Internal.attrMaybe (Attr.attribute "aria-label") config.label
                     , Attr.attribute "aria-rowcount"
-                        (if ctx.data.status == Ready then
+                        (if ctx.data.status == Ready && ctx.data.totalKnown then
                             String.fromInt (ctx.data.allRows + 1)
 
                          else

@@ -73,12 +73,12 @@ type alias Request =
 
 
 {-| What is at a row position: a row, a row still to come (asked or not), or a row of
-a block that failed.
+a block that failed (with the first and the last row of that block, from 0).
 -}
 type Slot row
     = Present row
     | Missing
-    | Failing Remote.Problem
+    | Failing { problem : Remote.Problem, first : Int, last : Int }
 
 
 {-| At most this many blocks are asked at a time; the others wait for an answer.
@@ -167,7 +167,19 @@ slotAt index (Blocks b) =
                     Missing
 
         Just (Failed problem) ->
-            Failing problem
+            let
+                first =
+                    (index // b.size) * b.size
+
+                last =
+                    case b.total of
+                        Just n ->
+                            min (first + b.size) n - 1
+
+                        Nothing ->
+                            first + b.size - 1
+            in
+            Failing { problem = problem, first = first, last = last }
 
         _ ->
             Missing

@@ -267,7 +267,15 @@ viewRange ctx =
         in
         Html.div [ Internal.cls [ "klar-table__footer" ], Attr.attribute "aria-hidden" "true" ]
             [ Html.span [ Internal.cls [ "klar-table__footer-range", "klar-tabular" ] ]
-                [ Html.text (Maybe.withDefault ctx.t.summary ctx.config.rangeText first last total) ]
+                [ Html.text
+                    (if ctx.data.totalKnown then
+                        Maybe.withDefault ctx.t.summary ctx.config.rangeText first last total
+
+                     else
+                        -- rows of a server table that scrolls, before the server said how many
+                        ctx.t.summaryAtLeast first last total
+                    )
+                ]
             ]
 
 

@@ -513,6 +513,11 @@ css =
 
 .klar-table__row--clickable { cursor: pointer; }
 
+/* a row of a block of a server table that could not be loaded */
+.klar-table__failed-cell { color: var(--klar-text-muted); }
+.klar-table__row--failed .klar-table__failed-cell { white-space: nowrap; }
+.klar-table__failed-text { margin-inline-end: var(--klar-space-2); }
+
 .klar-table__row--disabled > .klar-table__td { color: var(--klar-text-disabled); }
 .klar-table__row--disabled .klar-badge,
 .klar-table__row--disabled .klar-status { opacity: 0.6; }

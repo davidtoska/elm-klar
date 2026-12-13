@@ -89,6 +89,9 @@ type alias Texts =
     , max : String
     , summary : Int -> Int -> Int -> String
     , noRows : String
+    , summaryAtLeast : Int -> Int -> Int -> String
+    , blockFailed : Int -> Int -> String
+    , tryAgain : String
     , sortedBy : String -> Bool -> String
     , resizeColumn : String -> String
     , columnMenu : String -> String
@@ -252,6 +255,9 @@ texts loc =
             , max = "Maks"
             , summary = \first last count -> "Viser " ++ n first ++ "–" ++ n last ++ " av " ++ n count ++ " rader."
             , noRows = "Ingen rader."
+            , summaryAtLeast = \first last count -> "Viser " ++ n first ++ "–" ++ n last ++ " av minst " ++ n count ++ " rader."
+            , blockFailed = \first last -> "Radene " ++ n first ++ "–" ++ n last ++ " kunne ikke lastes."
+            , tryAgain = "Prøv igjen"
             , sortedBy =
                 \title descending ->
                     "Sortert etter "
@@ -408,6 +414,9 @@ texts loc =
             , max = "Max"
             , summary = \first last count -> "Showing " ++ n first ++ "–" ++ n last ++ " of " ++ n count ++ " rows."
             , noRows = "No rows."
+            , summaryAtLeast = \first last count -> "Showing " ++ n first ++ "–" ++ n last ++ " of at least " ++ n count ++ " rows."
+            , blockFailed = \first last -> "Rows " ++ n first ++ "–" ++ n last ++ " could not be loaded."
+            , tryAgain = "Try again"
             , sortedBy =
                 \title descending ->
                     "Sorted by "

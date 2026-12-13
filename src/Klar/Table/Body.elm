@@ -19,9 +19,11 @@ import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Internal.Window as Window
 import Klar.Menu as Menu
+import Klar.Remote exposing (Problem)
 import Klar.Search as Search
 import Klar.Settings as Settings
 import Klar.Skeleton as Skeleton
+import Klar.Table.Blocks exposing (Slot(..))
 import Klar.Table.DomIds exposing (detailDomId, rowDomId, scrollDomId)
 import Klar.Table.Identity exposing (isJust)
 import Klar.Table.Keyboard exposing (groupRowKeys, ignoreControls, rangeMsg, rowContextMenu, rowKeys, startsOnControl)
@@ -72,12 +74,26 @@ viewBody ctx =
         )
 
 
+isBlockTable : Ctx row msg -> Bool
+isBlockTable ctx =
+    case ctx.data.blockSlot of
+        Just _ ->
+            True
+
+        Nothing ->
+            False
+
+
 {-| Nothing to draw: no data rows, and in a grouped table no group rows either (a
 table whose groups are all collapsed still draws them).
 -}
 noRowsDrawn : Ctx row msg -> Bool
 noRowsDrawn ctx =
-    if ctx.grouped then
+    if isBlockTable ctx then
+        -- a table over blocks draws a skeleton for a row still to come
+        ctx.data.totalKnown && ctx.data.total == 0
+
+    else if ctx.grouped then
         Array.isEmpty ctx.data.visual
 
     else
@@ -90,6 +106,73 @@ group rows between them.
 -}
 drawnRows : Ctx row msg -> List ( Int, List ( String, Html msg ) )
 drawnRows ctx =
+    case ctx.data.blockSlot of
+        Just slotAt ->
+            blockRows ctx slotAt
+
+        Nothing ->
+            drawnPageRows ctx
+
+
+{-| The rows in view of a server table that scrolls over blocks: a loaded row as
+any row, a row still to come as a skeleton row, and a row of a block that failed
+as an empty row, except the first one of that block in view, which says which rows
+could not be loaded and offers Try again (`onRetry`).
+-}
+blockRows : Ctx row msg -> (Int -> Slot row) -> List ( Int, List ( String, Html msg ) )
+blockRows ctx slotAt =
+    let
+        shown =
+            Window.window virtualWindow ctx.geometry ctx.model.scroll
+
+        draw index =
+            case slotAt index of
+                Present row ->
+                    ( index, viewRowAndDetail ctx index row )
+
+                Missing ->
+                    ( index, [ ( "slot-" ++ String.fromInt index, skeletonRow ctx index ) ] )
+
+                Failing block ->
+                    ( index
+                    , [ ( "slot-" ++ String.fromInt index
+                        , failedRow ctx index (index == block.first || index == shown.first) block
+                        )
+                      ]
+                    )
+    in
+    List.map draw (List.range shown.first (min ctx.data.rowCount shown.end - 1))
+
+
+{-| A row of a block that could not be loaded. The first one in view says which
+rows and has the Try again button; the others keep the room.
+-}
+failedRow : Ctx row msg -> Int -> Bool -> { problem : Problem, first : Int, last : Int } -> Html msg
+failedRow ctx index first block =
+    Html.tr
+        [ Internal.cls [ "klar-table__row", "klar-table__row--failed" ]
+        , gridPart ctx "row"
+        , Attr.attribute "aria-rowindex" (String.fromInt (index + 2))
+        ]
+        [ Html.td [ Internal.cls [ "klar-table__td", "klar-table__failed-cell" ], Attr.colspan ctx.colCount, gridPart ctx "gridcell" ]
+            (if first then
+                [ Html.span [ Internal.cls [ "klar-table__failed-text" ] ] [ Html.text (ctx.t.blockFailed (block.first + 1) (block.last + 1)) ]
+                , case ctx.config.onRetry of
+                    Just retry ->
+                        Button.view [ Button.small, Button.onClick retry ] ctx.t.tryAgain
+
+                    Nothing ->
+                        Html.text ""
+                ]
+
+             else
+                []
+            )
+        ]
+
+
+drawnPageRows : Ctx row msg -> List ( Int, List ( String, Html msg ) )
+drawnPageRows ctx =
     if ctx.grouped then
         let
             step entry ( index, rows, acc ) =

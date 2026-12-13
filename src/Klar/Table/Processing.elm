@@ -50,6 +50,7 @@ process config model allColumns visible =
             , pageStartOf = \_ -> 0
             , allRows = Maybe.withDefault 0 config.server
             , blockSlot = Nothing
+            , totalKnown = True
             , visual = Array.empty
             }
     in
@@ -110,6 +111,7 @@ processRemote config model allColumns visible nothing =
                     , pageStartOf = \_ -> 0
                     , allRows = total
                     , blockSlot = Nothing
+                    , totalKnown = True
                     , visual = Array.empty
                     }
 
@@ -151,7 +153,7 @@ processBlocks config model blocks =
     in
     { status = Ready
     , pageRows = rows
-    , pageAll = rows
+    , pageAll = []
     , first = shown.first
     , rowCount = count
     , matchingRows = \_ -> []
@@ -170,6 +172,7 @@ processBlocks config model blocks =
     , pageStartOf = \_ -> 0
     , allRows = count
     , blockSlot = Just (\index -> Blocks.slotAt index blocks)
+    , totalKnown = Blocks.total blocks /= Nothing
     , visual = Array.empty
     }
 
@@ -639,6 +642,7 @@ processMatches config model allColumns visible source =
       , pageStartOf = \_ -> 0
       , allRows = total
       , blockSlot = Nothing
+      , totalKnown = True
       , visual = Array.empty
       }
     , matches

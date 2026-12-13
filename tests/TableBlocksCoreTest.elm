@@ -193,7 +193,7 @@ suite =
                                 ask "q" 0 50 (Blocks.retry failed)
                         in
                         Expect.all
-                            [ \_ -> Blocks.slotAt 3 failed |> Expect.equal (Failing problem)
+                            [ \_ -> Blocks.slotAt 3 failed |> Expect.equal (Failing { problem = problem, first = 0, last = 99 })
                             , \_ -> ask "q" 0 50 failed |> Tuple.second |> Expect.equal []
                             , \_ -> offsets again |> Expect.equal [ 0 ]
                             , \_ -> List.map .ticket again |> Expect.notEqual [ r.ticket ]
