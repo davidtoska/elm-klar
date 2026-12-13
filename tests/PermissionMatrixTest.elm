@@ -1620,6 +1620,61 @@ sizeTests =
                     |> Event.toResult
                     -- 207 of the 620 are granted already (every third one), so 413 change
                     |> Expect.equal (Ok 413)
+        , test "200 permissions and 12 roles: the counts, the unsaved count and the header summaries come out right" <|
+            \_ ->
+                let
+                    -- role 1 has everything, role 2 nothing, the others the even permissions; role 12 is locked
+                    granted r p =
+                        r == 1 || (r >= 3 && modBy 2 p == 0)
+
+                    theBig =
+                        PermissionMatrix.matrix
+                            { roles =
+                                List.range 1 12
+                                    |> List.map
+                                        (\r ->
+                                            if r == 12 then
+                                                PermissionMatrix.role r ("Role " ++ String.fromInt r) |> PermissionMatrix.locked "Fixed"
+
+                                            else
+                                                PermissionMatrix.role r ("Role " ++ String.fromInt r)
+                                        )
+                            , roleKey = String.fromInt
+                            , permissions = List.range 1 200 |> List.map (\p -> PermissionMatrix.permission p ("Permission " ++ String.fromInt p))
+                            , permissionKey = String.fromInt
+                            , cell = \r p -> PermissionMatrix.direct (PermissionMatrix.fromBool (granted r p))
+                            }
+
+                    viewBig attributes =
+                        PermissionMatrix.view (\_ -> 0) attributes state theBig
+                            |> Query.fromHtml
+
+                    clicked label yes =
+                        viewBig [ PermissionMatrix.onChange List.length ]
+                            |> Query.find [ Selector.tag "input", H.attr "aria-label" label ]
+                            |> Event.simulate (Event.check yes)
+                            |> Event.toResult
+                in
+                -- granted cells: role 1 has 200, roles 3 to 12 have 100 each: 1 200; all of them differ from "all denied"
+                Expect.all
+                    [ \_ -> viewBig [] |> Query.findAll [ H.attr "role" "gridcell" ] |> Query.count (Expect.equal 2400)
+                    , \_ ->
+                        PermissionMatrix.view (\_ -> 0) [ PermissionMatrix.onChange List.length, PermissionMatrix.saved (\_ _ -> PermissionMatrix.direct PermissionMatrix.denied) ] state theBig
+                            |> Query.fromHtml
+                            |> Query.has [ Selector.class "klar-permissions__changes", Selector.text "1,200 unsaved changes" ]
+                    , \_ ->
+                        -- 9 roles (role 1 has all, role 2 none, the locked one no checkbox) and 200 rows, all partly granted
+                        viewBig [ PermissionMatrix.onChange List.length ]
+                            |> Query.findAll [ Selector.class "klar-check--indeterminate" ]
+                            |> Query.count (Expect.equal 209)
+                    , \_ -> clicked "Grant all permissions for Role 1" False |> Expect.equal (Ok 200)
+                    , \_ -> clicked "Grant all permissions for Role 2" True |> Expect.equal (Ok 200)
+                    , \_ -> clicked "Grant all permissions for Role 3" True |> Expect.equal (Ok 100)
+                    , -- row 7: role 1 only of the 11 unlocked roles, so ten change; row 8: all but role 2, so one changes
+                      \_ -> clicked "Grant Permission 7 to all roles" True |> Expect.equal (Ok 10)
+                    , \_ -> clicked "Grant Permission 8 to all roles" True |> Expect.equal (Ok 1)
+                    ]
+                    ()
         ]
 
 

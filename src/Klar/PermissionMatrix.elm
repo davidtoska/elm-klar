@@ -1184,6 +1184,18 @@ type alias Env role permission msg =
 
     -- some cell inherits, so Delete can make a cell inherit again
     , inherits : Bool
+
+    -- worked out in the same pass as the cells: how many cells are granted and how many
+    -- there are in each column (over the rows the filter shows) and in each row (over the
+    -- roles that are not locked)
+    , columnCounts : Array { granted : Int, total : Int }
+    , rowCounts : Array { granted : Int, total : Int }
+
+    -- how many cells differ from `saved` (0 without it)
+    , changed : Int
+
+    -- the fingerprint of the own access of every cell (0 unless an action is being announced)
+    , fingerprinted : Int
     }
 
 
@@ -1268,11 +1280,6 @@ prepare toMsg config state freshness (Matrix data) =
                         }
                     )
 
-        cellsOf lookup =
-            permissions
-                |> List.map (\p -> roles |> List.map (\r -> lookup r.value p.value) |> Array.fromList)
-                |> Array.fromList
-
         layout =
             Grid.layout
                 { query = state.query, collapsed = state.collapsed, maxRows = maxRows }
@@ -1317,8 +1324,126 @@ prepare toMsg config state freshness (Matrix data) =
         columnIndex =
             indexOf columnTokenList
 
-        cells =
-            cellsOf data.cell
+        matched =
+            Set.fromList layout.matches
+
+        unlockedRole =
+            List.map (\r -> r.locked == Nothing) roles
+
+        wantsHash =
+            state.acted /= Nothing
+
+        -- the one pass over permissions x roles: the cells, the saved cells, the facts, the
+        -- header counts, the number of changes and the fingerprint
+        pass =
+            List.foldl
+                (\p done ->
+                    let
+                        shown =
+                            Set.member p.index matched
+
+                        row =
+                            List.foldl
+                                (\( r, unlocked ) acc ->
+                                    let
+                                        (Cell c) =
+                                            theCell
+
+                                        theCell =
+                                            data.cell r.value p.value
+
+                                        facts =
+                                            factsOf theCell
+
+                                        allowed =
+                                            accessGranted facts.access
+
+                                        before =
+                                            Maybe.map (\lookup -> lookup r.value p.value) config.saved
+
+                                        column =
+                                            case acc.columnsLeft of
+                                                count :: _ ->
+                                                    if shown then
+                                                        { granted = count.granted + bump allowed, total = count.total + 1 }
+
+                                                    else
+                                                        count
+
+                                                [] ->
+                                                    { granted = 0, total = 0 }
+                                    in
+                                    { cells = theCell :: acc.cells
+                                    , facts = facts :: acc.facts
+                                    , saved = maybeCons acc.saved before
+                                    , columnsLeft = List.drop 1 acc.columnsLeft
+                                    , columns = column :: acc.columns
+                                    , granted = acc.granted + bump (unlocked && allowed)
+                                    , total = acc.total + bump unlocked
+                                    , changed =
+                                        case before of
+                                            Just b ->
+                                                acc.changed + bump (not (sameCell theCell b))
+
+                                            Nothing ->
+                                                acc.changed
+                                    , hash =
+                                        if wantsHash then
+                                            modBy 1000000007 (acc.hash * 31 + accessCode c.own)
+
+                                        else
+                                            acc.hash
+                                    , inherits = acc.inherits || c.inherited /= Nothing
+                                    }
+                                )
+                                { cells = []
+                                , facts = []
+                                , saved = []
+                                , columnsLeft = done.columns
+                                , columns = []
+                                , granted = 0
+                                , total = 0
+                                , changed = done.changed
+                                , hash = done.hash
+                                , inherits = done.inherits
+                                }
+                                (List.map2 Tuple.pair roles unlockedRole)
+                    in
+                    { cellRows = Array.fromList (List.reverse row.cells) :: done.cellRows
+                    , factRows = Array.fromList (List.reverse row.facts) :: done.factRows
+                    , savedRows = Array.fromList (List.reverse row.saved) :: done.savedRows
+                    , columns = List.reverse row.columns
+                    , rowCounts = { granted = row.granted, total = row.total } :: done.rowCounts
+                    , changed = row.changed
+                    , hash = row.hash
+                    , inherits = row.inherits
+                    }
+                )
+                { cellRows = []
+                , factRows = []
+                , savedRows = []
+                , columns = List.map (\_ -> { granted = 0, total = 0 }) roles
+                , rowCounts = []
+                , changed = 0
+                , hash = 17
+                , inherits = False
+                }
+                permissions
+
+        bump yes =
+            if yes then
+                1
+
+            else
+                0
+
+        maybeCons list maybeItem =
+            case maybeItem of
+                Just item ->
+                    item :: list
+
+                Nothing ->
+                    list
 
         firstStop =
             if List.length rowKeys >= 2 then
@@ -1352,9 +1477,14 @@ prepare toMsg config state freshness (Matrix data) =
     , permissions = Array.fromList permissions
     , roleByKey = roles |> List.map (\r -> ( r.key, r.index )) |> Dict.fromList
     , permissionByKey = permissions |> List.map (\p -> ( p.key, p.index )) |> Dict.fromList
-    , cells = cells
-    , facts = Array.map (Array.map factsOf) cells
-    , savedCells = Maybe.map cellsOf config.saved
+    , cells = Array.fromList (List.reverse pass.cellRows)
+    , facts = Array.fromList (List.reverse pass.factRows)
+    , savedCells =
+        if config.saved == Nothing then
+            Nothing
+
+        else
+            Just (Array.fromList (List.reverse pass.savedRows))
     , layout = layout
     , rows = Array.fromList rowKeys
     , columns = Array.fromList columnKeys
@@ -1368,11 +1498,11 @@ prepare toMsg config state freshness (Matrix data) =
     , freshness = freshness
     , rowTokens = Array.fromList rowTokenList
     , columnTokens = Array.fromList columnTokenList
-    , inherits =
-        Array.foldl
-            (\row found -> found || Array.foldl (\(Cell c) any -> any || c.inherited /= Nothing) False row)
-            False
-            cells
+    , inherits = pass.inherits
+    , columnCounts = Array.fromList pass.columns
+    , rowCounts = Array.fromList (List.reverse pass.rowCounts)
+    , changed = pass.changed
+    , fingerprinted = pass.hash
     }
 
 
@@ -1408,26 +1538,7 @@ isChanged env permissionIndex roleIndex =
 
 changedCount : Env role permission msg -> Int
 changedCount env =
-    case env.savedCells of
-        Nothing ->
-            0
-
-        Just _ ->
-            List.range 0 (Array.length env.permissions - 1)
-                |> List.foldl
-                    (\p total ->
-                        List.range 0 (Array.length env.roles - 1)
-                            |> List.foldl
-                                (\r count ->
-                                    if isChanged env p r then
-                                        count + 1
-
-                                    else
-                                        count
-                                )
-                                total
-                    )
-                    0
+    env.changed
 
 
 roleAt : Env role permission msg -> Int -> Maybe (RoleInfo role)
@@ -2074,11 +2185,11 @@ viewRoleHeader env r =
         total =
             env.layout.total
 
-        cells =
-            columnCells env r.index
+        counts =
+            Array.get r.index env.columnCounts |> Maybe.withDefault { granted = 0, total = 0 }
 
         checkbox =
-            case ( env.config.onChange, r.locked, Grid.shouldGrant cells ) of
+            case ( env.config.onChange, r.locked, Grid.shouldGrantCounts counts ) of
                 ( Just toMsg, Nothing, Just _ ) ->
                     Just
                         (Checkbox.view
@@ -2090,8 +2201,8 @@ viewRoleHeader env r =
                                     t.grantAllRole r.label
                                 )
                             , Checkbox.size Small
-                            , Checkbox.checked (Grid.summarize cells == Grid.AllGranted)
-                            , Checkbox.indeterminate (Grid.summarize cells == Grid.SomeGranted)
+                            , Checkbox.checked (Grid.summarizeCounts counts == Grid.AllGranted)
+                            , Checkbox.indeterminate (Grid.summarizeCounts counts == Grid.SomeGranted)
                             , Checkbox.id (domIdOf env 0 column)
                             , Checkbox.tabIndex
                                 (if env.stop == ( 0, column ) then
@@ -2241,18 +2352,18 @@ viewPermissionRow env rowNumber info =
         t =
             env.t
 
-        cells =
-            rowCells env info.index
+        counts =
+            Array.get info.index env.rowCounts |> Maybe.withDefault { granted = 0, total = 0 }
 
         checkbox =
-            case ( env.config.onChange, Grid.shouldGrant cells ) of
+            case ( env.config.onChange, Grid.shouldGrantCounts counts ) of
                 ( Just toMsg, Just _ ) ->
                     Just
                         (Checkbox.view
                             [ Checkbox.ariaLabel (t.grantRowToAll info.label)
                             , Checkbox.size Small
-                            , Checkbox.checked (Grid.summarize cells == Grid.AllGranted)
-                            , Checkbox.indeterminate (Grid.summarize cells == Grid.SomeGranted)
+                            , Checkbox.checked (Grid.summarizeCounts counts == Grid.AllGranted)
+                            , Checkbox.indeterminate (Grid.summarizeCounts counts == Grid.SomeGranted)
                             , Checkbox.id (domIdOf env rowNumber 0)
                             , Checkbox.tabIndex
                                 (if env.stop == ( rowNumber, 0 ) then
@@ -2626,7 +2737,7 @@ liveText env =
                 count =
                     case acted.unsaved of
                         Just unsaved ->
-                            if fingerprint (\_ _ own -> own) env.cells == unsaved.matrix then
+                            if env.fingerprinted == unsaved.matrix then
                                 Just unsaved.count
 
                             else

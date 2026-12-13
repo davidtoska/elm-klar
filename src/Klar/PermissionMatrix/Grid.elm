@@ -13,7 +13,9 @@ module Klar.PermissionMatrix.Grid exposing
     , move
     , rowToken
     , shouldGrant
+    , shouldGrantCounts
     , summarize
+    , summarizeCounts
     )
 
 {-| The pure parts of `Klar.PermissionMatrix`: which rows are shown (groups, the
@@ -414,13 +416,14 @@ type Summary
 -}
 summarize : List Bool -> Summary
 summarize cells =
-    let
-        total =
-            List.length cells
+    summarizeCounts { granted = List.length (List.filter identity cells), total = List.length cells }
 
-        granted =
-            List.length (List.filter identity cells)
-    in
+
+{-| The same summary from the counts of granted cells and of all cells, for callers that
+counted them on the way.
+-}
+summarizeCounts : { granted : Int, total : Int } -> Summary
+summarizeCounts { granted, total } =
     if total == 0 then
         NoCells
 
@@ -441,7 +444,12 @@ granted, which is what "select all" is expected to do.
 -}
 shouldGrant : List Bool -> Maybe Bool
 shouldGrant cells =
-    case summarize cells of
+    shouldGrantCounts { granted = List.length (List.filter identity cells), total = List.length cells }
+
+
+shouldGrantCounts : { granted : Int, total : Int } -> Maybe Bool
+shouldGrantCounts counts =
+    case summarizeCounts counts of
         NoCells ->
             Nothing
 
