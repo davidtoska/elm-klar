@@ -520,7 +520,7 @@ view toMsg attributes itemsFor (State state) =
 
 tabStays : msg -> Decoder ( msg, Bool )
 tabStays noop =
-    Decode.field "key" Decode.string
+    Internal.keyOnly
         |> Decode.andThen
             (\key ->
                 if key == "Tab" then

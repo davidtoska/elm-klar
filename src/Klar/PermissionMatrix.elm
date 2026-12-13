@@ -2786,12 +2786,8 @@ type alias KeyPress =
 keyPress : Decoder KeyPress
 keyPress =
     Decode.map2 (\event repeat -> { event | repeat = repeat })
-        (Decode.map5 (\key ctrl meta shift alt -> { key = key, ctrl = ctrl, meta = meta, shift = shift, alt = alt, repeat = False })
-            (Decode.field "key" Decode.string)
-            (Decode.field "ctrlKey" Decode.bool)
-            (Decode.field "metaKey" Decode.bool)
-            (Decode.field "shiftKey" Decode.bool)
-            (Decode.field "altKey" Decode.bool)
+        (Internal.keyEvent
+            |> Decode.map (\event -> { key = event.key, ctrl = event.ctrl, meta = event.meta, shift = event.shift, alt = event.alt, repeat = False })
         )
         (Decode.oneOf [ Decode.field "repeat" Decode.bool, Decode.succeed False ])
 

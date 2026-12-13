@@ -179,19 +179,7 @@ caret =
         (Decode.oneOf [ Decode.at [ "target", "selectionStart" ] Decode.int, Decode.succeed 0 ])
         (Decode.oneOf [ Decode.at [ "target", "selectionEnd" ] Decode.int, Decode.succeed 0 ])
         (Decode.oneOf [ Decode.field "repeat" Decode.bool, Decode.succeed False ])
-        composing
-
-
-{-| Is the key part of an input method composition (Japanese, Chinese, Korean
-...)? Then Enter commits the composed text and the arrows pick a candidate: they
-are not keys for the list. Browsers say so with `isComposing`, and the key code
-229 for the key that ends a composition in some of them.
--}
-composing : Decoder Bool
-composing =
-    Decode.map2 (||)
-        (Decode.oneOf [ Decode.field "isComposing" Decode.bool, Decode.succeed False ])
-        (Decode.oneOf [ Decode.field "keyCode" Decode.int |> Decode.map (\code -> code == 229), Decode.succeed False ])
+        Internal.composing
 
 
 holds : Condition -> Caret -> Bool
@@ -399,7 +387,7 @@ onWindowKeys bindings =
         (Decode.map3 (\event repeated inComposition -> ( event, repeated, inComposition ))
             Internal.keyEvent
             (Decode.oneOf [ Decode.field "repeat" Decode.bool, Decode.succeed False ])
-            composing
+            Internal.composing
             |> Decode.andThen
                 (\( event, repeated, composing_ ) ->
                     let

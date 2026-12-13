@@ -44,11 +44,10 @@ text, a popup that closed), and while an IME composition runs (`isComposing`, or
 -}
 unhandled : Decoder ()
 unhandled =
-    Decode.map3
-        (\prevented composing code -> not prevented && not composing && code /= 229)
+    Decode.map2
+        (\prevented isComposing -> not prevented && not isComposing)
         (optionalBool "defaultPrevented")
-        (optionalBool "isComposing")
-        (Decode.oneOf [ Decode.field "keyCode" Decode.int, Decode.succeed 0 ])
+        Internal.composing
         |> Decode.andThen
             (\free ->
                 if free then

@@ -1522,14 +1522,13 @@ it takes, for the shortcuts of the application on the root.
 -}
 unusedEscape : msg -> Decoder ( msg, Bool )
 unusedEscape msg =
-    Decode.map5
-        (\key prevented composing keyCode inPopup ->
-            key == "Escape" && not prevented && not composing && keyCode /= 229 && not inPopup
+    Decode.map4
+        (\key prevented isComposing inPopup ->
+            key == "Escape" && not prevented && not isComposing && not inPopup
         )
         (Decode.field "key" Decode.string)
         (Decode.oneOf [ Decode.field "defaultPrevented" Decode.bool, Decode.succeed False ])
-        (Decode.oneOf [ Decode.field "isComposing" Decode.bool, Decode.succeed False ])
-        (Decode.oneOf [ Decode.field "keyCode" Decode.int, Decode.succeed 0 ])
+        Internal.composing
         (Decode.oneOf [ Decode.field "target" (withinClass "klar-layer"), Decode.succeed False ])
         |> Decode.andThen
             (\unused ->
@@ -1568,7 +1567,7 @@ itself, such as one with a `target`, never reaches the shell).
 enterOnLink : (String -> msg) -> Decoder msg
 enterOnLink toMsg =
     Decode.map3 (\key tag href -> ( key, tag, href ))
-        (Decode.field "key" Decode.string)
+        Internal.keyOnly
         (Decode.at [ "target", "tagName" ] Decode.string)
         (Decode.oneOf [ Decode.at [ "target", "href" ] Decode.string, Decode.succeed "" ])
         |> Decode.andThen

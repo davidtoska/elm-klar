@@ -570,9 +570,9 @@ acted on.
 -}
 layerKeys : (Msg -> msg) -> Decoder ( msg, Bool )
 layerKeys toMsg =
-    Decode.map3
-        (\key composing keyCode ->
-            if composing || keyCode == 229 then
+    Decode.map2
+        (\key isComposing ->
+            if isComposing then
                 Nothing
 
             else if key == "Escape" then
@@ -586,8 +586,7 @@ layerKeys toMsg =
                 Nothing
         )
         (Decode.field "key" Decode.string)
-        (Decode.oneOf [ Decode.field "isComposing" Decode.bool, Decode.succeed False ])
-        (Decode.oneOf [ Decode.field "keyCode" Decode.int, Decode.succeed 0 ])
+        Internal.composing
         |> Decode.andThen
             (\handled ->
                 case handled of

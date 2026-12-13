@@ -116,6 +116,7 @@ import Html.Events as Events
 import Html.Keyed
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Internal as Internal
+import Klar.Internal.Composition as Composition
 import Klar.Internal.Window as Window
 import Klar.Theme exposing (Density(..))
 import Task
@@ -789,6 +790,7 @@ listKeys toMsg pick current geometry =
             (Decode.field "metaKey" Decode.bool)
             (Decode.field "altKey" Decode.bool)
         )
+        |> Composition.unlessComposing
         |> Decode.andThen
             (\( key, modified ) ->
                 if modified then

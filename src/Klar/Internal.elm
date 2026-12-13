@@ -4,6 +4,7 @@ module Klar.Internal exposing
     , attrMaybe
     , classes
     , cls
+    , composing
     , densityAttr
     , densitySuffix
     , ensureVisible
@@ -15,6 +16,7 @@ module Klar.Internal exposing
     , kbd
     , kbdCombo
     , keyEvent
+    , keyOnly
     , markDot
     , noAttr
     , nonEmpty
@@ -477,6 +479,23 @@ keyEvent =
                         (Decode.field "metaKey" Decode.bool)
                         (Decode.field "shiftKey" Decode.bool)
                         (Decode.field "altKey" Decode.bool)
+            )
+
+
+{-| The `key` of a `keydown` (or `keyup`) event, with the guard of `keyEvent`: it
+fails for a key of an input method composition. For a decoder that needs only the
+key, not the modifiers.
+-}
+keyOnly : Decoder String
+keyOnly =
+    composing
+        |> Decode.andThen
+            (\isComposing ->
+                if isComposing then
+                    Decode.fail "a key of an input method composition"
+
+                else
+                    Decode.field "key" Decode.string
             )
 
 

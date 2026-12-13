@@ -931,7 +931,7 @@ cancelMoves : msg -> List (Html.Attribute msg)
 cancelMoves msg =
     [ Attr.attribute "aria-readonly" "true"
     , Events.preventDefaultOn "keydown"
-        (Decode.field "key" Decode.string
+        (Internal.keyOnly
             |> Decode.andThen
                 (\key ->
                     if List.member key [ "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End" ] then

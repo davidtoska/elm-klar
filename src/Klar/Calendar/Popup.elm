@@ -166,7 +166,7 @@ key of the popup.
 -}
 plainKeyEvent : Decode.Decoder Internal.KeyEvent
 plainKeyEvent =
-    composing
+    Internal.composing
         |> Decode.andThen
             (\isComposing ->
                 if isComposing then
@@ -175,15 +175,6 @@ plainKeyEvent =
                 else
                     Internal.keyEvent
             )
-
-
-{-| `True` for a key press that belongs to an IME composition.
--}
-composing : Decode.Decoder Bool
-composing =
-    Decode.map2 (\flag code -> flag || code == 229)
-        (Decode.oneOf [ Decode.field "isComposing" Decode.bool, Decode.succeed False ])
-        (Decode.oneOf [ Decode.field "keyCode" Decode.int, Decode.succeed 0 ])
 
 
 lookup : String -> List ( String, a ) -> Maybe a
@@ -249,7 +240,7 @@ enclosing modal or a page shortcut leaves it alone.
 onEscape : msg -> Html.Attribute msg
 onEscape msg =
     Events.custom "keydown"
-        (Decode.map2 Tuple.pair (Decode.field "key" Decode.string) composing
+        (Decode.map2 Tuple.pair (Decode.field "key" Decode.string) Internal.composing
             |> Decode.andThen
                 (\( key, isComposing ) ->
                     if key == "Escape" && not isComposing then

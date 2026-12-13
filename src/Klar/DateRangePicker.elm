@@ -1657,7 +1657,7 @@ viewPopup toMsg config words s =
 
         presetKeys =
             Events.custom "keydown"
-                (Decode.map2 Tuple.pair (Decode.field "key" Decode.string) (Decode.at [ "target", "id" ] Decode.string)
+                (Decode.map2 Tuple.pair Internal.keyOnly (Decode.at [ "target", "id" ] Decode.string)
                     |> Decode.andThen
                         (\( key, targetId ) ->
                             case List.head (List.filter (\index -> presetId s.id index == targetId) enabled) of

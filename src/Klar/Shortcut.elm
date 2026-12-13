@@ -141,6 +141,7 @@ import Browser.Events
 import Html exposing (Attribute)
 import Html.Events as Events
 import Json.Decode as Decode exposing (Decoder)
+import Klar.Internal as Internal
 import Klar.Internal.Keys as Notation
 
 
@@ -585,7 +586,7 @@ keyInfo =
         |> andMap (Decode.oneOf [ Decode.field "target" (insidePopup 0), Decode.succeed False ])
         -- a component inside (a menu, a dialog, the palette) has handled the key
         |> andMap (optional "defaultPrevented" Decode.bool False)
-        |> andMap composing
+        |> andMap Internal.composing
         |> andMap onMac
 
 
@@ -597,17 +598,6 @@ andMap =
 optional : String -> Decoder a -> a -> Decoder a
 optional name decoder fallback =
     Decode.oneOf [ Decode.field name decoder, Decode.succeed fallback ]
-
-
-{-| The press belongs to the composition of an input method (Japanese, Chinese,
-Korean): the Enter that confirms the text or the Escape that cancels it.
-Browsers say so with `isComposing`, and older ones with the `keyCode` 229.
--}
-composing : Decoder Bool
-composing =
-    Decode.map2 (||)
-        (optional "isComposing" Decode.bool False)
-        (optional "keyCode" Decode.int 0 |> Decode.map ((==) 229))
 
 
 {-| Is the keyboard a Mac's? Read from the window the event belongs to; an event

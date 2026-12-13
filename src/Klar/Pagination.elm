@@ -737,7 +737,7 @@ viewJump config t current count toMsg =
 
               else
                 Events.preventDefaultOn "keydown"
-                    (Decode.field "key" Decode.string
+                    (Internal.keyOnly
                         |> Decode.andThen
                             (\key ->
                                 if key == "Enter" then

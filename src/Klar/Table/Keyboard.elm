@@ -4,6 +4,7 @@ module Klar.Table.Keyboard exposing (..)
 -}
 
 import Json.Decode as Decode exposing (Decoder)
+import Klar.Internal.Composition as Composition
 import Klar.Internal.Window as Window
 import Klar.Table.DomIds exposing (rowDomId)
 import Klar.Table.Identity exposing (isJust, keysBetween)
@@ -40,6 +41,12 @@ and its menu button.
 -}
 rowKeys : Ctx row msg -> RowInfo msg -> Decoder ( msg, Bool )
 rowKeys ctx info =
+    Composition.unlessComposing
+        (rowKeysUnguarded ctx info)
+
+
+rowKeysUnguarded : Ctx row msg -> RowInfo msg -> Decoder ( msg, Bool )
+rowKeysUnguarded ctx info =
     Decode.map5 (\key targetId command alt shift -> { key = key, targetId = targetId, command = command, alt = alt, shift = shift })
         (Decode.field "key" Decode.string)
         (Decode.oneOf [ Decode.at [ "target", "id" ] Decode.string, Decode.succeed "" ])

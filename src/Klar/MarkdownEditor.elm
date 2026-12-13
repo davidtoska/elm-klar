@@ -1047,9 +1047,7 @@ shortcutDecoder toMsg placeholders canUndo canRedo =
         (Decode.field "altKey" Decode.bool)
         |> Decode.andThen
             (\event ->
-                Decode.map2 (||)
-                    (Decode.oneOf [ Decode.field "isComposing" Decode.bool, Decode.succeed False ])
-                    (Decode.oneOf [ Decode.field "keyCode" Decode.int |> Decode.map ((==) 229), Decode.succeed False ])
+                Internal.composing
                     |> Decode.andThen
                         (\composing ->
                             if composing || not event.modifier || event.alt then

@@ -1180,7 +1180,7 @@ every other key (Tab above all) is left alone.
 -}
 activationKeyDecoder : msg -> Decoder ( msg, Bool )
 activationKeyDecoder msg =
-    Decode.field "key" Decode.string
+    Internal.keyOnly
         |> Decode.andThen
             (\key ->
                 if key == "Enter" || key == " " then
