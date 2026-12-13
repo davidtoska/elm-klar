@@ -50,6 +50,8 @@ texts loc =
     , low = pick "lavest" "low"
     , high = pick "høyest" "high"
     , last = pick "siste" "last"
+    , from_ = pick "fra" "from"
+    , to_ = pick "til" "to"
     , noValue = pick "Ingen verdi" "No value"
     , keysHint = pick "Piltastene flytter, Enter velger" "Arrow keys move, Enter selects"
     }
@@ -96,6 +98,74 @@ gridSummaryLine config rowCount columnCount =
             , rows ++ ", " ++ columns
             ]
         )
+
+
+{-| One sentence of the trend note (see `Klar.Chart.Shared.trendNote`): a value
+and its category are written as `12 (Jan)`. `name` is the series name (left out
+when empty); `ends` gives the first and the last value of a series read in order
+(a line), `Nothing` for categories that are not a sequence; `low` and `high` are
+the extremes. A series with a single value is only that value.
+
+    "Revenue: from 12 (Jan) to 25 (Apr), low 9 (Mar), high 25 (Apr)."
+
+-}
+trendSentence :
+    Locale
+    ->
+        { name : String
+        , ends : Maybe { first : String, last : String }
+        , low : String
+        , high : String
+        , single : Bool
+        }
+    -> String
+trendSentence loc parts =
+    let
+        t =
+            texts loc
+
+        body =
+            if parts.single then
+                parts.low
+
+            else
+                String.join ", "
+                    (List.filterMap identity
+                        [ Maybe.map (\e -> t.from_ ++ " " ++ e.first ++ " " ++ t.to_ ++ " " ++ e.last) parts.ends
+                        , Just (t.low ++ " " ++ parts.low)
+                        , Just (t.high ++ " " ++ parts.high)
+                        ]
+                    )
+
+        sentence =
+            if parts.name == "" then
+                capitalize body
+
+            else
+                parts.name ++ ": " ++ body
+    in
+    sentence ++ "."
+
+
+{-| A value with the category it belongs to, as the trend note writes it.
+-}
+valueIn : String -> String -> String
+valueIn value category =
+    if category == "" then
+        value
+
+    else
+        value ++ " (" ++ category ++ ")"
+
+
+capitalize : String -> String
+capitalize text =
+    case String.uncons text of
+        Just ( c, rest ) ->
+            String.cons (Char.toUpper c) rest
+
+        Nothing ->
+            text
 
 
 summaryLine : Config msg -> String -> Int -> Int -> String

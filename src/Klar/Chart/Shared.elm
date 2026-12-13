@@ -378,6 +378,20 @@ dataTable config headers rows =
         ]
 
 
+{-| What the numbers do, in words: a visually hidden paragraph between the plot and
+the data table, so a screen reader hears the shape of the data (where each series
+starts and ends, its lowest and highest value) before it walks the table row by row.
+Nothing when there are no sentences.
+-}
+trendNote : List String -> Html msg
+trendNote sentences =
+    if List.isEmpty sentences then
+        Html.text ""
+
+    else
+        Html.p [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (String.join " " sentences) ]
+
+
 {-| The plot with its axes. It is a picture (`role="img"`) unless it holds something
 to reach: keys (`Klar.Chart.Keys`, two categories or more) or buttons (`onSelect`).
 Then it is a group, so that they are reachable.

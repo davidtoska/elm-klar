@@ -7,7 +7,7 @@ import Array exposing (Array)
 import Klar.Chart.Colors exposing (colorClass, toneClass, toneClassFor)
 import Klar.Chart.Data exposing (byCategory, byDate, dashed, noData, segment, segmentSlot, segmentTone, series, seriesMaybe, withSlot, withTone)
 import Klar.Chart.Numbers exposing (compact, dropTrailingZeros, firstJust, formatLabel, formatTick, formatValue, isWhole, missingOr, num, pct, percentText, roundTo, sanitize, smartFormat, stepDecimals, tickGutter, trimFraction)
-import Klar.Chart.Texts exposing (summaryLine, texts)
+import Klar.Chart.Texts exposing (summaryLine, texts, trendSentence, valueIn)
 import Klar.Chart.TimeAxis as TimeAxis
 import Klar.Chart.Types exposing (Attribute(..), Axis, Config, Data(..), LegendItem, PSeries, Piece, Prepared, Segment(..), Series(..), Slice, State(..), Texts)
 import Klar.Format as Format
@@ -444,3 +444,64 @@ timeBridges placed values =
                     _ ->
                         Nothing
             )
+
+
+{-| The trend note of a line or bar chart (see `Klar.Chart.Shared.trendNote`): a
+sentence per series, for the first eight series (the data table has the rest).
+`withEnds` adds where each series starts and ends, for categories read in order.
+-}
+seriesTrends : Config msg -> Bool -> Prepared -> List String
+seriesTrends config withEnds prepared =
+    List.filterMap (trendOf config withEnds (formatValue config) prepared) (List.take 8 prepared.series)
+
+
+{-| The trend note's sentence for one series: its lowest and its highest value with
+their categories, and with `withEnds` its first and its last value. The first of
+equal values wins. Nothing for a series with no values.
+-}
+trendOf : Config msg -> Bool -> (Float -> String) -> Prepared -> PSeries -> Maybe String
+trendOf config withEnds format prepared s =
+    let
+        known =
+            List.range 0 (prepared.n - 1)
+                |> List.filterMap (\i -> Maybe.map (\v -> ( i, v )) (valueAt i s))
+
+        extreme better =
+            List.foldl
+                (\( i, v ) found ->
+                    case found of
+                        Just ( _, best ) ->
+                            if better v best then
+                                Just ( i, v )
+
+                            else
+                                found
+
+                        Nothing ->
+                            Just ( i, v )
+                )
+                Nothing
+                known
+
+        written ( i, v ) =
+            valueIn (format v) (categoryAt prepared i)
+    in
+    case ( ( List.head known, List.head (List.reverse known) ), ( extreme (<), extreme (>) ) ) of
+        ( ( Just first, Just last ), ( Just low, Just high ) ) ->
+            Just
+                (trendSentence config.locale
+                    { name = s.name
+                    , ends =
+                        if withEnds then
+                            Just { first = written first, last = written last }
+
+                        else
+                            Nothing
+                    , low = written low
+                    , high = written high
+                    , single = List.length known == 1
+                    }
+                )
+
+        _ ->
+            Nothing

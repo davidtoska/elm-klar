@@ -1,4 +1,4 @@
-module Klar.Chart.Heatmap exposing (cellsInside, gridRange, heatmap, heatmapBody, stepOf)
+module Klar.Chart.Heatmap exposing (cellsInside, gridRange, gridTrend, heatmap, heatmapBody, stepOf)
 
 {-| Heat map: a grid of rows and columns, each cell colored by its value.
 
@@ -14,8 +14,8 @@ import Klar.Chart.Config exposing (configure, heightOf)
 import Klar.Chart.Keys as Keys exposing (Keys)
 import Klar.Chart.Numbers exposing (formatLabel, formatValue, pct)
 import Klar.Chart.Preparation exposing (labelledIndexes)
-import Klar.Chart.Shared exposing (dataTable, header, plotFrame, shell, withState, xLabel)
-import Klar.Chart.Texts exposing (gridSummaryLine, texts)
+import Klar.Chart.Shared exposing (dataTable, header, plotFrame, shell, trendNote, withState, xLabel)
+import Klar.Chart.Texts exposing (gridSummaryLine, texts, trendSentence, valueIn)
 import Klar.Chart.Types exposing (Attribute, Config, Grid(..))
 import Klar.Internal as Internal
 
@@ -105,6 +105,59 @@ stepClass step =
 
         _ ->
             "klar-chart-h6"
+
+
+{-| The trend note of a heat map: its lowest and its highest cell, each with its
+row and column ("Low 2 (Tue · Morning), high 12 (Tue · Evening)."). The first of
+equal values, row by row, wins. Nothing for a grid without values.
+-}
+gridTrend : Config msg -> Grid -> Maybe String
+gridTrend config (Grid value) =
+    let
+        known =
+            List.map2
+                (\rowName row ->
+                    List.map2 (\columnName entry -> Maybe.map (\v -> ( rowName ++ " · " ++ columnName, v )) entry) value.columns row
+                        |> List.filterMap identity
+                )
+                value.rows
+                value.cells
+                |> List.concat
+
+        extreme better =
+            List.foldl
+                (\( place, v ) found ->
+                    case found of
+                        Just ( _, best ) ->
+                            if better v best then
+                                Just ( place, v )
+
+                            else
+                                found
+
+                        Nothing ->
+                            Just ( place, v )
+                )
+                Nothing
+                known
+
+        written ( place, v ) =
+            valueIn (formatValue config v) place
+    in
+    case ( extreme (<), extreme (>) ) of
+        ( Just low, Just high ) ->
+            Just
+                (trendSentence config.locale
+                    { name = ""
+                    , ends = Nothing
+                    , low = written low
+                    , high = written high
+                    , single = List.length known == 1
+                    }
+                )
+
+        _ ->
+            Nothing
 
 
 heatmapBody : Config msg -> Grid -> Html msg
@@ -278,6 +331,7 @@ heatmapBody config (Grid value) =
             rowLabels
             columnLabels
         , legend
+        , trendNote (List.filterMap identity [ gridTrend config (Grid value) ])
         , dataTable config (t.row :: value.columns) rows
         ]
 

@@ -18,8 +18,8 @@ import Klar.Chart.Config exposing (configure, heightOf, selectable, showLegend)
 import Klar.Chart.Keys as Keys exposing (Keys)
 import Klar.Chart.Masks exposing (maskUrl, polylineShape)
 import Klar.Chart.Numbers exposing (formatTick, formatValue, num, pct)
-import Klar.Chart.Preparation exposing (categoryAt, hasAnyValue, labelledIndexes, prepare, runs, shortAt, valueAt)
-import Klar.Chart.Shared exposing (categoryElement, dataTable, gridLine, header, maskLayer, shell, withState, xLabel, yLabel)
+import Klar.Chart.Preparation exposing (categoryAt, hasAnyValue, labelledIndexes, prepare, runs, shortAt, trendOf, valueAt)
+import Klar.Chart.Shared exposing (categoryElement, dataTable, gridLine, header, maskLayer, shell, trendNote, withState, xLabel, yLabel)
 import Klar.Chart.Texts exposing (summaryLine, texts)
 import Klar.Chart.Types exposing (Attribute, Axis, Config, PSeries, Prepared, Series(..), SeriesKind(..))
 import Klar.Internal as Internal
@@ -283,6 +283,7 @@ comboBody config roles prepared =
 
           else
             Html.text ""
+        , trendNote (List.filterMap (\e -> trendOf config True (valueText e.role.secondary) prepared e.series) (List.take 8 entries))
         , dataTable config headers rows
         ]
 

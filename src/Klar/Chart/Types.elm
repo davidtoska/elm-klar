@@ -158,6 +158,8 @@ type alias Texts =
     , low : String
     , high : String
     , last : String
+    , from_ : String
+    , to_ : String
     , noValue : String
     , keysHint : String
     }
