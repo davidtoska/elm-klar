@@ -1495,7 +1495,7 @@ listView model =
         [ Table.rowId Ids.string .id
         , Table.rowLabel .title
         , Table.remote (Remote.map .rows model.page)
-        , Table.server { total = Remote.toMaybe model.page |> Maybe.map .total |> Maybe.withDefault 0 }
+        , Table.server { total = Just (Remote.toMaybe model.page |> Maybe.map .total |> Maybe.withDefault 0) }
         , Table.columns
             [ Table.text (Table.columnId "title") (t model "Record") .title [ Table.cell (\r -> Link.view [] (Link.internal (recordHref model r)) r.title), Table.minWidth 240, Table.wrap ]
             , Table.status (Table.columnId "status") (t model "State") (\r -> ( statusTone r.status, r.status )) []

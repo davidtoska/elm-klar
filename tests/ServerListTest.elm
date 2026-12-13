@@ -310,7 +310,7 @@ answerTests =
         [ test "the answer to the latest request is shown, with the total" <|
             \_ ->
                 Expect.equal ( Remote.toMaybe (ServerList.rows loaded), ServerList.total loaded )
-                    ( Just [ { id = "a", status = "open" } ], 40 )
+                    ( Just [ { id = "a", status = "open" } ], Just 40 )
         , test "an answer to an old request is dropped" <|
             \_ ->
                 let
@@ -328,7 +328,7 @@ answerTests =
                                     ServerList.update (ServerList.got old (Ok { rows = [], total = Just 1 })) second.state
                             in
                             Expect.all
-                                [ \_ -> Expect.equal (ServerList.total late.state) 40
+                                [ \_ -> Expect.equal (ServerList.total late.state) (Just 40)
                                 , \_ -> Expect.equal (Remote.isRefreshing (ServerList.rows late.state)) True
                                 , \_ -> Expect.equal late.requests []
                                 ]
@@ -352,7 +352,7 @@ answerTests =
                     )
                     (List.head first.requests)
                     (List.head second.requests)
-                    |> Expect.equal (Just 7)
+                    |> Expect.equal (Just (Just 7))
         , test "a failed answer keeps the rows on the screen as old data" <|
             \_ ->
                 let

@@ -1645,7 +1645,7 @@ tableTests =
             , test "in client mode there is no pagination" <|
                 \_ -> noneInTable [ Selector.tag "nav" ] (table [ Table.remote (failure Remote.network) ])
             , test "in server mode the pagination stays, so that another page can be tried" <|
-                \_ -> inTable [ Selector.tag "nav" ] [ attr "aria-label" "Pages of Orders" ] (table [ Table.server { total = 120 }, Table.remote (failure Remote.network) ])
+                \_ -> inTable [ Selector.tag "nav" ] [ attr "aria-label" "Pages of Orders" ] (table [ Table.server { total = Just 120 }, Table.remote (failure Remote.network) ])
             , test "everything that is named exists" <|
                 \_ -> expectWellWired (table [ Table.remote (failure Remote.network), withRetry ])
             ]

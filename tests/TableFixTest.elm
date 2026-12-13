@@ -717,7 +717,7 @@ resetButtonTests =
                 \_ ->
                     let
                         server =
-                            [ Table.server { total = 0 }, Table.remote (Loaded []), Table.onResetFilters FiltersReset ]
+                            [ Table.server { total = Just 0 }, Table.remote (Loaded []), Table.onResetFilters FiltersReset ]
                     in
                     afterClicking server (Table.setSearch "zzz" start) (buttonSaying "Clear search and filters")
                         |> expectCleared { search = "", filters = [] }
@@ -890,7 +890,7 @@ choiceListTests =
             \_ ->
                 let
                     server =
-                        [ Table.server { total = 40 }, Table.remote (Loaded (List.take 2 orders)) ]
+                        [ Table.server { total = Just 40 }, Table.remote (Loaded (List.take 2 orders)) ]
                 in
                 popover server start
                     |> expectOk (expectOptions [ ( "Bergen", Nothing ), ( "Oslo", Nothing ) ])
@@ -902,7 +902,7 @@ choiceListTests =
             \_ ->
                 let
                     server =
-                        [ Table.server { total = 40 }
+                        [ Table.server { total = Just 40 }
                         , Table.remote (Loaded (List.take 2 orders))
                         , filterOptionsOf [ "Oslo", "Trondheim" ]
                         ]
@@ -955,7 +955,7 @@ pageTests =
             \_ ->
                 let
                     server =
-                        [ Table.server { total = 4 }, Table.remote (Loaded (List.take 1 orders)) ]
+                        [ Table.server { total = Just 4 }, Table.remote (Loaded (List.take 1 orders)) ]
                 in
                 Expect.all
                     [ \_ -> currentPage server |> Query.has [ Selector.attribute (Attr.attribute "aria-label" "Page 2") ]

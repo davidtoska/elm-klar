@@ -124,6 +124,33 @@ selectionTotal ctx =
             max 0 (ctx.data.total - Set.size except)
 
 
+{-| Whether `selectionTotal` is a real count. After "select all matching" it is
+worked out from the total, and a server that did not count (`server { total =
+Nothing }`), or a block table still on its estimate, has only a guess: then the
+table says "all matching" with no number.
+-}
+selectionCounted : Ctx row msg -> Bool
+selectionCounted ctx =
+    case ctx.model.selection of
+        Picked _ ->
+            True
+
+        AllPicked _ ->
+            ctx.data.totalKnown
+
+
+{-| "3 selected", or "All matching selected" when the count is not known.
+-}
+selectionText : Ctx row msg -> String
+selectionText ctx =
+    case ( ctx.model.selection, selectionCounted ctx ) of
+        ( AllPicked except, False ) ->
+            ctx.t.selectedUncounted (Set.size except)
+
+        _ ->
+            ctx.t.selected (selectionTotal ctx)
+
+
 {-| A client-mode table that scrolls: there are no pages, so the checkbox in
 the header and the bulk bar speak of all the matching rows.
 -}

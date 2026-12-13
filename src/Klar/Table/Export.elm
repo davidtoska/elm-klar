@@ -18,7 +18,7 @@ import Klar.Table.DomIds exposing (popupDomId, triggerDomId)
 import Klar.Table.Popup exposing (viewPopup)
 import Klar.Table.Processing exposing (sortRows)
 import Klar.Table.Rows exposing (sourceList)
-import Klar.Table.Selection exposing (isPicked, selectionTotal)
+import Klar.Table.Selection exposing (isPicked, selectionCounted, selectionTotal)
 import Klar.Table.Types exposing (Ctx, DataStatus(..), Msg(..), Popup(..))
 
 
@@ -160,7 +160,14 @@ exportOptions ctx popup filename =
         (List.indexedMap (\index ( title, suffix, choice ) -> option index title suffix choice) choices)
     , Internal.viewIf (ctx.hasSelect && offPage > 0)
         (Html.p [ Internal.cls [ "klar-table__popover-note" ] ]
-            [ Html.text (ctx.t.selectionOffPage offPage (selectionTotal ctx)) ]
+            [ Html.text
+                (if selectionCounted ctx then
+                    ctx.t.selectionOffPage offPage (selectionTotal ctx)
+
+                 else
+                    ctx.t.selectionOffPageUncounted
+                )
+            ]
         )
     , Html.p [ Internal.cls [ "klar-table__popover-note", "klar-table__popover-note--foot" ] ]
         [ Html.text (ctx.t.exportNote (List.length exported) separator) ]

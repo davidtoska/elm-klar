@@ -70,16 +70,19 @@ processRemote config model allColumns visible nothing =
     case config.rows of
         Remote.Loaded source ->
             case config.server of
-                Just total ->
+                Just given ->
                     let
-                        ( current, count, offset ) =
-                            pageWindow config model total
-
                         allRows =
                             sourceList source
 
                         rowTotal =
                             List.length allRows
+
+                        ( total, known ) =
+                            serverTotal config model given rowTotal
+
+                        ( current, count, offset ) =
+                            pageWindow config model total
 
                         shown =
                             if config.virtual then
@@ -114,7 +117,7 @@ processRemote config model allColumns visible nothing =
                     , pageStartOf = \_ -> 0
                     , allRows = total
                     , blockSlot = Nothing
-                    , totalKnown = True
+                    , totalKnown = known
                     , visual = Array.empty
                     , groupRows = \_ -> []
                     , openRows = \_ -> []
@@ -129,6 +132,38 @@ processRemote config model allColumns visible nothing =
 
         _ ->
             nothing
+
+
+{-| The total of a server table and whether it is exact. A server that did not
+count (`server { total = Nothing }`) leaves the table to count the rows up to its
+page: a page shorter than the page size is the last one (exact), a full page has at
+least one row after it (a lower bound, so that the next page can be reached).
+While the next page loads (`refreshing`), the count is never exact. The same rule,
+on the request's offset, is `counted` in `Klar.ServerList`: keep the two alike.
+-}
+serverTotal : Config row msg -> Model -> Int -> Int -> ( Int, Bool )
+serverTotal config model given rowTotal =
+    if config.serverCounted then
+        ( given, True )
+
+    else if config.paged then
+        let
+            size =
+                max 1 model.pageSize
+
+            before =
+                (max 1 model.page - 1) * size
+        in
+        if config.refreshing || rowTotal >= size then
+            -- while a page loads, the rows are still those of the page before it
+            -- (`model.page` is already the new one): never say an exact count from them
+            ( before + rowTotal + 1, False )
+
+        else
+            ( before + rowTotal, True )
+
+    else
+        ( rowTotal, True )
 
 
 {-| A server table that scrolls over blocks (`Config.blocks`): room for the rows

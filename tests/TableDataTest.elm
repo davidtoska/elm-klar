@@ -557,7 +557,7 @@ outsideFilterTests =
         , test "with an outside filter active, a table without rows says 'No matches': the filter may be why" <|
             \_ -> element [ Table.remote (Loaded []), Table.activeExternalFilters 1 ] [ Selector.class "klar-state" ] [ Selector.text "No matches" ] start
         , test "rowFilter is left alone in server mode, where the backend filters" <|
-            \_ -> shows [ 2001, 2002 ] [ Table.rowFilter (always False), Table.server { total = 2 }, Table.remote (Loaded (List.take 2 Orders.curated)) ] start
+            \_ -> shows [ 2001, 2002 ] [ Table.rowFilter (always False), Table.server { total = Just 2 }, Table.remote (Loaded (List.take 2 Orders.curated)) ] start
         ]
 
 
@@ -614,7 +614,7 @@ footerTests =
                     [ Selector.text "2 orders" ]
                     (Table.setSearch "acme" start)
         , test "in server mode the footer covers the current page" <|
-            \_ -> footerCell 3 [ Table.server { total = 120 }, Table.remote (Loaded (List.take 2 Orders.curated)) ] [ Selector.text "15" ] start
+            \_ -> footerCell 3 [ Table.server { total = Just 120 }, Table.remote (Loaded (List.take 2 Orders.curated)) ] [ Selector.text "15" ] start
         ]
 
 
@@ -669,16 +669,16 @@ serverModeTests : Test
 serverModeTests =
     let
         server =
-            [ Table.server { total = 120 }, Table.remote (Loaded (generated 25)) ]
+            [ Table.server { total = Just 120 }, Table.remote (Loaded (generated 25)) ]
 
         refreshingServer =
-            [ Table.server { total = 120 }, Table.remote (Remote.refresh (Loaded (generated 25))) ]
+            [ Table.server { total = Just 120 }, Table.remote (Remote.refresh (Loaded (generated 25))) ]
 
         page =
             List.range 3001 3025
 
         empty =
-            [ Table.server { total = 120 }, Table.remote (Loaded []) ]
+            [ Table.server { total = Just 120 }, Table.remote (Loaded []) ]
     in
     describe "server mode"
         [ test "shows the rows it is given, as they are" <|
@@ -704,7 +704,7 @@ serverModeTests =
         , test "the pagination has a button for each of the five pages" <|
             \_ -> element server (ariaLabelled "Page 5") [] start
         , test "a negative total counts as no rows" <|
-            \_ -> element [ Table.server { total = -4 }, Table.remote (Loaded []) ] [ Selector.class "klar-state" ] [ Selector.text "No data" ] start
+            \_ -> element [ Table.server { total = Just -4 }, Table.remote (Loaded []) ] [ Selector.class "klar-state" ] [ Selector.text "No data" ] start
         , test "no rows but a total says that this page is empty" <|
             \_ -> element empty [ Selector.class "klar-state" ] [ Selector.text "This page is empty" ] start
         , test "and offers the first page" <|
@@ -720,6 +720,60 @@ serverModeTests =
                     ]
         , test "while the first rows are loading the pagination is not there for a table that does not know its total" <|
             \_ -> noElement [ Table.remote Loading ] [ Selector.class "klar-pagination" ] start
+        , uncountedTests
+        ]
+
+
+{-| `Table.server { total = Nothing }`: a server that does not count.
+-}
+uncountedTests : Test
+uncountedTests =
+    let
+        uncounted rows =
+            [ Table.server { total = Nothing }, Table.remote rows ]
+
+        fullPage =
+            uncounted (Loaded (generated 25))
+
+        shortPage =
+            uncounted (Loaded (generated 7))
+
+        summary =
+            [ Selector.class "klar-pagination__summary" ]
+    in
+    describe "a server that does not count"
+        [ test "a full page says 'of more than', never a made-up count" <|
+            \_ ->
+                allOf
+                    [ element fullPage summary [ Selector.text "1–25 of more than 25" ] start
+                    , noElement fullPage [ Selector.containing [ Selector.text "of 26" ] ] start
+                    ]
+        , test "after a full page the next page can be reached" <|
+            \_ -> element fullPage (ariaLabelled "Page 2") [] start
+        , test "screen readers hear the same words as the pager" <|
+            \_ -> root fullPage [ Selector.text "Showing 1–25 of more than 25 rows." ] start
+        , test "a short page is the last one: its count is exact" <|
+            \_ ->
+                allOf
+                    [ element shortPage summary [ Selector.text "51–57 of 57" ] (Table.setPage 3 start)
+                    , noElement shortPage [ Selector.containing [ Selector.text "more than" ] ] (Table.setPage 3 start)
+                    , element shortPage (ariaLabelled "Next page") [ ariaAttribute "aria-disabled" "true" ] (Table.setPage 3 start)
+                    ]
+        , test "an empty first page has no data" <|
+            \_ -> element (uncounted (Loaded [])) [ Selector.class "klar-state" ] [ Selector.text "No data" ] start
+        , test "an empty later page says that this page is empty" <|
+            \_ -> element (uncounted (Loaded [])) [ Selector.class "klar-state" ] [ Selector.text "This page is empty" ] (Table.setPage 3 start)
+        , test "while a page loads over the rows of the page before, the count is never said as exact" <|
+            \_ ->
+                -- page 3 had 7 rows (the end); the user went back to page 2, still loading
+                let
+                    loading =
+                        uncounted (Remote.refresh (Loaded (generated 7)))
+                in
+                allOf
+                    [ noElement loading [ Selector.containing [ Selector.text "of 32" ] ] (Table.setPage 2 start)
+                    , element loading summary [ Selector.text "more than" ] (Table.setPage 2 start)
+                    ]
         ]
 
 
@@ -916,7 +970,7 @@ exportTests =
             \_ ->
                 let
                     attributes =
-                        Table.server { total = 120 } :: Table.remote (Loaded (generated 25)) :: exporting
+                        Table.server { total = Just 120 } :: Table.remote (Loaded (generated 25)) :: exporting
                 in
                 open attributes start
                     |> expectOk (\s -> option 0 attributes [ Selector.text "This page", Selector.text "25 rows" ] s)
@@ -924,7 +978,7 @@ exportTests =
             \_ ->
                 let
                     attributes =
-                        Table.server { total = 500 } :: Table.virtual :: Table.remote (Loaded (generated 200)) :: exporting
+                        Table.server { total = Just 500 } :: Table.virtual :: Table.remote (Loaded (generated 200)) :: exporting
                 in
                 open attributes (Table.setPageSize 200 start)
                     |> expectOk (\s -> option 0 attributes [ Selector.text "This page", Selector.text "200 rows" ] s)
@@ -932,7 +986,7 @@ exportTests =
             \_ ->
                 let
                     attributes =
-                        Table.server { total = 500 } :: Table.virtual :: Table.selectable :: Table.remote (Loaded (generated 200)) :: exporting
+                        Table.server { total = Just 500 } :: Table.virtual :: Table.selectable :: Table.remote (Loaded (generated 200)) :: exporting
                 in
                 open attributes (Table.setPageSize 200 start |> Table.select Ids.strings [ "ORD-3001", "ORD-3190" ])
                     |> expectOk (\s -> option 0 attributes [ Selector.text "Selected rows", Selector.text "2 rows" ] s)
@@ -947,7 +1001,7 @@ exportTests =
             \_ ->
                 let
                     attributes =
-                        Table.server { total = 120 } :: Table.selectable :: Table.remote (Loaded (generated 25)) :: exporting
+                        Table.server { total = Just 120 } :: Table.selectable :: Table.remote (Loaded (generated 25)) :: exporting
 
                     selected =
                         Table.select Ids.strings [ "ORD-3001", "ORD-9999" ] start

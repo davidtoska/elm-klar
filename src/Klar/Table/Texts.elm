@@ -44,17 +44,21 @@ type alias Texts =
     , exportAll : String
     , exportSelected : String
     , selectionOffPage : Int -> Int -> String
+    , selectionOffPageUncounted : String
     , exportPage : String
     , exportNote : Int -> Char -> String
     , fileSelected : String
     , filePage : Int -> String
     , rowCount : Int -> String
     , selected : Int -> String
+    , selectedUncounted : Int -> String
     , noneSelected : String
     , cancel : String
     , allOnPage : Int -> String
     , selectAllMatching : Int -> String
+    , selectAllMatchingUncounted : String
     , allMatching : Int -> String
+    , allMatchingUncounted : String
     , hiddenSelected : Int -> String
     , selectedElsewhere : Int -> String
     , selectPage : String
@@ -90,6 +94,8 @@ type alias Texts =
     , summary : Int -> Int -> Int -> String
     , noRows : String
     , summaryAtLeast : Int -> Int -> Int -> String
+    , rangeMoreThan : Int -> Int -> String
+    , summaryMoreThan : Int -> Int -> String
     , blockFailed : Int -> Int -> String
     , tryAgain : String
     , sortedBy : String -> Bool -> String
@@ -161,6 +167,7 @@ texts loc =
             , exportAll = "Alle treff"
             , exportSelected = "Valgte rader"
             , selectionOffPage = \off total -> n off ++ " av " ++ n total ++ " valgte rader er på andre sider. Bare denne siden kan eksporteres her."
+            , selectionOffPageUncounted = "Noen valgte rader er på andre sider. Bare denne siden kan eksporteres her."
             , exportPage = "Denne siden"
             , exportNote =
                 \count separator ->
@@ -193,11 +200,20 @@ texts loc =
                                 " rader"
                            )
             , selected = \count -> n count ++ " valgt"
+            , selectedUncounted =
+                \except ->
+                    if except == 0 then
+                        "Alle treff valgt"
+
+                    else
+                        "Alle treff valgt unntatt " ++ n except
             , noneSelected = "Ingen rader valgt"
             , cancel = "Avbryt"
             , allOnPage = \count -> "Alle " ++ n count ++ " på denne siden er valgt."
             , selectAllMatching = \count -> "Velg alle " ++ n count ++ " treff"
+            , selectAllMatchingUncounted = "Velg alle treff"
             , allMatching = \count -> "Alle " ++ n count ++ " treff er valgt."
+            , allMatchingUncounted = "Alle treff er valgt."
             , hiddenSelected =
                 \count ->
                     if count == 1 then
@@ -264,6 +280,8 @@ texts loc =
             , summary = \first last count -> "Viser " ++ n first ++ "–" ++ n last ++ " av " ++ n count ++ " rader."
             , noRows = "Ingen rader."
             , summaryAtLeast = \first last count -> "Viser " ++ n first ++ "–" ++ n last ++ " av minst " ++ n count ++ " rader."
+            , rangeMoreThan = \first last -> n first ++ "–" ++ n last ++ " av flere enn " ++ n last
+            , summaryMoreThan = \first last -> "Viser " ++ n first ++ "–" ++ n last ++ " av flere enn " ++ n last ++ " rader."
             , blockFailed = \first last -> "Radene " ++ n first ++ "–" ++ n last ++ " kunne ikke lastes."
             , tryAgain = "Prøv igjen"
             , sortedBy =
@@ -324,6 +342,7 @@ texts loc =
             , exportAll = "All matching"
             , exportSelected = "Selected rows"
             , selectionOffPage = \off total -> n off ++ " of " ++ n total ++ " selected rows are on other pages. Only this page can be exported here."
+            , selectionOffPageUncounted = "Some selected rows are on other pages. Only this page can be exported here."
             , exportPage = "This page"
             , exportNote =
                 \count separator ->
@@ -356,11 +375,20 @@ texts loc =
                                 " rows"
                            )
             , selected = \count -> n count ++ " selected"
+            , selectedUncounted =
+                \except ->
+                    if except == 0 then
+                        "All matching selected"
+
+                    else
+                        "All matching selected except " ++ n except
             , noneSelected = "No rows selected"
             , cancel = "Cancel"
             , allOnPage = \count -> "All " ++ n count ++ " on this page are selected."
             , selectAllMatching = \count -> "Select all " ++ n count ++ " matching"
+            , selectAllMatchingUncounted = "Select all matching"
             , allMatching = \count -> "All " ++ n count ++ " matching rows are selected."
+            , allMatchingUncounted = "All matching rows are selected."
             , hiddenSelected =
                 \count ->
                     if count == 1 then
@@ -427,6 +455,8 @@ texts loc =
             , summary = \first last count -> "Showing " ++ n first ++ "–" ++ n last ++ " of " ++ n count ++ " rows."
             , noRows = "No rows."
             , summaryAtLeast = \first last count -> "Showing " ++ n first ++ "–" ++ n last ++ " of at least " ++ n count ++ " rows."
+            , rangeMoreThan = \first last -> n first ++ "–" ++ n last ++ " of more than " ++ n last
+            , summaryMoreThan = \first last -> "Showing " ++ n first ++ "–" ++ n last ++ " of more than " ++ n last ++ " rows."
             , blockFailed = \first last -> "Rows " ++ n first ++ "–" ++ n last ++ " could not be loaded."
             , tryAgain = "Try again"
             , sortedBy =

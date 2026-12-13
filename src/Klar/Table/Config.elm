@@ -25,6 +25,7 @@ configure attributes =
         , rowId = Nothing
         , rowLabel = Nothing
         , server = Nothing
+        , serverCounted = True
         , label = Nothing
         , locale = Locale.default
         , settings = Settings.default
@@ -122,9 +123,15 @@ rowLabel toLabel =
     Attribute (\config -> { config | rowLabel = Just toLabel })
 
 
-server : { total : Int } -> Attribute id row msg
+server : { total : Maybe Int } -> Attribute id row msg
 server options =
-    Attribute (\config -> { config | server = Just (max 0 options.total) })
+    Attribute
+        (\config ->
+            { config
+                | server = Just (max 0 (Maybe.withDefault 0 options.total))
+                , serverCounted = options.total /= Nothing
+            }
+        )
 
 
 ariaLabel : String -> Attribute id row msg

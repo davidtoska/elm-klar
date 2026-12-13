@@ -1985,7 +1985,7 @@ serverSection playground locale server =
                     (Options.klarTable playground
                         (List.concat
                             [ Config.keep playground "Table" "columns" (Table.columns serverColumns)
-                            , Config.keep playground "Table" "server" (Table.server { total = server.total })
+                            , Config.keep playground "Table" "server" (Table.server { total = Just server.total })
                             , Config.keep playground "Table" "remote" (Table.remote (Config.remote playground "Table" "remote" (whileRefreshing server.refreshing server.rows)))
                             , Config.keep playground "Table" "rowId" (Table.rowId orderRows .id)
                             , Config.keep playground "Table" "rowLabel" (Table.rowLabel orderLabel)
@@ -2038,7 +2038,7 @@ TableMsg m ->
 -- view
 Table.view TableMsg
     [ Table.columns columns -- give filterOptions in server mode
-    , Table.server { total = model.total }
+    , Table.server { total = model.total } -- Maybe Int: Just n when the server counts, Nothing when it does not
     , Table.remote model.page -- Remote (List Order): only this page; Remote.refresh keeps the old rows, dimmed
     , Table.onRetry Retry
     , Table.searchable

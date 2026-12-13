@@ -11,6 +11,7 @@ page mode's `offset` and `limit` are here too.
 
 import Expect exposing (Expectation)
 import Html exposing (Html)
+import Html.Attributes
 import Json.Encode as Json
 import Klar.FilterBar as FilterBar
 import Klar.Ids as Ids
@@ -194,7 +195,7 @@ suite =
             [ test "a block that came gives the rows and the total" <|
                 \_ ->
                     Expect.equal ( ServerList.total loaded, Maybe.map List.length (Remote.toMaybe (ServerList.rows loaded)) )
-                        ( 1000000, Just 100 )
+                        ( Just 1000000, Just 100 )
             , test "a short block from a server that does not count says the total" <|
                 \_ ->
                     started
@@ -202,7 +203,7 @@ suite =
                             (\request ->
                                 (answer request (Ok { rows = List.take 37 (rowsFor request), total = Nothing }) started.state).state
                                     |> ServerList.total
-                                    |> Expect.equal 37
+                                    |> Expect.equal (Just 37)
                             )
             , test "a full block from a server that does not count leaves the total unknown" <|
                 \_ ->
@@ -211,7 +212,7 @@ suite =
                             (\request ->
                                 (answer request (Ok { rows = rowsFor request, total = Nothing }) started.state).state
                                     |> ServerList.total
-                                    |> Expect.equal 0
+                                    |> Expect.equal Nothing
                             )
             , test "an answer asked before a refresh is dropped" <|
                 \_ ->
@@ -226,7 +227,7 @@ suite =
                                         answer old (full old) again.state
                                 in
                                 Expect.all
-                                    [ \_ -> Expect.equal (ServerList.total late.state) 0
+                                    [ \_ -> Expect.equal (ServerList.total late.state) Nothing
                                     , \_ -> Expect.equal (Remote.toMaybe (ServerList.rows late.state)) Nothing
                                     , \_ -> Expect.equal late.requests []
                                     , \_ -> Expect.notEqual again.requests []
@@ -240,7 +241,7 @@ suite =
                             (\request ->
                                 (answer request (full request) (ServerList.refresh started.state).state).state
                                     |> ServerList.total
-                                    |> Expect.equal 1000000
+                                    |> Expect.equal (Just 1000000)
                             )
             , test "every request has a ticket of its own" <|
                 \_ ->
@@ -255,7 +256,7 @@ suite =
                             (\request ->
                                 (answer request (Ok { rows = rowsFor request, total = Just 5000 }) started.state).state
                                     |> (\state -> ( ServerList.total state, Maybe.map List.length (Remote.toMaybe (ServerList.rows state)) ))
-                                    |> Expect.equal ( 5000, Just 100 )
+                                    |> Expect.equal ( Just 5000, Just 100 )
                             )
             , test "the same answer to a list with pages is its page" <|
                 \_ ->
@@ -268,9 +269,9 @@ suite =
                             (\request ->
                                 (answer request (full request) paged.state).state
                                     |> ServerList.total
-                                    |> Expect.equal 1000000
+                                    |> Expect.equal (Just 1000000)
                             )
-            , test "a full page without a total in a list with pages leaves room for the next page" <|
+            , test "a full page without a total in a list with pages makes up no count, and the next page can be reached" <|
                 \_ ->
                     let
                         paged =
@@ -279,9 +280,182 @@ suite =
                     paged
                         |> first
                             (\request ->
-                                (answer request (Ok { rows = rowsFor request, total = Nothing }) paged.state).state
-                                    |> ServerList.total
-                                    |> Expect.equal (request.limit + 1)
+                                let
+                                    state =
+                                        (answer request (Ok { rows = rowsFor request, total = Nothing }) paged.state).state
+
+                                    bar =
+                                        ServerList.viewFilterBar identity [ FilterBar.fields fields ] state |> Query.fromHtml
+
+                                    html =
+                                        everything state |> Query.fromHtml
+                                in
+                                Expect.all
+                                    [ \_ -> ServerList.total state |> Expect.equal Nothing
+                                    , \_ -> html |> Query.has [ Selector.text "1–25 of more than 25" ]
+                                    , \_ -> html |> Query.hasNot [ Selector.text "of 26" ]
+                                    , \_ -> bar |> Query.hasNot [ Selector.text "26" ]
+                                    , \_ -> bar |> Query.hasNot [ Selector.text "Counting" ]
+                                    , \_ -> html |> Query.has [ Selector.attribute (Html.Attributes.attribute "aria-label" "Page 2") ]
+                                    ]
+                                    ()
+                            )
+            , test "a short page without a total in a list with pages is the last one, and its count is known" <|
+                \_ ->
+                    let
+                        paged =
+                            ServerList.init "orders" []
+
+                        onPage3 =
+                            ServerList.mapTable (Table.setPage 3) paged.state
+                    in
+                    onPage3
+                        |> first
+                            (\request ->
+                                let
+                                    state =
+                                        (answer request (Ok { rows = List.take 7 (rowsFor request), total = Nothing }) onPage3.state).state
+                                in
+                                Expect.all
+                                    [ \_ -> ServerList.total state |> Expect.equal (Just (request.offset + 7))
+                                    , \_ -> ServerList.total state |> Expect.equal (Just 57)
+                                    , \_ -> ServerList.viewFilterBar identity [ FilterBar.fields fields ] state |> Query.fromHtml |> Query.has [ Selector.text "57" ]
+                                    , \_ -> everything state |> Query.fromHtml |> Query.hasNot [ Selector.text "more than" ]
+                                    ]
+                                    ()
+                            )
+            , test "without a total, a page past the end (rows ending at a full page) asks for the page before it" <|
+                \_ ->
+                    let
+                        paged =
+                            ServerList.init "orders" []
+
+                        onPage3 =
+                            ServerList.mapTable (Table.setPage 3) paged.state
+                    in
+                    onPage3
+                        |> first
+                            (\request ->
+                                let
+                                    bounced =
+                                        answer request (Ok { rows = [], total = Nothing }) onPage3.state
+                                in
+                                Expect.all
+                                    [ \_ -> List.map (\r -> ( r.offset, r.limit )) bounced.requests |> Expect.equal [ ( 25, 25 ) ]
+                                    , \_ -> ServerList.query bounced.state |> .page |> Expect.equal 2
+                                    , \_ -> ServerList.total bounced.state |> Expect.equal (Just 50)
+                                    ]
+                                    ()
+                            )
+            , test "without a total, the end learned from a page past it is kept when the page before it comes back full" <|
+                \_ ->
+                    let
+                        onPage3 =
+                            ServerList.mapTable (Table.setPage 3) (ServerList.init "orders" []).state
+                    in
+                    onPage3
+                        |> first
+                            (\request ->
+                                let
+                                    bounced =
+                                        answer request (Ok { rows = [], total = Nothing }) onPage3.state
+                                in
+                                bounced
+                                    |> first
+                                        (\again ->
+                                            let
+                                                state =
+                                                    (answer again (Ok { rows = rowsFor again, total = Nothing }) bounced.state).state
+
+                                                html =
+                                                    everything state |> Query.fromHtml
+                                            in
+                                            Expect.all
+                                                [ \_ -> ServerList.query state |> .page |> Expect.equal 2
+                                                , \_ -> ServerList.total state |> Expect.equal (Just 50)
+                                                , \_ -> html |> Query.hasNot [ Selector.text "more than" ]
+                                                , \_ -> html |> Query.has [ Selector.text "26–50 of 50" ]
+                                                , \_ ->
+                                                    html
+                                                        |> Query.find [ Selector.attribute (Html.Attributes.attribute "aria-label" "Next page") ]
+                                                        |> Query.has [ Selector.attribute (Html.Attributes.attribute "aria-disabled" "true") ]
+                                                ]
+                                                ()
+                                        )
+                            )
+            , test "without a total, a learned end is kept on the way back from a short last page" <|
+                \_ ->
+                    let
+                        onPage3 =
+                            ServerList.mapTable (Table.setPage 3) (ServerList.init "orders" []).state
+                    in
+                    onPage3
+                        |> first
+                            (\request ->
+                                let
+                                    short =
+                                        answer request (Ok { rows = List.take 7 (rowsFor request), total = Nothing }) onPage3.state
+
+                                    back =
+                                        ServerList.mapTable (Table.setPage 2) short.state
+                                in
+                                back
+                                    |> first
+                                        (\again ->
+                                            (answer again (Ok { rows = rowsFor again, total = Nothing }) back.state).state
+                                                |> ServerList.total
+                                                |> Expect.equal (Just 57)
+                                        )
+                            )
+            , test "without a total, a full page that goes past the learned end drops it" <|
+                \_ ->
+                    let
+                        onPage2 =
+                            ServerList.mapTable (Table.setPage 2) (ServerList.init "orders" []).state
+                    in
+                    onPage2
+                        |> first
+                            (\request ->
+                                let
+                                    -- page 2 is short: the end is 32
+                                    short =
+                                        answer request (Ok { rows = List.take 7 (rowsFor request), total = Nothing }) onPage2.state
+
+                                    -- rows were added: page 2 is now full, and goes past 32
+                                    reloaded =
+                                        ServerList.refresh short.state
+                                in
+                                reloaded
+                                    |> first
+                                        (\again ->
+                                            (answer again (Ok { rows = rowsFor again, total = Nothing }) reloaded.state).state
+                                                |> ServerList.total
+                                                |> Expect.equal Nothing
+                                        )
+                            )
+            , test "without a total, another search does not keep the end learned for the one before" <|
+                \_ ->
+                    let
+                        onPage3 =
+                            ServerList.mapTable (Table.setPage 3) (ServerList.init "orders" []).state
+                    in
+                    onPage3
+                        |> first
+                            (\request ->
+                                let
+                                    short =
+                                        answer request (Ok { rows = List.take 7 (rowsFor request), total = Nothing }) onPage3.state
+
+                                    searched =
+                                        ServerList.mapTable (Table.setSearch "created" >> Table.setPage 1) short.state
+                                in
+                                searched
+                                    |> first
+                                        (\again ->
+                                            (answer again (Ok { rows = rowsFor again, total = Nothing }) searched.state).state
+                                                |> ServerList.total
+                                                |> Expect.equal Nothing
+                                        )
                             )
             , test "a block's query says the block as a page, for a backend that pages" <|
                 \_ ->
@@ -331,7 +505,7 @@ suite =
                     Expect.all
                         [ \_ -> List.map .offset again.requests |> Expect.equal [ 0 ]
                         , \_ -> ServerList.rows again.state |> Remote.isRefreshing |> Expect.equal True
-                        , \_ -> ServerList.total again.state |> Expect.equal 1000000
+                        , \_ -> ServerList.total again.state |> Expect.equal (Just 1000000)
                         , \_ -> html |> Query.has [ Selector.text "e5" ]
                         , \_ -> html |> Query.has [ Selector.class "klar-table--refreshing" ]
                         , \_ -> html |> Query.findAll [ Selector.class "klar-table__row--skeleton" ] |> Query.count (Expect.equal 0)
@@ -484,7 +658,7 @@ suite =
                                 in
                                 (answer old (full old) ruled.state).state
                                     |> ServerList.total
-                                    |> Expect.equal 0
+                                    |> Expect.equal Nothing
                             )
             , test "a new sort starts over from the first block, with the sort" <|
                 \_ ->

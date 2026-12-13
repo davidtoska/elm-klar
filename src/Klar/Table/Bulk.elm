@@ -12,7 +12,7 @@ import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Table.DomIds exposing (bulkDomId)
 import Klar.Table.Export exposing (viewExportMenu)
-import Klar.Table.Selection exposing (everyRowCanBeSelected, isBlockTable, isPicked, selectableCount, selectableKeys, selectionTotal)
+import Klar.Table.Selection exposing (everyRowCanBeSelected, isBlockTable, isPicked, selectableCount, selectableKeys, selectionText)
 import Klar.Table.Types exposing (Ctx, Msg(..), Picked(..), Popup(..))
 import Set exposing (Set)
 
@@ -24,7 +24,12 @@ viewBulkBar ctx =
             ctx.t
 
         count =
-            selectionTotal ctx
+            selectionText ctx
+
+        -- a server that did not count (or a block table on its estimate) has only
+        -- a lower bound: "all matching" is then said with no number
+        matchingCounted =
+            clientMode || ctx.data.totalKnown
 
         allPageSelected =
             not (List.isEmpty ctx.pageKeys) && List.all (isPicked ctx.model.selection) ctx.pageKeys
@@ -97,7 +102,13 @@ viewBulkBar ctx =
 
         prompt =
             if allMatchingSelected && selectableTotal > List.length ctx.pageKeys then
-                note (t.allMatching selectableTotal)
+                note
+                    (if matchingCounted then
+                        t.allMatching selectableTotal
+
+                     else
+                        t.allMatchingUncounted
+                    )
                     :: (if hiddenCount > 0 then
                             [ hiddenNote ]
 
@@ -122,7 +133,12 @@ viewBulkBar ctx =
                       else
                         Button.onClick (ctx.toMsg AllMatchingPicked)
                     ]
-                    (t.selectAllMatching selectableTotal)
+                    (if matchingCounted then
+                        t.selectAllMatching selectableTotal
+
+                     else
+                        t.selectAllMatchingUncounted
+                    )
                 ]
 
             else if hiddenCount > 0 then
@@ -136,9 +152,9 @@ viewBulkBar ctx =
         , Attr.id (bulkDomId ctx.model.id)
         , Attr.tabindex -1
         , Attr.attribute "role" "region"
-        , Attr.attribute "aria-label" (t.selected count)
+        , Attr.attribute "aria-label" count
         ]
-        [ Html.span [ Internal.cls [ "klar-table__bulk-count", "klar-tabular" ] ] [ Html.text (t.selected count) ]
+        [ Html.span [ Internal.cls [ "klar-table__bulk-count", "klar-tabular" ] ] [ Html.text count ]
         , Html.div [ Internal.cls [ "klar-table__bulk-prompt" ] ] prompt
         , Html.div [ Internal.cls [ "klar-table__bulk-actions" ] ]
             ((case ctx.config.export of

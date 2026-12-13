@@ -4,7 +4,7 @@ import Klar.Table as Table
 
 
 attributes =
-    [ Table.server { total = 10 } ]
+    [ Table.server { total = Just 10 } ]
 
 
 selected ids state =

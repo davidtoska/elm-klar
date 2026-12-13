@@ -641,7 +641,7 @@ taskPage model data =
             [ Table.ariaLabel "Company work items"
             , Table.rowId Ids.string .id
             , Table.rowLabel .title
-            , Table.server { total = data.total }
+            , Table.server { total = Just data.total }
             , Table.remote (Remote.map .tasks model.data)
             , Table.onRetry Reload
             , Table.pageSizes [ 25 ]

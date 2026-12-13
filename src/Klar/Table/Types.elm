@@ -334,6 +334,10 @@ type alias Config row msg =
     , rowId : Maybe (row -> String)
     , rowLabel : Maybe (row -> String)
     , server : Maybe Int
+
+    -- False when the server did not count (`server { total = Nothing }`): the
+    -- table then counts the rows up to its page, and one more when the page is full
+    , serverCounted : Bool
     , label : Maybe String
     , locale : Locale
     , settings : Settings

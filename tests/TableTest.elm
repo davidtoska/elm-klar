@@ -30,6 +30,7 @@ suite =
         , selectionTests
         , ownIdTests
         , allMatchingTests
+        , uncountedAllMatchingTests
         , expandedColumnAndDensityStateTests
         , sortingByClickTests
         , pagingByClickTests
@@ -453,7 +454,7 @@ selectionTests =
 -}
 serverAttributes : List (Table.Attribute String Order Msg)
 serverAttributes =
-    [ Table.server { total = 120 }
+    [ Table.server { total = Just 120 }
     , Table.remote (Loaded (generated 25))
     , Table.selectable
     ]
@@ -479,6 +480,76 @@ selectionAfter : (Table.State String -> Table.State String) -> (Table.State Stri
 selectionAfter prepare change =
     selectAllMatching (prepare start)
         |> Result.map (change >> Table.selection Ids.strings)
+
+
+{-| A server that does not count: a full page of 25, so the table knows only that
+there are more than 25 rows. The bulk bar never shows the guessed 26.
+-}
+uncountedAllMatchingTests : Test
+uncountedAllMatchingTests =
+    let
+        uncounted =
+            [ Table.server { total = Nothing }
+            , Table.remote (Loaded (generated 25))
+            , Table.selectable
+            ]
+
+        pagePicked =
+            press uncounted (byId "orders-select-page") (checkedBox True) start
+
+        allPicked =
+            after
+                [ press uncounted (byId "orders-select-page") (checkedBox True)
+                , press uncounted [ Selector.class "klar-table__bulk-prompt", Selector.tag "button" ] Event.click
+                ]
+                start
+
+        bar state =
+            render uncounted state
+                |> Query.fromHtml
+                |> Query.find [ Selector.class "klar-table__bulk" ]
+    in
+    describe "'Select all matching' without a count (server { total = Nothing })"
+        [ test "the bar offers to select all matching rows, with no number" <|
+            \_ ->
+                pagePicked
+                    |> expectOk
+                        (\state ->
+                            Expect.all
+                                [ \b -> b |> Query.has [ Selector.text "Select all matching" ]
+                                , \b -> b |> Query.hasNot [ Selector.text "26" ]
+                                ]
+                                (bar state)
+                        )
+        , check "choosing it selects everything that matches" (Ok (AllMatching { except = [] })) (allPicked |> Result.map (Table.selection Ids.strings))
+        , test "after choosing it the bar says all matching rows are selected, with no number" <|
+            \_ ->
+                allPicked
+                    |> expectOk
+                        (\state ->
+                            Expect.all
+                                [ \b -> b |> Query.has [ Selector.text "All matching selected" ]
+                                , \b -> b |> Query.has [ Selector.text "All matching rows are selected." ]
+                                , \b -> b |> Query.hasNot [ Selector.text "26" ]
+                                ]
+                                (bar state)
+                        )
+        , test "and the screen reader status says it with no number either" <|
+            \_ ->
+                allPicked
+                    |> expectOk
+                        (\state ->
+                            render uncounted state
+                                |> Query.fromHtml
+                                |> Query.find (byId "orders-selection-status")
+                                |> Query.has [ Selector.text "All matching selected" ]
+                        )
+        , test "a row taken out is said as an exception, still with no total" <|
+            \_ ->
+                allPicked
+                    |> Result.map (Table.deselect Ids.strings [ "ORD-3001" ])
+                    |> expectOk (\state -> bar state |> Query.has [ Selector.text "All matching selected except 1" ])
+        ]
 
 
 allMatchingTests : Test
@@ -755,7 +826,7 @@ searchingByTypingTests =
             press (Table.searchable :: attributes) (byId "orders-search") (Event.input text)
 
         server =
-            [ Table.server { total = 120 }, Table.remote (Loaded (generated 25)) ]
+            [ Table.server { total = Just 120 }, Table.remote (Loaded (generated 25)) ]
     in
     describe "typing in the search box"
         [ check "in client mode the search takes effect at once" (Ok "ost") (after [ typeInSearch [] "ost" ] start |> Result.map Table.search)
@@ -825,7 +896,7 @@ filterPopupTests =
             [ Selector.attribute (Attr.attribute "role" "dialog") ]
 
         server =
-            [ Table.server { total = 120 }, Table.remote (Loaded (generated 25)) ]
+            [ Table.server { total = Just 120 }, Table.remote (Loaded (generated 25)) ]
     in
     describe "the filter popovers in the header"
         [ test "a click on the filter button opens a dialog named after the column" <|

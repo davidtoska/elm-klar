@@ -275,7 +275,7 @@ type Msg
     | ToastMsg Toast.Msg
     | EventsMsg (ServerList.Msg Event)
     | EventsFailingToggled Bool
-    | GotBlock ServerList.Request (Result Remote.Problem (ServerList.Answer Event))
+    | GotEvents ServerList.Request (Result Remote.Problem (ServerList.Answer Event))
     | ExportEvents
     | NoOp
 
@@ -406,7 +406,7 @@ update playground msg model =
         EventsFailingToggled on ->
             ( { model | eventsFailing = on }, Cmd.none )
 
-        GotBlock request result ->
+        GotEvents request result ->
             followEvents (ServerList.update (ServerList.got request result) model.events) model
 
         ExportEvents ->
@@ -456,7 +456,7 @@ answerBlock model request =
     Process.sleep 300
         |> Task.perform
             (\_ ->
-                GotBlock request
+                GotEvents request
                     (if model.eventsFailing then
                         Err (Remote.problem Remote.server)
 

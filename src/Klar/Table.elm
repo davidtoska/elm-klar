@@ -79,8 +79,8 @@ of them and the number of matches, and it only records what the user asked for. 
 with a filter bar or saved views is [Klar.ServerList](Klar-ServerList), which does every step
 below for you (see `apps/kitchen-sink/`). A server table on its own needs, in order:
 
-  - `Table.server { total = model.total }` and `Table.remote model.page` (a `Remote` of the
-    current page only);
+  - `Table.server { total = model.total }` (a `Maybe Int`: `Nothing` from a server that does
+    not count) and `Table.remote model.page` (a `Remote` of the current page only);
   - `Table.query` before and after `update`: when it differs, ask the server. The search
     box and the filter fields already wait 350 ms (`searchDebounce`); a sort click and a page change
     arrive at once, so **write no debounce of your own**. Give each request a ticket and drop an
@@ -105,7 +105,7 @@ The view with all of it, the comparison that decides whether to ask, and the bul
     type alias Order =
         { id : String, customer : String }
 
-    inbox : (Table.Msg -> msg) -> { retry : msg, open : Order -> msg, assign : msg } -> Int -> Remote (List Order) -> Table.State String -> Html msg
+    inbox : (Table.Msg -> msg) -> { retry : msg, open : Order -> msg, assign : msg } -> Maybe Int -> Remote (List Order) -> Table.State String -> Html msg
     inbox toMsg on total page state =
         Table.view toMsg
             [ Table.columns
@@ -910,9 +910,11 @@ selectedIds arg1 arg2 =
 
 
 {-| How many rows are selected. Pass the number of rows that match the current
-query (the `total` you give to `server`; with `serverScroll`, `blocksTotal`). It
+query (the `total` you give to `server` when the server counts; with `serverScroll`, `blocksTotal`). It
 is only used after "Select all N matching", where the count is that number minus
-the exceptions, so in client mode any number will do.
+the exceptions, so in client mode any number will do. Without a count (`server
+{ total = Nothing }`) there is no number after "Select all matching": the table
+says "All matching selected", and your bulk endpoint knows how many it acted on.
 -}
 selectedCount : Int -> State id -> Int
 selectedCount arg1 arg2 =
@@ -2021,8 +2023,25 @@ of rows that match the query. The table does not search, filter, sort or slice
 the rows itself; it shows the pagination for `total` and records what the user
 asks for, which you read with `query`. Without this attribute the table is in
 client mode.
+
+`total` is `Just n` from a server that counts and `Nothing` from one that does not.
+`Nothing` means the server does not count, not "not loaded yet"; while the first
+page loads either is fine. Without a count the table counts the rows up to its page:
+a page shorter than the page size is the last one, and after a full page the next
+one can be reached, with the range "1–50 of more than 50" (the same words for
+screen readers). While a page loads the count is not said as exact. After "Select
+all matching" the bulk bar says "All matching selected" with no number: the count
+comes from your bulk endpoint. With exactly a multiple of the page size, the next
+page is empty when opened: ask for the page before it again, **and from then on pass
+`Just` the count you learned** (while the query stays the same and no full page goes
+past it), or the next page is offered again. `ServerList` does this for you.
+
+    Table.server { total = Just 1240 }
+
+    Table.server { total = Nothing }
+
 -}
-server : { total : Int } -> Attribute id row msg
+server : { total : Maybe Int } -> Attribute id row msg
 server arg1 =
     fromCoreAttribute (Config.server arg1)
 
@@ -2329,7 +2348,8 @@ pageSizes arg1 =
 and last row shown and the number of matching rows in, the text out. Format the
 numbers with [Klar.Format](Klar-Format). It is also the range of a `virtual` table
 ("1 to 24 of 50,000"); the announcement for screen readers keeps its own words.
-Works the same in `ServerList.viewTable`.
+Works the same in `ServerList.viewTable`. Without a count (`server { total =
+Nothing }`) the table uses its own "of more than" words instead.
 
     Table.rangeText
         (\first last total ->

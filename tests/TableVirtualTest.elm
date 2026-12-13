@@ -252,7 +252,7 @@ serverMode : Test
 serverMode =
     let
         server =
-            [ Table.remote (Loaded (generated 200)), Table.server { total = 5000 }, Table.virtual ]
+            [ Table.remote (Loaded (generated 200)), Table.server { total = Just 5000 }, Table.virtual ]
     in
     describe "in server mode"
         [ test "the pagination stays, and only the rows in view of the page are drawn" <|

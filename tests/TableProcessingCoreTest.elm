@@ -19,7 +19,7 @@ suite =
                     Columns.int (ColumnId "number") "Number" identity []
 
                 config =
-                    Config.configure [ Config.columns [ Column column ], Config.remote (Remote.Loaded [ 9, 2 ]), Config.server { total = 100 } ]
+                    Config.configure [ Config.columns [ Column column ], Config.remote (Remote.Loaded [ 9, 2 ]), Config.server { total = Just 100 } ]
 
                 (State model) =
                     State.init "orders" |> State.setSort [ ( ColumnId "number", Ascending ) ] |> State.setSearch "no local match"

@@ -15,7 +15,7 @@ edit one query, and the glue that every such list needs, in one place.
 
 Use when: a screen is a table of rows that the server searches, filters, sorts and pages (or scrolls through), with a filter bar and saved views.
 Do not use when: you have all the rows (use `Klar.Table` in client mode) or only one of the parts (use `Klar.Table` with `server` or `serverScroll`).
-Quick path: `init`, `update`, `got`, `viewTable`, `viewFilterBar`, `viewSavedViews`; for millions of rows that scroll, `initScrolling` instead of `init` (the answer is `got` in both)
+Quick path: `init`, `update`, `got`, `viewTable`, `viewFilterBar`, `viewSavedViews`; for millions of rows that scroll, `initScrolling` in place of init (with the same answer)
 
 The state owns the three components and what ties them together: the current
 query, a ticket for every request, the page of rows and its total. It does what the
@@ -116,7 +116,19 @@ The request has the table's `Query` (search, sort, page, page size) and the filt
 `Rule`, and the page as `offset` and `limit`: send them, and answer with `got request result`. With `elm/http` that is
 `Http.expectJson (\result -> OrdersMsg (ServerList.got request (Result.mapError toProblem result))) answerDecoder`
 (an `Answer Order`: `{ rows, total }`, the total `Nothing` from a server that does not count);
-the list notes the time of the answer itself. A failed answer keeps the rows that are on
+the list notes the time of the answer itself. `Answer` is a record alias, so it is its own
+decoder's constructor:
+
+    answerDecoder : Decode.Decoder (ServerList.Answer Order)
+    answerDecoder =
+        Decode.map2 ServerList.Answer
+            (Decode.field "rows" (Decode.list orderDecoder))
+            (Decode.maybe (Decode.field "total" Decode.int))
+
+`Decode.maybe` reads a missing `total` as `Nothing`, and a malformed one too; a server
+that always counts is better read with `Decode.map Just (Decode.field "total" Decode.int)`,
+so that a wrong total fails as a problem. Without a total, the list counts no more than
+it has seen: see `got`. A failed answer keeps the rows that are on
 the screen as old data, with a retry; with no rows yet the table shows the failure.
 
 **One filter language.** In a server list the filters are the filter bar's: your backend
@@ -277,7 +289,14 @@ type alias Inner id row =
     , filterBar : FilterBar.State
     , views : SavedViews.State
     , rows : Remote (List row)
-    , total : Int
+
+    -- `Nothing` until the server said the total, or a short page or block showed
+    -- where the rows end; never a made-up count
+    , total : Maybe Int
+
+    -- the query (with no page) and rule that `total` was learned for: a full page
+    -- of the same query that ends at or before it keeps it (see `pageAnswered`)
+    , totalOf : Maybe ( Table.Query, Rule )
     , ticket : Int
     , viewsArrived : Bool
     , pending : Pending
@@ -375,14 +394,6 @@ type alias Answer row =
     }
 
 
-{-| A page with its total known: what a list with pages shows.
--}
-type alias Counted row =
-    { rows : List row
-    , total : Int
-    }
-
-
 {-| Tells a request from the ones before it. You never make one: it is in the
 `Request` and goes back with `got`.
 -}
@@ -436,7 +447,8 @@ start id views scroll =
 
                             Nothing ->
                                 NotAsked
-                    , total = 0
+                    , total = Nothing
+                    , totalOf = Nothing
                     , ticket = 0
                     , viewsArrived = False
                     , pending = NoPending
@@ -554,7 +566,7 @@ updateInner msg before =
                         idle before
 
                     else
-                        pageAnswered request (Result.map (counted request) result) before
+                        pageAnswered request result before
 
                 ( Just blocks, BlockTicket number ) ->
                     blockAnswered request number result blocks before
@@ -621,51 +633,90 @@ updateInner msg before =
             idle before
 
 
-{-| An answer given to a list with pages: a server that does not count says the
-rows up to this page, and one more when the page is full, so that the next page can
-be reached.
+{-| What an answer to a list with pages says of the count: `known` when the server
+counted or the page was short (it is the last one), and `atLeast` for the pages (a
+full page without a count has at least one row after it, so the next page can be
+reached). Only `known` is shown as a count. The table has the same rule on its page
+number (`serverTotal` in `Klar.Table.Processing`): keep the two alike.
 -}
-counted : Request -> Answer row -> Counted row
-counted request block =
+counted : Request -> Answer row -> { known : Maybe Int, atLeast : Int }
+counted request answer =
     let
         count =
-            List.length block.rows
+            List.length answer.rows
     in
-    { rows = block.rows
-    , total =
-        case block.total of
-            Just n ->
-                n
+    case answer.total of
+        Just n ->
+            { known = Just n, atLeast = n }
 
-            Nothing ->
-                if count >= request.limit then
-                    request.offset + count + 1
+        Nothing ->
+            if count >= request.limit then
+                -- a full page: there may be more, so the count is not known
+                { known = Nothing, atLeast = request.offset + count + 1 }
 
-                else
-                    request.offset + count
-    }
+            else
+                -- a short page is the last one: the count is known
+                { known = Just (request.offset + count), atLeast = request.offset + count }
+
+
+{-| What a learned end belongs to: the query of the request without its page and
+page size (the end is a count of rows, the same at any page size), and the rule.
+-}
+totalKey : Request -> ( Table.Query, Rule )
+totalKey request =
+    let
+        asked =
+            request.query
+    in
+    ( { asked | page = 1, pageSize = 0 }, request.rule )
 
 
 {-| The answer to the latest request of a list with pages.
 -}
-pageAnswered : Request -> Result Remote.Problem (Counted row) -> Inner id row -> Step id row
+pageAnswered : Request -> Result Remote.Problem (Answer row) -> Inner id row -> Step id row
 pageAnswered request result before =
     let
         ticket =
             request.ticket
     in
     case result of
-        Ok page ->
+        Ok answer ->
             let
                 asked =
                     Table.query before.table
+
+                answered =
+                    counted request answer
+
+                key =
+                    totalKey request
+
+                -- A full page without a count says only "at least one more". If the
+                -- end was learned before for the same query (a short or empty page
+                -- further on) and this page ends at or before it, the end still holds:
+                -- keep it, so the next page is not offered and asked for again. A full
+                -- page past it, or another query, drops it.
+                known =
+                    case ( answered.known, before.total ) of
+                        ( Nothing, Just end ) ->
+                            if before.totalOf == Just key && request.offset + List.length answer.rows <= end then
+                                Just end
+
+                            else
+                                Nothing
+
+                        _ ->
+                            answered.known
+
+                page =
+                    { rows = answer.rows, total = Maybe.withDefault answered.atLeast known }
 
                 lastPage =
                     max 1 (ceiling (toFloat page.total / toFloat (max 1 asked.pageSize)))
             in
             if List.isEmpty page.rows && page.total > 0 && asked.page > lastPage then
                 -- rows were removed and the page is past the end: ask for the last one
-                ask { before | table = Table.setPage lastPage before.table, total = page.total } Cmd.none
+                ask { before | table = Table.setPage lastPage before.table, total = known, totalOf = Just key } Cmd.none
 
             else if page.total > 0 && asked.page > lastPage then
                 -- a backend that answers past the end with the last page: show it as that
@@ -673,7 +724,8 @@ pageAnswered request result before =
                     State
                         { before
                             | rows = Loaded page.rows
-                            , total = page.total
+                            , total = known
+                            , totalOf = Just key
                             , table = Table.setPage lastPage before.table
                         }
                 , cmd = Task.perform (Stamped ticket) Time.now
@@ -686,7 +738,8 @@ pageAnswered request result before =
                     State
                         { before
                             | rows = Loaded page.rows
-                            , total = page.total
+                            , total = known
+                            , totalOf = Just key
                             , table =
                                 -- nothing matches any more: page 1 is the same empty answer
                                 if page.total == 0 && asked.page > 1 then
@@ -734,7 +787,7 @@ blockAnswered request number result blocks before =
 
                                 else
                                     Loaded block.rows
-                            , total = Table.blocksTotal received |> Maybe.withDefault 0
+                            , total = Table.blocksTotal received
                         }
 
                     Err problem ->
@@ -762,9 +815,15 @@ scrolls alike: the rows asked for and the total (`Just n`, or `Nothing` from a s
 that does not count), or the problem. The request already says what it asked for (a
 page or a block), so there is one answer for both.
 
-Without a total, a list with pages counts the rows up to the page (and one more when
-the page is full, so the next page can be reached); a list that scrolls learns the end
-from the first block shorter than its `limit`. In a list that scrolls a failed block
+Without a total, neither kind of list makes one up. A list with pages learns the end
+from a page shorter than its `limit` (then the count is known); after a full page the
+next page can be reached, the table says "1–50 of more than 50" and the filter bar
+shows no count. When the rows end exactly at a full page (100 rows in pages of 50),
+the next page comes back empty: the list then asks for the page before it again, so
+the user sees page 2 once more, after one extra request. The list keeps the end it
+learned while the query stays the same (only the page changes) and no full page goes
+past it, so the bounce does not repeat. A list that scrolls learns
+the end from the first block shorter than its `limit`. In a list that scrolls a failed block
 shows as a row with Try again in the table. The list notes when the answer came (for
 "Old data from 14:05" after a later refresh fails), so there is no `Time.now` to
 chain. An answer to a request that is no longer wanted (an older query, or one asked
@@ -1453,12 +1512,11 @@ rows (State inner) =
     inner.rows
 
 
-{-| How many rows match the query in all, from the last answer; 0 before the first.
-In a list that scrolls it is 0 until the server has said the total (or a short block
-has shown where the rows end): with a server that does not count, 0 means "not known
-yet", and the filter bar shows no count.
+{-| How many rows match the query in all, from the last answer: `Nothing` before the
+first, and while a server that does not count has not shown where the rows end (a
+page or a block shorter than its `limit`). The filter bar shows no count then.
 -}
-total : State id row -> Int
+total : State id row -> Maybe Int
 total (State inner) =
     inner.total
 
@@ -1634,18 +1692,28 @@ viewFilterBar toMsg attributes (State inner) =
                     Remote.Failed why
 
                 Nothing ->
-                    case inner.scroll of
-                        Just blocks ->
-                            -- rows came, but a server that does not count has not said
-                            -- the total (and may never): no count, not "counting"
-                            if Table.blocksTotal blocks == Nothing && hasData inner.rows then
+                    let
+                        -- with pages, the count of the last answer; scrolling, the blocks'
+                        known =
+                            case inner.scroll of
+                                Just blocks ->
+                                    Table.blocksTotal blocks
+
+                                Nothing ->
+                                    inner.total
+                    in
+                    case known of
+                        Just n ->
+                            Remote.map (\_ -> n) inner.rows
+
+                        Nothing ->
+                            if hasData inner.rows then
+                                -- rows came, but a server that does not count has not
+                                -- shown the end (and may never): no count, not "counting"
                                 Remote.NotAsked
 
                             else
-                                Remote.map (\_ -> inner.total) inner.rows
-
-                        Nothing ->
-                            Remote.map (\_ -> inner.total) inner.rows
+                                Remote.map (\_ -> 0) inner.rows
             )
          , FilterBar.onRetry
             (toMsg

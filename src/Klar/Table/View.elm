@@ -25,7 +25,7 @@ import Klar.Table.Identity exposing (isJust)
 import Klar.Table.Layout exposing (activeRowHidden, activeRowRequested, fixedWidth, hasFocusableContent, isTreegrid, pinCounts, pinOffsets, scrollVars, tableMinWidth, viewColgroup)
 import Klar.Table.Order as Order
 import Klar.Table.Processing exposing (process)
-import Klar.Table.Selection exposing (selectionTotal)
+import Klar.Table.Selection exposing (selectionText, selectionTotal)
 import Klar.Table.State exposing (page, pageSize)
 import Klar.Table.Texts as Texts exposing (Texts)
 import Klar.Table.Toolbar exposing (viewToolbar)
@@ -273,7 +273,7 @@ view toMsg attributes (State model) =
             (Html.div [ Internal.cls [ "klar-sr-only" ], Attr.attribute "aria-live" "polite", Attr.id (model.id ++ "-selection-status") ]
                 [ Html.text
                     (if selectionTotal ctx > 0 then
-                        ctx.t.selected (selectionTotal ctx)
+                        selectionText ctx
 
                      else
                         ""
@@ -327,6 +327,10 @@ liveSummary ctx =
                     counted =
                         if ctx.data.total == 0 then
                             ctx.t.noRows
+
+                        else if not ctx.data.totalKnown && ctx.config.paged then
+                            -- a paged server that did not count: the same words as the pager
+                            ctx.t.summaryMoreThan first last
 
                         else if not ctx.data.totalKnown then
                             -- a server table that scrolls, before the server said how many
