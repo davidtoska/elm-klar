@@ -193,11 +193,14 @@ the state is never colour alone.
 
 **Size.** Only the permissions that are shown are turned into HTML, up to 500 rows (a
 note says how many were cut: use the filter or the groups). Events are caught once on
-the grid, so no cell has handlers of its own, and each cell is drawn from a few plain values
-with `Html.Lazy`: a key that moves the focus redraws only the two cells that changed, and a
-toggle the cells it changed. The matrix is still walked once per render (your `cell` is
-called for every cell, and the row headers are built again), so a key costs about as much as
-one pass over the cells: in a grid of 200 permissions and 25 roles (5 000 cells) a few frames. Header checkboxes act
+the grid, so no cell has handlers of its own, and each row and each cell is drawn from plain
+values with `Html.Lazy`: a render skips the rows in which nothing changed, and in a row that
+changed draws only the cells that changed. The matrix is still walked once per render (your
+`cell` is called for every cell), so a key or a toggle costs about one pass over the cells.
+Measured (`--optimize`, a laptop under load): 500 roles and 25 permissions (12 500 cells)
+take 1.2 s to draw first and 70 to 105 ms per key or toggle; 500 roles and 100 permissions
+(50 000 cells) 4.3 s first and 200 to 340 ms per message, so keep a matrix that large behind
+the filter or folded groups. Header checkboxes act
 on every permission that matches the filter, folded groups and rows beyond the cap included.
 
 The built-in text follows the language of `settings` (English by default). Names come from you.
@@ -1163,6 +1166,10 @@ type alias Env role permission msg =
     , t : Texts
     , state : StateData
     , roles : Array (RoleInfo role)
+    , roleList : List (RoleInfo role)
+
+    -- the roles as the lazy rows take them (see `rolesCodeOf`)
+    , rolesCode : String
     , permissions : Array (PermissionInfo permission)
     , roleByKey : Dict String Int
     , permissionByKey : Dict String Int
@@ -1479,6 +1486,8 @@ prepare toMsg config state freshness (Matrix data) =
     , t = t
     , state = state
     , roles = Array.fromList roles
+    , roleList = roles
+    , rolesCode = rolesCodeOf roles
     , permissions = Array.fromList permissions
     , roleByKey = roles |> List.map (\r -> ( r.key, r.index )) |> Dict.fromList
     , permissionByKey = permissions |> List.map (\p -> ( p.key, p.index )) |> Dict.fromList
@@ -2112,15 +2121,20 @@ viewTable env =
                         []
                )
         )
-        [ Html.colgroup []
-            (Html.col [ Internal.cls [ "klar-permissions__col-label" ] ] []
-                :: List.map (\_ -> Html.col [ Internal.cls [ "klar-permissions__col-role" ] ] []) (Array.toList env.roles)
-            )
+        [ Lazy.lazy viewColumns (Array.length env.roles)
         , Html.thead [ Attr.attribute "role" "rowgroup" ] [ viewHeaderRow env ]
         , Keyed.node "tbody"
             [ Attr.attribute "role" "rowgroup" ]
             (List.indexedMap (\index row -> viewRow env (index + 1) row) env.layout.rows)
         ]
+
+
+viewColumns : Int -> Html msg
+viewColumns count =
+    Html.colgroup []
+        (Html.col [ Internal.cls [ "klar-permissions__col-label" ] ] []
+            :: List.repeat count (Html.col [ Internal.cls [ "klar-permissions__col-role" ] ] [])
+        )
 
 
 {-| The attributes of an element that the arrow keys can stop at: its place in the
@@ -2285,29 +2299,67 @@ viewRow env rowNumber row =
 viewGroupRow : Env role permission msg -> Int -> String -> List Int -> Html msg
 viewGroupRow env rowNumber name members =
     let
-        t =
-            env.t
-
         open =
             env.filtering || not (Set.member name env.state.collapsed)
 
         total =
             List.length members
 
+        -- how many of the members each role is granted, in the order of the roles
+        grantedCounts =
+            List.foldl
+                (\p counts ->
+                    case Array.get p env.facts of
+                        Just row ->
+                            List.map2 (\count facts -> count + bitOf (accessGranted facts.access)) counts (Array.toList row)
+
+                        Nothing ->
+                            counts
+                )
+                (List.map (\_ -> 0) env.roleList)
+                members
+    in
+    Lazy.lazy8 drawGroupRow
+        env.t
+        env.rolesCode
+        (rowPrefix env rowNumber)
+        name
+        rowNumber
+        (total * 2 + bitOf open)
+        (stopColumnIn env rowNumber)
+        (grantedCounts |> List.map String.fromInt |> String.join ",")
+
+
+{-| A group row, from plain values, so that `Html.Lazy` skips it when nothing in it changed:
+the texts, the roles as `rolesCode` writes them, the start of the DOM ids of the row, the name
+of the group, the row number, the number of members times two plus one when the group is open,
+the column of the tab stop in this row (-1 when it is in another row) and how many members each
+role is granted, joined with commas.
+-}
+drawGroupRow : Texts -> String -> String -> String -> Int -> Int -> Int -> String -> Html msg
+drawGroupRow t codedRoles prefix name rowNumber packed stopColumn grantedCode =
+    let
+        total =
+            packed // 2
+
+        open =
+            modBy 2 packed == 1
+
+        expanded =
+            if open then
+                "true"
+
+            else
+                "false"
+
         labelCell =
             Html.th
                 (Internal.cls [ "klar-permissions__th", "klar-permissions__th--group" ]
                     :: Attr.attribute "role" "rowheader"
                     :: Attr.scope "row"
-                    :: Attr.attribute "aria-expanded"
-                        (if open then
-                            "true"
-
-                         else
-                            "false"
-                        )
+                    :: Attr.attribute "aria-expanded" expanded
                     :: Attr.attribute "aria-label" (t.groupName name total)
-                    :: stopAttrs env rowNumber 0
+                    :: stopAttrsAt prefix (Grid.columnToken LabelKey) rowNumber 0 stopColumn
                 )
                 [ Html.span [ Internal.cls [ "klar-permissions__chevron" ], Attr.attribute "aria-hidden" "true" ]
                     [ Icon.sized Icon.Small
@@ -2322,82 +2374,116 @@ viewGroupRow env rowNumber name members =
                 , Html.span [ Internal.cls [ "klar-permissions__content", "klar-permissions__count", "klar-tabular" ] ] [ Html.text (String.fromInt total) ]
                 ]
 
-        summary r =
-            let
-                yes =
-                    members
-                        |> List.filterMap (\p -> grantedAt env p r.index)
-                        |> List.filter identity
-                        |> List.length
-            in
+        summary index ( r, yes ) =
             Html.td
                 (Internal.cls [ "klar-permissions__cell", "klar-permissions__cell--summary" ]
                     :: Attr.attribute "role" "gridcell"
                     :: Attr.attribute "aria-label" (t.groupSummary name r.label yes total)
-                    :: Attr.attribute "aria-expanded"
-                        (if open then
-                            "true"
-
-                         else
-                            "false"
-                        )
-                    :: stopAttrs env rowNumber (r.index + 1)
+                    :: Attr.attribute "aria-expanded" expanded
+                    :: stopAttrsAt prefix r.token rowNumber (index + 1) stopColumn
                 )
                 [ Html.span [ Internal.cls [ "klar-permissions__content", "klar-tabular" ] ]
                     [ Html.text (String.fromInt yes ++ "/" ++ String.fromInt total) ]
                 ]
+
+        counts =
+            grantedCode
+                |> String.split ","
+                |> List.map (\text -> String.toInt text |> Maybe.withDefault 0)
     in
     Html.tr [ Attr.attribute "role" "row", Internal.cls [ "klar-permissions__row", "klar-permissions__row--group" ] ]
-        (labelCell :: List.map summary (Array.toList env.roles))
+        (labelCell :: List.indexedMap summary (List.map2 Tuple.pair (decodeRoles codedRoles) counts))
 
 
 viewPermissionRow : Env role permission msg -> Int -> PermissionInfo permission -> Html msg
 viewPermissionRow env rowNumber info =
     let
-        t =
-            env.t
-
         counts =
             Array.get info.index env.rowCounts |> Maybe.withDefault { granted = 0, total = 0 }
 
-        checkbox =
-            case ( env.config.onChange, Grid.shouldGrantCounts counts ) of
-                ( Just toMsg, Just _ ) ->
-                    Just
-                        (Checkbox.view
-                            [ Checkbox.ariaLabel (t.grantRowToAll info.label)
-                            , Checkbox.size Small
-                            , Checkbox.checked (Grid.summarizeCounts counts == Grid.AllGranted)
-                            , Checkbox.indeterminate (Grid.summarizeCounts counts == Grid.SomeGranted)
-                            , Checkbox.id (domIdOf env rowNumber 0)
-                            , Checkbox.tabIndex
-                                (if env.stop == ( rowNumber, 0 ) then
-                                    0
+        rowFlags =
+            bitOf (info.group /= Nothing)
+                * rowIndented
+                + (case ( env.config.onChange, Grid.shouldGrantCounts counts ) of
+                    ( Just _, Just _ ) ->
+                        rowHasCheckbox
+                            + bitOf (Grid.summarizeCounts counts == Grid.AllGranted)
+                            * rowAllGranted
+                            + bitOf (Grid.summarizeCounts counts == Grid.SomeGranted)
+                            * rowSomeGranted
 
-                                 else
-                                    -1
-                                )
-                            , Checkbox.onCheck (\yes -> toMsg (rowChanges env info.index yes))
-                            ]
-                        )
+                    _ ->
+                        0
+                  )
 
-                _ ->
-                    Nothing
-
-        hasCheckbox =
-            case checkbox of
-                Just _ ->
-                    True
+        -- the checkbox of the row says only whether it was checked: the changes are worked out
+        -- here, outside the lazy row, so the row itself depends on plain values alone
+        checked yes =
+            case env.config.onChange of
+                Just toMsg ->
+                    toMsg (rowChanges env info.index yes)
 
                 Nothing ->
-                    False
+                    env.toMsg Noop
+    in
+    Html.map checked
+        (Lazy.lazy8 drawPermissionRow
+            env.t
+            env.rolesCode
+            (rowPrefix env rowNumber)
+            info.label
+            rowNumber
+            rowFlags
+            (stopColumnIn env rowNumber)
+            (cellsCode env info.index)
+        )
+
+
+{-| A permission row, from plain values, so that `Html.Lazy` skips it when nothing in it
+changed (a key that moves the focus draws the one or two rows it touches, not every row): the
+texts, the roles as `rolesCode` writes them, the start of the DOM ids of the row, the name of
+the permission, the row number, the facts of the row as bits, the column of the tab stop in
+this row (-1 when it is in another row) and the cells as `cellsCode` writes them. Each cell is
+drawn with `Html.Lazy` again, so a row that is drawn again draws only the cells that changed.
+-}
+drawPermissionRow : Texts -> String -> String -> String -> Int -> Int -> Int -> String -> Html Bool
+drawPermissionRow t codedRoles prefix label rowNumber rowFlags stopColumn codedCells =
+    let
+        labelToken =
+            Grid.columnToken LabelKey
+
+        hasCheckbox =
+            hasFlag rowHasCheckbox rowFlags
+
+        checkbox =
+            if hasCheckbox then
+                Just
+                    (Checkbox.view
+                        [ Checkbox.ariaLabel (t.grantRowToAll label)
+                        , Checkbox.size Small
+                        , Checkbox.checked (hasFlag rowAllGranted rowFlags)
+                        , Checkbox.indeterminate (hasFlag rowSomeGranted rowFlags)
+                        , Checkbox.id (prefix ++ "/" ++ labelToken)
+                        , Checkbox.tabIndex
+                            (if stopColumn == 0 then
+                                0
+
+                             else
+                                -1
+                            )
+                        , Checkbox.onCheck identity
+                        ]
+                    )
+
+            else
+                Nothing
 
         header =
             Html.th
                 (Internal.cls
                     [ "klar-permissions__th"
                     , "klar-permissions__th--permission"
-                    , if info.group /= Nothing then
+                    , if hasFlag rowIndented rowFlags then
                         "klar-permissions__th--indented"
 
                       else
@@ -2405,65 +2491,225 @@ viewPermissionRow env rowNumber info =
                     ]
                     :: Attr.attribute "role" "rowheader"
                     :: Attr.scope "row"
-                    :: Internal.attrIf hasCheckbox (Attr.attribute "aria-label" info.label)
-                    :: (case checkbox of
-                            Just _ ->
-                                placeAttrs env rowNumber 0
+                    :: Internal.attrIf hasCheckbox (Attr.attribute "aria-label" label)
+                    :: (if hasCheckbox then
+                            placeOf rowNumber 0
 
-                            Nothing ->
-                                stopAttrs env rowNumber 0
+                        else
+                            stopAttrsAt prefix labelToken rowNumber 0 stopColumn
                        )
                 )
                 [ Internal.viewMaybe identity checkbox
-                , Html.span [ Internal.cls [ "klar-permissions__name" ], Attr.title info.label ] [ Html.text info.label ]
+                , Html.span [ Internal.cls [ "klar-permissions__name" ], Attr.title label ] [ Html.text label ]
                 ]
+
+        drawOne index ( r, segment ) =
+            let
+                column =
+                    index + 1
+
+                ( flags, source ) =
+                    case String.uncons segment of
+                        Just ( first, rest ) ->
+                            ( Char.toCode first - codeBase, rest )
+
+                        Nothing ->
+                            ( 0, "" )
+            in
+            Lazy.lazy8 drawCell
+                t
+                (prefix ++ "/" ++ r.token)
+                rowNumber
+                column
+                (r.label ++ ", " ++ label)
+                (flags + bitOf (column == stopColumn) * flagStop)
+                source
+                r.reasonId
     in
     Html.tr [ Attr.attribute "role" "row", Internal.cls [ "klar-permissions__row" ] ]
-        (header :: List.map (viewCell env rowNumber info) (Array.toList env.roles))
+        (header :: List.indexedMap drawOne (List.map2 Tuple.pair (decodeRoles codedRoles) (String.split separator codedCells)))
 
 
-{-| A cell, drawn with `Html.Lazy` from plain values (texts that are the same record for a
-language, strings, numbers): a render that changes nothing in a cell does not draw it again,
-so a key that moves the focus draws two cells of a 5 000 cell grid, not all of them.
+rowIndented : Int
+rowIndented =
+    1
+
+
+rowHasCheckbox : Int
+rowHasCheckbox =
+    2
+
+
+rowAllGranted : Int
+rowAllGranted =
+    4
+
+
+rowSomeGranted : Int
+rowSomeGranted =
+    8
+
+
+bitOf : Bool -> Int
+bitOf yes =
+    if yes then
+        1
+
+    else
+        0
+
+
+{-| What separates the parts of `rolesCode` and `cellsCode`. A name that holds it has it
+replaced (by U+FFFD, as an HTML parser does), so the parts can be split apart again.
 -}
-viewCell : Env role permission msg -> Int -> PermissionInfo permission -> RoleInfo role -> Html msg
-viewCell env rowNumber info r =
+separator : String
+separator =
+    "\u{0000}"
+
+
+escapeCode : String -> String
+escapeCode text =
+    if String.contains separator text then
+        String.replace separator (String.fromChar (Char.fromCode 0xFFFD)) text
+
+    else
+        text
+
+
+{-| The first character of a cell in `cellsCode` is its flags plus this.
+-}
+codeBase : Int
+codeBase =
+    48
+
+
+{-| The roles as one string, which the lazy rows take and compare by value: for each role its
+name, its column token and the id of the reason it is locked ("" when it is not).
+-}
+rolesCodeOf : List (RoleInfo role) -> String
+rolesCodeOf roles =
+    roles
+        |> List.map (\r -> escapeCode r.label ++ separator ++ Grid.columnToken (RoleKey r.key) ++ separator ++ escapeCode r.reasonId)
+        |> String.join separator
+
+
+type alias CodedRole =
+    { label : String, token : String, reasonId : String }
+
+
+decodeRoles : String -> List CodedRole
+decodeRoles code =
     let
-        facts =
-            factsAt env info.index r.index |> Maybe.withDefault (factsOf (direct denied))
+        go parts found =
+            case parts of
+                label :: token :: reasonId :: rest ->
+                    go rest ({ label = label, token = token, reasonId = reasonId } :: found)
 
-        column =
-            r.index + 1
+                _ ->
+                    List.reverse found
+    in
+    go (String.split separator code) []
 
-        bit yes value =
-            if yes then
-                value
 
-            else
-                0
+{-| The cells of a permission row as one string, which the lazy row takes and compares by
+value: for each role a character for its flags (all but the tab stop), then where it inherits
+from.
+-}
+cellsCode : Env role permission msg -> Int -> String
+cellsCode env permissionIndex =
+    let
+        factsRow =
+            Array.get permissionIndex env.facts |> Maybe.map Array.toList |> Maybe.withDefault []
 
+        editable =
+            bitOf env.editable * flagEditable
+
+        code r facts changed =
+            String.cons
+                (Char.fromCode
+                    (codeBase
+                        + bitOf (accessGranted facts.access)
+                        * flagGranted
+                        + bitOf facts.inheriting
+                        * flagInheriting
+                        + bitOf facts.overriding
+                        * flagOverriding
+                        + bitOf (Maybe.withDefault False (Maybe.map accessGranted facts.inheritedAccess))
+                        * flagInheritedGranted
+                        + bitOf (r.locked /= Nothing)
+                        * flagLocked
+                        + bitOf changed
+                        * flagChanged
+                        + editable
+                    )
+                )
+                (case facts.source of
+                    Just source ->
+                        escapeCode source
+
+                    Nothing ->
+                        ""
+                )
+
+        coded =
+            case ( env.savedCells |> Maybe.andThen (Array.get permissionIndex), Array.get permissionIndex env.cells ) of
+                ( Just savedRow, Just cellRow ) ->
+                    List.map4 (\r facts now before -> code r facts (not (sameCell now before)))
+                        env.roleList
+                        factsRow
+                        (Array.toList cellRow)
+                        (Array.toList savedRow)
+
+                _ ->
+                    List.map2 (\r facts -> code r facts False) env.roleList factsRow
+    in
+    String.join separator coded
+
+
+{-| The start of the DOM ids of the stops in a row: the id of the matrix and the row.
+-}
+rowPrefix : Env role permission msg -> Int -> String
+rowPrefix env rowNumber =
+    env.state.id ++ "/" ++ (Array.get rowNumber env.rowTokens |> Maybe.withDefault "")
+
+
+{-| The column of the tab stop when it is in this row, -1 when it is not.
+-}
+stopColumnIn : Env role permission msg -> Int -> Int
+stopColumnIn env rowNumber =
+    let
         ( stopRow, stopColumn ) =
             env.stop
-
-        flags =
-            bit (accessGranted facts.access) flagGranted
-                + bit facts.inheriting flagInheriting
-                + bit facts.overriding flagOverriding
-                + bit (Maybe.withDefault False (Maybe.map accessGranted facts.inheritedAccess)) flagInheritedGranted
-                + bit (r.locked /= Nothing) flagLocked
-                + bit (env.savedCells /= Nothing && isChanged env info.index r.index) flagChanged
-                + bit env.editable flagEditable
-                + bit (stopRow == rowNumber && stopColumn == column) flagStop
     in
-    Lazy.lazy8 drawCell
-        env.t
-        (domIdOf env rowNumber column)
-        rowNumber
-        column
-        (r.label ++ ", " ++ info.label)
-        flags
-        (Maybe.withDefault "" facts.source)
-        r.reasonId
+    if stopRow == rowNumber then
+        stopColumn
+
+    else
+        -1
+
+
+placeOf : Int -> Int -> List (Html.Attribute msg)
+placeOf row column =
+    [ Attr.attribute "data-r" (String.fromInt row)
+    , Attr.attribute "data-c" (String.fromInt column)
+    ]
+
+
+{-| The attributes of a stop of a lazy row, from the start of the row's DOM ids, the token of
+its column and the column of the tab stop in the row.
+-}
+stopAttrsAt : String -> String -> Int -> Int -> Int -> List (Html.Attribute msg)
+stopAttrsAt prefix token row column stopColumn =
+    placeOf row column
+        ++ [ Attr.id (prefix ++ "/" ++ token)
+           , Attr.tabindex
+                (if column == stopColumn then
+                    0
+
+                 else
+                    -1
+                )
+           ]
 
 
 flagGranted : Int

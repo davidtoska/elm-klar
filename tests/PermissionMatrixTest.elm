@@ -539,6 +539,18 @@ nameTests =
                     |> Query.fromHtml
                     |> Query.find (cellNamed "Dispatcher, View orders, granted, inherited from Picker")
                     |> Query.has [ Selector.class "klar-permissions__cell--inherited", Selector.text "Picker" ]
+        , test "each cell of a row starts with its role and permission, in the order of the roles, with its id" <|
+            \_ ->
+                viewIt editable
+                    |> Query.fromHtml
+                    |> Query.findAll [ H.attr "role" "gridcell", H.attr "data-r" (String.fromInt (rowOf CancelOrders)) ]
+                    |> Expect.all
+                        [ Query.count (Expect.equal 4)
+                        , Query.index 0 >> Query.has [ H.attr "aria-label" "Picker, Cancel orders, denied", Selector.id "roles/pcancel-orders/rpicker" ]
+                        , Query.index 1 >> Query.has [ H.attr "aria-label" "Dispatcher, Cancel orders, denied", H.attr "data-c" "2" ]
+                        , Query.index 2 >> Query.has [ H.attr "aria-label" "Supervisor, Cancel orders, denied", H.attr "data-c" "3" ]
+                        , Query.index 3 >> Query.has [ H.attr "aria-label" "Administrator, Cancel orders, granted, locked", H.attr "data-c" "4" ]
+                        ]
         , test "a group row says how much of the group a role has" <|
             \_ ->
                 viewIt editable
