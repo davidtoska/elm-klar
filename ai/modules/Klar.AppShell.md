@@ -329,6 +329,10 @@ shell itself, so the application never needs to know the window width. A shell
 that is narrower than 900px because of its `width` uses the drawer whatever the
 size of the window.
 
+**Tooltips.** With `state`, an Escape that nothing else used (no open drawer, popup
+or field took it) hides the tooltips ([Klar.Tooltip](Klar.Tooltip.md)) until the pointer
+or the focus moves, so a tip that covers something can be dismissed where it stands.
+
 The drawer is not modal (the top bar stays usable). When it opens, focus goes to the
 current link (the links come after the whole top bar in the tab order); when it closes,
 back to the menu button, because the links of a closed drawer cannot hold it; after a

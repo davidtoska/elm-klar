@@ -119,3 +119,34 @@ test('forced colors: focus ring and selected state stay visible', { timeout: 600
   });
   assert.deepEqual(b.errors, []);
 });
+
+// WCAG 1.4.13: a tip can be dismissed without moving the pointer or the focus. In an
+// AppShell an unused Escape hides the tips until the pointer or the focus moves.
+test('Escape hides a tooltip until the pointer moves', { timeout: 60000 }, async t => {
+  const server = await serve();
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const b = await browser();
+  t.after(() => b.close());
+
+  await open(b, base, 'overlays', '!!document.querySelector("button[data-tip]")');
+  await b.key('Tab');
+  await b.evaluate('document.querySelector("button[data-tip]").focus()');
+  await frames(b);
+  const tip = 'getComputedStyle(document.querySelector("button[data-tip]"), "::after").display';
+  const hidden = '!!document.querySelector("[data-klar-tips-hidden]")';
+  assert.equal(await b.evaluate('document.activeElement.matches("button[data-tip]:focus-visible")'), true, 'the button has keyboard focus');
+  assert.equal(await b.evaluate(tip), 'block', 'the tip shows on keyboard focus');
+
+  await b.key('Escape');
+  await frames(b);
+  assert.equal(await b.evaluate(hidden), true, 'Escape marks the tips hidden');
+  assert.equal(await b.evaluate(tip), 'none', 'the tip is gone');
+  assert.equal(await b.evaluate('document.activeElement.matches("button[data-tip]")'), true, 'focus stays');
+
+  await b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 300, y: 300 });
+  await frames(b);
+  assert.equal(await b.evaluate(hidden), false, 'a pointer move brings the tips back');
+  assert.equal(await b.evaluate(tip), 'block', 'the tip shows again while the button has focus');
+  assert.deepEqual(b.errors, []);
+});

@@ -631,6 +631,12 @@ html:has(.klar-modal-lock) {
   display: none;
 }
 
+/* Escape hid the tips (AppShell) until the pointer or the focus moves. */
+[data-klar-tips-hidden] [data-tip]::after,
+[data-klar-tips-hidden] .klar-tip-bubble {
+  display: none !important;
+}
+
 @keyframes klar-tip-in {
   from { opacity: 0; }
   to { opacity: 1; }

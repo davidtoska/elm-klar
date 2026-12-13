@@ -259,6 +259,10 @@ shell itself, so the application never needs to know the window width. A shell
 that is narrower than 900px because of its `width` uses the drawer whatever the
 size of the window.
 
+**Tooltips.** With `state`, an Escape that nothing else used (no open drawer, popup
+or field took it) hides the tooltips ([Klar.Tooltip](Klar-Tooltip)) until the pointer
+or the focus moves, so a tip that covers something can be dismissed where it stands.
+
 The drawer is not modal (the top bar stays usable). When it opens, focus goes to the
 current link (the links come after the whole top bar in the tab order); when it closes,
 back to the menu button, because the links of a closed drawer cannot hold it; after a
@@ -396,6 +400,8 @@ type alias StateParts msg =
     , onCloseDrawer : msg
     , onSkip : msg
     , onSidebarLinkKey : String -> msg
+    , tipsHidden : Bool
+    , onTipsHidden : Bool -> msg
     }
 
 
@@ -898,6 +904,9 @@ type alias Inner page =
 
     -- Where focus goes when the next new page arrives (see Address.Landing).
     , landing : Address.Landing
+
+    -- Escape hid the tooltips (WCAG 1.4.13): until the pointer moves or focus moves.
+    , tipsHidden : Bool
     }
 
 
@@ -924,6 +933,7 @@ init options =
         , drawerOpen = False
         , enterOn = Nothing
         , landing = Address.Stay
+        , tipsHidden = False
         }
 
 
@@ -957,6 +967,7 @@ type Msg
     | CloseDrawer
     | SkipToContent
     | WidthKnown Float
+    | TipsHidden Bool
     | NoOp
 
 
@@ -1052,6 +1063,9 @@ update msg (State inner) =
                 )
                 (State inner)
 
+        TipsHidden hidden ->
+            ( State { inner | tipsHidden = hidden }, Cmd.none, Nothing )
+
         NoOp ->
             ( State inner, Cmd.none, Nothing )
 
@@ -1079,6 +1093,8 @@ state toMsg (State inner) =
                         , onCloseDrawer = toMsg CloseDrawer
                         , onSkip = toMsg SkipToContent
                         , onSidebarLinkKey = \href -> toMsg (SidebarLinkKey href)
+                        , tipsHidden = inner.tipsHidden
+                        , onTipsHidden = \hidden -> toMsg (TipsHidden hidden)
                         }
             }
         )
@@ -1442,6 +1458,7 @@ view attributes content =
                 "klar-app-shell--no-sidebar"
             ]
          , Attr.id config.id
+         , Internal.attrIf (Maybe.map .tipsHidden config.fromState == Just True) (Attr.attribute "data-klar-tips-hidden" "")
          , Internal.densityAttr config.density
 
          -- `<html lang>` cannot change without JavaScript; the language of the
@@ -1461,9 +1478,12 @@ view attributes content =
                     -- Not on the root: a node keeps one keydown handler only, and the
                     -- root already has the application's shortcuts. Here it also
                     -- leaves Escape inside dialogs alone.
-                    ++ (case ( config.drawerOpen, config.onCloseDrawer ) of
-                            ( True, Just close ) ->
+                    ++ (case ( config.drawerOpen, config.onCloseDrawer, config.fromState ) of
+                            ( True, Just close, _ ) ->
                                 [ Event.preventDefaultOn "keydown" (unusedEscape close) ]
+
+                            ( _, _, Just parts ) ->
+                                tipKeys parts
 
                             _ ->
                                 []
@@ -1491,6 +1511,22 @@ view attributes content =
             , Html.div [ Internal.cls [ "klar-app-shell__overlays" ] ] layer.overlays
             ]
         )
+
+
+{-| An unused Escape hides the tooltips of the page (WCAG 1.4.13: a tip can be
+dismissed without moving the pointer or the focus); the next pointer move or focus
+move shows them again. The Escape keeps its default, so the application's own
+shortcuts still see it.
+-}
+tipKeys : StateParts msg -> List (Html.Attribute msg)
+tipKeys parts =
+    if parts.tipsHidden then
+        [ Event.on "mousemove" (Decode.succeed (parts.onTipsHidden False))
+        , Event.on "focusin" (Decode.succeed (parts.onTipsHidden False))
+        ]
+
+    else
+        [ Event.preventDefaultOn "keydown" (unusedEscape (parts.onTipsHidden True) |> Decode.map (\( msg, _ ) -> ( msg, False ))) ]
 
 
 {-| An Escape that nothing inside used: a control that handles Escape itself (a field

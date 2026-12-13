@@ -80,7 +80,8 @@ of thumb:
     touch screen it shows on focus only.
   - `attrs` works on elements that can have pseudo-elements, which excludes
     `input`, `img` and similar. Use `wrap` for those.
-  - `Escape` does not hide a tip: moving the pointer away or the focus on does.
+  - Inside an `AppShell`, `Escape` hides the tips until the pointer or the focus
+    moves (WCAG 1.4.13). Without one, moving the pointer away or the focus on does.
   - There is no built-in text, so there is no `locale`.
 
 ## On an element
