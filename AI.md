@@ -21,8 +21,8 @@ For work on the library itself, read [AGENTS.md](AGENTS.md).
    Elm client, a Go HTTP server and SQLite.
 
 Do not depend on library internals or copy its implementation.
-For real Go/SQLite integration see the [kitchen-sink consumer](apps/kitchen-sink/README.md),
-its [findings](apps/kitchen-sink/FINDINGS.md) and the [HTTP boundary guide](website/HTTP.md).
+For Go/SQLite integration see the [kitchen-sink consumer](apps/kitchen-sink/README.md) and its [findings](apps/kitchen-sink/FINDINGS.md),
+the [HTTP boundary guide](website/HTTP.md) and the [recipes for common screens](website/RECIPES.md).
 
 ## Task to module (each is `Klar.<Name>`)
 
