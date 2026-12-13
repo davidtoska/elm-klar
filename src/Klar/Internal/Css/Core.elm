@@ -1247,9 +1247,48 @@ css =
   color: var(--klar-text-muted);
 }
 
+/* Menubar: a row of names, each the button of a menu. While a menu is open the
+   names sit above the click-away layer, so the pointer can move to another one. */
+.klar-menubar {
+  display: flex;
+  align-items: center;
+  gap: 2px; /* no token: names of a bar nearly touch */
+  min-width: 0;
+}
+
+.klar-menubar__menu { display: inline-flex; }
+
+.klar-menubar__item {
+  display: inline-flex;
+  align-items: center;
+  height: var(--klar-control-sm);
+  padding: 0 var(--klar-space-2);
+  border: 0;
+  border-radius: var(--klar-radius);
+  background: transparent;
+  color: var(--klar-text);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.klar-menubar__item:hover,
+.klar-menubar__item--open { background: var(--klar-gray-100); }
+
+.klar-menubar--open .klar-menubar__item {
+  position: relative;
+  z-index: calc(var(--klar-z-layer) + 1);
+}
+
 /* Windows high contrast removes backgrounds: the highlighted item takes the
    system highlight colors, an item that cannot be picked the gray text. */
 @media (forced-colors: active) {
+  .klar-menubar__item--open {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
   .klar-menu__item--highlighted,
   .klar-menu__item--danger.klar-menu__item--highlighted {
     forced-color-adjust: none;

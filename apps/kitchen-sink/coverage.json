@@ -88,6 +88,14 @@
     "interactionVerified": true
   },
   {
+    "module": "Klar.Menubar",
+    "group": "Actions",
+    "scenario": "Actions",
+    "implemented": true,
+    "browserRenderVerified": true,
+    "interactionVerified": false
+  },
+  {
     "module": "Klar.ButtonGroup",
     "group": "Actions",
     "scenario": "Actions",

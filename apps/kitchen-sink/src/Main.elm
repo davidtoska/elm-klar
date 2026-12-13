@@ -76,6 +76,7 @@ import Klar.Markdown as Markdown
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.MaskedInput as MaskedInput
 import Klar.Menu as Menu
+import Klar.Menubar as Menubar
 import Klar.Modal as Modal
 import Klar.Money as Money
 import Klar.MoneyInput as MoneyInput
@@ -220,6 +221,7 @@ type alias Model =
     , alertVisible : Bool
     , splitButton : SplitButton.State
     , menu : Menu.State
+    , menubar : Menubar.State
     , numberInput : NumberInput.State
     , passwordInput : PasswordInput.State
     , searchInput : SearchInput.State
@@ -346,6 +348,7 @@ type Msg
     | RetryWorkQueue
     | SplitButtonMsg SplitButton.Msg
     | MenuMsg Menu.Msg
+    | MenubarMsg Menubar.Msg
     | NumberInputMsg NumberInput.Msg
     | PasswordInputMsg PasswordInput.Msg
     | SearchInputMsg SearchInput.Msg
@@ -466,6 +469,7 @@ init _ url key =
       , alertVisible = True
       , splitButton = SplitButton.init "split"
       , menu = Menu.init "menu"
+      , menubar = Menubar.init "menubar"
       , numberInput = NumberInput.init "demo-numberinput"
       , passwordInput = PasswordInput.init "demo-passwordinput"
       , searchInput = SearchInput.init "demo-searchinput"
@@ -763,6 +767,13 @@ update msg model =
                     SplitButton.update inner model.splitButton
             in
             ( { model | splitButton = next }, Cmd.map SplitButtonMsg cmd )
+
+        MenubarMsg inner ->
+            let
+                ( next, cmd ) =
+                    Menubar.update inner model.menubar
+            in
+            ( { model | menubar = next }, Cmd.map MenubarMsg cmd )
 
         MenuMsg inner ->
             let
@@ -1971,7 +1982,18 @@ viewPage model =
                 , Card.view [ Card.title "ToggleGroup", Card.id "component-ToggleGroup" ] [ ToggleGroup.single [ ToggleGroup.label "View mode" ] { selected = Just (Choice model.choice), onChange = Maybe.map choiceKey >> Maybe.withDefault "table" >> SetChoice } [ ToggleGroup.option (Choice "table") "Table", ToggleGroup.option (Choice "cards") "Cards" ] ]
                 , Card.view [ Card.title "SplitButton", Card.id "component-SplitButton" ] [ SplitButton.view SplitButtonMsg [ SplitButton.settings model.settings ] { label = "Save", onClick = SaveSnapshot, items = menuItems } model.splitButton ]
                 , Card.view [ Card.title "Menu", Card.id "component-Menu" ] [ Menu.view MenuMsg [ Menu.label "Actions", Menu.items menuItems ] model.menu ]
-                , Card.view [ Card.title "Link", Card.id "component-Link" ] [ Layout.row [ Layout.gap 4 ] [ Link.view [ Link.locale locale ] (Link.internal "#/Data") "Open data", Link.view [ Link.locale locale ] (Link.download { fileName = "sample.txt", mimeType = "text/plain", content = model.text }) "Download text" ] ]
+                , Card.view [ Card.title "Menubar", Card.id "component-Menubar" ]
+                    [ Menubar.view MenubarMsg
+                        [ Menubar.ariaLabel "Orders"
+                        , Menubar.settings model.settings
+                        , Menubar.menus
+                            [ Menubar.menu "File" menuItems
+                            , Menubar.menu "View" [ Menu.submenu "Messages" [ Menu.item "Show message" (Notify "Menubar action") ] ]
+                            ]
+                        ]
+                        model.menubar
+                    ]
+                , Card.view [ Card.title "Link", Card.id "component-Link" ] [ Layout.row [ Layout.gap 4 ] [ Link.view [ Link.settings (Settings.default |> Settings.withLocale locale) ] (Link.internal "#/Data") "Open data", Link.view [ Link.settings (Settings.default |> Settings.withLocale locale) ] (Link.download { fileName = "sample.txt", mimeType = "text/plain", content = model.text }) "Download text" ] ]
                 , Card.view [ Card.title "Kbd", Card.id "component-Kbd" ] [ Layout.row [ Layout.gap 2 ] [ Kbd.view [ Kbd.settings model.settings ] (Shortcut.mod (Shortcut.char 'k')), Kbd.key [ Kbd.settings model.settings ] "Esc" ] ]
                 ]
 

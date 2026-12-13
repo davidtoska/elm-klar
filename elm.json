@@ -21,6 +21,7 @@
         "Actions": [
             "Klar.Button",
             "Klar.Menu",
+            "Klar.Menubar",
             "Klar.ButtonGroup",
             "Klar.ToggleGroup",
             "Klar.SplitButton",

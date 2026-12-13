@@ -4,7 +4,7 @@ A dropdown menu opened from a button.
 
 Import: `import Klar.Menu as Menu` | Group: Actions
 
-Types: `Item`, `Attribute`, `Msg`, `State`
+Types: `Attribute`, `Msg`, `Item`, `State`
 
 ## Signatures
 
@@ -23,7 +23,7 @@ close : State -> ( State, Cmd Msg )
 triggerId : State -> String
 
 -- Items
-type Item msg  -- opaque: no constructors are exposed
+type alias Item msg = Menu.Popup.Item msg
 item : String -> msg -> Item msg
 checkItem : String -> Bool -> msg -> Item msg
 radioItem : String -> Bool -> msg -> Item msg
@@ -228,12 +228,14 @@ goes back to the button when the dialog closes.
 ### `Item`
 
 ```elm
-type Item msg  -- opaque: no constructors are exposed
+type alias Item msg = Menu.Popup.Item msg
 ```
 
 One entry of the menu: an action, a separator or a heading. Make them with
 `item` (or `checkItem`, `radioItem`), `separator` and `heading`, and refine an action with `withIcon`,
 `withShortcut`, `withHint`, `danger` and `disabledItem`.
+It is opaque; a compiler message may call it `Klar.Menu.Popup.Item`, which is
+this same type.
 
 ### `item`
 

@@ -20,6 +20,7 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
+import Klar.Menubar as Menubar
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Search as Search
@@ -50,6 +51,7 @@ type alias Model =
     { clicks : Int
     , saving : Bool
     , menus : Dict String Menu.State
+    , menubar : Menubar.State
     , lastAction : String
     , showArchived : Bool
     , density : String
@@ -89,6 +91,7 @@ type Msg
     | SaveClicked
     | Saved
     | MenuMsg String Menu.Msg
+    | MenubarMsg Menubar.Msg
     | Picked String
     | ArchivedShown Bool
     | DensityChosen String
@@ -120,6 +123,7 @@ init =
     ( { clicks = 0
       , saving = False
       , menus = Dict.empty
+      , menubar = Menubar.init "gallery-menubar"
       , lastAction = "No action picked yet"
       , showArchived = False
       , density = "Normal"
@@ -231,6 +235,13 @@ update msg model =
 
         Saved ->
             ( { model | saving = False }, Cmd.none )
+
+        MenubarMsg inner ->
+            let
+                ( menubar, cmd ) =
+                    Menubar.update inner model.menubar
+            in
+            ( { model | menubar = menubar }, Cmd.map MenubarMsg cmd )
 
         MenuMsg id inner ->
             let
@@ -547,7 +558,7 @@ viewButtons playground model =
 viewMenus : Config.Config -> Model -> Html Msg
 viewMenus playground model =
     Doc.configuredSection playground
-        [ "Menu" ]
+        [ "Menu", "Menubar" ]
         "Menus"
         "Dropdown menus for actions that do not deserve a button of their own. Keyboard: Enter, Space or ArrowDown on the button opens the menu with the first item highlighted (ArrowUp with the last), the arrow keys move the highlight, a letter jumps to the next item that starts with it, Home and End jump to the first and last item, Enter or Space picks an item, and Escape or Tab closes the menu. The menu opens above everything else and is never clipped by tables or dialogs. The keys on the right of a row (Menu.withShortcut) only show a shortcut, as small caps and as aria-keyshortcuts; the application connects the shortcut itself with Klar.Shortcut. The items under a heading are a group named after it."
         [ Doc.configuredExample playground
@@ -666,6 +677,47 @@ viewMenus playground model =
                         ]
                     )
                 )
+            )
+        , Doc.configuredExample playground
+            [ "Menubar" ]
+            { title = "A menubar"
+            , description = Just ("A row of menus, as at the top of an editor. Tab reaches the bar once; the arrows to the left and right move between the names, the arrow down, Enter or Space open a menu, and in an open menu the arrows to the left and right open the menu beside it (the arrow to the right opens a submenu where there is one). Escape closes the menu and puts focus back on its name. With a menu open, the mouse resting on another name opens that one. " ++ model.lastAction)
+            , code = Just menubarCode
+            }
+            (Menubar.view MenubarMsg
+                (Options.klarMenubar playground
+                    (List.concat
+                        [ Config.keep playground "Menubar" "ariaLabel" (Menubar.ariaLabel "Order editor")
+                        , [ Menubar.menus
+                                [ Menubar.menu "File"
+                                    [ Menu.item "New order" (Picked "New order") |> Menu.withShortcut (Shortcut.mod (Shortcut.char 'n'))
+                                    , Menu.item "Duplicate" (Picked "Duplicate")
+                                    , Menu.separator
+                                    , Menu.submenu "Export"
+                                        [ Menu.item "CSV" (Picked "Export as CSV")
+                                        , Menu.item "Excel" (Picked "Export as Excel")
+                                        ]
+                                    , Menu.separator
+                                    , Menu.item "Delete" (Picked "Delete") |> Menu.danger
+                                    ]
+                                , Menubar.menu "Edit"
+                                    [ Menu.item "Undo" (Picked "Undo") |> Menu.withShortcut (Shortcut.mod (Shortcut.char 'z'))
+                                    , Menu.item "Redo" (Picked "Redo")
+                                    , Menu.separator
+                                    , Menu.item "Select all lines" (Picked "Select all lines")
+                                    ]
+                                , Menubar.menu "View"
+                                    (Menu.checkItem "Show archived orders" model.showArchived (ArchivedShown (not model.showArchived))
+                                        :: Menu.heading "Density"
+                                        :: List.map (\name -> Menu.radioItem name (model.density == name) (DensityChosen name)) [ "Compact", "Normal", "Spacious" ]
+                                    )
+                                , Menubar.menu "Help" [ Menu.item "Keyboard shortcuts" (Picked "Keyboard shortcuts") ]
+                                ]
+                          ]
+                        ]
+                    )
+                )
+                model.menubar
             )
         , Doc.configuredExample playground
             [ "Menu" ]
@@ -1556,6 +1608,32 @@ Menu.view MoreMenuMsg
     , Menu.items [ Menu.item "Archive" ArchiveOrder |> Menu.withIcon Icon.archive ]
     ]
     model.more
+"""
+
+
+menubarCode : String
+menubarCode =
+    """-- model:   bar : Menubar.State   (Menubar.init "order-editor")
+
+MenubarMsg inner ->
+    let
+        ( bar, cmd ) =
+            Menubar.update inner model.bar
+    in
+    ( { model | bar = bar }, Cmd.map MenubarMsg cmd )
+
+Menubar.view MenubarMsg
+    [ Menubar.ariaLabel "Order editor"
+    , Menubar.menus
+        [ Menubar.menu "File"
+            [ Menu.item "New order" NewOrder
+            , Menu.submenu "Export" [ Menu.item "CSV" (Export Csv), Menu.item "Excel" (Export Excel) ]
+            ]
+        , Menubar.menu "View"
+            [ Menu.checkItem "Show archived orders" model.showArchived (ShowArchived (not model.showArchived)) ]
+        ]
+    ]
+    model.bar
 """
 
 

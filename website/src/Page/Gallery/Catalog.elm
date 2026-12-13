@@ -426,7 +426,7 @@ components section =
             [ "Klar", "Layout", "Card", "Text", "Icon", "Icon.Library", "Icon.Arrows", "Icon.Business", "Icon.Calendar", "Icon.Communication", "Icon.Data", "Icon.Developer", "Icon.Devices", "Icon.Documents", "Icon.Editor", "Icon.Interface", "Icon.Logistics", "Icon.Media", "Icon.Nature", "Icon.People", "Icon.Science", "Theme", "Color", "Settings", "Locale", "Format" ]
 
         Basics ->
-            [ "Button", "Menu", "Badge", "Tag", "Alert", "Spinner", "Skeleton", "EmptyState", "ErrorState", "TextInput", "Checkbox" ]
+            [ "Button", "Menu", "Menubar", "Badge", "Tag", "Alert", "Spinner", "Skeleton", "EmptyState", "ErrorState", "TextInput", "Checkbox" ]
 
         Selects ->
             [ "Select", "MultiSelect", "Autocomplete" ]
