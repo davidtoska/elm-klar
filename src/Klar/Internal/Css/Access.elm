@@ -431,9 +431,11 @@ css =
   border-right: 7px solid transparent;
 }
 
-.klar-permissions__cell--editable { cursor: pointer; }
-.klar-permissions__cell--editable:hover { background: var(--klar-surface-hover); }
-.klar-permissions__cell--editable:hover .klar-permissions__mark { border-color: var(--klar-primary); }
+.klar-permissions__cell--editable { cursor: pointer; touch-action: manipulation; }
+@media (hover: hover) {
+  .klar-permissions__cell--editable:hover { background: var(--klar-surface-hover); }
+  .klar-permissions__cell--editable:hover .klar-permissions__mark { border-color: var(--klar-primary); }
+}
 
 .klar-permissions__cell--locked {
   background: var(--klar-surface-subtle);
@@ -461,7 +463,9 @@ css =
 }
 
 .klar-permissions__cell--changed { background: var(--klar-primary-subtle); }
-.klar-permissions__cell--changed.klar-permissions__cell--editable:hover { background: var(--klar-primary-subtle-hover); }
+@media (hover: hover) {
+  .klar-permissions__cell--changed.klar-permissions__cell--editable:hover { background: var(--klar-primary-subtle-hover); }
+}
 
 @media (forced-colors: active) {
   .klar-permissions__cell--granted .klar-permissions__mark {
