@@ -222,7 +222,8 @@ expectNoKey row column key =
 suite : Test
 suite =
     describe "Klar.DataGrid"
-        [ describe "ARIA"
+        [ undoSuite
+        , describe "ARIA"
             [ test "the grid has its role, name and counts (the header row is row 1)" <|
                 \_ ->
                     view start
@@ -1328,3 +1329,271 @@ edit row column value key shift =
                     )
                 )
             )
+
+
+typedNames : Grid.State String -> List ( String, String )
+typedNames state =
+    Grid.changes (attributes products) state |> List.map (\c -> ( c.id, c.after.name ))
+
+
+mod : String -> String -> String -> Grid.State String -> Result String (Grid.State String)
+mod row column key =
+    pressWith { shift = False, mod = True } row column key
+
+
+typedAndCommitted : String -> String -> Result String (Grid.State String)
+typedAndCommitted row value =
+    typeIn row "name" value
+        |> Result.andThen (on (input row "name") (keyDown "Enter" False))
+
+
+andThenEdit : String -> String -> Grid.State String -> Result String (Grid.State String)
+andThenEdit row value state =
+    press row "name" "Enter" False state
+        |> Result.andThen (on (input row "name") (Event.input value))
+        |> Result.andThen (on (input row "name") (keyDown "Enter" False))
+
+
+undoSuite : Test
+undoSuite =
+    describe "undo"
+        [ test "type, undo, redo" <|
+            \_ ->
+                typedAndCommitted "p2" "x"
+                    |> Result.andThen (mod "p2" "name" "z")
+                    |> Result.andThen
+                        (\undone ->
+                            mod "p2" "name" "y" undone
+                                |> Result.map (\redone -> ( typedNames undone, typedNames redone ))
+                        )
+                    |> Expect.equal (Ok ( [], [ ( "p2", "x" ) ] ))
+        , test "Mod+Shift+Z redoes too" <|
+            \_ ->
+                typedAndCommitted "p2" "x"
+                    |> Result.andThen (mod "p2" "name" "z")
+                    |> Result.andThen (pressWith { shift = True, mod = True } "p2" "name" "Z")
+                    |> Result.map typedNames
+                    |> Expect.equal (Ok [ ( "p2", "x" ) ])
+        , test "undo takes the focus to the cell that changed" <|
+            \_ ->
+                typedAndCommitted "p2" "x"
+                    |> Result.andThen (press "p5" "unit" "ArrowDown" False)
+                    |> Result.andThen (mod "p6" "unit" "z")
+                    |> Result.map (Grid.focusedCell Ids.string)
+                    |> Expect.equal (Ok (Just { row = "p2", column = "name" }))
+        , test "two edits are two steps" <|
+            \_ ->
+                typedAndCommitted "p2" "x"
+                    |> Result.andThen (andThenEdit "p3" "y")
+                    |> Result.andThen (mod "p3" "name" "z")
+                    |> Result.map (\state -> ( typedNames state, Grid.canUndo state ))
+                    |> Expect.equal (Ok ( [ ( "p2", "x" ) ], True ))
+        , test "Escape records no step" <|
+            \_ ->
+                edit "p2" "name" "x" "Escape" False
+                    |> Result.map (\state -> ( Grid.canUndo state, typedNames state ))
+                    |> Expect.equal (Ok ( False, [] ))
+        , test "an edit that ends with the text it began with records no step" <|
+            \_ ->
+                typedAndCommitted "p2" "Product 2"
+                    |> Result.map Grid.canUndo
+                    |> Expect.equal (Ok False)
+        , test "Delete to clear is one step" <|
+            \_ ->
+                press "p2" "name" "Delete" False start
+                    |> Result.andThen (mod "p2" "name" "z")
+                    |> Result.map (\state -> ( typedNames state, Grid.canUndo state, Grid.canRedo state ))
+                    |> Expect.equal (Ok ( [], False, True ))
+        , test "undo after revertRow brings the typed text back" <|
+            \_ ->
+                typedAndCommitted "p2" "x"
+                    |> Result.map (Grid.revertRow Ids.string "p2")
+                    |> Result.andThen
+                        (\reverted ->
+                            mod "p2" "name" "z" reverted
+                                |> Result.map (\undone -> ( typedNames reverted, typedNames undone ))
+                        )
+                    |> Expect.equal (Ok ( [], [ ( "p2", "x" ) ] ))
+        , test "revertAll and accept forget the history" <|
+            \_ ->
+                typedAndCommitted "p2" "x"
+                    |> Result.map
+                        (\state ->
+                            ( Grid.canUndo (Grid.revertAll state)
+                            , Grid.canUndo
+                                (Grid.accept
+                                    (attributes
+                                        (List.map
+                                            (\p ->
+                                                if p.sku == "p2" then
+                                                    { p | name = "x" }
+
+                                                else
+                                                    p
+                                            )
+                                            products
+                                        )
+                                    )
+                                    state
+                                )
+                            )
+                        )
+                    |> Expect.equal (Ok ( False, False ))
+        , test "a new step forgets what could be redone" <|
+            \_ ->
+                typedAndCommitted "p2" "x"
+                    |> Result.andThen (mod "p2" "name" "z")
+                    |> Result.andThen (andThenEdit "p3" "y")
+                    |> Result.map (\state -> ( Grid.canRedo state, typedNames state ))
+                    |> Expect.equal (Ok ( False, [ ( "p3", "y" ) ] ))
+        , test "canUndo and canRedo, and the functions" <|
+            \_ ->
+                typedAndCommitted "p2" "x"
+                    |> Result.map
+                        (\state ->
+                            let
+                                undone =
+                                    Grid.undo state
+                            in
+                            [ Grid.canUndo state, Grid.canRedo state, Grid.canUndo undone, Grid.canRedo undone, Grid.canUndo (Grid.redo undone), typedNames (Grid.undo (Grid.init "x")) == [] ]
+                        )
+                    |> Expect.equal (Ok [ True, False, False, True, True, True ])
+        , test "Mod+Z in the text box of a cell being edited is not taken" <|
+            \_ ->
+                typedAndCommitted "p2" "x"
+                    |> Result.andThen (press "p3" "name" "Enter" False)
+                    |> Result.andThen
+                        (\state ->
+                            view state
+                                |> Query.fromHtml
+                                |> Query.find [ S.id (input "p3" "name") ]
+                                |> Event.simulate (keyDown "z" True)
+                                |> Event.toResult
+                                |> Result.map (always ())
+                                |> (\r -> Ok (Result.toMaybe r == Nothing))
+                        )
+                    |> Expect.equal (Ok True)
+        , test "the status line says what was undone" <|
+            \_ ->
+                typedAndCommitted "p2" "x"
+                    |> Result.andThen (mod "p2" "name" "z")
+                    |> Result.map (\state -> view state |> Query.fromHtml |> Query.has [ S.text "Undone: Product of p2" ])
+                    |> Result.withDefault (Expect.fail "no state")
+        , test "in a virtual grid undo scrolls to the undone row and focuses its cell" <|
+            \_ ->
+                bigApply (bigCell "p1" "name") (keyDown "Delete" False) start
+                    |> Result.andThen (bigApply (bigCell "p1" "name") (keyDown "End" True))
+                    |> Result.andThen (bigApply (bigCell "p10000" "unit") (keyDown "z" True))
+                    |> Result.map
+                        (\state ->
+                            Expect.all
+                                [ \_ -> focusedOf state |> Expect.equal (Just ( "p1", "name" ))
+                                , \_ -> bigHtml state |> Query.has [ S.id (bigCell "p1" "name") ]
+                                , \_ -> bigHtml state |> Query.hasNot [ S.id (bigCell "p9000" "name") ]
+                                ]
+                                ()
+                        )
+                    |> Result.withDefault (Expect.fail "no undo")
+        , test "a step whose row is gone is dropped, and the next one is undone" <|
+            \_ ->
+                typedAndCommitted "p2" "x"
+                    |> Result.andThen (andThenEdit "p3" "y")
+                    |> Result.andThen (pressOn (List.filter (\p -> p.sku /= "p3") products) { shift = False, mod = True } "p5" "name" "z")
+                    |> Result.map (\state -> ( focusedOf state, Grid.canUndo state, Grid.canRedo state ))
+                    |> Expect.equal (Ok ( Just ( "p2", "name" ), False, True ))
+        , test "Mod+Z with nothing to undo is still the grid's (the browser does not get it)" <|
+            \_ ->
+                press "p2" "name" "z" True start
+                    |> Result.map Grid.canUndo
+                    |> Expect.equal (Ok False)
+        , test "the status line names the row by its first column and says it is undone" <|
+            \_ ->
+                zaEdit "p2" "a" "x" start
+                    |> Result.andThen (applyWith (namedAttributes zaColumns) (cell "p2" "a") (keyDown "z" True))
+                    |> Result.map (\state -> Grid.view identity (namedAttributes zaColumns) state |> Query.fromHtml |> Query.has [ S.text "Undone: A of Product 2."  ])
+                    |> Result.withDefault (Expect.fail "no undo")
+        , test "moving clears the announcement" <|
+            \_ ->
+                typedAndCommitted "p2" "x"
+                    |> Result.andThen (mod "p2" "name" "z")
+                    |> Result.andThen (press "p2" "name" "ArrowDown" False)
+                    |> Result.map (\state -> view state |> Query.fromHtml |> Query.hasNot [ S.text "Undone" ])
+                    |> Result.withDefault (Expect.fail "no move")
+        , test "the same announcement twice differs by a no-break space" <|
+            \_ ->
+                typedAndCommitted "p2" "x"
+                    |> Result.andThen (andThenEdit "p2" "y")
+                    |> Result.andThen (mod "p2" "name" "z")
+                    |> Result.andThen
+                        (\first ->
+                            mod "p2" "name" "z" first
+                                |> Result.map
+                                    (\second ->
+                                        Expect.all
+                                            [ \_ -> view first |> Query.fromHtml |> Query.has [ S.text "Undone: Product of p2.\u{00A0}" ]
+                                            , \_ -> view second |> Query.fromHtml |> Query.has [ S.text "Undone: Product of p2. " ]
+                                            ]
+                                            ()
+                                    )
+                        )
+                    |> Result.withDefault (Expect.fail "no undo")
+        , test "undoing revertRow says so and focuses the first changed column in the grid's order" <|
+            \_ ->
+                Ok start
+                    |> Result.andThen (zaEdit "p2" "a" "1")
+                    |> Result.andThen (zaEdit "p2" "z" "2")
+                    |> Result.map (Grid.revertRow Ids.string "p2")
+                    |> Result.andThen (applyWith (namedAttributes zaColumns) (cell "p5" "z") (keyDown "z" True))
+                    |> Result.map
+                        (\state ->
+                            Expect.all
+                                [ \_ -> focusedOf state |> Expect.equal (Just ( "p2", "z" ))
+                                , \_ -> Grid.view identity (namedAttributes zaColumns) state |> Query.fromHtml |> Query.has [ S.text "Undone: revert of Product 2."  ]
+                                ]
+                                ()
+                        )
+                    |> Result.withDefault (Expect.fail "no undo")
+        , test "the announcement is in Norwegian" <|
+            \_ ->
+                let
+                    attrs =
+                        Grid.settings (Settings.withLocale Locale.nb Settings.default) :: namedAttributes zaColumns
+                in
+                zaEdit "p2" "a" "x" start
+                    |> Result.andThen (applyWith attrs (cell "p2" "a") (keyDown "z" True))
+                    |> Result.map (\state -> Grid.view identity attrs state |> Query.fromHtml |> Query.has [ S.text "Angret: A i Product 2."  ])
+                    |> Result.withDefault (Expect.fail "no undo")
+        ]
+
+
+zaColumns : List (Grid.Column Product)
+zaColumns =
+    [ Grid.text "z" { header = "Z", get = .name, set = \v p -> { p | name = v } }
+    , Grid.text "a" { header = "A", get = .unit, set = \v p -> { p | unit = v } }
+    ]
+
+
+namedAttributes : List (Grid.Column Product) -> List (Grid.Attribute String Product Grid.Msg)
+namedAttributes columns =
+    [ Grid.ariaLabel "Price list"
+    , Grid.rowId Ids.string .sku
+    , Grid.remote (Remote.Loaded products)
+    , Grid.columns columns
+    ]
+
+
+applyWith : List (Grid.Attribute String Product Grid.Msg) -> String -> ( String, Encode.Value ) -> Grid.State String -> Result String (Grid.State String)
+applyWith attrs domId event state =
+    Grid.view identity attrs state
+        |> Query.fromHtml
+        |> Query.find [ S.id domId ]
+        |> Event.simulate event
+        |> Event.toResult
+        |> Result.map (\msg -> Tuple.first (Grid.update msg state))
+
+
+zaEdit : String -> String -> String -> Grid.State String -> Result String (Grid.State String)
+zaEdit row column value state =
+    applyWith (namedAttributes zaColumns) (cell row column) (keyDown "Enter" False) state
+        |> Result.andThen (applyWith (namedAttributes zaColumns) (input row column) (Event.input value))
+        |> Result.andThen (applyWith (namedAttributes zaColumns) (input row column) (keyDown "Enter" False))

@@ -1,6 +1,7 @@
 module Klar.DataGrid exposing
     ( view
     , State, init, Msg, update, focusedCell, selection, editing, revertRow, revertAll
+    , undo, redo, canUndo, canRedo
     , Attribute, rowId, remote, onRetry, columns, virtual, ariaLabel, settings
     , Column, text, number, money, date, choice, readOnly, required, range, whole
     , changes, Change, problems, Problem, canSave, accept
@@ -79,6 +80,23 @@ stop (a roving `tabindex` on the focused cell).
 # State
 
 @docs State, init, Msg, update, focusedCell, selection, editing, revertRow, revertAll
+
+
+## Undo
+
+The state keeps the last 100 steps of typed text. A committed edit (Enter, Tab, leaving
+the text box with a changed text), Delete on a cell and `revertRow` are one step each;
+Escape and an edit that ends with the text it began with are none. Mod+Z on a cell undoes,
+Mod+Y or Mod+Shift+Z redoes, and the focus goes to the cell that changed; the grid's status
+line says "Undone: Price of Hammer" (the row is named by its first column). In the text box of a cell being edited the keys are the
+browser's own text undo. `revertAll` and `accept` forget the history (after a save the past
+is no longer the user's to undo; both throw away the whole history, past and redo); a new
+step forgets what could be redone. A step whose row is no longer in the grid is skipped
+and dropped by the keys. The functions are for the application's own buttons and do nothing
+while a cell is being edited; they only change the state, they do not move the DOM
+focus (the keys do: Mod+Z focuses the undone cell, also in a `virtual` grid).
+
+@docs undo, redo, canUndo, canRedo
 
 
 # Attributes
@@ -185,8 +203,42 @@ type alias StateData =
     , typed : Dict String (Dict String String)
     , editing : Maybe Editing
 
+    -- undo: the typed text before each step (newest first), the text to come back to and
+    -- the cell each step changed; `said` is what the status line announces
+    , past : List Step
+    , future : List Step
+    , said : Maybe Said
+
     -- the scroll offset of a `virtual` grid, in pixels
     , scroll : Float
+    }
+
+
+type alias Step =
+    { typed : Dict String (Dict String String)
+    , cell : Cell
+
+    -- a `revertRow` step changed the whole row (its cell has no column)
+    , wholeRow : Bool
+    }
+
+
+type alias Said =
+    { undone : Bool
+    , cell : Cell
+    , wholeRow : Bool
+
+    -- flips with each announcement, so the same words are announced again
+    , flip : Bool
+    }
+
+
+{-| Where a key's undo goes: the first step whose row is still in the grid (the steps
+before it are dropped) and the cell to focus, as any other move.
+-}
+type alias Hop =
+    { skip : Int
+    , target : Target
     }
 
 
@@ -224,6 +276,8 @@ type Msg
     | Committed (Maybe Target)
     | Cancelled
     | Cleared { row : String, column : String, own : String }
+    | Undid (Maybe Hop)
+    | Redid (Maybe Hop)
     | NoOp
 
 
@@ -251,7 +305,7 @@ type alias Target =
 -}
 init : String -> State id
 init id =
-    State { id = id, cell = Nothing, anchor = Nothing, typed = Dict.empty, editing = Nothing, scroll = 0 }
+    State { id = id, cell = Nothing, anchor = Nothing, typed = Dict.empty, editing = Nothing, past = [], future = [], said = Nothing, scroll = 0 }
 
 
 {-| Keep the focused cell and the typed text, and move the focus where a key asked.
@@ -268,7 +322,7 @@ update msg (State s) =
                         ( State { s | cell = Just { row = row, column = column } }, Cmd.none )
 
                     else
-                        ( State { s | cell = Just { row = row, column = column }, anchor = Nothing, editing = Nothing, typed = settle e s.typed }, Cmd.none )
+                        ( State (record False e.row e.column (before e s.typed) (settle e s.typed) { s | cell = Just { row = row, column = column }, anchor = Nothing, editing = Nothing }), Cmd.none )
 
                 Nothing ->
                     -- the focus that follows a Shift key or click already is the cell: the range stays
@@ -276,16 +330,17 @@ update msg (State s) =
                         ( State s, Cmd.none )
 
                     else
-                        ( State { s | cell = Just { row = row, column = column }, anchor = Nothing }, Cmd.none )
+                        ( State { s | cell = Just { row = row, column = column }, anchor = Nothing, said = Nothing }, Cmd.none )
 
         Moved t ->
-            ( State { s | cell = Just { row = t.row, column = t.column }, anchor = Nothing, scroll = Maybe.withDefault s.scroll (Maybe.map .offset t.top) }, moveFocus s.id t )
+            ( State { s | cell = Just { row = t.row, column = t.column }, anchor = Nothing, said = Nothing, scroll = Maybe.withDefault s.scroll (Maybe.map .offset t.top) }, moveFocus s.id t )
 
         Extended from t ->
             ( State
                 { s
                     | cell = Just { row = t.row, column = t.column }
                     , anchor = Just from
+                    , said = Nothing
                     , scroll = Maybe.withDefault s.scroll (Maybe.map .offset t.top)
                 }
             , moveFocus s.id t
@@ -296,6 +351,7 @@ update msg (State s) =
                 { s
                     | cell = Just { row = bottom.row, column = bottom.column }
                     , anchor = Just { row = top.row, column = top.column }
+                    , said = Nothing
                     , scroll = Maybe.withDefault s.scroll (Maybe.map .offset bottom.top)
                 }
             , moveFocus s.id bottom
@@ -345,12 +401,12 @@ update msg (State s) =
                     ( State s, Cmd.none )
 
                 ( Just e, Just t ) ->
-                    ( State { s | editing = Nothing, anchor = Nothing, typed = settle e s.typed, cell = Just { row = t.row, column = t.column }, scroll = Maybe.withDefault s.scroll (Maybe.map .offset t.top) }
+                    ( State (record False e.row e.column (before e s.typed) (settle e s.typed) { s | editing = Nothing, anchor = Nothing, cell = Just { row = t.row, column = t.column }, scroll = Maybe.withDefault s.scroll (Maybe.map .offset t.top) })
                     , moveFocus s.id t
                     )
 
                 ( Just e, Nothing ) ->
-                    ( State { s | editing = Nothing, typed = settle e s.typed }, Cmd.none )
+                    ( State (record False e.row e.column (before e s.typed) (settle e s.typed) { s | editing = Nothing }), Cmd.none )
 
         Cancelled ->
             case s.editing of
@@ -364,24 +420,120 @@ update msg (State s) =
 
         Cleared cell ->
             ( State
-                { s
-                    | cell = Just { row = cell.row, column = cell.column }
-                    , anchor = Nothing
-                    , typed =
-                        setTyped cell.row
-                            cell.column
-                            (if cell.own == "" then
-                                Nothing
+                (record False
+                    cell.row
+                    cell.column
+                    s.typed
+                    (setTyped cell.row
+                        cell.column
+                        (if cell.own == "" then
+                            Nothing
 
-                             else
-                                Just ""
-                            )
-                            s.typed
-                }
+                         else
+                            Just ""
+                        )
+                        s.typed
+                    )
+                    { s | cell = Just { row = cell.row, column = cell.column }, anchor = Nothing }
+                )
             , Cmd.none
             )
 
+        Undid hop ->
+            hopped True hop s
+
+        Redid hop ->
+            hopped False hop s
+
         NoOp ->
+            ( State s, Cmd.none )
+
+
+{-| The typed text as it was when the edit began.
+-}
+before : Editing -> Dict String (Dict String String) -> Dict String (Dict String String)
+before e typed =
+    setTyped e.row e.column e.before typed
+
+
+{-| Write `next` as the typed text and, if it differs from `previous`, keep `previous` as a
+step that touched this cell. A new step forgets what could be redone.
+-}
+record : Bool -> String -> String -> Dict String (Dict String String) -> Dict String (Dict String String) -> StateData -> StateData
+record wholeRow row column previous next s =
+    if previous == next then
+        { s | typed = next }
+
+    else
+        { s | typed = next, past = List.take historyLimit ({ typed = previous, cell = { row = row, column = column }, wholeRow = wholeRow } :: s.past), future = [], said = Nothing }
+
+
+historyLimit : Int
+historyLimit =
+    100
+
+
+hopped : Bool -> Maybe Hop -> StateData -> ( State id, Cmd Msg )
+hopped undoing hop s =
+    case hop of
+        Just h ->
+            stepped undoing h.skip (Just h.target) s
+
+        Nothing ->
+            ( State s, Cmd.none )
+
+
+{-| Undo (`True`) or redo one step, after dropping `skip` steps (their row is gone), and
+move the focus to the cell it changed. Nothing to do, or a cell being edited (the text box
+has its own undo), changes nothing.
+-}
+stepped : Bool -> Int -> Maybe Target -> StateData -> ( State id, Cmd Msg )
+stepped undoing skip maybeTarget s =
+    let
+        ( from, to ) =
+            if undoing then
+                ( List.drop skip s.past, s.future )
+
+            else
+                ( List.drop skip s.future, s.past )
+    in
+    case ( s.editing, from ) of
+        ( Nothing, step :: rest ) ->
+            let
+                other =
+                    { typed = s.typed, cell = step.cell, wholeRow = step.wholeRow }
+
+                next =
+                    if undoing then
+                        { s | past = rest, future = other :: to }
+
+                    else
+                        { s | future = rest, past = other :: to }
+
+                cell =
+                    case maybeTarget of
+                        Just t ->
+                            { row = t.row, column = t.column }
+
+                        Nothing ->
+                            step.cell
+            in
+            ( State
+                { next
+                    | typed = step.typed
+                    , cell = Just cell
+                    , anchor = Nothing
+                    , said = Just { undone = undoing, cell = cell, wholeRow = step.wholeRow, flip = not (Maybe.map .flip s.said |> Maybe.withDefault False) }
+                }
+            , case maybeTarget of
+                Just t ->
+                    moveFocus s.id t
+
+                Nothing ->
+                    Cmd.none
+            )
+
+        _ ->
             ( State s, Cmd.none )
 
 
@@ -420,6 +572,7 @@ beginEdit row column startText own s =
             | cell = Just { row = row, column = column }
             , anchor = Nothing
             , editing = Just { row = row, column = column, before = typedText row column s.typed, own = own }
+            , said = Nothing
             , typed = setTyped row column (Just startText) s.typed
         }
     , Internal.focus (inputDomId s.id row column) NoOp
@@ -522,7 +675,14 @@ revertRow ids id (State s) =
         key =
             Ids.toKey ids id
     in
-    State { s | typed = keepEditing s (Dict.remove key s.typed), editing = forgetBefore (\e -> e.row == key) s.editing }
+    let
+        removed =
+            keepEditing s (Dict.remove key s.typed)
+
+        cell =
+            Dict.get key s.typed |> Maybe.andThen (Dict.keys >> List.head) |> Maybe.withDefault ""
+    in
+    State (record True key cell s.typed removed { s | editing = forgetBefore (\e -> e.row == key) s.editing })
 
 
 {-| Forget everything that was typed, after a save (the application's rows now hold
@@ -531,7 +691,36 @@ its text, so a revert never takes the focus away from someone typing.
 -}
 revertAll : State id -> State id
 revertAll (State s) =
-    State { s | typed = keepEditing s Dict.empty, editing = forgetBefore (\_ -> True) s.editing }
+    State { s | typed = keepEditing s Dict.empty, editing = forgetBefore (\_ -> True) s.editing, past = [], future = [], said = Nothing }
+
+
+{-| Undo the last step: the typed text goes back to what it was and the focus to the cell.
+Nothing happens while a cell is being edited or when there is nothing to undo.
+-}
+undo : State id -> State id
+undo (State s) =
+    stepped True 0 Nothing s |> Tuple.first
+
+
+{-| Do again what `undo` took back.
+-}
+redo : State id -> State id
+redo (State s) =
+    stepped False 0 Nothing s |> Tuple.first
+
+
+{-| Whether `undo` has a step to take back (and no cell is being edited).
+-}
+canUndo : State id -> Bool
+canUndo (State s) =
+    s.editing == Nothing && s.past /= []
+
+
+{-| Whether `redo` has a step to do again.
+-}
+canRedo : State id -> Bool
+canRedo (State s) =
+    s.editing == Nothing && s.future /= []
 
 
 {-| A revert empties what Escape would put back in the cell being edited.
@@ -1263,7 +1452,7 @@ acceptRows config s =
         isEditingRow key =
             Maybe.map .row s.editing == Just key
     in
-    State { s | typed = List.foldl forget kept (keyed config) }
+    State { s | typed = List.foldl forget kept (keyed config), past = [], future = [], said = Nothing }
 
 
 
@@ -1501,7 +1690,7 @@ view toMsg attributes (State s) =
             _ ->
                 [ viewSkeleton config ]
          )
-            ++ [ viewStatus config problemCount ]
+            ++ [ viewStatus config s.said problemCount ]
         )
 
 
@@ -1532,12 +1721,13 @@ viewSkeleton config =
         )
 
 
-viewStatus : Config id row msg -> Int -> Html msg
-viewStatus config problemCount =
+viewStatus : Config id row msg -> Maybe Said -> Int -> Html msg
+viewStatus config said problemCount =
     -- always drawn, so it speaks when the count changes (never per keystroke: the count
     -- changes when a cell becomes valid or invalid)
     Html.div [ Internal.cls [ "klar-data-grid__status" ], Attr.attribute "role" "status" ]
-        [ if problemCount == 0 then
+        [ Html.text (saidText config said)
+        , if problemCount == 0 then
             Html.text ""
 
           else
@@ -1562,6 +1752,70 @@ viewStatus config problemCount =
                     }
                 )
         ]
+
+
+{-| "Undone: Price of Hammer": the row is named by the text of its first column. A
+trailing no-break space on every other announcement makes the same words new to a
+screen reader.
+-}
+saidText : Config id row msg -> Maybe Said -> String
+saidText config said =
+    case said of
+        Nothing ->
+            ""
+
+        Just { undone, cell, wholeRow, flip } ->
+            let
+                header =
+                    config.columns
+                        |> List.filterMap
+                            (\(Column c) ->
+                                if c.id == cell.column then
+                                    Just c.header
+
+                                else
+                                    Nothing
+                            )
+                        |> List.head
+                        |> Maybe.withDefault cell.column
+
+                rowName =
+                    case ( config.columns, List.filter (\( k, _ ) -> k == cell.row) (keyed config) ) of
+                        ( (Column firstColumn) :: _, ( _, row ) :: _ ) ->
+                            let
+                                shown =
+                                    shownOf config.locale firstColumn row
+                            in
+                            if shown == "" then
+                                cell.row
+
+                            else
+                                shown
+
+                        _ ->
+                            cell.row
+
+                what =
+                    if wholeRow then
+                        Locale.pick config.locale { en = "revert of ", nb = "tilbakestilling av " } ++ rowName
+
+                    else
+                        header ++ Locale.pick config.locale { en = " of ", nb = " i " } ++ rowName
+            in
+            (if undone then
+                Locale.pick config.locale { en = "Undone: ", nb = "Angret: " }
+
+             else
+                Locale.pick config.locale { en = "Redone: ", nb = "Gjort om igjen: " }
+            )
+                ++ what
+                ++ "."
+                ++ (if flip then
+                        "\u{00A0}"
+
+                    else
+                        " "
+                   )
 
 
 isErr : Result e a -> Bool
@@ -2173,12 +2427,75 @@ cellKey env ri ci key editable texts event =
             Decode.succeed ( env.toMsg msg, True )
 
         Nothing ->
-            if editable && String.length event.key == 1 && not ((event.ctrl || event.meta) && not event.alt) then
+            -- Mod+Z, Mod+Y and Mod+Shift+Z are always the grid's on a cell (never the browser's),
+            -- also when there is nothing to undo
+            if List.member (keyName event) [ Just "Mod+z", Just "Mod+Z" ] then
+                Decode.succeed ( env.toMsg (Undid (hopFor env True)), True )
+
+            else if List.member (keyName event) [ Just "Mod+y", Just "Mod+Y", Just "Mod+Shift+z", Just "Mod+Shift+Z" ] then
+                Decode.succeed ( env.toMsg (Redid (hopFor env False)), True )
+
+            else if editable && String.length event.key == 1 && not ((event.ctrl || event.meta) && not event.alt) then
                 -- a printable key starts editing with that key as the text
                 Decode.succeed ( env.toMsg (Started WithKey { row = key, column = columnAt ci env, text = event.key, own = texts.own }), True )
 
             else
                 Decode.fail "a key the grid leaves alone"
+
+
+{-| The first undo (or redo) step whose row is still in the grid, with the cell to focus: the
+step's own cell, or for a reverted row the first column (in the grid's order) the step
+changes. Steps before it are for rows that are gone and are dropped.
+-}
+hopFor : Env msg -> Bool -> Maybe Hop
+hopFor env undoing =
+    let
+        keys =
+            Array.toList env.keys
+
+        columnList =
+            Array.toList env.columnIds
+
+        steps =
+            if undoing then
+                env.state.past
+
+            else
+                env.state.future
+
+        column step =
+            if step.wholeRow then
+                List.indexedMap Tuple.pair columnList
+                    |> List.filter (\( _, c ) -> typedText step.cell.row c step.typed /= typedText step.cell.row c env.state.typed)
+                    |> List.head
+                    |> Maybe.map Tuple.first
+                    |> Maybe.withDefault 0
+
+            else
+                max 0 (indexOf step.cell.column columnList)
+
+        go n list =
+            case list of
+                [] ->
+                    Nothing
+
+                step :: rest ->
+                    let
+                        r =
+                            indexOf step.cell.row keys
+                    in
+                    if r < 0 then
+                        go (n + 1) rest
+
+                    else
+                        case target env r (column step) of
+                            Just t ->
+                                Just { skip = n, target = t }
+
+                            Nothing ->
+                                go (n + 1) rest
+    in
+    go 0 steps
 
 
 {-| The keys of the text box of a cell being edited. Tab and Shift+Tab at the ends
