@@ -40,6 +40,7 @@ import Klar.RuleBuilder as RuleBuilder
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Select as Select
 import Klar.Select.Option as Option
+import Klar.Settings as Settings
 import Klar.Slider as Slider
 import Klar.Stepper as Stepper
 import Klar.Switch as Switch
@@ -1191,10 +1192,10 @@ controlProblem locale slot =
             NumberInput.problem [ NumberInput.locale locale ] state
 
         SDate state ->
-            DatePicker.problem [ DatePicker.locale locale ] state
+            DatePicker.problem [ DatePicker.settings (Settings.withLocale locale Settings.default) ] state
 
         SPeriod state ->
-            DateRangePicker.problem [ DateRangePicker.locale locale ] state
+            DateRangePicker.problem [ DateRangePicker.settings (Settings.withLocale locale Settings.default) ] state
 
         SMoney state ->
             MoneyInput.problem [ MoneyInput.locale locale, MoneyInput.allowNegative ] state
@@ -3929,6 +3930,7 @@ mismatch (View view) (Field field) wanted =
         Html.text ""
 
     else
+        -- klar-live: one-shot a field declared as the wrong kind is a programming error: the alert is inserted once and stays
         mismatchText (View view) (Field field) wanted
 
 
@@ -4364,11 +4366,11 @@ datePicker ((View view) as bound) field attributes =
     case fieldDef bound field of
         Just ( def, SDate state ) ->
             DatePicker.view (\inner -> view.toMsg (DateMsg def.key inner))
-                (attributes
+                (DatePicker.settings (Settings.withLocale view.locale Settings.default)
+                    :: attributes
                     ++ declaredAttributes def DatePicker.hint DatePicker.required
                     ++ locking bound DatePicker.readOnly
-                    ++ [ DatePicker.locale view.locale
-                       , DatePicker.label def.label
+                    ++ [ DatePicker.label def.label
                        , DatePicker.errorMaybe (problemOf bound def)
                        ]
                     ++ dateLimits def.limits
@@ -4403,11 +4405,11 @@ dateTimePicker ((View view) as bound) field attributes =
     case fieldDef bound field of
         Just ( def, SDateTime state ) ->
             DateTimePicker.view (\inner -> view.toMsg (DateTimeMsg def.key inner))
-                (attributes
+                (DateTimePicker.settings (Settings.withLocale view.locale Settings.default)
+                    :: attributes
                     ++ declaredAttributes def DateTimePicker.hint DateTimePicker.required
                     ++ locking bound DateTimePicker.readOnly
-                    ++ [ DateTimePicker.locale view.locale
-                       , DateTimePicker.label def.label
+                    ++ [ DateTimePicker.label def.label
                        , DateTimePicker.errorMaybe (problemOf bound def)
                        ]
                 )
@@ -4422,11 +4424,11 @@ dateRangePicker ((View view) as bound) field attributes =
     case fieldDef bound field of
         Just ( def, SPeriod state ) ->
             DateRangePicker.view (\inner -> view.toMsg (PeriodMsg def.key inner))
-                (attributes
+                (DateRangePicker.settings (Settings.withLocale view.locale Settings.default)
+                    :: attributes
                     ++ declaredAttributes def DateRangePicker.hint DateRangePicker.required
                     ++ locking bound DateRangePicker.readOnly
-                    ++ [ DateRangePicker.locale view.locale
-                       , DateRangePicker.label def.label
+                    ++ [ DateRangePicker.label def.label
                        , DateRangePicker.errorMaybe (problemOf bound def)
                        ]
                 )
@@ -4493,6 +4495,7 @@ summary and the focus after removing the last row lead.
 addRow : View msg -> Field (Rows rowFields) -> List (Button.Attribute msg) -> String -> Html msg
 addRow ((View view) as bound) (Field field) attributes label =
     case Dict.get field.key view.defs of
+        -- klar-live: verified the field is declared when the form is drawn the first time; the region is not toggled
         Just def ->
             let
                 order =

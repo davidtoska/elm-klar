@@ -1051,7 +1051,7 @@ viewTrend config =
                 [ Chart.area
                 , Chart.height 32
                 , Chart.tone config.trendTone
-                , Chart.locale config.locale
+                , Chart.settings (Settings.withLocale config.locale config.settings)
                 , Chart.ariaLabel
                     (config.label ++ ": " ++ Locale.pick config.locale { nb = "utvikling", en = "trend" })
                 ]

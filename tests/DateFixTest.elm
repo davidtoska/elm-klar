@@ -272,7 +272,7 @@ withoutDisabledDays =
         , test "the Norwegian names" <|
             \_ ->
                 Expect.equal (Ok "2026-11-02 .. 2026-11-08")
-                    (pick "Denne uken" [ DateRangePicker.settings (onDay wednesday), DateRangePicker.locale Locale.nb ])
+                    (pick "Denne uken" [ DateRangePicker.settings (Settings.withLocale Locale.nb (onDay wednesday)) ])
         , test "none of the nine is dimmed" <|
             \_ -> allOf (List.map (\label -> notDimmed label attributes) standardChoices)
         ]
@@ -352,7 +352,7 @@ cutToLimits =
             \_ ->
                 dimmedWith "I dag"
                     "Datoen er ikke tilgjengelig"
-                    [ DateRangePicker.locale Locale.nb, DateRangePicker.settings (onDay sunday), DateRangePicker.disabledWhen isWeekend ]
+                    [ DateRangePicker.settings (Settings.withLocale Locale.nb (onDay sunday)), DateRangePicker.disabledWhen isWeekend ]
         ]
 
 
@@ -673,7 +673,7 @@ dateTimeText =
             \_ ->
                 let
                     norwegian =
-                        DateTimePicker.locale Locale.nb :: attributes
+                        attributes ++ [ DateTimePicker.settings (Settings.withLocale Locale.nb (onDay today)) ]
                 in
                 pickupFor norwegian (typed { date = "2026-10-20", time = "14:30" } |> DateTimePicker.setLimits norwegian)
                     |> Query.find [ Selector.id "pickup-date" ]
@@ -1050,7 +1050,7 @@ norwegianShortcuts =
             \_ ->
                 Expect.equal
                     [ Just today, Just today, Just today, Just today ]
-                    (List.map (readDate [ DatePicker.settings (onDay today), DatePicker.locale Locale.nb ]) [ "today", "t", "i dag", "idag" ])
+                    (List.map (readDate [ DatePicker.settings (Settings.withLocale Locale.nb (onDay today)) ]) [ "today", "t", "i dag", "idag" ])
         , test "they need today, like t" <|
             \_ ->
                 Expect.equal [ Nothing, Nothing, Nothing ]
@@ -1068,10 +1068,10 @@ norwegianShortcuts =
             \_ ->
                 Expect.equal
                     [ Just today, Just today, Just today, Just today ]
-                    [ readDate [ DatePicker.locale Locale.nb ] "2026-10-20"
-                    , readDate [ DatePicker.locale Locale.en ] "20.10.2026"
-                    , readDate [ DatePicker.locale Locale.nb ] "20/10/2026"
-                    , readDate [ DatePicker.locale Locale.en ] "20/10/2026"
+                    [ readDate [ DatePicker.settings (Settings.withLocale Locale.nb Settings.default) ] "2026-10-20"
+                    , readDate [ DatePicker.settings (Settings.withLocale Locale.en Settings.default) ] "20.10.2026"
+                    , readDate [ DatePicker.settings (Settings.withLocale Locale.nb Settings.default) ] "20/10/2026"
+                    , readDate [ DatePicker.settings (Settings.withLocale Locale.en Settings.default) ] "20/10/2026"
                     ]
         ]
 

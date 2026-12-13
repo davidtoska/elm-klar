@@ -71,7 +71,6 @@ optionalText : String -> Attribute msg
 
 -- Look and behavior
 size : Theme.Size -> Attribute msg
-locale : Locale.Locale -> Attribute msg
 disabled : Bool -> Attribute msg
 readOnly : Bool -> Attribute msg
 clearable : Attribute msg
@@ -151,10 +150,10 @@ label sits above both inputs and names the group that holds them, the hint and
 the error below, and both describe the group (`aria-describedby`, with the ids
 `<id>-hint` and `<id>-error` as in [Klar.Field](Klar.Field.md)). The error is
 read with the inputs, not announced on its own, and `required` sets `aria-required` on both inputs.
-`size`, `locale`, `disabled`, `readOnly` and `clearable` apply to both parts.
+`size`, `disabled`, `readOnly` and `clearable` apply to both parts.
 The limits are separate: `min`, `max` and `disabledWhen` restrict the date,
 `minTime` and `maxTime` the time of day, on every date. The built-in text comes
-from `locale`; the default is English.
+from the language of `settings`; the default is English.
 
 ## View
 
@@ -494,7 +493,8 @@ pass a list to `view`; later attributes win over earlier ones.
 settings : Settings.Settings -> Attribute msg
 ```
 
-The settings of the application (`Klar.Settings`): the picker marks the day today
+The settings of the application (`Klar.Settings`): the language of the built-in text and of the date format (English without it, see
+[Klar.Locale](Klar.Locale.md)); the picker marks the day today
 from them (`Settings.today`, the day of `Settings.withNow` in `Settings.withZone`),
 powers the "Today" button, and completes the short forms `20.10`, `t`, `+3` and `-7` in
 the date field. Until the application has given the time, no day is marked as today.
@@ -676,17 +676,6 @@ size : Theme.Size -> Attribute msg
 
 The size of both fields, a `Size` from [Klar.Theme](Klar.Theme.md).
 Default: `Medium`.
-
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute msg
-```
-
-The language of the built-in text of both fields (placeholders, button
-labels, error messages, names of months and weekdays) and the format in which
-the date is shown: `2026-10-20` in English, `20.10.2026` in Norwegian. Default:
-`Locale.default`, which is English. See [Klar.Locale](Klar.Locale.md).
 
 ### `disabled`
 

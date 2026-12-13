@@ -483,8 +483,8 @@ announceTests =
                     |> Result.withDefault (Expect.fail "no message")
         , test "in Norwegian too" <|
             \_ ->
-                send Event.click "c-d-2026-10-22" [ Calendar.locale Locale.nb ] start
-                    |> Result.map (\state -> spoken [ Calendar.locale Locale.nb ] state |> Query.has [ Selector.text "Valgt: torsdag 22. oktober 2026" ])
+                send Event.click "c-d-2026-10-22" [ Calendar.settings (Settings.withLocale Locale.nb Settings.default) ] start
+                    |> Result.map (\state -> spoken [ Calendar.settings (Settings.withLocale Locale.nb Settings.default) ] state |> Query.has [ Selector.text "Valgt: torsdag 22. oktober 2026" ])
                     |> Result.withDefault (Expect.fail "no message")
         , test "the first day of a period asks for the end" <|
             \_ ->

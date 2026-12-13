@@ -3,7 +3,7 @@ module Klar.AiReview exposing
     , Proposal, proposal, Source, source
     , State, init, Msg, update, reset
     , Decision, decisions
-    , Attribute, onSubmit, saving, errorMaybe, discussion, onRetry, locale, settings
+    , Attribute, onSubmit, saving, errorMaybe, discussion, onRetry, settings
     )
 
 {-| Review server-generated AI proposals one statement or change at a time, with
@@ -68,7 +68,7 @@ text is shown in full as plain text, including unusually long values.
 
 # Attributes
 
-@docs Attribute, onSubmit, saving, errorMaybe, discussion, onRetry, locale, settings
+@docs Attribute, onSubmit, saving, errorMaybe, discussion, onRetry, settings
 
 -}
 
@@ -279,18 +279,12 @@ onRetry msg =
     Attribute (\c -> { c | onRetry = Just msg })
 
 
-{-| Language of built-in text. Defaults to English.
--}
-locale : Locale -> Attribute id msg
-locale value =
-    Attribute (\c -> { c | locale = value })
-
-
-{-| Timestamp formatting of retained data. Defaults to `Settings.default`.
+{-| The language of the built-in text (`Settings.withLocale`; English without it) and
+the timestamp formatting of retained data. Defaults to `Settings.default`.
 -}
 settings : Settings -> Attribute id msg
 settings value =
-    Attribute (\c -> { c | settings = value })
+    Attribute (\c -> { c | settings = value, locale = Settings.locale value })
 
 
 {-| Exact proposal text, evidence, version-bound radio decisions and optional

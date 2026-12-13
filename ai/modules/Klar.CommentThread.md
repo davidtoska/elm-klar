@@ -51,7 +51,6 @@ onResolve : (id -> Bool -> msg) -> Attribute id msg
 actions : (id -> List (Html msg)) -> Attribute id msg
 onLoadMore : msg -> Attribute id msg
 onRetry : msg -> Attribute id msg
-locale : Locale.Locale -> Attribute id msg
 settings : Settings.Settings -> Attribute id msg
 ```
 
@@ -373,18 +372,11 @@ onRetry : msg -> Attribute id msg
 
 Retry for loading failures and stale history. Absent by default.
 
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute id msg
-```
-
-Built-in text language. Defaults to English.
-
 ### `settings`
 
 ```elm
 settings : Settings.Settings -> Attribute id msg
 ```
 
-Time zone for creation/edit times and retained-data notices. Defaults to UTC.
+The language of the built-in text (`Settings.withLocale`; English without it) and the
+time zone for creation and edit times and retained-data notices. Defaults to UTC.

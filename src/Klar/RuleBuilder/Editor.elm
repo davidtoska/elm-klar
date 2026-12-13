@@ -806,9 +806,8 @@ viewDate settings condition index label value =
             (List.filterMap identity
                 [ Just (DatePicker.label label)
                 , Just DatePicker.labelHidden
-                , Just (DatePicker.locale settings.locale)
                 , Just (DatePicker.errorMaybe (issueFor BlameValues settings condition))
-                , Just (DatePicker.settings settings.appSettings)
+                , Just (DatePicker.settings (AppSettings.withLocale settings.locale settings.appSettings))
                 , if index == 1 then
                     Just DatePicker.alignEnd
 

@@ -12,6 +12,7 @@ import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote
 import Klar.RemoteView as RemoteView
+import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.Theme exposing (Tone(..))
 import Page.Gallery.DataDisplay.Pretend as Pretend
@@ -118,7 +119,7 @@ lineExamples playground locale =
                 |> List.map (\i -> toFloat (round (60 + 25 * sin (toFloat i / 28) + 8 * sin (toFloat i / 3))))
 
         compactLine title values =
-            Chart.line (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title title), Config.keep playground "Chart" "height" (Chart.height 150), Config.keep playground "Chart" "locale" (Chart.locale locale) ])) values
+            Chart.line (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title title), Config.keep playground "Chart" "height" (Chart.height 150), Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default)) ])) values
     in
     [ Doc.configuredExample playground
         [ "Chart" ]
@@ -137,7 +138,7 @@ lineExamples playground locale =
                     , Config.keep playground "Chart" "description" (Chart.description "All warehouses")
                     , Config.keep playground "Chart" "categories" (Chart.categories (months locale))
                     , Config.keep playground "Chart" "height" (Chart.height 240)
-                    , Config.keep playground "Chart" "locale" (Chart.locale locale)
+                    , Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default))
                     ]
                 )
             )
@@ -170,7 +171,7 @@ lineExamples playground locale =
                     , Config.keep playground "Chart" "includeZero" Chart.includeZero
                     , Config.keep playground "Chart" "maxLabels" (Chart.maxLabels 6)
                     , Config.keep playground "Chart" "height" (Chart.height 200)
-                    , Config.keep playground "Chart" "locale" (Chart.locale locale)
+                    , Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default))
                     ]
                 )
             )
@@ -192,7 +193,7 @@ lineExamples playground locale =
                     , Config.keep playground "Chart" "area" Chart.area
                     , Config.keep playground "Chart" "categories" (Chart.categories (months locale))
                     , Config.keep playground "Chart" "height" (Chart.height 200)
-                    , Config.keep playground "Chart" "locale" (Chart.locale locale)
+                    , Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default))
                     ]
                 )
             )
@@ -212,7 +213,7 @@ lineExamples playground locale =
                     , Config.keep playground "Chart" "area" Chart.area
                     , Config.keep playground "Chart" "categories" (Chart.categories (List.range 1 365 |> List.map (\day -> "Day " ++ String.fromInt day)))
                     , Config.keep playground "Chart" "height" (Chart.height 200)
-                    , Config.keep playground "Chart" "locale" (Chart.locale locale)
+                    , Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default))
                     ]
                 )
             )
@@ -225,9 +226,9 @@ lineExamples playground locale =
         , code = Nothing
         }
         (Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 300), Config.keep playground "Layout" "gap" (Layout.gap 6) ]))
-            [ Chart.line (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title "One point"), Config.keep playground "Chart" "height" (Chart.height 150), Config.keep playground "Chart" "categories" (Chart.categories [ "Jan" ]), Config.keep playground "Chart" "locale" (Chart.locale locale) ])) [ Chart.series "A" [ 42 ] ]
+            [ Chart.line (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title "One point"), Config.keep playground "Chart" "height" (Chart.height 150), Config.keep playground "Chart" "categories" (Chart.categories [ "Jan" ]), Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default)) ])) [ Chart.series "A" [ 42 ] ]
             , compactLine "All values equal" [ Chart.series "A" [ 5, 5, 5, 5, 5 ] ]
-            , Chart.line (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title "Gap in the middle"), Config.keep playground "Chart" "height" (Chart.height 150), Config.keep playground "Chart" "locale" (Chart.locale locale) ]))
+            , Chart.line (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title "Gap in the middle"), Config.keep playground "Chart" "height" (Chart.height 150), Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default)) ]))
                 [ Chart.seriesMaybe "A" [ Just 3, Just 6, Nothing, Nothing, Just 4, Just 8, Just 7 ] ]
             , compactLine "Large numbers (billions)" [ Chart.series "Revenue" [ 1.2e9, 2.8e9, 2.1e9, 4.8e9, 3.9e9, 6.2e9 ] ]
             , compactLine "Even larger (trillions)" [ Chart.series "Value" [ 1.0e12, 3.2e12, 2.4e12, 4.8e12 ] ]
@@ -235,7 +236,7 @@ lineExamples playground locale =
             , compactLine "Only negative" [ Chart.series "Deviation" [ -42, -18, -30, -75, -60 ] ]
             , compactLine "Extreme numbers (1e15)" [ Chart.series "A" [ 1.0e15, -1.0e15, 0, 5.0e14 ] ]
             , compactLine "NaN and infinity become gaps" [ Chart.series "A" [ 1 / 0, 0 / 0, 5, 7 ], Chart.series "B" [ 2, 4, 1 / 0, 3 ] ]
-            , Chart.line (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title "Empty"), Config.keep playground "Chart" "height" (Chart.height 150), Config.keep playground "Chart" "locale" (Chart.locale locale) ])) []
+            , Chart.line (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title "Empty"), Config.keep playground "Chart" "height" (Chart.height 150), Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default)) ])) []
             ]
         )
     ]
@@ -291,7 +292,7 @@ barExamples playground locale model =
             [ 94, 88, 81, 79, 74, 69, 62, 55, 47, 31 ]
 
         small title attrs data =
-            Chart.bar (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title title), Config.keep playground "Chart" "height" (Chart.height 160), Config.keep playground "Chart" "locale" (Chart.locale locale) ]) ++ attrs) data
+            Chart.bar (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title title), Config.keep playground "Chart" "height" (Chart.height 160), Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default)) ]) ++ attrs) data
     in
     [ Doc.configuredExample playground
         [ "Chart" ]
@@ -314,7 +315,7 @@ barExamples playground locale model =
                         [ Config.keep playground "Chart" "title" (Chart.title "Orders per warehouse")
                         , Config.keep playground "Chart" "categories" (Chart.categories (List.map .name warehouseRows))
                         , Config.keep playground "Chart" "height" (Chart.height 240)
-                        , Config.keep playground "Chart" "locale" (Chart.locale locale)
+                        , Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default))
                         , Config.keep playground "Chart" "onSelect" (Chart.onSelect Picked)
                         ]
                     )
@@ -351,7 +352,7 @@ barExamples playground locale model =
                     , Config.keep playground "Chart" "stacked" Chart.stacked
                     , Config.keep playground "Chart" "valueLabels" Chart.valueLabels
                     , Config.keep playground "Chart" "height" (Chart.height 260)
-                    , Config.keep playground "Chart" "locale" (Chart.locale locale)
+                    , Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default))
                     ]
                 )
             )
@@ -383,7 +384,7 @@ barExamples playground locale model =
                     , Config.keep playground "Chart" "valueLabels" Chart.valueLabels
                     , Config.keep playground "Chart" "yMax" (Chart.yMax 100)
                     , Config.keep playground "Chart" "valueFormat" (Chart.valueFormat (\v -> Format.percent locale 0 (v / 100)))
-                    , Config.keep playground "Chart" "locale" (Chart.locale locale)
+                    , Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default))
                     ]
                 )
             )
@@ -417,7 +418,7 @@ barExamples playground locale model =
                 (List.range 1 8
                     |> List.map (\i -> Chart.series ("Series " ++ String.fromInt i) [ toFloat (i * 3), toFloat (30 - i * 2), toFloat (i * i) ])
                 )
-            , Chart.bar (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title "Empty"), Config.keep playground "Chart" "height" (Chart.height 160), Config.keep playground "Chart" "locale" (Chart.locale locale) ])) []
+            , Chart.bar (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title "Empty"), Config.keep playground "Chart" "height" (Chart.height 160), Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default)) ])) []
             ]
         )
     ]
@@ -439,7 +440,7 @@ donutExamples playground locale =
                     )
 
         small title attrs segments =
-            Chart.donut (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title title), Config.keep playground "Chart" "width" (Chart.width 132), Config.keep playground "Chart" "locale" (Chart.locale locale) ]) ++ attrs) segments
+            Chart.donut (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title title), Config.keep playground "Chart" "width" (Chart.width 132), Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default)) ]) ++ attrs) segments
     in
     [ Doc.configuredExample playground
         [ "Chart" ]
@@ -455,7 +456,7 @@ donutExamples playground locale =
                 (List.concat
                     [ Config.keep playground "Chart" "title" (Chart.title "Orders by status")
                     , Config.keep playground "Chart" "centerCaption" (Chart.centerCaption "orders")
-                    , Config.keep playground "Chart" "locale" (Chart.locale locale)
+                    , Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default))
                     ]
                 )
             )
@@ -499,10 +500,10 @@ gaugeExamples playground locale =
             [ ( 70, Success ), ( 90, Warning ), ( 100, Danger ) ]
 
         gauge title value attrs =
-            Chart.gauge (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title title), Config.keep playground "Chart" "width" (Chart.width 190), Config.keep playground "Chart" "locale" (Chart.locale locale) ]) ++ attrs) value
+            Chart.gauge (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title title), Config.keep playground "Chart" "width" (Chart.width 190), Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default)) ]) ++ attrs) value
 
         meter title value attrs =
-            Chart.meter (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title title), Config.keep playground "Chart" "locale" (Chart.locale locale) ]) ++ attrs) value
+            Chart.meter (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title title), Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default)) ]) ++ attrs) value
     in
     [ Doc.configuredExample playground
         [ "Chart" ]
@@ -544,13 +545,13 @@ sparklineExamples playground locale =
         cell label attrs values =
             Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 1) ]))
                 [ Text.caption label
-                , Chart.sparkline (Chart.ariaLabel label :: Chart.locale locale :: attrs) values
+                , Chart.sparkline (Chart.ariaLabel label :: Chart.settings (Settings.withLocale locale Settings.default) :: attrs) values
                 ]
 
         remoteCell label data =
             Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 1) ]))
                 [ Text.caption label
-                , Chart.sparklineRemote (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "ariaLabel" (Chart.ariaLabel label), Config.keep playground "Chart" "locale" (Chart.locale locale) ])) data
+                , Chart.sparklineRemote (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "ariaLabel" (Chart.ariaLabel label), Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default)) ])) data
                 ]
     in
     [ Doc.configuredExample playground
@@ -609,9 +610,9 @@ Chart.barRemote [ Chart.onRetry Reload, Chart.id "visits" ] (Remote.Failed probl
 Chart.donut [ Chart.emptyText "No data" ] []"""
         }
         (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 6) ]))
-            [ row "line" (\attrs data -> Chart.lineRemote (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title "Line"), Config.keep playground "Chart" "height" (Chart.height 120), Config.keep playground "Chart" "locale" (Chart.locale locale) ]) ++ attrs) data) (Chart.byCategory [] [])
-            , row "bar" (\attrs data -> Chart.barRemote (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title "Bars"), Config.keep playground "Chart" "height" (Chart.height 120), Config.keep playground "Chart" "locale" (Chart.locale locale) ]) ++ attrs) data) (Chart.byCategory [] [])
-            , row "donut" (\attrs data -> Chart.donutRemote (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title "Donut"), Config.keep playground "Chart" "locale" (Chart.locale locale) ]) ++ attrs) data) []
+            [ row "line" (\attrs data -> Chart.lineRemote (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title "Line"), Config.keep playground "Chart" "height" (Chart.height 120), Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default)) ]) ++ attrs) data) (Chart.byCategory [] [])
+            , row "bar" (\attrs data -> Chart.barRemote (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title "Bars"), Config.keep playground "Chart" "height" (Chart.height 120), Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default)) ]) ++ attrs) data) (Chart.byCategory [] [])
+            , row "donut" (\attrs data -> Chart.donutRemote (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title "Donut"), Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default)) ]) ++ attrs) data) []
             ]
         )
     ]

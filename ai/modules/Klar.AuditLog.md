@@ -26,7 +26,6 @@ id : String -> Attribute msg
 search : String -> (String -> msg) -> Attribute msg
 onLoadMore : msg -> Attribute msg
 onRetry : msg -> Attribute msg
-locale : Locale.Locale -> Attribute msg
 settings : Settings.Settings -> Attribute msg
 ```
 
@@ -153,18 +152,11 @@ onRetry : msg -> Attribute msg
 
 Retry for initial failures and failed refreshes. Absent by default.
 
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute msg
-```
-
-Built-in text language. Defaults to English.
-
 ### `settings`
 
 ```elm
 settings : Settings.Settings -> Attribute msg
 ```
 
-Time zone and timestamp formatting. Defaults to `Settings.default`, explicitly UTC.
+The language of the built-in text (`Settings.withLocale`; English without it), the
+time zone and the timestamp formatting. Defaults to `Settings.default`, explicitly UTC.

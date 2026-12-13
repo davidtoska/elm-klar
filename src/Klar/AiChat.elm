@@ -3,7 +3,7 @@ module Klar.AiChat exposing
     , Message, message, Role(..), Status(..)
     , State, init, Msg, update, draft, setDraft, reset
     , Submission, submissionText, acknowledge
-    , Attribute, onSend, onStop, onRetry, maxLength, content, locale, settings
+    , Attribute, onSend, onStop, onRetry, maxLength, content, settings
     )
 
 {-| A transport-neutral AI conversation with safe Markdown, streamed answers,
@@ -69,7 +69,7 @@ load images; truncated Markdown is visibly marked by the renderer.
 
 # Attributes
 
-@docs Attribute, onSend, onStop, onRetry, maxLength, content, locale, settings
+@docs Attribute, onSend, onStop, onRetry, maxLength, content, settings
 
 -}
 
@@ -244,18 +244,12 @@ content f =
     Attribute (\c -> { c | content = Just f })
 
 
-{-| Language of built-in text. Defaults to English.
--}
-locale : Locale -> Attribute id msg
-locale value =
-    Attribute (\c -> { c | locale = value })
-
-
-{-| Retained-data timestamp formatting. Defaults to `Settings.default`.
+{-| The language of the built-in text (`Settings.withLocale`; English without it) and
+the timestamp formatting of retained data. Defaults to `Settings.default`.
 -}
 settings : Settings -> Attribute id msg
 settings value =
-    Attribute (\c -> { c | settings = value })
+    Attribute (\c -> { c | settings = value, locale = Settings.locale value })
 
 
 {-| Conversation history, stable stream status and optional composer. The root
@@ -376,6 +370,7 @@ view toMsg attributes data (State state) =
                     Html.text ""
 
                  else
+                    -- klar-live: one-shot duplicate message ids are a programming error: the alert is inserted once and stays
                     Html.p [ Attr.attribute "role" "alert" ] [ Html.text (pick "Duplicate message ids. Sending is disabled." "Dupliserte meldings-ID-er. Sending er deaktivert.") ]
                , Html.div [ Internal.cls [ "klar-ai__actions" ] ]
                     (List.filterMap identity
@@ -395,6 +390,7 @@ view toMsg attributes data (State state) =
                     Nothing ->
                         Html.text ""
 
+                    -- klar-live: verified the composer exists when the application gave onSend, which does not change while the chat is on screen
                     Just send ->
                         Html.div [ Internal.cls [ "klar-ai-chat__composer" ] ]
                             [ TextArea.view [ TextArea.id (state.id ++ "-draft"), TextArea.label (pick "Message to AI" "Melding til AI"), TextArea.value state.draft, TextArea.onInput (Draft >> toMsg) ]

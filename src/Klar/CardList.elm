@@ -1,7 +1,7 @@
 module Klar.CardList exposing
     ( view
     , Field, field
-    , Attribute, id, selection, onOpen, actions, onLoadMore, onRetry, locale, settings
+    , Attribute, id, selection, onOpen, actions, onLoadMore, onRetry, settings
     )
 
 {-| A responsive collection of records as compact cards, with labelled fields,
@@ -44,7 +44,7 @@ refresh with retry. Give the region a surrounding focus target and use
 
 # Attributes
 
-@docs Attribute, id, selection, onOpen, actions, onLoadMore, onRetry, locale, settings
+@docs Attribute, id, selection, onOpen, actions, onLoadMore, onRetry, settings
 
 -}
 
@@ -138,18 +138,12 @@ onRetry msg =
     Attribute (\config -> { config | onRetry = Just msg })
 
 
-{-| Built-in text language. Defaults to English.
--}
-locale : Locale -> Attribute record id msg
-locale value =
-    Attribute (\config -> { config | locale = value })
-
-
-{-| Settings used to format the time of retained data. Defaults to `Settings.default`.
+{-| The language of the built-in text (`Settings.withLocale`; English without it) and the
+settings used to format the time of retained data. Defaults to `Settings.default`.
 -}
 settings : Settings -> Attribute record id msg
 settings value =
-    Attribute (\config -> { config | settings = value })
+    Attribute (\config -> { config | settings = value, locale = Settings.locale value })
 
 
 {-| Draws every supplied record, keyed by its unique application id. `label`

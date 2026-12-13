@@ -53,7 +53,6 @@ readOnly : Bool -> Attribute id msg
 size : Theme.Size -> Attribute id msg
 visibleRows : Int -> Attribute id msg
 prefixIcon : Icon.Icon -> Attribute id msg
-locale : Locale.Locale -> Attribute id msg
 settings : Settings.Settings -> Attribute id msg
 ```
 
@@ -123,7 +122,7 @@ whether the user pressed Enter, Tab or Escape or clicked elsewhere.
 Accessibility: the input is a `combobox` with `aria-expanded`, `aria-controls`
 and `aria-activedescendant` over a `listbox` of `option`s. A hidden live region
 announces "3 suggestions", "Loading ..." and "No suggestions". The built-in texts
-follow `locale` and are English by default (see [Klar.Locale](Klar.Locale.md)).
+follow the language of `settings` and are English by default (see [Klar.Locale](Klar.Locale.md)).
 
 ## State
 
@@ -570,26 +569,16 @@ by default.
 
     Autocomplete.prefixIcon Icon.search
 
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute id msg
-```
-
-The language of the built-in text: "No suggestions", "Loading ...", the
-suggestion count for screen readers, the "Clear search" label and the error
-state. The default is `Locale.default`, which is English. See
-[Klar.Locale](Klar.Locale.md).
-
-    Autocomplete.locale Locale.nb
-
 ### `settings`
 
 ```elm
 settings : Settings.Settings -> Attribute id msg
 ```
 
-The settings of the application (`Klar.Settings`): the time zone of the time in
-"Old data from 14:05". Without it the time is written in UTC and ends in "UTC".
+The settings of the application (`Klar.Settings`): the language of the built-in
+text ("No suggestions", "Loading ...", the suggestion count for screen readers, the
+"Clear search" label and the error state; English without it, see
+[Klar.Locale](Klar.Locale.md)) and the time zone of the time in "Old data from 14:05".
+Without a zone the time is written in UTC and ends in "UTC".
 
     Autocomplete.settings model.settings

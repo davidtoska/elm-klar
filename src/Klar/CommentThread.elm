@@ -3,7 +3,7 @@ module Klar.CommentThread exposing
     , Comment, comment, replyTo, edited, removed, resolved
     , State, init, Msg, update, draft, setDraft, setReplyTo, reset
     , Submission, submission, submissionBody, submissionParent, acknowledge
-    , Attribute, onSubmit, sending, errorMaybe, maxLength, onResolve, actions, onLoadMore, onRetry, locale, settings
+    , Attribute, onSubmit, sending, errorMaybe, maxLength, onResolve, actions, onLoadMore, onRetry, settings
     )
 
 {-| A reply thread with safe Markdown, exact timestamps and a draft that survives
@@ -76,7 +76,7 @@ target for the application's retry/load-more handlers (`Klar.focus`).
 
 # Attributes
 
-@docs Attribute, onSubmit, sending, errorMaybe, maxLength, onResolve, actions, onLoadMore, onRetry, locale, settings
+@docs Attribute, onSubmit, sending, errorMaybe, maxLength, onResolve, actions, onLoadMore, onRetry, settings
 
 -}
 
@@ -390,18 +390,12 @@ onRetry msg =
     Attribute (\c -> { c | onRetry = Just msg })
 
 
-{-| Built-in text language. Defaults to English.
--}
-locale : Locale -> Attribute id msg
-locale value =
-    Attribute (\c -> { c | locale = value })
-
-
-{-| Time zone for creation/edit times and retained-data notices. Defaults to UTC.
+{-| The language of the built-in text (`Settings.withLocale`; English without it) and the
+time zone for creation and edit times and retained-data notices. Defaults to UTC.
 -}
 settings : Settings -> Attribute id msg
 settings value =
-    Attribute (\c -> { c | settings = value })
+    Attribute (\c -> { c | settings = value, locale = Settings.locale value })
 
 
 {-| A named remote history and optional composer. The root id from `init` is
@@ -562,6 +556,7 @@ view toMsg attributes data ((State state) as original) =
                 Nothing ->
                     Html.text ""
 
+                -- klar-live: verified the composer exists when the application gave onSubmit, which does not change while the thread is on screen
                 Just submit ->
                     Html.div [ Internal.cls [ "klar-comment-thread__composer" ] ]
                         [ Html.div [ Internal.cls [ "klar-comment-thread__target" ] ]

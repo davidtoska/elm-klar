@@ -793,8 +793,7 @@ forComponent component =
             , { name = "size", type_ = "Size", description = "The height of the field: `Small`, `Medium` or `Large` from [Klar.Theme](Klar-Theme). The default is `Medium`.", control = Choice [ "Small", "Medium", "Large" ] }
             , { name = "visibleRows", type_ = "Int", description = "How many suggestions show before the list scrolls. The default is 8; numbers below 3 or above 20 are brought into that range. Group headings take a row each.", control = Number }
             , { name = "prefixIcon", type_ = "Icon", description = "An icon at the start of the field, such as a magnifying glass. There is none by default.", control = Choice (List.map Icon.name Icons.all) }
-            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the time zone of the time in \"Old data from 14:05\". Without it the time is written in UTC and ends in \"UTC\".", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
-            , { name = "locale", type_ = "Locale", description = "The language of the built-in text: \"No suggestions\", \"Loading ...\", the suggestion count for screen readers, the \"Clear search\" label and the error state. The default is `Locale.default`, which is English. See [Klar.Locale](Klar-Locale).", control = Choice [ "en", "nb" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text (\"No suggestions\", \"Loading ...\", the suggestion count for screen readers, the \"Clear search\" label and the error state; English without it, see [Klar.Locale](Klar-Locale)) and the time zone of the time in \"Old data from 14:05\". Without a zone the time is written i", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "VirtualList" ->
@@ -846,7 +845,7 @@ forComponent component =
             , { name = "errorMaybe", type_ = "Maybe String", description = "Like `error`, but takes a `Maybe`: `Nothing` shows no error. Handy with a validation result.", control = Text }
             , { name = "required", type_ = "Flag", description = "Marks the field as required: an asterisk after the label and `aria-required`. It does not validate anything; show a problem with `error`.", control = Choice [ "Enabled", "omit" ] }
             , { name = "optionalText", type_ = "String", description = "A text after the label of a field that is not `required`, such as \"(optional)\".", control = Text }
-            , { name = "placeholder", type_ = "String", description = "The text shown while nothing is chosen. Default \"Select ...\" (in the language of `locale`).", control = Text }
+            , { name = "placeholder", type_ = "String", description = "The text shown while nothing is chosen. Default \"Select ...\" (in the language of `settings`).", control = Text }
             , { name = "searchPlaceholder", type_ = "String", description = "The placeholder of the search box in the open popup. Default \"Search ...\".", control = Text }
             , { name = "clearable", type_ = "Flag", description = "Shows a small x in the field that removes the chosen path. Backspace and Delete do the same on the focused field. Nothing is shown while no path is chosen.", control = Choice [ "Enabled", "omit" ] }
             , { name = "valueText", type_ = "(id -> String)", description = "How to write an id when the field cannot find the labels of the chosen path: the path is not a path of the nodes you give and the field has not seen the nodes itself. The ids are written with this function and joined by the `separator`. Without it the field says \"Unknown value\".", control = Example }
@@ -854,8 +853,7 @@ forComponent component =
             , { name = "readOnly", type_ = "Bool", description = "While `True` the field shows its value but does not let the user change it: the popup does not open, and there is no chevron or clear button. Unlike `disabled`, a read-only field can be focused. The two are independent; with both set the field is disabled. The default is `False`.", control = Choice [ "True", "False" ] }
             , { name = "size", type_ = "Size", description = "The height of the field: `Small`, `Medium` or `Large` from [Klar.Theme](Klar-Theme). The default is `Medium`.", control = Choice [ "Small", "Medium", "Large" ] }
             , { name = "visibleRows", type_ = "Int", description = "How many rows a column shows before it scrolls. The default is 8; numbers below 3 or above 20 are brought into that range.", control = Number }
-            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the time zone of the time in \"Old data from 14:05\", for the top level (`remote`) and for lazy nodes. Without it the time is written in UTC and ends in \"UTC\".", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
-            , { name = "locale", type_ = "Locale", description = "The language of the built-in text: the placeholders, the search box, the counts, the loading and error states and the labels for screen readers. The default is `Locale.default`, which is English. See [Klar.Locale](Klar-Locale).", control = Choice [ "en", "nb" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text (the placeholders, the search box, the counts, the loading and error states and the labels for screen readers; English without it, see [Klar.Locale](Klar-Locale)) and the time zone of the time in \"Old data from 14:05\", for the top level (`remote`) and for lazy node", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "Transfer" ->
@@ -892,8 +890,7 @@ forComponent component =
             , { name = "readOnly", type_ = "Bool", description = "The date can be seen, selected and copied but not changed, and the calendar does not open. Unlike `disabled`, the field can still be focused. Default: `False`.", control = Choice [ "True", "False" ] }
             , { name = "clearable", type_ = "Flag", description = "Shows a small × button in the field while it has text; it empties the field and puts the focus back in it. The button is not in the tab order, and its accessible name is \"Clear field\". Default: no button.", control = Choice [ "Enabled", "omit" ] }
             , { name = "size", type_ = "Size", description = "The size of the field, a `Size` from [Klar.Theme](Klar-Theme). Default: `Medium`.", control = Choice [ "Small", "Medium", "Large" ] }
-            , { name = "locale", type_ = "Locale", description = "The language of the built-in text (placeholder, button labels, error messages, names of months and weekdays) and the format in which the field shows a date: `2026-10-20` in English, `20.10.2026` in Norwegian. It also decides which order is tried first for digits-only input such as `20102026`. The default is `Locale.default`, which is English; see [", control = Choice [ "en", "nb" ] }
-            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the picker marks the day today from them (`Settings.today`, the day of `Settings.withNow` in `Settings.withZone`), powers the \"Today\" button (which picks today and closes the calendar), completes the short forms `20.10`, `t`, `+3` and `-7`, and decides how a two-digit year is read. Until the applic", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text and of the date format (English without it, see [Klar.Locale](Klar-Locale)); the picker marks the day today from them (`Settings.today`, the day of `Settings.withNow` in `Settings.withZone`), powers the \"Today\" button (which picks today and closes the calendar), co", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             , { name = "min", type_ = "Date", description = "The earliest date that can be chosen or typed. A typed date before it shows \"The date cannot be before\" followed by the limit, and the calendar disables the earlier days. Default: no limit.", control = Text }
             , { name = "max", type_ = "Date", description = "The latest date that can be chosen or typed. A typed date after it shows \"The date cannot be after\" followed by the limit, and the calendar disables the later days. Default: no limit.", control = Text }
             , { name = "disabledWhen", type_ = "(Date -> Bool)", description = "Dates that cannot be used, such as weekends or public holidays. The calendar shows them disabled, and a typed one shows \"The date is not available\". Default: every date is allowed.", control = Example }
@@ -917,8 +914,7 @@ forComponent component =
             , { name = "readOnly", type_ = "Bool", description = "The period can be seen, selected and copied but not changed, and the calendar does not open. Unlike `disabled`, the inputs can still be focused. Default: `False`.", control = Choice [ "True", "False" ] }
             , { name = "clearable", type_ = "Flag", description = "Shows a small × button in the field while one of the inputs has text; it empties both inputs and puts the focus back in the first. The button is not in the tab order, and its accessible name is \"Clear field\". Default: no button.", control = Choice [ "Enabled", "omit" ] }
             , { name = "size", type_ = "Size", description = "The size of the field, a `Size` from [Klar.Theme](Klar-Theme). Default: `Medium`.", control = Choice [ "Small", "Medium", "Large" ] }
-            , { name = "locale", type_ = "Locale", description = "The language of the built-in text (placeholder, button labels, quick choices, error messages, names of months and weekdays) and the format in which the fields show a date: `2026-10-20` in English, `20.10.2026` in Norwegian. Default: `Locale.default`, which is English. See [Klar.Locale](Klar-Locale).", control = Choice [ "en", "nb" ] }
-            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the picker marks the day today from them (`Settings.today`, the day of `Settings.withNow` in `Settings.withZone`), builds the standard quick choices from it (the relative ranges start there), completes the short forms `20.10`, `t`, `+3` and `-7` in the text fields, and decides how a two-digit year ", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text and of the date format (English without it, see [Klar.Locale](Klar-Locale)); the picker marks the day today from them (`Settings.today`, the day of `Settings.withNow` in `Settings.withZone`), builds the standard quick choices from it (the relative ranges start ther", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             , { name = "min", type_ = "Date", description = "The earliest date that can be chosen or typed. A typed date before it shows \"The date cannot be before\" followed by the limit, the calendar disables the earlier days, and the quick choices are cut to it (one that ends before it is disabled). Default: no limit.", control = Text }
             , { name = "max", type_ = "Date", description = "The latest date that can be chosen or typed. A typed date after it shows \"The date cannot be after\" followed by the limit, the calendar disables the later days, and the quick choices are cut to it (one that starts after it is disabled). Default: no limit.", control = Text }
             , { name = "disabledWhen", type_ = "(Date -> Bool)", description = "Dates that cannot be used, such as weekends or public holidays. The calendar shows them disabled and a typed one shows \"The date is not available\". A quick choice never starts or ends on one: it is cut inward to the nearest allowed day, and disabled when no day of it is allowed. Default: every date is allowed.", control = Example }
@@ -963,8 +959,7 @@ forComponent component =
             , { name = "readOnly", type_ = "Bool", description = "The date and the time can be seen, selected and copied but not changed, and the popups do not open. Unlike `disabled`, the inputs can still be focused. Default: `False`.", control = Choice [ "True", "False" ] }
             , { name = "clearable", type_ = "Flag", description = "Shows a small × button in each field while it has text; a button empties its own field and puts the focus back in it. The buttons are not in the tab order, and their accessible name is \"Clear field\". Default: no buttons.", control = Choice [ "Enabled", "omit" ] }
             , { name = "size", type_ = "Size", description = "The size of both fields, a `Size` from [Klar.Theme](Klar-Theme). Default: `Medium`.", control = Choice [ "Small", "Medium", "Large" ] }
-            , { name = "locale", type_ = "Locale", description = "The language of the built-in text of both fields (placeholders, button labels, error messages, names of months and weekdays) and the format in which the date is shown: `2026-10-20` in English, `20.10.2026` in Norwegian. Default: `Locale.default`, which is English. See [Klar.Locale](Klar-Locale).", control = Choice [ "en", "nb" ] }
-            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the picker marks the day today from them (`Settings.today`, the day of `Settings.withNow` in `Settings.withZone`), powers the \"Today\" button, and completes the short forms `20.10`, `t`, `+3` and `-7` in the date field. Until the application has given the time, no day is marked as today.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text and of the date format (English without it, see [Klar.Locale](Klar-Locale)); the picker marks the day today from them (`Settings.today`, the day of `Settings.withNow` in `Settings.withZone`), powers the \"Today\" button, and completes the short forms `20.10`, `t`, `+", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             , { name = "min", type_ = "Date", description = "The earliest date that can be chosen or typed: a typed date before it shows \"The date cannot be before\" followed by the limit, and the calendar disables the earlier days. The time of day has its own limit, `minTime`. Default: no limit.", control = Text }
             , { name = "max", type_ = "Date", description = "The latest date that can be chosen or typed: a typed date after it shows \"The date cannot be after\" followed by the limit, and the calendar disables the later days. The time of day has its own limit, `maxTime`. Default: no limit.", control = Text }
             , { name = "disabledWhen", type_ = "(Date -> Bool)", description = "Dates that cannot be used, such as weekends or public holidays. The calendar shows them disabled, and a typed one shows \"The date is not available\". Default: every date is allowed.", control = Example }
@@ -985,12 +980,11 @@ forComponent component =
             , { name = "weekNumbers", type_ = "Flag", description = "Shows a column with the ISO 8601 week number of every row (the week with the year's first Thursday is week 1; a row has the number of its Thursday). Default: off.", control = Choice [ "Enabled", "omit" ] }
             , { name = "todayButton", type_ = "Flag", description = "Shows a \"Today\" button below the days that takes the calendar back to the month of today and puts the focus on today; it does not choose the day. It needs `setToday`, and is disabled when today is outside `min` and `max` or excluded by `disabledWhen`. Default: no button.", control = Choice [ "Enabled", "omit" ] }
             , { name = "size", type_ = "Size", description = "The size of the calendar, a `Size` from [Klar.Theme](Klar-Theme). Default: `Medium`.", control = Choice [ "Small", "Medium", "Large" ] }
-            , { name = "locale", type_ = "Locale", description = "The language of the built-in text: month and weekday names, button labels, the spoken label of every day and the announcements. The columns, `Home` and `End` follow its first day of the week (`Locale.firstDayOfWeek`; Monday in both languages). Saturday and Sunday are drawn as the weekend. The default is `Locale.default`, which is English; see [Klar", control = Choice [ "en", "nb" ] }
             , { name = "ariaLabel", type_ = "String", description = "The accessible name of the calendar, read by screen readers when the focus enters it; nothing is drawn. Default: \"Calendar\".", control = Text }
             , { name = "markers", type_ = "List Marker", description = "Marks that are always there, such as holidays, or the dates of a [Klar.Recurrence](Klar-Recurrence) rule; see `dot` and `count`. For marks from a backend use `remote` instead (the last of the two wins). The list may be long: only the marks of the visible months are drawn. Default: none.", control = Example }
             , { name = "remote", type_ = "Remote (List Marker)", description = "Marks from a backend, as a `Remote` (see [Klar.Remote](Klar-Remote)); use it instead of `markers`. The days can be chosen in every state, and the grid around them is the same in every state, so the keyboard focus stays where it is. While the marks are `NotAsked` or `Loading` the line under the days says \"Loading\" (a polite live region, so a screen ", control = Choice [ "Not asked", "Loading", "Failed", "Refreshing", "Stale", "Empty" ] }
             , { name = "onRetry", type_ = "msg", description = "The message of the \"Try again\" button shown when the marks of `remote` failed. The button goes away while the marks load again, so give the focus back with `focus` in the same `update` branch, as in the module example:", control = Example }
-            , { name = "settings", type_ = "Settings", description = "The settings of the application (see [Klar.Settings](Klar-Settings)), for the time zone of \"Old data from 14:05\" and for today. Once the settings know the time (`Settings.withNow`), their day today is marked and powers `todayButton`, and it wins over the `setToday` of the state; until then the state's today (if any) stays. Default: `Settings.defaul", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (see [Klar.Settings](Klar-Settings)), for the language of the built-in text (English without it), the time zone of \"Old data from 14:05\" and for today. Once the settings know the time (`Settings.withNow`), their day today is marked and powers `todayButton`, and it wins over the `setToday` of the state; until then the", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "RecurrencePicker" ->
@@ -1114,8 +1108,7 @@ forComponent component =
             , { name = "actions", type_ = "(record -> List (Html msg))", description = "Additional controls below each card's fields. Empty by default.", control = Example }
             , { name = "onLoadMore", type_ = "msg", description = "Shows a load-more button after the loaded cards. The application appends data.", control = Example }
             , { name = "onRetry", type_ = "msg", description = "Retry message for initial failures and failed refreshes. Absent by default.", control = Example }
-            , { name = "locale", type_ = "Locale", description = "Built-in text language. Defaults to English.", control = Choice [ "en", "nb" ] }
-            , { name = "settings", type_ = "Settings", description = "Settings used to format the time of retained data. Defaults to `Settings.default`.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
+            , { name = "settings", type_ = "Settings", description = "The language of the built-in text (`Settings.withLocale`; English without it) and the settings used to format the time of retained data. Defaults to `Settings.default`.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "WorkQueue" ->
@@ -1216,8 +1209,7 @@ forComponent component =
             , { name = "placeholder", type_ = "String", description = "The hint in the empty search box. The default is \"Search commands and content ...\".", control = Text }
             , { name = "ariaLabel", type_ = "String", description = "The accessible name of the dialog and of its list, which only a screen reader hears. The default is \"Command palette\".", control = Text }
             , { name = "emptyText", type_ = "String", description = "The text shown when nothing matches at all, and what an empty remote section says unless it has a `withEmptyText` of its own. The default is \"No results\".", control = Text }
-            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the keyboard the shortcuts of the items are written for (`Settings.withPlatform`: Ctrl on a PC, the default, or ⌘ on a Mac; [Klar.Shortcut](Klar-Shortcut) finds a Mac by itself, a view cannot, so without it a Mac user reads \"Ctrl K\" for a shortcut that fires on ⌘ K) and the time zone of the time in", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
-            , { name = "locale", type_ = "Locale", description = "The language of the built-in texts: the placeholder, the footer, the heading of the recent items, the spoken names of the keys and the announcement of the number of results. The default is `Locale.default`, which is `Locale.en`.", control = Choice [ "en", "nb" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text (`Settings.withLocale`; English without it, see [Klar.Locale](Klar-Locale)), the keyboard the shortcuts of the items are written for (`Settings.withPlatform`: Ctrl on a PC, the default, or ⌘ on a Mac; [Klar.Shortcut](Klar-Shortcut) finds a Mac by itself, a view can", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "ShortcutHelp" ->
@@ -1237,7 +1229,7 @@ forComponent component =
             , { name = "onToggleDrawer", type_ = "msg", description = "Only for a shell without `AppShell.state`, which sends its own message. Sent by the menu button (\"Menu\") in the top bar on narrow shells (below 900px), the only way to open the drawer; its `aria-expanded` follows `drawerOpen`. If you give only `onToggleSidebar`, that message is used there too. The button also sends it when the drawer is open, so on", control = Example }
             , { name = "onCloseDrawer", type_ = "msg", description = "Only for a shell without `AppShell.state`, which sends its own message. Sent when the open drawer should close: a click on the backdrop, or Escape pressed while the drawer is open and focus is in the top bar, the sidebar or the content (an Escape that a control inside used already, such as an open popup closing, does not count). Without it the back", control = Example }
             , { name = "onSearch", type_ = "msg", description = "Shows the global search field in the middle of the top bar and sends the message when it is clicked. It is a button that looks like a search field, so connect it to whatever opens your search, such as a command palette; the keyboard shortcut belongs to the application (see [Klar.Shortcut](Klar-Shortcut)). On narrow shells the field shrinks to an ic", control = Example }
-            , { name = "searchPlaceholder", type_ = "String", description = "The text in the search field, which is also its accessible name. Default \"Search ...\" (in the language of `locale`).", control = Text }
+            , { name = "searchPlaceholder", type_ = "String", description = "The text in the search field, which is also its accessible name. Default \"Search ...\" (in the language of `settings`).", control = Text }
             , { name = "searchShortcut", type_ = "List String", description = "The key caps shown at the right of the search field. Default `[ \"Ctrl\", \"K\" ]`; an empty list shows none. They only describe the shortcut (also in the tooltip and in `aria-keyshortcuts`): the shell does not listen for the keys, so bind them yourself with [Klar.Shortcut](Klar-Shortcut).", control = Text }
             , { name = "actions", type_ = "List (Html msg)", description = "Buttons at the right of the top bar, before the user: a language switch, help, notifications. Pass small, quiet buttons, for example `Button.iconOnly [ Button.ghost, Button.onClick OpenHelp ] Icon.help \"Help\"`.", control = Choice [ "Configured content", "Badge", "Button", "Stack", "Empty" ] }
             , { name = "userName", type_ = "String", description = "The name of the signed-in user, shown at the right end of the top bar next to a circle with the initials (the first letters of the first and last word: \"Ada Lovelace\" gives \"AL\"). Use `userAvatar` to replace the circle. On shells 640px wide or less only the circle is shown.", control = Text }
@@ -1254,7 +1246,6 @@ forComponent component =
             , { name = "onSkipToContent", type_ = "msg", description = "Only for a shell without `AppShell.state`, whose skip link works by itself. Makes the skip link (\"Skip to main content\") a button that sends this message when it is used; answer it with `focusContent`. Without it the skip link is an ordinary `#anchor` link to the content area, which is fine unless you route on the URL fragment (it would count as a ", control = Example }
             , { name = "onStrayDrop", type_ = "msg", description = "Stops the browser from opening a file that is dropped outside a drop zone, which would replace the whole application. Give it a message that does nothing: it is sent over and over while a file is dragged across the shell, and once more for the drop. A [Klar.FileDrop](Klar-FileDrop) zone inside the shell still takes its own drops, and other drags (t", control = Example }
             , { name = "shortcuts", type_ = "Html.Attribute msg", description = "The place for the application's global keyboard shortcuts. Pass the result of `Shortcut.listen` from [Klar.Shortcut](Klar-Shortcut); the shell root becomes focusable (`tabindex=\"-1\"`) so that key presses anywhere inside it reach the listener, and the browser's own action for a key like Ctrl+K is prevented.", control = Example }
-            , { name = "locale", type_ = "Locale", description = "The language of the built-in text: the skip link, the search field and the toggle buttons. The default is the language of `settings`, and `Locale.en` without them; given, it wins over the settings in any order. The shell also sets the `lang` attribute of its root element to match, so that screen readers pronounce the application in the right langua", control = Choice [ "en", "nb" ] }
             , { name = "settings", type_ = "Settings", description = "The density and the language of the application, from its `Klar.Settings`. Everything inside the shell follows the density (the rows of tables, controls, cards, lists and trees), with no attribute on the components; a component that is given its own density (`Table.setDensity`) keeps it. The text of the shell and its `lang` follow the language (`Se", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             , { name = "state", type_ = "(Msg -> msg) -> State page", description = "The shell's own parts of the frame, in one attribute: its id, the toggles of the sidebar and the drawer, whether they are open, and the skip link with its answer. It wins over the attributes of the section \"Without a State\" wherever it stands in the list.", control = Example }
             ]
@@ -1448,8 +1439,7 @@ forComponent component =
             , { name = "density", type_ = "Density", description = "How tightly the rows are packed, like the density of [Klar.Table](Klar-Table): `Compact`, `Normal` or `Comfortable`. Without it, or with `Normal`, the rows follow the density of the application (`Klar.Settings`).", control = Example }
             , { name = "maxHeight", type_ = "Int", description = "Scrolls inside the table when it is taller than this many pixels, with the headings of the records staying at the top. By default the table grows with its rows; it scrolls sideways inside its own box in any case.", control = Number }
             , { name = "emptyState", type_ = "List (EmptyState.Attribute msg)", description = "Changes the empty state, which shows when there are no records: it has a title (\"Nothing to compare\") and a description, and these attributes are applied after them, so yours win. Use it to say how to add records and to give the button for it.", control = Example }
-            , { name = "locale", type_ = "Locale", description = "The language of the built-in text: the heading of the column of the fields, the words for the baseline and the differences, the switch, the counts and the marker of old data. The default is `Locale.default`, which is English. Your own labels and values are shown as you give them.", control = Choice [ "en", "nb" ] }
-            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the time zone of the time in \"Old data from 14:05\". Without it the time is written in UTC and ends in \"UTC\".", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text (the heading of the column of the fields, the words for the baseline and the differences, the switch, the counts and the marker of old data; English without it) and the time zone of the time in \"Old data from 14:05\". Without a zone the time is written in UTC and en", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "AuditLog" ->
@@ -1457,16 +1447,14 @@ forComponent component =
             , { name = "search", type_ = "String -> (String -> msg)", description = "Adds a controlled search of actor, action and detail in loaded entries. Search ignores case and accents. No search field by default.", control = Example }
             , { name = "onLoadMore", type_ = "msg", description = "Adds a load-more button; it also appears when search has no matches.", control = Example }
             , { name = "onRetry", type_ = "msg", description = "Retry for initial failures and failed refreshes. Absent by default.", control = Example }
-            , { name = "locale", type_ = "Locale", description = "Built-in text language. Defaults to English.", control = Choice [ "en", "nb" ] }
-            , { name = "settings", type_ = "Settings", description = "Time zone and timestamp formatting. Defaults to `Settings.default`, explicitly UTC.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
+            , { name = "settings", type_ = "Settings", description = "The language of the built-in text (`Settings.withLocale`; English without it), the time zone and the timestamp formatting. Defaults to `Settings.default`, explicitly UTC.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "ConflictResolver" ->
             [ { name = "onApply", type_ = "(List ( id, Maybe String ) -> msg)", description = "Adds an apply button. Receives the complete resolved field list only after an explicit click. Disabled for stale, refreshing, empty or unresolved data.", control = Example }
             , { name = "saving", type_ = "Bool", description = "Disables choices and shows the apply button busy while a save is pending. Defaults to `False`.", control = Choice [ "True", "False" ] }
             , { name = "onRetry", type_ = "msg", description = "Retry for initial failures and failed refreshes. Absent by default.", control = Example }
-            , { name = "locale", type_ = "Locale", description = "Language of built-in text. Defaults to English.", control = Choice [ "en", "nb" ] }
-            , { name = "settings", type_ = "Settings", description = "Formatting of retained-data timestamps. Defaults to `Settings.default`.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
+            , { name = "settings", type_ = "Settings", description = "The language of the built-in text (`Settings.withLocale`; English without it) and the formatting of retained-data timestamps. Defaults to `Settings.default`.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "CodeBlock" ->
@@ -1488,8 +1476,7 @@ forComponent component =
             , { name = "actions", type_ = "(id -> List (Html msg))", description = "Additional per-comment actions, keyed by your own id. Empty by default. Permission checks and edit/delete confirmation belong to the application.", control = Example }
             , { name = "onLoadMore", type_ = "msg", description = "Adds a load-more action, including when no comments are loaded. Append the response and focus the thread root in its handler if the button will disappear.", control = Example }
             , { name = "onRetry", type_ = "msg", description = "Retry for loading failures and stale history. Absent by default.", control = Example }
-            , { name = "locale", type_ = "Locale", description = "Built-in text language. Defaults to English.", control = Choice [ "en", "nb" ] }
-            , { name = "settings", type_ = "Settings", description = "Time zone for creation/edit times and retained-data notices. Defaults to UTC.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
+            , { name = "settings", type_ = "Settings", description = "The language of the built-in text (`Settings.withLocale`; English without it) and the time zone for creation and edit times and retained-data notices. Defaults to UTC.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "PermissionMatrix" ->
@@ -1510,11 +1497,10 @@ forComponent component =
             , { name = "onReject", type_ = "msg", description = "The message sent by the \"Reject\" button, shown like \"Approve\". The viewer asks for nothing: if a rejection needs a reason, open your own dialog or field when this message arrives and send the decision with its comment afterwards.", control = Example }
             , { name = "deciding", type_ = "Bool", description = "Whether a decision of the viewer is on its way: set it to `True` when you send the request (in the branch of the `onApprove` or `onReject` message, or when the reason of a rejection is sent) and back to `False` when the answer comes. While it is `True` the \"Approve\" and \"Reject\" buttons show a spinner, say `aria-busy`, ignore clicks and keep the fo", control = Choice [ "True", "False" ] }
             , { name = "headingLevel", type_ = "Int", description = "The level, 1 to 6, of the heading of each step's title (`h3` by default; other numbers are moved into that range), so a screen reader can go from step to step. The headings must follow the ones of the page: a flow in a card with an `h2` title keeps 3, one directly under the `h1` of a page takes 2. The same as `Timeline.headingLevel`.", control = Number }
-            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the time zone of the times of decisions and deadlines, and the time now (`Settings.now`, set with `Settings.withNow`), which decides whether a step is overdue and lets the times carry a tooltip such as \"3 days ago\". Until the application has given the zone the times are written in UTC and end in \"U", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text (`Settings.withLocale`; English without it, see [Klar.Locale](Klar-Locale)), the time zone of the times of decisions and deadlines, and the time now (`Settings.now`, set with `Settings.withNow`), which decides whether a step is overdue and lets the times carry a to", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             , { name = "horizontal", type_ = "Flag", description = "Lays the steps out side by side, for a wide and short strip. The default is vertical, one step below the other, which suits a side panel and long comments. A row with many steps scrolls sideways; so that it can be scrolled from the keyboard, the strip is a tab stop of its own (named like the flow), also when it fits.", control = Choice [ "Enabled", "omit" ] }
-            , { name = "ariaLabel", type_ = "String", description = "The accessible name of the flow, such as \"Approval of credit note 2024-117\". The flow is a named group (not a landmark, so a page with many flows does not get many regions), and this is what a screen reader says when the flow takes the focus. The default is \"Approval steps\" in the language of `locale`.", control = Text }
+            , { name = "ariaLabel", type_ = "String", description = "The accessible name of the flow, such as \"Approval of credit note 2024-117\". The flow is a named group (not a landmark, so a page with many flows does not get many regions), and this is what a screen reader says when the flow takes the focus. The default is \"Approval steps\" in the language of `settings`.", control = Text }
             , { name = "onRetry", type_ = "msg", description = "The message sent by the \"Try again\" button when `viewRemote` shows a failure that is worth retrying, or old data whose refresh failed. Without it there is no such button. The button goes away while the flow loads: in the update branch of this message, call `Klar.focus` with the `id` of the flow.", control = Example }
-            , { name = "locale", type_ = "Locale", description = "The language of the built-in text: statuses, rules, \"Overdue\", the buttons and the labels for screen readers, and of the format of times. The default is `Locale.default`, which is English. See [Klar.Locale](Klar-Locale).", control = Choice [ "en", "nb" ] }
             , { name = "id", type_ = "String", description = "The DOM id of the flow, which must be unique on the page. It is on the flow in every state (loading, failed, empty, the steps), and the flow can then take focus (`tabindex` -1), so `Klar.focus` finds it after \"Try again\" and after a decision, when the buttons that had the focus are gone. There is no id by default.", control = Text }
             ]
 
@@ -1570,8 +1556,7 @@ forComponent component =
             , { name = "includeZero", type_ = "Flag", description = "Starts the value axis of a line chart at zero (or ends it there, for values below zero). By default the axis of a line chart follows the data, unless the chart has an `area`. The axis of a bar chart always includes zero: a bar is read by its length.", control = Choice [ "Enabled", "omit" ] }
             , { name = "valueFormat", type_ = "(Float -> String)", description = "How a value is written on the axis, in the tooltips, the value labels and the data table, and in the text of a donut, gauge or meter. Use it for currencies, percentages and other units. When it is set, `unit` is not added.", control = Example }
             , { name = "unit", type_ = "String", description = "A unit written after the value, separated by a non-breaking space: \"USD\". It is added in the tooltips, the data table, the legend of a donut and the value text of a gauge or meter, but not on the axis. It is ignored when `valueFormat` is set.", control = Text }
-            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the time zone of the time in \"Old data from 14:05\". Without it the time is written in UTC and ends in \"UTC\".", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
-            , { name = "locale", type_ = "Locale", description = "The language of the built-in text (\"No data to show\", \"Line chart\", \"Loading chart\" and so on) and of the number format. The default is `Locale.default`, which is English. See [Klar.Locale](Klar-Locale).", control = Choice [ "en", "nb" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text (\"No data to show\", \"Line chart\", \"Loading chart\" and so on) and of the number format (English without it, see [Klar.Locale](Klar-Locale)), and the time zone of the time in \"Old data from 14:05\". Without it the time is written in UTC and ends in \"UTC\".", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             , { name = "tone", type_ = "Tone", description = "Colors the chart by meaning instead of by palette: the first series of a line or bar chart (the other series keep their palette colors), a sparkline, and a gauge or meter that has no `thresholds`. The default is `Primary` (blue).", control = Choice [ "Neutral", "Primary", "Info", "Success", "Warning", "Danger" ] }
             , { name = "onRetry", type_ = "msg", description = "The message sent by the \"Try again\" button of a chart from a `Remote` (`lineRemote` and its sisters) that failed, and by the marker of old data. The button is only shown when the problem is worth retrying (see `Klar.Remote.isRetryable` in [Klar.Remote](Klar-Remote)); a sparkline is too small for a message and has none.", control = Example }
             , { name = "onSelect", type_ = "(Int -> msg)", description = "Makes every category of a line or bar chart, and every slice of a donut, a button that sends this message with its position in the lists you gave, counted from 0: the category of `categories` (or `dates`), or the segment of the list given to `donut`. Use it to drill down: \"click the bar of warehouse B to see its late orders\".", control = Example }
@@ -1661,6 +1646,7 @@ forComponent component =
             , { name = "remote", type_ = "Remote a", description = "Takes loading, failure, refreshing and old data from the `Remote` of the request that brings the views; the views themselves are the ones of `setViews`, as always. While nothing has come the list says that it is loading (not \"No saved views yet\"), a failure with no views to show says what went wrong with a retry (`onRetry`), and views that are `Kep", control = Choice [ "Not asked", "Loading", "Failed", "Refreshing", "Stale" ] }
             , { name = "onRetry", type_ = "msg", description = "The message of the \"Try again\" button, shown when loading the views failed (and the problem is worth retrying, see `Remote.isRetryable`). While the views load (the first time, or again after \"Try again\") the list says it is loading, with no button; focus moves from the button to that status, so it stays in the popup.", control = Example }
             , { name = "currentQuery", type_ = "Table.Query", description = "The query of the table next to the filters, `Table.query model.table`. A view that is saved holds it with the rule (the page is left out), and the active view is \"modified\" when its query differs from it. Without it views hold only the rule.", control = Example }
+            , { name = "currentLayout", type_ = "Table.Layout", description = "The layout of the table next to the filters, `Table.layout model.table`. A view that is saved holds it, and \"Update view\" replaces it; it never marks the active view \"modified\". Without it views leave the columns alone.", control = Example }
             , { name = "locale", type_ = "Locale", description = "The language of the component's own text: the button, the list and its messages. The default is `Locale.default`, which is `Locale.en`. The names and notes of the views come from the application.", control = Choice [ "en", "nb" ] }
             , { name = "label", type_ = "String", description = "The button text when no view is active. The default is \"Views\". While a view is active the button shows its name instead.", control = Text }
             , { name = "alignEnd", type_ = "Flag", description = "Opens the list towards the left: its right edge lines up with the right edge of the button. Use it when the button sits at the right edge of the page.", control = Choice [ "Enabled", "omit" ] }
@@ -1683,8 +1669,7 @@ forComponent component =
             , { name = "errorMaybe", type_ = "Maybe String", description = "A failed server write. Keeps every local choice and note. Absent by default.", control = Text }
             , { name = "discussion", type_ = "(id -> String -> Html msg)", description = "Content beneath each proposal, receiving its application id and revision. Use a separate CommentThread state for each pair. Absent by default.", control = Example }
             , { name = "onRetry", type_ = "msg", description = "Retries initial load or refresh failures. Absent by default.", control = Example }
-            , { name = "locale", type_ = "Locale", description = "Language of built-in text. Defaults to English.", control = Choice [ "en", "nb" ] }
-            , { name = "settings", type_ = "Settings", description = "Timestamp formatting of retained data. Defaults to `Settings.default`.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
+            , { name = "settings", type_ = "Settings", description = "The language of the built-in text (`Settings.withLocale`; English without it) and the timestamp formatting of retained data. Defaults to `Settings.default`.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "AiChat" ->
@@ -1693,8 +1678,7 @@ forComponent component =
             , { name = "onRetry", type_ = "msg", description = "Retry action for failed history or a failed/interrupted generation. The application decides which request to repeat. Absent by default.", control = Example }
             , { name = "maxLength", type_ = "Int", description = "Maximum prompt length, at least one character. Defaults to 8000. Over-limit input remains visible and is never truncated.", control = Number }
             , { name = "content", type_ = "(id -> Html msg)", description = "Structured content beneath a message, receiving its application id. Embed AiReview, tables, charts or JsonViewer here. Absent by default.", control = Example }
-            , { name = "locale", type_ = "Locale", description = "Language of built-in text. Defaults to English.", control = Choice [ "en", "nb" ] }
-            , { name = "settings", type_ = "Settings", description = "Retained-data timestamp formatting. Defaults to `Settings.default`.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
+            , { name = "settings", type_ = "Settings", description = "The language of the built-in text (`Settings.withLocale`; English without it) and the timestamp formatting of retained data. Defaults to `Settings.default`.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "UploadQueue" ->
@@ -3806,7 +3790,6 @@ klarAutocomplete config original =
             , Config.get config "Autocomplete" "visibleRows" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarAutocomplete.visibleRows)
             , Config.get config "Autocomplete" "prefixIcon" |> Maybe.andThen (\value -> (List.filter (Icon.name >> (==) value) Icons.all |> List.head) |> Maybe.map KlarAutocomplete.prefixIcon)
             , Config.get config "Autocomplete" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarAutocomplete.settings)
-            , Config.get config "Autocomplete" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarAutocomplete.locale)
             ]
 
 
@@ -3963,7 +3946,6 @@ klarCascader config original =
             , Config.get config "Cascader" "size" |> Maybe.andThen (\value -> Config.choice [ ( "Small", Theme.Small ), ( "Medium", Theme.Medium ), ( "Large", Theme.Large ) ] value |> Maybe.map KlarCascader.size)
             , Config.get config "Cascader" "visibleRows" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarCascader.visibleRows)
             , Config.get config "Cascader" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarCascader.settings)
-            , Config.get config "Cascader" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarCascader.locale)
             ]
 
 
@@ -4065,7 +4047,6 @@ klarDatePicker config original =
                             Nothing
                     )
             , Config.get config "DatePicker" "size" |> Maybe.andThen (\value -> Config.choice [ ( "Small", Theme.Small ), ( "Medium", Theme.Medium ), ( "Large", Theme.Large ) ] value |> Maybe.map KlarDatePicker.size)
-            , Config.get config "DatePicker" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarDatePicker.locale)
             , Config.get config "DatePicker" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarDatePicker.settings)
             , Config.get config "DatePicker" "min" |> Maybe.andThen (\value -> Date.fromIso value |> Maybe.map KlarDatePicker.min)
             , Config.get config "DatePicker" "max" |> Maybe.andThen (\value -> Date.fromIso value |> Maybe.map KlarDatePicker.max)
@@ -4143,7 +4124,6 @@ klarDateRangePicker config original =
                             Nothing
                     )
             , Config.get config "DateRangePicker" "size" |> Maybe.andThen (\value -> Config.choice [ ( "Small", Theme.Small ), ( "Medium", Theme.Medium ), ( "Large", Theme.Large ) ] value |> Maybe.map KlarDateRangePicker.size)
-            , Config.get config "DateRangePicker" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarDateRangePicker.locale)
             , Config.get config "DateRangePicker" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarDateRangePicker.settings)
             , Config.get config "DateRangePicker" "min" |> Maybe.andThen (\value -> Date.fromIso value |> Maybe.map KlarDateRangePicker.min)
             , Config.get config "DateRangePicker" "max" |> Maybe.andThen (\value -> Date.fromIso value |> Maybe.map KlarDateRangePicker.max)
@@ -4294,7 +4274,6 @@ klarDateTimePicker config original =
                             Nothing
                     )
             , Config.get config "DateTimePicker" "size" |> Maybe.andThen (\value -> Config.choice [ ( "Small", Theme.Small ), ( "Medium", Theme.Medium ), ( "Large", Theme.Large ) ] value |> Maybe.map KlarDateTimePicker.size)
-            , Config.get config "DateTimePicker" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarDateTimePicker.locale)
             , Config.get config "DateTimePicker" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarDateTimePicker.settings)
             , Config.get config "DateTimePicker" "min" |> Maybe.andThen (\value -> Date.fromIso value |> Maybe.map KlarDateTimePicker.min)
             , Config.get config "DateTimePicker" "max" |> Maybe.andThen (\value -> Date.fromIso value |> Maybe.map KlarDateTimePicker.max)
@@ -4347,7 +4326,6 @@ klarCalendar config original =
                             Nothing
                     )
             , Config.get config "Calendar" "size" |> Maybe.andThen (\value -> Config.choice [ ( "Small", Theme.Small ), ( "Medium", Theme.Medium ), ( "Large", Theme.Large ) ] value |> Maybe.map KlarCalendar.size)
-            , Config.get config "Calendar" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarCalendar.locale)
             , Config.get config "Calendar" "ariaLabel" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarCalendar.ariaLabel)
             , Config.get config "Calendar" "remote"
                 |> Maybe.andThen
@@ -4695,7 +4673,6 @@ klarCardList config original =
     original
         ++ List.filterMap identity
             [ Config.get config "CardList" "id" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarCardList.id)
-            , Config.get config "CardList" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarCardList.locale)
             , Config.get config "CardList" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarCardList.settings)
             ]
 
@@ -5050,7 +5027,6 @@ klarCommandPalette config original =
             , Config.get config "CommandPalette" "ariaLabel" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarCommandPalette.ariaLabel)
             , Config.get config "CommandPalette" "emptyText" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarCommandPalette.emptyText)
             , Config.get config "CommandPalette" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarCommandPalette.settings)
-            , Config.get config "CommandPalette" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarCommandPalette.locale)
             ]
 
 
@@ -5097,7 +5073,6 @@ klarAppShell config original =
             , Config.get config "AppShell" "contentPadding" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarAppShell.contentPadding)
             , Config.get config "AppShell" "height" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarAppShell.height)
             , Config.get config "AppShell" "width" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarAppShell.width)
-            , Config.get config "AppShell" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarAppShell.locale)
             , Config.get config "AppShell" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarAppShell.settings)
             ]
 
@@ -5676,7 +5651,6 @@ klarCompare config original =
             [ Config.get config "Compare" "onlyDifferences" |> Maybe.andThen (\value -> Just (value == "True") |> Maybe.map KlarCompare.onlyDifferences)
             , Config.get config "Compare" "id" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarCompare.id)
             , Config.get config "Compare" "maxHeight" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarCompare.maxHeight)
-            , Config.get config "Compare" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarCompare.locale)
             , Config.get config "Compare" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarCompare.settings)
             ]
 
@@ -5686,7 +5660,6 @@ klarAuditLog config original =
     original
         ++ List.filterMap identity
             [ Config.get config "AuditLog" "id" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarAuditLog.id)
-            , Config.get config "AuditLog" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarAuditLog.locale)
             , Config.get config "AuditLog" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarAuditLog.settings)
             ]
 
@@ -5696,7 +5669,6 @@ klarConflictResolver config original =
     original
         ++ List.filterMap identity
             [ Config.get config "ConflictResolver" "saving" |> Maybe.andThen (\value -> Just (value == "True") |> Maybe.map KlarConflictResolver.saving)
-            , Config.get config "ConflictResolver" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarConflictResolver.locale)
             , Config.get config "ConflictResolver" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarConflictResolver.settings)
             ]
 
@@ -5733,7 +5705,6 @@ klarCommentThread config original =
                             |> Maybe.map KlarCommentThread.errorMaybe
                     )
             , Config.get config "CommentThread" "maxLength" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarCommentThread.maxLength)
-            , Config.get config "CommentThread" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarCommentThread.locale)
             , Config.get config "CommentThread" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarCommentThread.settings)
             ]
 
@@ -5778,7 +5749,6 @@ klarApprovalFlow config original =
                             Nothing
                     )
             , Config.get config "ApprovalFlow" "ariaLabel" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarApprovalFlow.ariaLabel)
-            , Config.get config "ApprovalFlow" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarApprovalFlow.locale)
             , Config.get config "ApprovalFlow" "id" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarApprovalFlow.id)
             ]
 
@@ -5914,7 +5884,6 @@ klarChart config original =
                     )
             , Config.get config "Chart" "unit" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarChart.unit)
             , Config.get config "Chart" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarChart.settings)
-            , Config.get config "Chart" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarChart.locale)
             , Config.get config "Chart" "tone" |> Maybe.andThen (\value -> Config.choice [ ( "Neutral", Theme.Neutral ), ( "Primary", Theme.Primary ), ( "Info", Theme.Info ), ( "Success", Theme.Success ), ( "Warning", Theme.Warning ), ( "Danger", Theme.Danger ) ] value |> Maybe.map KlarChart.tone)
             , Config.get config "Chart" "emptyText" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarChart.emptyText)
             , Config.get config "Chart" "centerLabel" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarChart.centerLabel)
@@ -6157,7 +6126,6 @@ klarAiReview config original =
                             )
                             |> Maybe.map KlarAiReview.errorMaybe
                     )
-            , Config.get config "AiReview" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarAiReview.locale)
             , Config.get config "AiReview" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarAiReview.settings)
             ]
 
@@ -6167,7 +6135,6 @@ klarAiChat config original =
     original
         ++ List.filterMap identity
             [ Config.get config "AiChat" "maxLength" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarAiChat.maxLength)
-            , Config.get config "AiChat" "locale" |> Maybe.andThen (\value -> Locale.fromCode value |> Maybe.map KlarAiChat.locale)
             , Config.get config "AiChat" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarAiChat.settings)
             ]
 

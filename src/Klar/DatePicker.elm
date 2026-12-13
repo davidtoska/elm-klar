@@ -6,7 +6,7 @@ module Klar.DatePicker exposing
     , Attribute, settings, min, max, disabledWhen
     , markers, weekNumbers, alignEnd
     , label, labelHidden, hint, error, errorMaybe, required, optionalText
-    , placeholder, size, locale, disabled, readOnly, clearable, name
+    , placeholder, size, disabled, readOnly, clearable, name
     )
 
 {-| A date field: type the date or pick it in a calendar.
@@ -110,7 +110,7 @@ field with plain positioning: a parent that scrolls or hides its overflow can
 clip it there, and it does not move above the field. It closes on a press
 outside it. `Escape` closes only the calendar, not an enclosing
 [Klar.Modal](Klar-Modal). The built-in text (placeholder, button labels, error
-messages, month and weekday names) comes from `locale`; the default is English.
+messages, month and weekday names) comes from the language of `settings`; the default is English.
 
 
 # View
@@ -150,7 +150,7 @@ messages, month and weekday names) comes from `locale`; the default is English.
 
 # Look and behavior
 
-@docs placeholder, size, locale, disabled, readOnly, clearable, name
+@docs placeholder, size, disabled, readOnly, clearable, name
 
 -}
 
@@ -756,18 +756,8 @@ size given =
     Setup.Attribute (\config -> { config | size = given })
 
 
-{-| The language of the built-in text (placeholder, button labels, error
-messages, names of months and weekdays) and the format in which the field shows
-a date: `2026-10-20` in English, `20.10.2026` in Norwegian. It also decides which
-order is tried first for digits-only input such as `20102026`. The default is
-`Locale.default`, which is English; see [Klar.Locale](Klar-Locale).
--}
-locale : Locale -> Attribute msg
-locale given =
-    Setup.Attribute (\config -> { config | locale = given })
-
-
-{-| The settings of the application (`Klar.Settings`): the picker marks the day today
+{-| The settings of the application (`Klar.Settings`): the language of the built-in text and of the date format (English without it, see
+[Klar.Locale](Klar-Locale)); the picker marks the day today
 from them (`Settings.today`, the day of `Settings.withNow` in `Settings.withZone`),
 powers the "Today" button (which picks today and closes the calendar), completes the
 short forms `20.10`, `t`, `+3` and `-7`, and decides how a two-digit year is read. Until
@@ -782,7 +772,7 @@ empty field opens its calendar on January 2000 (or on the nearest month inside
 -}
 settings : Settings -> Attribute msg
 settings given =
-    Setup.Attribute (\config -> { config | today = Settings.today given })
+    Setup.Attribute (\config -> { config | today = Settings.today given, locale = Settings.locale given })
 
 
 {-| The earliest date that can be chosen or typed. A typed date before it shows
@@ -867,7 +857,7 @@ calendarAttributes config =
         , Maybe.map Calendar.min config.min
         , Maybe.map Calendar.max config.max
         , Just (Calendar.disabledWhen config.disabledWhen)
-        , Just (Calendar.locale config.locale)
+        , Just (CalendarCore.locale config.locale)
         , Just (Calendar.markers config.markers)
         , if config.weekNumbers then
             Just Calendar.weekNumbers

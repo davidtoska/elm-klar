@@ -381,8 +381,7 @@ view playground settings locale model =
             , Review.view ReviewMsg
                 (Options.klarAiReview playground
                     (List.concat
-                        [ Config.keep playground "AiReview" "locale" (Review.locale locale)
-                        , Config.keep playground "AiReview" "settings" (Review.settings settings)
+                        [ Config.keep playground "AiReview" "settings" (Review.settings settings)
                         , Config.keep playground "AiReview" "onRetry" (Review.onRetry RetryReview)
                         , Config.keep playground "AiReview" "onSubmit" (Review.onSubmit Save)
                         , Config.keep playground "AiReview" "saving" (Review.saving model.saving)
@@ -399,7 +398,7 @@ view playground settings locale model =
                                         thread =
                                             threadFor key model
                                     in
-                                    Thread.view (ThreadMsg key) (Options.klarCommentThread playground (List.concat [ Config.keep playground "CommentThread" "locale" (Thread.locale locale), Config.keep playground "CommentThread" "settings" (Thread.settings settings), Config.keep playground "CommentThread" "onSubmit" (Thread.onSubmit (Post key)) ])) { label = "Discussion · " ++ id ++ " · " ++ revision, ids = Ids.int, comments = Remote.Loaded thread.comments } thread.state
+                                    Thread.view (ThreadMsg key) (Options.klarCommentThread playground (List.concat [ Config.keep playground "CommentThread" "settings" (Thread.settings settings), Config.keep playground "CommentThread" "onSubmit" (Thread.onSubmit (Post key)) ])) { label = "Discussion · " ++ id ++ " · " ++ revision, ids = Ids.int, comments = Remote.Loaded thread.comments } thread.state
                                 )
                             )
                         ]
@@ -421,7 +420,7 @@ view playground settings locale model =
                     "Fail next response"
                 )
             , Chat.view ChatMsg
-                (Options.klarAiChat playground (List.concat [ Config.keep playground "AiChat" "locale" (Chat.locale locale), Config.keep playground "AiChat" "settings" (Chat.settings settings), Config.keep playground "AiChat" "onSend" (Chat.onSend Send), Config.keep playground "AiChat" "onStop" (Chat.onStop Stop), Config.keep playground "AiChat" "onRetry" (Chat.onRetry RetryChat) ]))
+                (Options.klarAiChat playground (List.concat [ Config.keep playground "AiChat" "settings" (Chat.settings settings), Config.keep playground "AiChat" "onSend" (Chat.onSend Send), Config.keep playground "AiChat" "onStop" (Chat.onStop Stop), Config.keep playground "AiChat" "onRetry" (Chat.onRetry RetryChat) ]))
                 { label = "Operations AI chat", ids = Ids.int, messages = Remote.Loaded (List.map Chat.message model.turns), status = model.status }
                 model.chat
             ]

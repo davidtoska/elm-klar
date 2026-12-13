@@ -4,7 +4,7 @@ module Klar.Calendar exposing
     , value, setValue, range, setRange, isChoosing, anchor, clear
     , setToday, visibleRange, visibleMonth, focusedDay, setMonths, showDate, showMonth, focus, back
     , Attribute, min, max, disabledWhen, maxRangeDays
-    , weekNumbers, todayButton, size, locale, ariaLabel
+    , weekNumbers, todayButton, size, ariaLabel
     , markers, remote, onRetry, settings, Marker, dot, count
     )
 
@@ -117,7 +117,7 @@ followed by the text of its marks. Today is marked with `aria-current`, and days
 that cannot be chosen with `aria-disabled`. A change of the selection is
 announced politely ("Selected: Tuesday 20 October 2026"; on a range calendar
 "Start: … Choose the end date." and then the period). The built-in text (month
-and weekday names, "Previous month", "Today") comes from `locale`; the default
+and weekday names, "Previous month", "Today") comes from the language of `settings`; the default
 is English.
 
 A calendar made with `initRange` selects a period with two clicks and shows a
@@ -151,7 +151,7 @@ preview while the mouse (or the keyboard focus) moves over the second day.
 
 # Look
 
-@docs weekNumbers, todayButton, size, locale, ariaLabel
+@docs weekNumbers, todayButton, size, ariaLabel
 
 
 # Marks
@@ -487,17 +487,6 @@ size =
     Core.size
 
 
-{-| The language of the built-in text: month and weekday names, button labels,
-the spoken label of every day and the announcements. The columns, `Home` and
-`End` follow its first day of the week (`Locale.firstDayOfWeek`; Monday in both
-languages). Saturday and Sunday are drawn as the weekend. The default is
-`Locale.default`, which is English; see [Klar.Locale](Klar-Locale).
--}
-locale : Locale -> Attribute msg
-locale =
-    Core.locale
-
-
 {-| The accessible name of the calendar, read by screen readers when the focus
 enters it; nothing is drawn. Default: "Calendar".
 -}
@@ -565,7 +554,7 @@ onRetry =
 
 
 {-| The settings of the application (see [Klar.Settings](Klar-Settings)), for the
-time zone of "Old data from 14:05" and for today. Once the settings know the time
+language of the built-in text (English without it), the time zone of "Old data from 14:05" and for today. Once the settings know the time
 (`Settings.withNow`), their day today is marked and powers `todayButton`, and it wins
 over the `setToday` of the state; until then the state's today (if any) stays.
 Default: `Settings.default`.

@@ -67,7 +67,6 @@ optionalText : String -> Attribute msg
 -- Look and behavior
 placeholder : String -> Attribute msg
 size : Theme.Size -> Attribute msg
-locale : Locale.Locale -> Attribute msg
 disabled : Bool -> Attribute msg
 readOnly : Bool -> Attribute msg
 clearable : Attribute msg
@@ -134,7 +133,7 @@ the popup and throws away a half-made choice.
 
 The quick choices ("Today", "Last 7 days", "Last 30 days", "This week", "This month",
 "Last month", "This quarter", "Last quarter" and "This year" in English; weeks start on
-the first day of the week of `locale`) are computed from the day today of the `settings`
+the first day of the week of the language of `settings`) are computed from the day today of the `settings`
 the application supplies. Each one gives the part of its period that the user could
 choose by hand: it is cut to `min` and `max`, and then inward past the days that
 `disabledWhen` excludes, so it starts and ends on a day that is allowed (days in between
@@ -167,7 +166,7 @@ announced politely. The popup is placed like the one of
 [Klar.DatePicker](Klar.DatePicker.md): it needs CSS anchor positioning to escape a
 scrolling parent and to open above the field when there is no room below, and
 without it a parent that scrolls or hides its overflow can clip it. The built-in
-text comes from `locale`; the default is English.
+text comes from the language of `settings`; the default is English.
 
 ## View
 
@@ -477,7 +476,8 @@ list to `view`, `setLimits` or `open`; later attributes win over earlier ones.
 settings : Settings.Settings -> Attribute msg
 ```
 
-The settings of the application (`Klar.Settings`): the picker marks the day today
+The settings of the application (`Klar.Settings`): the language of the built-in text and of the date format (English without it, see
+[Klar.Locale](Klar.Locale.md)); the picker marks the day today
 from them (`Settings.today`, the day of `Settings.withNow` in `Settings.withZone`),
 builds the standard quick choices from it (the relative ranges start there), completes
 the short forms `20.10`, `t`, `+3` and `-7` in the text fields, and decides how a
@@ -663,17 +663,6 @@ size : Theme.Size -> Attribute msg
 
 The size of the field, a `Size` from [Klar.Theme](Klar.Theme.md).
 Default: `Medium`.
-
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute msg
-```
-
-The language of the built-in text (placeholder, button labels, quick choices,
-error messages, names of months and weekdays) and the format in which the fields
-show a date: `2026-10-20` in English, `20.10.2026` in Norwegian. Default:
-`Locale.default`, which is English. See [Klar.Locale](Klar.Locale.md).
 
 ### `disabled`
 

@@ -63,7 +63,6 @@ horizontal : Attribute approver msg
 headingLevel : Int -> Attribute approver msg
 ariaLabel : String -> Attribute approver msg
 onRetry : msg -> Attribute approver msg
-locale : Locale.Locale -> Attribute approver msg
 id : String -> Attribute approver msg
 ```
 
@@ -236,9 +235,9 @@ while it is refreshed, and with "Old data from 14:05" and a retry above the step
 last refresh failed, so nobody decides on an old state without knowing it. The `id` is on
 the flow in every state, and the flow can take focus.
 
-**Times** are shown in the zone of the `settings` you give (`Klar.Settings`, UTC and marked as such if you give none) and in the format of `locale`, with
+**Times** are shown in the zone of the `settings` you give (`Klar.Settings`, UTC and marked as such if you give none) and in the format of its language, with
 [Klar.Format](Klar.Format.md). The built-in text (statuses, rules, "Overdue", the
-buttons) is English unless you set `locale`. Names and comments come from you.
+buttons) is English unless the `settings` give a language. Names and comments come from you.
 
 ## Views
 
@@ -655,7 +654,8 @@ the flow is dimmed and `aria-busy`, but the buttons stay as they are.
 settings : Settings.Settings -> Attribute approver msg
 ```
 
-The settings of the application (`Klar.Settings`): the time zone of the times of
+The settings of the application (`Klar.Settings`): the language of the built-in text (`Settings.withLocale`; English without it, see
+[Klar.Locale](Klar.Locale.md)), the time zone of the times of
 decisions and deadlines, and the time now (`Settings.now`, set with `Settings.withNow`),
 which decides whether a step is overdue and lets the times carry a tooltip such as "3
 days ago". Until the application has given the zone the times are written in UTC and end
@@ -695,7 +695,7 @@ ariaLabel : String -> Attribute approver msg
 The accessible name of the flow, such as "Approval of credit note 2024-117". The
 flow is a named group (not a landmark, so a page with many flows does not get many
 regions), and this is what a screen reader says when the flow takes the focus. The
-default is "Approval steps" in the language of `locale`.
+default is "Approval steps" in the language of `settings`.
 
 ### `onRetry`
 
@@ -709,16 +709,6 @@ button. The button goes away while the flow loads: in the update branch of this
 message, call `Klar.focus` with the `id` of the flow.
 
     ApprovalFlow.onRetry ReloadApproval
-
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute approver msg
-```
-
-The language of the built-in text: statuses, rules, "Overdue", the buttons and
-the labels for screen readers, and of the format of times. The default is
-`Locale.default`, which is English. See [Klar.Locale](Klar.Locale.md).
 
 ### `id`
 

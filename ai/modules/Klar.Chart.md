@@ -51,7 +51,6 @@ id : String -> Attribute msg
 width : Int -> Attribute msg
 height : Int -> Attribute msg
 tone : Theme.Tone -> Attribute msg
-locale : Locale.Locale -> Attribute msg
 settings : Settings.Settings -> Attribute msg
 unit : String -> Attribute msg
 valueFormat : (Float -> String) -> Attribute msg
@@ -167,8 +166,8 @@ the empty state, the data, a refresh (dimmed) and old data ("Old data from 14:05
 Shape the data with `Remote.map`. A line or bar chart from a `Remote` takes its
 categories in the same value as its series (`byCategory`, `byDate`), so the names
 under the axis always belong to the values above them. The built-in text ("No data to show", the names
-of the chart kinds and so on) is English unless you set `locale`. Numbers on the
-axes and in the tooltips follow the locale too, or your own `valueFormat`.
+of the chart kinds and so on) is English unless the `settings` give a language. Numbers on the
+axes and in the tooltips follow the language too, or your own `valueFormat`.
 
 ## Charts
 
@@ -605,23 +604,15 @@ Colors the chart by meaning instead of by palette: the first series of a line
 or bar chart (the other series keep their palette colors), a sparkline, and a
 gauge or meter that has no `thresholds`. The default is `Primary` (blue).
 
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute msg
-```
-
-The language of the built-in text ("No data to show", "Line chart",
-"Loading chart" and so on) and of the number format. The default is
-`Locale.default`, which is English. See [Klar.Locale](Klar.Locale.md).
-
 ### `settings`
 
 ```elm
 settings : Settings.Settings -> Attribute msg
 ```
 
-The settings of the application (`Klar.Settings`): the time zone of the time in
+The settings of the application (`Klar.Settings`): the language of the built-in
+text ("No data to show", "Line chart", "Loading chart" and so on) and of the number
+format (English without it, see [Klar.Locale](Klar.Locale.md)), and the time zone of the time in
 "Old data from 14:05". Without it the time is written in UTC and ends in "UTC".
 
     Chart.settings model.settings
@@ -649,7 +640,7 @@ percentages and other units. When it is set, `unit` is not added.
 
     Chart.valueFormat (\amount -> "$" ++ String.fromFloat amount)
 
-The default writes numbers with the separators of the `locale`, with as many
+The default writes numbers with the separators of the language of `settings`, with as many
 decimals as the number needs, and shortens large axis values ("2.5M").
 
 ## Line and bar charts

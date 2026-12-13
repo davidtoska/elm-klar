@@ -9,6 +9,7 @@ import Klar.CommentThread.Structure as Structure
 import Klar.Ids as Ids
 import Klar.Locale as Locale
 import Klar.Remote as Remote
+import Klar.Settings as Settings
 import Test exposing (Test, describe, fuzz, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -186,7 +187,7 @@ suite =
                         |> Expect.equal (Ok ( "Existing draft", Just (CommentId 1) ))
             , test "Norwegian built-in labels" <|
                 \_ ->
-                    widget [ Thread.locale Locale.nb ] (Remote.Loaded comments) (withDraft "Tekst") |> Query.fromHtml |> Expect.all [ Query.has [ S.text "Publiser kommentar" ], Query.has [ S.text "Forhåndsvis" ] ]
+                    widget [ Thread.settings (Settings.withLocale Locale.nb Settings.default) ] (Remote.Loaded comments) (withDraft "Tekst") |> Query.fromHtml |> Expect.all [ Query.has [ S.text "Publiser kommentar" ], Query.has [ S.text "Forhåndsvis" ] ]
             ]
         , describe "Every remote state"
             [ test "resolve actions cannot mutate stale history" <|

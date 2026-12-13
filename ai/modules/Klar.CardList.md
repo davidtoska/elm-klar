@@ -26,7 +26,6 @@ onOpen : (id -> msg) -> Attribute record id msg
 actions : (record -> List (Html msg)) -> Attribute record id msg
 onLoadMore : msg -> Attribute record id msg
 onRetry : msg -> Attribute record id msg
-locale : Locale.Locale -> Attribute record id msg
 settings : Settings.Settings -> Attribute record id msg
 ```
 
@@ -152,18 +151,11 @@ onRetry : msg -> Attribute record id msg
 
 Retry message for initial failures and failed refreshes. Absent by default.
 
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute record id msg
-```
-
-Built-in text language. Defaults to English.
-
 ### `settings`
 
 ```elm
 settings : Settings.Settings -> Attribute record id msg
 ```
 
-Settings used to format the time of retained data. Defaults to `Settings.default`.
+The language of the built-in text (`Settings.withLocale`; English without it) and the
+settings used to format the time of retained data. Defaults to `Settings.default`.

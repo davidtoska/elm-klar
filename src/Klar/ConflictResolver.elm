@@ -2,7 +2,7 @@ module Klar.ConflictResolver exposing
     ( view
     , Field, field
     , State, init, Msg, update, resolved, reset
-    , Attribute, onApply, saving, onRetry, locale, settings
+    , Attribute, onApply, saving, onRetry, settings
     )
 
 {-| A three-way field merge that makes concurrent edits explicit and requires
@@ -56,7 +56,7 @@ as an `Alert` or a form error. Unique field ids are required.
 
 # Attributes
 
-@docs Attribute, onApply, saving, onRetry, locale, settings
+@docs Attribute, onApply, saving, onRetry, settings
 
 -}
 
@@ -250,18 +250,12 @@ onRetry msg =
     Attribute (\c -> { c | onRetry = Just msg })
 
 
-{-| Language of built-in text. Defaults to English.
--}
-locale : Locale -> Attribute id msg
-locale value_ =
-    Attribute (\c -> { c | locale = value_ })
-
-
-{-| Formatting of retained-data timestamps. Defaults to `Settings.default`.
+{-| The language of the built-in text (`Settings.withLocale`; English without it) and the
+formatting of retained-data timestamps. Defaults to `Settings.default`.
 -}
 settings : Settings -> Attribute id msg
 settings value_ =
-    Attribute (\c -> { c | settings = value_ })
+    Attribute (\c -> { c | settings = value_, locale = Settings.locale value_ })
 
 
 {-| The three versions and per-field choices. Radio groups are named by the

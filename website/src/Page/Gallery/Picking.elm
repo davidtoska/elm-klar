@@ -16,6 +16,7 @@ import Klar.Locale exposing (Locale)
 import Klar.Picking as Picking exposing (Node)
 import Klar.Remote as Remote exposing (Problem, Remote(..))
 import Klar.Select as Select
+import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.Transfer as Transfer
 import Klar.TreeSelect as TreeSelect
@@ -674,7 +675,7 @@ Cascader.value model.place -- Just [ nordics, oslo, receiving, bin ]"""
                                 , Config.keep playground "Cascader" "remote" (Cascader.remote (Config.remote playground "Cascader" "remote" nodes))
                                 , Config.keep playground "Cascader" "onRetryChildren" (Cascader.onRetryChildren RetryZones)
                                 , Config.keep playground "Cascader" "clearable" Cascader.clearable
-                                , Config.keep playground "Cascader" "locale" (Cascader.locale locale)
+                                , Config.keep playground "Cascader" "settings" (Cascader.settings (Settings.withLocale locale Settings.default))
                                 ]
                             )
                         )
@@ -707,7 +708,7 @@ Cascader.value model.place -- Just [ nordics, oslo, receiving, bin ]"""
                                 , Config.keep playground "Cascader" "anyNode" Cascader.anyNode
                                 , Config.keep playground "Cascader" "clearable" Cascader.clearable
                                 , Config.keep playground "Cascader" "separator" (Cascader.separator " > ")
-                                , Config.keep playground "Cascader" "locale" (Cascader.locale locale)
+                                , Config.keep playground "Cascader" "settings" (Cascader.settings (Settings.withLocale locale Settings.default))
                                 ]
                             )
                         )

@@ -170,7 +170,7 @@ auditTests =
                     , \_ -> ApprovalFlow.pendingApprovers (board [ Y, N, P ]) |> Expect.equal [ 2 ]
                     , \_ -> viewIt [] (board [ Y, P, P ]) |> H.has [ Selector.text "2 of 3 must approve" ]
                     , \_ -> viewIt [] (board [ Y, N, P ]) |> H.has [ H.attr "role" "status", Selector.text "In progress: step 1 of 1 (Board), 1 of 3 approved, 1 of 3 rejected" ]
-                    , \_ -> viewIt [ ApprovalFlow.locale Locale.nb ] (board [ Y, P, P ]) |> H.has [ Selector.text "2 av 3 må godkjenne" ]
+                    , \_ -> viewIt [ ApprovalFlow.settings (Settings.withLocale Locale.nb Settings.default) ] (board [ Y, P, P ]) |> H.has [ Selector.text "2 av 3 må godkjenne" ]
                     ]
                     ()
         , test "atLeast is taken between 1 and the number of approvers: 1 is any, and more than all is all" <|
@@ -221,10 +221,10 @@ auditTests =
         , test "the new words in Norwegian" <|
             \_ ->
                 Expect.all
-                    [ \_ -> viewIt [ ApprovalFlow.locale Locale.nb ] (build [ anyOf [ Y, P ], everyoneOf [ P ] ]) |> H.has [ Selector.text "Ikke nødvendig" ]
-                    , \_ -> viewIt [ ApprovalFlow.locale Locale.nb ] (build [ everyoneOf [ P ], everyoneOf [ P ] ]) |> H.has [ Selector.text "Ikke spurt ennå" ]
-                    , \_ -> viewIt [ ApprovalFlow.locale Locale.nb ] (build [ anyOf [ N, P ] ]) |> H.has [ Selector.text "1 av 2 avvist" ]
-                    , \_ -> viewIt [ ApprovalFlow.locale Locale.nb ] (build [ everyoneOf [ Y, P ] ]) |> H.has [ Selector.text "Pågår: steg 1 av 1 (Step 0), 1 av 2 godkjent" ]
+                    [ \_ -> viewIt [ ApprovalFlow.settings (Settings.withLocale Locale.nb Settings.default) ] (build [ anyOf [ Y, P ], everyoneOf [ P ] ]) |> H.has [ Selector.text "Ikke nødvendig" ]
+                    , \_ -> viewIt [ ApprovalFlow.settings (Settings.withLocale Locale.nb Settings.default) ] (build [ everyoneOf [ P ], everyoneOf [ P ] ]) |> H.has [ Selector.text "Ikke spurt ennå" ]
+                    , \_ -> viewIt [ ApprovalFlow.settings (Settings.withLocale Locale.nb Settings.default) ] (build [ anyOf [ N, P ] ]) |> H.has [ Selector.text "1 av 2 avvist" ]
+                    , \_ -> viewIt [ ApprovalFlow.settings (Settings.withLocale Locale.nb Settings.default) ] (build [ everyoneOf [ Y, P ] ]) |> H.has [ Selector.text "Pågår: steg 1 av 1 (Step 0), 1 av 2 godkjent" ]
                     ]
                     ()
         ]
@@ -1049,7 +1049,7 @@ localeTests =
     describe "Norwegian"
         [ test "statuses, rules, buttons and the overdue marker in Norwegian" <|
             \_ ->
-                viewIt [ ApprovalFlow.locale Locale.nb, ApprovalFlow.settings (atTime march20), ApprovalFlow.viewer (Just 2), ApprovalFlow.onApprove Approve, ApprovalFlow.onReject Reject ] creditNote
+                viewIt [ ApprovalFlow.settings (Settings.withLocale Locale.nb (atTime march20)), ApprovalFlow.viewer (Just 2), ApprovalFlow.onApprove Approve, ApprovalFlow.onReject Reject ] creditNote
                     |> Query.fromHtml
                     |> Expect.all
                         [ Query.has [ H.attr "aria-label" "Godkjenningssteg" ]
@@ -1068,7 +1068,7 @@ localeTests =
                         ]
         , test "a rejection and the steps that are not reached, in Norwegian" <|
             \_ ->
-                viewIt [ ApprovalFlow.locale Locale.nb ] rejectedNote
+                viewIt [ ApprovalFlow.settings (Settings.withLocale Locale.nb Settings.default) ] rejectedNote
                     |> Query.fromHtml
                     |> Expect.all
                         [ Query.has [ Selector.text "Avvist i steg 2 (Finance)" ]
@@ -1076,11 +1076,11 @@ localeTests =
                         ]
         , test "the empty flow in Norwegian" <|
             \_ ->
-                viewIt [ ApprovalFlow.locale Locale.nb ] (ApprovalFlow.flow [])
+                viewIt [ ApprovalFlow.settings (Settings.withLocale Locale.nb Settings.default) ] (ApprovalFlow.flow [])
                     |> H.has [ Selector.text "Ingen godkjenning kreves" ]
         , test "times follow the locale" <|
             \_ ->
-                viewIt [ ApprovalFlow.locale Locale.nb ] creditNote
+                viewIt [ ApprovalFlow.settings (Settings.withLocale Locale.nb Settings.default) ] creditNote
                     |> H.has [ Selector.text "12.03.2024 14:05" ]
         ]
 

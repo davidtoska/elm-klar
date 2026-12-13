@@ -43,7 +43,6 @@ onStop : msg -> Attribute id msg
 onRetry : msg -> Attribute id msg
 maxLength : Int -> Attribute id msg
 content : (id -> Html msg) -> Attribute id msg
-locale : Locale.Locale -> Attribute id msg
 settings : Settings.Settings -> Attribute id msg
 ```
 
@@ -279,18 +278,11 @@ content : (id -> Html msg) -> Attribute id msg
 Structured content beneath a message, receiving its application id. Embed
 AiReview, tables, charts or JsonViewer here. Absent by default.
 
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute id msg
-```
-
-Language of built-in text. Defaults to English.
-
 ### `settings`
 
 ```elm
 settings : Settings.Settings -> Attribute id msg
 ```
 
-Retained-data timestamp formatting. Defaults to `Settings.default`.
+The language of the built-in text (`Settings.withLocale`; English without it) and
+the timestamp formatting of retained data. Defaults to `Settings.default`.

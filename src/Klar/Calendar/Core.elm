@@ -873,6 +873,7 @@ settings value_ =
         (\config ->
             { config
                 | settings = value_
+                , locale = Settings.locale value_
                 , today =
                     case Settings.today value_ of
                         Just day ->
@@ -1109,6 +1110,7 @@ view toMsg attributes (State raw) =
                     [ viewDays ctx
                     , viewTodayButton ctx
                     , if config.fromBackend then
+                        -- klar-live: verified config.fromBackend is set by the application and does not change while the calendar is on screen
                         viewMarksStatus ctx
 
                       else
@@ -1120,6 +1122,8 @@ view toMsg attributes (State raw) =
 
             YearsPanel start ->
                 viewYears ctx start
+
+        -- klar-live: verified config.announce is set by the application and does not change while the calendar is on screen
         , if config.announce then
             Html.div
                 [ Internal.cls [ "klar-sr-only" ]

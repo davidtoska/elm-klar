@@ -25,6 +25,7 @@ import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
+import Klar.Settings as Settings
 import Klar.Switch as Switch
 import Klar.Text as Text
 import Klar.Theme exposing (Size(..), Tone(..))
@@ -740,7 +741,7 @@ calendars playground locale model =
                 [ Calendar.view OverviewMsg
                     (Options.klarCalendar playground
                         (List.concat
-                            [ Config.keep playground "Calendar" "locale" (Calendar.locale locale)
+                            [ Config.keep playground "Calendar" "settings" (Calendar.settings (Settings.withLocale locale Settings.default))
                             , Config.keep playground "Calendar" "ariaLabel" (Calendar.ariaLabel "Dock bookings")
                             , Config.keep playground "Calendar" "todayButton" Calendar.todayButton
                             , Config.keep playground "Calendar" "weekNumbers" Calendar.weekNumbers
@@ -763,7 +764,7 @@ calendars playground locale model =
                 [ Calendar.view CompactMsg
                     (Options.klarCalendar playground
                         (List.concat
-                            [ Config.keep playground "Calendar" "locale" (Calendar.locale locale)
+                            [ Config.keep playground "Calendar" "settings" (Calendar.settings (Settings.withLocale locale Settings.default))
                             , Config.keep playground "Calendar" "ariaLabel" (Calendar.ariaLabel "Delivery window")
                             , Config.keep playground "Calendar" "min" (Calendar.min (Date.addDays -10 today))
                             , Config.keep playground "Calendar" "max" (Calendar.max (Date.addDays 40 today))
@@ -786,7 +787,7 @@ calendars playground locale model =
                 [ Calendar.view PeriodMsg
                     (Options.klarCalendar playground
                         (List.concat
-                            [ Config.keep playground "Calendar" "locale" (Calendar.locale locale)
+                            [ Config.keep playground "Calendar" "settings" (Calendar.settings (Settings.withLocale locale Settings.default))
                             , Config.keep playground "Calendar" "ariaLabel" (Calendar.ariaLabel "Report period")
                             ]
                         )
@@ -805,7 +806,7 @@ calendars playground locale model =
                 (Options.klarCalendar playground
                     (List.concat
                         [ Config.keep playground "Calendar" "ariaLabel" (Calendar.ariaLabel "Norwegian calendar")
-                        , Config.keep playground "Calendar" "locale" (Calendar.locale Locale.nb)
+                        , Config.keep playground "Calendar" "settings" (Calendar.settings (Settings.withLocale Locale.nb Settings.default))
                         , Config.keep playground "Calendar" "weekNumbers" Calendar.weekNumbers
                         , Config.keep playground "Calendar" "todayButton" Calendar.todayButton
                         , Config.keep playground "Calendar" "size" (Calendar.size Small)
@@ -827,7 +828,7 @@ calendars playground locale model =
             (Calendar.view OrdersMsg
                 (Options.klarCalendar playground
                     (List.concat
-                        [ Config.keep playground "Calendar" "locale" (Calendar.locale locale)
+                        [ Config.keep playground "Calendar" "settings" (Calendar.settings (Settings.withLocale locale Settings.default))
                         , Config.keep playground "Calendar" "ariaLabel" (Calendar.ariaLabel "Orders by due date")
                         , Config.keep playground "Calendar" "markers" (Calendar.markers orderDots)
                         ]
@@ -845,7 +846,7 @@ calendars playground locale model =
                 [ Calendar.view ScheduleMsg
                     (Options.klarCalendar playground
                         (List.concat
-                            [ Config.keep playground "Calendar" "locale" (Calendar.locale locale)
+                            [ Config.keep playground "Calendar" "settings" (Calendar.settings (Settings.withLocale locale Settings.default))
                             , Config.keep playground "Calendar" "ariaLabel" (Calendar.ariaLabel "Orders due")
                             , Config.keep playground "Calendar" "remote" (Calendar.remote (Config.remote playground "Calendar" "remote" (Remote.map (dueMarks locale) model.due)))
                             , Config.keep playground "Calendar" "onRetry" (Calendar.onRetry DueRetry)
@@ -970,7 +971,7 @@ datePicker playground pageLocale model key =
                     lookup DatePicker.init key model.dates
             in
             Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 1) ]))
-                [ DatePicker.view (DateMsg key) (DatePicker.locale lang :: demo.attributes) state
+                [ DatePicker.view (DateMsg key) (demo.attributes ++ [ DatePicker.settings (Settings.withLocale lang Sample.settings) ]) state
                 , Text.caption (describeDate lang state)
                 ]
 
@@ -1053,7 +1054,7 @@ rangePicker playground pageLocale model key =
                     lookup DateRangePicker.init key model.ranges
             in
             Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 1) ]))
-                [ DateRangePicker.view (RangeMsg key) (DateRangePicker.locale lang :: demo.attributes) state
+                [ DateRangePicker.view (RangeMsg key) (demo.attributes ++ [ DateRangePicker.settings (Settings.withLocale lang Sample.settings) ]) state
                 , Text.caption (describeRange lang state)
                 ]
 
@@ -1222,7 +1223,7 @@ dateTimePicker playground pageLocale model key =
                     lookup DateTimePicker.init key model.dateTimes
             in
             Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 1) ]))
-                [ DateTimePicker.view (DateTimeMsg key) (DateTimePicker.locale lang :: demo.attributes) state
+                [ DateTimePicker.view (DateTimeMsg key) (demo.attributes ++ [ DateTimePicker.settings (Settings.withLocale lang Sample.settings) ]) state
                 , Text.caption (describeDateTime lang state)
                 ]
 
@@ -1381,7 +1382,7 @@ calendarNorwegianCode : String
 calendarNorwegianCode =
     """-- model: Calendar.init "deliveries" |> Calendar.setToday today
 Calendar.view CalendarMsg
-    [ Calendar.locale Locale.nb
+    [ Calendar.settings (Settings.withLocale Locale.nb Settings.default)
     , Calendar.weekNumbers
     , Calendar.todayButton
     , Calendar.size Small
@@ -1534,7 +1535,7 @@ DatePicker.view DateMsg
     model.date
 
 DatePicker.view DateMsg
-    [ DatePicker.label "Norwegian locale", DatePicker.locale Locale.nb ]
+    [ DatePicker.label "Norwegian locale", DatePicker.settings (Settings.withLocale Locale.nb Settings.default) ]
     model.date"""
 
 
@@ -1612,7 +1613,7 @@ rangePresetsCode =
 
 DateRangePicker.noPresets
 
-DateRangePicker.locale Locale.nb"""
+DateRangePicker.settings (Settings.withLocale Locale.nb Settings.default)"""
 
 
 timeStepsCode : String

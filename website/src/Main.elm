@@ -218,6 +218,14 @@ section route =
             Nothing
 
 
+{-| The settings of the application with the language chosen in the header, which is
+what every component and page takes its language from.
+-}
+pageSettings : Model -> Settings
+pageSettings model =
+    Settings.withLocale model.locale model.settings
+
+
 view : Model -> Browser.Document Msg
 view model =
     { title = Route.title model.route ++ " · Klar — Elm UI library"
@@ -225,8 +233,7 @@ view model =
         [ Klar.stylesheetFor model.settings
         , AppShell.view
             [ AppShell.state ShellMsg model.shell
-            , AppShell.locale model.locale
-            , AppShell.settings model.settings
+            , AppShell.settings (pageSettings model)
             , AppShell.brand (AppShell.brandLink { name = "Klar", href = "#/", logo = Just (Icon.sized Icon.Large Icon.layers) })
             , AppShell.pageTitle (Route.title model.route)
             , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries menu ] model.shell)
@@ -238,7 +245,7 @@ view model =
             , AppShell.shortcuts (Shortcut.listen ShortcutMsg shortcuts model.shortcuts)
             , AppShell.overlays
                 [ Palette.view PaletteMsg
-                    [ Palette.locale model.locale
+                    [ Palette.settings (pageSettings model)
                     , Palette.sections
                         [ Palette.section "Pages" [ Palette.item "Introduction" (Navigate Home), Palette.item "Applications" (Navigate (Components (Just "examples"))) ]
                         , Palette.section "Components"
@@ -300,7 +307,7 @@ content model =
                 missing
 
             else
-                Html.map GalleryMsg (Gallery.view model.settings model.locale (section model.route) model.gallery)
+                Html.map GalleryMsg (Gallery.view (pageSettings model) model.locale (section model.route) model.gallery)
 
         NotFound ->
             missing

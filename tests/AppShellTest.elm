@@ -13,6 +13,7 @@ import Json.Encode as Encode
 import Klar.AppShell as AppShell
 import Klar.AppShell.Address as Address exposing (Effect(..), Follow(..), Landing(..))
 import Klar.Locale as Locale
+import Klar.Settings as Settings
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -199,7 +200,7 @@ suite =
                             ]
             , test "the region of a framed shell is named in the language of the shell" <|
                 \_ ->
-                    shell [ AppShell.height 400, AppShell.locale Locale.nb ]
+                    shell [ AppShell.height 400, AppShell.settings (Settings.withLocale Locale.nb Settings.default) ]
                         |> Query.fromHtml
                         |> Query.find [ Selector.id "ops-content" ]
                         |> Query.has [ Selector.attribute (Attr.attribute "aria-label" "Innhold") ]

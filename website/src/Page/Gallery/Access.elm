@@ -861,7 +861,6 @@ flowAttributes playground settings locale model =
             , Config.keep playground "ApprovalFlow" "onReject" (ApprovalFlow.onReject RejectClicked)
             , Config.keep playground "ApprovalFlow" "deciding" (ApprovalFlow.deciding model.deciding)
             , Config.keep playground "ApprovalFlow" "settings" (ApprovalFlow.settings (Settings.withNow Sample.now settings))
-            , Config.keep playground "ApprovalFlow" "locale" (ApprovalFlow.locale locale)
             , Config.keep playground "ApprovalFlow" "ariaLabel" (ApprovalFlow.ariaLabel "Approval of credit note 2024-117")
             , Config.keep playground "ApprovalFlow" "id" (ApprovalFlow.id creditNoteId)
             ]
@@ -878,7 +877,6 @@ staticAttributes playground settings locale =
     Options.klarApprovalFlow playground
         (List.concat
             [ Config.keep playground "ApprovalFlow" "settings" (ApprovalFlow.settings (Settings.withNow Sample.now settings))
-            , Config.keep playground "ApprovalFlow" "locale" (ApprovalFlow.locale locale)
             ]
         )
 
@@ -930,7 +928,7 @@ approvalSection playground settings locale model =
                 , labelled "Rejected" (ApprovalFlow.view personOf (ApprovalFlow.ariaLabel "Purchase request, rejected" :: staticAttributes playground settings locale) rejectedRequest)
                 , labelled "Approved" (ApprovalFlow.view personOf (ApprovalFlow.ariaLabel "Purchase request, approved" :: staticAttributes playground settings locale) approvedRequest)
                 , labelled "Two of three" (ApprovalFlow.view personOf (ApprovalFlow.ariaLabel "Investment, two of three" :: staticAttributes playground settings locale) boardRequest)
-                , labelled "No approval required" (ApprovalFlow.view personOf (ApprovalFlow.locale locale :: []) (ApprovalFlow.flow []))
+                , labelled "No approval required" (ApprovalFlow.view personOf (ApprovalFlow.settings settings :: []) (ApprovalFlow.flow []))
                 ]
             )
         , Doc.configuredExample playground

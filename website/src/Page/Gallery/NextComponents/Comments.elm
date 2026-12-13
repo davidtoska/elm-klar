@@ -198,7 +198,7 @@ view playground settings locale model =
                 )
             , Text.secondary "Post a comment, then keep typing during the 1.5 second delay. The acknowledgement only clears the sent draft. A failed snapshot can be retried separately below."
             , Thread.view ThreadMsg
-                (Options.klarCommentThread playground (List.concat [ Config.keep playground "CommentThread" "onSubmit" (Thread.onSubmit Post), Config.keep playground "CommentThread" "sending" (Thread.sending model.pending), Config.keep playground "CommentThread" "errorMaybe" (Thread.errorMaybe model.error), Config.keep playground "CommentThread" "onResolve" (Thread.onResolve Resolve), Config.keep playground "CommentThread" "onRetry" (Thread.onRetry Retry), Config.keep playground "CommentThread" "locale" (Thread.locale locale), Config.keep playground "CommentThread" "settings" (Thread.settings settings), Config.keep playground "CommentThread" "maxLength" (Thread.maxLength 2000) ]))
+                (Options.klarCommentThread playground (List.concat [ Config.keep playground "CommentThread" "onSubmit" (Thread.onSubmit Post), Config.keep playground "CommentThread" "sending" (Thread.sending model.pending), Config.keep playground "CommentThread" "errorMaybe" (Thread.errorMaybe model.error), Config.keep playground "CommentThread" "onResolve" (Thread.onResolve Resolve), Config.keep playground "CommentThread" "onRetry" (Thread.onRetry Retry), Config.keep playground "CommentThread" "settings" (Thread.settings settings), Config.keep playground "CommentThread" "maxLength" (Thread.maxLength 2000) ]))
                 { label = "Dispatch discussion", ids = Ids.int, comments = remote }
                 model.thread
             , case model.failed of

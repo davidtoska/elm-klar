@@ -5,7 +5,7 @@ module Klar.CommandPalette exposing
     , Item, item, withDescription, withIcon, withShortcut, withKeywords, withCommand, withId, withDisabled
     , argument
     , Section, section, remote, onRetry, withEmptyText
-    , Attribute, sections, recent, placeholder, ariaLabel, emptyText, locale, settings
+    , Attribute, sections, recent, placeholder, ariaLabel, emptyText, settings
     )
 
 {-| A command palette: one search box, usually opened with `Ctrl K`, for commands
@@ -117,7 +117,7 @@ keyboard of `settings` (Ctrl on a PC, ⌘ on a Mac) and read out as a phrase ("C
 K").
 
 **Text**: the built-in text (placeholder, headings, hints, the announcement of
-the number of results) follows `locale`, which is English by default. The labels
+the number of results) follows the language of `settings`, which is English by default. The labels
 of items and sections are yours.
 
 
@@ -201,7 +201,7 @@ section goes away when the typing pauses.
 
 # Attributes
 
-@docs Attribute, sections, recent, placeholder, ariaLabel, emptyText, locale, settings
+@docs Attribute, sections, recent, placeholder, ariaLabel, emptyText, settings
 
 -}
 
@@ -868,7 +868,8 @@ emptyText value =
     Attribute (\config -> { config | emptyText = Just value })
 
 
-{-| The settings of the application (`Klar.Settings`): the keyboard the shortcuts of
+{-| The settings of the application (`Klar.Settings`): the language of the built-in text (`Settings.withLocale`; English without it, see
+[Klar.Locale](Klar-Locale)), the keyboard the shortcuts of
 the items are written for (`Settings.withPlatform`: Ctrl on a PC, the default, or ⌘ on
 a Mac; [Klar.Shortcut](Klar-Shortcut) finds a Mac by itself, a view cannot, so without
 it a Mac user reads "Ctrl K" for a shortcut that fires on ⌘ K) and the time zone of
@@ -879,16 +880,7 @@ the time in "Old data from 14:05" (UTC, ending in "UTC", until it is given).
 -}
 settings : Settings -> Attribute msg
 settings given =
-    Attribute (\config -> { config | settings = given })
-
-
-{-| The language of the built-in texts: the placeholder, the footer, the heading
-of the recent items, the spoken names of the keys and the announcement of the
-number of results. The default is `Locale.default`, which is `Locale.en`.
--}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value })
+    Attribute (\config -> { config | settings = given, locale = Settings.locale given })
 
 
 
@@ -1451,6 +1443,8 @@ viewPalette toMsg attributes onTop (State state) =
                             :: List.map (viewBlock toMsg config state language words activeEntry) noticeBlocks
                     )
                 , viewFooter config language
+
+                -- klar-live: verified the palette exists only while it is open and the region is part of its first view; only its text changes
                 , Html.div
                     [ Internal.cls [ "klar-sr-only" ]
                     , Attr.attribute "role" "status"

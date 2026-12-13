@@ -54,7 +54,6 @@ recent : List (Item msg) -> Attribute msg
 placeholder : String -> Attribute msg
 ariaLabel : String -> Attribute msg
 emptyText : String -> Attribute msg
-locale : Locale.Locale -> Attribute msg
 settings : Settings.Settings -> Attribute msg
 ```
 
@@ -169,7 +168,7 @@ keyboard of `settings` (Ctrl on a PC, ⌘ on a Mac) and read out as a phrase ("C
 K").
 
 **Text**: the built-in text (placeholder, headings, hints, the announcement of
-the number of results) follows `locale`, which is English by default. The labels
+the number of results) follows the language of `settings`, which is English by default. The labels
 of items and sections are yours.
 
 ## View
@@ -586,23 +585,14 @@ emptyText : String -> Attribute msg
 The text shown when nothing matches at all, and what an empty remote section
 says unless it has a `withEmptyText` of its own. The default is "No results".
 
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute msg
-```
-
-The language of the built-in texts: the placeholder, the footer, the heading
-of the recent items, the spoken names of the keys and the announcement of the
-number of results. The default is `Locale.default`, which is `Locale.en`.
-
 ### `settings`
 
 ```elm
 settings : Settings.Settings -> Attribute msg
 ```
 
-The settings of the application (`Klar.Settings`): the keyboard the shortcuts of
+The settings of the application (`Klar.Settings`): the language of the built-in text (`Settings.withLocale`; English without it, see
+[Klar.Locale](Klar.Locale.md)), the keyboard the shortcuts of
 the items are written for (`Settings.withPlatform`: Ctrl on a PC, the default, or ⌘ on
 a Mac; [Klar.Shortcut](Klar.Shortcut.md) finds a Mac by itself, a view cannot, so without
 it a Mac user reads "Ctrl K" for a shortcut that fires on ⌘ K) and the time zone of

@@ -7,7 +7,7 @@ module Klar.DateRangePicker exposing
     , Attribute, settings, min, max, maxRangeDays, disabledWhen
     , markers, weekNumbers, alignEnd
     , label, labelHidden, hint, error, errorMaybe, required, optionalText
-    , placeholder, size, locale, disabled, readOnly, clearable, name
+    , placeholder, size, disabled, readOnly, clearable, name
     )
 
 {-| A period field: a from date and a to date in one control, with one calendar
@@ -68,7 +68,7 @@ the popup and throws away a half-made choice.
 
 The quick choices ("Today", "Last 7 days", "Last 30 days", "This week", "This month",
 "Last month", "This quarter", "Last quarter" and "This year" in English; weeks start on
-the first day of the week of `locale`) are computed from the day today of the `settings`
+the first day of the week of the language of `settings`) are computed from the day today of the `settings`
 the application supplies. Each one gives the part of its period that the user could
 choose by hand: it is cut to `min` and `max`, and then inward past the days that
 `disabledWhen` excludes, so it starts and ends on a day that is allowed (days in between
@@ -101,7 +101,7 @@ announced politely. The popup is placed like the one of
 [Klar.DatePicker](Klar-DatePicker): it needs CSS anchor positioning to escape a
 scrolling parent and to open above the field when there is no room below, and
 without it a parent that scrolls or hides its overflow can clip it. The built-in
-text comes from `locale`; the default is English.
+text comes from the language of `settings`; the default is English.
 
 
 # View
@@ -146,7 +146,7 @@ text comes from `locale`; the default is English.
 
 # Look and behavior
 
-@docs placeholder, size, locale, disabled, readOnly, clearable, name
+@docs placeholder, size, disabled, readOnly, clearable, name
 
 -}
 
@@ -1043,17 +1043,8 @@ size given =
     Attribute (\config -> { config | size = given })
 
 
-{-| The language of the built-in text (placeholder, button labels, quick choices,
-error messages, names of months and weekdays) and the format in which the fields
-show a date: `2026-10-20` in English, `20.10.2026` in Norwegian. Default:
-`Locale.default`, which is English. See [Klar.Locale](Klar-Locale).
--}
-locale : Locale -> Attribute msg
-locale given =
-    Attribute (\config -> { config | locale = given })
-
-
-{-| The settings of the application (`Klar.Settings`): the picker marks the day today
+{-| The settings of the application (`Klar.Settings`): the language of the built-in text and of the date format (English without it, see
+[Klar.Locale](Klar-Locale)); the picker marks the day today
 from them (`Settings.today`, the day of `Settings.withNow` in `Settings.withZone`),
 builds the standard quick choices from it (the relative ranges start there), completes
 the short forms `20.10`, `t`, `+3` and `-7` in the text fields, and decides how a
@@ -1069,7 +1060,7 @@ nearest month inside `min` and `max`).
 -}
 settings : Settings -> Attribute msg
 settings given =
-    Attribute (\config -> { config | today = Settings.today given })
+    Attribute (\config -> { config | today = Settings.today given, locale = Settings.locale given })
 
 
 {-| The earliest date that can be chosen or typed. A typed date before it shows
@@ -1206,7 +1197,7 @@ calendarAttributes config =
         , Maybe.map Calendar.max config.max
         , Maybe.map Calendar.maxRangeDays config.maxRangeDays
         , Just (Calendar.disabledWhen config.disabledWhen)
-        , Just (Calendar.locale config.locale)
+        , Just (CalendarCore.locale config.locale)
         , Just (Calendar.markers config.markers)
         , Just CalendarCore.silent
         , if config.weekNumbers then

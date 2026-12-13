@@ -20,6 +20,7 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.Recurrence as Recurrence exposing (Rule)
 import Klar.RecurrencePicker as RecurrencePicker
 import Klar.Select as Select
+import Klar.Settings as Settings
 import Klar.Text as Text
 import Showcase.Config as Config
 import Showcase.Doc as Doc
@@ -224,8 +225,7 @@ fieldSection playground locale model =
                     (Options.klarDatePicker playground
                         (List.concat
                             [ Config.keep playground "DatePicker" "label" (DatePicker.label "Start date")
-                            , Config.keep playground "DatePicker" "settings" (DatePicker.settings Sample.settings)
-                            , Config.keep playground "DatePicker" "locale" (DatePicker.locale locale)
+                            , Config.keep playground "DatePicker" "settings" (DatePicker.settings (Settings.withLocale locale Sample.settings))
                             , Config.keep playground "DatePicker" "hint" (DatePicker.hint "The first delivery. The monthly choices follow this date.")
                             ]
                         )

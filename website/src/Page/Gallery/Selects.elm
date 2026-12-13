@@ -17,6 +17,7 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.MultiSelect as MultiSelect
 import Klar.Remote as Remote exposing (Remote(..))
 import Klar.Select as Select exposing (Option)
+import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.Theme exposing (Size(..), Tone(..))
 import Process
@@ -590,7 +591,7 @@ multiView id locale model attributes =
 
 autoView : String -> Locale -> Model -> List (Autocomplete.Attribute String Msg) -> Html Msg
 autoView id locale model attributes =
-    Autocomplete.view (AutoMsg id) (Autocomplete.locale locale :: attributes) (autoState id model)
+    Autocomplete.view (AutoMsg id) (Autocomplete.settings (Settings.withLocale locale Settings.default) :: attributes) (autoState id model)
 
 
 valueCaption : (String -> String) -> Maybe String -> Html msg

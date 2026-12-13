@@ -42,7 +42,6 @@ saving : Bool -> Attribute id msg
 errorMaybe : Maybe String -> Attribute id msg
 discussion : (id -> String -> Html msg) -> Attribute id msg
 onRetry : msg -> Attribute id msg
-locale : Locale.Locale -> Attribute id msg
 settings : Settings.Settings -> Attribute id msg
 ```
 
@@ -254,18 +253,11 @@ onRetry : msg -> Attribute id msg
 
 Retries initial load or refresh failures. Absent by default.
 
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute id msg
-```
-
-Language of built-in text. Defaults to English.
-
 ### `settings`
 
 ```elm
 settings : Settings.Settings -> Attribute id msg
 ```
 
-Timestamp formatting of retained data. Defaults to `Settings.default`.
+The language of the built-in text (`Settings.withLocale`; English without it) and
+the timestamp formatting of retained data. Defaults to `Settings.default`.

@@ -7,6 +7,7 @@ import Klar.AiChat as Chat
 import Klar.Ids as Ids
 import Klar.Locale as Locale
 import Klar.Remote as Remote exposing (Remote)
+import Klar.Settings as Settings
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -130,5 +131,5 @@ suite =
                 widget [] (Remote.Loaded (messages ++ messages)) Chat.Idle (Chat.init "chat" |> Chat.setDraft "Hello") |> sendButton |> Query.has [ S.disabled True ]
         , test "Norwegian status is announced" <|
             \_ ->
-                widget [ Chat.locale Locale.nb ] (Remote.Loaded messages) Chat.Generating (Chat.init "chat") |> Query.fromHtml |> Query.has [ S.text "AI genererer et svar" ]
+                widget [ Chat.settings (Settings.withLocale Locale.nb Settings.default) ] (Remote.Loaded messages) Chat.Generating (Chat.init "chat") |> Query.fromHtml |> Query.has [ S.text "AI genererer et svar" ]
         ]

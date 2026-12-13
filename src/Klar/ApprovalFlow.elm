@@ -5,7 +5,7 @@ module Klar.ApprovalFlow exposing
     , Status, status, isInProgress, isApproved, isRejected
     , StepStatus, stepStatuses, stepIsWaiting, stepIsInProgress, stepIsApproved, stepIsRejected, stepIsSkipped
     , currentStep, pendingApprovers
-    , Attribute, viewer, onApprove, onReject, deciding, settings, horizontal, headingLevel, ariaLabel, onRetry, locale, id
+    , Attribute, viewer, onApprove, onReject, deciding, settings, horizontal, headingLevel, ariaLabel, onRetry, id
     )
 
 {-| The approval process of one item: an ordered list of steps, each with one or
@@ -175,9 +175,9 @@ while it is refreshed, and with "Old data from 14:05" and a retry above the step
 last refresh failed, so nobody decides on an old state without knowing it. The `id` is on
 the flow in every state, and the flow can take focus.
 
-**Times** are shown in the zone of the `settings` you give (`Klar.Settings`, UTC and marked as such if you give none) and in the format of `locale`, with
+**Times** are shown in the zone of the `settings` you give (`Klar.Settings`, UTC and marked as such if you give none) and in the format of its language, with
 [Klar.Format](Klar-Format). The built-in text (statuses, rules, "Overdue", the
-buttons) is English unless you set `locale`. Names and comments come from you.
+buttons) is English unless the `settings` give a language. Names and comments come from you.
 
 
 # Views
@@ -206,7 +206,7 @@ buttons) is English unless you set `locale`. Names and comments come from you.
 
 # Attributes
 
-@docs Attribute, viewer, onApprove, onReject, deciding, settings, horizontal, headingLevel, ariaLabel, onRetry, locale, id
+@docs Attribute, viewer, onApprove, onReject, deciding, settings, horizontal, headingLevel, ariaLabel, onRetry, id
 
 -}
 
@@ -855,7 +855,8 @@ headingLevel level =
     Attribute (\config -> { config | headingLevel = clamp 1 6 level })
 
 
-{-| The settings of the application (`Klar.Settings`): the time zone of the times of
+{-| The settings of the application (`Klar.Settings`): the language of the built-in text (`Settings.withLocale`; English without it, see
+[Klar.Locale](Klar-Locale)), the time zone of the times of
 decisions and deadlines, and the time now (`Settings.now`, set with `Settings.withNow`),
 which decides whether a step is overdue and lets the times carry a tooltip such as "3
 days ago". Until the application has given the zone the times are written in UTC and end
@@ -867,7 +868,7 @@ read the clock: keep the settings in your model and update them.
 -}
 settings : Settings -> Attribute approver msg
 settings given =
-    Attribute (\config -> { config | settings = given })
+    Attribute (\config -> { config | settings = given, locale = Settings.locale given })
 
 
 {-| Lays the steps out side by side, for a wide and short strip. The default is
@@ -883,7 +884,7 @@ horizontal =
 {-| The accessible name of the flow, such as "Approval of credit note 2024-117". The
 flow is a named group (not a landmark, so a page with many flows does not get many
 regions), and this is what a screen reader says when the flow takes the focus. The
-default is "Approval steps" in the language of `locale`.
+default is "Approval steps" in the language of `settings`.
 -}
 ariaLabel : String -> Attribute approver msg
 ariaLabel text =
@@ -901,15 +902,6 @@ message, call `Klar.focus` with the `id` of the flow.
 onRetry : msg -> Attribute approver msg
 onRetry msg =
     Attribute (\config -> { config | onRetry = Just msg })
-
-
-{-| The language of the built-in text: statuses, rules, "Overdue", the buttons and
-the labels for screen readers, and of the format of times. The default is
-`Locale.default`, which is English. See [Klar.Locale](Klar-Locale).
--}
-locale : Locale -> Attribute approver msg
-locale value =
-    Attribute (\config -> { config | locale = value })
 
 
 {-| The DOM id of the flow, which must be unique on the page. It is on the flow in every

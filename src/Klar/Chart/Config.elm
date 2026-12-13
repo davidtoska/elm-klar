@@ -156,7 +156,7 @@ unit text =
 
 settings : Settings -> Attribute msg
 settings given =
-    Attribute (\config -> { config | settings = given })
+    Attribute (\config -> { config | settings = given, locale = Settings.locale given })
 
 
 locale : Locale -> Attribute msg

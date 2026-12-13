@@ -1,7 +1,7 @@
 module Klar.AuditLog exposing
     ( view
     , Entry, entry, withDetail, withDiff
-    , Attribute, id, search, onLoadMore, onRetry, locale, settings
+    , Attribute, id, search, onLoadMore, onRetry, settings
     )
 
 {-| An immutable activity history with actors, exact times and expandable diffs.
@@ -44,7 +44,7 @@ zone, or explicitly UTC until one is supplied. All `Remote` states are handled.
 
 # Attributes
 
-@docs Attribute, id, search, onLoadMore, onRetry, locale, settings
+@docs Attribute, id, search, onLoadMore, onRetry, settings
 
 -}
 
@@ -138,18 +138,12 @@ onRetry msg =
     Attribute (\c -> { c | onRetry = Just msg })
 
 
-{-| Built-in text language. Defaults to English.
--}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\c -> { c | locale = value })
-
-
-{-| Time zone and timestamp formatting. Defaults to `Settings.default`, explicitly UTC.
+{-| The language of the built-in text (`Settings.withLocale`; English without it), the
+time zone and the timestamp formatting. Defaults to `Settings.default`, explicitly UTC.
 -}
 settings : Settings -> Attribute msg
 settings value =
-    Attribute (\c -> { c | settings = value })
+    Attribute (\c -> { c | settings = value, locale = Settings.locale value })
 
 
 {-| A named history of uniquely identified entries. Neither events nor their

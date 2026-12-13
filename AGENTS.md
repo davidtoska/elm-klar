@@ -90,8 +90,10 @@ file, not a heredoc; Elm reports compile errors one module at a time.
    outside `wrap`; one that has been read and is sound (its box is the same element in every
    state) carries `-- klar-rules: verified <why>` on one of the three lines above it.
 6. **Text** comes from `Klar.Locale` (`Locale.pick` on an `{ en, nb }` record), never
-   hard-wired; every component with built-in text has a `locale` attribute. Never `case` on a
-   locale.
+   hard-wired; every component with built-in text takes its language from `settings`
+   (`X.settings : Settings -> Attribute`, from `Settings.withLocale`), with no `locale`
+   attribute of its own (migration in progress: modules not yet migrated still have
+   `locale`). Never `case` on a locale.
 7. **Never change what the user typed behind their back.** A number outside its range stays
    with an error; only an explicit action moves it into range.
 8. **Keep the public API small and stable.** One way to do each thing, the same name for the
@@ -120,10 +122,11 @@ for the other's job.
 
 **The shared settings**: what the whole application says once (language, zone, the time
 now and so today, the keyboard platform, density, theme) lives in `Klar.Settings`. A
-component that needs the zone, today, now or the platform takes
+component that needs the language, the zone, today, now or the platform takes
 `settings : Settings -> Attribute`, never an attribute of its own for the same value
-(`today`, `now`, `platform`). The language is the exception for now: a component with
-built-in text takes it with its own `locale` attribute (rule 6).
+(`locale`, `today`, `now`, `platform`). The language is read from the same value, so
+a component with built-in text and no other need of settings still takes `settings`
+(migration in progress: modules not yet migrated still have a `locale` attribute).
 
 **Form controls** embed `Field.Config` (`label`, `hint`, `error`, `errorMaybe`, `required`,
 `optionalText`, `labelHidden`, `id`) and wrap themselves with `Field.view`, which always

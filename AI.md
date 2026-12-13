@@ -43,8 +43,10 @@ request tickets, multipart progress, cancellation and persistence to that code.
   uses the default settings). Use `Klar.Layout`, `Klar.Text` and typed themes;
   do not add CSS, class names, style strings or copied components.
 - Dates are `Klar.Date`, money is `Klar.Money`, presentation is `Klar.Format`.
-  Read the time zone and current time into `Settings`; pass `X.locale`
-  explicitly where the component needs the language.
+  Read the language, time zone and current time into `Settings`; pass
+  `X.settings model.settings` to every component that has built-in text or needs the
+  zone or today (migration in progress: a component that still has `X.locale` takes
+  the language with it).
 
 ## Requests, forms and overlays
 

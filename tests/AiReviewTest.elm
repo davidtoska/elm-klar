@@ -6,6 +6,7 @@ import Klar.AiReview as Review
 import Klar.Ids as Ids
 import Klar.Locale as Locale
 import Klar.Remote as Remote exposing (Remote)
+import Klar.Settings as Settings
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -132,5 +133,5 @@ suite =
                 widget [] remote (Review.init "review") |> Query.fromHtml |> Query.hasNot [ S.tag "a" ]
         , test "Norwegian loading text remains inside the retry focus target" <|
             \_ ->
-                widget [ Review.locale Locale.nb ] Remote.Loading (Review.init "review") |> Query.fromHtml |> Query.has [ S.id "review", S.containing [ S.text "Laster AI-forslag" ] ]
+                widget [ Review.settings (Settings.withLocale Locale.nb Settings.default) ] Remote.Loading (Review.init "review") |> Query.fromHtml |> Query.has [ S.id "review", S.containing [ S.text "Laster AI-forslag" ] ]
         ]

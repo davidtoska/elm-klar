@@ -50,7 +50,6 @@ maxRangeDays : Int -> Attribute msg
 weekNumbers : Attribute msg
 todayButton : Attribute msg
 size : Theme.Size -> Attribute msg
-locale : Locale.Locale -> Attribute msg
 ariaLabel : String -> Attribute msg
 
 -- Marks
@@ -174,7 +173,7 @@ followed by the text of its marks. Today is marked with `aria-current`, and days
 that cannot be chosen with `aria-disabled`. A change of the selection is
 announced politely ("Selected: Tuesday 20 October 2026"; on a range calendar
 "Start: … Choose the end date." and then the period). The built-in text (month
-and weekday names, "Previous month", "Today") comes from `locale`; the default
+and weekday names, "Previous month", "Today") comes from the language of `settings`; the default
 is English.
 
 A calendar made with `initRange` selects a period with two clicks and shows a
@@ -529,18 +528,6 @@ size : Theme.Size -> Attribute msg
 The size of the calendar, a `Size` from [Klar.Theme](Klar.Theme.md).
 Default: `Medium`.
 
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute msg
-```
-
-The language of the built-in text: month and weekday names, button labels,
-the spoken label of every day and the announcements. The columns, `Home` and
-`End` follow its first day of the week (`Locale.firstDayOfWeek`; Monday in both
-languages). Saturday and Sunday are drawn as the weekend. The default is
-`Locale.default`, which is English; see [Klar.Locale](Klar.Locale.md).
-
 ### `ariaLabel`
 
 ```elm
@@ -622,7 +609,7 @@ settings : Settings.Settings -> Attribute msg
 ```
 
 The settings of the application (see [Klar.Settings](Klar.Settings.md)), for the
-time zone of "Old data from 14:05" and for today. Once the settings know the time
+language of the built-in text (English without it), the time zone of "Old data from 14:05" and for today. Once the settings know the time
 (`Settings.withNow`), their day today is marked and powers `todayButton`, and it wins
 over the `setToday` of the state; until then the state's today (if any) stays.
 Default: `Settings.default`.

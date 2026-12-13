@@ -3,7 +3,7 @@ module Klar.Chart exposing
     , lineRemote, barRemote, Data, byCategory, byDate, donutRemote, gaugeRemote, meterRemote, sparklineRemote
     , Series, series, seriesMaybe, withSlot, withTone, dashed
     , Segment, segment, segmentSlot, segmentTone
-    , Attribute, title, description, ariaLabel, id, width, height, tone, locale, settings, unit, valueFormat
+    , Attribute, title, description, ariaLabel, id, width, height, tone, settings, unit, valueFormat
     , categories, dates, area, pointsOnHover, stacked, horizontal, valueLabels, legend, hideLegend, yMin, yMax, includeZero, maxLabels
     , onSelect
     , centerLabel, centerCaption, range, thresholds
@@ -90,8 +90,8 @@ the empty state, the data, a refresh (dimmed) and old data ("Old data from 14:05
 Shape the data with `Remote.map`. A line or bar chart from a `Remote` takes its
 categories in the same value as its series (`byCategory`, `byDate`), so the names
 under the axis always belong to the values above them. The built-in text ("No data to show", the names
-of the chart kinds and so on) is English unless you set `locale`. Numbers on the
-axes and in the tooltips follow the locale too, or your own `valueFormat`.
+of the chart kinds and so on) is English unless the `settings` give a language. Numbers on the
+axes and in the tooltips follow the language too, or your own `valueFormat`.
 
 
 # Charts
@@ -116,7 +116,7 @@ axes and in the tooltips follow the locale too, or your own `valueFormat`.
 
 # Attributes
 
-@docs Attribute, title, description, ariaLabel, id, width, height, tone, locale, settings, unit, valueFormat
+@docs Attribute, title, description, ariaLabel, id, width, height, tone, settings, unit, valueFormat
 
 
 # Line and bar charts
@@ -472,7 +472,7 @@ percentages and other units. When it is set, `unit` is not added.
 
     Chart.valueFormat (\amount -> "$" ++ String.fromFloat amount)
 
-The default writes numbers with the separators of the `locale`, with as many
+The default writes numbers with the separators of the language of `settings`, with as many
 decimals as the number needs, and shortens large axis values ("2.5M").
 
 -}
@@ -491,7 +491,9 @@ unit arg1 =
     fromCoreAttribute (Config.unit arg1)
 
 
-{-| The settings of the application (`Klar.Settings`): the time zone of the time in
+{-| The settings of the application (`Klar.Settings`): the language of the built-in
+text ("No data to show", "Line chart", "Loading chart" and so on) and of the number
+format (English without it, see [Klar.Locale](Klar-Locale)), and the time zone of the time in
 "Old data from 14:05". Without it the time is written in UTC and ends in "UTC".
 
     Chart.settings model.settings
@@ -500,15 +502,6 @@ unit arg1 =
 settings : Settings -> Attribute msg
 settings arg1 =
     fromCoreAttribute (Config.settings arg1)
-
-
-{-| The language of the built-in text ("No data to show", "Line chart",
-"Loading chart" and so on) and of the number format. The default is
-`Locale.default`, which is English. See [Klar.Locale](Klar-Locale).
--}
-locale : Locale -> Attribute msg
-locale arg1 =
-    fromCoreAttribute (Config.locale arg1)
 
 
 {-| Colors the chart by meaning instead of by palette: the first series of a line

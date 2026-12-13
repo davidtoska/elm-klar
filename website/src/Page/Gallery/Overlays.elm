@@ -33,6 +33,7 @@ import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Search as Search
 import Klar.Select as Select
+import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut exposing (Shortcut)
 import Klar.ShortcutHelp as ShortcutHelp
 import Klar.Skeleton as Skeleton
@@ -1644,7 +1645,7 @@ overlays playground locale model =
     , CommandPalette.view PaletteMsg
         (Options.klarCommandPalette playground
             (List.concat
-                [ Config.keep playground "CommandPalette" "locale" (CommandPalette.locale locale)
+                [ Config.keep playground "CommandPalette" "settings" (CommandPalette.settings (Settings.withLocale locale Settings.default))
                 , Config.keep playground "CommandPalette" "sections" (CommandPalette.sections (paletteSections model))
                 , Config.keep playground "CommandPalette" "recent" (CommandPalette.recent (List.map orderItem model.recent))
                 ]

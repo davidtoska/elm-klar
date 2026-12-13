@@ -24,6 +24,7 @@ import Klar.Ids as Ids exposing (Ids)
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.PageHeader as PageHeader
+import Klar.Settings as Settings
 import Klar.SideNav as SideNav
 import Klar.Stepper as Stepper
 import Klar.Theme exposing (Size(..), Tone(..))
@@ -116,7 +117,7 @@ section playground locale model =
                 (Options.klarAppShell playground
                     (List.concat
                         [ Config.keep playground "AppShell" "id" (AppShell.id "nav-demo-shell-plain")
-                        , Config.keep playground "AppShell" "locale" (AppShell.locale locale)
+                        , Config.keep playground "AppShell" "settings" (AppShell.settings (Settings.withLocale locale Settings.default))
                         , Config.keep playground "AppShell" "height" (AppShell.height 300)
                         , Config.keep playground "AppShell" "contentPadding" (AppShell.contentPadding 4)
                         , Config.keep playground

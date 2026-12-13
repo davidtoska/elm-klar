@@ -13,6 +13,7 @@ import Klar.AppShell as AppShell
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Locale as Locale
 import Klar.PageHeader as PageHeader
+import Klar.Settings as Settings
 import Klar.SideNav as SideNav
 import Klar.Stepper as Stepper
 import Klar.Tabs as Tabs
@@ -494,7 +495,7 @@ appShellTests =
                     |> Expect.all
                         [ Query.find [ Selector.tag "aside" ] >> Query.has [ attr "aria-label" "Sidebar" ]
                         , \_ ->
-                            shell [ AppShell.locale Locale.nb ]
+                            shell [ AppShell.settings (Settings.withLocale Locale.nb Settings.default) ]
                                 |> Query.fromHtml
                                 |> Query.find [ Selector.tag "aside" ]
                                 |> Query.has [ attr "aria-label" "Sidepanel" ]

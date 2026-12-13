@@ -10,6 +10,7 @@ import Html.Attributes as Attr
 import Klar.Chart as Chart
 import Klar.Locale as Locale
 import Klar.Remote as Remote
+import Klar.Settings as Settings
 import Klar.Stat as Stat
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
@@ -155,7 +156,7 @@ sparklineTests =
                     |> Query.has [ ariaLabel "Orders, last 7 days. 3 points, low 3, high 12, last 12" ]
         , test "in Norwegian" <|
             \_ ->
-                Chart.sparkline [ Chart.ariaLabel "Ordrer", Chart.locale Locale.nb ] [ 3, 5, 12 ]
+                Chart.sparkline [ Chart.ariaLabel "Ordrer", Chart.settings (Settings.withLocale Locale.nb Settings.default) ] [ 3, 5, 12 ]
                     |> Query.fromHtml
                     |> Query.has [ ariaLabel "Ordrer. 3 punkter, lavest 3, høyest 12, siste 12" ]
         , test "the trend of a tile reaches a screen reader with its numbers" <|

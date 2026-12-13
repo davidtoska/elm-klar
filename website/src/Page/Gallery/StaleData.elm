@@ -512,7 +512,6 @@ chartExample playground settings locale model =
                 (Options.klarChart playground
                     (List.concat
                         [ Config.keep playground "Chart" "title" (Chart.title "Sales per day")
-                        , Config.keep playground "Chart" "locale" (Chart.locale locale)
                         , Config.keep playground "Chart" "settings" (Chart.settings settings)
                         , Config.keep playground "Chart" "onRetry" (Chart.onRetry Refresh)
                         , Config.keep playground "Chart" "height" (Chart.height 160)
@@ -520,7 +519,7 @@ chartExample playground settings locale model =
                     )
                 )
                 (Remote.map (\values -> Chart.byCategory [] [ Chart.series "Sales" values ]) sales)
-            , Chart.sparklineRemote (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "ariaLabel" (Chart.ariaLabel "Sales trend"), Config.keep playground "Chart" "locale" (Chart.locale locale), Config.keep playground "Chart" "settings" (Chart.settings settings) ])) sales
+            , Chart.sparklineRemote (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "ariaLabel" (Chart.ariaLabel "Sales trend"), Config.keep playground "Chart" "settings" (Chart.settings settings) ])) sales
             ]
         )
 
@@ -607,7 +606,6 @@ optionsExample playground settings locale model =
                 (Options.klarAutocomplete playground
                     (List.concat
                         [ Config.keep playground "Autocomplete" "label" (Autocomplete.label "Find a warehouse")
-                        , Config.keep playground "Autocomplete" "locale" (Autocomplete.locale locale)
                         , Config.keep playground "Autocomplete" "settings" (Autocomplete.settings settings)
                         , Config.keep playground "Autocomplete" "remote" (Autocomplete.remote (Config.remote playground "Autocomplete" "remote" options))
                         , Config.keep playground "Autocomplete" "onRetry" (Autocomplete.onRetry Refresh)
@@ -694,8 +692,7 @@ overlays playground settings locale model =
     , CommandPalette.view PaletteMsg
         (Options.klarCommandPalette playground
             (List.concat
-                [ Config.keep playground "CommandPalette" "locale" (CommandPalette.locale locale)
-                , Config.keep playground "CommandPalette" "settings" (CommandPalette.settings settings)
+                [ Config.keep playground "CommandPalette" "settings" (CommandPalette.settings settings)
                 , Config.keep playground
                     "CommandPalette"
                     "sections"

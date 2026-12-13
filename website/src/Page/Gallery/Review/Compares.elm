@@ -16,6 +16,7 @@ import Klar.Format as Format
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
+import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.Theme as Theme exposing (Density(..))
 import Page.Gallery.Review.Samples as Samples exposing (Product, ProductId)
@@ -190,7 +191,7 @@ productsExample playground locale model =
     , Compare.onBaseline SetBaseline
     , Compare.onRetry Retry
     , Compare.id "compare-products"
-    , Compare.locale locale
+    , Compare.settings (Settings.withLocale locale Settings.default)
     ]
     { ariaLabel = "Compare products"
     , ids = productIds
@@ -252,7 +253,7 @@ productsExample playground locale model =
                             , Config.keep playground "Compare" "id" (Compare.id compareId)
                             , Config.keep playground "Compare" "density" (Compare.density model.density)
                             , Config.keep playground "Compare" "emptyState" (Compare.emptyState (Options.klarEmptyState playground (List.concat [ Config.keep playground "EmptyState" "description" (EmptyState.description "Add at least two products from the product list.") ])))
-                            , Config.keep playground "Compare" "locale" (Compare.locale locale)
+                            , Config.keep playground "Compare" "settings" (Compare.settings (Settings.withLocale locale Settings.default))
                             ]
                         )
                     , case model.baseline of

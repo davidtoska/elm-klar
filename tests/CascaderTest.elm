@@ -17,6 +17,7 @@ import Klar.Locale as Locale
 import Klar.Picking as Picking
 import Klar.Picking.Index as Index
 import Klar.Remote as Remote exposing (Remote(..))
+import Klar.Settings as Settings
 import Support.PickingDrive as Drive
 import Support.PickingTrees as Trees
 import Test exposing (Test, describe, fuzz, test)
@@ -1007,8 +1008,8 @@ localeAndSizeTests =
             \_ ->
                 Expect.equal [ True, True, True ]
                     [ Drive.has [ Selector.text "Select ..." ] (html [] field)
-                    , Drive.has [ Selector.text "Velg ..." ] (html [ Cascader.locale Locale.nb ] field)
-                    , Drive.has [ Selector.text "1 treff" ] (html [ Cascader.locale Locale.nb ] (openField |> typeText "oslo"))
+                    , Drive.has [ Selector.text "Velg ..." ] (html [ Cascader.settings (Settings.withLocale Locale.nb Settings.default) ] field)
+                    , Drive.has [ Selector.text "1 treff" ] (html [ Cascader.settings (Settings.withLocale Locale.nb Settings.default) ] (openField |> typeText "oslo"))
                     ]
         ]
 

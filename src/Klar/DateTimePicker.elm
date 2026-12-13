@@ -8,7 +8,7 @@ module Klar.DateTimePicker exposing
     , Attribute, settings, min, max, disabledWhen, markers, weekNumbers
     , minTime, maxTime, step
     , label, labelHidden, hint, error, errorMaybe, required, optionalText
-    , size, locale, disabled, readOnly, clearable, alignEnd, name
+    , size, disabled, readOnly, clearable, alignEnd, name
     )
 
 {-| A date and a time in one control: a [Klar.DatePicker](Klar-DatePicker) and a
@@ -81,10 +81,10 @@ label sits above both inputs and names the group that holds them, the hint and
 the error below, and both describe the group (`aria-describedby`, with the ids
 `<id>-hint` and `<id>-error` as in [Klar.Field](Klar-Field)). The error is
 read with the inputs, not announced on its own, and `required` sets `aria-required` on both inputs.
-`size`, `locale`, `disabled`, `readOnly` and `clearable` apply to both parts.
+`size`, `disabled`, `readOnly` and `clearable` apply to both parts.
 The limits are separate: `min`, `max` and `disabledWhen` restrict the date,
 `minTime` and `maxTime` the time of day, on every date. The built-in text comes
-from `locale`; the default is English.
+from the language of `settings`; the default is English.
 
 
 # View
@@ -134,7 +134,7 @@ from `locale`; the default is English.
 
 # Look and behavior
 
-@docs size, locale, disabled, readOnly, clearable, alignEnd, name
+@docs size, disabled, readOnly, clearable, alignEnd, name
 
 -}
 
@@ -762,17 +762,8 @@ size given =
     Attribute (\config -> { config | size = given })
 
 
-{-| The language of the built-in text of both fields (placeholders, button
-labels, error messages, names of months and weekdays) and the format in which
-the date is shown: `2026-10-20` in English, `20.10.2026` in Norwegian. Default:
-`Locale.default`, which is English. See [Klar.Locale](Klar-Locale).
--}
-locale : Locale -> Attribute msg
-locale given =
-    Attribute (\config -> { config | locale = given })
-
-
-{-| The settings of the application (`Klar.Settings`): the picker marks the day today
+{-| The settings of the application (`Klar.Settings`): the language of the built-in text and of the date format (English without it, see
+[Klar.Locale](Klar-Locale)); the picker marks the day today
 from them (`Settings.today`, the day of `Settings.withNow` in `Settings.withZone`),
 powers the "Today" button, and completes the short forms `20.10`, `t`, `+3` and `-7` in
 the date field. Until the application has given the time, no day is marked as today.
@@ -786,7 +777,7 @@ inside `min` and `max`).
 -}
 settings : Settings -> Attribute msg
 settings given =
-    Attribute (\config -> { config | settings = given })
+    Attribute (\config -> { config | settings = given, locale = Settings.locale given })
 
 
 {-| The earliest date that can be chosen or typed: a typed date before it shows
@@ -1003,7 +994,6 @@ dateAttributesOf config =
     List.filterMap identity
         [ Just (DatePicker.label (partLabel config (partNames config.locale).date))
         , Just DatePicker.labelHidden
-        , Just (DatePicker.locale config.locale)
         , Just (DatePicker.size config.size)
         , Just (DatePicker.disabled config.disabled)
         , Just (DatePicker.readOnly config.readOnly)

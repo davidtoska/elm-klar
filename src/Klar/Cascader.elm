@@ -4,7 +4,7 @@ module Klar.Cascader exposing
     , query, isOpen, open, close, loadRequests
     , Attribute, nodes, remote, onRetry, onRetryChildren, anyNode, separator
     , label, labelHidden, hint, error, errorMaybe, required, optionalText
-    , placeholder, searchPlaceholder, clearable, valueText, disabled, readOnly, size, visibleRows, locale, settings
+    , placeholder, searchPlaceholder, clearable, valueText, disabled, readOnly, size, visibleRows, settings
     )
 
 {-| A field for choosing a path through levels: Region, Country, City; Category,
@@ -101,7 +101,7 @@ a `group` that the opened branch before it owns (`aria-owns`), so a screen reade
 hears Oslo inside Norway inside Europe and not one column after the other. While
 the user searches, the search box offers the `listbox` of results. The field also lists
 the whole path for a screen reader when the visible path is shortened. The
-built-in text follows `locale` and is English by default (see
+built-in text follows the language of `settings` and is English by default (see
 [Klar.Locale](Klar-Locale)).
 
 On a narrow screen the columns do not wrap: the popup scrolls sideways, and
@@ -141,7 +141,7 @@ control.
 
 # Behavior and looks
 
-@docs placeholder, searchPlaceholder, clearable, valueText, disabled, readOnly, size, visibleRows, locale, settings
+@docs placeholder, searchPlaceholder, clearable, valueText, disabled, readOnly, size, visibleRows, settings
 
 -}
 
@@ -1685,7 +1685,7 @@ optionalText text =
 
 
 {-| The text shown while nothing is chosen. Default "Select ..." (in the language
-of `locale`).
+of `settings`).
 -}
 placeholder : String -> Attribute id msg
 placeholder text =
@@ -1754,7 +1754,10 @@ visibleRows n =
     Attribute (\config -> { config | visibleRows = clamp 3 20 n })
 
 
-{-| The settings of the application (`Klar.Settings`): the time zone of the time in
+{-| The settings of the application (`Klar.Settings`): the language of the built-in
+text (the placeholders, the search box, the counts, the loading and error states and
+the labels for screen readers; English without it, see [Klar.Locale](Klar-Locale)) and
+the time zone of the time in
 "Old data from 14:05", for the top level (`remote`) and for lazy nodes. Without
 it the time is written in UTC and ends in "UTC".
 
@@ -1763,19 +1766,7 @@ it the time is written in UTC and ends in "UTC".
 -}
 settings : Settings -> Attribute id msg
 settings given =
-    Attribute (\config -> { config | settings = given })
-
-
-{-| The language of the built-in text: the placeholders, the search box, the
-counts, the loading and error states and the labels for screen readers. The
-default is `Locale.default`, which is English. See [Klar.Locale](Klar-Locale).
-
-    Cascader.locale Locale.nb
-
--}
-locale : Locale -> Attribute id msg
-locale value_ =
-    Attribute (\config -> { config | locale = value_ })
+    Attribute (\config -> { config | settings = given, locale = Settings.locale given })
 
 
 

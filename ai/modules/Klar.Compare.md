@@ -40,7 +40,6 @@ id : String -> Attribute id msg
 density : Theme.Density -> Attribute id msg
 maxHeight : Int -> Attribute id msg
 emptyState : List (EmptyState.Attribute msg) -> Attribute id msg
-locale : Locale.Locale -> Attribute id msg
 settings : Settings.Settings -> Attribute id msg
 ```
 
@@ -390,24 +389,16 @@ them, so yours win. Use it to say how to add records and to give the button for 
 
     Compare.emptyState [ EmptyState.actions [ addProductButton ] ]
 
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute id msg
-```
-
-The language of the built-in text: the heading of the column of the fields, the
-words for the baseline and the differences, the switch, the counts and the marker of
-old data. The default is `Locale.default`, which is English. Your own labels and
-values are shown as you give them.
-
 ### `settings`
 
 ```elm
 settings : Settings.Settings -> Attribute id msg
 ```
 
-The settings of the application (`Klar.Settings`): the time zone of the time in
-"Old data from 14:05". Without it the time is written in UTC and ends in "UTC".
+The settings of the application (`Klar.Settings`): the language of the built-in
+text (the heading of the column of the fields, the words for the baseline and the
+differences, the switch, the counts and the marker of old data; English without it)
+and the time zone of the time in "Old data from 14:05". Without a zone the time is
+written in UTC and ends in "UTC". Your own labels and values are shown as you give them.
 
     Compare.settings model.settings

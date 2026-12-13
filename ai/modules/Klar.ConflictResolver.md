@@ -37,7 +37,6 @@ type Attribute id msg  -- opaque: no constructors are exposed
 onApply : (List ( id, Maybe String ) -> msg) -> Attribute id msg
 saving : Bool -> Attribute id msg
 onRetry : msg -> Attribute id msg
-locale : Locale.Locale -> Attribute id msg
 settings : Settings.Settings -> Attribute id msg
 ```
 
@@ -204,18 +203,11 @@ onRetry : msg -> Attribute id msg
 
 Retry for initial failures and failed refreshes. Absent by default.
 
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute id msg
-```
-
-Language of built-in text. Defaults to English.
-
 ### `settings`
 
 ```elm
 settings : Settings.Settings -> Attribute id msg
 ```
 
-Formatting of retained-data timestamps. Defaults to `Settings.default`.
+The language of the built-in text (`Settings.withLocale`; English without it) and the
+formatting of retained-data timestamps. Defaults to `Settings.default`.

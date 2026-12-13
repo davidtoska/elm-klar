@@ -691,7 +691,7 @@ localeTests =
     describe "the language"
         [ test "Norwegian" <|
             \_ ->
-                shown [ Compare.locale Locale.nb, Compare.onlyDifferences False, Compare.onOnlyDifferences OnlyDifferences ] products
+                shown [ Compare.settings (Settings.withLocale Locale.nb Settings.default), Compare.onlyDifferences False, Compare.onOnlyDifferences OnlyDifferences ] products
                     |> Expect.all
                         [ Query.has [ Selector.text "Felt" ]
                         , Query.has [ Selector.text "Referanse" ]
@@ -702,7 +702,7 @@ localeTests =
                         ]
         , test "Norwegian states" <|
             \_ ->
-                compare [ Compare.locale Locale.nb ] (Loaded [])
+                compare [ Compare.settings (Settings.withLocale Locale.nb Settings.default) ] (Loaded [])
                     |> Query.fromHtml
                     |> Query.has [ Selector.text "Ingenting å sammenligne" ]
         ]

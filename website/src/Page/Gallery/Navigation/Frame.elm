@@ -26,6 +26,7 @@ import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Modal as Modal
 import Klar.PageHeader as PageHeader
+import Klar.Settings as Settings
 import Klar.SideNav as SideNav
 import Klar.Tabs as Tabs
 import Klar.Text as Text
@@ -295,7 +296,7 @@ shell playground locale model =
         (Options.klarAppShell playground
             (List.concat
                 [ Config.keep playground "AppShell" "id" (AppShell.id shellId)
-                , Config.keep playground "AppShell" "locale" (AppShell.locale locale)
+                , Config.keep playground "AppShell" "settings" (AppShell.settings (Settings.withLocale locale Settings.default))
                 , Config.keep playground "AppShell" "height" (AppShell.height 560)
                 , Config.keep playground
                     "AppShell"

@@ -1,7 +1,7 @@
 module Klar.Compare exposing
     ( view, viewRemote
     , Field, text, maybe, html, longText, heading
-    , Attribute, baseline, onBaseline, onlyDifferences, onOnlyDifferences, onRetry, id, density, maxHeight, emptyState, locale, settings
+    , Attribute, baseline, onBaseline, onlyDifferences, onOnlyDifferences, onRetry, id, density, maxHeight, emptyState, settings
     )
 
 {-| Records side by side, with the differences marked: two or more products,
@@ -104,7 +104,7 @@ but are hard to read).
 
 # Attributes
 
-@docs Attribute, baseline, onBaseline, onlyDifferences, onOnlyDifferences, onRetry, id, density, maxHeight, emptyState, locale, settings
+@docs Attribute, baseline, onBaseline, onlyDifferences, onOnlyDifferences, onRetry, id, density, maxHeight, emptyState, settings
 
 -}
 
@@ -372,25 +372,18 @@ emptyState attributes =
     Attribute (\config -> { config | emptyState = attributes })
 
 
-{-| The language of the built-in text: the heading of the column of the fields, the
-words for the baseline and the differences, the switch, the counts and the marker of
-old data. The default is `Locale.default`, which is English. Your own labels and
-values are shown as you give them.
--}
-locale : Locale -> Attribute id msg
-locale value =
-    Attribute (\config -> { config | locale = value })
-
-
-{-| The settings of the application (`Klar.Settings`): the time zone of the time in
-"Old data from 14:05". Without it the time is written in UTC and ends in "UTC".
+{-| The settings of the application (`Klar.Settings`): the language of the built-in
+text (the heading of the column of the fields, the words for the baseline and the
+differences, the switch, the counts and the marker of old data; English without it)
+and the time zone of the time in "Old data from 14:05". Without a zone the time is
+written in UTC and ends in "UTC". Your own labels and values are shown as you give them.
 
     Compare.settings model.settings
 
 -}
 settings : Settings -> Attribute id msg
 settings given =
-    Attribute (\config -> { config | settings = given })
+    Attribute (\config -> { config | settings = given, locale = Settings.locale given })
 
 
 

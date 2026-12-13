@@ -8,7 +8,7 @@ module Klar.AppShell exposing
     , overlays
     , shortcuts
     , id, height, width, onStrayDrop
-    , locale, settings
+    , settings
     , sidebarCollapsed, onToggleSidebar, drawerOpen, onToggleDrawer, onCloseDrawer, onSkipToContent
     , focusMenuButton, focusContent, resetScroll
     )
@@ -281,7 +281,7 @@ whole application with the file. Pass `onStrayDrop` with a message that does
 nothing and the shell cancels such drops.
 
 **Language.** The built-in text (the skip link, the search field, the toggle
-buttons) follows the language of `settings`, or `locale`, English by default. The
+buttons) follows the language of `settings`, English by default. The
 shell also puts the matching
 `lang` on its own root element, because the `lang` of the `html` element cannot
 change without JavaScript.
@@ -334,7 +334,7 @@ change without JavaScript.
 
 # Language
 
-@docs locale, settings
+@docs settings
 
 
 # Without a State
@@ -428,7 +428,6 @@ type alias Config msg =
     , onStrayDrop : Maybe msg
     , shortcuts : Maybe (Html.Attribute msg)
     , locale : Locale
-    , localeGiven : Bool
     , density : Density
     }
 
@@ -487,7 +486,6 @@ defaults =
     , onStrayDrop = Nothing
     , shortcuts = Nothing
     , locale = Locale.default
-    , localeGiven = False
     , density = Normal
     }
 
@@ -596,7 +594,7 @@ onSearch msg =
 
 
 {-| The text in the search field, which is also its accessible name. Default
-"Search ..." (in the language of `locale`).
+"Search ..." (in the language of `settings`).
 -}
 searchPlaceholder : String -> Attribute msg
 searchPlaceholder value =
@@ -779,26 +777,12 @@ shortcuts value =
     Attribute (\config -> { config | shortcuts = Just value })
 
 
-{-| The language of the built-in text: the skip link, the search field and the
-toggle buttons. The default is the language of `settings`, and `Locale.en` without
-them; given, it wins over the settings in any order. The shell also sets the `lang`
-attribute of its root element to match, so that screen readers pronounce the
-application in the right language.
-
-    AppShell.locale Locale.nb
-
--}
-locale : Locale -> Attribute msg
-locale value =
-    Attribute (\config -> { config | locale = value, localeGiven = True })
-
-
 {-| The density and the language of the application, from its `Klar.Settings`.
 Everything inside the shell follows the density (the rows of tables, controls, cards,
 lists and trees), with no attribute on the components; a component that is given its
 own density (`Table.setDensity`) keeps it. The text of the shell and its `lang` follow
-the language (`Settings.withLocale`), unless `locale` is given. The components inside
-take the language with their own `locale` attribute.
+the language (`Settings.withLocale`); English without it. The components inside
+take the language from their own `settings`.
 
     AppShell.settings model.settings
 
@@ -809,12 +793,7 @@ settings value =
         (\config ->
             { config
                 | density = Settings.density value
-                , locale =
-                    if config.localeGiven then
-                        config.locale
-
-                    else
-                        Settings.locale value
+                , locale = Settings.locale value
             }
         )
 

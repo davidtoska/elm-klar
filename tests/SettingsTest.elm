@@ -130,22 +130,25 @@ languageAndDay =
                         [ Query.has [ Selector.class "klar-app-shell", Selector.attribute (Attr.attribute "lang" "nb") ]
                         , Query.find [ Selector.class "klar-app-shell__skip" ] >> Query.has [ Selector.text "Hopp til hovedinnhold" ]
                         ]
-        , test "a locale given to the shell wins over the settings, before or after them" <|
+        , test "the settings given last to the shell decide its language, and English is the default" <|
             \_ ->
                 let
                     norwegian =
                         AppShell.settings (Settings.withLocale Locale.nb Settings.default)
 
-                    lang attributes =
+                    english =
+                        AppShell.settings (Settings.withLocale Locale.en Settings.default)
+
+                    lang code attributes =
                         AppShell.view attributes [ Html.text "page" ]
                             |> Query.fromHtml
-                            |> Query.has [ Selector.class "klar-app-shell", Selector.attribute (Attr.attribute "lang" "en") ]
+                            |> Query.has [ Selector.class "klar-app-shell", Selector.attribute (Attr.attribute "lang" code) ]
                 in
                 Expect.all
-                    [ \_ -> lang [ AppShell.locale Locale.en, norwegian ]
-                    , \_ -> lang [ norwegian, AppShell.locale Locale.en ]
-                    , \_ -> lang [ AppShell.settings Settings.default ]
-                    , \_ -> lang []
+                    [ \_ -> lang "en" [ norwegian, english ]
+                    , \_ -> lang "nb" [ english, norwegian ]
+                    , \_ -> lang "en" [ AppShell.settings Settings.default ]
+                    , \_ -> lang "en" []
                     ]
                     ()
         , test "the language of the settings writes the date and the time, in UTC until the zone is known" <|
@@ -288,7 +291,7 @@ chartDates =
             List.range 20 24 |> List.filterMap (Date.fromParts 2026 9)
 
         chart locale =
-            Chart.line [ Chart.dates days, Chart.locale locale ] [ Chart.series "Sales" [ 3, 5, 4, 6, 8 ] ]
+            Chart.line [ Chart.dates days, Chart.settings (Settings.withLocale locale Settings.default) ] [ Chart.series "Sales" [ 3, 5, 4, 6, 8 ] ]
                 |> Query.fromHtml
     in
     describe "Chart.dates"

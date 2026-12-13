@@ -58,7 +58,6 @@ optionalText : String -> Attribute msg
 -- Look and behavior
 placeholder : String -> Attribute msg
 size : Theme.Size -> Attribute msg
-locale : Locale.Locale -> Attribute msg
 disabled : Bool -> Attribute msg
 readOnly : Bool -> Attribute msg
 clearable : Attribute msg
@@ -168,7 +167,7 @@ field with plain positioning: a parent that scrolls or hides its overflow can
 clip it there, and it does not move above the field. It closes on a press
 outside it. `Escape` closes only the calendar, not an enclosing
 [Klar.Modal](Klar.Modal.md). The built-in text (placeholder, button labels, error
-messages, month and weekday names) comes from `locale`; the default is English.
+messages, month and weekday names) comes from the language of `settings`; the default is English.
 
 ## View
 
@@ -402,7 +401,8 @@ list to `view`, `setLimits` or `open`; later attributes win over earlier ones.
 settings : Settings.Settings -> Attribute msg
 ```
 
-The settings of the application (`Klar.Settings`): the picker marks the day today
+The settings of the application (`Klar.Settings`): the language of the built-in text and of the date format (English without it, see
+[Klar.Locale](Klar.Locale.md)); the picker marks the day today
 from them (`Settings.today`, the day of `Settings.withNow` in `Settings.withZone`),
 powers the "Today" button (which picks today and closes the calendar), completes the
 short forms `20.10`, `t`, `+3` and `-7`, and decides how a two-digit year is read. Until
@@ -567,18 +567,6 @@ size : Theme.Size -> Attribute msg
 
 The size of the field, a `Size` from [Klar.Theme](Klar.Theme.md).
 Default: `Medium`.
-
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute msg
-```
-
-The language of the built-in text (placeholder, button labels, error
-messages, names of months and weekdays) and the format in which the field shows
-a date: `2026-10-20` in English, `20.10.2026` in Norwegian. It also decides which
-order is tried first for digits-only input such as `20102026`. The default is
-`Locale.default`, which is English; see [Klar.Locale](Klar.Locale.md).
 
 ### `disabled`
 

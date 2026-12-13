@@ -648,6 +648,18 @@ confirmTests =
                     |> ConfirmDialog.clearFailure
                     |> ConfirmDialog.isBusy
                     |> Expect.equal True
+        , test "the alert region is drawn before the failure and says it in the same element" <|
+            \_ ->
+                let
+                    alerts state =
+                        dialog [] state |> Query.findAll [ Selector.class "klar-sr-only", Selector.attribute (Html.Attributes.attribute "role" "alert") ]
+                in
+                Expect.all
+                    [ \_ -> alerts opened |> Query.count (Expect.equal 1)
+                    , \_ -> alerts (ConfirmDialog.setFailed failure opened) |> Query.count (Expect.equal 1)
+                    , \_ -> dialog [] (ConfirmDialog.setFailed failure opened) |> Query.findAll [ Selector.attribute (Html.Attributes.attribute "role" "alert") ] |> Query.count (Expect.equal 1)
+                    ]
+                    ()
         , test "the retry button is gone with the failure" <|
             \_ ->
                 dialog [] (ConfirmDialog.setFailed failure opened |> ConfirmDialog.clearFailure)

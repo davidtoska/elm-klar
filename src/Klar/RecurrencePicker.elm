@@ -1550,6 +1550,8 @@ viewBody toMsg config text built s =
                 |> Maybe.map (\question -> ( "missing", viewMissing toMsg config question s ))
             , onlyIf repeating ( "end", viewEnd toMsg config text s )
             , onlyIf (repeating && not (List.isEmpty s.exceptions)) ( "skipped", viewSkipped toMsg config text s )
+
+            -- klar-live: verified the summary entry is always a Just: the list only drops the other parts
             , Just ( "summary", viewSummary config built s )
             , onlyIf repeating ( "preview", viewPreview config text built s )
             ]
@@ -1753,9 +1755,8 @@ viewEnd toMsg config text s =
                                     [ DatePicker.label text.endDate
                                     , DatePicker.labelHidden
                                     , DatePicker.size config.size
-                                    , DatePicker.locale config.locale
                                     , DatePicker.disabled config.disabled
-                                    , DatePicker.settings config.settings
+                                    , DatePicker.settings (Settings.withLocale config.locale config.settings)
                                     ]
                                     s.endDate
                                 ]

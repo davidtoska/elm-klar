@@ -67,7 +67,6 @@ width : Int -> Attribute msg
 onStrayDrop : msg -> Attribute msg
 
 -- Language
-locale : Locale.Locale -> Attribute msg
 settings : Settings.Settings -> Attribute msg
 
 -- Without a State
@@ -352,7 +351,7 @@ whole application with the file. Pass `onStrayDrop` with a message that does
 nothing and the shell cancels such drops.
 
 **Language.** The built-in text (the skip link, the search field, the toggle
-buttons) follows the language of `settings`, or `locale`, English by default. The
+buttons) follows the language of `settings`, English by default. The
 shell also puts the matching
 `lang` on its own root element, because the `lang` of the `html` element cannot
 change without JavaScript.
@@ -671,7 +670,7 @@ searchPlaceholder : String -> Attribute msg
 ```
 
 The text in the search field, which is also its accessible name. Default
-"Search ..." (in the language of `locale`).
+"Search ..." (in the language of `settings`).
 
 ### `searchShortcut`
 
@@ -884,20 +883,6 @@ its own drops, and other drags (text, links) are left alone.
 
 ## Language
 
-### `locale`
-
-```elm
-locale : Locale.Locale -> Attribute msg
-```
-
-The language of the built-in text: the skip link, the search field and the
-toggle buttons. The default is the language of `settings`, and `Locale.en` without
-them; given, it wins over the settings in any order. The shell also sets the `lang`
-attribute of its root element to match, so that screen readers pronounce the
-application in the right language.
-
-    AppShell.locale Locale.nb
-
 ### `settings`
 
 ```elm
@@ -908,8 +893,8 @@ The density and the language of the application, from its `Klar.Settings`.
 Everything inside the shell follows the density (the rows of tables, controls, cards,
 lists and trees), with no attribute on the components; a component that is given its
 own density (`Table.setDensity`) keeps it. The text of the shell and its `lang` follow
-the language (`Settings.withLocale`), unless `locale` is given. The components inside
-take the language with their own `locale` attribute.
+the language (`Settings.withLocale`); English without it. The components inside
+take the language from their own `settings`.
 
     AppShell.settings model.settings
 

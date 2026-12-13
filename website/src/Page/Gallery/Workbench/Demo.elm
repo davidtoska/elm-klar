@@ -336,7 +336,7 @@ view playground locale model =
                 model.queue
             )
         , panel "The same records as cards"
-            (CardList.view (Options.klarCardList playground (List.concat [ Config.keep playground "CardList" "id" (CardList.id "review-cards"), Config.keep playground "CardList" "selection" (CardList.selection model.selectedCards SelectCards), Config.keep playground "CardList" "onOpen" (CardList.onOpen OpenCase), Config.keep playground "CardList" "locale" (CardList.locale locale), Config.keep playground "CardList" "settings" (CardList.settings model.settings), Config.keep playground "CardList" "onRetry" (CardList.onRetry (Retry "review-cards")) ]))
+            (CardList.view (Options.klarCardList playground (List.concat [ Config.keep playground "CardList" "id" (CardList.id "review-cards"), Config.keep playground "CardList" "selection" (CardList.selection model.selectedCards SelectCards), Config.keep playground "CardList" "onOpen" (CardList.onOpen OpenCase), Config.keep playground "CardList" "settings" (CardList.settings (Settings.withLocale locale model.settings)), Config.keep playground "CardList" "onRetry" (CardList.onRetry (Retry "review-cards")) ]))
                 { label = "Order cards"
                 , items = remote model model.cases
                 , ids = caseIds
@@ -349,7 +349,7 @@ view playground locale model =
             (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
                 [ Text.paragraph "Two people edited the same order. A customer reference added on only one side is kept automatically; warehouse and dispatch note need your decision."
                 , Conflict.view ConflictMsg
-                    (Options.klarConflictResolver playground (List.concat [ Config.keep playground "ConflictResolver" "onApply" (Conflict.onApply Apply), Config.keep playground "ConflictResolver" "locale" (Conflict.locale locale), Config.keep playground "ConflictResolver" "settings" (Conflict.settings model.settings), Config.keep playground "ConflictResolver" "onRetry" (Conflict.onRetry (Retry "order-conflict")) ]))
+                    (Options.klarConflictResolver playground (List.concat [ Config.keep playground "ConflictResolver" "onApply" (Conflict.onApply Apply), Config.keep playground "ConflictResolver" "settings" (Conflict.settings (Settings.withLocale locale model.settings)), Config.keep playground "ConflictResolver" "onRetry" (Conflict.onRetry (Retry "order-conflict")) ]))
                     { label = "Order field conflicts", ids = Ids.string, fields = remote model model.fields }
                     model.conflict
                 , case model.applied of
@@ -361,7 +361,7 @@ view playground locale model =
                 ]
             )
         , panel "Audit log"
-            (AuditLog.view (Options.klarAuditLog playground (List.concat [ Config.keep playground "AuditLog" "id" (AuditLog.id "review-history"), Config.keep playground "AuditLog" "search" (AuditLog.search model.historyQuery HistoryQuery), Config.keep playground "AuditLog" "locale" (AuditLog.locale locale), Config.keep playground "AuditLog" "settings" (AuditLog.settings model.settings), Config.keep playground "AuditLog" "onRetry" (AuditLog.onRetry (Retry "review-history")) ]))
+            (AuditLog.view (Options.klarAuditLog playground (List.concat [ Config.keep playground "AuditLog" "id" (AuditLog.id "review-history"), Config.keep playground "AuditLog" "search" (AuditLog.search model.historyQuery HistoryQuery), Config.keep playground "AuditLog" "settings" (AuditLog.settings (Settings.withLocale locale model.settings)), Config.keep playground "AuditLog" "onRetry" (AuditLog.onRetry (Retry "review-history")) ]))
                 { label = "Decision history", ids = Ids.int, entries = remote model model.audit }
             )
         , panel "Notification centre"
