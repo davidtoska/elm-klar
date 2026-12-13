@@ -22,6 +22,7 @@ import Page.Gallery.Arranging as Arranging
 import Page.Gallery.Basics as Basics
 import Page.Gallery.Catalog as Catalog exposing (Section(..))
 import Page.Gallery.DataDisplay as DataDisplay
+import Page.Gallery.DataGrids as DataGrids
 import Page.Gallery.DateTime as DateTime
 import Page.Gallery.Examples as Examples
 import Page.Gallery.Flow as Flow
@@ -77,6 +78,7 @@ type alias Model =
     , recurring : Maybe Recurring.Model
     , staleData : Maybe StaleData.Model
     , serverLists : Maybe ServerLists.Model
+    , dataGrids : Maybe DataGrids.Model
     , workbench : Maybe Workbench.Model
     , nextComponents : Maybe NextComponents.Model
     , processes : Maybe Processes.Model
@@ -110,6 +112,7 @@ init =
     , recurring = Nothing
     , staleData = Nothing
     , serverLists = Nothing
+    , dataGrids = Nothing
     , workbench = Nothing
     , nextComponents = Nothing
     , processes = Nothing
@@ -146,6 +149,7 @@ type Msg
     | RecurringMsg Recurring.Msg
     | StaleDataMsg StaleData.Msg
     | ServerListsMsg ServerLists.Msg
+    | DataGridsMsg DataGrids.Msg
     | WorkbenchMsg Workbench.Msg
     | NextComponentsMsg NextComponents.Msg
     | ProcessesMsg Processes.Msg
@@ -250,6 +254,9 @@ ensureGroup section model =
         ServerLists ->
             create model.serverLists ServerLists.init (\page -> { model | serverLists = page }) ServerListsMsg model
 
+        DataGrids ->
+            create model.dataGrids DataGrids.init (\page -> { model | dataGrids = page }) DataGridsMsg model
+
         Examples ->
             ( model, Cmd.none )
 
@@ -350,6 +357,9 @@ update msg model =
 
         ServerListsMsg inner ->
             step model.serverLists (ServerLists.update (Playground.current model.playground) inner) (\page -> { model | serverLists = page }) ServerListsMsg model
+
+        DataGridsMsg inner ->
+            step model.dataGrids (DataGrids.update inner) (\page -> { model | dataGrids = page }) DataGridsMsg model
 
         WorkbenchMsg inner ->
             step model.workbench (Workbench.update inner) (\page -> { model | workbench = page }) WorkbenchMsg model
@@ -475,6 +485,9 @@ viewContent settings locale maybeSection model =
                 ServerLists ->
                     show ServerListsMsg ServerLists.view (Playground.current model.playground) locale model.serverLists
 
+                DataGrids ->
+                    showWithSettings DataGridsMsg DataGrids.view (Playground.current model.playground) settings locale model.dataGrids
+
                 Examples ->
                     Examples.view
 
@@ -598,6 +611,9 @@ subscriptions maybeSection model =
 
                 ServerLists ->
                     sub ServerListsMsg ServerLists.subscriptions model.serverLists
+
+                DataGrids ->
+                    Sub.none
 
                 Examples ->
                     Sub.none

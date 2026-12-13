@@ -45,6 +45,7 @@ type Section
     | Recurring
     | StaleData
     | ServerLists
+    | DataGrids
     | Workbench
     | NextComponents
     | Ai
@@ -54,7 +55,7 @@ type Section
 
 all : List Section
 all =
-    [ Examples, Foundations, Basics, Selects, Tables, Forms, FormModel, DateTime, Overlays, Navigation, DataDisplay, Rules, Arranging, Actions, Flow, Markdown, Review, Structured, Picking, Access, Recurring, StaleData, ServerLists, Workbench, NextComponents, Ai, Processes ]
+    [ Examples, Foundations, Basics, Selects, Tables, Forms, FormModel, DateTime, Overlays, Navigation, DataDisplay, Rules, Arranging, Actions, Flow, Markdown, Review, Structured, Picking, Access, Recurring, StaleData, ServerLists, DataGrids, Workbench, NextComponents, Ai, Processes ]
 
 
 slug : Section -> String
@@ -128,6 +129,9 @@ slug section =
 
         ServerLists ->
             "server-lists"
+
+        DataGrids ->
+            "editable-grids"
 
         Examples ->
             "examples"
@@ -222,6 +226,9 @@ title section =
         ServerLists ->
             "Server lists"
 
+        DataGrids ->
+            "Data grid"
+
         Examples ->
             "Applications"
 
@@ -310,6 +317,9 @@ icon section =
         ServerLists ->
             Icon.database
 
+        DataGrids ->
+            Icon.table
+
         Examples ->
             Icon.layout
 
@@ -397,6 +407,9 @@ description section =
 
         ServerLists ->
             "A table, a filter bar and saved views over rows on a server, with no glue: tickets, page reset, saved views. Make the server slow, jumbled or failing."
+
+        DataGrids ->
+            "An editable grid of typed cells: keyboard navigation, text, number, money, date and choice columns, validation, and the changes to save."
 
         Examples ->
             "Three independent Elm/Go/SQLite consumers: Calendar, Kitchen Sink and RealWorld. Run locally or explore their source and setup."
@@ -487,6 +500,9 @@ components section =
 
         ServerLists ->
             [ "ServerList" ]
+
+        DataGrids ->
+            [ "DataGrid" ]
 
         Examples ->
             []
