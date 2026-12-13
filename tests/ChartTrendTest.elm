@@ -216,6 +216,36 @@ suite =
                         [ Chart.pointSeries "A" [ Chart.point 1 8, Chart.point 9 2 ] ]
                         |> Query.fromHtml
                         |> note "X: lavest 1, høyest 9. Y: lavest 2, høyest 8."
+            , test "a falling relation is named after the ranges" <|
+                \_ ->
+                    Chart.scatter []
+                        [ Chart.pointSeries "A" [ Chart.point 1 8, Chart.point 5 5, Chart.point 9 2 ] ]
+                        |> Query.fromHtml
+                        |> note "X: low 1, high 9. Y: low 2, high 8. Relation: falling."
+            , test "a rising relation" <|
+                \_ ->
+                    Chart.scatter []
+                        [ Chart.pointSeries "A" [ Chart.point 1 2, Chart.point 5 5 ]
+                        , Chart.pointSeries "B" [ Chart.point 9 8 ]
+                        ]
+                        |> Query.fromHtml
+                        |> note "Relation: rising."
+            , test "no relation when the points scatter" <|
+                \_ ->
+                    Chart.scatter []
+                        [ Chart.pointSeries "A" [ Chart.point 1 5, Chart.point 2 9, Chart.point 3 1, Chart.point 4 5, Chart.point 5 9, Chart.point 6 1, Chart.point 7 5 ] ]
+                        |> Query.fromHtml
+                        |> note "Relation: none."
+            , test "Norwegian relation word" <|
+                \_ ->
+                    Chart.scatter [ Chart.settings (Settings.withLocale Locale.nb Settings.default) ]
+                        [ Chart.pointSeries "A" [ Chart.point 1 2, Chart.point 5 5, Chart.point 9 8 ] ]
+                        |> Query.fromHtml
+                        |> note "Sammenheng: stigende."
+            , test "no spread in y, no relation sentence" <|
+                \_ ->
+                    Texts.correlation [ ( 1, 3 ), ( 2, 3 ) ]
+                        |> Expect.equal Nothing
             , test "one point is only its two values" <|
                 \_ ->
                     Chart.scatter [] [ Chart.pointSeries "A" [ Chart.point 3 5 ] ]

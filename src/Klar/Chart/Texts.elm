@@ -164,6 +164,62 @@ valueIn value category =
         value ++ " (" ++ category ++ ")"
 
 
+{-| The Pearson correlation of points, or `Nothing` with fewer than two points or no
+spread in x or in y. Computed once per chart, over all drawn points.
+-}
+correlation : List ( Float, Float ) -> Maybe Float
+correlation points =
+    let
+        n =
+            toFloat (List.length points)
+
+        mean values =
+            List.sum values / n
+
+        mx =
+            mean (List.map Tuple.first points)
+
+        my =
+            mean (List.map Tuple.second points)
+
+        sxy =
+            List.sum (List.map (\( x, y ) -> (x - mx) * (y - my)) points)
+
+        sxx =
+            List.sum (List.map (\( x, _ ) -> (x - mx) * (x - mx)) points)
+
+        syy =
+            List.sum (List.map (\( _, y ) -> (y - my) * (y - my)) points)
+    in
+    if n < 2 || sxx <= 0 || syy <= 0 then
+        Nothing
+
+    else
+        Just (sxy / sqrt (sxx * syy))
+
+
+{-| The relation of x and y in one word ("Relation: rising."): rising or falling when
+the correlation is at least 0.3 either way, none between.
+-}
+relationSentence : Locale -> Float -> String
+relationSentence loc r =
+    let
+        pick nb en =
+            Locale.pick loc { nb = nb, en = en }
+
+        word =
+            if r >= 0.3 then
+                pick "stigende" "rising"
+
+            else if r <= -0.3 then
+                pick "fallende" "falling"
+
+            else
+                pick "ingen" "none"
+    in
+    pick "Sammenheng" "Relation" ++ ": " ++ word ++ "."
+
+
 capitalize : String -> String
 capitalize text =
     case String.uncons text of

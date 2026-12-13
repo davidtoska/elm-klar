@@ -21,7 +21,7 @@ import Klar.Chart.Data exposing (drawablePoints)
 import Klar.Chart.Keys as Keys
 import Klar.Chart.Numbers exposing (formatTick, formatValue, num, pct, smartFormat, tickGutter)
 import Klar.Chart.Shared exposing (dataTable, gridLine, header, legendView, plotFrameWithTrend, shell, trendNote, withState, xTick, yLabel)
-import Klar.Chart.Texts exposing (summaryLine, texts, trendSentence)
+import Klar.Chart.Texts exposing (correlation, relationSentence, summaryLine, texts, trendSentence)
 import Klar.Chart.Types exposing (Attribute, Config, Point(..), PointSeries(..))
 import Klar.Internal as Internal
 
@@ -285,6 +285,7 @@ scatterBody config seriesList =
             List.filterMap identity
                 [ rangeOf xName formatX xs
                 , rangeOf yName (formatValue config) ys
+                , Maybe.map (relationSentence config.locale) (correlation (List.map2 Tuple.pair xs ys))
                 ]
 
         rows =
