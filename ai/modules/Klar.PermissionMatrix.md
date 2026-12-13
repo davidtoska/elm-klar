@@ -266,16 +266,17 @@ the state is never colour alone.
 
 **Size.** Only the permissions that are shown are turned into HTML, up to 500 rows (a
 note says how many were cut: use the filter or the groups). Events are caught once on
-the grid, so no cell has handlers of its own, and each row and each cell is drawn from plain
-values with `Html.Lazy`: a render skips the rows in which nothing changed, and in a row that
-changed draws only the cells that changed. The matrix is still walked once per render (your
-`cell` is called for every cell, for the counts, the group rows and the header checkboxes,
-and once more for each row that is drawn), so a key or a toggle costs at least one pass over the cells. Measured (`--optimize`, a laptop under load):
-500 roles and 25 permissions (12 500 cells) take 1.2 s to draw first and 70 to 105 ms per key
-or toggle; 500 roles and 100 permissions (50 000 cells) about 4 s first and 170 to 270 ms per
-message. Above about 10 000 cells add `virtual`, which draws only the rows in view: the same
-500 by 100 matrix then takes 1.3 s to draw first, 75 to 100 ms per key and 85 to 125 ms per
-toggle. Only rows are left out, not roles: scrolling draws each new row with all its cells,
+the grid, so no cell has handlers of its own, and each row, each cell and each header of a
+role is drawn from plain values with `Html.Lazy`: a render skips the rows and headers in which
+nothing changed, and in a row that changed draws only the cells that changed. The matrix is
+still walked once per render (your `cell` is called for every cell, for the counts, the group
+rows and the header checkboxes, and once more for each row that is drawn), so a key or a
+toggle costs at least one pass over the cells. Measured (`--optimize`, a laptop under load):
+500 roles and 25 permissions (12 500 cells) take 1.2 s to draw first and 50 to 95 ms per key
+or toggle; 500 roles and 100 permissions (50 000 cells) about 4 s first, 115 to 190 ms per key
+and 220 to 330 ms per toggle. Above about 10 000 cells add `virtual`, which draws only the rows
+in view: the same 500 by 100 matrix then takes 1.3 s to draw first, 55 to 80 ms per key and
+100 to 140 ms per toggle. Only rows are left out, not roles: scrolling draws each new row with all its cells,
 so with 500 roles a screenful of scrolling takes about 0.7 s (with 25 roles it is quick).
 Header checkboxes act
 on every permission that matches the filter, folded groups and rows beyond the cap included.
