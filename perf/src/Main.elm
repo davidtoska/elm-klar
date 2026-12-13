@@ -1,17 +1,20 @@
 module Main exposing (main)
 
 {-| T301: one app, the component is chosen by the flag `case`.
-Cases: table, table-virtual, tree-top, tree-all, tree-virtual, select, multiselect, treeselect.
+Cases: table, table-virtual, tree-top, tree-all, tree-virtual, tree-keys, select, multiselect, treeselect,
+matrix-25, matrix-100, matrix-25-saved, matrix-100-saved (T302: 500 roles x 25 or 100 permissions).
 -}
 
 import Array
 import Browser
+import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Lazy
 import Klar
 import Klar.Ids as Ids
 import Klar.Locale as Locale
 import Klar.MultiSelect as MultiSelect
+import Klar.PermissionMatrix as PermissionMatrix
 import Klar.Picking as Picking
 import Klar.Remote as Remote
 import Klar.Select as Select
@@ -34,6 +37,11 @@ type Model
     | SelectM (List (Select.Option String)) (Select.State String)
     | MultiM (List (Select.Option String)) (MultiSelect.State String)
     | TreeSelectM (List (Picking.Node String)) (TreeSelect.State TreeSelect.Single String)
+    | MatrixM MatrixSetup (Dict ( Int, Int ) Bool) PermissionMatrix.State
+
+
+type alias MatrixSetup =
+    { permissions : Int, withSaved : Bool }
 
 
 type Msg
@@ -42,6 +50,57 @@ type Msg
     | SelectMsg (Select.Msg String)
     | MultiMsg (MultiSelect.Msg String)
     | TreeSelectMsg (TreeSelect.Msg String)
+    | MatrixMsg PermissionMatrix.Msg
+    | MatrixChanged (List (PermissionMatrix.Change Int Int))
+
+
+matrixRoles : Int
+matrixRoles =
+    500
+
+
+{-| What the server has: every third cell is granted.
+-}
+baseGranted : Int -> Int -> Bool
+baseGranted r p =
+    modBy 3 (r + p) == 0
+
+
+matrixCell : Dict ( Int, Int ) Bool -> Int -> Int -> PermissionMatrix.Cell
+matrixCell own r p =
+    PermissionMatrix.direct
+        (PermissionMatrix.fromBool (Dict.get ( r, p ) own |> Maybe.withDefault (baseGranted r p)))
+
+
+matrixData : MatrixSetup -> Dict ( Int, Int ) Bool -> PermissionMatrix.Matrix Int Int
+matrixData setup own =
+    PermissionMatrix.matrix
+        { roles = List.range 0 (matrixRoles - 1) |> List.map (\r -> PermissionMatrix.role r ("Role " ++ String.fromInt r))
+        , roleKey = String.fromInt
+        , permissions =
+            List.range 0 (setup.permissions - 1)
+                |> List.map
+                    (\p ->
+                        PermissionMatrix.permission p ("Permission " ++ String.fromInt p)
+                            |> PermissionMatrix.inGroup ("Group " ++ String.fromInt (p // 10))
+                    )
+        , permissionKey = String.fromInt
+        , cell = matrixCell own
+        }
+
+
+applyChange : PermissionMatrix.Change Int Int -> Dict ( Int, Int ) Bool -> Dict ( Int, Int ) Bool
+applyChange change own =
+    let
+        key =
+            ( PermissionMatrix.changedRole change, PermissionMatrix.changedPermission change )
+    in
+    case PermissionMatrix.newAccess change of
+        Just access ->
+            Dict.insert key (PermissionMatrix.isGranted access) own
+
+        Nothing ->
+            Dict.remove key own
 
 
 cities : Array.Array String
@@ -177,6 +236,25 @@ init flags =
             in
             ( TreeM True (Tree.init "tr" |> Tree.expandAll nodes) nodes, Cmd.none )
 
+        "tree-keys" ->
+            let
+                nodes =
+                    treeNodes flags.n
+            in
+            ( TreeM True (Tree.init "tr" |> Tree.expandAll nodes) nodes, Cmd.none )
+
+        "matrix-25" ->
+            ( MatrixM { permissions = 25, withSaved = False } Dict.empty (PermissionMatrix.init "pm"), Cmd.none )
+
+        "matrix-100" ->
+            ( MatrixM { permissions = 100, withSaved = False } Dict.empty (PermissionMatrix.init "pm"), Cmd.none )
+
+        "matrix-25-saved" ->
+            ( MatrixM { permissions = 25, withSaved = True } Dict.empty (PermissionMatrix.init "pm"), Cmd.none )
+
+        "matrix-100-saved" ->
+            ( MatrixM { permissions = 100, withSaved = True } Dict.empty (PermissionMatrix.init "pm"), Cmd.none )
+
         "select" ->
             ( SelectM (options flags.n) (Select.init "s"), Cmd.none )
 
@@ -224,6 +302,16 @@ update msg model =
                     TreeSelect.update m s
             in
             ( TreeSelectM o s2, Cmd.map TreeSelectMsg c )
+
+        ( MatrixMsg m, MatrixM setup own s ) ->
+            let
+                ( s2, c ) =
+                    PermissionMatrix.update m s
+            in
+            ( MatrixM setup own s2, Cmd.map MatrixMsg c )
+
+        ( MatrixChanged changes, MatrixM setup own s ) ->
+            ( MatrixM setup (List.foldl applyChange own changes) s, Cmd.none )
 
         _ ->
             ( model, Cmd.none )
@@ -277,6 +365,21 @@ view model =
 
             TreeSelectM nodes state ->
                 TreeSelect.view TreeSelectMsg [ TreeSelect.label "Pick", TreeSelect.nodes nodes ] state
+
+            MatrixM setup own state ->
+                PermissionMatrix.view MatrixMsg
+                    ([ PermissionMatrix.ariaLabel "Role access"
+                     , PermissionMatrix.onChange MatrixChanged
+                     ]
+                        ++ (if setup.withSaved then
+                                [ PermissionMatrix.saved (\r p -> PermissionMatrix.direct (PermissionMatrix.fromBool (baseGranted r p))) ]
+
+                            else
+                                []
+                           )
+                    )
+                    state
+                    (matrixData setup own)
         ]
 
 

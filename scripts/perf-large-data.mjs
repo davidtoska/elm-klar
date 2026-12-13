@@ -24,10 +24,14 @@ const arg = (name, dflt) => {
 const N = parseInt(arg('n', '100000'), 10);
 const RUNS = parseInt(arg('runs', '5'), 10);
 const OP_TIMEOUT = parseInt(arg('timeout', '60000'), 10);
-const ALL = ['table', 'table-virtual', 'tree-top', 'tree-all', 'tree-virtual', 'select', 'multiselect', 'treeselect'];
-const CASES = arg('cases', ALL.join(',')).split(',');
-const PORT = 8765;
-const DEBUG_PORT = 9444;
+const ALL = ['table', 'table-virtual', 'tree-top', 'tree-all', 'tree-virtual', 'select', 'multiselect', 'treeselect', 'matrix', 'tree-keys'];
+// `matrix` is four pages (500 roles x 25 or 100 permissions, with and without `saved`).
+const MATRIX = ['matrix-25', 'matrix-25-saved', 'matrix-100', 'matrix-100-saved'];
+// Cases from --cases=a,b or as bare words: node scripts/perf-large-data.mjs matrix tree-keys
+const bare = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+const CASES = (bare.length ? bare : arg('cases', ALL.join(',')).split(',')).flatMap((c) => (c === 'matrix' ? MATRIX : [c]));
+const PORT = parseInt(arg('port', '8765'), 10);
+const DEBUG_PORT = parseInt(arg('debug-port', '9444'), 10);
 
 if (!process.argv.includes('--no-build')) {
   console.error('elm make --optimize ...');
@@ -199,6 +203,11 @@ const SEL = {
   select: 'Klar.Select (100k options)',
   multiselect: 'Klar.MultiSelect (100k options)',
   treeselect: 'Klar.TreeSelect (100k nodes)',
+  'tree-keys': 'Klar.Tree (100k nodes, all open, virtual): keys',
+  'matrix-25': 'Klar.PermissionMatrix (500 roles x 25 permissions)',
+  'matrix-25-saved': 'Klar.PermissionMatrix (500 x 25, with saved)',
+  'matrix-100': 'Klar.PermissionMatrix (500 roles x 100 permissions)',
+  'matrix-100-saved': 'Klar.PermissionMatrix (500 x 100, with saved)',
 };
 
 function typingOps(inputExpr, text) {
@@ -264,6 +273,28 @@ async function runCase(name) {
     const t = typingOps('document.getElementById("tr-filter")', 'Leaf 5.5.15');
     add(label, 'filter keystroke, broad', await runOp(tab, { ...t.broad, count: 3 }), T);
     add(label, 'filter keystroke, narrow', await runOp(tab, { ...t.narrow, count: 3 }), T);
+  } else if (name.startsWith('matrix-')) {
+    const stop = 'document.querySelector("[role=gridcell][tabindex=\\"0\\"]")';
+    const cells = 'document.querySelectorAll(".klar-permissions__cell--editable")';
+    add(label, 'key press (ArrowDown on the focused cell)', await runOp(tab, { act: `window.__key(${stop}, "ArrowDown");` }), T);
+    add(label, 'key press (ArrowRight on the focused cell)', await runOp(tab, { act: `window.__key(${stop}, "ArrowRight");` }), T);
+    add(label, 'toggle one cell (click)', await runOp(tab, { act: `${cells}[i * 37 + 5].click();` }), T);
+    add(label, 'toggle one cell (Space)', await runOp(tab, { act: `window.__key(${cells}[i * 41 + 700], " ");` }), T);
+  } else if (name === 'tree-keys') {
+    // the tab stop, or any drawn row when the tab stop is scrolled out of the window
+    const stop = '(document.querySelector("li[role=treeitem][tabindex=\\"0\\"]") || document.querySelector("li[role=treeitem]"))';
+    // row 50 551 = the first group of region 50 (a region is 1 011 rows); rows are 32 px high
+    const mid = 'const s = window.__scroller(); s.scrollTop = 50551 * 32; await window.__sleep(300);';
+    add(label, 'ArrowDown', await runOp(tab, { act: `window.__key(${stop}, "ArrowDown");` }), T);
+    add(label, 'End (last of 101 100 rows), then Home unmeasured', await runOp(tab, { act: `window.__key(${stop}, "End");`, after: `window.__key(${stop}, "Home");`, frames: 3 }), T);
+    add(label, 'PageDown', await runOp(tab, { act: `window.__key(${stop}, "PageDown");`, frames: 3 }), T);
+    add(
+      label,
+      'toggle a branch at the middle of the list (click)',
+      await runOp(tab, { setup: mid, act: 'document.querySelector("li[role=treeitem][aria-expanded] .klar-tree__toggle").click();', frames: 3 }),
+      T,
+    );
+    add(label, 'type-ahead letter "g"', await runOp(tab, { setup: 'await window.__sleep(1200);', act: `window.__key(${stop}, "g");`, frames: 3 }), T);
   } else {
     const id = name === 'select' ? 's' : name === 'multiselect' ? 'm' : 'ts';
     const closeJs = `const e = document.getElementById("${id}-search"); if (e) window.__key(e, "Escape");`;
