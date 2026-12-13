@@ -1,0 +1,182 @@
+module Klar.Form.Types exposing (..)
+
+{-| The types the form model shares between its declaration, its state and its
+views: what a field holds (`Raw`, `Slot`), what the form knows about a field
+(`Def`, `RowsPlan`) and the state record (`Data`). It is not exposed: `Klar.Form.Core`
+imports it, and the public modules reach these types through `Klar.Form.Core`.
+-}
+
+import Dict exposing (Dict)
+import Klar.Date exposing (Date)
+import Klar.DatePicker as DatePicker
+import Klar.DateRangePicker as DateRangePicker
+import Klar.DateTimePicker as DateTimePicker
+import Klar.FileDrop as FileDrop
+import Klar.Form.Submission as Submission
+import Klar.Internal.Quantity as Quantity
+import Klar.Locale exposing (Locale)
+import Klar.MarkdownEditor as MarkdownEditor
+import Klar.MaskedInput as MaskedInput
+import Klar.Money exposing (Currency, Money)
+import Klar.MoneyInput as MoneyInput
+import Klar.MultiSelect as MultiSelect
+import Klar.NumberInput as NumberInput
+import Klar.Rule as Rule
+import Klar.RuleBuilder as RuleBuilder
+import Klar.Select as Select
+import Klar.TagInput as TagInput
+import Klar.TimePicker as TimePicker
+import Set exposing (Set)
+
+
+{-| A condition on a field, declared with `shownWhen` or `requiredWhen`: the
+field it is about and whether it holds for the data now.
+-}
+type alias Condition =
+    { key : String
+    , kind : ConditionKind
+    , holds : Data -> Bool
+    }
+
+
+type ConditionKind
+    = ShownWhen
+    | RequiredWhen
+
+
+type alias Data =
+    { slots : Dict String Slot
+    , baseline : Dict String Raw
+    , touched : Set String
+    , server : Dict String String
+    , outside : List Outside
+    , current : Int
+    , attempted : Set Int
+    , submission : Submission.State
+    , submitted : Maybe (Dict String Raw)
+    , rowNotes : Dict String RowNote
+    }
+
+
+{-| The last change to the rows of a group, for its status line: the position (from
+
+1.  of the row that was added, removed or moved to.
+
+-}
+type RowNote
+    = RowAdded Int
+    | RowRemoved Int
+    | RowMoved Int
+
+
+type alias Outside =
+    { field : String
+    , label : String
+    , message : String
+    , step : Maybe Int
+    }
+
+
+type alias Found =
+    { field : String
+    , target : String
+    , label : String
+    , message : String
+    }
+
+
+{-| What the control of a field needs from the declaration: the limits and decimals
+of a number, the earliest and latest date, the lowest and highest amount, the
+currency of an amount and the mask of an identifier. The limits of dates and
+amounts are checked by `limitProblems`, from these values.
+-}
+type alias Limits =
+    { min : Maybe Float
+    , max : Maybe Float
+    , decimals : Maybe Int
+    , earliest : Maybe Date
+    , latest : Maybe Date
+    , lowest : Maybe Money
+    , highest : Maybe Money
+    , currency : Maybe Currency
+    , mask : Maybe MaskedInput.Mask
+    }
+
+
+{-| The value of a field as the form compares and stores it.
+-}
+type Raw
+    = RText String
+    | RKey (Maybe String)
+    | RKeys (List String)
+    | RNumber (Maybe Float)
+    | RUnreadable
+    | RBool Bool
+    | RTags (List String)
+    | RFiles (List FileDrop.FileInfo) Bool
+    | RRule Rule.Rule
+    | RRows (List Int)
+    | RDate (Maybe Date)
+    | RPeriod (Maybe ( Date, Date ))
+    | RTime (Maybe Int)
+    | RDateTime (Maybe ( Date, Int ))
+    | RMoney (Maybe Money)
+    | RMasked (Maybe String)
+    | RQuantity (Maybe Float) (Maybe String)
+
+
+type Slot
+    = SText String
+    | SSelect (Select.State String)
+    | SMulti (MultiSelect.State String)
+    | SNumber NumberInput.State
+    | STags TagInput.State
+    | SFiles FileDrop.State
+    | SRule RuleBuilder.State
+    | SToggle Bool
+    | SRows { order : List Int, next : Int }
+    | SDate DatePicker.State
+    | SPeriod DateRangePicker.State
+    | STime TimePicker.State
+    | SDateTime DateTimePicker.State
+    | SMoney MoneyInput.State
+    | SMasked MaskedInput.State
+    | SMarkdown MarkdownEditor.State
+    | SQuantity QuantitySlot
+
+
+{-| A quantity and the language its text was last typed in. `Nothing`: the text
+was written by the form from a number (`set`, `revert`), as `writtenAmount`
+writes it, and is shown in the language of the view until the user types.
+-}
+type alias QuantitySlot =
+    { state : Quantity.State, locale : Maybe Locale }
+
+
+{-| What the form knows about one field without knowing its types.
+-}
+type alias Def =
+    { key : String
+    , serverKey : String
+    , label : String
+    , hint : Maybe String
+    , required : Bool
+    , initial : Raw
+    , limits : Limits
+    , step : Int
+    , rows : Maybe RowsPlan
+    }
+
+
+{-| A repeating group: what one row is, as a function of the prefix of the
+row's DOM ids.
+-}
+type RowsPlan
+    = RowsPlan
+        { item : String
+        , minimum : Int
+        , maximum : Maybe Int
+        , defsAt : String -> List Def
+        , conditionsAt : String -> List Condition
+        , liveAt : String -> Locale -> Data -> List Found
+        }
