@@ -94,27 +94,24 @@ when there is only one JSON value.
 
 -}
 
-import Array exposing (Array)
-import Dict exposing (Dict)
+import Array
+import Dict
 import Html exposing (Html)
 import Html.Attributes as Attr
-import Html.Events as Events
-import Html.Keyed as Keyed
 import Json.Decode exposing (Value)
-import Klar.Button as Button
-import Klar.DescriptionList as DescriptionList
+import Klar.Diff.Chrome as Chrome
+import Klar.Diff.Env as Env exposing (Action(..), Config, Memory, Notes, Source(..), linesScroll)
 import Klar.Diff.Inline as Inline
 import Klar.Diff.Json as DiffJson
 import Klar.Diff.Keys as Keys
 import Klar.Diff.Lines as Lines
+import Klar.Diff.Texts as Texts
 import Klar.Diff.Types exposing (Entry, Kind(..), Part, Shown(..))
-import Klar.Format as Format
-import Klar.Icon as Icon
+import Klar.Diff.ViewEntries as ViewEntries
+import Klar.Diff.ViewLines as ViewLines
 import Klar.Internal as Internal
-import Klar.Internal.QuietAlert as QuietAlert
-import Klar.Locale as Locale exposing (Locale)
+import Klar.Locale as Locale
 import Klar.Settings as Settings exposing (Settings)
-import Klar.Theme as Theme exposing (Tone(..))
 
 
 
@@ -138,20 +135,6 @@ type Content
     = LinesContent Lines.Compared
     | SummaryContent Lines.Summary
     | EntriesContent Source (List Entry)
-
-
-type Source
-    = FromJson
-    | FromFields
-
-
-{-| What the viewer tells about how the comparison was made.
--}
-type alias Notes =
-    { ignoreWhitespace : Bool
-    , ignoreCase : Bool
-    , lineEndsDiffer : Bool
-    }
 
 
 {-| A setting of a text diff. Make one with `ignoreWhitespace` or `ignoreCase`
@@ -624,13 +607,7 @@ shown with the same state (the opened runs are remembered by where they start, a
 the change the user went to by its `hunkKey`).
 -}
 type State
-    = State
-        { id : String
-        , split : Bool
-        , current : Maybe String
-        , folds : Dict String Int
-        , shown : Int
-        }
+    = State Memory
 
 
 {-| A state with the unified layout, no run of unchanged lines opened and the first
@@ -697,7 +674,7 @@ goToHunk diff key state =
             |> List.head
     of
         Just ( index, _ ) ->
-            update (Go index key) state
+            update (Msg (Go index key)) state
 
         Nothing ->
             ( state, Cmd.none )
@@ -707,12 +684,7 @@ goToHunk diff key state =
 `update` and use the same wrapper in `view`.
 -}
 type Msg
-    = Go Int String
-    | Reveal String Int
-    | Hide String
-    | ShowMore Int Int String
-    | SetSplit Bool
-    | Noop
+    = Msg Action
 
 
 {-| Handles the buttons of the viewer: next and previous change, opening and
@@ -722,17 +694,23 @@ run of lines that was opened, or to the first change that appeared, so map them
 with `Cmd.map`.
 -}
 update : Msg -> State -> ( State, Cmd Msg )
-update msg ((State state) as current) =
+update (Msg action) state =
+    stepState action state
+        |> Tuple.mapSecond (Cmd.map Msg)
+
+
+stepState : Action -> State -> ( State, Cmd Action )
+stepState msg ((State state) as current) =
     case msg of
         Go index key ->
             ( State { state | current = Just key, shown = max state.shown (index + 1) }
-            , Internal.focus (changeDomId state.id index) Noop
+            , Internal.focus (Env.changeDomId state.id index) Noop
             )
 
         Reveal key count ->
             let
                 before =
-                    revealedBefore key state.folds
+                    Env.revealedBefore key state.folds
             in
             ( State { state | folds = Dict.insert key count state.folds }
               -- the focus goes to the first row that appeared: the button that was
@@ -742,27 +720,27 @@ update msg ((State state) as current) =
               -- and then the next row with an id, or the fold itself, takes the focus,
               -- so that it never falls to the page
             , if before == 0 then
-                Internal.focus (foldDomId state.id key) Noop
+                Internal.focus (Env.foldDomId state.id key) Noop
 
               else
                 Internal.focusFirst
-                    [ rowDomId state.id key before
-                    , rowDomId state.id key ((before // rowStep + 1) * rowStep)
-                    , foldDomId state.id key
+                    [ Env.rowDomId state.id key before
+                    , Env.rowDomId state.id key ((before // Env.rowStep + 1) * Env.rowStep)
+                    , Env.foldDomId state.id key
                     ]
                     Noop
             )
 
         Hide key ->
             ( State { state | folds = Dict.remove key state.folds }
-            , Internal.focus (foldDomId state.id key) Noop
+            , Internal.focus (Env.foldDomId state.id key) Noop
             )
 
         ShowMore count first key ->
             -- The button that was pressed goes away when everything is shown:
             -- the focus goes to the first change that appeared.
             ( State { state | shown = count, current = Just key }
-            , Internal.focus (changeDomId state.id first) Noop
+            , Internal.focus (Env.changeDomId state.id first) Noop
             )
 
         SetSplit value ->
@@ -770,40 +748,6 @@ update msg ((State state) as current) =
 
         Noop ->
             ( current, Cmd.none )
-
-
-changeDomId : String -> Int -> String
-changeDomId id index =
-    id ++ "-change-" ++ String.fromInt index
-
-
-foldDomId : String -> String -> String
-foldDomId id key =
-    id ++ "-fold-" ++ key
-
-
-{-| The id of a row of a run of lines that was opened or of a hunk that was cut: only
-the rows where the next opening begins have one, and they are the rows `rowStep`,
-`2 * rowStep` and so on.
--}
-rowDomId : String -> String -> Int -> String
-rowDomId id key index =
-    id ++ "-row-" ++ key ++ "-" ++ String.fromInt index
-
-
-{-| How many rows of a run of unchanged lines (key `f12`) or of a hunk (key `h12/14`) are
-drawn before the key is opened more: none for a fold, a whole `rowStep` for a hunk.
--}
-revealedBefore : String -> Dict String Int -> Int
-revealedBefore key folds =
-    Dict.get key folds
-        |> Maybe.withDefault
-            (if String.startsWith "h" key then
-                rowStep
-
-             else
-                0
-            )
 
 
 
@@ -815,17 +759,6 @@ revealedBefore key folds =
 -}
 type Attribute msg
     = Attribute (Config -> Config)
-
-
-type alias Config =
-    { ariaLabel : Maybe String
-    , context : Int
-    , maxChanges : Int
-    , maxHeight : Maybe Int
-    , wrap : Bool
-    , unchangedFields : Bool
-    , locale : Locale
-    }
 
 
 configure : List (Attribute msg) -> Config
@@ -912,148 +845,7 @@ settings given =
 
 
 
--- TEXT
-
-
-type alias Texts =
-    { defaultLabel : String
-    , noChanges : String
-    , whitespaceIgnored : String
-    , caseIgnored : String
-    , lineEndsDiffer : String
-    , unified : String
-    , split : String
-    , layout : String
-    , previousChange : String
-    , nextChange : String
-    , stepThrough : String
-    , changeCount : Int -> String
-    , changeOf : Int -> Int -> String
-    , addedWord : String
-    , removedWord : String
-    , changedWord : String
-    , unchangedWord : String
-    , addedCount : Int -> String
-    , removedCount : Int -> String
-    , changedCount : Int -> String
-    , unchangedLines : Int -> String
-    , hideUnchanged : Int -> String
-    , showMoreUnchanged : Int -> Int -> String
-    , changedLinesShown : Int -> Int -> String
-    , showMoreChanged : Int -> Int -> String
-    , showing : Int -> Int -> String
-    , showMore : Int -> String
-    , showAll : Int -> String
-    , tooLarge : String
-    , summaryOld : String
-    , summaryNew : String
-    , summaryStart : String
-    , summaryEnd : String
-    , summaryOnlyOld : String
-    , summaryOnlyNew : String
-    , summaryNote : String
-    , lineCount : Int -> String
-    , missingNewline : String
-    , emptyValue : String
-    , shortened : String
-    , notJson : String
-    , tooDeep : String
-    , oldLine : String
-    , newLine : String
-    , oldChange : String
-    , newChange : String
-    , oldText : String
-    , newText : String
-    , changeColumn : String
-    , textColumn : String
-    , changedFrom : String
-    , changedTo : String
-    }
-
-
-texts : Locale -> Texts
-texts loc =
-    let
-        pick nb en =
-            Locale.pick loc { nb = nb, en = en }
-
-        number =
-            Format.int loc
-
-        count n forms =
-            number n ++ " " ++ Format.plural loc n forms
-    in
-    { defaultLabel = pick "Endringer" "Changes"
-    , noChanges = pick "Ingen endringer" "No changes"
-    , whitespaceIgnored = pick "Forskjeller i mellomrom ignoreres" "Differences in white space are ignored"
-    , caseIgnored = pick "Store og små bokstaver regnes som like" "Upper and lower case count as the same"
-    , lineEndsDiffer = pick "Linjeskiftene er ulike (Windows og Unix) og sammenlignes ikke" "The line endings differ (Windows and Unix) and are not compared"
-    , unified = pick "Under hverandre" "Unified"
-    , split = pick "Side ved side" "Split"
-    , layout = pick "Visning" "Layout"
-    , previousChange = pick "Forrige endring" "Previous change"
-    , nextChange = pick "Neste endring" "Next change"
-    , stepThrough = pick "Gå gjennom endringene" "Go through the changes"
-    , changeCount = \n -> count n { one = pick "endring" "change", other = pick "endringer" "changes" }
-    , changeOf = \i n -> pick ("Endring " ++ number i ++ " av " ++ number n) ("Change " ++ number i ++ " of " ++ number n)
-    , addedWord = pick "Lagt til" "Added"
-    , removedWord = pick "Fjernet" "Removed"
-    , changedWord = pick "Endret" "Changed"
-    , unchangedWord = pick "Uendret" "Unchanged"
-    , addedCount = \n -> number n ++ " " ++ pick "lagt til" "added"
-    , removedCount = \n -> number n ++ " " ++ pick "fjernet" "removed"
-    , changedCount = \n -> number n ++ " " ++ pick "endret" "changed"
-    , unchangedLines = \n -> count n { one = pick "uendret linje" "unchanged line", other = pick "uendrede linjer" "unchanged lines" }
-    , hideUnchanged = \n -> pick "Skjul " "Hide " ++ count n { one = pick "uendret linje" "unchanged line", other = pick "uendrede linjer" "unchanged lines" }
-    , showMoreUnchanged = \more left -> pick ("Vis " ++ number more ++ " flere uendrede linjer (" ++ number left ++ " igjen)") ("Show " ++ number more ++ " more unchanged lines (" ++ number left ++ " left)")
-    , changedLinesShown = \shown total -> pick ("Viser " ++ number shown ++ " av " ++ number total ++ " endrede linjer") ("Showing " ++ number shown ++ " of " ++ number total ++ " changed lines")
-    , showMoreChanged = \more left -> pick ("Vis " ++ number more ++ " flere linjer (" ++ number left ++ " igjen)") ("Show " ++ number more ++ " more lines (" ++ number left ++ " left)")
-    , showing = \shown total -> pick ("Viser " ++ number shown ++ " av " ++ number total ++ " endringer") ("Showing " ++ number shown ++ " of " ++ number total ++ " changes")
-    , showMore = \n -> pick ("Vis " ++ number n ++ " flere") ("Show " ++ number n ++ " more")
-    , showAll = \n -> pick ("Vis alle " ++ number n) ("Show all " ++ number n)
-    , tooLarge = pick "For stor til å sammenligne linje for linje: viser et sammendrag" "Too large to compare line by line: showing a summary"
-    , summaryOld = pick "Gammel tekst" "Old text"
-    , summaryNew = pick "Ny tekst" "New text"
-    , summaryStart = pick "Like linjer i begynnelsen" "The same at the start"
-    , summaryEnd = pick "Like linjer på slutten" "The same at the end"
-    , summaryOnlyOld = pick "Bare i den gamle teksten" "Only in the old text"
-    , summaryOnlyNew = pick "Bare i den nye teksten" "Only in the new text"
-    , summaryNote = pick "Linjene telles etter innholdet, uansett hvor de står: linjer som bare er flyttet regnes ikke som forskjellige." "Lines are counted by their text, wherever they stand: lines that only moved do not count as different."
-    , lineCount = \n -> count n { one = pick "linje" "line", other = pick "linjer" "lines" }
-    , missingNewline = pick "Ingen linjeskift på slutten av filen" "No newline at end of file"
-    , emptyValue = pick "(tom)" "(empty)"
-    , shortened = pick "forkortet" "shortened"
-    , notJson = pick "(ikke JSON-data)" "(not JSON data)"
-    , tooDeep = pick "(for dypt nøstet til å sammenligne)" "(nested too deeply to compare)"
-    , oldLine = pick "Gammel linje" "Old line"
-    , newLine = pick "Ny linje" "New line"
-    , oldChange = pick "Gammel endring" "Old change"
-    , newChange = pick "Ny endring" "New change"
-    , oldText = pick "Gammel tekst" "Old text"
-    , newText = pick "Ny tekst" "New text"
-    , changeColumn = pick "Endring" "Change"
-    , textColumn = pick "Tekst" "Text"
-    , changedFrom = pick "endret fra" "changed from"
-    , changedTo = pick "til" "to"
-    }
-
-
-
 -- VIEW
-
-
-{-| What the parts of the view need to know.
--}
-type alias Ctx msg =
-    { toMsg : Maybe (Msg -> msg)
-    , state : State
-    , config : Config
-    , t : Texts
-    , changeCount : Int
-    , changeKeys : Array String
-    , current : Maybe Int
-    , interactive : Bool
-    }
 
 
 {-| The viewer: a toolbar (the counts, the layout of a text diff, buttons to the
@@ -1095,7 +887,7 @@ a state for each would be a nuisance, use `viewStatic`.
 -}
 view : (Msg -> msg) -> List (Attribute msg) -> State -> Diff -> Html msg
 view toMsg attributes state diff =
-    render (Just toMsg) (configure attributes) state diff
+    render (Just (\action -> toMsg (Msg action))) (configure attributes) state diff
 
 
 {-| The viewer without state, for a diff in a list of many (an audit log, the history
@@ -1118,11 +910,11 @@ viewStatic attributes diff =
     render Nothing (configure attributes) (init "") diff
 
 
-render : Maybe (Msg -> msg) -> Config -> State -> Diff -> Html msg
+render : Maybe (Action -> msg) -> Config -> State -> Diff -> Html msg
 render toMsg config state ((Diff diff) as whole) =
     let
         t =
-            texts config.locale
+            Texts.texts config.locale
 
         changeKeys =
             Array.fromList (List.map hunkKey (hunks whole))
@@ -1132,7 +924,7 @@ render toMsg config state ((Diff diff) as whole) =
 
         ctx =
             { toMsg = toMsg
-            , state = state
+            , state = s
             , config = config
             , t = t
             , changeCount = Array.length changeKeys
@@ -1161,6 +953,17 @@ render toMsg config state ((Diff diff) as whole) =
 
                 Nothing ->
                     False
+
+        toolbar =
+            case toMsg of
+                Just _ ->
+                    Chrome.viewToolbar ctx
+                        { totals = stats whole
+                        , hasLayout = isLines diff.content && not (tooLarge whole)
+                        }
+
+                Nothing ->
+                    Html.text ""
 
         frame body =
             Html.div
@@ -1229,18 +1032,18 @@ render toMsg config state ((Diff diff) as whole) =
     in
     case diff.content of
         SummaryContent summary ->
-            frame [ viewToolbar ctx whole, viewSummary ctx summary ]
+            frame [ toolbar, Chrome.viewSummary ctx summary ]
 
         LinesContent compared ->
             if isEmpty whole then
-                frame [ viewToolbar ctx whole, viewEmpty ctx diff.notes ]
+                frame [ toolbar, Chrome.viewEmpty ctx diff.notes ]
 
             else
                 frame
-                    [ viewToolbar ctx whole
-                    , viewNotes ctx diff.notes
-                    , viewLines ctx label compared
-                    , viewFooter ctx
+                    [ toolbar
+                    , Chrome.viewNotes ctx diff.notes
+                    , ViewLines.viewLines ctx label compared
+                    , Chrome.viewFooter ctx
                     ]
 
         EntriesContent source entries ->
@@ -1249,9 +1052,9 @@ render toMsg config state ((Diff diff) as whole) =
                     isEmpty whole
             in
             frame
-                [ viewToolbar ctx whole
+                [ toolbar
                 , if nothingChanged then
-                    viewEmpty ctx diff.notes
+                    Chrome.viewEmpty ctx diff.notes
 
                   else
                     Html.text ""
@@ -1259,32 +1062,9 @@ render toMsg config state ((Diff diff) as whole) =
                     Html.text ""
 
                   else
-                    viewEntries ctx label source entries
-                , viewFooter ctx
+                    ViewEntries.viewEntries ctx label source entries
+                , Chrome.viewFooter ctx
                 ]
-
-
-{-| Whether the table of lines is a tab stop: when it can scroll (sideways unless the
-lines are wrapped, up and down with a `maxHeight`), and always in the viewer, where
-`n` and `p` are pressed in it.
--}
-linesScroll : Bool -> Config -> Bool
-linesScroll interactive config =
-    interactive || not config.wrap || config.maxHeight /= Nothing
-
-
-{-| The key of the change with this index in the diff that is shown.
--}
-keyAt : Ctx msg -> Int -> String
-keyAt ctx index =
-    Maybe.withDefault "" (Array.get index ctx.changeKeys)
-
-
-{-| The message that goes to the change with this index of the diff that is shown.
--}
-goTo : Ctx msg -> Int -> Msg
-goTo ctx index =
-    Go index (keyAt ctx index)
 
 
 isLines : Content -> Bool
@@ -1295,1352 +1075,3 @@ isLines content =
 
         _ ->
             False
-
-
-{-| What the toolbar shows depends on the diff, and a static view has none.
--}
-viewToolbar : Ctx msg -> Diff -> Html msg
-viewToolbar ctx ((Diff diff) as whole) =
-    case ctx.toMsg of
-        Nothing ->
-            Html.text ""
-
-        Just toMsg ->
-            let
-                (State state) =
-                    ctx.state
-
-                t =
-                    ctx.t
-
-                totals =
-                    stats whole
-
-                stat tone count word =
-                    if count == 0 then
-                        Html.text ""
-
-                    else
-                        Html.span [ Internal.cls [ "klar-diff__stat", "klar-diff__stat--" ++ tone ] ]
-                            [ Html.span [ ariaHidden ] [ Html.text (statMark tone ++ Format.int ctx.config.locale count) ]
-                            , Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (word count) ]
-                            ]
-
-                current =
-                    ctx.current
-
-                previous =
-                    case current of
-                        Just index ->
-                            if index > 0 then
-                                Just (index - 1)
-
-                            else
-                                Nothing
-
-                        Nothing ->
-                            Nothing
-
-                next =
-                    case current of
-                        Just index ->
-                            if index + 1 < ctx.changeCount then
-                                Just (index + 1)
-
-                            else
-                                Nothing
-
-                        Nothing ->
-                            if ctx.changeCount > 0 then
-                                Just 0
-
-                            else
-                                Nothing
-
-                step label icon target =
-                    Button.view
-                        [ Button.small
-                        , Button.ghost
-                        , Button.icon icon
-                        , Button.disabled (target == Nothing)
-                        , case target of
-                            Just index ->
-                                Button.onClick (toMsg (goTo ctx index))
-
-                            Nothing ->
-                                Button.htmlAttrs []
-                        ]
-                        label
-
-                layoutButton label isSplitChoice =
-                    Button.view
-                        [ Button.small
-                        , Button.ghost
-                        , Button.pressed (state.split == isSplitChoice)
-                        , Button.onClick (toMsg (SetSplit isSplitChoice))
-                        ]
-                        label
-
-                hasChanges =
-                    ctx.changeCount > 0
-            in
-            Html.div [ Internal.cls [ "klar-diff__toolbar" ] ]
-                [ Html.div [ Internal.cls [ "klar-diff__stats" ] ]
-                    [ stat "added" totals.added t.addedCount
-                    , stat "removed" totals.removed t.removedCount
-                    , stat "changed" totals.changed t.changedCount
-                    ]
-                , Html.div [ Internal.cls [ "klar-diff__tools" ] ]
-                    [ if isLines diff.content && not (tooLarge whole) then
-                        Html.div
-                            [ Internal.cls [ "klar-diff__layout" ]
-                            , Attr.attribute "role" "group"
-                            , Attr.attribute "aria-label" t.layout
-                            ]
-                            [ layoutButton t.unified False, layoutButton t.split True ]
-
-                      else
-                        Html.text ""
-                    , if hasChanges then
-                        Html.div [ Internal.cls [ "klar-diff__nav" ], Attr.attribute "role" "group", Attr.attribute "aria-label" t.stepThrough ]
-                            [ Html.span [ Internal.cls [ "klar-diff__counter", "klar-tabular" ] ]
-                                [ Html.text
-                                    (case current of
-                                        Just index ->
-                                            t.changeOf (index + 1) ctx.changeCount
-
-                                        Nothing ->
-                                            t.changeCount ctx.changeCount
-                                    )
-                                ]
-                            , step t.previousChange Icon.chevronUp previous
-                            , step t.nextChange Icon.chevronDown next
-                            ]
-
-                      else
-                        Html.text ""
-                    ]
-                ]
-
-
-statMark : String -> String
-statMark tone =
-    case tone of
-        "added" ->
-            "+"
-
-        "removed" ->
-            "−"
-
-        _ ->
-            "~"
-
-
-ariaHidden : Html.Attribute msg
-ariaHidden =
-    Attr.attribute "aria-hidden" "true"
-
-
-{-| "Differences in white space are ignored" and the like, so that a result that was
-computed with an option is never taken for a full comparison.
--}
-viewNotes : Ctx msg -> Notes -> Html msg
-viewNotes ctx notes =
-    let
-        t =
-            ctx.t
-
-        items =
-            List.filterMap identity
-                [ if notes.ignoreWhitespace then
-                    Just t.whitespaceIgnored
-
-                  else
-                    Nothing
-                , if notes.ignoreCase then
-                    Just t.caseIgnored
-
-                  else
-                    Nothing
-                , if notes.lineEndsDiffer then
-                    Just t.lineEndsDiffer
-
-                  else
-                    Nothing
-                ]
-    in
-    if List.isEmpty items then
-        Html.text ""
-
-    else
-        Html.ul [ Internal.cls [ "klar-diff__notes" ] ]
-            (List.map (\item -> Html.li [ Internal.cls [ "klar-diff__note" ] ] [ Html.text item ]) items)
-
-
-viewEmpty : Ctx msg -> Notes -> Html msg
-viewEmpty ctx notes =
-    Html.div [ Internal.cls [ "klar-diff__empty" ] ]
-        [ Html.p [ Internal.cls [ "klar-diff__empty-text" ] ] [ Html.text ctx.t.noChanges ]
-        , viewNotes ctx notes
-        ]
-
-
-viewSummary : Ctx msg -> Lines.Summary -> Html msg
-viewSummary ctx summary =
-    let
-        t =
-            ctx.t
-
-        row label n =
-            DescriptionList.text label (t.lineCount n)
-    in
-    Html.div [ Internal.cls [ "klar-diff__summary" ] ]
-        [ QuietAlert.view { tone = Warning, icon = Icon.warning, title = Nothing, actions = [] }
-            [ Html.text t.tooLarge ]
-        , DescriptionList.view [ DescriptionList.columns 2, DescriptionList.labelBeside, DescriptionList.bordered, DescriptionList.density Theme.Compact, DescriptionList.settings (Settings.withLocale ctx.config.locale Settings.default) ]
-            [ row t.summaryOld summary.oldLines
-            , row t.summaryNew summary.newLines
-            , row t.summaryStart summary.sameAtStart
-            , row t.summaryEnd summary.sameAtEnd
-            , row t.summaryOnlyOld summary.onlyInOld
-            , row t.summaryOnlyNew summary.onlyInNew
-            ]
-        , Html.p [ Internal.cls [ "klar-diff__summary-note" ] ] [ Html.text t.summaryNote ]
-        ]
-
-
-
--- THE SCROLL AREA
-
-
-{-| The box that scrolls: sideways for long lines, and up and down when there is a
-`maxHeight`. It is a tab stop with a name when it can scroll (a table of lines that
-are not wrapped, wrapped lines with a `maxHeight`, a list of changes with a
-`maxHeight`), so the arrow keys scroll it. In the viewer the table of lines is always
-a tab stop, so that `n` and `p` can be reached with Tab; they go to the next and the
-previous change while the focus is anywhere inside.
--}
-scrollArea : Ctx msg -> String -> Bool -> List (Html msg) -> Html msg
-scrollArea ctx label tabStop content =
-    let
-        (State state) =
-            ctx.state
-
-        current =
-            ctx.current
-
-        keys =
-            case ctx.toMsg of
-                Just toMsg ->
-                    List.filterMap identity
-                        [ case current of
-                            Just index ->
-                                if index + 1 < ctx.changeCount then
-                                    Just ( "n", toMsg (goTo ctx (index + 1)) )
-
-                                else
-                                    Nothing
-
-                            Nothing ->
-                                if ctx.changeCount > 0 then
-                                    Just ( "n", toMsg (goTo ctx 0) )
-
-                                else
-                                    Nothing
-                        , case current of
-                            Just index ->
-                                if index > 0 then
-                                    Just ( "p", toMsg (goTo ctx (index - 1)) )
-
-                                else
-                                    Nothing
-
-                            Nothing ->
-                                Nothing
-                        ]
-
-                Nothing ->
-                    []
-    in
-    Html.div
-        ([ Internal.cls [ "klar-diff__scroll" ]
-         , case ctx.config.maxHeight of
-            Just pixels ->
-                Internal.styleVars [ ( "max-height", Internal.px pixels ) ]
-
-            Nothing ->
-                Internal.noAttr
-         ]
-            ++ (if tabStop then
-                    [ Attr.tabindex 0
-
-                    -- the viewer is a landmark of the page; a static diff is one of many in
-                    -- a list (an audit log), and fifty landmarks would flood the list of them
-                    , Attr.attribute "role"
-                        (if ctx.interactive then
-                            "region"
-
-                         else
-                            "group"
-                        )
-                    , Attr.attribute "aria-label" label
-                    ]
-                        ++ (if ctx.interactive then
-                                [ Attr.id (state.id ++ "-scroll") ]
-
-                            else
-                                []
-                           )
-
-                else
-                    []
-               )
-            ++ [ Internal.attrIf (not (List.isEmpty keys)) (Internal.onKeys keys) ]
-        )
-        content
-
-
-
--- TEXT DIFF
-
-
-type RowKind
-    = ContextRow
-    | AddedRow
-    | RemovedRow
-
-
-type Block
-    = ContextBlock { oldStart : Int, newStart : Int, count : Int }
-    | FoldBlock { key : String, oldStart : Int, newStart : Int, hidden : Int, revealed : Int }
-    | HunkBlock Lines.Hunk
-
-
-{-| A run of unchanged lines is opened this many lines at a time, and a hunk draws
-this many rows before the rest is hidden behind a button.
--}
-rowStep : Int
-rowStep =
-    500
-
-
-{-| A static view draws at most this many changes, and says how many it left out.
--}
-mostStaticChanges : Int
-mostStaticChanges =
-    1000
-
-
-viewLines : Ctx msg -> String -> Lines.Compared -> Html msg
-viewLines ctx label compared =
-    let
-        (State state) =
-            ctx.state
-
-        interactive =
-            ctx.interactive
-
-        split =
-            interactive && state.split
-
-        limit =
-            visibleChanges ctx
-
-        blockList =
-            blocks ctx.config.context state.folds limit compared.segments
-
-        digits =
-            String.length (String.fromInt (max (Array.length compared.old) (Array.length compared.new)))
-
-        t =
-            ctx.t
-
-        head =
-            if split then
-                [ t.oldLine, t.oldChange, t.oldText, t.newLine, t.newChange, t.newText ]
-
-            else
-                [ t.oldLine, t.newLine, t.changeColumn, t.textColumn ]
-    in
-    scrollArea ctx
-        label
-        (linesScroll ctx.interactive ctx.config)
-        [ Keyed.node "table"
-            [ Internal.cls
-                [ "klar-diff__table"
-                , if split then
-                    "klar-diff__table--split"
-
-                  else
-                    "klar-diff__table--unified"
-                ]
-            , Internal.styleVars [ ( "--_digits", String.fromInt digits ) ]
-            ]
-            (( "head"
-             , Html.thead [ Internal.cls [ "klar-diff__head" ] ]
-                [ Html.tr []
-                    (List.map
-                        (\name ->
-                            Html.th [ Attr.scope "col" ] [ Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text name ] ]
-                        )
-                        head
-                    )
-                ]
-             )
-                :: List.map (viewBlock ctx split compared) blockList
-            )
-        ]
-
-
-{-| How many changes are drawn: the limit and what the user asked for, or as many as
-a static view draws.
--}
-visibleChanges : Ctx msg -> Int
-visibleChanges ctx =
-    let
-        (State state) =
-            ctx.state
-    in
-    case ctx.toMsg of
-        Just _ ->
-            min ctx.changeCount (max ctx.config.maxChanges state.shown)
-
-        Nothing ->
-            min ctx.changeCount mostStaticChanges
-
-
-{-| The blocks that are drawn: the changes up to the limit with some unchanged
-lines around each, and the rest of the unchanged lines folded away.
--}
-blocks : Int -> Dict String Int -> Int -> List Lines.Segment -> List Block
-blocks around folds limit segments =
-    let
-        go remaining drawn built =
-            case remaining of
-                [] ->
-                    List.reverse built
-
-                (Lines.Equal run) :: rest ->
-                    let
-                        hasBefore =
-                            drawn > 0
-
-                        hasAfter =
-                            not (List.isEmpty rest) && drawn < limit
-
-                        atEnd =
-                            List.isEmpty rest
-                    in
-                    go rest drawn (List.reverse (equalBlocks around folds run hasBefore hasAfter atEnd) ++ built)
-
-                (Lines.Changed hunk) :: rest ->
-                    if drawn >= limit then
-                        List.reverse built
-
-                    else
-                        go rest (drawn + 1) (HunkBlock hunk :: built)
-    in
-    go segments 0 []
-
-
-equalBlocks : Int -> Dict String Int -> { oldStart : Int, newStart : Int, count : Int } -> Bool -> Bool -> Bool -> List Block
-equalBlocks around folds run hasBefore hasAfter atEnd =
-    let
-        contextBlock start count =
-            if count <= 0 then
-                []
-
-            else
-                [ ContextBlock { oldStart = run.oldStart + start, newStart = run.newStart + start, count = count } ]
-
-        fold start hidden =
-            if hidden <= 0 then
-                []
-
-            else
-                let
-                    key =
-                        "f" ++ String.fromInt (run.oldStart + start + 1)
-                in
-                [ FoldBlock
-                    { key = key
-                    , oldStart = run.oldStart + start
-                    , newStart = run.newStart + start
-                    , hidden = hidden
-                    , revealed = clamp 0 hidden (Dict.get key folds |> Maybe.withDefault 0)
-                    }
-                ]
-    in
-    if hasBefore && hasAfter then
-        if run.count - 2 * around <= 1 then
-            contextBlock 0 run.count
-
-        else
-            contextBlock 0 around ++ fold around (run.count - 2 * around) ++ contextBlock (run.count - around) around
-
-    else if hasBefore then
-        -- after the last change that is drawn: the run is folded only when it is
-        -- the end of the text; otherwise more changes follow that are not drawn
-        if atEnd then
-            if run.count - around <= 1 then
-                contextBlock 0 run.count
-
-            else
-                contextBlock 0 around ++ fold around (run.count - around)
-
-        else
-            contextBlock 0 (min around run.count)
-
-    else if hasAfter then
-        if run.count - around <= 1 then
-            contextBlock 0 run.count
-
-        else
-            fold 0 (run.count - around) ++ contextBlock (run.count - around) around
-
-    else
-        []
-
-
-viewBlock : Ctx msg -> Bool -> Lines.Compared -> Block -> ( String, Html msg )
-viewBlock ctx split compared block =
-    case block of
-        ContextBlock run ->
-            ( "context-" ++ String.fromInt run.oldStart
-            , Html.tbody [ Internal.cls [ "klar-diff__context" ] ] (contextRows ctx split compared Nothing run.oldStart run.newStart 0 run.count)
-            )
-
-        FoldBlock fold ->
-            ( "fold-" ++ fold.key, viewFold ctx split compared fold )
-
-        HunkBlock hunk ->
-            let
-                (State state) =
-                    ctx.state
-
-                isCurrent =
-                    ctx.current == Just hunk.index
-
-                key =
-                    hunkRowsKey hunk
-
-                -- a hunk of thousands of lines is cut, and says so
-                allowed =
-                    if ctx.interactive then
-                        revealedBefore key state.folds
-
-                    else
-                        rowStep
-
-                total =
-                    if split then
-                        max (List.length hunk.removed) (List.length hunk.added)
-
-                    else
-                        List.length hunk.removed + List.length hunk.added
-            in
-            ( "hunk-" ++ String.fromInt hunk.index
-            , Html.tbody
-                [ Internal.cls
-                    [ "klar-diff__hunk"
-                    , if isCurrent then
-                        "klar-diff__hunk--current"
-
-                      else
-                        ""
-                    ]
-                ]
-                ((if split then
-                    splitHunkRows ctx key allowed hunk
-
-                  else
-                    unifiedHunkRows ctx key allowed hunk
-                 )
-                    ++ (if total > allowed then
-                            [ viewMoreRows ctx split key allowed total ]
-
-                        else
-                            []
-                       )
-                )
-            )
-
-
-{-| The key of the rows of a hunk that are shown, in the state of the viewer: where the
-hunk starts, so that it is remembered for the same diff and forgotten for another.
--}
-hunkRowsKey : Lines.Hunk -> String
-hunkRowsKey hunk =
-    "h" ++ String.fromInt (hunk.oldStart + 1) ++ "/" ++ String.fromInt (hunk.newStart + 1)
-
-
-{-| The row that tells that the rest of a hunk is not drawn, with the button that draws
-more of it (a static view cannot).
--}
-viewMoreRows : Ctx msg -> Bool -> String -> Int -> Int -> Html msg
-viewMoreRows ctx split key shown total =
-    let
-        t =
-            ctx.t
-
-        left =
-            total - shown
-
-        step =
-            min left rowStep
-    in
-    Html.tr [ Internal.cls [ "klar-diff__fold-row" ] ]
-        [ Html.td [ Internal.cls [ "klar-diff__fold-cell", "klar-diff__fold-cell--more" ], Attr.colspan (columnCount split) ]
-            (Html.span [ Internal.cls [ "klar-diff__fold-note", "klar-tabular" ] ] [ Html.text (t.changedLinesShown shown total) ]
-                :: (case ctx.toMsg of
-                        Just toMsg ->
-                            [ Html.button
-                                [ Internal.cls [ "klar-diff__fold-button" ]
-                                , Attr.type_ "button"
-                                , Events.onClick (toMsg (Reveal key (shown + step)))
-                                ]
-                                [ Html.text (t.showMoreChanged step left) ]
-                            ]
-
-                        Nothing ->
-                            []
-                   )
-            )
-        ]
-
-
-columnCount : Bool -> Int
-columnCount split =
-    if split then
-        6
-
-    else
-        4
-
-
-{-| The rows of unchanged lines `from` to `from + count` of a run that starts at the
-given lines.
--}
-contextRows : Ctx msg -> Bool -> Lines.Compared -> Maybe String -> Int -> Int -> Int -> Int -> List (Html msg)
-contextRows ctx split compared opened oldStart newStart from count =
-    List.range from (from + count - 1)
-        |> List.map
-            (\offset ->
-                let
-                    newIndex =
-                        newStart + offset
-
-                    oldNumber =
-                        oldStart + offset + 1
-
-                    newNumber =
-                        newIndex + 1
-
-                    text =
-                        Array.get newIndex compared.new |> Maybe.withDefault ""
-
-                    missing =
-                        compared.newMissingNewline && newNumber == Array.length compared.new
-                in
-                if split then
-                    let
-                        -- with ignoreWhitespace or ignoreCase an unchanged line can still be
-                        -- written differently: the old column shows the old text
-                        oldText =
-                            Array.get (oldNumber - 1) compared.old |> Maybe.withDefault text
-
-                        oldMissing =
-                            compared.oldMissingNewline && oldNumber == Array.length compared.old
-                    in
-                    Html.tr (Internal.cls [ "klar-diff__row" ] :: openedRowAttributes ctx opened offset)
-                        (sideCells ctx ContextRow (Just oldNumber) [ { text = oldText, changed = False } ] oldMissing Nothing False
-                            ++ sideCells ctx ContextRow (Just newNumber) [ { text = text, changed = False } ] missing Nothing (oldText == text && oldMissing == missing)
-                        )
-
-                else
-                    Html.tr (Internal.cls [ "klar-diff__row" ] :: openedRowAttributes ctx opened offset)
-                        [ numberCell [] ContextRow (Just oldNumber)
-                        , numberCell [] ContextRow (Just newNumber)
-                        , markCell [] ctx ContextRow Nothing
-                        , codeCell [] ctx ContextRow [ { text = text, changed = False } ] missing
-                        ]
-            )
-
-
-{-| The id that the focus goes to when a run of lines or a hunk is opened further: the
-row where the next rows begin, and only such a row, has one.
--}
-openedRowAttributes : Ctx msg -> Maybe String -> Int -> List (Html.Attribute msg)
-openedRowAttributes ctx opened index =
-    case opened of
-        Just key ->
-            if ctx.interactive && index > 0 && modBy rowStep index == 0 then
-                let
-                    (State state) =
-                        ctx.state
-                in
-                [ Attr.id (rowDomId state.id key index), Attr.tabindex -1 ]
-
-            else
-                []
-
-        Nothing ->
-            []
-
-
-viewFold : Ctx msg -> Bool -> Lines.Compared -> { key : String, oldStart : Int, newStart : Int, hidden : Int, revealed : Int } -> Html msg
-viewFold ctx split compared fold =
-    let
-        t =
-            ctx.t
-
-        (State state) =
-            ctx.state
-
-        span =
-            columnCount split
-
-        domId =
-            foldDomId state.id fold.key
-
-        foldRow content =
-            Html.tr [ Internal.cls [ "klar-diff__fold-row" ] ]
-                [ Html.td [ Internal.cls [ "klar-diff__fold-cell" ], Attr.colspan span ] [ content ] ]
-
-        label count =
-            Html.span [ Internal.cls [ "klar-diff__fold-label" ] ]
-                [ Html.span [ Internal.cls [ "klar-diff__fold-icon" ], ariaHidden ] [ Icon.sized Icon.ExtraSmall Icon.chevronRight ]
-                , Html.text (t.unchangedLines count)
-                ]
-
-        toggle expanded message text =
-            case ctx.toMsg of
-                Just toMsg ->
-                    Html.button
-                        [ Internal.cls [ "klar-diff__fold-button" ]
-                        , Attr.type_ "button"
-                        , Attr.id domId
-                        , Attr.attribute "aria-expanded"
-                            (if expanded then
-                                "true"
-
-                             else
-                                "false"
-                            )
-                        , Events.onClick (toMsg message)
-                        ]
-                        [ text ]
-
-                Nothing ->
-                    Html.span [ Internal.cls [ "klar-diff__fold-button", "klar-diff__fold-button--static" ] ] [ text ]
-    in
-    if fold.revealed == 0 then
-        Html.tbody [ Internal.cls [ "klar-diff__fold" ] ]
-            [ foldRow (toggle False (Reveal fold.key (min fold.hidden rowStep)) (label fold.hidden)) ]
-
-    else
-        let
-            left =
-                fold.hidden - fold.revealed
-        in
-        Html.tbody [ Internal.cls [ "klar-diff__fold", "klar-diff__fold--open" ] ]
-            (foldRow
-                (toggle True
-                    (Hide fold.key)
-                    (Html.span [ Internal.cls [ "klar-diff__fold-label" ] ]
-                        [ Html.span [ Internal.cls [ "klar-diff__fold-icon" ], ariaHidden ] [ Icon.sized Icon.ExtraSmall Icon.chevronDown ]
-                        , Html.text (t.hideUnchanged fold.hidden)
-                        ]
-                    )
-                )
-                :: contextRows ctx split compared (Just fold.key) fold.oldStart fold.newStart 0 fold.revealed
-                ++ (if left > 0 then
-                        [ foldRow
-                            (case ctx.toMsg of
-                                Just toMsg ->
-                                    Html.button
-                                        [ Internal.cls [ "klar-diff__fold-button" ]
-                                        , Attr.type_ "button"
-                                        , Events.onClick (toMsg (Reveal fold.key (fold.revealed + min left rowStep)))
-                                        ]
-                                        [ Html.text (t.showMoreUnchanged (min left rowStep) left) ]
-
-                                Nothing ->
-                                    Html.text ""
-                            )
-                        ]
-
-                    else
-                        []
-                   )
-            )
-
-
-
--- ROWS
-
-
-{-| The class that colors a cell by the kind of line it belongs to.
--}
-kindClass : RowKind -> String
-kindClass kind =
-    case kind of
-        ContextRow ->
-            "klar-diff__cell--context"
-
-        AddedRow ->
-            "klar-diff__cell--added"
-
-        RemovedRow ->
-            "klar-diff__cell--removed"
-
-
-numberCell : List (Html.Attribute msg) -> RowKind -> Maybe Int -> Html msg
-numberCell extra kind number =
-    Html.td
-        (Internal.cls [ "klar-diff__num", "klar-tabular", kindClass kind ] :: extra)
-        [ Html.text (number |> Maybe.map String.fromInt |> Maybe.withDefault "") ]
-
-
-{-| The cell that says what kind of change the row is, in a sign for the eye and in
-words for a screen reader. The first row of a change is where the focus goes when
-the user steps to the change, so it has an id and says "Change 3 of 12".
--}
-markCell : List (Html.Attribute msg) -> Ctx msg -> RowKind -> Maybe ( String, String ) -> Html msg
-markCell extra ctx kind focus =
-    let
-        t =
-            ctx.t
-
-        ( sign, word ) =
-            case kind of
-                ContextRow ->
-                    ( "", "" )
-
-                AddedRow ->
-                    ( "+", t.addedWord )
-
-                RemovedRow ->
-                    ( "−", t.removedWord )
-    in
-    Html.td
-        (Internal.cls [ "klar-diff__mark", kindClass kind ]
-            :: (case focus of
-                    Just ( domId, _ ) ->
-                        [ Attr.id domId, Attr.tabindex -1 ]
-
-                    Nothing ->
-                        []
-               )
-            ++ extra
-        )
-        [ case focus of
-            Just ( _, announcement ) ->
-                Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (announcement ++ ": ") ]
-
-            Nothing ->
-                Html.text ""
-        , Html.span [ ariaHidden ] [ Html.text sign ]
-        , if word == "" then
-            Html.text ""
-
-          else
-            Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text word ]
-        ]
-
-
-codeCell : List (Html.Attribute msg) -> Ctx msg -> RowKind -> List Part -> Bool -> Html msg
-codeCell extra ctx kind parts missingNewline =
-    Html.td
-        (Internal.cls [ "klar-diff__code", kindClass kind ] :: extra)
-        [ Html.span [ Internal.cls [ "klar-diff__text" ] ] (viewParts kind parts)
-        , if missingNewline then
-            Html.span [ Internal.cls [ "klar-diff__noeol" ] ] [ Html.text ctx.t.missingNewline ]
-
-          else
-            Html.text ""
-        ]
-
-
-{-| The side of a row that has no line: three empty cells. They stay in the table for
-screen readers, so every row has the six columns of the heading.
--}
-fillerCells : List (Html msg)
-fillerCells =
-    List.repeat 3 (Html.td [ Internal.cls [ "klar-diff__filler" ] ] [])
-
-
-{-| The text of a line: what changed inside it is an `ins` or a `del`, and the white
-space at the end of a changed line is marked, because nobody can see it otherwise.
--}
-viewParts : RowKind -> List Part -> List (Html msg)
-viewParts kind parts =
-    viewPartsWith kind (kind /= ContextRow) parts
-
-
-viewPartsWith : RowKind -> Bool -> List Part -> List (Html msg)
-viewPartsWith kind markTrailing parts =
-    let
-        ( body, trailing ) =
-            if markTrailing then
-                splitTrailing parts
-
-            else
-                ( parts, "" )
-
-        piece part =
-            if part.text == "" then
-                Html.text ""
-
-            else if part.changed then
-                case kind of
-                    AddedRow ->
-                        Html.ins [ Internal.cls [ "klar-diff__ins" ] ] [ Html.text part.text ]
-
-                    RemovedRow ->
-                        Html.del [ Internal.cls [ "klar-diff__del" ] ] [ Html.text part.text ]
-
-                    ContextRow ->
-                        Html.text part.text
-
-            else
-                Html.text part.text
-    in
-    List.map piece body
-        ++ (if trailing == "" then
-                []
-
-            else
-                [ Html.span [ Internal.cls [ "klar-diff__trailing" ] ] [ Html.text trailing ] ]
-           )
-
-
-splitTrailing : List Part -> ( List Part, String )
-splitTrailing parts =
-    case List.reverse parts of
-        [] ->
-            ( [], "" )
-
-        last :: before ->
-            let
-                trimmed =
-                    String.trimRight last.text
-            in
-            ( List.reverse ({ last | text = trimmed } :: before)
-            , String.dropLeft (String.length trimmed) last.text
-            )
-
-
-{-| The id of the first row of a change and what it says, when the viewer can be
-steered; a static view has neither.
--}
-focusTarget : Ctx msg -> Int -> Maybe ( String, String )
-focusTarget ctx index =
-    let
-        (State state) =
-            ctx.state
-    in
-    if ctx.interactive then
-        Just ( changeDomId state.id index, ctx.t.changeOf (index + 1) ctx.changeCount )
-
-    else
-        Nothing
-
-
-unifiedHunkRows : Ctx msg -> String -> Int -> Lines.Hunk -> List (Html msg)
-unifiedHunkRows ctx key allowed hunk =
-    let
-        target =
-            focusTarget ctx hunk.index
-
-        row index kind oldNumber newNumber line focus =
-            Html.tr (Internal.cls [ "klar-diff__row" ] :: openedRowAttributes ctx (Just key) index)
-                [ numberCell [] kind oldNumber
-                , numberCell [] kind newNumber
-                , markCell [] ctx kind focus
-                , codeCell [] ctx kind line.parts line.missingNewline
-                ]
-
-        removed =
-            List.take allowed hunk.removed
-
-        added =
-            List.take (allowed - List.length removed) hunk.added
-    in
-    List.indexedMap
-        (\i line ->
-            row i
-                RemovedRow
-                (Just line.number)
-                Nothing
-                line
-                (if i == 0 then
-                    target
-
-                 else
-                    Nothing
-                )
-        )
-        removed
-        ++ List.indexedMap
-            (\i line ->
-                row (List.length removed + i)
-                    AddedRow
-                    Nothing
-                    (Just line.number)
-                    line
-                    (if i == 0 && List.isEmpty removed then
-                        target
-
-                     else
-                        Nothing
-                    )
-            )
-            added
-
-
-splitHunkRows : Ctx msg -> String -> Int -> Lines.Hunk -> List (Html msg)
-splitHunkRows ctx key allowed hunk =
-    let
-        target =
-            focusTarget ctx hunk.index
-
-        removed =
-            Array.fromList (List.take allowed hunk.removed)
-
-        added =
-            Array.fromList (List.take allowed hunk.added)
-
-        count =
-            max (Array.length removed) (Array.length added)
-
-        side kind line focus =
-            case line of
-                Just found ->
-                    sideCells ctx kind (Just found.number) found.parts found.missingNewline focus False
-
-                Nothing ->
-                    fillerCells
-    in
-    List.range 0 (count - 1)
-        |> List.map
-            (\j ->
-                let
-                    left =
-                        Array.get j removed
-
-                    right =
-                        Array.get j added
-
-                    leftFocus =
-                        if j == 0 && left /= Nothing then
-                            target
-
-                        else
-                            Nothing
-
-                    rightFocus =
-                        if j == 0 && left == Nothing then
-                            target
-
-                        else
-                            Nothing
-                in
-                Html.tr (Internal.cls [ "klar-diff__row" ] :: openedRowAttributes ctx (Just key) j)
-                    (side RemovedRow left leftFocus ++ side AddedRow right rightFocus)
-            )
-
-
-{-| The three cells of one side of a row in the side-by-side layout. When the
-other side has the same text (an unchanged line) this side is hidden from screen
-readers, so the line is read once.
--}
-sideCells : Ctx msg -> RowKind -> Maybe Int -> List Part -> Bool -> Maybe ( String, String ) -> Bool -> List (Html msg)
-sideCells ctx kind number parts missingNewline focus duplicate =
-    if duplicate then
-        -- the same text as the other side: a screen reader hears it once, and the cells
-        -- stay in the table so that every row has the columns of the heading
-        [ numberCell [] kind number
-        , markCell [] ctx kind focus
-        , Html.td [ Internal.cls [ "klar-diff__code", kindClass kind ] ]
-            [ Html.span [ Internal.cls [ "klar-diff__text" ], ariaHidden ] (viewParts kind parts)
-            , if missingNewline then
-                Html.span [ Internal.cls [ "klar-diff__noeol" ], ariaHidden ] [ Html.text ctx.t.missingNewline ]
-
-              else
-                Html.text ""
-            ]
-        ]
-
-    else
-        [ numberCell [] kind number
-        , markCell [] ctx kind focus
-        , codeCell [] ctx kind parts missingNewline
-        ]
-
-
-
--- JSON AND FIELDS
-
-
-viewEntries : Ctx msg -> String -> Source -> List Entry -> Html msg
-viewEntries ctx label source entries =
-    let
-        limit =
-            visibleChanges ctx
-
-        numbered =
-            numberChanges entries
-
-        shown =
-            List.filter
-                (\( index, entry ) ->
-                    case index of
-                        Just i ->
-                            i < limit
-
-                        Nothing ->
-                            ctx.config.unchangedFields && entry.kind == Unchanged
-                )
-                numbered
-
-        scrolls =
-            ctx.interactive && ctx.config.maxHeight /= Nothing
-    in
-    scrollArea ctx
-        label
-        scrolls
-        [ Keyed.ul
-            [ Internal.cls
-                [ "klar-diff__entries"
-                , case source of
-                    FromJson ->
-                        "klar-diff__entries--json"
-
-                    FromFields ->
-                        "klar-diff__entries--fields"
-                ]
-            ]
-            (List.map (\( index, entry ) -> ( entry.key, viewEntry ctx source index entry )) shown)
-        ]
-
-
-{-| The changed entries get their number among the changes, from 0; an entry that
-did not change has none.
--}
-numberChanges : List Entry -> List ( Maybe Int, Entry )
-numberChanges entries =
-    List.foldl
-        (\entry ( next, built ) ->
-            case entry.kind of
-                Unchanged ->
-                    ( next, ( Nothing, entry ) :: built )
-
-                _ ->
-                    ( next + 1, ( Just next, entry ) :: built )
-        )
-        ( 0, [] )
-        entries
-        |> Tuple.second
-        |> List.reverse
-
-
-viewEntry : Ctx msg -> Source -> Maybe Int -> Entry -> Html msg
-viewEntry ctx source index entry =
-    let
-        t =
-            ctx.t
-
-        (State state) =
-            ctx.state
-
-        srOnly text =
-            Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text text ]
-
-        value side shown =
-            case shown of
-                Just found ->
-                    viewShown ctx side found
-
-                Nothing ->
-                    Html.text ""
-
-        ( sign, kindName, body ) =
-            case entry.kind of
-                Added ->
-                    ( "+", "added", [ srOnly (t.addedWord ++ ": "), value (Just AddedRow) entry.after ] )
-
-                Removed ->
-                    ( "−", "removed", [ srOnly (t.removedWord ++ ": "), value (Just RemovedRow) entry.before ] )
-
-                Changed ->
-                    ( "~"
-                    , "changed"
-                    , [ srOnly (t.changedFrom ++ " ")
-                      , value (Just RemovedRow) entry.before
-                      , Html.span [ Internal.cls [ "klar-diff__arrow" ], ariaHidden ] [ Html.text "→" ]
-                      , srOnly (" " ++ t.changedTo ++ " ")
-                      , value (Just AddedRow) entry.after
-                      ]
-                    )
-
-                Unchanged ->
-                    ( "", "unchanged", [ srOnly (t.unchangedWord ++ ": "), value Nothing entry.after ] )
-
-        current =
-            index /= Nothing && index == ctx.current
-
-        focusAttributes =
-            case ( index, ctx.interactive ) of
-                ( Just i, True ) ->
-                    [ Attr.id (changeDomId state.id i), Attr.tabindex -1 ]
-
-                _ ->
-                    []
-    in
-    Html.li
-        (Internal.cls
-            [ "klar-diff__entry"
-            , "klar-diff__entry--" ++ kindName
-            , if current then
-                "klar-diff__entry--current"
-
-              else
-                ""
-            ]
-            :: focusAttributes
-        )
-        [ case ( index, ctx.interactive ) of
-            ( Just i, True ) ->
-                srOnly (t.changeOf (i + 1) ctx.changeCount ++ ": ")
-
-            _ ->
-                Html.text ""
-        , Html.span [ Internal.cls [ "klar-diff__entry-mark" ], ariaHidden ] [ Html.text sign ]
-        , Html.span
-            [ Internal.cls
-                [ "klar-diff__entry-label"
-                , case source of
-                    FromJson ->
-                        "klar-diff__entry-label--path"
-
-                    FromFields ->
-                        ""
-                ]
-            ]
-            [ Html.text entry.label ]
-        , srOnly ": "
-        , Html.span [ Internal.cls [ "klar-diff__entry-values" ] ] body
-        ]
-
-
-{-| A value of an entry. A value that was added is an `ins` and one that was
-removed a `del`; in a changed entry the parts that changed inside the value are.
--}
-viewShown : Ctx msg -> Maybe RowKind -> Shown -> Html msg
-viewShown ctx side shown =
-    case shown of
-        Text { parts, truncated } ->
-            let
-                whole =
-                    String.concat (List.map .text parts)
-
-                wrap content =
-                    case side of
-                        Just AddedRow ->
-                            if List.any .changed parts then
-                                content
-
-                            else
-                                [ Html.ins [ Internal.cls [ "klar-diff__ins", "klar-diff__ins--whole" ] ] content ]
-
-                        Just RemovedRow ->
-                            if List.any .changed parts then
-                                content
-
-                            else
-                                [ Html.del [ Internal.cls [ "klar-diff__del", "klar-diff__del--whole" ] ] content ]
-
-                        _ ->
-                            content
-            in
-            if whole == "" then
-                Html.span [ Internal.cls [ "klar-diff__value", "klar-diff__value--empty" ] ] [ Html.text ctx.t.emptyValue ]
-
-            else
-                Html.span [ Internal.cls [ "klar-diff__value" ] ]
-                    (wrap (viewPartsWith (Maybe.withDefault ContextRow side) False parts)
-                        ++ (if truncated then
-                                [ Html.span [ Internal.cls [ "klar-diff__cut" ] ]
-                                    [ Html.span [ ariaHidden ] [ Html.text "… " ]
-                                    , Html.text ("(" ++ ctx.t.shortened ++ ")")
-                                    ]
-                                ]
-
-                            else
-                                []
-                           )
-                    )
-
-        NotJson ->
-            Html.span [ Internal.cls [ "klar-diff__value", "klar-diff__value--note" ] ] [ Html.text ctx.t.notJson ]
-
-        TooDeep ->
-            Html.span [ Internal.cls [ "klar-diff__value", "klar-diff__value--note" ] ] [ Html.text ctx.t.tooDeep ]
-
-
-
--- MORE CHANGES
-
-
-viewFooter : Ctx msg -> Html msg
-viewFooter ctx =
-    case ctx.toMsg of
-        Nothing ->
-            -- a static view cannot show more: it says how many changes it left out
-            if visibleChanges ctx < ctx.changeCount then
-                Html.div [ Internal.cls [ "klar-diff__footer" ] ]
-                    [ Html.span [ Internal.cls [ "klar-diff__footer-text", "klar-tabular" ] ]
-                        [ Html.text (ctx.t.showing (visibleChanges ctx) ctx.changeCount) ]
-                    ]
-
-            else
-                Html.text ""
-
-        Just toMsg ->
-            let
-                visible =
-                    visibleChanges ctx
-
-                total =
-                    ctx.changeCount
-
-                t =
-                    ctx.t
-
-                step =
-                    min (total - visible) ctx.config.maxChanges
-            in
-            if visible >= total then
-                Html.text ""
-
-            else
-                Html.div [ Internal.cls [ "klar-diff__footer" ] ]
-                    [ Html.span [ Internal.cls [ "klar-diff__footer-text", "klar-tabular" ] ] [ Html.text (t.showing visible total) ]
-                    , Button.view
-                        [ Button.small
-                        , Button.ghost
-                        , Button.onClick (toMsg (ShowMore (visible + step) visible (keyAt ctx visible)))
-                        ]
-                        (t.showMore step)
-                    , if total - visible <= 1000 && total - visible > step then
-                        Button.view
-                            [ Button.small
-                            , Button.ghost
-                            , Button.onClick (toMsg (ShowMore total visible (keyAt ctx visible)))
-                            ]
-                            (t.showAll total)
-
-                      else
-                        Html.text ""
-                    ]
