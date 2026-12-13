@@ -26,7 +26,11 @@ css =
   min-width: 0;
 }
 
-/* Heat map: a grid of cells; seven steps of the first chart color over the surface. */
+/* Heat map: a grid of cells; seven steps of the first chart color. The first five are mixed
+   into the surface and carry --klar-text; the last two are the chart color itself and the
+   chart color darkened with the text color (lighter in a dark mode), and carry --klar-on-primary.
+   A text color that works on every mix between the two does not exist, so there is a jump
+   between the fifth and sixth step. scripts/chart-contrast.mjs checks 4.5:1 in every theme and mode. */
 .klar-chart__cells {
   position: absolute;
   inset: 0;
@@ -63,13 +67,13 @@ css =
   white-space: nowrap;
 }
 
-.klar-chart-h0 { background: color-mix(in srgb, var(--klar-chart-1) 8%, var(--klar-surface)); color: var(--klar-text); }
-.klar-chart-h1 { background: color-mix(in srgb, var(--klar-chart-1) 20%, var(--klar-surface)); color: var(--klar-text); }
-.klar-chart-h2 { background: color-mix(in srgb, var(--klar-chart-1) 34%, var(--klar-surface)); color: var(--klar-text); }
-.klar-chart-h3 { background: color-mix(in srgb, var(--klar-chart-1) 50%, var(--klar-surface)); color: var(--klar-text); }
-.klar-chart-h4 { background: color-mix(in srgb, var(--klar-chart-1) 66%, var(--klar-surface)); color: var(--klar-text); }
-.klar-chart-h5 { background: color-mix(in srgb, var(--klar-chart-1) 82%, var(--klar-surface)); color: var(--klar-text); }
-.klar-chart-h6 { background: color-mix(in srgb, var(--klar-chart-1) 100%, var(--klar-surface)); color: var(--klar-on-accent); }
+.klar-chart-h0 { background: color-mix(in srgb, var(--klar-chart-1) 6%, var(--klar-surface)); color: var(--klar-text); }
+.klar-chart-h1 { background: color-mix(in srgb, var(--klar-chart-1) 14%, var(--klar-surface)); color: var(--klar-text); }
+.klar-chart-h2 { background: color-mix(in srgb, var(--klar-chart-1) 23%, var(--klar-surface)); color: var(--klar-text); }
+.klar-chart-h3 { background: color-mix(in srgb, var(--klar-chart-1) 32%, var(--klar-surface)); color: var(--klar-text); }
+.klar-chart-h4 { background: color-mix(in srgb, var(--klar-chart-1) 40%, var(--klar-surface)); color: var(--klar-text); }
+.klar-chart-h5 { background: color-mix(in srgb, var(--klar-chart-1) 100%, var(--klar-surface)); color: var(--klar-on-primary); }
+.klar-chart-h6 { background: color-mix(in srgb, var(--klar-chart-1) 75%, var(--klar-text)); color: var(--klar-on-primary); }
 
 .klar-chart__cell--gap {
   background: repeating-linear-gradient(
@@ -101,8 +105,8 @@ css =
   border-radius: var(--klar-radius-sm);
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--klar-chart-1) 8%, var(--klar-surface)),
-    var(--klar-chart-1)
+    color-mix(in srgb, var(--klar-chart-1) 6%, var(--klar-surface)),
+    color-mix(in srgb, var(--klar-chart-1) 75%, var(--klar-text))
   );
 }
 
