@@ -109,6 +109,7 @@ import Klar.Field.Config as FieldConfig
 import Klar.Format as Format
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
+import Klar.Internal.RequiredWord as RequiredWord
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
 
@@ -229,9 +230,10 @@ errorMaybe maybe =
     updateField (Field.setError maybe)
 
 
-{-| Marks the slider as required with a `*` after the label. It is a visual mark
-and checks nothing: ARIA has no required state for a slider, so a screen reader
-does not hear it. Say so in the `hint` too.
+{-| Marks the slider as required with a `*` after the label. It checks nothing.
+ARIA has no required state for a slider, so the label also carries a hidden
+" (required)" (" (må fylles ut)" with `settings` in Norwegian) that a screen
+reader reads as part of the slider's name.
 -}
 required : Attribute msg
 required =
@@ -618,6 +620,7 @@ viewHead config field labelFor valueText =
             [ Html.text text
             , Internal.viewIf (FieldConfig.isRequired field)
                 (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
+            , Internal.viewIf (FieldConfig.isRequired field) (RequiredWord.hidden config.locale)
             , case ( FieldConfig.isRequired field, FieldConfig.optionalText field ) of
                 ( False, Just optional ) ->
                     Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]

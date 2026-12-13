@@ -619,8 +619,10 @@ stickyActions children =
 marked with \*" ("Felt som må fylles ut, er merket med \*" in Norwegian), with
 the same red `*` as the labels. Put it at the top of a form whose fields use
 `required`, so the mark is not a symbol people must guess. Screen readers skip
-it: they already hear "required" on each field, where the `*` is hidden from
-them. Reads `settings`.
+it: they already hear "required" on each field (a hidden word in the label of a
+checkbox group, toggle group and slider), where the `*` is hidden from them.
+It accepts all the form attributes but reads only `settings` (the language);
+the others are ignored.
 
     FormLayout.view [ FormLayout.id "customer", FormLayout.onSubmit Save ]
         [ FormLayout.requiredNote [ FormLayout.settings model.settings ]

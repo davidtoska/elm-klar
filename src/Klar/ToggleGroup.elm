@@ -1,7 +1,7 @@
 module Klar.ToggleGroup exposing
     ( single, multiple
     , Option, option, iconOption, withIcon, disabledOption
-    , Attribute, label, labelHidden, hint, error, errorMaybe, required, optionalText, id, size, fullWidth, disabled
+    , Attribute, label, labelHidden, hint, error, errorMaybe, required, optionalText, id, size, fullWidth, disabled, settings
     )
 
 {-| A row of toggle buttons for choices that can be on or off: "Bold / Italic /
@@ -62,8 +62,9 @@ Give every group a `label`: it names the group for screen readers and is shown
 above it unless `labelHidden`, with the marks of `required` and `optionalText`,
 as on the other fields of a form. An option with only an icon (`iconOption`)
 needs its text just as much: the text is the accessible name and the tooltip, so
-it cannot be forgotten. The group has no text of its own, so there is no
-`locale`; `hint` and `error` come from your application. It takes the look of a
+it cannot be forgotten. The only text of its own is the hidden "(required)" of a
+`required` group, in the language of `settings`; `hint` and `error` come from
+your application. It takes the look of a
 [Klar.ButtonGroup](Klar-ButtonGroup).
 
 
@@ -79,7 +80,7 @@ it cannot be forgotten. The group has no text of its own, so there is no
 
 # Attributes
 
-@docs Attribute, label, labelHidden, hint, error, errorMaybe, required, optionalText, id, size, fullWidth, disabled
+@docs Attribute, label, labelHidden, hint, error, errorMaybe, required, optionalText, id, size, fullWidth, disabled, settings
 
 -}
 
@@ -93,6 +94,9 @@ import Klar.Field.Config as FieldConfig
 import Klar.Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
+import Klar.Internal.RequiredWord as RequiredWord
+import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme exposing (Size(..))
 import Klar.ToggleGroup.Ids as Ids
 import Klar.ToggleGroup.Selection as Selection
@@ -184,6 +188,7 @@ type alias Config =
     , size : Size
     , fullWidth : Bool
     , disabled : Bool
+    , locale : Locale
     }
 
 
@@ -194,6 +199,7 @@ configure attributes =
         , size = Medium
         , fullWidth = False
         , disabled = False
+        , locale = Locale.default
         }
         attributes
 
@@ -272,13 +278,23 @@ errorMaybe maybe =
     updateField (Field.setError maybe)
 
 
-{-| Marks the group as required with a `*` after the label. It is a visual mark
-and checks nothing: ARIA has no required state for a group of buttons, so tell
-screen reader users in the `hint` too ("Choose at least one day").
+{-| Marks the group as required with a `*` after the label. It checks nothing.
+ARIA has no required state for a group of buttons, so the label also carries a
+hidden " (required)" (" (må fylles ut)" with `settings` in Norwegian) that a
+screen reader reads as part of the group's name.
 -}
 required : Attribute msg
 required =
     updateField (Field.setRequired True)
+
+
+{-| The settings of the application (`Klar.Settings`): the language of the
+hidden "(required)" that a `required` group says to screen readers. English by
+default.
+-}
+settings : Settings -> Attribute msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 {-| Text shown after the label of a group that is not required, such as
@@ -399,6 +415,7 @@ render attributes isOn messageFor options =
                     [ Html.text labelText
                     , Internal.viewIf (FieldConfig.isRequired field)
                         (Html.span [ Internal.cls [ "klar-field__required" ], Attr.attribute "aria-hidden" "true" ] [ Html.text "*" ])
+                    , Internal.viewIf (FieldConfig.isRequired field) (RequiredWord.hidden config.locale)
                     , case ( FieldConfig.isRequired field, FieldConfig.optionalText field ) of
                         ( False, Just optional ) ->
                             Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]

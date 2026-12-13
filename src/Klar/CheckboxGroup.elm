@@ -85,6 +85,7 @@ import Klar.Field as Field
 import Klar.Field.Config as FieldConfig
 import Klar.Internal as Internal
 import Klar.Internal.Choice as Choice
+import Klar.Internal.RequiredWord as RequiredWord
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme exposing (Size(..))
@@ -506,9 +507,7 @@ viewLegend locale field =
                 -- ARIA has no required state for a group, so the legend (the
                 -- group's name) says it in words the screen reader reads.
                 , Internal.viewIf (FieldConfig.isRequired field)
-                    (Html.span [ Internal.cls [ "klar-sr-only" ] ]
-                        [ Html.text (Locale.pick locale { nb = " (må fylles ut)", en = " (required)" }) ]
-                    )
+                    (RequiredWord.hidden locale)
                 , case ( FieldConfig.isRequired field, FieldConfig.optionalText field ) of
                     ( False, Just optional ) ->
                         Html.span [ Internal.cls [ "klar-field__optional" ] ] [ Html.text optional ]
