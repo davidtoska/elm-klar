@@ -14,6 +14,13 @@ css =
    ========================================================================== */
 
 .klar-data-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--klar-space-1);
+  min-width: 0;
+}
+
+.klar-data-grid__table {
   display: grid;
   min-width: 0;
   overflow: auto;
@@ -97,7 +104,63 @@ css =
   outline-offset: -2px;
 }
 
+.klar-data-grid__cell--numeric {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+/* An invalid cell: an inset border and a mark, never colour alone; its problem is
+   read through aria-describedby and shown as a bubble while the cell has focus. */
+.klar-data-grid__cell--invalid {
+  position: relative;
+  overflow: visible;
+  box-shadow: inset 0 0 0 2px var(--klar-danger);
+}
+
+.klar-data-grid__cell--invalid::after {
+  content: "!";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: var(--klar-space-1);
+  color: var(--klar-danger);
+  font-weight: var(--klar-weight-bold);
+}
+
+.klar-data-grid__problem {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.klar-data-grid__cell--invalid:focus-within .klar-data-grid__problem {
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  z-index: var(--klar-z-sticky);
+  width: auto;
+  height: auto;
+  clip-path: none;
+  padding: var(--klar-space-1) var(--klar-space-2);
+  border-radius: var(--klar-radius);
+  background: var(--klar-danger);
+  color: var(--klar-surface);
+  font-size: var(--klar-text-sm);
+}
+
+.klar-data-grid__status {
+  min-height: 1lh;
+  color: var(--klar-text-secondary);
+  font-size: var(--klar-text-sm);
+}
+
 @media (forced-colors: active) {
+  .klar-data-grid__cell--invalid {
+    outline: 2px solid CanvasText;
+    outline-offset: -2px;
+  }
+
   .klar-data-grid__input {
     outline-color: Highlight;
   }

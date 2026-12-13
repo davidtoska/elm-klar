@@ -110,8 +110,9 @@ suite =
                 \_ ->
                     view start
                         |> Query.fromHtml
+                        |> Query.find [ S.attribute (Attr.attribute "role" "grid") ]
                         |> Query.has
-                            [ S.attribute (Attr.attribute "role" "grid")
+                            [ S.id "prices"
                             , S.attribute (Attr.attribute "aria-label" "Price list")
                             , S.attribute (Attr.attribute "aria-rowcount" "26")
                             , S.attribute (Attr.attribute "aria-colcount" "3")
@@ -296,7 +297,124 @@ suite =
                         |> Result.map (\state -> Grid.view identity (Grid.settings (Settings.withLocale Locale.nb Settings.default) :: attributes products) state |> Query.fromHtml |> Query.has [ S.text "(endret)" ])
                         |> Result.withDefault (Expect.fail "no edit")
             ]
+        , describe "number columns"
+            [ test "a number is shown as the language writes it, at the end of the cell" <|
+                \_ ->
+                    lineView Locale.en Grid.revertAll
+                        |> Query.fromHtml
+                        |> Query.find [ S.id (lineCell "l1" "price") ]
+                        |> Query.has [ S.text "1,234.5", S.class "klar-data-grid__cell--numeric" ]
+            , test "typed text is read in the language of settings" <|
+                \_ ->
+                    lineEdit Locale.nb "l1" "price" "2 000,25"
+                        |> Result.map (\state -> Grid.changes (lineAttributes Locale.nb) state |> List.map (\c -> c.after.price))
+                        |> Expect.equal (Ok [ Just 2000.25 ])
+            , test "text that is not a number is a problem, kept as typed, tied to the cell" <|
+                \_ ->
+                    lineEdit Locale.en "l1" "price" "abc"
+                        |> Result.map
+                            (\state ->
+                                Expect.all
+                                    [ \_ -> Grid.problems (lineAttributes Locale.en) state |> Expect.equal [ { id = "l1", column = "price", typed = "abc", problem = "Must be a number" } ]
+                                    , \_ -> Grid.canSave (lineAttributes Locale.en) state |> Expect.equal False
+                                    , \_ -> Grid.changes (lineAttributes Locale.en) state |> Expect.equal []
+                                    , \_ ->
+                                        lineHtml Locale.en state
+                                            |> Query.find [ S.id (lineCell "l1" "price") ]
+                                            |> Query.has [ S.text "abc", S.attribute (Attr.attribute "aria-invalid" "true"), S.attribute (Attr.attribute "aria-describedby" (lineCell "l1" "price" ++ "-problem")) ]
+                                    , \_ -> lineHtml Locale.en state |> Query.find [ S.id (lineCell "l1" "price" ++ "-problem") ] |> Query.has [ S.text "Must be a number" ]
+                                    ]
+                                    ()
+                            )
+                        |> Result.withDefault (Expect.fail "no edit")
+            , test "the unclear 10.000 is refused in Norwegian" <|
+                \_ ->
+                    lineEdit Locale.nb "l1" "price" "10.000"
+                        |> Result.map (\state -> Grid.problems (lineAttributes Locale.nb) state |> List.map (\p -> String.startsWith "Uklart skilletegn" p.problem))
+                        |> Expect.equal (Ok [ True ])
+            , test "whole, range and required give the texts of the form rules" <|
+                \_ ->
+                    Expect.all
+                        [ \_ -> lineEdit Locale.en "l1" "qty" "2.5" |> Result.map (problemTexts Locale.en) |> Expect.equal (Ok [ "Must be a whole number" ])
+                        , \_ -> lineEdit Locale.en "l1" "price" "-1" |> Result.map (problemTexts Locale.en) |> Expect.equal (Ok [ "Must be between 0 and 100,000" ])
+                        , \_ -> lineEdit Locale.en "l1" "price" "  " |> Result.map (problemTexts Locale.en) |> Expect.equal (Ok [ "Required" ])
+                        , \_ -> lineEdit Locale.nb "l1" "price" "" |> Result.map (problemTexts Locale.nb) |> Expect.equal (Ok [ "Må fylles ut" ])
+                        ]
+                        ()
+            , test "an empty optional number writes Nothing" <|
+                \_ ->
+                    lineEdit Locale.en "l1" "qty" ""
+                        |> Result.map (\state -> Grid.changes (lineAttributes Locale.en) state |> List.map (\c -> c.after.qty))
+                        |> Expect.equal (Ok [ Nothing ])
+            , test "the status line counts the cells that need attention, in both languages" <|
+                \_ ->
+                    Expect.all
+                        [ \_ -> lineView Locale.en Grid.revertAll |> Query.fromHtml |> Query.find [ S.attribute (Attr.attribute "role" "status") ] |> Query.hasNot [ S.text "attention" ]
+                        , \_ -> lineEdit Locale.en "l1" "price" "x" |> Result.map (lineHtml Locale.en >> Query.find [ S.attribute (Attr.attribute "role" "status") ] >> Query.has [ S.text "1 cell needs attention" ]) |> Result.withDefault (Expect.fail "no edit")
+                        , \_ -> lineEdit Locale.nb "l1" "price" "x" |> Result.map (lineHtml Locale.nb >> Query.find [ S.attribute (Attr.attribute "role" "status") ] >> Query.has [ S.text "1 celle må rettes" ]) |> Result.withDefault (Expect.fail "no edit")
+                        ]
+                        ()
+            ]
         ]
+
+
+type alias Line =
+    { id : String, price : Maybe Float, qty : Maybe Float }
+
+
+lines : List Line
+lines =
+    [ { id = "l1", price = Just 1234.5, qty = Just 2 }, { id = "l2", price = Just 10, qty = Nothing } ]
+
+
+lineAttributes : Locale.Locale -> List (Grid.Attribute String Line Grid.Msg)
+lineAttributes locale =
+    [ Grid.settings (Settings.withLocale locale Settings.default)
+    , Grid.rowId Ids.string .id
+    , Grid.rows lines
+    , Grid.columns
+        [ Grid.number "price" { header = "Price", get = .price, set = \v l -> { l | price = v } } |> Grid.required |> Grid.range 0 100000
+        , Grid.number "qty" { header = "Quantity", get = .qty, set = \v l -> { l | qty = v } } |> Grid.whole
+        ]
+    ]
+
+
+lineHtml : Locale.Locale -> Grid.State String -> Query.Single Grid.Msg
+lineHtml locale state =
+    Grid.view identity (lineAttributes locale) state |> Query.fromHtml
+
+
+lineView : Locale.Locale -> (Grid.State String -> Grid.State String) -> Html Grid.Msg
+lineView locale f =
+    Grid.view identity (lineAttributes locale) (f (Grid.init "lines"))
+
+
+lineCell : String -> String -> String
+lineCell row column =
+    Grid.cellDomId "lines" row column
+
+
+{-| Start editing a line cell with Enter, type, and press Enter.
+-}
+lineEdit : Locale.Locale -> String -> String -> String -> Result String (Grid.State String)
+lineEdit locale row column value =
+    let
+        apply domId event state =
+            lineHtml locale state
+                |> Query.find [ S.id domId ]
+                |> Event.simulate event
+                |> Event.toResult
+                |> Result.map (\msg -> Tuple.first (Grid.update msg state))
+    in
+    Ok (Grid.init "lines")
+        |> Result.andThen (apply (lineCell row column) (keyDown "Enter" False))
+        |> Result.andThen (apply (Grid.inputDomId "lines" row column) (Event.input value))
+        |> Result.andThen (apply (Grid.inputDomId "lines" row column) (keyDown "Enter" False))
+
+
+problemTexts : Locale.Locale -> Grid.State String -> List String
+problemTexts locale state =
+    Grid.problems (lineAttributes locale) state |> List.map .problem
 
 
 input : String -> String -> String

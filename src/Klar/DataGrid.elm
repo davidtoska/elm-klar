@@ -3,8 +3,10 @@ module Klar.DataGrid exposing
     , Change
     , Column
     , Msg
+    , Problem
     , State
     , ariaLabel
+    , canSave
     , cellDomId
     , changes
     , columns
@@ -12,7 +14,11 @@ module Klar.DataGrid exposing
     , focusedCell
     , init
     , inputDomId
+    , number
+    , problems
+    , range
     , readOnly
+    , required
     , revertAll
     , revertRow
     , rowId
@@ -21,6 +27,7 @@ module Klar.DataGrid exposing
     , text
     , update
     , view
+    , whole
     )
 
 {-| An editable grid of typed cells (design: `website/GRID.md`).
@@ -56,9 +63,11 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Keyed as Keyed
 import Json.Decode as Decode exposing (Decoder)
+import Klar.Format as Format
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
+import Klar.Internal.Number as Number
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
 
@@ -340,28 +349,58 @@ settings given =
 -- COLUMNS
 
 
-{-| A column: an id (unique in the grid), a header, how a cell shows its row and how
-a typed text is written back into a copy of the row.
+{-| A column: an id (unique in the grid), a header, how a cell shows its row, how a
+typed text is read and written back into a copy of the row, and its rules.
 -}
 type Column row
-    = Column
-        { id : String
-        , header : String
-        , get : row -> String
-        , set : String -> row -> row
-        , editable : Bool
-        }
+    = Column (ColumnData row)
+
+
+type alias ColumnData row =
+    { id : String
+    , header : String
+    , kind : Kind row
+    , editable : Bool
+    , required : Bool
+    , range : Maybe ( Float, Float )
+    , whole : Bool
+    }
+
+
+type Kind row
+    = TextKind { get : row -> String, set : String -> row -> row }
+    | NumberKind { get : row -> Maybe Float, set : Maybe Float -> row -> row }
+
+
+plain : String -> String -> Kind row -> Column row
+plain id header kind =
+    Column { id = id, header = header, kind = kind, editable = True, required = False, range = Nothing, whole = False }
 
 
 {-| A text column: what the cell shows (`get`) and how a typed text goes into a
-copy of the row (`set`). The text is kept exactly as typed.
+copy of the row (`set`). The text is kept and written exactly as typed.
 
     Grid.text "name" { header = "Product", get = .name, set = \value product -> { product | name = value } }
 
 -}
 text : String -> { header : String, get : row -> String, set : String -> row -> row } -> Column row
 text id spec =
-    Column { id = id, header = spec.header, get = spec.get, set = spec.set, editable = True }
+    plain id spec.header (TextKind { get = spec.get, set = spec.set })
+
+
+{-| A number column. The cell shows the number as the language writes it, and a
+typed text is read in that language (`1 234,5` in Norwegian, `1,234.5` in English;
+the unclear `10.000` is refused, as in every number field of Klar). An empty cell
+is `Nothing`. Add `required`, `range` or `whole`.
+
+    Grid.number "price" { header = "Price", get = .price, set = \value product -> { product | price = value } }
+        |> Grid.required
+        |> Grid.range 0 100000
+
+-}
+number : String -> { header : String, get : row -> Maybe Float, set : Maybe Float -> row -> row } -> Column row
+number id spec =
+    plain id spec.header (NumberKind { get = spec.get, set = spec.set })
 
 
 {-| A column that is shown but not edited (`aria-readonly`).
@@ -371,9 +410,150 @@ readOnly (Column c) =
     Column { c | editable = False }
 
 
+{-| An empty cell is a problem ("Required"), as `Form.Spec.required`.
+-}
+required : Column row -> Column row
+required (Column c) =
+    Column { c | required = True }
+
+
+{-| A number from `low` to `high`, both included, as `Form.Spec.range`. A number
+outside stays as typed, with the problem.
+-}
+range : Float -> Float -> Column row -> Column row
+range low high (Column c) =
+    Column { c | range = Just ( low, high ) }
+
+
+{-| A whole number: no decimals, as `Form.Spec.whole`.
+-}
+whole : Column row -> Column row
+whole (Column c) =
+    Column { c | whole = True }
+
+
 columnId : Column row -> String
 columnId (Column c) =
     c.id
+
+
+isNumeric : ColumnData row -> Bool
+isNumeric c =
+    case c.kind of
+        NumberKind _ ->
+            True
+
+        TextKind _ ->
+            False
+
+
+{-| The text of a cell from the row, as the language writes it.
+-}
+shownOf : Locale -> ColumnData row -> row -> String
+shownOf locale c row =
+    case c.kind of
+        TextKind k ->
+            k.get row
+
+        NumberKind k ->
+            case k.get row of
+                Just value ->
+                    formatNumber locale value
+
+                Nothing ->
+                    ""
+
+
+formatNumber : Locale -> Float -> String
+formatNumber locale value =
+    let
+        places =
+            case String.split "." (String.fromFloat value) of
+                [ _, fraction ] ->
+                    Basics.min 6 (String.length fraction)
+
+                _ ->
+                    0
+    in
+    Format.decimal locale places value
+
+
+{-| What a typed text means for the row: how to write it in, or the problem.
+-}
+verdict : Locale -> ColumnData row -> String -> Result String (row -> row)
+verdict locale c typed =
+    let
+        blank =
+            String.trim typed == ""
+
+        requiredText =
+            Locale.pick locale { nb = "Må fylles ut", en = "Required" }
+    in
+    if blank && c.required then
+        Err requiredText
+
+    else
+        case c.kind of
+            TextKind k ->
+                Ok (k.set typed)
+
+            NumberKind k ->
+                if blank then
+                    Ok (k.set Nothing)
+
+                else
+                    case Number.read locale typed of
+                        Err failure ->
+                            Err (Maybe.withDefault (Locale.pick locale { nb = "Må være et tall", en = "Must be a number" }) (Number.failureText locale failure))
+
+                        Ok value ->
+                            if c.whole && toFloat (round value) /= value then
+                                Err (Locale.pick locale { nb = "Må være et helt tall", en = "Must be a whole number" })
+
+                            else
+                                case c.range of
+                                    Just ( low, high ) ->
+                                        if value < low || value > high then
+                                            Err
+                                                (Locale.pick locale
+                                                    { nb = "Må være mellom " ++ formatNumber locale low ++ " og " ++ formatNumber locale high
+                                                    , en = "Must be between " ++ formatNumber locale low ++ " and " ++ formatNumber locale high
+                                                    }
+                                                )
+
+                                        else
+                                            Ok (k.set (Just value))
+
+                                    Nothing ->
+                                        Ok (k.set (Just value))
+
+
+{-| A typed cell that differs from its row: the column, the typed text and what it
+means. A read-only column has no typed cells that count.
+-}
+type alias Edited row =
+    { column : ColumnData row
+    , typed : String
+    , verdict : Result String (row -> row)
+    }
+
+
+editedCells : Config id row -> StateData -> String -> row -> List (Edited row)
+editedCells config s key row =
+    List.filterMap
+        (\(Column c) ->
+            case typedText key c.id s.typed of
+                Just value ->
+                    if c.editable && value /= shownOf config.locale c row then
+                        Just { column = c, typed = value, verdict = verdict config.locale c value }
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+        )
+        config.columns
 
 
 
@@ -381,7 +561,7 @@ columnId (Column c) =
 
 
 {-| An edited row: its id, the row as the application gave it, the row with the
-typed values written in, and the ids of the columns whose text differs.
+valid typed values written in, and the ids of those columns.
 -}
 type alias Change id row =
     { id : id
@@ -391,9 +571,10 @@ type alias Change id row =
     }
 
 
-{-| The rows with typed text that differs from the row's own values, in the order of
-the rows. Give it the same attributes as `view` (it needs `rowId`, `rows` and
-`columns`). A cell whose typed text equals the row's value is no change.
+{-| The rows with valid typed values that differ from the row's own, in the order
+of the rows. Give it the same attributes as `view` (it needs `rowId`, `rows` and
+`columns`). A cell whose typed text is what the row shows is no change; an invalid
+cell is left out of `after` and listed by `problems`.
 -}
 changes : List (Attribute id row msg) -> State id -> List (Change id row)
 changes attributes (State s) =
@@ -409,37 +590,70 @@ changes attributes (State s) =
             List.filterMap
                 (\row ->
                     let
-                        key =
-                            config.rowKey row
-
-                        edited =
-                            List.filterMap
-                                (\(Column c) ->
-                                    case typedText key c.id s.typed of
-                                        Just value ->
-                                            if c.editable && value /= c.get row then
-                                                Just ( c, value )
-
-                                            else
-                                                Nothing
-
-                                        Nothing ->
-                                            Nothing
-                                )
-                                config.columns
+                        valid =
+                            editedCells config s (config.rowKey row) row
+                                |> List.filterMap (\e -> Result.toMaybe e.verdict |> Maybe.map (\write -> ( e.column.id, write )))
                     in
-                    if List.isEmpty edited then
+                    if List.isEmpty valid then
                         Nothing
 
                     else
                         Just
                             { id = toId row
                             , before = row
-                            , after = List.foldl (\( c, value ) acc -> c.set value acc) row edited
-                            , columns = List.map (\( c, _ ) -> c.id) edited
+                            , after = List.foldl (\( _, write ) acc -> write acc) row valid
+                            , columns = List.map Tuple.first valid
                             }
                 )
                 config.rows
+
+
+{-| A cell whose typed text cannot be saved: the row id, the column id, the text as
+typed and the problem, in the language of `settings`.
+-}
+type alias Problem id =
+    { id : id
+    , column : String
+    , typed : String
+    , problem : String
+    }
+
+
+{-| The cells whose typed text cannot be saved, in the order of the rows and columns.
+-}
+problems : List (Attribute id row msg) -> State id -> List (Problem id)
+problems attributes (State s) =
+    let
+        config =
+            configure attributes
+    in
+    case config.toId of
+        Nothing ->
+            []
+
+        Just toId ->
+            List.concatMap
+                (\row ->
+                    editedCells config s (config.rowKey row) row
+                        |> List.filterMap
+                            (\e ->
+                                case e.verdict of
+                                    Err problem ->
+                                        Just { id = toId row, column = e.column.id, typed = e.typed, problem = problem }
+
+                                    Ok _ ->
+                                        Nothing
+                            )
+                )
+                config.rows
+
+
+{-| Whether the typed values can be saved: there is no problem. Draw the save button
+disabled (or show the problems) while this is `False`.
+-}
+canSave : List (Attribute id row msg) -> State id -> Bool
+canSave attributes state =
+    List.isEmpty (problems attributes state)
 
 
 
@@ -522,10 +736,63 @@ view toMsg attributes (State s) =
             , lastCol = colCount - 1
             , stop = stop
             , changedText = Locale.pick config.locale { en = "changed", nb = "endret" }
+            , locale = config.locale
             }
+
+        problemCount =
+            List.foldl (\row n -> n + List.length (List.filter (\e -> isErr e.verdict) (editedCells config s (config.rowKey row) row))) 0 config.rows
+    in
+    Html.div [ Internal.cls [ "klar-data-grid" ] ]
+        [ viewTable env config rowCount colCount
+        , -- always drawn, so it speaks when the count changes (never per keystroke: the count
+          -- changes when a cell becomes valid or invalid)
+          Html.div [ Internal.cls [ "klar-data-grid__status" ], Attr.attribute "role" "status" ]
+            [ if problemCount == 0 then
+                Html.text ""
+
+              else
+                Html.text
+                    (Locale.pick config.locale
+                        { en =
+                            String.fromInt problemCount
+                                ++ (if problemCount == 1 then
+                                        " cell needs attention"
+
+                                    else
+                                        " cells need attention"
+                                   )
+                        , nb =
+                            String.fromInt problemCount
+                                ++ (if problemCount == 1 then
+                                        " celle må rettes"
+
+                                    else
+                                        " celler må rettes"
+                                   )
+                        }
+                    )
+            ]
+        ]
+
+
+isErr : Result e a -> Bool
+isErr result =
+    case result of
+        Err _ ->
+            True
+
+        Ok _ ->
+            False
+
+
+viewTable : Env msg -> Config id row -> Int -> Int -> Html msg
+viewTable env config rowCount colCount =
+    let
+        s =
+            env.state
     in
     Html.div
-        [ Internal.cls [ "klar-data-grid" ]
+        [ Internal.cls [ "klar-data-grid__table" ]
         , Attr.id s.id
         , Attr.attribute "role" "grid"
         , Internal.attrIf (config.ariaLabel /= "") (Attr.attribute "aria-label" config.ariaLabel)
@@ -577,6 +844,7 @@ type alias Env msg =
     , lastCol : Int
     , stop : Maybe ( String, String )
     , changedText : String
+    , locale : Locale
     }
 
 
@@ -595,7 +863,7 @@ viewCell env ri key row ci (Column c) =
             env.stop == Just ( key, c.id )
 
         own =
-            c.get row
+            shownOf env.locale c row
 
         typed =
             typedText key c.id s.typed
@@ -618,9 +886,44 @@ viewCell env ri key row ci (Column c) =
 
         domId =
             cellDomId s.id key c.id
+
+        problem =
+            case typed of
+                Just value ->
+                    if changed then
+                        case verdict env.locale c value of
+                            Err text_ ->
+                                Just text_
+
+                            Ok _ ->
+                                Nothing
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+
+        problemId =
+            domId ++ "-problem"
+
+        problemView =
+            case problem of
+                Just text_ ->
+                    Html.span [ Internal.cls [ "klar-data-grid__problem" ], Attr.id problemId ] [ Html.text text_ ]
+
+                Nothing ->
+                    Html.text ""
+
+        invalidAttributes =
+            if problem /= Nothing then
+                [ Attr.attribute "aria-invalid" "true", Attr.attribute "aria-describedby" problemId ]
+
+            else
+                []
     in
     Html.div
-        [ Internal.cls
+        ([ Internal.cls
             [ "klar-data-grid__cell"
             , if changed then
                 "klar-data-grid__cell--changed"
@@ -632,33 +935,53 @@ viewCell env ri key row ci (Column c) =
 
               else
                 ""
+            , if problem /= Nothing then
+                "klar-data-grid__cell--invalid"
+
+              else
+                ""
+            , if isNumeric c then
+                "klar-data-grid__cell--numeric"
+
+              else
+                ""
             ]
-        , Attr.id domId
-        , Attr.attribute "role" "gridcell"
-        , Attr.attribute "aria-colindex" (String.fromInt (ci + 1))
-        , Internal.attrIf (not c.editable) (Attr.attribute "aria-readonly" "true")
-        , Attr.tabindex
+         , Attr.id domId
+         , Attr.attribute "role" "gridcell"
+         , Attr.attribute "aria-colindex" (String.fromInt (ci + 1))
+         , Internal.attrIf (not c.editable) (Attr.attribute "aria-readonly" "true")
+         , Attr.tabindex
             (if here && not isEditing then
                 0
 
              else
                 -1
             )
-        , Event.on "focus" (Decode.succeed (env.toMsg (Focused key c.id)))
-        , Internal.attrIf (not isEditing) (Event.preventDefaultOn "keydown" (cellKeys env ri ci key c.editable shown))
-        ]
+         , Event.on "focus" (Decode.succeed (env.toMsg (Focused key c.id)))
+         , Internal.attrIf (not isEditing) (Event.preventDefaultOn "keydown" (cellKeys env ri ci key c.editable shown))
+         ]
+            ++ (if isEditing then
+                    []
+
+                else
+                    invalidAttributes
+               )
+        )
         (if isEditing then
             [ Html.input
-                [ Internal.cls [ "klar-data-grid__input" ]
-                , Attr.id (inputDomId s.id key c.id)
-                , Attr.type_ "text"
-                , Attr.value shown
-                , Attr.attribute "aria-label" c.header
-                , Event.on "input" (Decode.map (env.toMsg << Typed) (Decode.at [ "target", "value" ] Decode.string))
-                , Event.on "blur" (Decode.succeed (env.toMsg (Committed Nothing)))
-                , Event.preventDefaultOn "keydown" (editKeys env ri ci)
-                ]
+                ([ Internal.cls [ "klar-data-grid__input" ]
+                 , Attr.id (inputDomId s.id key c.id)
+                 , Attr.type_ "text"
+                 , Attr.value shown
+                 , Attr.attribute "aria-label" c.header
+                 , Event.on "input" (Decode.map (env.toMsg << Typed) (Decode.at [ "target", "value" ] Decode.string))
+                 , Event.on "blur" (Decode.succeed (env.toMsg (Committed Nothing)))
+                 , Event.preventDefaultOn "keydown" (editKeys env ri ci)
+                 ]
+                    ++ invalidAttributes
+                )
                 []
+            , problemView
             ]
 
          else
@@ -668,6 +991,7 @@ viewCell env ri key row ci (Column c) =
 
               else
                 Html.text ""
+            , problemView
             ]
         )
 
