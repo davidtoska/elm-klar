@@ -1,7 +1,7 @@
 module Klar.Tabs exposing
     ( view
-    , State, init, active, setActive, Msg, update
-    , Tab, tab, withPanel, withIcon, withCount, withTitle, disabledTab
+    , State, init, active, setActive, reveal, Msg, update
+    , Tab, tab, withPanel, withIcon, withCount, withBadge, withTitle, disabledTab
     , Attribute, tabs, ariaLabel, boxed, small, fill, vertical, manual, settings
     )
 
@@ -85,12 +85,12 @@ Name the strip with `ariaLabel`. A strip wider than its container scrolls sidewa
 
 # State
 
-@docs State, init, active, setActive, Msg, update
+@docs State, init, active, setActive, reveal, Msg, update
 
 
 # Tabs
 
-@docs Tab, tab, withPanel, withIcon, withCount, withTitle, disabledTab
+@docs Tab, tab, withPanel, withIcon, withCount, withBadge, withTitle, disabledTab
 
 
 # Attributes
@@ -99,6 +99,7 @@ Name the strip with `ariaLabel`. A strip wider than its container scrolls sidewa
 
 -}
 
+import Browser.Dom as Dom
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
@@ -108,6 +109,7 @@ import Klar.Internal as Internal
 import Klar.Internal.Roving as Roving
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
+import Task
 
 
 
@@ -115,8 +117,8 @@ import Klar.Settings as Settings exposing (Settings)
 
 
 {-| One tab of the strip, with a key of your own type. Make it with `tab` and refine it
-with `withPanel`, `withIcon`, `withCount`, `withTitle` and `disabledTab`. The `msg` is
-the message type of the content of its panel.
+with `withPanel`, `withIcon`, `withCount`, `withBadge`, `withTitle` and `disabledTab`.
+The `msg` is the message type of the content of its panel and of its badge.
 -}
 type Tab key msg
     = Tab (TabData key msg)
@@ -127,6 +129,7 @@ type alias TabData key msg =
     , label : String
     , icon : Maybe Icon
     , count : Maybe Int
+    , badge : Maybe (Html msg)
     , disabled : Bool
     , title : Maybe String
     , panel : Maybe (() -> Html msg)
@@ -141,7 +144,7 @@ type alias TabData key msg =
 -}
 tab : key -> String -> Tab key msg
 tab key label =
-    Tab { key = key, label = label, icon = Nothing, count = Nothing, disabled = False, title = Nothing, panel = Nothing }
+    Tab { key = key, label = label, icon = Nothing, count = Nothing, badge = Nothing, disabled = False, title = Nothing, panel = Nothing }
 
 
 {-| The content shown under the strip while this tab is active, as a function that is
@@ -171,6 +174,20 @@ Norwegian).
 withCount : Int -> Tab key msg -> Tab key msg
 withCount n (Tab data) =
     Tab { data | count = Just n }
+
+
+{-| A badge or status after the label, after the count if there is one, such as
+an error marker on a tab of a form. It is drawn inside the tab button, so its
+text is part of the tab's accessible name ("Delivery 2 errors"), and it must
+not be a button or a link itself (a click on it selects the tab).
+
+    Tabs.tab Delivery "Delivery"
+        |> Tabs.withBadge (Badge.view [ Badge.tone Danger ] "2 errors")
+
+-}
+withBadge : Html msg -> Tab key msg -> Tab key msg
+withBadge html (Tab data) =
+    Tab { data | badge = Just html }
 
 
 {-| Visible but not selectable: the tab is a disabled button and the arrow keys
@@ -347,6 +364,49 @@ setActive key (State state) =
     State { state | active = key }
 
 
+{-| Scrolls a strip that is wider than its container sideways so that the active
+tab is in view, without moving keyboard focus (a `vertical` strip does not scroll). Arrow keys bring
+the tab they reach into view by themselves; use `reveal` after `setActive`, when
+the route chose a tab that may be scrolled out of sight. A strip that fits, or a
+tab already in view, does not move.
+
+    UrlChanged url ->
+        let
+            tabs =
+                Tabs.setActive (sectionOf url) model.tabs
+        in
+        ( { model | tabs = tabs }, Cmd.map TabsMsg (Tabs.reveal tabs) )
+
+-}
+reveal : State key -> Cmd (Msg key)
+reveal (State state) =
+    let
+        scroller =
+            scrollerId state.id
+
+        into start size viewStart viewSize =
+            if start < viewStart then
+                start
+
+            else if start + size > viewStart + viewSize then
+                start + size - viewSize
+
+            else
+                viewStart
+    in
+    Task.map3
+        (\mark box viewport ->
+            { x = into (mark.element.x - box.element.x + viewport.viewport.x) mark.element.width viewport.viewport.x viewport.viewport.width
+            , y = viewport.viewport.y
+            }
+        )
+        (Dom.getElement (activeMarkId state.id))
+        (Dom.getElement scroller)
+        (Dom.getViewportOf scroller)
+        |> Task.andThen (\to -> Dom.setViewportOf scroller to.x to.y)
+        |> Task.attempt (\_ -> Noop)
+
+
 {-| The messages of a tab strip: a tab was clicked, an arrow key was pressed. Wrap it in
 a constructor of your own message type (`TabsMsg (Tabs.Msg Section)`), pass that
 constructor to `view`, and hand the messages you get back to `update`.
@@ -382,6 +442,19 @@ update msg (State state) =
 tabId : String -> Int -> String
 tabId id index =
     id ++ "-tab-" ++ String.fromInt index
+
+
+scrollerId : String -> String
+scrollerId id =
+    id ++ "-scroller"
+
+
+{-| The id of a box laid over the active tab, which `reveal` measures: the strip
+does not know which index the key given to `setActive` has until it is drawn.
+-}
+activeMarkId : String -> String
+activeMarkId id =
+    id ++ "-active"
 
 
 panelId : String -> Int -> String
@@ -450,7 +523,7 @@ view toMsg attributes (State state) =
                         ""
                     ]
                 ]
-                [ Html.div [ Internal.cls [ "klar-tabs__scroller" ] ]
+                [ Html.div [ Internal.cls [ "klar-tabs__scroller" ], Attr.id (scrollerId state.id) ]
                     [ Html.div
                         [ Internal.cls [ "klar-tabs__list" ]
                         , Attr.attribute "role" "tablist"
@@ -580,4 +653,8 @@ viewTab toMsg config id allTabs activeIndex ( index, Tab data ) =
         , Internal.viewMaybe
             (\n -> Html.span [ Internal.cls [ "klar-tabs__count", "klar-tabular" ] ] [ Html.text (Format.int config.locale n) ])
             data.count
+        , Internal.viewMaybe (\html -> Html.span [ Internal.cls [ "klar-tabs__badge" ] ] [ html ]) data.badge
+
+        -- last, so the children before it keep their places when another tab becomes active
+        , Internal.viewIf isActive (Html.span [ Internal.cls [ "klar-tabs__mark" ], Attr.id (activeMarkId id), Attr.attribute "aria-hidden" "true" ] [])
         ]

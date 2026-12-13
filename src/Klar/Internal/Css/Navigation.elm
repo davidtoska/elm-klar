@@ -1082,6 +1082,13 @@ css =
 
 .klar-tabs { min-width: 0; }
 
+/* Laid over the active tab for Tabs.reveal to measure. */
+.klar-tabs__mark {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
 .klar-tabs__scroller {
   overflow-x: auto;
   overflow-y: hidden;
@@ -1149,6 +1156,9 @@ css =
 }
 
 .klar-tabs__tab--disabled .klar-tabs__count { background: var(--klar-gray-100); color: var(--klar-text-disabled); }
+
+.klar-tabs__badge { display: flex; }
+.klar-tabs__tab--disabled .klar-tabs__badge { opacity: 0.6; }
 
 .klar-tabs--sm .klar-tabs__tab { height: 30px; padding: 0 var(--klar-space-2h); font-size: var(--klar-text-sm); }
 .klar-tabs--fill .klar-tabs__list { width: 100%; }
