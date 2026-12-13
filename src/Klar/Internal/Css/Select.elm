@@ -138,6 +138,13 @@ css =
   box-shadow: 0 0 0 3px var(--klar-red-100);
 }
 
+@media (forced-colors: active) {
+  .klar-select__control.klar-input--invalid {
+    outline: 2px solid CanvasText;
+    outline-offset: 1px;
+  }
+}
+
 .klar-select__trigger {
   display: flex;
   align-items: center;

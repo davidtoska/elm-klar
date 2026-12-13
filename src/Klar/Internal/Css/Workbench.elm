@@ -144,4 +144,12 @@ css =
   .klar-work-queue__list-pane { border-inline-end: 0; border-block-end: 1px solid var(--klar-border); }
   .klar-conflict-resolver__versions { grid-template-columns: minmax(0, 1fr); }
 }
+
+@media (forced-colors: active) {
+  .klar-card-list__card--selected,
+  .klar-work-queue__item--selected,
+  .klar-conflict-resolver__choice--selected { outline: 2px solid Highlight; outline-offset: -2px; }
+  .klar-notification-center__item--unread { border-inline-start: 4px solid Highlight; }
+  .klar-audit-log__rail::before { forced-color-adjust: none; background: CanvasText; }
+}
 """

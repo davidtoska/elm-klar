@@ -831,6 +831,12 @@ css =
   box-shadow: inset 3px 0 0 var(--_icon);
 }
 
+@media (forced-colors: active) {
+  .klar-alert--banner {
+    border-inline-start: 3px solid CanvasText;
+  }
+}
+
 .klar-alert__icon {
   display: flex;
   color: var(--_icon);

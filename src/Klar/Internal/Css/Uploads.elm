@@ -31,6 +31,14 @@ css =
 .klar-upload-queue__progress::-webkit-progress-value { background: var(--klar-primary); }
 .klar-upload-queue__progress::-moz-progress-bar { background: var(--klar-primary); }
 .klar-upload-queue__empty { margin: 0; padding: var(--klar-space-6); text-align: center; color: var(--klar-text-secondary); border: 1px solid var(--klar-border); border-block-start: 0; border-radius: 0 0 var(--klar-radius-lg) var(--klar-radius-lg); }
+@media (forced-colors: active) {
+  .klar-upload-queue__progress { forced-color-adjust: none; accent-color: Highlight; border: 1px solid CanvasText; }
+  .klar-upload-queue__progress::-webkit-progress-bar { background: Canvas; }
+  .klar-upload-queue__progress::-webkit-progress-value { background: Highlight; }
+  .klar-upload-queue__progress::-moz-progress-bar { background: Highlight; }
+  .klar-upload-queue__status--failed,
+  .klar-upload-queue__invalid { border-inline-start: 3px solid CanvasText; }
+}
 @media (max-width: 640px) {
   .klar-upload-queue__item { grid-template-columns: minmax(0, 1fr); gap: var(--klar-space-3); }
 }

@@ -827,6 +827,13 @@ html:has(.klar-modal-lock) {
   box-shadow: inset 0 -2px 0 var(--klar-primary);
 }
 
+@media (forced-colors: active) {
+  .klar-palette__search:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 .klar-palette__search-icon {
   display: flex;
   flex: none;

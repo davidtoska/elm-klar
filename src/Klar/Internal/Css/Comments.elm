@@ -25,5 +25,8 @@ css =
 .klar-comment-thread__preview { min-block-size: calc(var(--klar-space-12) * 2); padding: var(--klar-space-3); border: 1px solid var(--klar-border); border-radius: var(--klar-radius); background: var(--klar-surface); overflow-wrap: anywhere; }
 .klar-comment-thread__preview[hidden] { display: none; }
 .klar-comment-thread__error { padding: var(--klar-space-3); color: var(--klar-red-700); background: var(--klar-red-50); border-inline-start: var(--klar-space-1) solid var(--klar-red-700); }
+@media (forced-colors: active) {
+  .klar-comment-thread__error { border-inline-start-color: CanvasText; outline: 1px solid CanvasText; }
+}
 @media (max-width: 640px) { .klar-comment-thread__row { margin-inline-start: calc(var(--klar-comment-depth, 0) * var(--klar-space-2)); } }
 """

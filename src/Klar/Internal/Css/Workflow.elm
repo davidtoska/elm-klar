@@ -62,5 +62,9 @@ button.klar-workflow-node:focus-visible { outline:2px solid var(--klar-primary);
 .klar-state-machine__events { display:flex; flex-direction:column; align-items:flex-start; }
 @media (min-width:760px) { .klar-workflow-builder { grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); } .klar-workflow-builder__palette { grid-column:1/-1; } }
 @media (min-width:1100px) { .klar-workflow-builder__palette { grid-column:auto; } .klar-workflow-builder { grid-template-columns:minmax(9em,.65fr) minmax(15em,1.8fr) minmax(15em,1.1fr); } .klar-workflow-builder__kinds { flex-direction:column; align-items:stretch; } }
+@media (forced-colors: active) {
+  .klar-workflow-node--selected { outline:3px solid Highlight; box-shadow:none; }
+  .klar-workflow-node__icon { border:1px solid CanvasText; }
+}
 @media (min-width:760px) { .klar-workflow-run__layout { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); } .klar-workflow-run__inspector { border-top:0; border-left:1px solid var(--klar-border); } }
 """

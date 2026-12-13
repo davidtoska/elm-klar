@@ -309,6 +309,31 @@ table {
     animation: none !important;
   }
 
+  /* Popups, drawers, tips, shell backdrop, accordion, table and bulk fade-ins. */
+  .klar-popup,
+  .klar-modal--right > .klar-modal__dialog,
+  [data-tip]:hover::after,
+  [data-tip]:focus-visible::after,
+  .klar-tip-wrap:hover > .klar-tip-bubble,
+  .klar-tip-wrap:focus-visible > .klar-tip-bubble,
+  .klar-tip-wrap:has(:focus-visible) > .klar-tip-bubble,
+  .klar-app-shell__backdrop,
+  .klar-accordion__content,
+  .klar-table__bulk,
+  .klar-table__detail-inner,
+  .klar-bulk__bar {
+    animation: none !important;
+  }
+
+  /* Transitions end at once (1ms keeps `transitionend` firing). */
+  *,
+  *::before,
+  *::after {
+    transition-duration: 1ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+
   .klar-spinner-panel--delayed > * {
     animation-duration: 1ms !important;
   }

@@ -165,4 +165,8 @@ css =
 .klar-recurrence__skipped-item {
   min-width: 0;
 }
+
+@media (forced-colors: active) {
+  .klar-recurrence--invalid .klar-recurrence__summary { outline: 2px solid CanvasText; }
+}
 """

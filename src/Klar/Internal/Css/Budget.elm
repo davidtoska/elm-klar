@@ -98,4 +98,8 @@ css =
 .klar-budget__empty { padding: var(--klar-space-6); text-align: center; color: var(--klar-text-muted); border-bottom: 1px solid var(--klar-border); }
 .klar-budget__footer { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: var(--klar-space-3); padding: var(--klar-space-2) var(--klar-space-3); border-top: 1px solid var(--klar-border); }
 .klar-budget__note { font-size: var(--klar-text-sm); color: var(--klar-text-muted); }
+
+@media (forced-colors: active) {
+  .klar-budget__input[aria-invalid="true"] { outline: 2px solid CanvasText; outline-offset: 1px; }
+}
 """
