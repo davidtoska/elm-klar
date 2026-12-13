@@ -702,10 +702,56 @@ moveFocus gridId t =
                             )
                     )
                 |> Task.andThen (\_ -> Dom.focus t.domId)
+                |> Task.andThen (\_ -> revealColumn gridId t)
                 |> Task.attempt (\_ -> NoOp)
 
         Nothing ->
-            Internal.focus t.domId NoOp
+            Dom.focus t.domId
+                |> Task.andThen (\_ -> revealColumn gridId t)
+                |> Task.attempt (\_ -> NoOp)
+
+
+{-| Scroll the box sideways so the target cell is in view. The focus is in the
+clipboard box, a hidden text box, and Chrome does not scroll a focused text box
+into view the way it does a focused cell, so the grid does it: the cell's place is
+read from the box as it is after the focus (a scroll the browser did itself leaves
+nothing to do).
+-}
+revealColumn : String -> Target -> Task.Task Dom.Error ()
+revealColumn gridId t =
+    Task.map3
+        (\viewport box cell ->
+            let
+                -- the cell's left edge from the box's left edge (its 1px border is
+                -- not worth reading: a cell is never hidden by it), and the width of
+                -- what the box shows (without a vertical scroll bar)
+                left =
+                    cell.element.x - box.element.x
+
+                x =
+                    if left < 0 then
+                        viewport.viewport.x + left
+
+                    else if left + cell.element.width > viewport.viewport.width then
+                        -- a cell wider than the box shows its start
+                        viewport.viewport.x + Basics.min left (left + cell.element.width - viewport.viewport.width)
+
+                    else
+                        viewport.viewport.x
+            in
+            { from = viewport.viewport.x, to = x, y = viewport.viewport.y }
+        )
+        (Dom.getViewportOf (gridDomId gridId))
+        (Dom.getElement (gridDomId gridId))
+        (Dom.getElement (cellDomId gridId t.row t.column))
+        |> Task.andThen
+            (\m ->
+                if m.to == m.from then
+                    Task.succeed ()
+
+                else
+                    Dom.setViewportOf (gridDomId gridId) m.to m.y
+            )
 
 
 beginEdit : String -> String -> String -> String -> StateData -> ( State id, Cmd Msg )

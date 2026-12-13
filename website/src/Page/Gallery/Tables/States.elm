@@ -1,4 +1,4 @@
-module Page.Gallery.Tables.States exposing (Demo, Mode(..), choose, describe, init, picker, remote, retryDone, retrying)
+module Page.Gallery.Tables.States exposing (Demo, Mode(..), choose, describe, init, picker, pickerFor, remote, retryDone, retrying)
 
 {-| The six states of a `Remote` that a table page shows, behind one picker: data,
 loading, failed, empty, refreshing and old. The pretend backend is down on
@@ -96,15 +96,29 @@ describe mode =
             "Old data: the last refresh failed (Remote.refreshWith with an Err), so the rows stay, with the time they were loaded and Try again."
 
 
+{-| The picker, for a page that draws it once. Its id comes from its label.
+-}
 picker : (String -> msg) -> Mode -> Html msg
 picker onPick mode =
-    SegmentedControl.view
-        [ SegmentedControl.label "State of the data"
-        , SegmentedControl.labelHidden
-        , SegmentedControl.options (List.map (\m -> SegmentedControl.option (toValue m) (title m)) all)
-        , SegmentedControl.selected (toValue mode)
-        , SegmentedControl.onChange onPick
-        ]
+    SegmentedControl.view (pickerAttributes onPick mode)
+
+
+{-| The picker with an id of its own, for a page that draws several of them
+(the ids of their radio groups and labels must not repeat).
+-}
+pickerFor : String -> (String -> msg) -> Mode -> Html msg
+pickerFor id onPick mode =
+    SegmentedControl.view (SegmentedControl.id id :: pickerAttributes onPick mode)
+
+
+pickerAttributes : (String -> msg) -> Mode -> List (SegmentedControl.Attribute String msg)
+pickerAttributes onPick mode =
+    [ SegmentedControl.label "State of the data"
+    , SegmentedControl.labelHidden
+    , SegmentedControl.options (List.map (\m -> SegmentedControl.option (toValue m) (title m)) all)
+    , SegmentedControl.selected (toValue mode)
+    , SegmentedControl.onChange onPick
+    ]
 
 
 all : List Mode

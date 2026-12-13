@@ -377,7 +377,7 @@ view playground locale model =
             , code = Just statesCode
             }
             (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
-                [ States.picker StateChosen model.demo.mode
+                [ States.pickerFor "tables-prepared-state" StateChosen model.demo.mode
                 , Table.view StatesMsg
                     (Options.klarTable playground
                         (List.concat

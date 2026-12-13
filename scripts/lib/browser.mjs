@@ -7,6 +7,23 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 
+// Profiles this helper left behind when Windows held their files past the cleanup
+// (mkdtemp names: the prefix and six characters). Only ones untouched for an hour,
+// so a browser of a test running beside this one keeps its profile. Best effort.
+function sweepOldProfiles() {
+  const directory = path.resolve(os.tmpdir());
+  let names = [];
+  try { names = fs.readdirSync(directory); } catch { return; }
+  const hourAgo = Date.now() - 60 * 60 * 1000;
+  for (const name of names) {
+    if (!/^klar-browser-[A-Za-z0-9]{6}$/.test(name)) continue;
+    const full = path.join(directory, name);
+    try {
+      if (fs.statSync(full).mtimeMs < hourAgo) fs.rmSync(full, { recursive: true, force: true });
+    } catch {}
+  }
+}
+
 export async function browser() {
   const candidates = [process.env.KLAR_BROWSER,
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -15,6 +32,7 @@ export async function browser() {
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'];
   const executable = candidates.find(candidate => candidate && fs.existsSync(candidate));
   if (!executable) throw new Error('Install Chromium, Chrome or Edge, or set KLAR_BROWSER to its executable.');
+  sweepOldProfiles();
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'klar-browser-'));
   if (path.dirname(profile) !== path.resolve(os.tmpdir()) || !path.basename(profile).startsWith('klar-browser-')) {
     throw new Error('Refusing to clean up a browser profile outside the temporary directory.');
@@ -26,18 +44,59 @@ export async function browser() {
     '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'],
   { stdio: 'ignore', windowsHide: true });
   let socket;
-  async function close() {
-    socket?.close();
-    if (child.exitCode === null) {
-      const exited = once(child, 'exit');
-      child.kill();
-      await Promise.race([exited, delay(5000)]);
-    }
-    // Chromium on Windows can briefly retain profile locks after process exit.
-    for (let attempt = 0; attempt < 20; attempt++) {
-      try { fs.rmSync(profile, { recursive: true, force: true }); return; }
-      catch (error) { if (attempt === 19) throw error; await delay(100); }
-    }
+  let browserSocketUrl;
+  let closing;
+  const running = () => child.exitCode === null && child.signalCode === null;
+  // Asks Chromium to close itself (it then closes its profile files before it exits).
+  async function closeGracefully() {
+    if (!browserSocketUrl) return;
+    try {
+      const control = new WebSocket(browserSocketUrl);
+      await Promise.race([once(control, 'open'), delay(2000).then(() => { throw new Error('no socket'); })]);
+      control.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
+      await Promise.race([once(child, 'exit'), delay(5000)]);
+      try { control.close(); } catch {}
+    } catch {}
+  }
+  // Cleanup never fails a test: the browser is asked to close, then stopped (its whole
+  // process tree on Windows, where the helper processes keep the profile open after the
+  // main one exits), then the profile is removed with growing pauses (about half a
+  // minute in all: under load Windows releases the files late). A profile that is still
+  // locked after that is left with a warning, and the next run sweeps it away.
+  function close() {
+    closing ??= (async () => {
+      if (running()) await closeGracefully();
+      try { socket?.close(); } catch {}
+      if (running()) {
+        const exited = once(child, 'exit');
+        if (process.platform === 'win32' && child.pid) {
+          // taskkill /T ends Chromium's renderer, GPU and utility processes too.
+          const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+          await Promise.race([once(killer, 'exit').catch(() => {}), delay(5000)]);
+        } else {
+          child.kill();
+        }
+        await Promise.race([exited, delay(5000)]);
+        if (running()) {
+          try { child.kill('SIGKILL'); } catch {}
+          await Promise.race([exited, delay(2000)]);
+        }
+      }
+      // Chromium's helpers can hold profile files for a moment after the main process exits.
+      let pause = 100;
+      for (let attempt = 0; attempt < 16; attempt++) {
+        try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); return; }
+        catch (error) {
+          if (attempt === 15) {
+            console.warn(`Could not remove the browser profile ${profile}: ${error.code || error.message}`);
+            return;
+          }
+          await delay(pause);
+          pause = Math.min(pause * 2, 2000);
+        }
+      }
+    })();
+    return closing;
   }
   try {
     const activePort = path.join(profile, 'DevToolsActivePort');
@@ -54,6 +113,7 @@ export async function browser() {
       }
       if (!port) await delay(50);
     }
+    try { browserSocketUrl = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()).webSocketDebuggerUrl; } catch {}
     const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
     socket = new WebSocket(targets.find(target => target.type === 'page').webSocketDebuggerUrl);
     await once(socket, 'open');

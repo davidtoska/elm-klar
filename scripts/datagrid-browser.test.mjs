@@ -254,9 +254,11 @@ test('the data grid in a real browser', { timeout: 240000 }, async t => {
     // A spreadsheet ends its rows with \r\n, but a textarea keeps line breaks as \n (setting
     // `value` turns \r\n into \n), so the grid reads '12.50\tabc\n' here; the \r\n of a real
     // paste is read by Klar.Internal.Tsv and covered by the elm-test paste tests.
+    // JSON.stringify writes the escapes into the page's script: a raw line break inside
+    // its quotes would be a SyntaxError.
     await b.evaluate(`(() => {
       const t = document.activeElement;
-      t.value = '12.50\tabc\r\n';
+      t.value = ${JSON.stringify('12.50\tabc\r\n')};
       t.dispatchEvent(new InputEvent('input', { inputType: 'insertFromPaste', bubbles: true }));
     })()`);
     await frames(b);
