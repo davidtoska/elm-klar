@@ -34,6 +34,7 @@ type Msg
     | Start Int
     | StartAll (List Int)
     | Retry Int
+    | RetryAll
     | Cancel Int
     | Remove Int
     | Advance
@@ -102,6 +103,9 @@ update msg model =
 
         Retry id ->
             start [ id ]
+
+        RetryAll ->
+            start (model.entries |> List.filter (\entry -> entry.status /= Upload.pending && not entry.active && entry.status /= Upload.completed && entry.status /= Upload.cancelled) |> List.map .id)
 
         Cancel id ->
             focus
@@ -197,6 +201,7 @@ view playground _ locale model =
                             , Config.keep playground "UploadQueue" "maxFiles" (Upload.maxFiles 3)
                             , Config.keep playground "UploadQueue" "onStart" (Upload.onStart Start)
                             , Config.keep playground "UploadQueue" "onStartAll" (Upload.onStartAll StartAll)
+                            , Config.keep playground "UploadQueue" "onRetryAll" (Upload.onRetryAll RetryAll)
                             , Config.keep playground "UploadQueue" "onRetry" (Upload.onRetry Retry)
                             , Config.keep playground "UploadQueue" "onCancel" (Upload.onCancel Cancel)
                             , Config.keep playground "UploadQueue" "onRemove" (Upload.onRemove Remove)

@@ -49,6 +49,7 @@ maxFiles : Int -> Attribute id msg
 disabled : Bool -> Attribute id msg
 onStart : (id -> msg) -> Attribute id msg
 onStartAll : (List id -> msg) -> Attribute id msg
+onRetryAll : msg -> Attribute id msg
 onRetry : (id -> msg) -> Attribute id msg
 onCancel : (id -> msg) -> Attribute id msg
 onRemove : (id -> msg) -> Attribute id msg
@@ -119,6 +120,9 @@ visible; no selection is discarded or silently reinterpreted. `canAdd` exposes
 the same check for application submission controls.
 The add action is unavailable until rejections are resolved and actual browser
 files exist. Limits apply to each staged batch, not completed queue history.
+A failed row's reason has the id `<queue id>-<key>-problem`, and its buttons name it
+with `aria-describedby`, so a screen reader says why it failed at the button. Row
+buttons have stable ids `<queue id>-<key>-start`, `-retry`, `-cancel` and `-remove`.
 The region's `init` id is a stable focus target: when a retry/start/cancel/remove
 action disappears after your update, run `Klar.focus "order-files" NoOp` in that
 handler. The view's "Clear selection" action restores focus to its file chooser;
@@ -372,6 +376,22 @@ onStartAll : (List id -> msg) -> Attribute id msg
 
 Adds a bulk start action sending only pending ids in queue order. Disabled
 when none are pending; retries never join this action.
+
+### `onRetryAll`
+
+```elm
+onRetryAll : msg -> Attribute id msg
+```
+
+Adds a "Try all again" button to the summary bar, shown only while two or
+more transfers have failed with a problem that can be retried (`Remote.isRetryable`). It sends your message and no ids: your application
+retries its own failed files, as it does for `onRetry`.
+
+    UploadQueue.onRetryAll RetryFailed
+
+    -- update:
+    RetryFailed ->
+        ( { model | uploads = List.map restartIfFailed model.uploads }, Cmd.none )
 
 ### `onRetry`
 

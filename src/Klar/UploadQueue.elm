@@ -3,7 +3,7 @@ module Klar.UploadQueue exposing
     , State, init, Msg, update, files, rawFiles, rejected, canAdd, clear
     , Upload, upload, withStatus, FileInfo
     , Status, pending, transferring, completed, failed, cancelled
-    , Attribute, accept, maxSize, maxFiles, disabled, onStart, onStartAll, onRetry, onCancel, onRemove, settings
+    , Attribute, accept, maxSize, maxFiles, disabled, onStart, onStartAll, onRetryAll, onRetry, onCancel, onRemove, settings
     )
 
 {-| A local file-transfer workbench: validated file staging, an explicit add
@@ -68,6 +68,9 @@ visible; no selection is discarded or silently reinterpreted. `canAdd` exposes
 the same check for application submission controls.
 The add action is unavailable until rejections are resolved and actual browser
 files exist. Limits apply to each staged batch, not completed queue history.
+A failed row's reason has the id `<queue id>-<key>-problem`, and its buttons name it
+with `aria-describedby`, so a screen reader says why it failed at the button. Row
+buttons have stable ids `<queue id>-<key>-start`, `-retry`, `-cancel` and `-remove`.
 The region's `init` id is a stable focus target: when a retry/start/cancel/remove
 action disappears after your update, run `Klar.focus "order-files" NoOp` in that
 handler. The view's "Clear selection" action restores focus to its file chooser;
@@ -93,7 +96,7 @@ the pure `clear` function does not move focus.
 
 # Attributes
 
-@docs Attribute, accept, maxSize, maxFiles, disabled, onStart, onStartAll, onRetry, onCancel, onRemove, settings
+@docs Attribute, accept, maxSize, maxFiles, disabled, onStart, onStartAll, onRetryAll, onRetry, onCancel, onRemove, settings
 
 -}
 
@@ -327,6 +330,7 @@ type alias Config id msg =
     , disabled : Bool
     , onStart : Maybe (id -> msg)
     , onStartAll : Maybe (List id -> msg)
+    , onRetryAll : Maybe msg
     , onRetry : Maybe (id -> msg)
     , onCancel : Maybe (id -> msg)
     , onRemove : Maybe (id -> msg)
@@ -337,7 +341,7 @@ type alias Config id msg =
 configure : List (Attribute id msg) -> Config id msg
 configure attributes =
     List.foldl (\(Attribute change) acc -> change acc)
-        { accept = [], maxSize = Nothing, maxFiles = Nothing, disabled = False, onStart = Nothing, onStartAll = Nothing, onRetry = Nothing, onCancel = Nothing, onRemove = Nothing, locale = Locale.default }
+        { accept = [], maxSize = Nothing, maxFiles = Nothing, disabled = False, onStart = Nothing, onStartAll = Nothing, onRetryAll = Nothing, onRetry = Nothing, onCancel = Nothing, onRemove = Nothing, locale = Locale.default }
         attributes
 
 
@@ -394,6 +398,22 @@ when none are pending; retries never join this action.
 onStartAll : (List id -> msg) -> Attribute id msg
 onStartAll toMsg =
     Attribute (\c -> { c | onStartAll = Just toMsg })
+
+
+{-| Adds a "Try all again" button to the summary bar, shown only while two or
+more transfers have failed with a problem that can be retried (`Remote.isRetryable`). It sends your message and no ids: your application
+retries its own failed files, as it does for `onRetry`.
+
+    UploadQueue.onRetryAll RetryFailed
+
+    -- update:
+    RetryFailed ->
+        ( { model | uploads = List.map restartIfFailed model.uploads }, Cmd.none )
+
+-}
+onRetryAll : msg -> Attribute id msg
+onRetryAll message =
+    Attribute (\c -> { c | onRetryAll = Just message })
 
 
 {-| Adds retry to retryable failures and confirmed cancellations. Nothing retries
@@ -468,6 +488,9 @@ view toMsg attributes data ((State state) as staging) =
         ambiguousIds =
             (data.uploads |> List.map (\(Upload item) -> Ids.toKey data.ids item.id) |> Set.fromList |> Set.size) /= List.length data.uploads
 
+        failedCount =
+            List.length (List.filter (\(Upload item) -> isRetryableFailure item.status) data.uploads)
+
         count predicate =
             List.filter (\(Upload item) -> predicate item.status) data.uploads |> List.length |> Format.int c.locale
 
@@ -501,10 +524,34 @@ view toMsg attributes data ((State state) as staging) =
 
         row index (Upload item) =
             let
-                action maybeHandler label =
+                rowKey =
+                    if ambiguousIds then
+                        "duplicate-row-" ++ String.fromInt index
+
+                    else
+                        Ids.toKey data.ids item.id
+
+                rowId =
+                    state.id ++ "-" ++ rowKey
+
+                problemId =
+                    rowId ++ "-problem"
+
+                describedBy =
+                    case item.status of
+                        Failed _ ->
+                            [ Button.htmlAttrs [ Attr.attribute "aria-describedby" problemId ] ]
+
+                        _ ->
+                            []
+
+                action name maybeHandler label =
                     case maybeHandler of
                         Just handler ->
-                            [ Button.view [ Button.small, Button.ghost, Button.disabled (c.disabled || ambiguousIds), Button.ariaLabel (label ++ ": " ++ item.file.name), Button.onClick (handler item.id) ] label ]
+                            [ Button.view
+                                ([ Button.small, Button.ghost, Button.id (rowId ++ "-" ++ name), Button.disabled (c.disabled || ambiguousIds), Button.ariaLabel (label ++ ": " ++ item.file.name), Button.onClick (handler item.id) ] ++ describedBy)
+                                label
+                            ]
 
                         Nothing ->
                             []
@@ -512,31 +559,27 @@ view toMsg attributes data ((State state) as staging) =
                 actions =
                     case item.status of
                         Pending ->
-                            action c.onStart (pick "Start" "Start") ++ action c.onRemove (pick "Remove" "Fjern")
+                            action "start" c.onStart (pick "Start" "Start") ++ action "remove" c.onRemove (pick "Remove" "Fjern")
 
                         Transferring _ ->
-                            action c.onCancel (pick "Cancel" "Avbryt")
+                            action "cancel" c.onCancel (pick "Cancel" "Avbryt")
 
                         Failed problem ->
                             (if Remote.isRetryable problem then
-                                action c.onRetry (pick "Retry" "Prøv igjen")
+                                action "retry" c.onRetry (pick "Retry" "Prøv igjen")
 
                              else
                                 []
                             )
-                                ++ action c.onRemove (pick "Remove" "Fjern")
+                                ++ action "remove" c.onRemove (pick "Remove" "Fjern")
 
                         Cancelled ->
-                            action c.onRetry (pick "Retry" "Prøv igjen") ++ action c.onRemove (pick "Remove" "Fjern")
+                            action "retry" c.onRetry (pick "Retry" "Prøv igjen") ++ action "remove" c.onRemove (pick "Remove" "Fjern")
 
                         Completed ->
-                            action c.onRemove (pick "Remove" "Fjern")
+                            action "remove" c.onRemove (pick "Remove" "Fjern")
             in
-            ( if ambiguousIds then
-                "duplicate-row-" ++ String.fromInt index
-
-              else
-                Ids.toKey data.ids item.id
+            ( rowKey
             , Html.li [ Internal.cls [ "klar-upload-queue__item" ] ]
                 [ Html.div [ Internal.cls [ "klar-upload-queue__file" ] ]
                     [ Icon.view Icon.file
@@ -555,7 +598,7 @@ view toMsg attributes data ((State state) as staging) =
                             ]
                         ]
                     ]
-                , viewStatus c.locale item.file.name item.status
+                , viewStatus c.locale problemId item.file.name item.status
                 , viewStatusLive c.locale item.file.name item.status
                 , Html.div [ Internal.cls [ "klar-upload-queue__actions" ] ] actions
                 ]
@@ -583,6 +626,16 @@ view toMsg attributes data ((State state) as staging) =
             , case c.onStartAll of
                 Just handler ->
                     Button.view [ Button.small, Button.disabled (c.disabled || ambiguousIds || List.isEmpty pendingIds), Button.onClick (handler pendingIds) ] (pick "Start pending files" "Start ventende filer")
+
+                Nothing ->
+                    Html.text ""
+            , case c.onRetryAll of
+                Just message ->
+                    if failedCount >= 2 then
+                        Button.view [ Button.small, Button.disabled (c.disabled || ambiguousIds), Button.onClick message ] (pick "Try all again" "Prøv alle på nytt")
+
+                    else
+                        Html.text ""
 
                 Nothing ->
                     Html.text ""
@@ -614,6 +667,16 @@ view toMsg attributes data ((State state) as staging) =
           else
             Keyed.ul [ Internal.cls [ "klar-upload-queue__list" ], Attr.attribute "aria-label" (pick "Transfer queue" "Overføringskø") ] (List.indexedMap row data.uploads)
         ]
+
+
+isRetryableFailure : Status -> Bool
+isRetryableFailure status =
+    case status of
+        Failed problem ->
+            Remote.isRetryable problem
+
+        _ ->
+            False
 
 
 {-| A message that is always in the page: an alert whose text is empty while there is nothing to say.
@@ -667,8 +730,8 @@ viewStatusLive lang fileName status =
     Html.span [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ] [ Html.text said ]
 
 
-viewStatus : Locale -> String -> Status -> Html msg
-viewStatus lang fileName status =
+viewStatus : Locale -> String -> String -> Status -> Html msg
+viewStatus lang problemId fileName status =
     let
         pick en nb =
             Locale.pick lang { en = en, nb = nb }
@@ -687,7 +750,7 @@ viewStatus lang fileName status =
             text (pick "Cancelled" "Avbrutt")
 
         Failed problem ->
-            Html.div [ Internal.cls [ "klar-upload-queue__status", "klar-upload-queue__status--failed" ] ]
+            Html.div [ Attr.id problemId, Internal.cls [ "klar-upload-queue__status", "klar-upload-queue__status--failed" ] ]
                 [ Html.strong [] [ Html.text (pick "Failed: " "Feilet: " ++ Remote.title lang problem) ]
                 , Html.span [] [ Html.text (Remote.detail lang problem |> Maybe.withDefault "") ]
                 ]
