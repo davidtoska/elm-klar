@@ -33,9 +33,22 @@ A smaller score is a better match:
   - `1` the text starts with the query
   - `2` a word in the text starts with the query
   - `3` the query is somewhere inside the text
-  - `6` the letters of the query appear in order and close together, within about
-    twice their number: letters left out are forgiven ("brgn" finds "Bergen"), a
-    wrong or swapped letter is not. Only for words of three letters or more.
+  - `6` the letters of the query appear in order, and every run of adjacent
+    letters starts a word: "gtord" in "Go to orders" (**G**o **t**o **ord**ers)
+  - `7` the letters appear in order, the first starts a word, and they lie within
+    twice their number: "brgn" in "Bergen"
+  - `8` the letters appear in order, and the first starts a word or they lie
+    within twice their number: "gtord" in "Gift card order"
+  - `9` the letters appear in order, spread out inside words
+
+Scores 6 to 9 are loose matches, only for query words of three letters or more:
+letters left out are forgiven, a wrong or swapped letter is not. The letters must
+lie close together: within three times their number in a text of up to 60
+characters (a label), within twice their number plus two in a longer one. A word
+starts at the start of the text or after a space or another character that is not
+a letter or a digit (`-`, `/`, `.`, `(` ...). When the letters fit in several
+places, the one with the best score counts, then the narrowest, then the first,
+and `highlight` marks that place.
 
 Sort by the score and keep the order of equal scores (`filter` and `rank` do); do not
 rely on the numbers themselves, which a later version may spread out to fit a tier
@@ -222,7 +235,9 @@ the words are added, and every word has to match.
 
     Search.score "ada lovelace" "Ada Lovelace" -- Just 3
 
-    Search.score "lvlc" "Ada Lovelace" -- Just 6
+    Search.score "lvlc" "Ada Lovelace" -- Just 7
+
+    Search.score "gtord" "Go to orders" -- Just 6
 
 -}
 score : String -> String -> Maybe Int
@@ -270,8 +285,8 @@ scoreWord word (Prepared prepared) =
         else
             Just 3
 
-    else if word.fuzzy && hasEveryLetter word.distinct prepared.text && Fuzzy.inOrder word.letters prepared.text then
-        Just 6
+    else if word.fuzzy && hasEveryLetter word.distinct prepared.text then
+        Fuzzy.best word.letters prepared.text |> Maybe.map (\match -> 6 + match.quality)
 
     else
         Nothing
@@ -423,7 +438,8 @@ rank toText queryText items =
 show why a result matched: for each word of the query, the place that `score`
 used. That is the start of the text, else the start of a word ("ber" marks
 "Bergen" in "Åsberg Bergen", not the "berg" inside "Åsberg"), else the first place
-inside the text; for a match of letters in order, each of those letters. Matching
+inside the text; for a match of letters in order, each of those letters, at the
+place that scored best ("gtord" marks "G", "t" and "ord" in "Go to orders"). Matching
 is done on the normalized text, so `"orsted"` highlights "Ørsted". The parts put
 together are always the whole text. It looks only at the text it is given: when an
 item matched through another text (`filterBy`'s city or keywords), the label may get
@@ -471,8 +487,8 @@ wordRanges word prepared =
                     List.concatMap at (List.take 1 (String.indexes word.text prepared.text))
 
     else if word.fuzzy then
-        Fuzzy.window True word.letters prepared.text
-            |> Maybe.map (List.map2 (\letter position -> ( position, position + String.length letter )) word.letters)
+        Fuzzy.best word.letters prepared.text
+            |> Maybe.map (\match -> List.map2 (\letter position -> ( position, position + String.length letter )) word.letters match.positions)
             |> Maybe.withDefault []
 
     else

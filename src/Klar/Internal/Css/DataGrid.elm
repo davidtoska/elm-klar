@@ -203,6 +203,77 @@ css =
   --klar-data-grid-edge-end: inset 2px 0 0 0 var(--klar-primary);
 }
 
+/* The fill handle (DataGrid.fillHandle): a small square in the corner of the range (or the
+   focused cell), drawn while the grid holds the focus. Dragging it fills, as Mod+D and
+   Mod+R do from the keys. A finger on it does not scroll the page (touch-action), and on
+   a coarse pointer it is larger. Its press area reaches a little into the cell (the cell
+   clips what is outside): kept small, as a press there is a fill and not the cell's own
+   press (a second tap to edit, a range drag). */
+.klar-data-grid__fill-handle {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-end: 0;
+  box-sizing: border-box;
+  width: var(--klar-space-2);
+  height: var(--klar-space-2);
+  border: 1px solid var(--klar-surface);
+  background: var(--klar-primary);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.klar-data-grid__fill-handle::before {
+  content: "";
+  position: absolute;
+  inset-block: calc(-1 * var(--klar-space-1)) 0;
+  inset-inline: calc(-1 * var(--klar-space-1)) 0;
+}
+
+@media (pointer: coarse) {
+  .klar-data-grid__fill-handle {
+    width: var(--klar-space-3);
+    height: var(--klar-space-3);
+  }
+
+  .klar-data-grid__fill-handle::before {
+    inset-block: calc(-1 * var(--klar-space-2)) 0;
+    inset-inline: calc(-1 * var(--klar-space-2)) 0;
+  }
+}
+
+.klar-data-grid__table:not(:focus-within) .klar-data-grid__fill-handle {
+  display: none;
+}
+
+.klar-data-grid__table--filling,
+.klar-data-grid__table--filling * {
+  cursor: crosshair;
+}
+
+/* the cells a fill drag would fill: a dashed line on the outer edges of their box */
+.klar-data-grid__fill-target {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: 0 dashed var(--klar-primary);
+}
+
+.klar-data-grid__fill-target--top {
+  border-block-start-width: 2px;
+}
+
+.klar-data-grid__fill-target--bottom {
+  border-block-end-width: 2px;
+}
+
+.klar-data-grid__fill-target--start {
+  border-inline-start-width: 2px;
+}
+
+.klar-data-grid__fill-target--end {
+  border-inline-end-width: 2px;
+}
+
 .klar-data-grid__cell--editing {
   padding: 0;
 }
@@ -429,6 +500,18 @@ css =
 
   .klar-data-grid__save-problem {
     border-color: CanvasText;
+  }
+
+  /* a square of the text colour in a ring of the ground (a background alone would be
+     forced away), seen also on a selected cell's Highlight */
+  .klar-data-grid__fill-handle {
+    forced-color-adjust: none;
+    border-color: Canvas;
+    background: CanvasText;
+  }
+
+  .klar-data-grid__fill-target {
+    border-color: Highlight;
   }
 }
 """

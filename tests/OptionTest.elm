@@ -454,8 +454,8 @@ scoreTests =
             , scores "upp" (labelled "Acme Supplies") (Just 3)
             , scores "ppl" (labelled "Acme Supplies") (Just 3)
             , scores "lies" (labelled "Acme Supplies") (Just 3)
-            , scores "splis" (labelled "Acme Supplies") (Just 6)
-            , scores "sps" (labelled "Acme Supplies") (Just 6)
+            , scores "splis" (labelled "Acme Supplies") (Just 7)
+            , scores "sps" (labelled "Acme Supplies") (Just 8)
             , scores "sp" (labelled "Acme Supplies") Nothing
             , scores "ACME" (labelled "Acme Supplies") (Just 1)
             , scores "Åcme" (labelled "Acme Supplies") (Just 1)
@@ -470,10 +470,10 @@ scoreTests =
             , scores "INITECH" (labelled "Initech") (Just 0)
             , scores "tech" (labelled "Initech") (Just 3)
             , scores "init" (labelled "Initech") (Just 1)
-            , scores "itch" (labelled "Initech") (Just 6)
+            , scores "itch" (labelled "Initech") (Just 7)
             , scores "tich" (labelled "Initech") Nothing
-            , scores "intch" (labelled "Initech") (Just 6)
-            , scores "intech" (labelled "Initech") (Just 6)
+            , scores "intch" (labelled "Initech") (Just 7)
+            , scores "intech" (labelled "Initech") (Just 7)
             ]
         , describe "letters outside ASCII in the label and in the query"
             [ scores "zurich" (labelled "Zürich Flughafen") (Just 1)
@@ -546,9 +546,9 @@ scoreTests =
             [ scores "init" initech (Just 1)
             , scores "ech" initech (Just 3)
             ]
-        , describe "the letters of a word may be spread within twice their number plus two"
-            [ scores "abc" (labelled "a123b45c") (Just 6)
-            , scores "abc" (labelled "a123b456c") Nothing
+        , describe "the letters of a word may be spread within three times their number in a label"
+            [ scores "abc" (labelled "a123b45c") (Just 8)
+            , scores "abc" (labelled "a123b4567c") Nothing
             , scores "ab" (labelled "a1b") Nothing
             , scores "abc" (labelled "xabc") (Just 3)
             ]

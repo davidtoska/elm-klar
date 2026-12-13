@@ -18,6 +18,7 @@ suite =
         , equivalence
         , filtering
         , highlighting
+        , looseRanking
         ]
 
 
@@ -53,19 +54,25 @@ scoring =
         , test "case is ignored" <|
             \_ -> Expect.equal (Just 1) (Search.score "BERGEN" "bergen kommune")
         , test "letters in order and close together match loosely" <|
-            \_ -> Expect.equal (Just 6) (Search.score "brgn" "Bergen")
+            \_ -> Expect.equal (Just 7) (Search.score "brgn" "Bergen")
         , test "letters far apart do not" <|
             \_ -> Expect.equal Nothing (Search.score "aron" "Navigation and structure")
         , test "two letters are never fuzzy" <|
             \_ -> Expect.equal Nothing (Search.score "bn" "Bergen")
         , test "a close match further on is found when an earlier word has the first letter" <|
-            \_ -> Expect.equal (Just 6) (Search.score "brgn" "Bob's Bergen")
+            \_ -> Expect.equal (Just 7) (Search.score "brgn" "Bob's Bergen")
         , test "the walk tries the next start when the first window is too wide" <|
-            \_ -> Expect.equal (Just 6) (Search.score "lvlc" "Lars Ada Lovelace")
-        , test "letters within 2n + 2 characters match" <|
-            \_ -> Expect.equal (Just 6) (Search.score "abc" "axxxxxbc")
-        , test "letters one character wider than 2n + 2 do not" <|
-            \_ -> Expect.equal Nothing (Search.score "abc" "axxxxxxbc")
+            \_ -> Expect.equal (Just 7) (Search.score "lvlc" "Lars Ada Lovelace")
+        , test "letters within 3n characters of a short text match" <|
+            \_ -> Expect.equal (Just 8) (Search.score "abc" "axxxxxxbc")
+        , test "letters one character wider than 3n do not" <|
+            \_ -> Expect.equal Nothing (Search.score "abc" "axxxxxxxbc")
+        , test "in a text longer than 60 characters letters within 2n + 2 match" <|
+            \_ -> Expect.equal (Just 8) (Search.score "abc" ("axxxxxbc " ++ String.repeat 60 "z"))
+        , test "and letters wider than 2n + 2 do not" <|
+            \_ -> Expect.equal Nothing (Search.score "abc" ("axxxxxxbc " ++ String.repeat 60 "z"))
+        , test "a label is now found with its letters spread a little wider" <|
+            \_ -> Expect.equal (Just 8) (Search.score "gtco" "Go to customer orders")
         , test "a swapped letter is not forgiven" <|
             \_ -> Expect.equal Nothing (Search.score "lvoelace" "Ada Lovelace")
         , test "matches" <|
@@ -136,8 +143,9 @@ prepared =
 -- EQUIVALENCE
 
 
-{-| The scoring as it was before the cheap letter test, written out on plain
-strings: the pre-filter may only make it faster, never change an answer.
+{-| The scoring written out on plain strings, without the cheap letter test, and
+with the loose tiers found by brute force: the pre-filter and the walks may only
+make it faster, never change an answer.
 -}
 referenceScore : String -> String -> Maybe Int
 referenceScore queryText text =
@@ -164,8 +172,8 @@ referenceScore queryText text =
             else if String.contains word haystack then
                 Just 3
 
-            else if String.length word >= 3 && loose (String.split "" word) haystack then
-                Just 6
+            else if String.length word >= 3 then
+                looseTier (String.split "" word) haystack |> Maybe.map (\tier -> 6 + tier)
 
             else
                 Nothing
@@ -173,47 +181,93 @@ referenceScore queryText text =
     List.foldl (\word total -> Maybe.map2 (+) total (scoreWord word)) (Just 0) words
 
 
-{-| The letters in order within `2n + 2` characters, from any place where the first
-letter occurs (the corpus is short, so the limit of starts never applies).
+{-| The loose tier (0 to 3 above 6) written out by brute force: every place where
+the letters appear in order, kept when it is narrow enough (`3n` in a text of at
+most 60 characters, `2n + 2` in a longer one), and the best tier of those. The
+corpus is short, so the limit of starts never applies.
 -}
-loose : List String -> String -> Bool
-loose letters haystack =
-    case letters of
-        first :: _ ->
-            List.any (\start -> looseFrom letters (String.dropLeft start haystack) start) (String.indexes first haystack)
-
-        [] ->
-            False
-
-
-looseFrom : List String -> String -> Int -> Bool
-looseFrom letters haystack origin =
+looseTier : List String -> String -> Maybe Int
+looseTier letters haystack =
     let
-        step letter ( rest, offset, first ) =
-            case ( rest, first ) of
-                ( Nothing, _ ) ->
-                    ( Nothing, offset, first )
+        n =
+            List.length letters
 
-                ( Just text, _ ) ->
-                    case String.indexes letter text of
-                        position :: _ ->
-                            ( Just (String.dropLeft (position + String.length letter) text)
-                            , offset + position + String.length letter
-                            , Maybe.withDefault (offset + position) first |> Just
-                            )
+        limit =
+            if String.length haystack <= 60 then
+                max (3 * n) (2 * n + 2)
 
-                        [] ->
-                            ( Nothing, offset, first )
-
-        ( outcome, end, start ) =
-            List.foldl step ( Just haystack, origin, Nothing ) letters
+            else
+                2 * n + 2
     in
-    case ( outcome, start ) of
-        ( Just _, Just from ) ->
-            end - from <= 2 * List.length letters + 2
+    placements letters haystack 0
+        |> List.filterMap
+            (\positions ->
+                case ( List.head positions, List.head (List.reverse positions) ) of
+                    ( Just first, Just last ) ->
+                        if last - first + 1 <= limit then
+                            Just (tierOf n haystack positions)
 
-        _ ->
-            False
+                        else
+                            Nothing
+
+                    _ ->
+                        Nothing
+            )
+        |> List.minimum
+
+
+{-| Every place where the letters appear in this order, as the position of each.
+-}
+placements : List String -> String -> Int -> List (List Int)
+placements letters haystack from =
+    case letters of
+        [] ->
+            [ [] ]
+
+        letter :: rest ->
+            String.indexes letter haystack
+                |> List.filter (\position -> position >= from)
+                |> List.concatMap (\position -> List.map ((::) position) (placements rest haystack (position + String.length letter)))
+
+
+{-| 0 every run of adjacent letters starts a word, 1 the first letter starts a
+word and the letters lie within `2n`, 2 one of those two, 3 neither.
+-}
+tierOf : Int -> String -> List Int -> Int
+tierOf n haystack positions =
+    let
+        startsWord position =
+            position
+                == 0
+                || (case String.toList (String.slice (position - 1) position haystack) of
+                        [ before ] ->
+                            Char.toCode before < 128 && not (Char.isAlphaNum before)
+
+                        _ ->
+                            True
+                   )
+
+        runsAtWords =
+            List.map2 (\before position -> position == before + 1 || startsWord position) (-2 :: positions) positions
+                |> List.all identity
+
+        first =
+            List.head positions |> Maybe.withDefault 0
+
+        wide =
+            (List.head (List.reverse positions) |> Maybe.withDefault 0) - first + 1
+    in
+    if runsAtWords then
+        0
+
+    else if startsWord first && wide <= 2 * n then
+        1
+
+    else if startsWord first || wide <= 2 * n then
+        2
+
+    else
+        3
 
 
 {-| Short texts over a small alphabet, so loose matches, exact matches and
@@ -377,4 +431,105 @@ highlighting =
                         [ Query.findAll [ Selector.tag "mark" ] >> Query.count (Expect.equal 0)
                         , Query.has [ Selector.text "Bergen" ]
                         ]
+        ]
+
+
+
+-- RANKING LOOSE MATCHES
+
+
+looseRanking : Test
+looseRanking =
+    let
+        marks query text =
+            Html.span [] (Search.highlight query text)
+                |> Query.fromHtml
+                |> Query.findAll [ Selector.tag "mark" ]
+    in
+    describe "loose matches are ranked among themselves"
+        [ test "runs that start words score 6" <|
+            \_ ->
+                Expect.equal [ Just 6, Just 6, Just 6 ]
+                    [ Search.score "gtord" "Go to orders", Search.score "gto" "Go to orders", Search.score "abc" "a big cat" ]
+        , test "a word start and close letters score 7, one of the two 8, neither 9" <|
+            \_ ->
+                Expect.equal [ Just 7, Just 8, Just 8, Just 9 ]
+                    [ Search.score "brgn" "Bergen"
+                    , Search.score "brgn" "Åsbergen"
+                    , Search.score "gtord" "Gift card order"
+                    , Search.score "abc" "xaxxxxxbc"
+                    ]
+        , test "\"gtord\" ranks \"Go to orders\" above a scattered match" <|
+            \_ ->
+                Search.filter identity "gtord" [ "Gift card order", "Go to orders" ]
+                    |> Expect.equal [ "Go to orders", "Gift card order" ]
+        , test "\"gto\" ranks \"Go to orders\" above \"Agitator\"" <|
+            \_ ->
+                Search.filter identity "gto" [ "Agitator", "Go to orders" ]
+                    |> Expect.equal [ "Go to orders", "Agitator" ]
+        , test "a match that starts a word beats one inside a word" <|
+            \_ ->
+                Search.rank identity "brgn" [ "Åsbergen", "Bergen" ]
+                    |> Expect.equal [ ( 7, "Bergen" ), ( 8, "Åsbergen" ) ]
+        , test "the exact tiers stay above every loose one" <|
+            \_ ->
+                Search.rank identity "ord" [ "Go to orders", "Reorder", "Order", "ord" ]
+                    |> Expect.equal [ ( 0, "ord" ), ( 1, "Order" ), ( 2, "Go to orders" ), ( 3, "Reorder" ) ]
+        , test "equal loose scores keep the input order" <|
+            \_ ->
+                Expect.equal
+                    ( [ ( 7, "Borgen" ), ( 7, "Bergen" ) ], [ ( 7, "Bergen" ), ( 7, "Borgen" ) ] )
+                    ( Search.rank identity "brgn" [ "Borgen", "Bergen" ], Search.rank identity "brgn" [ "Bergen", "Borgen" ] )
+        , test "the highlight marks the runs that scored, not the first letters in order" <|
+            \_ ->
+                marks "gtord" "Go to orders"
+                    |> Expect.all
+                        [ Query.count (Expect.equal 3)
+                        , Query.index 0 >> Query.has [ Selector.exactText "G" ]
+                        , Query.index 1 >> Query.has [ Selector.exactText "t" ]
+                        , Query.index 2 >> Query.has [ Selector.exactText "ord" ]
+                        ]
+        , test "of two equally good places the highlight marks the first" <|
+            \_ ->
+                marks "abc" "Ab-c aB-C"
+                    |> Expect.all
+                        [ Query.count (Expect.equal 2)
+                        , Query.index 0 >> Query.has [ Selector.exactText "Ab" ]
+                        , Query.index 1 >> Query.has [ Selector.exactText "c" ]
+                        ]
+        , test "the highlight of a looser match marks the place that scored best" <|
+            \_ ->
+                marks "brgn" "Bob's Bergen"
+                    |> Expect.all
+                        [ Query.count (Expect.equal 3)
+                        , Query.index 0 >> Query.has [ Selector.exactText "B" ]
+                        , Query.index 1 >> Query.has [ Selector.exactText "rg" ]
+                        , Query.index 2 >> Query.has [ Selector.exactText "n" ]
+                        ]
+        , test "10 000 labels: the word-start matches first, in input order, then the rest" <|
+            \_ ->
+                let
+                    labels =
+                        List.range 0 9999
+                            |> List.map
+                                (\i ->
+                                    if modBy 1000 i == 0 then
+                                        "Go to orders " ++ String.fromInt i
+
+                                    else
+                                        "Gift card order " ++ String.fromInt i
+                                )
+
+                    ranked =
+                        Search.rank identity "gtord" labels
+                in
+                Expect.equal
+                    ( 10000, List.map (\i -> ( 6, "Go to orders " ++ String.fromInt (i * 1000) )) (List.range 0 9), Just ( 8, "Gift card order 1" ) )
+                    ( List.length ranked, List.take 10 ranked, List.head (List.drop 10 ranked) )
+        , test "10 000 labels without the letters are rejected" <|
+            \_ ->
+                List.range 0 9999
+                    |> List.map (\i -> "Gift card order " ++ String.fromInt i)
+                    |> Search.rank identity "zqx"
+                    |> Expect.equal []
         ]

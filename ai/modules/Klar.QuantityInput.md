@@ -99,7 +99,12 @@ It returns `Ok Nothing` for a blank optional quantity, a complete typed quantity
 for valid input, and a localized `Err` for incomplete, invalid, out-of-range or
 unavailable-unit input. A trailing decimal separator is incomplete, not silently
 accepted as a whole number. Numeric parsing otherwise follows `Klar.NumberInput.parse`.
-The number is a finite Float; use `Klar.MoneyInput` for exact currency arithmetic.
+The number may carry the symbol of the selected unit, as typed or pasted: `12 kg`,
+`12kg` and `12 KG` all read as 12 in kilograms (the text itself is never changed). The
+symbol of another unit in the catalogue is refused with a message naming that unit, so a
+pasted `12 lb` is never read as kilograms; the unit select is the only way to change unit.
+Limits in the range message are written like `Klar.NumberInput` does, with the grouping
+and the minus sign of the language. The number is a finite Float; use `Klar.MoneyInput` for exact currency arithmetic.
 
 Validation is shown after blur or `touch`; `value` is strict immediately, also
 before the first blur. Built-in errors are delayed during IME composition, and composing

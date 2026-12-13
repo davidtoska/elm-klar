@@ -5,7 +5,7 @@ module Page.Gallery.TimeGrid exposing (Model, Msg, init, subscriptions, update, 
 A week of loading-dock bookings that the reader moves, resizes and creates with the
 mouse or the keyboard (the page applies every `TimeGrid.change` at once, as an
 application does with a pending draft); the docks of one day as columns; a week of
-five docks with a header of days over docks, sideways scrolling and working hours; every state
+five docks with a header of days over docks, sideways scrolling, working hours to the minute and per dock, and a move held at the last day; every state
 of the events (loading, failed, empty, refreshing, old); a month of bookings
 (`TimeGrid.month`) in the same states; and the grid in Norwegian, read only. The gallery pretends it is `Showcase.Sample.today`, 10:00 UTC.
 
@@ -662,11 +662,11 @@ dockWeekSection playground settings model =
     Doc.configuredSection playground
         [ "TimeGrid" ]
         "A week of resources, with working hours"
-        "With resources over more than one day the header has two rows, each day over its resources, and the grid scrolls sideways while the hours and the header stay in view; a slot or event the keyboard moves to is scrolled into view. TimeGrid.workingHours shades the slots outside the working hours and a focused one says so. It only shades: a booking can still be made there, and an application that must refuse it checks the change before it applies it."
+        "With resources over more than one day the header has two rows, each day over its resources, and the grid scrolls sideways while the hours and the header stay in view; a slot or event the keyboard moves to is scrolled into view. TimeGrid.workingHours shades the time outside the working hours to the minute, also half a slot, and a focused slot says so; TimeGrid.resourceWorkingHours gives a resource hours of its own. It only shades: a booking can still be made there, and an application that must refuse it checks the change before it applies it. A booking moved past the last day shown stops there and says to drop it and go on in the next week."
         [ Doc.configuredExample playground
             [ "TimeGrid" ]
-            { title = "Five docks, Monday to Friday 07:00 to 15:00, Saturday 08:00 to 12:00"
-            , description = Just "Saturday's early delivery starts outside the working hours. Move the focus with the arrow keys past the right edge, or scroll sideways."
+            { title = "Five docks, Monday to Friday 07:30 to 15:30, Saturday 08:00 to 12:00; Dock 4 works weekdays 06:00 to 14:15, and Docks 4 and 5 are closed on Saturday"
+            , description = Just "Saturday's early delivery starts outside the working hours. Move the focus with the arrow keys past the right edge, or scroll sideways. Pick up a booking with Space and press Right past Sunday's last dock, or drag it past the edge."
             , code = Just dockWeekCode
             }
             (Layout.stack [ Layout.gap 3 ]
@@ -677,8 +677,12 @@ dockWeekSection playground settings model =
                     , TimeGrid.resources Ids.string fiveDocks
                     , TimeGrid.hours { from = 6, to = 18 }
                     , TimeGrid.workingHours
-                        [ { days = [ Time.Mon, Time.Tue, Time.Wed, Time.Thu, Time.Fri ], from = 7 * 60, to = 15 * 60 }
+                        [ { days = weekdays, from = 7 * 60 + 30, to = 15 * 60 + 30 }
                         , { days = [ Time.Sat ], from = 8 * 60, to = 12 * 60 }
+                        ]
+                    , TimeGrid.resourceWorkingHours Ids.string
+                        [ { id = "Dock 4", workingHours = [ { days = weekdays, from = 6 * 60, to = 14 * 60 + 15 } ] }
+                        , { id = "Dock 5", workingHours = [ { days = weekdays, from = 7 * 60 + 30, to = 15 * 60 + 30 } ] }
                         ]
                     , TimeGrid.maxHeight 420
                     , TimeGrid.onOpen DockOpened
@@ -706,14 +710,27 @@ dockWeekCode =
     """TimeGrid.view GridMsg
     [ TimeGrid.resources dockIds docks   -- five docks: a day over its docks
     , TimeGrid.hours { from = 6, to = 18 }
-    , TimeGrid.workingHours
-        [ { days = [ Time.Mon, Time.Tue, Time.Wed, Time.Thu, Time.Fri ], from = 7 * 60, to = 15 * 60 }
+    , TimeGrid.workingHours          -- minutes of the day, so 07:30 can be said
+        [ { days = weekdays, from = 7 * 60 + 30, to = 15 * 60 + 30 }
         , { days = [ Time.Sat ], from = 8 * 60, to = 12 * 60 }
+        ]
+    , TimeGrid.resourceWorkingHours dockIds   -- instead of the above, for these docks
+        [ { id = Dock4, workingHours = [ { days = weekdays, from = 6 * 60, to = 14 * 60 + 15 } ] }
+        , { id = Dock5, workingHours = [ { days = weekdays, from = 7 * 60 + 30, to = 15 * 60 + 30 } ] }
         ]
     , TimeGrid.maxHeight 420
     , ...
     ]
-    (TimeGrid.setSpan (TimeGrid.week Time.Mon) model.grid)"""
+    (TimeGrid.setSpan (TimeGrid.week Time.Mon) model.grid)
+
+-- weekdays = [ Time.Mon, Time.Tue, Time.Wed, Time.Thu, Time.Fri ]"""
+
+
+{-| Monday to Friday, for the working hours of the week of docks.
+-}
+weekdays : List Time.Weekday
+weekdays =
+    [ Time.Mon, Time.Tue, Time.Wed, Time.Thu, Time.Fri ]
 
 
 statesSection : Config.Config -> Settings -> Model -> Html Msg

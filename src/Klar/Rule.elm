@@ -205,8 +205,9 @@ import Klar.Format as Format
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal.Number as Number
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Rule.Match as Match exposing (Value(..))
+import Klar.Rule.Op as Op
 import Klar.Rule.Vocabulary as Vocabulary exposing (FieldKind(..))
-import Klar.Search as Search
 import Klar.Select exposing (Option)
 import Klar.Select.Option as Option
 import Set exposing (Set)
@@ -279,25 +280,6 @@ type alias Choice =
     { value : String
     , label : String
     }
-
-
-{-| What a field reads from one row: a text, a number, a date, a yes or no, one
-of the choices, or nothing when the row has no value. It is the result of the
-`get` function of a `Field`.
-
-The type is opaque. The functions `textField`, `numberField`, `dateField`,
-`boolField` and `choiceField` make fields that read the right kind of value, and
-`matches` compares it with the operands of a condition, so there is nothing to
-construct or take apart by hand.
-
--}
-type Value
-    = VText String
-    | VNumber Float
-    | VDate Date
-    | VBool Bool
-    | VChoice String
-    | VMissing
 
 
 {-| Something rules can talk about, and how to read it from a row of type
@@ -711,99 +693,92 @@ are the same in every language.
 -}
 operatorLabel : Locale -> FieldKind -> Operator -> String
 operatorLabel locale kind operator =
-    let
-        pick nb en =
-            Locale.pick locale { nb = nb, en = en }
-    in
+    Op.label locale kind (toOp operator)
+
+
+toOp : Operator -> Op.Op
+toOp operator =
     case operator of
         Is ->
-            if kind == NumberKind then
-                "="
-
-            else
-                pick "er" "is"
+            Op.Is
 
         IsNot ->
-            if kind == NumberKind then
-                "≠"
-
-            else
-                pick "er ikke" "is not"
+            Op.IsNot
 
         Contains ->
-            pick "inneholder" "contains"
+            Op.Contains
 
         NotContains ->
-            pick "inneholder ikke" "does not contain"
+            Op.NotContains
 
         StartsWith ->
-            pick "starter med" "starts with"
+            Op.StartsWith
 
         EndsWith ->
-            pick "slutter med" "ends with"
+            Op.EndsWith
 
         LessThan ->
-            "<"
+            Op.LessThan
 
         LessOrEqual ->
-            "≤"
+            Op.LessOrEqual
 
         GreaterThan ->
-            ">"
+            Op.GreaterThan
 
         GreaterOrEqual ->
-            "≥"
+            Op.GreaterOrEqual
 
         Between ->
-            pick "mellom" "between"
+            Op.Between
 
         NotBetween ->
-            pick "ikke mellom" "not between"
+            Op.NotBetween
 
         Before ->
-            pick "før" "before"
+            Op.Before
 
         After ->
-            pick "etter" "after"
+            Op.After
 
         OnOrBefore ->
-            pick "senest" "on or before"
+            Op.OnOrBefore
 
         OnOrAfter ->
-            pick "tidligst" "on or after"
+            Op.OnOrAfter
 
         InLastDays ->
-            pick "siste (dager)" "in the last (days)"
+            Op.InLastDays
 
         InNextDays ->
-            pick "neste (dager)" "in the next (days)"
+            Op.InNextDays
 
         MoreThanDaysAgo ->
-            pick "for mer enn (dager) siden" "more than (days) ago"
+            Op.MoreThanDaysAgo
 
         MoreThanDaysAhead ->
-            pick "om mer enn (dager)" "in more than (days)"
+            Op.MoreThanDaysAhead
 
         InPeriod ->
-            pick "er innenfor" "is within"
+            Op.InPeriod
 
         IsAnyOf ->
-            pick "er en av" "is any of"
+            Op.IsAnyOf
 
         IsNoneOf ->
-            pick "er ingen av" "is none of"
+            Op.IsNoneOf
 
         IsEmpty ->
-            pick "er tom" "is empty"
+            Op.IsEmpty
 
         IsNotEmpty ->
-            pick "er ikke tom" "is not empty"
+            Op.IsNotEmpty
 
         IsTrue ->
-            pick "er ja" "is yes"
+            Op.IsTrue
 
         IsFalse ->
-            pick "er nei" "is no"
+            Op.IsFalse
 
 
 allOperators : List Operator
@@ -813,87 +788,7 @@ allOperators =
 
 operatorKey : Operator -> String
 operatorKey operator =
-    case operator of
-        Is ->
-            "is"
-
-        IsNot ->
-            "isNot"
-
-        Contains ->
-            "contains"
-
-        NotContains ->
-            "notContains"
-
-        StartsWith ->
-            "startsWith"
-
-        EndsWith ->
-            "endsWith"
-
-        LessThan ->
-            "lt"
-
-        LessOrEqual ->
-            "lte"
-
-        GreaterThan ->
-            "gt"
-
-        GreaterOrEqual ->
-            "gte"
-
-        Between ->
-            "between"
-
-        NotBetween ->
-            "notBetween"
-
-        Before ->
-            "before"
-
-        After ->
-            "after"
-
-        OnOrBefore ->
-            "onOrBefore"
-
-        OnOrAfter ->
-            "onOrAfter"
-
-        InLastDays ->
-            "inLastDays"
-
-        InNextDays ->
-            "inNextDays"
-
-        MoreThanDaysAgo ->
-            "moreThanDaysAgo"
-
-        MoreThanDaysAhead ->
-            "moreThanDaysAhead"
-
-        InPeriod ->
-            "inPeriod"
-
-        IsAnyOf ->
-            "anyOf"
-
-        IsNoneOf ->
-            "noneOf"
-
-        IsEmpty ->
-            "empty"
-
-        IsNotEmpty ->
-            "notEmpty"
-
-        IsTrue ->
-            "true"
-
-        IsFalse ->
-            "false"
+    Op.key (toOp operator)
 
 
 {-| The operator of a key that `encode` writes. "eq" and "neq", the keys of the
@@ -1560,7 +1455,7 @@ them:
 -}
 parseNumber : String -> Maybe Float
 parseNumber text =
-    Result.toMaybe (Number.readAnyLanguage text)
+    Match.parseNumber text
 
 
 {-| Does the condition have everything it needs to filter? The arguments are the
@@ -1600,45 +1495,12 @@ isComplete field condition =
 
 usableOperand : FieldKind -> Operator -> String -> Bool
 usableOperand kind operator text =
-    case kind of
-        NumberKind ->
-            parseNumber text /= Nothing
-
-        DateKind ->
-            if isDayCount operator then
-                dayCount text /= Nothing
-
-            else if operator == InPeriod then
-                Vocabulary.isPeriod text
-
-            else
-                Date.fromIso text /= Nothing
-
-        _ ->
-            String.trim text /= ""
+    Match.usableOperand kind (toOp operator) text
 
 
-{-| The operators whose operand is a number of days.
--}
 isDayCount : Operator -> Bool
 isDayCount operator =
-    operator == InLastDays || operator == InNextDays || operator == MoreThanDaysAgo || operator == MoreThanDaysAhead
-
-
-{-| A whole number of days that is not negative ("30", "1 000"). A fraction of a
-day is not a day count: the rule would have to round it behind the user's back.
--}
-dayCount : String -> Maybe Int
-dayCount text =
-    parseNumber text
-        |> Maybe.andThen
-            (\n ->
-                if n >= 0 && n < 10000000 && toFloat (round n) == n then
-                    Just (round n)
-
-                else
-                    Nothing
-            )
+    Op.isDayCount (toOp operator)
 
 
 {-| Is the condition's operator one of the field's operators?
@@ -1700,9 +1562,9 @@ compile today fields rule =
                         if isComplete field condition then
                             let
                                 prepared =
-                                    prepare today (fieldKind field) condition
+                                    Match.prepare today (fieldKind field) (toOp condition.operator) condition.values
                             in
-                            Just (\row -> test prepared (data.get row))
+                            Just (\row -> Match.test prepared (data.get row))
 
                         else
                             Nothing
@@ -1731,268 +1593,6 @@ compile today fields rule =
 
                     else
                         Just outcome
-
-
-{-| The operands of a complete condition, read once.
--}
-type alias Prepared =
-    { operator : Operator
-    , text : String
-    , choice : String
-    , choices : Set String
-    , number : Maybe Float
-    , bounds : Maybe { low : Float, high : Float }
-    , day : Maybe Int
-    , days : Maybe { first : Int, last : Int }
-    , count : Maybe Int
-    , today : Int
-    }
-
-
-prepare : Date -> FieldKind -> Condition -> Prepared
-prepare today kind condition =
-    let
-        first =
-            List.head condition.values |> Maybe.withDefault ""
-
-        second =
-            condition.values |> List.drop 1 |> List.head |> Maybe.withDefault ""
-
-        todayDays =
-            Date.toEpochDay today
-
-        epochDay text =
-            Date.fromIso text |> Maybe.map Date.toEpochDay
-
-        count =
-            dayCount first
-    in
-    { operator = condition.operator
-    , text =
-        if kind == TextKind then
-            Search.normalize (String.trim first)
-
-        else
-            first
-    , choice = first
-    , choices = Set.fromList condition.values
-    , number = parseNumber first
-    , bounds =
-        Maybe.map2 (\a b -> { low = min a b, high = max a b }) (parseNumber first) (parseNumber second)
-    , day = epochDay first
-    , days =
-        case condition.operator of
-            InLastDays ->
-                Maybe.map (\n -> { first = todayDays - n, last = todayDays }) count
-
-            InNextDays ->
-                Maybe.map (\n -> { first = todayDays, last = todayDays + n }) count
-
-            InPeriod ->
-                Vocabulary.periodRange today first
-
-            _ ->
-                Maybe.map2 (\a b -> { first = min a b, last = max a b }) (epochDay first) (epochDay second)
-    , count = count
-    , today = todayDays
-    }
-
-
-test : Prepared -> Value -> Bool
-test p value =
-    case value of
-        VMissing ->
-            case p.operator of
-                IsEmpty ->
-                    True
-
-                IsNot ->
-                    True
-
-                NotContains ->
-                    True
-
-                NotBetween ->
-                    True
-
-                IsNoneOf ->
-                    True
-
-                _ ->
-                    False
-
-        VText text ->
-            let
-                normalized =
-                    Search.normalize (String.trim text)
-            in
-            case p.operator of
-                Is ->
-                    normalized == p.text
-
-                IsNot ->
-                    normalized /= p.text
-
-                Contains ->
-                    String.contains p.text normalized
-
-                NotContains ->
-                    not (String.contains p.text normalized)
-
-                StartsWith ->
-                    String.startsWith p.text normalized
-
-                EndsWith ->
-                    String.endsWith p.text normalized
-
-                IsEmpty ->
-                    normalized == ""
-
-                IsNotEmpty ->
-                    normalized /= ""
-
-                _ ->
-                    False
-
-        VNumber number ->
-            let
-                inside =
-                    p.bounds |> Maybe.map (\b -> number >= b.low && number <= b.high)
-            in
-            case p.operator of
-                IsNotEmpty ->
-                    True
-
-                IsEmpty ->
-                    False
-
-                Between ->
-                    inside |> Maybe.withDefault True
-
-                NotBetween ->
-                    inside |> Maybe.map not |> Maybe.withDefault True
-
-                _ ->
-                    case p.number of
-                        Nothing ->
-                            True
-
-                        Just operand ->
-                            case p.operator of
-                                Is ->
-                                    number == operand
-
-                                IsNot ->
-                                    number /= operand
-
-                                LessThan ->
-                                    number < operand
-
-                                LessOrEqual ->
-                                    number <= operand
-
-                                GreaterThan ->
-                                    number > operand
-
-                                GreaterOrEqual ->
-                                    number >= operand
-
-                                _ ->
-                                    False
-
-        VDate date ->
-            let
-                days =
-                    Date.toEpochDay date
-
-                within =
-                    p.days |> Maybe.map (\span -> days >= span.first && days <= span.last)
-
-                compared check =
-                    p.day |> Maybe.map check |> Maybe.withDefault True
-            in
-            case p.operator of
-                IsNotEmpty ->
-                    True
-
-                IsEmpty ->
-                    False
-
-                Between ->
-                    within |> Maybe.withDefault True
-
-                NotBetween ->
-                    within |> Maybe.map not |> Maybe.withDefault True
-
-                InLastDays ->
-                    within |> Maybe.withDefault True
-
-                InNextDays ->
-                    within |> Maybe.withDefault True
-
-                InPeriod ->
-                    within |> Maybe.withDefault True
-
-                MoreThanDaysAgo ->
-                    p.count |> Maybe.map (\n -> days < p.today - n) |> Maybe.withDefault True
-
-                MoreThanDaysAhead ->
-                    p.count |> Maybe.map (\n -> days > p.today + n) |> Maybe.withDefault True
-
-                Is ->
-                    compared (\other -> days == other)
-
-                IsNot ->
-                    compared (\other -> days /= other)
-
-                Before ->
-                    compared (\other -> days < other)
-
-                After ->
-                    compared (\other -> days > other)
-
-                OnOrBefore ->
-                    compared (\other -> days <= other)
-
-                OnOrAfter ->
-                    compared (\other -> days >= other)
-
-                _ ->
-                    False
-
-        VBool flag ->
-            case p.operator of
-                IsTrue ->
-                    flag
-
-                IsFalse ->
-                    not flag
-
-                _ ->
-                    False
-
-        VChoice choice ->
-            case p.operator of
-                Is ->
-                    choice == p.choice
-
-                IsNot ->
-                    choice /= p.choice
-
-                IsAnyOf ->
-                    Set.member choice p.choices
-
-                IsNoneOf ->
-                    not (Set.member choice p.choices)
-
-                IsEmpty ->
-                    False
-
-                IsNotEmpty ->
-                    True
-
-                _ ->
-                    False
 
 
 
@@ -2252,7 +1852,7 @@ describeCondition locale field condition =
 
         -- "1 day", "30 days"
         days =
-            case dayCount first of
+            case Match.dayCount first of
                 Just 1 ->
                     pick "1 dag" "1 day"
 
@@ -2290,35 +1890,6 @@ quote locale text =
     Locale.pick locale { nb = "«" ++ text ++ "»", en = "“" ++ text ++ "”" }
 
 
-{-| A number operand as it was read, in the format of the locale: "1 234,5" is
-"1,234.5" in English. The user sees how the rule understood what was typed.
--}
-numberWords : Locale -> String -> String
-numberWords locale text =
-    case parseNumber text of
-        Just number ->
-            let
-                plain =
-                    String.fromFloat number
-
-                decimals =
-                    case String.split "." plain of
-                        [ _, fraction ] ->
-                            String.length fraction
-
-                        _ ->
-                            0
-            in
-            if String.contains "e" plain then
-                String.trim text
-
-            else
-                Format.decimal locale (min 20 decimals) number
-
-        Nothing ->
-            text
-
-
 operandText : Locale -> Field row -> Condition -> String
 operandText locale field condition =
     let
@@ -2341,7 +1912,7 @@ operandText locale field condition =
                             |> Maybe.withDefault value
 
                 NumberKind ->
-                    numberWords locale value
+                    Match.numberWords locale value
 
                 _ ->
                     value
@@ -2454,7 +2025,7 @@ settledValues kind condition =
 
                 DateKind ->
                     if isDayCount condition.operator then
-                        dayCount text |> Maybe.map String.fromInt |> Maybe.withDefault text
+                        Match.dayCount text |> Maybe.map String.fromInt |> Maybe.withDefault text
 
                     else
                         Date.fromIso text |> Maybe.map Date.toIso |> Maybe.withDefault text

@@ -114,6 +114,34 @@ The grid is for typing into cells. One way for each job.
   handler, and Elm focuses one frame later, so on iOS the keyboard may need a further
   tap on the text box. A touch starts no drag (it scrolls); a touch that becomes a scroll
   (`pointercancel`) drops its tap mark.
+- **Fill handle**: the pointer form of Mod+D / Mod+R (Excel, Sheets, AG Grid). A small
+  square in the corner of the range (else of the focused cell), drawn while the grid
+  holds the focus, no cell is being edited and the box has an editable cell. Dragging it
+  extends a fill target along one axis (the one the pointer moved further along, rows on
+  a tie) down, up, left or right, outlined with a dashed line; letting go repeats the
+  source's values over it (two rows a, b fill a, b, a ...; upward the row above the
+  source takes its last row), each written as the source cell shows it, checked as
+  typed, read-only cells skipped and counted, one undo step, "Filled 6 cells". The range
+  then covers the source and the filled cells; the focus stays. Escape cancels the drag
+  (the range stays). The press neither focuses a cell nor starts a range drag (its
+  `mousedown` is prevented, so the clipboard box keeps the focus and hears Escape).
+  A mouse follows the cells it enters (as drag to select) and fills to the cell it is let
+  go on (that cell's own `pointerup`, so a release in the same frame as the last move is
+  not one cell short). A button let go outside the grid cannot be heard (no pointer
+  capture without JavaScript): the next cell entered with no button held cancels the
+  drag, and so does the focus leaving the grid (`focusout`), so a drag left behind never
+  fills later. A finger or a pen holds the pointer on the handle (implicit pointer
+  capture: no other cell hears it), so its `pointermove` and `pointerup` on the handle
+  work out the cell under the pointer from geometry read from the event (`offsetX/Y`,
+  the handle's and its cell's offsets, the widths of the row's cells, and the row pitch:
+  the distance to the next or previous row, border included). That assumes rows of
+  equal height: true of a `virtual` grid and of one-line rows; a taller row (a wrapped
+  header does not count) shifts a long touch drag. `touch-action: none` on the handle
+  keeps the page from scrolling. No auto-scroll at the edges (as drag to select). The
+  handle's press area reaches a little into the cell (4px, 8px on a coarse pointer): a
+  press there is a fill, not a second tap to edit or a range drag, so it is kept small;
+  a double click there still edits. The handle is `aria-hidden` and no Tab stop: the
+  keys are Mod+D and Mod+R.
 
 ## Row saves
 
@@ -207,5 +235,7 @@ rule 8 (one way, `label`/`ariaLabel`, `onChange`).
   Ctrl+End draws the last row); price-list example on the website; generated docs.
 - Since built: ranges, copy and paste as tab-separated text, undo, fill down and right
   (Mod+D, Mod+R), Shift+Space, row saves (`saves`, `onRetrySave`), the read-only marker,
-  drag to select, tap to edit, Tab and Enter inside a range.
-- Later: a date picker, pinned columns, a drag fill handle, Mod+Space for a column.
+  drag to select, tap to edit, Tab and Enter inside a range, the fill handle.
+- Later: a date picker, pinned columns, Mod+Space for a column, a double click on the
+  fill handle (fill down as far as the column beside it has data), a fill that continues
+  a series (1, 2, 3 ...) instead of repeating it.

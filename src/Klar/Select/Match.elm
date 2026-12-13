@@ -284,8 +284,8 @@ scoreWord word haystack haystackWords =
     else if String.contains word.text haystack then
         Just 3
 
-    else if word.fuzzy && Fuzzy.inOrder word.letters haystack then
-        Just 6
+    else if word.fuzzy then
+        Fuzzy.best word.letters haystack |> Maybe.map (\match -> 6 + match.quality)
 
     else
         Nothing

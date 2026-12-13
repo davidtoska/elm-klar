@@ -20,6 +20,7 @@ css =
   --klar-time-grid-lane-h: 26px;
   --klar-time-grid-gutter-w: 64px;
   --klar-time-grid-column-min-w: 88px;
+  --klar-time-grid-off-bg: color-mix(in srgb, var(--klar-surface-sunken) 70%, var(--klar-surface));
   display: flex;
   flex-direction: column;
   gap: var(--klar-space-2);
@@ -103,6 +104,32 @@ css =
   font-size: var(--klar-text-xs);
   line-height: var(--klar-leading-tight);
   pointer-events: none;
+}
+/* a move held at the first or last day shown: what to do, beside the event. Over the
+   events of the next columns, under the sticky hours and header (which come later) */
+.klar-time-grid__edge-hint {
+  position: absolute;
+  z-index: var(--klar-z-sticky);
+  inset-inline-start: 0;
+  inset-block-start: calc(var(--klar-time-grid-top) * var(--klar-time-grid-slot-h));
+  translate: 0 calc(-100% - var(--klar-space-1));
+  box-sizing: border-box;
+  inline-size: max-content;
+  max-inline-size: 16em;
+  padding: var(--klar-space-1) var(--klar-space-2);
+  border: 1px solid var(--klar-warning-border);
+  border-radius: var(--klar-radius-sm);
+  background: var(--klar-warning-subtle);
+  box-shadow: var(--klar-shadow-md);
+  color: var(--klar-text);
+  font-size: var(--klar-text-xs);
+  line-height: var(--klar-leading-tight);
+  pointer-events: none;
+}
+.klar-time-grid__edge-hint--end { inset-inline-start: auto; inset-inline-end: 0; }
+.klar-time-grid__edge-hint--below {
+  inset-block-start: calc((var(--klar-time-grid-top) + var(--klar-time-grid-size)) * var(--klar-time-grid-slot-h));
+  translate: 0 var(--klar-space-1);
 }
 /* the bottom edge that resizes an event's end with the pointer */
 .klar-time-grid__handle {
@@ -212,10 +239,16 @@ css =
 .klar-time-grid__row--hour > .klar-time-grid__cell { border-block-start: 1px solid var(--klar-border); }
 .klar-time-grid__cell--all-day { border-block-start: 0; }
 .klar-time-grid__cell--day-start { border-inline-start-color: var(--klar-border); }
-.klar-time-grid__cell--today { background: var(--klar-surface-subtle); }
-/* outside TimeGrid.workingHours: shaded, still a slot like any other */
-.klar-time-grid__cell--off-hours { background: color-mix(in srgb, var(--klar-surface-sunken) 70%, var(--klar-surface)); }
-.klar-time-grid__cell--today.klar-time-grid__cell--off-hours { background: color-mix(in srgb, var(--klar-surface-sunken) 70%, var(--klar-surface-subtle)); }
+.klar-time-grid__cell--today {
+  --klar-time-grid-off-bg: color-mix(in srgb, var(--klar-surface-sunken) 70%, var(--klar-surface-subtle));
+  background: var(--klar-surface-subtle);
+}
+/* outside TimeGrid.workingHours: shaded, still a slot like any other; today's column
+   has its own shade (above), the same for whole slots and the bands of partial ones */
+.klar-time-grid__cell--off-hours { background: var(--klar-time-grid-off-bg); }
+/* a slot partly outside: bands to the minute, a vertical gradient set by the view
+   (--klar-time-grid-off-band), so the same in a right-to-left page */
+.klar-time-grid__cell--off-part { background-image: var(--klar-time-grid-off-band); }
 .klar-time-grid__cell--selected { background: var(--klar-selection); }
 .klar-time-grid__cell--skipped {
   background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--klar-border) 4px 5px);
@@ -546,13 +579,15 @@ css =
   .klar-time-grid__more-button:focus-visible, .klar-time-grid__more-item:focus-visible, .klar-time-grid__all-day-toggle:focus-visible { outline: 2px solid Highlight; }
   .klar-time-grid__event:focus-visible, .klar-time-grid__cell:focus-visible { outline: 2px solid Highlight; }
   .klar-time-grid__event--grabbed { outline: 2px dashed Highlight; }
-  /* outside working hours: dots, apart from the hatching of an hour that does not exist */
-  .klar-time-grid__cell--off-hours {
+  /* outside working hours: one look for a whole slot and the band of a partial one, a
+     flat GrayText tint (a pattern cannot be cut to the minute), apart from the
+     hatching of an hour that does not exist */
+  .klar-time-grid__cell--off-hours, .klar-time-grid__cell--off-part {
     forced-color-adjust: none;
-    background: Canvas;
-    background-image: radial-gradient(GrayText 1px, transparent 1px);
-    background-size: 6px 6px;
+    --klar-time-grid-off-bg: color-mix(in srgb, GrayText 40%, Canvas);
   }
+  .klar-time-grid__cell--off-hours { background: var(--klar-time-grid-off-bg); }
+  .klar-time-grid__edge-hint { forced-color-adjust: none; border-color: Highlight; background: Canvas; color: CanvasText; }
   .klar-time-grid__cell--selected { forced-color-adjust: none; background: Highlight; }
   .klar-time-grid__cell--skipped {
     forced-color-adjust: none;
