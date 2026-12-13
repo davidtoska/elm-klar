@@ -124,6 +124,16 @@ slider : View msg -> Field (Maybe Float) -> List (Slider.Attribute msg) -> Html 
 switch : View msg -> Field Bool -> List (Switch.Attribute msg) -> Html msg
 checkbox : View msg -> Field Bool -> List (Checkbox.Attribute msg) -> Html msg
 datePicker : View msg -> Field (Maybe Date.Date) -> List (DatePicker.Attribute msg) -> Html msg
+timePicker :
+    View msg
+    -> Field (Maybe TimePicker.Time)
+    -> List (TimePicker.Attribute msg)
+    -> Html msg
+dateTimePicker :
+    View msg
+    -> Field (Maybe DateTimePicker.DateTime)
+    -> List (DateTimePicker.Attribute msg)
+    -> Html msg
 dateRangePicker :
     View msg
     -> Field (Maybe ( Date.Date, Date.Date ))
@@ -141,6 +151,8 @@ ruleBuilder :
     -> Html msg
 addRow : View msg -> Field (Rows rowFields) -> List (Button.Attribute msg) -> String -> Html msg
 removeRow : View msg -> Field (Rows rowFields) -> Int -> List (Button.Attribute msg) -> Html msg
+moveRowUp : View msg -> Field (Rows rowFields) -> Int -> List (Button.Attribute msg) -> Html msg
+moveRowDown : View msg -> Field (Rows rowFields) -> Int -> List (Button.Attribute msg) -> Html msg
 stepper : View msg -> List (Stepper.Attribute msg) -> Html msg
 stepBody : View msg -> List (Html msg) -> Html msg
 summary : View msg -> Html msg
@@ -1219,6 +1231,40 @@ such as `+3`) and a limit that depends on today are the application's attributes
 
     Form.datePicker v fields.deliveryDate [ DatePicker.settings model.settings ]
 
+### `timePicker`
+
+```elm
+timePicker :
+    View msg
+    -> Field (Maybe TimePicker.Time)
+    -> List (TimePicker.Attribute msg)
+    -> Html msg
+```
+
+A time field for a `time` field: typed (`14:30`) or picked from a list. The
+earliest and latest time and the step of the list are the application's
+attributes (`TimePicker.min`, `TimePicker.max`, `TimePicker.step`); a time
+outside them, or text that is no time, is the field's problem.
+
+    Form.timePicker v fields.pickupTime [ TimePicker.step 15 ]
+
+### `dateTimePicker`
+
+```elm
+dateTimePicker :
+    View msg
+    -> Field (Maybe DateTimePicker.DateTime)
+    -> List (DateTimePicker.Attribute msg)
+    -> Html msg
+```
+
+A date and time field for a `dateTime` field: a date and a time of day side
+by side, one value. Its limits and the `settings` of the application are its own
+attributes (`DateTimePicker.settings`, `DateTimePicker.min`, `DateTimePicker.minTime`).
+The focus of `Form.focus` and of the summary goes to the date.
+
+    Form.dateTimePicker v fields.deliverAt [ DateTimePicker.settings model.settings ]
+
 ### `dateRangePicker`
 
 ```elm
@@ -1312,7 +1358,12 @@ addRow : View msg -> Field (Rows rowFields) -> List (Button.Attribute msg) -> St
 The button that adds a row to a group, with the group's problem under it
 ("Add at least 1") when that is showing. The new row is added at the end and its
 first field gets the focus. The button's DOM id is the group's: it is where the
-summary and the focus after removing the last row lead.
+summary and the focus after removing the last row lead. At the limit of
+`Spec.atMost` the button is unavailable (it keeps its place and focus).
+
+It also carries the group's status line, out of sight: after each change a
+screen reader hears what happened ("Contact 3 added. Rows: 3."), so draw
+`addRow` for every group that changes, also when it is unavailable.
 
     Form.addRow v f.contacts [] "Add contact"
 
@@ -1326,6 +1377,37 @@ The button that removes the row at this position (counted from 0, as in
 `List.indexedMap` over `rowFields`): an icon button named "Remove contact 2"
 from the group's `item`. The focus goes to the next row's first field, or the
 previous one, or the add button when no row is left.
+
+### `moveRowUp`
+
+```elm
+moveRowUp : View msg -> Field (Rows rowFields) -> Int -> List (Button.Attribute msg) -> Html msg
+```
+
+The button that moves the row at this position (counted from 0) one place up:
+an icon button named "Move contact 2 up". The row keeps its values and problems,
+the form is dirty, and the focus stays on the button, now at the row's new place.
+On the first row it is unavailable but keeps its place.
+
+    List.indexedMap
+        (\position row ->
+            Html.div []
+                [ Form.textInput v row.name []
+                , Form.moveRowUp v f.contacts position []
+                , Form.moveRowDown v f.contacts position []
+                , Form.removeRow v f.contacts position []
+                ]
+        )
+        (Form.rowFields f.contacts model.form)
+
+### `moveRowDown`
+
+```elm
+moveRowDown : View msg -> Field (Rows rowFields) -> Int -> List (Button.Attribute msg) -> Html msg
+```
+
+The button that moves the row at this position one place down, as
+`moveRowUp`; unavailable on the last row.
 
 ### `stepper`
 

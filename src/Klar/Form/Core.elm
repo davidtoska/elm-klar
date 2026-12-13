@@ -18,6 +18,7 @@ import Klar.Checkbox as Checkbox
 import Klar.Date as Date exposing (Date)
 import Klar.DatePicker as DatePicker
 import Klar.DateRangePicker as DateRangePicker
+import Klar.DateTimePicker as DateTimePicker
 import Klar.FileDrop as FileDrop
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Submission as Submission
@@ -45,6 +46,7 @@ import Klar.Switch as Switch
 import Klar.TagInput as TagInput
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
+import Klar.TimePicker as TimePicker
 import Klar.Validate as Validate
 import Set exposing (Set)
 
@@ -134,6 +136,8 @@ type Msg
     | FilesMsg String FileDrop.Msg
     | RuleMsg String RuleBuilder.Msg
     | DateMsg String DatePicker.Msg
+    | TimeMsg String TimePicker.Msg
+    | DateTimeMsg String DateTimePicker.Msg
     | PeriodMsg String DateRangePicker.Msg
     | MoneyMsg String MoneyInput.Msg
     | MaskedMsg String MaskedInput.Msg
@@ -280,6 +284,8 @@ type Raw
     | RRows (List Int)
     | RDate (Maybe Date)
     | RPeriod (Maybe ( Date, Date ))
+    | RTime (Maybe Int)
+    | RDateTime (Maybe ( Date, Int ))
     | RMoney (Maybe Money)
     | RMasked (Maybe String)
 
@@ -296,6 +302,8 @@ type Slot
     | SRows { order : List Int, next : Int }
     | SDate DatePicker.State
     | SPeriod DateRangePicker.State
+    | STime TimePicker.State
+    | SDateTime DateTimePicker.State
     | SMoney MoneyInput.State
     | SMasked MaskedInput.State
     | SMarkdown MarkdownEditor.State
@@ -838,6 +846,53 @@ date label =
             case raw of
                 RDate value ->
                     Just value
+
+                RUnreadable ->
+                    Just Nothing
+
+                _ ->
+                    Nothing
+        )
+        (\_ value -> Ok value)
+
+
+{-| A time of day, typed or picked from a list, drawn by `timePicker`. Empty is
+`Nothing`. Text that is not a time is the problem "Invalid time" until it is fixed.
+-}
+time : String -> Spec (Maybe TimePicker.Time) (Maybe TimePicker.Time)
+time label =
+    makeRefusing (\locale -> Locale.pick locale { nb = "Ugyldig klokkeslett", en = "Invalid time" })
+        label
+        Nothing
+        (\value -> RTime (Maybe.map TimePicker.toMinutes value))
+        (\raw ->
+            case raw of
+                RTime value ->
+                    Just (Maybe.map TimePicker.fromMinutes value)
+
+                RUnreadable ->
+                    Just Nothing
+
+                _ ->
+                    Nothing
+        )
+        (\_ value -> Ok value)
+
+
+{-| A date with a time of day, drawn by `dateTimePicker`. Empty is `Nothing`.
+Text that is not a date and a time is the problem "Invalid date or time" until it
+is fixed.
+-}
+dateTime : String -> Spec (Maybe DateTimePicker.DateTime) (Maybe DateTimePicker.DateTime)
+dateTime label =
+    makeRefusing (\locale -> Locale.pick locale { nb = "Ugyldig dato eller klokkeslett", en = "Invalid date or time" })
+        label
+        Nothing
+        (\value -> RDateTime (Maybe.map (\moment -> ( moment.date, TimePicker.toMinutes moment.time )) value))
+        (\raw ->
+            case raw of
+                RDateTime value ->
+                    Just (Maybe.map (\( day, minutes ) -> { date = day, time = TimePicker.fromMinutes minutes }) value)
 
                 RUnreadable ->
                     Just Nothing
@@ -1729,6 +1784,12 @@ newSlot def =
         RPeriod _ ->
             SPeriod (DateRangePicker.init def.key)
 
+        RTime _ ->
+            STime (TimePicker.init def.key)
+
+        RDateTime _ ->
+            SDateTime (DateTimePicker.init def.key)
+
         RMoney _ ->
             SMoney
                 (MoneyInput.init def.key (Maybe.withDefault Money.nok def.limits.currency)
@@ -1852,6 +1913,20 @@ rawOf slot =
             else
                 RDate (DatePicker.value state)
 
+        STime state ->
+            if not (TimePicker.isValid state) then
+                RUnreadable
+
+            else
+                RTime (Maybe.map TimePicker.toMinutes (TimePicker.value state))
+
+        SDateTime state ->
+            if not (DateTimePicker.isValid state) then
+                RUnreadable
+
+            else
+                RDateTime (Maybe.map (\moment -> ( moment.date, TimePicker.toMinutes moment.time )) (DateTimePicker.value state))
+
         SPeriod state ->
             if not (DateRangePicker.isValid state) then
                 RUnreadable
@@ -1910,6 +1985,12 @@ putRaw raw slot =
 
         ( RPeriod value, SPeriod state ) ->
             SPeriod (DateRangePicker.setValue value state)
+
+        ( RTime value, STime state ) ->
+            STime (TimePicker.setValue (Maybe.map TimePicker.fromMinutes value) state)
+
+        ( RDateTime value, SDateTime state ) ->
+            SDateTime (DateTimePicker.setValue (Maybe.map (\( day, minutes ) -> { date = day, time = TimePicker.fromMinutes minutes }) value) state)
 
         ( RMoney value, SMoney state ) ->
             SMoney (MoneyInput.setValue value state)
@@ -2413,6 +2494,30 @@ updateReady declared msg ((State data) as current) =
                 _ ->
                     ( current, Cmd.none )
 
+        TimeMsg key inner ->
+            case Dict.get key data.slots of
+                Just ((STime before) as old) ->
+                    let
+                        ( after, cmd ) =
+                            TimePicker.update inner before
+                    in
+                    ( moved key old (STime after) current, Cmd.map (TimeMsg key) cmd )
+
+                _ ->
+                    ( current, Cmd.none )
+
+        DateTimeMsg key inner ->
+            case Dict.get key data.slots of
+                Just ((SDateTime before) as old) ->
+                    let
+                        ( after, cmd ) =
+                            DateTimePicker.update inner before
+                    in
+                    ( moved key old (SDateTime after) current, Cmd.map (DateTimeMsg key) cmd )
+
+                _ ->
+                    ( current, Cmd.none )
+
         PeriodMsg key inner ->
             case Dict.get key data.slots of
                 Just ((SPeriod before) as old) ->
@@ -2724,6 +2829,9 @@ entryFor key raw =
 
         RPeriod _ ->
             key ++ "-from"
+
+        RDateTime _ ->
+            key ++ "-date"
 
         _ ->
             key
@@ -3148,6 +3256,12 @@ isBlank raw =
             value == Nothing
 
         RPeriod value ->
+            value == Nothing
+
+        RTime value ->
+            value == Nothing
+
+        RDateTime value ->
             value == Nothing
 
         RMoney value ->
@@ -4263,6 +4377,44 @@ datePicker ((View view) as bound) field attributes =
 
         _ ->
             mismatch bound field "a date"
+
+
+timePicker : View msg -> Field (Maybe TimePicker.Time) -> List (TimePicker.Attribute msg) -> Html msg
+timePicker ((View view) as bound) field attributes =
+    case fieldDef bound field of
+        Just ( def, STime state ) ->
+            TimePicker.view (\inner -> view.toMsg (TimeMsg def.key inner))
+                (attributes
+                    ++ declaredAttributes def TimePicker.hint TimePicker.required
+                    ++ locking bound TimePicker.readOnly
+                    ++ [ TimePicker.locale view.locale
+                       , TimePicker.label def.label
+                       , TimePicker.errorMaybe (problemOf bound def)
+                       ]
+                )
+                state
+
+        _ ->
+            mismatch bound field "a time"
+
+
+dateTimePicker : View msg -> Field (Maybe DateTimePicker.DateTime) -> List (DateTimePicker.Attribute msg) -> Html msg
+dateTimePicker ((View view) as bound) field attributes =
+    case fieldDef bound field of
+        Just ( def, SDateTime state ) ->
+            DateTimePicker.view (\inner -> view.toMsg (DateTimeMsg def.key inner))
+                (attributes
+                    ++ declaredAttributes def DateTimePicker.hint DateTimePicker.required
+                    ++ locking bound DateTimePicker.readOnly
+                    ++ [ DateTimePicker.locale view.locale
+                       , DateTimePicker.label def.label
+                       , DateTimePicker.errorMaybe (problemOf bound def)
+                       ]
+                )
+                state
+
+        _ ->
+            mismatch bound field "a date and time"
 
 
 dateRangePicker : View msg -> Field (Maybe ( Date, Date )) -> List (DateRangePicker.Attribute msg) -> Html msg

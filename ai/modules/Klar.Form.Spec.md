@@ -45,6 +45,8 @@ choice : Ids.Ids id -> String -> Spec (Maybe id) (Maybe id)
 choices : Ids.Ids id -> String -> Spec (List id) (List id)
 toggle : String -> Spec Bool Bool
 date : String -> Spec (Maybe Date.Date) (Maybe Date.Date)
+time : String -> Spec (Maybe TimePicker.Time) (Maybe TimePicker.Time)
+dateTime : String -> Spec (Maybe DateTimePicker.DateTime) (Maybe DateTimePicker.DateTime)
 dateRange : String -> Spec (Maybe ( Date.Date, Date.Date )) (Maybe ( Date.Date, Date.Date ))
 money : Money.Currency -> String -> Spec (Maybe Money.Money) (Maybe Money.Money)
 masked : MaskedInput.Mask -> String -> Spec (Maybe String) (Maybe String)
@@ -59,6 +61,7 @@ rows :
 -- Rules
 required : Spec c (Maybe a) -> Spec c a
 atLeast : Int -> Spec c (List a) -> Spec c (List a)
+atMost : Int -> Spec c (List a) -> Spec c (List a)
 one : Spec c (List a) -> Spec c (Maybe a)
 rule : (o -> Bool) -> (Locale.Locale -> String) -> Spec c o -> Spec c o
 rules : List Validate.Validator -> Spec String o -> Spec String o
@@ -460,6 +463,30 @@ the problem "Invalid date" until it is fixed. The value is a
 
     Spec.date "Delivery date" |> Spec.required |> Spec.minDate firstDeliveryDay
 
+### `time`
+
+```elm
+time : String -> Spec (Maybe TimePicker.Time) (Maybe TimePicker.Time)
+```
+
+A time of day, typed or picked from a list, drawn by `Form.timePicker`.
+Empty is `Nothing`; add `required`. Text that is not a time is the problem
+"Invalid time" until it is fixed.
+
+    Spec.time "Pickup time" |> Spec.required
+
+### `dateTime`
+
+```elm
+dateTime : String -> Spec (Maybe DateTimePicker.DateTime) (Maybe DateTimePicker.DateTime)
+```
+
+A date with a time of day, drawn by `Form.dateTimePicker`. Empty is
+`Nothing`; add `required`. A date or time that cannot be read is the problem
+"Invalid date or time" until it is fixed.
+
+    Spec.dateTime "Deliver at" |> Spec.required
+
 ### `dateRange`
 
 ```elm
@@ -614,6 +641,19 @@ A list with at least this many items. It is required, and the message says
 how many. On a `rows` group it also starts the form with that many empty rows.
 
     Spec.choices categoryIds "Categories" |> Spec.atLeast 1
+
+### `atMost`
+
+```elm
+atMost : Int -> Spec c (List a) -> Spec c (List a)
+```
+
+A list with at most this many items; more is a problem that says the limit
+("No more than 5"). On a `rows` group the add button is unavailable at the limit,
+so the user cannot go past it; rows loaded with `fillRows` beyond it are kept
+and the problem shows.
+
+    Spec.rows { label = "Contacts", item = "Contact" } contact |> Spec.atMost 5
 
 ### `one`
 

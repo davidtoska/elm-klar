@@ -6,7 +6,7 @@ module Klar.Form exposing
     , problems, hasProblems, outside, problem, problemInRow, rejected, reveal, focus, domId, goToProblem
     , currentStep, attempted, advance, back, goTo
     , edit, left, problemText
-    , bind, textInput, textArea, markdownEditor, numberInput, select, multiSelect, radio, segmented, slider, switch, checkbox, datePicker, dateRangePicker, moneyInput, maskedInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, moveRowUp, moveRowDown, stepper, stepBody, summary
+    , bind, textInput, textArea, markdownEditor, numberInput, select, multiSelect, radio, segmented, slider, switch, checkbox, datePicker, timePicker, dateTimePicker, dateRangePicker, moneyInput, maskedInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, moveRowUp, moveRowDown, stepper, stepBody, summary
     )
 
 {-| A form as one value: the text and choices of every field, which fields the
@@ -286,7 +286,7 @@ at `RuleBuilder.focusId`), and they are then in the summary, the stepper marks a
 
 # Drawing the form
 
-@docs bind, textInput, textArea, markdownEditor, numberInput, select, multiSelect, radio, segmented, slider, switch, checkbox, datePicker, dateRangePicker, moneyInput, maskedInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, moveRowUp, moveRowDown, stepper, stepBody, summary
+@docs bind, textInput, textArea, markdownEditor, numberInput, select, multiSelect, radio, segmented, slider, switch, checkbox, datePicker, timePicker, dateTimePicker, dateRangePicker, moneyInput, maskedInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, moveRowUp, moveRowDown, stepper, stepBody, summary
 
 -}
 
@@ -297,6 +297,7 @@ import Klar.Checkbox as Checkbox
 import Klar.Date exposing (Date)
 import Klar.DatePicker as DatePicker
 import Klar.DateRangePicker as DateRangePicker
+import Klar.DateTimePicker as DateTimePicker
 import Klar.FileDrop as FileDrop
 import Klar.Form.Core as Core
 import Klar.Form.Submission as Submission
@@ -319,6 +320,7 @@ import Klar.Switch as Switch
 import Klar.TagInput as TagInput
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
+import Klar.TimePicker as TimePicker
 
 
 
@@ -1069,6 +1071,32 @@ datePicker =
     Core.datePicker
 
 
+{-| A time field for a `time` field: typed (`14:30`) or picked from a list. The
+earliest and latest time and the step of the list are the application's
+attributes (`TimePicker.min`, `TimePicker.max`, `TimePicker.step`); a time
+outside them, or text that is no time, is the field's problem.
+
+    Form.timePicker v fields.pickupTime [ TimePicker.step 15 ]
+
+-}
+timePicker : View msg -> Field (Maybe TimePicker.Time) -> List (TimePicker.Attribute msg) -> Html msg
+timePicker =
+    Core.timePicker
+
+
+{-| A date and time field for a `dateTime` field: a date and a time of day side
+by side, one value. Its limits and the `settings` of the application are its own
+attributes (`DateTimePicker.settings`, `DateTimePicker.min`, `DateTimePicker.minTime`).
+The focus of `Form.focus` and of the summary goes to the date.
+
+    Form.dateTimePicker v fields.deliverAt [ DateTimePicker.settings model.settings ]
+
+-}
+dateTimePicker : View msg -> Field (Maybe DateTimePicker.DateTime) -> List (DateTimePicker.Attribute msg) -> Html msg
+dateTimePicker =
+    Core.dateTimePicker
+
+
 {-| A date range picker for a `dateRange` field. The earliest and latest day,
 the longest period and the presets are the application's attributes
 (`DateRangePicker.min`, `DateRangePicker.maxRangeDays`, `DateRangePicker.settings`);
@@ -1139,7 +1167,7 @@ On the first row it is unavailable but keeps its place.
 
     List.indexedMap
         (\position row ->
-            FormLayout.row
+            Html.div []
                 [ Form.textInput v row.name []
                 , Form.moveRowUp v f.contacts position []
                 , Form.moveRowDown v f.contacts position []

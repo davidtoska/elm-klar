@@ -1,6 +1,6 @@
 module Klar.Form.Spec exposing
     ( Builder, define, with, step, check, checkFields, shownWhen, requiredWhen, build
-    , Spec, text, number, choice, choices, toggle, date, dateRange, money, masked, tags, files, conditions, rows
+    , Spec, text, number, choice, choices, toggle, date, time, dateTime, dateRange, money, masked, tags, files, conditions, rows
     , required, atLeast, atMost, one, rule, rules, range, whole, minDate, maxDate, minMoney, maxMoney, hint, serverKey, withMessage
     )
 
@@ -138,7 +138,7 @@ A kind says what the field holds and what the form produces. Every kind takes a
 label; it is the label of the control, the line in the summary and the base of
 the DOM id.
 
-@docs Spec, text, number, choice, choices, toggle, date, dateRange, money, masked, tags, files, conditions, rows
+@docs Spec, text, number, choice, choices, toggle, date, time, dateTime, dateRange, money, masked, tags, files, conditions, rows
 
 
 # Rules
@@ -148,6 +148,7 @@ the DOM id.
 -}
 
 import Klar.Date exposing (Date)
+import Klar.DateTimePicker as DateTimePicker
 import Klar.FileDrop as FileDrop
 import Klar.Form as Form
 import Klar.Form.Core as Core
@@ -156,6 +157,7 @@ import Klar.Locale exposing (Locale)
 import Klar.MaskedInput as MaskedInput
 import Klar.Money exposing (Currency, Money)
 import Klar.Rule as Rule
+import Klar.TimePicker as TimePicker
 import Klar.Validate as Validate
 
 
@@ -439,6 +441,30 @@ the problem "Invalid date" until it is fixed. The value is a
 date : String -> Spec (Maybe Date) (Maybe Date)
 date =
     Core.date
+
+
+{-| A time of day, typed or picked from a list, drawn by `Form.timePicker`.
+Empty is `Nothing`; add `required`. Text that is not a time is the problem
+"Invalid time" until it is fixed.
+
+    Spec.time "Pickup time" |> Spec.required
+
+-}
+time : String -> Spec (Maybe TimePicker.Time) (Maybe TimePicker.Time)
+time =
+    Core.time
+
+
+{-| A date with a time of day, drawn by `Form.dateTimePicker`. Empty is
+`Nothing`; add `required`. A date or time that cannot be read is the problem
+"Invalid date or time" until it is fixed.
+
+    Spec.dateTime "Deliver at" |> Spec.required
+
+-}
+dateTime : String -> Spec (Maybe DateTimePicker.DateTime) (Maybe DateTimePicker.DateTime)
+dateTime =
+    Core.dateTime
 
 
 {-| A period from one date to another, both included, drawn by
