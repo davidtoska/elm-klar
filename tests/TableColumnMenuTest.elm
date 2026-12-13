@@ -4,8 +4,8 @@ module TableColumnMenuTest exposing (suite)
 -}
 
 import Expect
-import Json.Encode as Encode
 import Html.Attributes as Attr
+import Json.Encode as Encode
 import Klar.Table as Table
 import Support.Orders as Orders exposing (Msg, Order)
 import Test exposing (Test, describe, test)
