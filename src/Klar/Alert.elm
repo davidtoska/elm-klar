@@ -268,7 +268,8 @@ viewWith attributes children =
         [ Html.span [ Internal.cls [ "klar-alert__icon" ] ]
             [ Icon.sized Icon.Medium (Maybe.withDefault (defaultIcon config.tone) config.icon) ]
         , Html.div [ Internal.cls [ "klar-alert__content" ] ]
-            [ Internal.viewMaybe (\t -> Html.div [ Internal.cls [ "klar-alert__title" ] ] [ Html.text t ]) config.title
+            [ Internal.viewMaybe (\word -> Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (word ++ ": ") ]) (toneWord config.locale config.tone)
+            , Internal.viewMaybe (\t -> Html.div [ Internal.cls [ "klar-alert__title" ] ] [ Html.text t ]) config.title
             , Html.div [ Internal.cls [ "klar-alert__message" ] ] children
             , Internal.viewIf (not (List.isEmpty config.actions))
                 (Html.div [ Internal.cls [ "klar-alert__actions" ] ] config.actions)
@@ -362,6 +363,35 @@ joinNames and names =
 
         last :: rest ->
             String.join ", " (List.reverse rest) ++ " " ++ and ++ " " ++ last
+
+
+{-| The tone as a word for screen readers, because the icon is hidden from them
+and the color says nothing without sight. A neutral or primary alert has none.
+-}
+toneWord : Locale -> Tone -> Maybe String
+toneWord locale value =
+    let
+        pick nb en =
+            Just (Locale.pick locale { nb = nb, en = en })
+    in
+    case value of
+        Neutral ->
+            Nothing
+
+        Primary ->
+            Nothing
+
+        Info ->
+            pick "Informasjon" "Information"
+
+        Success ->
+            pick "Vellykket" "Success"
+
+        Warning ->
+            pick "Advarsel" "Warning"
+
+        Danger ->
+            pick "Feil" "Error"
 
 
 defaultIcon : Tone -> Icon
