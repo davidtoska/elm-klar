@@ -2323,21 +2323,32 @@ and an empty row is drawn with `Html.Lazy`, so the rows that are not drawn cost 
 viewWindow : Env role permission msg -> List ( String, Html msg )
 viewWindow env =
     let
-        drawn index =
-            List.any (\( from, to ) -> index >= from && index < to) env.drawn
-
         columns =
             Array.length env.columns
-    in
-    List.indexedMap
-        (\index row ->
-            if drawn index then
-                viewRow env (index + 1) row
 
-            else
-                ( rowKeyOf env (index + 1) row, Lazy.lazy emptyRow columns )
-        )
-        env.layout.rows
+        -- One walk over the rows with the ranges that are drawn (in order, at most two):
+        -- a row costs a comparison with the head of the ranges, not a scan of all of them.
+        walk index ranges rows acc =
+            case rows of
+                [] ->
+                    List.reverse acc
+
+                row :: rest ->
+                    case ranges of
+                        ( from, to ) :: later ->
+                            if index >= to then
+                                walk index later rows acc
+
+                            else if index >= from then
+                                walk (index + 1) ranges rest (viewRow env (index + 1) row :: acc)
+
+                            else
+                                walk (index + 1) ranges rest (( rowKeyOf env (index + 1) row, Lazy.lazy emptyRow columns ) :: acc)
+
+                        [] ->
+                            walk (index + 1) ranges rest (( rowKeyOf env (index + 1) row, Lazy.lazy emptyRow columns ) :: acc)
+    in
+    walk 0 env.drawn env.layout.rows []
 
 
 {-| A row that is not drawn: as high as a row, with one cell that spans it (a row with no
