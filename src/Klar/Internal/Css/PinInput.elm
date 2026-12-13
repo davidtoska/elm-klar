@@ -65,10 +65,6 @@ css =
 }
 .klar-pin--readonly .klar-pin__box { background: var(--klar-gray-50); }
 
-@media (prefers-reduced-motion: reduce) {
-  .klar-pin__box { transition: none; }
-}
-
 @media (forced-colors: active) {
   .klar-pin__box { border-color: CanvasText; }
   .klar-pin__box:focus { outline: 2px solid Highlight; outline-offset: 1px; }

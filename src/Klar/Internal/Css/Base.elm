@@ -292,7 +292,8 @@ table {
   .klar-modal__dialog--nudge-a,
   .klar-modal__dialog--nudge-b,
   .klar-skeleton,
-  .klar-progress--striped .klar-progress__bar {
+  .klar-progress--striped .klar-progress__bar,
+  .klar-indicator--pulse .klar-indicator__mark {
     animation: none !important;
   }
 
@@ -336,7 +337,9 @@ table {
     scroll-behavior: auto !important;
   }
 
-  .klar-spinner-panel--delayed > * {
+  /* ShowMore's probe keeps its 1ms animation: its start is what measures the block. */
+  .klar-spinner-panel--delayed > *,
+  .klar-show-more__probe {
     animation-duration: 1ms !important;
   }
 

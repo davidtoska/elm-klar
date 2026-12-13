@@ -87,10 +87,6 @@ css =
   to { box-shadow: 0 0 0 2px var(--klar-surface), 0 0 0 9px transparent; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .klar-indicator--pulse .klar-indicator__mark { animation: none; }
-}
-
 /* High contrast paints backgrounds with Canvas: the mark keeps its own colours. */
 @media (forced-colors: active) {
   .klar-indicator__mark { forced-color-adjust: none; }
