@@ -21,8 +21,8 @@
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
+import { elmFormatBinary } from './elm-format.mjs';
 
 const BUILTIN_CTORS = new Set(['Just', 'Nothing', 'Ok', 'Err', 'True', 'False', 'LT', 'EQ', 'GT', 'NotAsked', 'Loading', 'Loaded', 'Failed']);
 
@@ -206,10 +206,9 @@ export function syntaxFilter(items, workspace) {
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   for (const it of items) fs.writeFileSync(path.join(dir, `${it.key}.elm`), it.source);
-  const require = createRequire(import.meta.url);
   let binary;
   try {
-    binary = require('../../node_modules/elm-format/binary.js')();
+    binary = elmFormatBinary();
   } catch {
     return null; // elm-format is not installed: the caller leaves the fragments alone
   }
