@@ -370,7 +370,7 @@ css =
   border-radius: var(--klar-radius-full);
   background: var(--klar-blue-100);
   color: var(--klar-blue-800);
-  font-size: 10px;
+  font-size: var(--klar-text-2xs);
   font-weight: var(--klar-weight-bold);
   line-height: 14px;
   text-align: center;

@@ -191,7 +191,7 @@ css =
 }
 
 .klar-app-shell__search-keys { display: flex; flex: none; }
-.klar-app-shell__search-keys .klar-kbd { min-width: 18px; height: 18px; font-size: 10.5px; background: var(--klar-surface); }
+.klar-app-shell__search-keys .klar-kbd { min-width: 18px; height: 18px; font-size: var(--klar-text-2xs); background: var(--klar-surface); }
 
 .klar-app-shell__actions {
   display: flex;
@@ -238,7 +238,7 @@ css =
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
+  font-size: var(--klar-text-md);
   font-weight: var(--klar-weight-bold);
   color: var(--klar-text);
 }

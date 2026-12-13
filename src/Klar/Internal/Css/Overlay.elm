@@ -684,7 +684,7 @@ html:has(.klar-modal-lock) {
   border-color: color-mix(in srgb, var(--klar-white) 30%, transparent);
   background: color-mix(in srgb, var(--klar-white) 14%, transparent);
   color: var(--klar-white);
-  font-size: 10.5px;
+  font-size: var(--klar-text-2xs);
 }
 
 /* Windows high contrast removes the dark background and the shadow: a border keeps

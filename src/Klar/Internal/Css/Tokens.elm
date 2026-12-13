@@ -119,6 +119,7 @@ css =
   /* ---- Typography ---- */
   --klar-font: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Roboto, Arial, sans-serif;
   --klar-font-mono: "Cascadia Mono", "SF Mono", ui-monospace, Consolas, "Liberation Mono", monospace;
+  --klar-text-2xs: 10.5px;
   --klar-text-xs: 11px;
   --klar-text-sm: 12px;
   --klar-text-md: 13px;

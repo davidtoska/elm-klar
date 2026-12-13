@@ -141,7 +141,7 @@ css =
   height: 20px;
   padding: 0 5px;
   font-family: var(--klar-font);
-  font-size: 11px;
+  font-size: var(--klar-text-xs);
   font-weight: var(--klar-weight-medium);
   line-height: 1;
   color: var(--klar-gray-700);
@@ -669,7 +669,7 @@ css =
   line-height: 1.35;
 }
 
-.klar-badge--sm { height: 16px; padding: 0 5px; font-size: 10.5px; }
+.klar-badge--sm { height: 16px; padding: 0 5px; font-size: var(--klar-text-2xs); }
 .klar-badge--lg { height: 24px; padding: 0 9px; font-size: var(--klar-text-md); }
 
 .klar-badge--primary, .klar-badge--info { --_fg: var(--klar-blue-700); --_bg: var(--klar-blue-50); --_border: var(--klar-blue-200); --_solid: var(--klar-blue-600); }
@@ -698,11 +698,11 @@ css =
   padding: 0 5px;
   justify-content: center;
   border-radius: var(--klar-radius-full);
-  font-size: 11px;
+  font-size: var(--klar-text-xs);
   font-variant-numeric: tabular-nums;
 }
 
-.klar-badge--count.klar-badge--sm { min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
+.klar-badge--count.klar-badge--sm { min-width: 16px; height: 16px; padding: 0 4px; font-size: var(--klar-text-2xs); }
 .klar-badge--count.klar-badge--lg { min-width: 22px; height: 22px; padding: 0 6px; font-size: var(--klar-text-sm); }
 
 .klar-status {
@@ -788,7 +788,7 @@ css =
   touch-action: manipulation;
 }
 
-.klar-tag--sm { height: 18px; padding-left: 6px; font-size: 11px; }
+.klar-tag--sm { height: 18px; padding-left: 6px; font-size: var(--klar-text-xs); }
 .klar-tag--lg { height: 26px; padding-left: 10px; font-size: var(--klar-text-md); }
 
 .klar-tag--primary, .klar-tag--info { --_fg: var(--klar-blue-700); --_bg: var(--klar-blue-50); --_border: var(--klar-blue-200); }

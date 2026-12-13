@@ -413,7 +413,7 @@ css =
 }
 
 .klar-table__sort-order {
-  font-size: 10px;
+  font-size: var(--klar-text-2xs);
   font-weight: var(--klar-weight-bold);
   line-height: 1;
   font-variant-numeric: tabular-nums;

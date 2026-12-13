@@ -294,7 +294,7 @@ css =
   height: 16px;
   min-width: 16px;
   padding: 0 var(--klar-space-1);
-  font-size: 10.5px;
+  font-size: var(--klar-text-2xs);
 }
 
 /* In a sentence: the caps follow the text around them and do not make the
