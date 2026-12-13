@@ -94,6 +94,14 @@ request tickets, multipart progress, cancellation and persistence to that code.
   focused input from the previous step.
 - In a server table, `AllMatching { except }` is not a list of selected ids.
   Inspect `Table.selection`; cross-page exports belong on the backend.
+- An event handler whose decoder is a `Decode.oneOf` keeps its FIRST view's value:
+  elm/json compares two `oneOf` decoders as equal, so the virtual DOM never replaces
+  the handler, and an alternative that reads the model (Enter picks `model.highlighted`)
+  goes stale. Wrap it so each view builds a fresh decoder (klar-lint rule `oneOf-handler`):
+
+      Html.Events.preventDefaultOn "keydown"
+          (Decode.succeed () |> Decode.andThen (\_ -> Decode.oneOf [ ... ]))
+
 - Applications own persistence, provider credentials, authorization, tool execution
   and approval of AI proposals. Ports and JavaScript adapters may live at that boundary;
   the library remains transport neutral and port-free.

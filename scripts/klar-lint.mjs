@@ -24,6 +24,10 @@
 //                             `Form.summary`.
 // - opener-without-id         `Modal/Drawer/ConfirmDialog/CommandPalette.open "<literal>"` where
 //                             the literal is empty or no element gets it as an id.
+// - oneOf-handler             `Html.Events.on`/`preventDefaultOn`/`stopPropagationOn`/`custom` whose
+//                             decoder holds `Decode.oneOf` without `Decode.andThen (\_ -> ...)`
+//                             around it (elm/json treats two oneOf decoders as equal, so Elm keeps
+//                             the FIRST handler and model-dependent alternatives go stale).
 //
 // A finding that has been read and found sound carries a comment on one of the three lines
 // above it:
@@ -48,6 +52,7 @@ export const RULES = [
   'selected-ids-for-server-bulk',
   'submission-without-summary',
   'opener-without-id',
+  'oneOf-handler',
 ];
 
 // ---- Source reading
@@ -368,6 +373,72 @@ function openerWithoutId(files) {
   return out;
 }
 
+// The text of an attribute expression that starts at `index`: to the comma or closing bracket that
+// ends it at its own level, or the end of the declaration.
+function attributeRegion(text, index) {
+  let depth = 0;
+  for (let i = index; i < text.length; i++) {
+    const ch = text[i];
+    if ('([{'.includes(ch)) depth++;
+    else if (')]}'.includes(ch)) {
+      depth--;
+      if (depth < 0) return text.slice(index, i);
+    } else if (ch === ',' && depth === 0) return text.slice(index, i);
+    else if (ch === '\n' && depth <= 0 && /^[^\s]/.test(text.slice(i + 1, i + 2))) return text.slice(index, i);
+  }
+  return text.slice(index);
+}
+
+const WRAPPED = /andThen\s*\(\s*\\_\s*->/;
+
+function oneOfHandler(files) {
+  const out = [];
+  const names = ['on', 'preventDefaultOn', 'stopPropagationOn', 'custom'];
+  for (const src of files) {
+    const events = src.imports.filter((i) => i.module === 'Html.Events');
+    if (events.length === 0) continue;
+    const sites = uses(src, 'Html.Events', names);
+    for (const imp of events) {
+      const exposed = imp.exposing.split(',').map((n) => n.trim());
+      for (const name of names) {
+        if (!exposed.includes(name) && !exposed.includes('..')) continue;
+        for (const m of src.text.matchAll(new RegExp(`(?<![\\w.'])${name}(?=\\s+["(\\w])`, 'g'))) {
+          const lineStart = src.text.lastIndexOf('\n', m.index) + 1;
+          if (/^[a-z]\w*\s/.test(src.text.slice(lineStart, m.index + name.length)) && lineStart === m.index) continue;
+          sites.push({ index: m.index, end: m.index + m[0].length });
+        }
+      }
+    }
+    const decode = qualifiers(src, 'Json.Decode');
+    const alts = decode.map((q) => `${esc(q)}\\.oneOf`);
+    if (src.imports.some((i) => i.module === 'Json.Decode' && /\.\.|\boneOf\b/.test(i.exposing))) alts.push('oneOf');
+    if (alts.length === 0) continue;
+    const oneOf = new RegExp(`(?<![\\w.'])(?:${alts.join('|')})(?![\\w'])`);
+    // Top-level declarations of this file that do the wrapping themselves.
+    const wrappers = [];
+    for (const decl of src.text.split(/\n(?=[a-z]\w*\b)/)) {
+      const name = decl.match(/^([a-z]\w*)/);
+      if (name && WRAPPED.test(decl) && !/^\w+\s*:/.test(decl)) wrappers.push(name[1]);
+    }
+    const seen = new Set();
+    for (const site of sites) {
+      if (seen.has(site.index)) continue;
+      seen.add(site.index);
+      const region = attributeRegion(src.text, site.end);
+      if (!oneOf.test(region) || WRAPPED.test(region)) continue;
+      if (wrappers.some((w) => new RegExp(`(?<![\\w.'])${esc(w)}(?![\\w'])`).test(region))) continue;
+      out.push({
+        src,
+        index: site.index,
+        rule: 'oneOf-handler',
+        message: "an event decoder holds Decode.oneOf unwrapped: elm/json treats two oneOf decoders as equal, so Elm keeps the first view's handler and anything the alternatives read from the model goes stale",
+        fix: 'AI.md "Application frame and common traps": wrap it as Decode.succeed () |> Decode.andThen (\\_ -> Decode.oneOf [ ... ])',
+      });
+    }
+  }
+  return out;
+}
+
 const CHECKS = [
   overlayNotHosted,
   shortcutWithoutListen,
@@ -377,6 +448,7 @@ const CHECKS = [
   selectedIdsForServerBulk,
   submissionWithoutSummary,
   openerWithoutId,
+  oneOfHandler,
 ];
 
 // ---- Running
