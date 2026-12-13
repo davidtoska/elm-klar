@@ -51,6 +51,7 @@ import Showcase.Fixture.Types as Types
 import Showcase.Options as Options
 import Showcase.Sample as Sample
 import Task
+import Time
 import View.Labels as Labels
 
 
@@ -148,6 +149,8 @@ type alias Model =
     -- palette
     , palette : CommandPalette.State
     , hits : Remote (List Types.Order)
+    , hitsMode : ViewMode
+    , drawerMode : ViewMode
     , failSearch : Bool
     , recent : List Types.Order
 
@@ -169,6 +172,42 @@ emptyForm =
     , accepted = False
     , confirmByEmail = True
     }
+
+
+{-| Which state of the remote data a section shows. `Live` is the pretend
+backend; the others put sample data in the state, so that every state can be
+seen without waiting for a request.
+-}
+type ViewMode
+    = Live
+    | Refreshing
+    | Old
+    | Emptied
+
+
+{-| The data of a mode: `Live` keeps the remote as it is, `Refreshing` and `Old`
+put the sample on the screen with a new copy on its way or a failed one.
+-}
+shown : ViewMode -> Remote a -> Maybe a -> Remote a -> Remote a
+shown mode empty sample live =
+    case ( mode, sample ) of
+        ( Refreshing, Just value ) ->
+            Remote.refresh (Remote.Loaded value)
+
+        ( Old, Just value ) ->
+            Remote.refreshWith (Remote.Loaded value) (Err (Remote.problem Remote.network)) (Time.millisToPosix 0)
+
+        ( Emptied, _ ) ->
+            empty
+
+        _ ->
+            live
+
+
+modeButtons : Config.Config -> (ViewMode -> Msg) -> ViewMode -> List ( String, ViewMode ) -> Html Msg
+modeButtons playground toMsg current choices =
+    Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "wrap" Layout.wrap, Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
+        (List.map (\( title, mode ) -> Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "pressed" (Button.pressed (current == mode)), Config.keep playground "Button" "onClick" (Button.onClick (toMsg mode)) ])) title) choices)
 
 
 type Msg
@@ -228,6 +267,8 @@ type Msg
     | DrawerLoaded Types.OrderId
     | RetryDrawer
     | FailDrawerChanged Bool
+    | DrawerModeChanged ViewMode
+    | HitsModeChanged ViewMode
     | CloseRightDrawer
     | OpenLeftDrawer
     | CloseLeftDrawer
@@ -325,6 +366,8 @@ init =
       , context = ContextMenu.init "row-context"
       , palette = CommandPalette.init "demo-palette"
       , hits = Remote.NotAsked
+      , hitsMode = Live
+      , drawerMode = Live
       , failSearch = False
       , recent = []
       , help = ShortcutHelp.init "demo-shortcut-help"
@@ -725,6 +768,12 @@ update playground msg model =
 
         FailDrawerChanged value ->
             ( { model | failDrawer = value }, Cmd.none )
+
+        DrawerModeChanged mode ->
+            ( { model | drawerMode = mode }, Cmd.none )
+
+        HitsModeChanged mode ->
+            ( { model | hitsMode = mode }, Cmd.none )
 
         CloseRightDrawer ->
             Drawer.close model.drawerRight |> andMap RightDrawerMsg (\state -> { model | drawerRight = state })
@@ -1288,6 +1337,21 @@ drawerSection playground model =
                     [ Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "id" (Button.id "open-right-drawer"), Config.keep playground "Button" "onClick" (Button.onClick OpenRightDrawer) ])) "Open from the right"
                     , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "id" (Button.id "open-left-drawer"), Config.keep playground "Button" "onClick" (Button.onClick OpenLeftDrawer) ])) "Filters from the left"
                     ]
+                , modeButtons playground DrawerModeChanged model.drawerMode [ ( "Live", Live ), ( "Refreshing", Refreshing ), ( "Old data", Old ) ]
+                , Text.caption
+                    (case model.drawerMode of
+                        Live ->
+                            "Live: loading shows the skeleton, a failure shows the error with “Try again” (tick the box below), and the answer shows the order."
+
+                        Refreshing ->
+                            "Refreshing: the order stays on the screen while a new copy is on its way. Open the drawer to see it."
+
+                        Old ->
+                            "Old data: the last refresh failed, so the order stays with the time it was loaded and “Try again”. Open the drawer to see it."
+
+                        Emptied ->
+                            ""
+                    )
                 , Checkbox.view
                     (Options.klarCheckbox playground
                         (List.concat
@@ -1569,6 +1633,21 @@ paletteSection playground model =
                     , Kbd.view [] (Shortcut.mod (Shortcut.char 'k'))
                     , Text.caption "opens the palette of the application"
                     ]
+                , modeButtons playground HitsModeChanged model.hitsMode [ ( "Live", Live ), ( "Refreshing", Refreshing ), ( "Old data", Old ), ( "No orders", Emptied ) ]
+                , Text.caption
+                    (case model.hitsMode of
+                        Live ->
+                            "Live: type “go to order” and a name; the Orders section shows loading, then the hits or a failure with “Try again”."
+
+                        Refreshing ->
+                            "Refreshing: after “go to order” the hits stay while a new search is on its way."
+
+                        Old ->
+                            "Old data: after “go to order” the hits stay with the time they were found and “Try again”, because the last search failed."
+
+                        Emptied ->
+                            "No orders: after “go to order” the section says that nothing was found."
+                    )
                 , Checkbox.view
                     (Options.klarCheckbox playground
                         (List.concat
@@ -2169,7 +2248,7 @@ drawerRightView playground locale model =
                     ]
                 )
             )
-            model.drawerData
+            (shown model.drawerMode model.drawerData model.drawerOrder model.drawerData)
             (\loaded -> [ Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 5) ])) [ orderDetails playground locale loaded, workflow playground model ] ])
         )
 
@@ -2318,7 +2397,15 @@ paletteSections model =
         [ command "Show keyboard shortcuts" Icon.keyboard (Just (Shortcut.char '?')) [ "shortcuts", "keys" ] OpenHelp
         , command "Open the documentation" Icon.externalLink Nothing [ "guide", "manual" ] (PaletteRan "Open the documentation")
         ]
-    , CommandPalette.remote "Orders" (Remote.map (List.map orderItem) model.hits)
+    , CommandPalette.remote "Orders"
+        (Remote.map (List.map orderItem)
+            (if paletteArgument model.palette == "" then
+                model.hits
+
+             else
+                shown model.hitsMode (Remote.Loaded []) (Just (List.take 6 Sample.orders)) model.hits
+            )
+        )
         |> CommandPalette.onRetry RetryHits
         |> CommandPalette.withEmptyText "No orders found"
     ]

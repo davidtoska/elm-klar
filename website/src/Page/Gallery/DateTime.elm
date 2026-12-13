@@ -55,6 +55,7 @@ type alias Model =
     , schedule : Calendar.State
     , due : Remote (List ( Date, Int ))
     , outage : Bool
+    , quiet : Bool
     , dates : Dict String DatePicker.State
     , ranges : Dict String DateRangePicker.State
     , times : Dict String TimePicker.State
@@ -73,6 +74,7 @@ type Msg
     | DueRetry
     | DueRefresh
     | OutageToggled Bool
+    | QuietToggled Bool
     | DateMsg String DatePicker.Msg
     | RangeMsg String DateRangePicker.Msg
     | TimeMsg String TimePicker.Msg
@@ -93,6 +95,7 @@ init playground =
       , schedule = schedule
       , due = Remote.Loading
       , outage = False
+      , quiet = False
       , dates = registry DatePicker.init (demoDates playground)
       , ranges = registry DateRangePicker.init (demoRanges playground)
       , times = registry TimePicker.init (demoTimes playground)
@@ -170,6 +173,9 @@ update msg model =
 
         OutageToggled value ->
             ( { model | outage = value }, Cmd.none )
+
+        QuietToggled value ->
+            ( { model | quiet = value }, Cmd.none )
 
         DateMsg key inner ->
             let
@@ -839,7 +845,7 @@ calendars playground locale model =
         , Doc.configuredExample playground
             [ "Calendar" ]
             { title = "Marks from a server"
-            , description = Just "The calendar tells which days it shows (visibleRange), and the application asks for their marks when that changes and gives them as a Remote (remote). While they load the grid is busy and says so under the days; a failure says why with Try again (onRetry); a refresh keeps the marks, dimmed, and a failed refresh keeps them as old data. Here a pretend server answers in about a second. Turn on the outage and go to another month, or press Refresh."
+            , description = Just "The calendar tells which days it shows (visibleRange), and the application asks for their marks when that changes and gives them as a Remote (remote). While they load the grid is busy and says so under the days; a failure says why with Try again (onRetry); a refresh keeps the marks, dimmed, and a failed refresh keeps them as old data. Here a pretend server answers in about a second. Loading shows when you go to another month; turn on the outage and go to another month for the failure, press Refresh for the refresh, and turn it on before Refresh for old data. “Answer without orders” gives the empty state: no marks."
             , code = Just calendarMonthsCode
             }
             (Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 8), Config.keep playground "Layout" "alignStart" Layout.alignStart, Config.keep playground "Layout" "wrap" Layout.wrap ]))
@@ -848,7 +854,7 @@ calendars playground locale model =
                         (List.concat
                             [ Config.keep playground "Calendar" "settings" (Calendar.settings (Settings.withLocale locale Settings.default))
                             , Config.keep playground "Calendar" "ariaLabel" (Calendar.ariaLabel "Orders due")
-                            , Config.keep playground "Calendar" "remote" (Calendar.remote (Config.remote playground "Calendar" "remote" (Remote.map (dueMarks locale) model.due)))
+                            , Config.keep playground "Calendar" "remote" (Calendar.remote (Config.remote playground "Calendar" "remote" (Remote.map (dueMarks locale) (visibleDue model))))
                             , Config.keep playground "Calendar" "onRetry" (Calendar.onRetry DueRetry)
                             ]
                         )
@@ -867,6 +873,18 @@ calendars playground locale model =
                                 ]
                             )
                         )
+                    , Switch.view
+                        (Options.klarSwitch playground
+                            (List.concat
+                                [ Config.keep playground "Switch" "id" (Switch.id "schedule-quiet")
+                                , Config.keep playground "Switch" "label" (Switch.label "Answer without orders")
+                                , Config.keep playground "Switch" "hint" (Switch.hint "The answer is an empty list: no marks, and the summary says that nothing is due.")
+                                , Config.keep playground "Switch" "checked" (Switch.checked model.quiet)
+                                , Config.keep playground "Switch" "onCheck" (Switch.onCheck QuietToggled)
+                                , Config.keep playground "Switch" "settings" (Switch.settings (Settings.withLocale locale Settings.default))
+                                ]
+                            )
+                        )
                     , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "icon" (Button.icon Icon.refresh), Config.keep playground "Button" "onClick" (Button.onClick DueRefresh) ])) "Refresh"
                     , Text.caption (dueSummary locale model)
                     ]
@@ -875,11 +893,23 @@ calendars playground locale model =
         ]
 
 
+{-| The marks as the pretend server answers: with "Answer without orders" on,
+the days that load carry no marks (an empty list).
+-}
+visibleDue : Model -> Remote (List ( Date, Int ))
+visibleDue model =
+    if model.quiet then
+        Remote.map (\_ -> []) model.due
+
+    else
+        model.due
+
+
 {-| What the application knows about the window on show.
 -}
 dueSummary : Locale -> Model -> String
 dueSummary locale model =
-    case Remote.toMaybe model.due of
+    case Remote.toMaybe (visibleDue model) of
         Just days ->
             let
                 total =

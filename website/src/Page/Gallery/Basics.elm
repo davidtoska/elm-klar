@@ -40,6 +40,7 @@ import Showcase.Fixture.Types as Types
 import Showcase.Options as Options
 import Showcase.Sample as Sample
 import Task
+import Time
 import View.Labels as Labels
 
 
@@ -83,6 +84,8 @@ type Scenario
     | FailsOnce
     | FailsAlways
     | NoOrders
+    | Refreshing
+    | Old
 
 
 type Msg
@@ -307,7 +310,13 @@ update msg model =
         Responded ticket result ->
             -- An answer to a request that has been replaced counts for nothing.
             if ticket == model.ticket then
-                ( { model | orders = Remote.fromResult result }, Cmd.none )
+                case ( model.scenario, result ) of
+                    ( Old, Err _ ) ->
+                        -- the retry of old data fails again: the data stays, with the failure
+                        ( { model | orders = oldOrders }, Cmd.none )
+
+                    _ ->
+                        ( { model | orders = Remote.fromResult result }, Cmd.none )
 
             else
                 ( model, Cmd.none )
@@ -385,9 +394,32 @@ request scenario attempt model =
         ticket =
             model.ticket + 1
     in
-    ( { model | orders = Remote.Loading, scenario = scenario, attempt = attempt, ticket = ticket }
-    , respond ticket scenario attempt
-    )
+    case scenario of
+        Refreshing ->
+            -- a new copy is on its way and never arrives: the state stays to be looked at
+            ( { model | orders = Remote.refresh (Remote.Loaded (List.take 5 Sample.orders)), scenario = scenario, attempt = attempt, ticket = ticket }, Cmd.none )
+
+        Old ->
+            if attempt > 1 then
+                -- Try again: refreshing, and the failure comes back
+                ( { model | orders = Remote.refresh oldOrders, scenario = scenario, attempt = attempt, ticket = ticket }
+                , respond ticket scenario attempt
+                )
+
+            else
+                ( { model | orders = oldOrders, scenario = scenario, attempt = attempt, ticket = ticket }, Cmd.none )
+
+        _ ->
+            ( { model | orders = Remote.Loading, scenario = scenario, attempt = attempt, ticket = ticket }
+            , respond ticket scenario attempt
+            )
+
+
+{-| Orders that are on the screen although the last refresh failed.
+-}
+oldOrders : Remote (List Types.Order)
+oldOrders =
+    Remote.refreshWith (Remote.Loaded (List.take 5 Sample.orders)) (Err (failure Remote.network "ERR_NETWORK")) (Time.millisToPosix 0)
 
 
 respond : Int -> Scenario -> Int -> Cmd Msg
@@ -417,6 +449,12 @@ backend scenario attempt =
 
         NoOrders ->
             Ok []
+
+        Refreshing ->
+            Ok (List.take 5 Sample.orders)
+
+        Old ->
+            Err (failure Remote.network "ERR_NETWORK")
 
 
 failure : Remote.Kind -> String -> Remote.Problem
@@ -1042,7 +1080,7 @@ viewStates playground locale model =
         [ Doc.configuredExample playground
             [ "EmptyState", "RemoteView", "Remote" ]
             { title = "Loading, failure and retry"
-            , description = Just "Klar.Remote holds the four states of a request: not asked, loading, failed or here. The buttons send a pretend request. After “Network error once” the first attempt fails and Try again succeeds; “Server error” fails every time; “No orders” answers with an empty list."
+            , description = Just "Klar.Remote holds the four states of a request: not asked, loading, failed or here. The buttons send a pretend request. After “Network error once” the first attempt fails and Try again succeeds; “Server error” fails every time; “No orders” answers with an empty list. “Refreshing” and “Old data” show the orders with a new copy on its way, or after a failed refresh."
             , code = Just remoteCode
             }
             (viewRemote playground locale model)
@@ -1116,7 +1154,29 @@ viewRemote playground locale model =
             , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "icon" (Button.icon Icon.wifiOff), Config.keep playground "Button" "onClick" (Button.onClick (Requested FailsOnce)) ])) "Network error once"
             , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "icon" (Button.icon Icon.server), Config.keep playground "Button" "onClick" (Button.onClick (Requested FailsAlways)) ])) "Server error"
             , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "icon" (Button.icon Icon.inbox), Config.keep playground "Button" "onClick" (Button.onClick (Requested NoOrders)) ])) "No orders"
+            , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "icon" (Button.icon Icon.refresh), Config.keep playground "Button" "onClick" (Button.onClick (Requested Refreshing)) ])) "Refreshing"
+            , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "icon" (Button.icon Icon.clock), Config.keep playground "Button" "onClick" (Button.onClick (Requested Old)) ])) "Old data"
             ]
+        , Text.caption
+            (case model.scenario of
+                Works ->
+                    "Load orders: loading with a skeleton, then the orders."
+
+                FailsOnce ->
+                    "Network error once: the first attempt fails with Try again, and the retry succeeds."
+
+                FailsAlways ->
+                    "Server error: every attempt fails, so Try again shows the failure again."
+
+                NoOrders ->
+                    "No orders: the answer is an empty list, so the empty state shows."
+
+                Refreshing ->
+                    "Refreshing: the orders stay on the screen while a new copy is on its way (Remote.refresh)."
+
+                Old ->
+                    "Old data: the last refresh failed, so the orders stay with the time they were loaded and Try again (Remote.refreshWith ... (Err ...)). Try again refreshes, and the failure comes back."
+            )
         , Card.view (Options.klarCard playground (List.concat [ Config.keep playground "Card" "flush" Card.flush ]))
             (case model.orders of
                 Remote.NotAsked ->
