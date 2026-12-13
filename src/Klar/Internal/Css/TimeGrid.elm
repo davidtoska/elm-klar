@@ -37,6 +37,8 @@ css =
   --klar-time-grid-head-h: 60px;
   --klar-time-grid-lane-h: 30px;
 }
+/* resources over more than one day: a row of days over a row of resources */
+.klar-time-grid--split-head { --klar-time-grid-head-h: calc(2 * var(--klar-time-grid-lane-h) + var(--klar-space-3)); }
 .klar-time-grid__help { margin: 0; color: var(--klar-text-secondary); font-size: var(--klar-text-xs); line-height: var(--klar-leading); }
 .klar-time-grid__warning { margin: 0; padding: var(--klar-space-2) var(--klar-space-3); border: 1px solid var(--klar-warning-border); border-radius: var(--klar-radius); background: var(--klar-warning-subtle); color: var(--klar-amber-700); font-size: var(--klar-text-xs); }
 .klar-time-grid__frame { display: flex; flex-direction: column; gap: var(--klar-space-2); min-inline-size: 0; }
@@ -53,6 +55,10 @@ css =
   border: 1px solid var(--klar-border);
   border-radius: var(--klar-radius-lg);
   background: var(--klar-surface);
+  /* a slot or event the keyboard focuses is scrolled clear of the sticky header and
+     hours, not under them */
+  scroll-padding-block-start: var(--klar-time-grid-head-h);
+  scroll-padding-inline-start: var(--klar-time-grid-gutter-w);
 }
 .klar-time-grid__canvas {
   display: grid;
@@ -114,20 +120,52 @@ css =
 /* ---- Slot grid ------------------------------------------------------------- */
 
 .klar-time-grid__grid { display: flex; flex-direction: column; }
-.klar-time-grid__head, .klar-time-grid__row {
+.klar-time-grid__head, .klar-time-grid__head-row, .klar-time-grid__row {
   display: grid;
   grid-template-columns: var(--klar-time-grid-gutter-w) repeat(var(--klar-time-grid-columns), minmax(0, 1fr));
   box-sizing: border-box;
 }
+/* the header stays at the top and the hours at the start while the body scrolls both
+   ways; the header is over the hours, and both are over the events */
 .klar-time-grid__head {
   position: sticky;
   inset-block-start: 0;
-  z-index: var(--klar-z-sticky);
+  z-index: calc(var(--klar-z-sticky) + 1);
   block-size: var(--klar-time-grid-head-h);
   border-block-end: 1px solid var(--klar-border);
   background: var(--klar-surface);
 }
-.klar-time-grid__corner { min-inline-size: 0; }
+.klar-time-grid__corner {
+  position: sticky;
+  inset-inline-start: 0;
+  min-inline-size: 0;
+  background: var(--klar-surface);
+}
+.klar-time-grid__head--split { display: flex; flex-direction: column; }
+.klar-time-grid__head-row--days {
+  flex: none;
+  block-size: calc(var(--klar-time-grid-head-h) - var(--klar-time-grid-lane-h));
+  border-block-end: 1px solid var(--klar-border-subtle);
+}
+.klar-time-grid__head-row--resources { flex: 1 1 0; min-block-size: 0; }
+.klar-time-grid__head-row--resources > :first-child { grid-column-start: 2; }
+/* the corner spans both rows (aria-rowspan), so the resources pass under it */
+.klar-time-grid__head--split .klar-time-grid__corner { align-self: start; block-size: calc(var(--klar-time-grid-head-h) - 1px); }
+.klar-time-grid__resource-head {
+  align-self: center;
+  min-inline-size: 0;
+  overflow: hidden;
+  padding-inline: var(--klar-space-1);
+  border-inline-start: 1px solid var(--klar-border-subtle);
+  color: var(--klar-text-secondary);
+  font-size: var(--klar-text-xs);
+  line-height: var(--klar-time-grid-lane-h);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.klar-time-grid__resource-head--day-start { border-inline-start-color: var(--klar-border); }
+.klar-time-grid__resource-head--today { color: var(--klar-primary); }
 .klar-time-grid__day {
   display: flex;
   flex-direction: column;
@@ -141,6 +179,9 @@ css =
 .klar-time-grid__day-name { color: var(--klar-text-secondary); font-size: var(--klar-text-xs); }
 .klar-time-grid__day-number { font-size: var(--klar-text-lg); font-weight: var(--klar-weight-medium); font-variant-numeric: tabular-nums; }
 .klar-time-grid__day--today .klar-time-grid__day-number { color: var(--klar-primary); font-weight: var(--klar-weight-bold); }
+/* a day over its resources: name and number on one line */
+.klar-time-grid__day--span { flex-direction: row; align-items: baseline; gap: var(--klar-space-1); border-inline-start-color: var(--klar-border); }
+.klar-time-grid__day--span .klar-time-grid__day-number { font-size: var(--klar-text-md); }
 .klar-time-grid__resource { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--klar-text-secondary); font-size: var(--klar-text-xs); }
 .klar-time-grid__row { block-size: var(--klar-time-grid-slot-h); }
 .klar-time-grid__row--all-day {
@@ -148,6 +189,11 @@ css =
   border-block-end: 1px solid var(--klar-border);
 }
 .klar-time-grid__time {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: var(--klar-z-sticky);
+  box-sizing: border-box;
+  background: var(--klar-surface);
   padding: var(--klar-space-1) var(--klar-space-2) 0 0;
   color: var(--klar-text-secondary);
   font-size: var(--klar-text-xs);
@@ -156,7 +202,7 @@ css =
   text-align: end;
 }
 .klar-time-grid__time--minor { color: var(--klar-text-muted); }
-.klar-time-grid__time--all-day { align-self: center; padding-block-start: 0; }
+.klar-time-grid__time--all-day { display: flex; align-items: center; justify-content: flex-end; padding-block-start: 0; }
 .klar-time-grid__cell {
   box-sizing: border-box;
   min-inline-size: 0;
@@ -165,7 +211,11 @@ css =
 }
 .klar-time-grid__row--hour > .klar-time-grid__cell { border-block-start: 1px solid var(--klar-border); }
 .klar-time-grid__cell--all-day { border-block-start: 0; }
+.klar-time-grid__cell--day-start { border-inline-start-color: var(--klar-border); }
 .klar-time-grid__cell--today { background: var(--klar-surface-subtle); }
+/* outside TimeGrid.workingHours: shaded, still a slot like any other */
+.klar-time-grid__cell--off-hours { background: color-mix(in srgb, var(--klar-surface-sunken) 70%, var(--klar-surface)); }
+.klar-time-grid__cell--today.klar-time-grid__cell--off-hours { background: color-mix(in srgb, var(--klar-surface-sunken) 70%, var(--klar-surface-subtle)); }
 .klar-time-grid__cell--selected { background: var(--klar-selection); }
 .klar-time-grid__cell--skipped {
   background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--klar-border) 4px 5px);
@@ -351,6 +401,8 @@ css =
 }
 .klar-time-grid__now-label {
   position: absolute;
+  /* over the sticky hours (the header, later in the page, stays over it) */
+  z-index: calc(var(--klar-z-sticky) + 1);
   inset-inline-end: 100%;
   inset-block-start: 0;
   transform: translateY(-50%);
@@ -494,6 +546,13 @@ css =
   .klar-time-grid__more-button:focus-visible, .klar-time-grid__more-item:focus-visible, .klar-time-grid__all-day-toggle:focus-visible { outline: 2px solid Highlight; }
   .klar-time-grid__event:focus-visible, .klar-time-grid__cell:focus-visible { outline: 2px solid Highlight; }
   .klar-time-grid__event--grabbed { outline: 2px dashed Highlight; }
+  /* outside working hours: dots, apart from the hatching of an hour that does not exist */
+  .klar-time-grid__cell--off-hours {
+    forced-color-adjust: none;
+    background: Canvas;
+    background-image: radial-gradient(GrayText 1px, transparent 1px);
+    background-size: 6px 6px;
+  }
   .klar-time-grid__cell--selected { forced-color-adjust: none; background: Highlight; }
   .klar-time-grid__cell--skipped {
     forced-color-adjust: none;

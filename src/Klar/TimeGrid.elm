@@ -5,7 +5,7 @@ module Klar.TimeGrid exposing
     , focus, reveal, focusEvent
     , Event, event
     , EventAttribute, resource, detail, tone, category, tentative, cancelled, pending, locked
-    , Attribute, remote, resources, hours, slotMinutes, maxHeight, onOpen, onRetry, readOnly, ariaLabel, settings
+    , Attribute, remote, resources, hours, workingHours, slotMinutes, maxHeight, onOpen, onRetry, readOnly, ariaLabel, settings
     , Change, change, changeEvent, changeWhen, changeResource, When(..)
     )
 
@@ -146,7 +146,7 @@ changes would be drawn with one offset.
 
 # Attributes
 
-@docs Attribute, remote, resources, hours, slotMinutes, maxHeight, onOpen, onRetry, readOnly, ariaLabel, settings
+@docs Attribute, remote, resources, hours, workingHours, slotMinutes, maxHeight, onOpen, onRetry, readOnly, ariaLabel, settings
 
 
 # Reading a finished gesture
@@ -483,6 +483,12 @@ remote ids range data =
 
 {-| Splits each day into one column per resource, in the order given. Every event
 then needs a `resource` of these; the others are not drawn, with a warning.
+
+With more than one day the header has two rows, each day over its resources. Columns
+keep a readable width, so a week of five resources scrolls sideways inside the grid
+while the hours on the left and the header stay in view; a slot or event that gets
+the keyboard focus is scrolled into view.
+
 -}
 resources : Ids r -> List { id : r, label : String } -> Attribute id msg
 resources ids list =
@@ -495,6 +501,32 @@ values draw 0 to 24 with a visible warning.
 hours : { from : Int, to : Int } -> Attribute id msg
 hours value =
     Attribute (\c -> { c | hours = value })
+
+
+{-| The working hours: the slots outside them are shaded (business hours, as
+FullCalendar calls them). Each entry names its weekdays and a stretch `from` to `to`
+in minutes of the day (0 to 1440, as `reveal`, so 08:30 can be said; `hours` takes
+whole hours). Entries add up, so a lunch break is two entries and a short Saturday a
+third:
+
+    TimeGrid.workingHours
+        [ { days = [ Time.Mon, Time.Tue, Time.Wed, Time.Thu, Time.Fri ], from = 8 * 60, to = 16 * 60 }
+        , { days = [ Time.Sat ], from = 10 * 60, to = 14 * 60 }
+        ]
+
+A slot that starts outside every entry of its weekday is shaded, and says "outside
+working hours" when it has the focus; a weekday in no entry is shaded all day. A
+night shift is two entries, one on each day (22:00 to 24:00, 00:00 to 06:00). The
+hours are the same for every resource. It only shades: events may still be created,
+moved and resized there, so an application that must refuse them checks the `Change`
+before it applies it. Default none: nothing is shaded. An entry whose `from` is not
+before its `to`, or that is outside 0 to 1440, is left out with a visible warning. Not
+used in a `month`.
+
+-}
+workingHours : List { days : List Time.Weekday, from : Int, to : Int } -> Attribute id msg
+workingHours list =
+    Attribute (\c -> { c | workingHours = list })
 
 
 {-| The length of a slot in minutes: 5, 10, 15, 20, 30 or 60. Default 30; any other

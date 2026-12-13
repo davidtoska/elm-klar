@@ -236,6 +236,126 @@ test('the time grid with the keyboard, the mouse and the screen reader', { timeo
     assert.match(await read(b), /^change: b9 moved to 2026-10-23 15:00–16:00$/);
   });
 
+  await t.test('a week of five docks: a header of days over docks, sideways scroll, working hours', async () => {
+    await b.evaluate('document.getElementById("timegrid-dock-week").scrollIntoView()');
+    await frames(b);
+    const aria = await b.evaluate(`(() => {
+      const grid = document.getElementById('timegrid-dock-week-grid');
+      const ids = [...document.querySelectorAll('[id]')].map(e => e.id);
+      const refs = [...document.querySelectorAll('#timegrid-dock-week [aria-describedby], #timegrid-dock-week [aria-labelledby], #timegrid-dock-week [aria-controls]')]
+        .flatMap(e => ['aria-describedby', 'aria-labelledby', 'aria-controls'].flatMap(a => (e.getAttribute(a) || '').split(' ').filter(Boolean)))
+        .filter(id => !document.getElementById(id));
+      const head = grid.querySelector(':scope > [role=rowgroup]');
+      const days = [...head.querySelectorAll('.klar-time-grid__day--span')];
+      const docks = [...head.querySelectorAll('.klar-time-grid__resource-head')];
+      // a day header lines up with its five dock headers
+      const tuesday = days[1].getBoundingClientRect();
+      const first = docks[5].getBoundingClientRect(), last = docks[9].getBoundingClientRect();
+      return {
+        rowcount: grid.getAttribute('aria-rowcount'), colcount: grid.getAttribute('aria-colcount'),
+        headRows: head.querySelectorAll(':scope > [role=row]').length,
+        rows: grid.querySelectorAll(':scope > [role=row]').length,
+        days: days.length, colspans: days.map(d => d.getAttribute('aria-colspan')),
+        colindexes: days.map(d => d.getAttribute('aria-colindex')),
+        docks: docks.length, lastIndex: docks[34].getAttribute('aria-colindex'),
+        lined: Math.abs(tuesday.left - first.left) < 1.5 && Math.abs(tuesday.right - last.right) < 1.5,
+        offHours: grid.querySelectorAll('.klar-time-grid__cell--off-hours').length,
+        dupes: ids.filter((id, i) => ids.indexOf(id) !== i), refs };
+    })()`);
+    // two header rows, the all-day row and 24 half hours from 06:00 to 18:00
+    assert.equal(aria.rowcount, '27');
+    assert.equal(aria.headRows, 2);
+    assert.equal(aria.rows + aria.headRows, 27);
+    assert.equal(aria.colcount, '36');
+    assert.equal(aria.days, 7);
+    assert.deepEqual(aria.colspans, ['5', '5', '5', '5', '5', '5', '5']);
+    assert.deepEqual(aria.colindexes, ['2', '7', '12', '17', '22', '27', '32']);
+    assert.equal(aria.docks, 35);
+    assert.equal(aria.lastIndex, '36');
+    assert.ok(aria.lined, 'a day spans its docks');
+    assert.ok(aria.offHours > 0, 'slots outside the working hours are shaded');
+    assert.deepEqual(aria.dupes, [], 'no duplicate ids');
+    assert.deepEqual(aria.refs, [], 'every ARIA reference names an id that exists');
+
+    const where = () => b.evaluate(`(() => {
+      const body = document.getElementById('timegrid-dock-week-body').getBoundingClientRect();
+      const scroller = document.getElementById('timegrid-dock-week-body');
+      const cell = document.activeElement.getBoundingClientRect();
+      const gutter = document.querySelector('#timegrid-dock-week-grid .klar-time-grid__row:not(.klar-time-grid__row--all-day) [role=rowheader]').getBoundingClientRect();
+      const head = document.querySelector('#timegrid-dock-week-grid > [role=rowgroup]').getBoundingClientRect();
+      return { scrollLeft: scroller.scrollLeft, wide: scroller.scrollWidth > scroller.clientWidth + 100,
+        clear: cell.left >= gutter.right - 1 && cell.right <= body.right + 1 && cell.top >= head.bottom - 1 && cell.bottom <= body.bottom + 1,
+        gutterAtStart: Math.abs(gutter.left - body.left) < 2, headAtTop: Math.abs(head.top - body.top) < 2,
+        column: document.activeElement.dataset.column, label: document.activeElement.getAttribute('aria-label'),
+        rects: [cell.left, cell.right, cell.top, cell.bottom, gutter.right, body.right, head.bottom, body.bottom].map(Math.round) };
+    })()`);
+    // Monday 06:00 at Dock 1, before the working hours
+    await focus(b, '#timegrid-dock-week-grid [role=gridcell][data-column="0"][data-minute="360"]');
+    await b.evaluate('document.getElementById("timegrid-dock-week-body").scrollLeft = 0');
+    await frames(b);
+    const start = await where();
+    assert.ok(start.wide, 'the week of docks is wider than the grid: it scrolls sideways');
+    assert.equal(start.column, '0');
+    for (let i = 0; i < 27; i++) await press(b, 'ArrowRight');
+    const right = await where();
+    assert.equal(right.column, '27');
+    assert.ok(right.scrollLeft > 0, 'the body scrolled sideways to the focus');
+    assert.ok(right.clear, 'the focused slot is in view, clear of the sticky hours and header');
+    assert.ok(right.gutterAtStart, 'the hours stay at the start');
+    assert.ok(right.headAtTop, 'the header stays at the top');
+    assert.match(right.label, /^Saturday \d+ \w+, Dock 3, \d\d:\d\d, \w+ events?, outside working hours$/);
+    for (let i = 0; i < 27; i++) await press(b, 'ArrowLeft');
+    const back = await where();
+    assert.equal(back.column, '0');
+    assert.ok(back.clear, 'back at the first dock, clear of the sticky hours: ' + JSON.stringify(back));
+
+    // the hours paint over the events that scroll under them
+    const covered = await b.evaluate(`(() => {
+      const scroller = document.getElementById('timegrid-dock-week-body');
+      scroller.scrollLeft = 40;
+      const event = document.getElementById('timegrid-dock-week-event-w1').getBoundingClientRect();
+      const gutter = document.querySelector('#timegrid-dock-week-grid .klar-time-grid__row:not(.klar-time-grid__row--all-day) [role=rowheader]').getBoundingClientRect();
+      const x = (gutter.left + gutter.right) / 2, y = event.top + event.height / 2;
+      const under = event.left < x;
+      const hit = document.elementFromPoint(x, y);
+      scroller.scrollLeft = 0;
+      return { under, rowheader: !!(hit && hit.closest('[role=rowheader]')), hit: hit && hit.className };
+    })()`);
+    assert.ok(covered.under, 'the event is under the hours');
+    assert.ok(covered.rowheader, 'the hours are on top: ' + covered.hit);
+  });
+
+  await t.test('a week of five docks right to left: the focus stays clear of the hours on the right', async () => {
+    await b.evaluate('document.getElementById("timegrid-dock-week").parentElement.setAttribute("dir", "rtl")');
+    await frames(b);
+    const where = () => b.evaluate(`(() => {
+      const body = document.getElementById('timegrid-dock-week-body').getBoundingClientRect();
+      const cell = document.activeElement.getBoundingClientRect();
+      const gutter = document.querySelector('#timegrid-dock-week-grid .klar-time-grid__row:not(.klar-time-grid__row--all-day) [role=rowheader]').getBoundingClientRect();
+      return { column: document.activeElement.dataset.column, gutterRight: gutter.left > body.left + body.width / 2,
+        clear: cell.right <= gutter.left + 1 && cell.left >= body.left - 1,
+        rects: [cell.left, cell.right, gutter.left, body.left].map(Math.round) };
+    })()`);
+    try {
+      await focus(b, '#timegrid-dock-week-grid [role=gridcell][data-column="0"][data-minute="360"]');
+      const start = await where();
+      assert.ok(start.gutterRight, 'the hours are on the right');
+      assert.equal(start.column, '0');
+      // the grid's arrows go by column number, whatever the direction of the page
+      for (let i = 0; i < 27; i++) await press(b, 'ArrowRight');
+      const now = await where();
+      assert.equal(now.column, '27');
+      assert.ok(now.clear, 'far along, the focus is in view and clear of the hours: ' + JSON.stringify(now));
+      for (let i = 0; i < 27; i++) await press(b, 'ArrowLeft');
+      const back = await where();
+      assert.equal(back.column, '0');
+      assert.ok(back.clear, 'back at the first dock, clear of the hours: ' + JSON.stringify(back));
+    } finally {
+      await b.evaluate('document.getElementById("timegrid-dock-week").parentElement.removeAttribute("dir")');
+      await frames(b);
+    }
+  });
+
   await t.test('the states of the events', async () => {
     await b.evaluate('document.getElementById("timegrid-states").scrollIntoView()');
     assert.equal(await b.evaluate('document.querySelector("#timegrid-states .klar-time-grid__events").getAttribute("aria-busy")'), 'true', 'loading is busy');

@@ -4,7 +4,8 @@ module Page.Gallery.TimeGrid exposing (Model, Msg, init, subscriptions, update, 
 
 A week of loading-dock bookings that the reader moves, resizes and creates with the
 mouse or the keyboard (the page applies every `TimeGrid.change` at once, as an
-application does with a pending draft); the docks of one day as columns; every state
+application does with a pending draft); the docks of one day as columns; a week of
+five docks with a header of days over docks, sideways scrolling and working hours; every state
 of the events (loading, failed, empty, refreshing, old); a month of bookings
 (`TimeGrid.month`) in the same states; and the grid in Norwegian, read only. The gallery pretends it is `Showcase.Sample.today`, 10:00 UTC.
 
@@ -76,6 +77,9 @@ type alias Model =
     , read : String
     , docks : TimeGrid.State
     , dockBookings : List Booking
+    , dockWeek : TimeGrid.State
+    , dockWeekBookings : List Booking
+    , dockWeekRead : String
     , states : TimeGrid.State
     , eventsState : EventsState
     , norwegian : TimeGrid.State
@@ -94,6 +98,7 @@ type Msg
     | Opened String
     | DocksMsg TimeGrid.Msg
     | DockOpened String
+    | DockWeekMsg TimeGrid.Msg
     | StatesMsg TimeGrid.Msg
     | ChooseState EventsState
     | Retry
@@ -125,6 +130,9 @@ init =
       , read = ""
       , docks = dockGrid
       , dockBookings = dockDay
+      , dockWeek = TimeGrid.init "timegrid-dock-week" |> TimeGrid.showDate today |> TimeGrid.setSpan weekSpan
+      , dockWeekBookings = dockWeekBookingsAtStart
+      , dockWeekRead = ""
       , states = TimeGrid.init "timegrid-states" |> TimeGrid.showDate today
       , eventsState = IsLoading
       , norwegian = TimeGrid.init "timegrid-norwegian" |> TimeGrid.showDate today |> TimeGrid.setSpan (TimeGrid.days 3)
@@ -210,6 +218,22 @@ update msg model =
 
         DockOpened _ ->
             ( model, Cmd.none )
+
+        DockWeekMsg inner ->
+            let
+                ( grid, cmd ) =
+                    TimeGrid.update inner model.dockWeek
+            in
+            case TimeGrid.change Ids.string model.dockWeek grid of
+                Just c ->
+                    let
+                        ( bookings, _, words ) =
+                            apply c (List.length model.dockWeekBookings) model.dockWeekBookings
+                    in
+                    ( { model | dockWeek = grid, dockWeekBookings = bookings, dockWeekRead = words }, Cmd.map DockWeekMsg cmd )
+
+                Nothing ->
+                    ( { model | dockWeek = grid }, Cmd.map DockWeekMsg cmd )
 
         StatesMsg inner ->
             let
@@ -445,6 +469,28 @@ docks =
     List.map (\n -> { id = "Dock " ++ String.fromInt n, label = "Dock " ++ String.fromInt n }) (List.range 1 4)
 
 
+{-| The five docks of the week of docks.
+-}
+fiveDocks : List { id : String, label : String }
+fiveDocks =
+    List.map (\n -> { id = "Dock " ++ String.fromInt n, label = "Dock " ++ String.fromInt n }) (List.range 1 5)
+
+
+{-| A week at five docks: bookings spread over the days and docks, one of them early
+on Saturday, outside the working hours.
+-}
+dockWeekBookingsAtStart : List Booking
+dockWeekBookingsAtStart =
+    [ timed "w1" "Delivery, Nordic Supply" "Dock 1" { day = 0, from = ( 7, 0 ), to = ( 8, 30 ) } Plain
+    , timed "w2" "Pick-up, Harbor Freight" "Dock 3" { day = 0, from = ( 9, 0 ), to = ( 10, 0 ) } (Category 2)
+    , timed "w3" "Returns" "Dock 5" { day = 1, from = ( 11, 0 ), to = ( 12, 30 ) } Plain
+    , timed "w4" "Delivery, Fjord Foods" "Dock 2" { day = 2, from = ( 8, 0 ), to = ( 9, 0 ) } Tentative
+    , timed "w5" "Inspection" "Dock 4" { day = 3, from = ( 13, 0 ), to = ( 14, 0 ) } Locked
+    , timed "w6" "Pick-up, Coastal Trade" "Dock 5" { day = 4, from = ( 10, 0 ), to = ( 11, 30 ) } (Toned Success)
+    , timed "w7" "Weekend delivery" "Dock 1" { day = 5, from = ( 6, 30 ), to = ( 8, 0 ) } (Category 4)
+    ]
+
+
 toEvent : Bool -> Booking -> TimeGrid.Event String
 toEvent withDock b =
     TimeGrid.event b.id
@@ -503,6 +549,7 @@ view playground locale model =
         }
         [ weekSection playground settings model
         , docksSection playground settings model
+        , dockWeekSection playground settings model
         , statesSection playground settings model
         , monthSection playground settings model
         , norwegianSection playground model
@@ -608,6 +655,65 @@ docksSection playground settings model =
                 model.docks
             )
         ]
+
+
+dockWeekSection : Config.Config -> Settings -> Model -> Html Msg
+dockWeekSection playground settings model =
+    Doc.configuredSection playground
+        [ "TimeGrid" ]
+        "A week of resources, with working hours"
+        "With resources over more than one day the header has two rows, each day over its resources, and the grid scrolls sideways while the hours and the header stay in view; a slot or event the keyboard moves to is scrolled into view. TimeGrid.workingHours shades the slots outside the working hours and a focused one says so. It only shades: a booking can still be made there, and an application that must refuse it checks the change before it applies it."
+        [ Doc.configuredExample playground
+            [ "TimeGrid" ]
+            { title = "Five docks, Monday to Friday 07:00 to 15:00, Saturday 08:00 to 12:00"
+            , description = Just "Saturday's early delivery starts outside the working hours. Move the focus with the arrow keys past the right edge, or scroll sideways."
+            , code = Just dockWeekCode
+            }
+            (Layout.stack [ Layout.gap 3 ]
+                [ TimeGrid.view DockWeekMsg
+                    [ TimeGrid.ariaLabel "Docks this week"
+                    , TimeGrid.settings settings
+                    , TimeGrid.remote Ids.string fetched (Remote.Loaded (List.map (toEvent True) model.dockWeekBookings))
+                    , TimeGrid.resources Ids.string fiveDocks
+                    , TimeGrid.hours { from = 6, to = 18 }
+                    , TimeGrid.workingHours
+                        [ { days = [ Time.Mon, Time.Tue, Time.Wed, Time.Thu, Time.Fri ], from = 7 * 60, to = 15 * 60 }
+                        , { days = [ Time.Sat ], from = 8 * 60, to = 12 * 60 }
+                        ]
+                    , TimeGrid.maxHeight 420
+                    , TimeGrid.onOpen DockOpened
+                    ]
+                    model.dockWeek
+                , Layout.stack [ Layout.gap 1 ]
+                    [ Text.caption "What the application read last (TimeGrid.change)"
+                    , Html.code [ Attr.id "timegrid-dock-week-read", Attr.style "font-size" "var(--klar-text-sm)" ]
+                        [ Html.text
+                            (if model.dockWeekRead == "" then
+                                "nothing yet"
+
+                             else
+                                model.dockWeekRead
+                            )
+                        ]
+                    ]
+                ]
+            )
+        ]
+
+
+dockWeekCode : String
+dockWeekCode =
+    """TimeGrid.view GridMsg
+    [ TimeGrid.resources dockIds docks   -- five docks: a day over its docks
+    , TimeGrid.hours { from = 6, to = 18 }
+    , TimeGrid.workingHours
+        [ { days = [ Time.Mon, Time.Tue, Time.Wed, Time.Thu, Time.Fri ], from = 7 * 60, to = 15 * 60 }
+        , { days = [ Time.Sat ], from = 8 * 60, to = 12 * 60 }
+        ]
+    , TimeGrid.maxHeight 420
+    , ...
+    ]
+    (TimeGrid.setSpan (TimeGrid.week Time.Mon) model.grid)"""
 
 
 statesSection : Config.Config -> Settings -> Model -> Html Msg

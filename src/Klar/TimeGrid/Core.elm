@@ -31,6 +31,7 @@ module Klar.TimeGrid.Core exposing
     , cellId
     , cellIdOf
     , columnIdPart
+    , cornerId
     , dayId
     , dayLabel
     , dayTabStop
@@ -44,6 +45,7 @@ module Klar.TimeGrid.Core exposing
     , focusEvent
     , grabTarget
     , gridId
+    , headId
     , helpId
     , init
     , liveText
@@ -597,7 +599,84 @@ sameColumn a b =
 
 focusCell : String -> Cell -> Cmd Msg
 focusCell id cell =
-    Internal.focusFirst [ cellId id cell, id ] NoOp
+    focusClear id [ cellId id cell, id ]
+
+
+{-| Focuses the first of the ids that exists (as `Internal.focusFirst`), then scrolls
+the body so the first id's element is clear of the sticky header and hours. The
+browser scrolls a focused element only into the scrollport, where the sticky parts
+can still cover it (a slot that comes back from the right stops under the hours).
+-}
+focusClear : String -> List String -> Cmd Msg
+focusClear id ids =
+    case Internal.focusChain ids of
+        [] ->
+            Cmd.none
+
+        first :: rest ->
+            List.foldl (\next task -> Task.onError (\_ -> Dom.focus next) task) (Dom.focus first) rest
+                |> Task.andThen (\_ -> scrollClear id first)
+                |> Task.attempt (\_ -> NoOp)
+
+
+{-| Scrolls the body by what an element is past the visible part of it: beside the
+sticky hours (the corner of the header is as wide; on the left, or on the right in a
+right-to-left page, read from where the corner is in the body) and under the sticky
+header, to the scrollport's far edges. An element larger than the visible part shows
+its start. Less than a pixel is not a move. Fails, and so does nothing, when an
+element is not there (a month has no corner).
+-}
+scrollClear : String -> String -> Task.Task Dom.Error ()
+scrollClear id target =
+    Task.map2 Tuple.pair (Dom.getElement (bodyId id)) (Dom.getElement (cornerId id))
+        |> Task.andThen
+            (\( outer, corner ) ->
+                Task.map3
+                    (\head body element ->
+                        let
+                            along start size first last =
+                                if start < first then
+                                    start - first
+
+                                else if start + size > last then
+                                    min (start + size - last) (start - first)
+
+                                else
+                                    0
+
+                            rightToLeft =
+                                corner.element.x + corner.element.width / 2 > outer.element.x + outer.element.width / 2
+
+                            ( inlineFirst, inlineLast ) =
+                                if rightToLeft then
+                                    ( corner.element.x + corner.element.width - body.viewport.width, corner.element.x )
+
+                                else
+                                    ( corner.element.x + corner.element.width, corner.element.x + body.viewport.width )
+
+                            dx =
+                                along element.element.x element.element.width inlineFirst inlineLast
+
+                            dy =
+                                along element.element.y
+                                    element.element.height
+                                    (head.element.y + head.element.height)
+                                    (head.element.y + body.viewport.height)
+                        in
+                        { x = body.viewport.x + dx, y = body.viewport.y + dy, moved = abs dx >= 1 || abs dy >= 1 }
+                    )
+                    (Dom.getElement (headId id))
+                    (Dom.getViewportOf (bodyId id))
+                    (Dom.getElement target)
+            )
+        |> Task.andThen
+            (\to ->
+                if to.moved then
+                    Dom.setViewportOf (bodyId id) to.x to.y
+
+                else
+                    Task.succeed ()
+            )
 
 
 {-| The events: focus, moves between events, and the keyboard grab. The targets come
@@ -613,7 +692,7 @@ updateGrab msg model =
 
         EventGo key ->
             ( { model | event = Just key, surface = Events, note = Quiet }
-            , Internal.focusFirst [ eventDomId model.id key ] NoOp
+            , focusClear model.id [ eventDomId model.id key ]
             )
 
         GrabStart g ->
@@ -630,7 +709,11 @@ updateGrab msg model =
         GrabTo place ->
             case model.grab of
                 Just g ->
-                    ( { model | grab = Just { g | to = place }, note = NoteMoved }, Cmd.none )
+                    -- the held event is drawn where it would go: keep it in view, as
+                    -- a week of resources scrolls sideways
+                    ( { model | grab = Just { g | to = place }, note = NoteMoved }
+                    , Task.attempt (\_ -> NoOp) (scrollClear model.id (eventDomId model.id g.key))
+                    )
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -644,7 +727,7 @@ updateGrab msg model =
                     else
                         ( finish { event = Just g.key, when = placement, resource = g.to.resource }
                             { model | grab = Nothing, event = Just g.key, surface = Events, note = NoteDropped }
-                        , Internal.focusFirst [ eventDomId model.id g.key, model.id ] NoOp
+                        , focusClear model.id [ eventDomId model.id g.key, model.id ]
                         )
 
                 Nothing ->
@@ -816,7 +899,7 @@ dropPlace press key place model =
     else
         ( finish { event = Just key, when = TimedAt (Drag.when press (Drag.Placing place)), resource = place.resource }
             { model | event = Just key, surface = Events, note = NoteDropped }
-        , Internal.focusFirst [ eventDomId model.id key, model.id ] NoOp
+        , focusClear model.id [ eventDomId model.id key, model.id ]
         )
 
 
@@ -924,13 +1007,14 @@ type EventAttribute
 -- CONFIG
 
 
-{-| What the attributes of the grid set. `resources` are keys and labels; `hours` and
-`slotMinutes` as given (the view checks them).
+{-| What the attributes of the grid set. `resources` are keys and labels; `hours`,
+`workingHours` and `slotMinutes` as given (the view checks them).
 -}
 type alias Config id msg =
     { events : Maybe { ids : Ids id, range : { from : Date, to : Date }, remote : Remote (List (Event id)) }
     , resources : List { key : String, label : String }
     , hours : { from : Int, to : Int }
+    , workingHours : List { days : List Time.Weekday, from : Int, to : Int }
     , slotMinutes : Int
     , maxHeight : Maybe Int
     , onOpen : Maybe (id -> msg)
@@ -948,6 +1032,7 @@ defaultConfig =
     { events = Nothing
     , resources = []
     , hours = { from = 0, to = 24 }
+    , workingHours = []
     , slotMinutes = 30
     , maxHeight = Nothing
     , onOpen = Nothing
@@ -1549,7 +1634,7 @@ focusSlots : Model -> Cmd Msg
 focusSlots model =
     case model.cell of
         Just cell ->
-            Internal.focusFirst [ cellId model.id cell, model.id ] NoOp
+            focusClear model.id [ cellId model.id cell, model.id ]
 
         Nothing ->
             Internal.focus model.id NoOp
@@ -1590,11 +1675,12 @@ reveal minuteOfTheDay (State model) =
         body =
             bodyId model.id
     in
-    Task.map3 (\viewport row box -> viewport.viewport.y + row.element.y - box.element.y)
+    -- the sideways scroll stays where it is (a week of resources is wider than the body)
+    Task.map3 (\viewport row box -> { x = viewport.viewport.x, y = viewport.viewport.y + row.element.y - box.element.y })
         (Dom.getViewportOf body)
         (Dom.getElement target)
         (Dom.getElement body)
-        |> Task.andThen (\y -> Dom.setViewportOf body 0 y)
+        |> Task.andThen (\to -> Dom.setViewportOf body to.x to.y)
         |> Task.attempt (\_ -> NoOp)
 
 
@@ -1614,7 +1700,7 @@ focusEventOf model key =
         Internal.focusFirst [ eventDomId model.id key, dayId model.id (dayTabStop model), model.id ] NoOp
 
     else
-        Internal.focusFirst [ eventDomId model.id key, model.id ] NoOp
+        focusClear model.id [ eventDomId model.id key, model.id ]
 
 
 
@@ -1640,6 +1726,20 @@ helpId id =
 bodyId : String -> String
 bodyId id =
     id ++ "-body"
+
+
+{-| The sticky header of the slot grid (a row, or the rowgroup of a split header).
+-}
+headId : String -> String
+headId id =
+    id ++ "-head"
+
+
+{-| The corner of the header, as wide as the sticky hours.
+-}
+cornerId : String -> String
+cornerId id =
+    id ++ "-corner"
 
 
 {-| The slot grid.

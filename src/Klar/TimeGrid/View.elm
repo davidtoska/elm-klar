@@ -136,6 +136,8 @@ type alias Frame id msg =
     , today : Maybe Date
     , spotOf : Dict String Spot
     , skippedRanges : Dict Int (List { from : Int, to : Int })
+    , split : Bool
+    , days : List Date
     }
 
 
@@ -166,8 +168,15 @@ view toMsg config (State model) =
         range =
             Span.range model.span model.shown
 
+        days =
+            Span.dates model.span model.shown
+
         columns =
-            columnsOf config.resources (Span.dates model.span model.shown)
+            columnsOf config.resources days
+
+        -- resources over more than one day: a header row of days over one of resources
+        split =
+            config.resources /= [] && List.length days > 1
 
         rows =
             List.range 0 ((hours.to - hours.from) // slot - 1)
@@ -281,10 +290,16 @@ view toMsg config (State model) =
             , today = Settings.today settings
             , spotOf = Dict.fromList (List.map (\s -> ( s.key, s )) spots)
             , skippedRanges = skippedByColumn
+            , split = split
+            , days = days
             }
     in
     Freshness.region (Core.rootId model.id)
-        [ Internal.cls [ "klar-time-grid", flag (dragging model) "klar-time-grid--dragging" ]
+        [ Internal.cls
+            [ "klar-time-grid"
+            , flag (dragging model) "klar-time-grid--dragging"
+            , flag split "klar-time-grid--split-head"
+            ]
         , Internal.styleVars
             ([ ( "--klar-time-grid-columns", String.fromInt (max 1 (List.length columns)) )
              , ( "--klar-time-grid-rows", String.fromInt (List.length rows) )
@@ -401,6 +416,43 @@ columnsOf resources dates =
 
         _ ->
             List.concatMap (\d -> List.map (\r -> { date = d, resource = Just r.key, label = Just r.label }) resources) dates
+
+
+{-| An entry of `TimeGrid.workingHours` that can be drawn: minutes of the day with
+`0 <= from < to <= 1440`. The others are left out with a warning.
+-}
+validWorking : { days : List Time.Weekday, from : Int, to : Int } -> Bool
+validWorking w =
+    0 <= w.from && w.from < w.to && w.to <= 1440
+
+
+{-| The working stretches of a date (minutes of the day, `from` inclusive, `to`
+exclusive) from the valid entries of `TimeGrid.workingHours`; `Nothing` when no valid
+entry was given, so nothing is shaded.
+-}
+workingOn : List { days : List Time.Weekday, from : Int, to : Int } -> Date -> Maybe (List { from : Int, to : Int })
+workingOn entries date =
+    case List.filter validWorking entries of
+        [] ->
+            Nothing
+
+        valid ->
+            valid
+                |> List.filter (\w -> List.any (\d -> Span.weekdayNumber d == Date.weekday date) w.days)
+                |> List.map (\w -> { from = w.from, to = w.to })
+                |> Just
+
+
+{-| Whether a slot that starts at a minute is outside working hours.
+-}
+offHours : Maybe (List { from : Int, to : Int }) -> Int -> Bool
+offHours working minute =
+    case working of
+        Just open ->
+            not (List.any (\s -> s.from <= minute && minute < s.to) open)
+
+        Nothing ->
+            False
 
 
 {-| The events that belong in no column: with resources, those with no resource or
@@ -744,6 +796,11 @@ warnings frame duplicates unplaced =
             Nothing
         , if duplicates then
             Just t.duplicates
+
+          else
+            Nothing
+        , if List.any (\w -> not (validWorking w)) config.workingHours then
+            Just t.badWorkingHours
 
           else
             Nothing
@@ -1939,7 +1996,18 @@ viewGrid frame =
         [ Attr.id (Core.gridId model.id)
         , Attr.attribute "role" "grid"
         , Attr.attribute "aria-label" label
-        , Attr.attribute "aria-rowcount" (String.fromInt (2 + List.length frame.rows))
+        , Attr.attribute "aria-rowcount"
+            (String.fromInt
+                (2
+                    + List.length frame.rows
+                    + (if frame.split then
+                        1
+
+                       else
+                        0
+                      )
+                )
+            )
         , Attr.attribute "aria-colcount" (String.fromInt (1 + List.length frame.columns))
         , Attr.attribute "aria-describedby" (Core.helpId model.id)
         , Internal.attrIf frame.config.readOnly (Attr.attribute "aria-readonly" "true")
@@ -1974,8 +2042,92 @@ focusedCell frame =
 
 viewHead : Frame id msg -> Html msg
 viewHead frame =
-    Html.div [ Attr.attribute "role" "row", Internal.cls [ "klar-time-grid__head" ] ]
-        (Html.div [ Attr.attribute "role" "columnheader", Internal.cls [ "klar-time-grid__corner" ] ]
+    if frame.split then
+        viewSplitHead frame
+
+    else
+        viewOneRowHead frame
+
+
+{-| The header of resources over more than one day: a sticky `rowgroup` of two rows,
+the days (each a `columnheader` with `aria-colspan` over its resources, and
+`aria-colindex` so the columns line up for a screen reader) over the resources (one
+`columnheader` per column, `aria-colindex` from 2). The corner spans both rows
+(`aria-rowspan`). A day's first column is marked, so the days stand apart.
+-}
+viewSplitHead : Frame id msg -> Html msg
+viewSplitHead frame =
+    let
+        perDay =
+            max 1 (List.length frame.config.resources)
+    in
+    Html.div
+        [ Attr.attribute "role" "rowgroup"
+        , Attr.id (Core.headId frame.model.id)
+        , Internal.cls [ "klar-time-grid__head", "klar-time-grid__head--split" ]
+        ]
+        [ Html.div [ Attr.attribute "role" "row", Internal.cls [ "klar-time-grid__head-row", "klar-time-grid__head-row--days" ] ]
+            (Html.div
+                [ Attr.id (Core.cornerId frame.model.id)
+                , Attr.attribute "role" "columnheader"
+                , Attr.attribute "aria-colindex" "1"
+                , Attr.attribute "aria-rowspan" "2"
+                , Internal.cls [ "klar-time-grid__corner" ]
+                ]
+                [ Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text frame.t.time ] ]
+                :: List.indexedMap
+                    (\d date ->
+                        let
+                            isToday =
+                                frame.today == Just date
+                        in
+                        Html.div
+                            [ Attr.attribute "role" "columnheader"
+                            , Attr.attribute "aria-colindex" (String.fromInt (2 + d * perDay))
+                            , Attr.attribute "aria-colspan" (String.fromInt perDay)
+                            , Internal.cls
+                                [ "klar-time-grid__day"
+                                , "klar-time-grid__day--span"
+                                , flag isToday "klar-time-grid__day--today"
+                                ]
+                            , Internal.styleVars [ ( "grid-column", "span " ++ String.fromInt perDay ) ]
+                            , Internal.attrIf isToday (Attr.attribute "aria-current" "date")
+                            ]
+                            [ Html.span [ Internal.cls [ "klar-time-grid__day-name" ], Attr.attribute "aria-hidden" "true" ]
+                                [ Html.text (Locale.weekdayShort frame.locale (Date.weekday date)) ]
+                            , Html.span [ Internal.cls [ "klar-time-grid__day-number" ], Attr.attribute "aria-hidden" "true" ]
+                                [ Html.text (String.fromInt (Date.day date)) ]
+                            , Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (Core.dayLabel frame.locale date) ]
+                            ]
+                    )
+                    frame.days
+            )
+        , Html.div [ Attr.attribute "role" "row", Internal.cls [ "klar-time-grid__head-row", "klar-time-grid__head-row--resources" ] ]
+            (List.indexedMap
+                (\c col ->
+                    Html.div
+                        [ Attr.attribute "role" "columnheader"
+                        , Attr.attribute "aria-colindex" (String.fromInt (2 + c))
+                        , Internal.cls
+                            [ "klar-time-grid__resource-head"
+                            , flag (c > 0 && modBy perDay c == 0) "klar-time-grid__resource-head--day-start"
+                            , flag (frame.today == Just col.date) "klar-time-grid__resource-head--today"
+                            ]
+                        ]
+                        -- the day too, for header navigation that skips aria-colspan
+                        [ Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (Core.dayLabel frame.locale col.date ++ ", ") ]
+                        , Html.text (Maybe.withDefault "" col.label)
+                        ]
+                )
+                frame.columns
+            )
+        ]
+
+
+viewOneRowHead : Frame id msg -> Html msg
+viewOneRowHead frame =
+    Html.div [ Attr.id (Core.headId frame.model.id), Attr.attribute "role" "row", Internal.cls [ "klar-time-grid__head" ] ]
+        (Html.div [ Attr.id (Core.cornerId frame.model.id), Attr.attribute "role" "columnheader", Internal.cls [ "klar-time-grid__corner" ] ]
             [ Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text frame.t.time ] ]
             :: List.map
                 (\col ->
@@ -2017,14 +2169,15 @@ viewAllDayRow frame =
     Html.div [ Attr.attribute "role" "row", Internal.cls [ "klar-time-grid__row", "klar-time-grid__row--all-day" ] ]
         (Html.div [ Attr.attribute "role" "rowheader", Internal.cls [ "klar-time-grid__time", "klar-time-grid__time--all-day" ] ]
             [ Html.text frame.t.allDay ]
-            :: List.map
-                (\col ->
+            :: List.indexedMap
+                (\c col ->
                     Html.div
                         [ Attr.attribute "role" "gridcell"
                         , Internal.cls
                             [ "klar-time-grid__cell"
                             , "klar-time-grid__cell--all-day"
                             , flag (frame.today == Just col.date) "klar-time-grid__cell--today"
+                            , flag (frame.split && c > 0 && modBy (max 1 (List.length frame.config.resources)) c == 0) "klar-time-grid__cell--day-start"
                             ]
                         ]
                         []
@@ -2119,11 +2272,17 @@ viewRows frame =
 
 {-| The columns as one plain text for the lazy rows, a word per column: the part of
 a cell id that names it (`Core.columnIdPart`, with no space, comma, colon or slash),
-`1` when it is today, and the stretches of its day that do not exist
-(`from:to/from:to`), separated by commas.
+`1` when it is today, the stretches of its day that do not exist
+(`from:to/from:to`), `1` when it is the first column of a day after another in a split
+header, and the working stretches of its day (`*` without `TimeGrid.workingHours`),
+separated by commas.
 -}
 columnsKeyOf : Frame id msg -> String
 columnsKeyOf frame =
+    let
+        perDay =
+            max 1 (List.length frame.config.resources)
+    in
     frame.columns
         |> List.indexedMap
             (\c col ->
@@ -2136,13 +2295,50 @@ columnsKeyOf frame =
                             "0"
                        )
                     ++ ","
-                    ++ (Dict.get c frame.skippedRanges
-                            |> Maybe.withDefault []
-                            |> List.map (\r -> String.fromInt r.from ++ ":" ++ String.fromInt r.to)
-                            |> String.join "/"
+                    ++ stretches (Dict.get c frame.skippedRanges |> Maybe.withDefault [])
+                    ++ ","
+                    ++ (if frame.split && c > 0 && modBy perDay c == 0 then
+                            "1"
+
+                        else
+                            "0"
+                       )
+                    ++ ","
+                    ++ (case workingOn frame.config.workingHours col.date of
+                            Just working ->
+                                stretches working
+
+                            Nothing ->
+                                "*"
                        )
             )
         |> String.join " "
+
+
+{-| Stretches of minutes as plain text for `columnsKeyOf`: `from:to/from:to`.
+-}
+stretches : List { from : Int, to : Int } -> String
+stretches list =
+    list
+        |> List.map (\r -> String.fromInt r.from ++ ":" ++ String.fromInt r.to)
+        |> String.join "/"
+
+
+{-| The stretches of `stretches` read back; text that is not one is left out.
+-}
+readStretches : String -> List { from : Int, to : Int }
+readStretches text =
+    text
+        |> String.split "/"
+        |> List.filterMap
+            (\stretch ->
+                case List.map String.toInt (String.split ":" stretch) of
+                    [ Just from, Just to ] ->
+                        Just { from = from, to = to }
+
+                    _ ->
+                        Nothing
+            )
 
 
 {-| A slot row from plain values (see `viewRows`): `keys` are the keys of the Tab stop
@@ -2186,17 +2382,10 @@ slotRow keys gridDomId columnsKey doesNotExist minute selectedColumn stopColumn 
                             List.drop i parts |> List.head |> Maybe.withDefault ""
 
                         skipped =
-                            part 2
-                                |> String.split "/"
-                                |> List.any
-                                    (\stretch ->
-                                        case List.map String.toInt (String.split ":" stretch) of
-                                            [ Just from, Just to ] ->
-                                                from <= minute && minute < to
+                            List.any (\r -> r.from <= minute && minute < r.to) (readStretches (part 2))
 
-                                            _ ->
-                                                False
-                                    )
+                        off =
+                            part 4 /= "*" && offHours (Just (readStretches (part 4))) minute
 
                         stop =
                             c == stopColumn
@@ -2212,6 +2401,8 @@ slotRow keys gridDomId columnsKey doesNotExist minute selectedColumn stopColumn 
                             , flag skipped "klar-time-grid__cell--skipped"
                             , flag selected "klar-time-grid__cell--selected"
                             , flag (part 1 == "1") "klar-time-grid__cell--today"
+                            , flag (part 3 == "1") "klar-time-grid__cell--day-start"
+                            , flag off "klar-time-grid__cell--off-hours"
                             ]
                          , Attr.tabindex
                             (if stop then
@@ -2254,9 +2445,9 @@ slotRow keys gridDomId columnsKey doesNotExist minute selectedColumn stopColumn 
 -- HELPERS
 
 
-{-| What the focused cell says: its column, its time and how many timed events cover
-it ("Tuesday 15 December, Room 1, 10:00, 2 events"). Only the Tab stop has it, so the
-cells stay lean.
+{-| What the focused cell says: its column, its time, how many timed events cover
+it and whether it is outside working hours ("Tuesday 15 December, Room 1, 18:00, 2
+events, outside working hours"). Only the Tab stop has it, so the cells stay lean.
 -}
 cellLabel : Frame id msg -> Int -> Core.Cell -> String
 cellLabel frame c cell =
@@ -2286,6 +2477,12 @@ cellLabel frame c cell =
         ++ Core.timeText frame.settings (Wall.slotMoment frame.zone cell.date cell.minute)
         ++ ", "
         ++ Slots.countText frame.locale covering
+        ++ (if offHours (workingOn frame.config.workingHours cell.date) cell.minute then
+                ", " ++ frame.t.outsideWorkingHours
+
+            else
+                ""
+           )
 
 
 columnLabel : Frame id msg -> Shown -> String
@@ -2352,6 +2549,8 @@ type alias Texts =
     , helpReadOnly : String
     , badSlot : String -> String
     , badHours : String
+    , badWorkingHours : String
+    , outsideWorkingHours : String
     , noResource : String -> String
     , duplicates : String
     , tooManyCells : String -> String
@@ -2405,6 +2604,10 @@ texts locale =
             pick ("TimeGrid.slotMinutes takes 5, 10, 15, 20, 30 or 60, not " ++ given ++ ": drawing 30.")
                 ("TimeGrid.slotMinutes tar 5, 10, 15, 20, 30 eller 60, ikke " ++ given ++ ": tegner 30.")
     , badHours = pick "TimeGrid.hours takes whole hours with 0 <= from < to <= 24: drawing 0 to 24." "TimeGrid.hours tar hele timer med 0 <= from < to <= 24: tegner 0 til 24."
+    , badWorkingHours =
+        pick "TimeGrid.workingHours takes minutes of the day with 0 <= from < to <= 1440: an entry outside is left out."
+            "TimeGrid.workingHours tar minutter av døgnet med 0 <= from < to <= 1440: en oppføring utenfor er utelatt."
+    , outsideWorkingHours = pick "outside working hours" "utenfor arbeidstid"
     , noResource =
         \n ->
             pick (n ++ " events have no resource of TimeGrid.resources: they are not drawn.")
