@@ -37,6 +37,7 @@ module Klar.TimeGrid.Core exposing
     , dayTabStop
     , defaultConfig
     , defaultExtra
+    , edgeText
     , eventDomId
     , eventKeys
     , eventTabStop
@@ -262,6 +263,7 @@ type Note
     | NoteDropped
     | NoteGrabCancelled
     | NoteUnavailable
+    | NoteEdge Bool
 
 
 {-| A finished gesture: the event's key (`Nothing` for a new event), its new time
@@ -350,6 +352,8 @@ type SlotMsg
   - `GrabDrop`: Enter or Space while grabbed: move it to this time.
   - `GrabCancel`: Escape: put it back and keep the focus on it.
   - `GrabLeave`: Tab or the focus left: put it back.
+  - `GrabEdge`: Left or Right past the first or last column shown (`True`: past the
+    last): the event stays where it would go and the grid says how to go on.
 
 -}
 type GrabMsg
@@ -357,6 +361,7 @@ type GrabMsg
     | EventGo String
     | GrabStart { key : String, title : String, place : Place, length : Int, allDay : Bool }
     | GrabTo Place
+    | GrabEdge Bool
     | GrabDrop Placement
     | GrabCancel
     | GrabLeave
@@ -718,6 +723,16 @@ updateGrab msg model =
                 Nothing ->
                     ( model, Cmd.none )
 
+        GrabEdge later ->
+            -- the grid cannot draw a day it does not show: the event stays on the
+            -- edge, and the note says to drop it there and go on in the next period
+            case model.grab of
+                Just _ ->
+                    ( { model | note = NoteEdge later }, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
         GrabDrop placement ->
             case model.grab of
                 Just g ->
@@ -765,7 +780,18 @@ updateDrag msg model =
                 timer =
                     model.dragTimer + 1
             in
-            ( { model | drag = Pressed press, dragTimer = timer, grab = Nothing }
+            ( { model
+                | drag = Pressed press
+                , dragTimer = timer
+                , grab = Nothing
+                , note =
+                    -- the note of a grab the press takes the place of
+                    if isEdgeNote model.note then
+                        Quiet
+
+                    else
+                        model.note
+              }
             , if Drag.waitsForLongPress press then
                 Process.sleep Drag.longPressMs |> Task.perform (\_ -> DragMsg (DragLongPress timer))
 
@@ -865,8 +891,43 @@ lift press sample model =
 
                 _ ->
                     model.selection
-        , note = Quiet
+        , note =
+            -- a move held at the first or last column while the pointer is past it;
+            -- the note stays while the event stays on that column, so a pointer that
+            -- wobbles over the edge does not make it be said again
+            case ( Drag.beyond press sample, model.note ) of
+                ( Just later, _ ) ->
+                    NoteEdge later
+
+                ( Nothing, NoteEdge later ) ->
+                    if Drag.columnAt press (Drag.offset press sample).x == edgeColumn later press then
+                        NoteEdge later
+
+                    else
+                        Quiet
+
+                _ ->
+                    Quiet
     }
+
+
+edgeColumn : Bool -> Press -> Int
+edgeColumn later press =
+    if later then
+        List.length press.columns - 1
+
+    else
+        0
+
+
+isEdgeNote : Note -> Bool
+isEdgeNote note =
+    case note of
+        NoteEdge _ ->
+            True
+
+        _ ->
+            False
 
 
 dropDrag : Press -> Maybe Drag.Target -> Model -> ( Model, Cmd Msg )
@@ -894,7 +955,17 @@ dropDrag press target model =
 dropPlace : Press -> String -> Place -> Model -> ( Model, Cmd Msg )
 dropPlace press key place model =
     if Just place == press.place then
-        ( model, Cmd.none )
+        -- nothing moved: a note of the edge would outlive the drag, so say it ended
+        ( { model
+            | note =
+                if isEdgeNote model.note then
+                    NoteGrabCancelled
+
+                else
+                    model.note
+          }
+        , Cmd.none
+        )
 
     else
         ( finish { event = Just key, when = TimedAt (Drag.when press (Drag.Placing place)), resource = place.resource }
@@ -1008,13 +1079,15 @@ type EventAttribute
 
 
 {-| What the attributes of the grid set. `resources` are keys and labels; `hours`,
-`workingHours` and `slotMinutes` as given (the view checks them).
+`workingHours` and `slotMinutes` as given (the view checks them);
+`resourceWorkingHours` by resource key, each replacing `workingHours` for its resource.
 -}
 type alias Config id msg =
     { events : Maybe { ids : Ids id, range : { from : Date, to : Date }, remote : Remote (List (Event id)) }
     , resources : List { key : String, label : String }
     , hours : { from : Int, to : Int }
     , workingHours : List { days : List Time.Weekday, from : Int, to : Int }
+    , resourceWorkingHours : List { key : String, workingHours : List { days : List Time.Weekday, from : Int, to : Int } }
     , slotMinutes : Int
     , maxHeight : Maybe Int
     , onOpen : Maybe (id -> msg)
@@ -1033,6 +1106,7 @@ defaultConfig =
     , resources = []
     , hours = { from = 0, to = 24 }
     , workingHours = []
+    , resourceWorkingHours = []
     , slotMinutes = 30
     , maxHeight = Nothing
     , onOpen = Nothing
@@ -1217,7 +1291,8 @@ after these, so a binding of Enter here (a drop) wins.
     with events; Home and End: the first and last event of the view.
   - Space picks the event up, unless it is locked or the grid read only (Space then
     presses the button, which opens it). While it is held: Up and Down move it by a
-    slot, Left and Right by a column (an all-day bar by a day), Shift+Up and Shift+Down
+    slot, Left and Right by a column (an all-day bar by a day; past the first or last
+    column shown it stays and the note says so, `GrabEdge`), Shift+Up and Shift+Down
     move its end; Enter or Space drops it, Escape puts it back. Tab puts it back too
     (the view sends `GrabLeave` when the event loses the focus).
 
@@ -1281,6 +1356,22 @@ grabKeys context g spot =
                 Nothing ->
                     NoOp
 
+        -- Left and Right stop at the first and last column shown, and say so
+        sideways bar direction =
+            case Grab.moveSideways context bar direction g.to of
+                Just place ->
+                    GrabMsg (GrabTo place)
+
+                Nothing ->
+                    -- only a move that would leave the shown days is said to be at
+                    -- the edge; a bar that begins before them stays silent
+                    case Grab.beyondEdge context bar direction g.to of
+                        Just later ->
+                            GrabMsg (GrabEdge later)
+
+                        Nothing ->
+                            NoOp
+
         drop =
             GrabMsg (GrabDrop (grabTarget context.zone g))
 
@@ -1289,8 +1380,8 @@ grabKeys context g spot =
     in
     if spot.allDay then
         common
-            ++ [ ( "ArrowLeft", move (Grab.moveSideways context True -1 g.to) )
-               , ( "ArrowRight", move (Grab.moveSideways context True 1 g.to) )
+            ++ [ ( "ArrowLeft", sideways True -1 )
+               , ( "ArrowRight", sideways True 1 )
                , ( "ArrowUp", NoOp )
                , ( "ArrowDown", NoOp )
                ]
@@ -1299,8 +1390,8 @@ grabKeys context g spot =
         common
             ++ [ ( "ArrowUp", move (Grab.moveVertical context -1 g.to) )
                , ( "ArrowDown", move (Grab.moveVertical context 1 g.to) )
-               , ( "ArrowLeft", move (Grab.moveSideways context False -1 g.to) )
-               , ( "ArrowRight", move (Grab.moveSideways context False 1 g.to) )
+               , ( "ArrowLeft", sideways False -1 )
+               , ( "ArrowRight", sideways False 1 )
                , ( "Shift+ArrowUp", move (Grab.resizeEnd context -1 g.to) )
                , ( "Shift+ArrowDown", move (Grab.resizeEnd context 1 g.to) )
                ]
@@ -1550,6 +1641,29 @@ noteText locale settings model =
 
         NoteUnavailable ->
             Locale.pick locale { en = "That time does not exist on this day.", nb = "Det tidspunktet finnes ikke denne dagen." }
+
+        NoteEdge later ->
+            edgeText locale later
+
+
+{-| What a move held at the edge of the shown days says, spoken and drawn beside
+the event (`True`: the last day shown). The grid never shows a day it was not asked
+to, so an event goes to another period in two steps: dropped on the edge, then moved
+on once the application shows the next period.
+-}
+edgeText : Locale -> Bool -> String
+edgeText locale later =
+    if later then
+        Locale.pick locale
+            { en = "Last day shown: drop it here, then show the next period to move it further."
+            , nb = "Siste viste dag: slipp den her, og vis så neste periode for å flytte den videre."
+            }
+
+    else
+        Locale.pick locale
+            { en = "First day shown: drop it here, then show the previous period to move it further."
+            , nb = "Første viste dag: slipp den her, og vis så forrige periode for å flytte den videre."
+            }
 
 
 

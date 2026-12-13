@@ -172,7 +172,9 @@ identifier in its groups and still lets a surrounding form submit; the Enter tha
 an IME composition only picks the characters. Errors are read with the input (`aria-describedby`), not announced on their own,
 and a message does not change while the user types on (a value that is too long says
 how long it should be, not how long it is now). A counter such as `6/9` next to the
-field (hidden from screen readers) shows how far the user has come.
+field shows how far the user has come; it is hidden from screen readers, who get the same
+count as text in the input's `aria-describedby` ("6 of 9 characters entered"), read with
+the field and not announced at every key.
 
 The built-in texts (the errors) follow `settings`.
 

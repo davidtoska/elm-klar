@@ -5,7 +5,7 @@ module Klar.TimeGrid exposing
     , focus, reveal, focusEvent
     , Event, event
     , EventAttribute, resource, detail, tone, category, tentative, cancelled, pending, locked
-    , Attribute, remote, resources, hours, workingHours, slotMinutes, maxHeight, onOpen, onRetry, readOnly, ariaLabel, settings
+    , Attribute, remote, resources, hours, workingHours, resourceWorkingHours, slotMinutes, maxHeight, onOpen, onRetry, readOnly, ariaLabel, settings
     , Change, change, changeEvent, changeWhen, changeResource, When(..)
     )
 
@@ -112,6 +112,15 @@ A gesture is made with the keyboard, by dragging with a mouse, finger or pen, or
 a mouse click on an empty slot, which makes an event of one slot there (a tap of a
 finger does not, so a scroll that stops makes nothing).
 
+An event moves to any day and resource shown, with the arrow keys or the pointer.
+The grid never shows a period it was not asked to, so a move past the first or last
+day shown stops there and says so (spoken, and for a timed event also in a note
+beside it; an all-day bar is only spoken): drop it on that day, then go on in the
+next period (PageDown on a time slot, or the application's `showNext`) and move it
+further, as a `Change` each time. A pointer drag follows the direction of the page:
+in a right-to-left page, later days are to the left. The arrow keys go by column
+order in either direction (Right is the next column).
+
 Times are moments in and moments out; the grid lays them out on the wall clock of the
 zone in the settings. Give it a zone with its changes of the clock (`Time.customZone`
 with eras, see `Klar.Settings.withZone`): `Time.here` has none, so a day the clock
@@ -146,7 +155,7 @@ changes would be drawn with one offset.
 
 # Attributes
 
-@docs Attribute, remote, resources, hours, workingHours, slotMinutes, maxHeight, onOpen, onRetry, readOnly, ariaLabel, settings
+@docs Attribute, remote, resources, hours, workingHours, resourceWorkingHours, slotMinutes, maxHeight, onOpen, onRetry, readOnly, ariaLabel, settings
 
 
 # Reading a finished gesture
@@ -503,8 +512,7 @@ hours value =
     Attribute (\c -> { c | hours = value })
 
 
-{-| The working hours: the slots outside them are shaded (business hours, as
-FullCalendar calls them). Each entry names its weekdays and a stretch `from` to `to`
+{-| The working hours (business hours): the time outside them is shaded. Each entry names its weekdays and a stretch `from` to `to`
 in minutes of the day (0 to 1440, as `reveal`, so 08:30 can be said; `hours` takes
 whole hours). Entries add up, so a lunch break is two entries and a short Saturday a
 third:
@@ -514,19 +522,42 @@ third:
         , { days = [ Time.Sat ], from = 10 * 60, to = 14 * 60 }
         ]
 
-A slot that starts outside every entry of its weekday is shaded, and says "outside
-working hours" when it has the focus; a weekday in no entry is shaded all day. A
-night shift is two entries, one on each day (22:00 to 24:00, 00:00 to 06:00). The
-hours are the same for every resource. It only shades: events may still be created,
-moved and resized there, so an application that must refuse them checks the `Change`
-before it applies it. Default none: nothing is shaded. An entry whose `from` is not
-before its `to`, or that is outside 0 to 1440, is left out with a visible warning. Not
-used in a `month`.
+The shading follows the minutes exactly, also inside a slot: with slots of 30 minutes
+and 08:15 to 16:15, the first half of the 08:00 slot and the second half of the 16:00
+slot are shaded. A focused slot says "outside working hours" when all of it is outside
+and "partly outside working hours" when a part is; a weekday in no entry is shaded all
+day. A night shift is two entries, one on each day (22:00 to 24:00, 00:00 to 06:00).
+These hours are for every resource; `resourceWorkingHours` gives a resource hours of
+its own. It only shades: events may still be created, moved and resized there, so an
+application that must refuse them checks the `Change` before it applies it. Default
+none: nothing is shaded. An entry whose `from` is not before its `to`, or that is
+outside 0 to 1440, is left out with a visible warning. Not used in a `month`.
 
 -}
 workingHours : List { days : List Time.Weekday, from : Int, to : Int } -> Attribute id msg
 workingHours list =
     Attribute (\c -> { c | workingHours = list })
+
+
+{-| Working hours of their own for some of the `resources`, with the `Ids` of the
+resources: each listed resource uses its own entries (of the same form as
+`workingHours`) instead of `workingHours`, on every day shown; the others keep
+`workingHours`. A resource listed with no entry for a weekday is shaded all that day,
+so `[]` is off all week (a person on leave):
+
+    TimeGrid.resourceWorkingHours dockIds
+        [ { id = Dock4, workingHours = [ { days = [ Time.Mon, Time.Tue, Time.Wed, Time.Thu, Time.Fri ], from = 6 * 60, to = 14 * 60 } ] }
+        , { id = Dock5, workingHours = [] }
+        ]
+
+Default none. Only used with `resources`, and not in a `month`. Each of these draws a
+visible warning: an id that is not among the `resources` (its hours are not used), an
+id listed twice (the first is used), and an entry outside 0 to 1440 (left out).
+
+-}
+resourceWorkingHours : Ids r -> List { id : r, workingHours : List { days : List Time.Weekday, from : Int, to : Int } } -> Attribute id msg
+resourceWorkingHours ids list =
+    Attribute (\c -> { c | resourceWorkingHours = List.map (\r -> { key = Ids.toKey ids r.id, workingHours = r.workingHours }) list })
 
 
 {-| The length of a slot in minutes: 5, 10, 15, 20, 30 or 60. Default 30; any other

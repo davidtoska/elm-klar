@@ -27,6 +27,28 @@ rowSomeGranted =
     8
 
 
+{-| The flags of a role's header, which is drawn lazily from plain values.
+-}
+headHasCheckbox : Int
+headHasCheckbox =
+    1
+
+
+headAllGranted : Int
+headAllGranted =
+    2
+
+
+headSomeGranted : Int
+headSomeGranted =
+    4
+
+
+headStop : Int
+headStop =
+    8
+
+
 bitOf : Bool -> Int
 bitOf yes =
     if yes then
@@ -60,8 +82,21 @@ codeBase =
     48
 
 
+{-| A role as a lazy row reads it back from `rolesCode`. The parts a cell is made of are
+written there once per render, ready to be joined to the parts of the row: the name of the role
+followed by ", " (a cell is named "Role, Permission") and "/" followed by the token of its
+column (the DOM id of a cell is the start of the row's ids followed by this). `roleLabel`
+gives the name alone.
+-}
 type alias CodedRole =
-    { label : String, token : String, reasonId : String }
+    { labelPrefix : String, idSuffix : String, reasonId : String }
+
+
+{-| The name of a role in `rolesCode`, without the ", " that follows it.
+-}
+roleLabel : CodedRole -> String
+roleLabel r =
+    String.dropRight 2 r.labelPrefix
 
 
 decodeRoles : String -> List CodedRole
@@ -69,8 +104,8 @@ decodeRoles code =
     let
         go parts found =
             case parts of
-                label :: token :: reasonId :: rest ->
-                    go rest ({ label = label, token = token, reasonId = reasonId } :: found)
+                labelPrefix :: idSuffix :: reasonId :: rest ->
+                    go rest ({ labelPrefix = labelPrefix, idSuffix = idSuffix, reasonId = reasonId } :: found)
 
                 _ ->
                     List.reverse found

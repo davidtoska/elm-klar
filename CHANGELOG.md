@@ -21,7 +21,7 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
 - Dates and time: Date, DatePicker, DateRangePicker, TimePicker, DateTimePicker,
   Calendar, Recurrence and RecurrencePicker.
 - `Klar.TimeGrid`: a day, work week or week of hours with events placed by their time and
-  optional resource columns, and a month of events with multi-day bars and "+n more"; create, move and resize by keyboard or pointer, overlap
+  optional resource columns with working hours of their own (shaded to the minute), and a month of events with multi-day bars and "+n more"; create, move and resize by keyboard or pointer, overlap
   layout, remote states and a typed `Change` the application applies.
 - Exact money: Money, MoneyInput and Budget.
 - Text and change: Markdown, MarkdownEditor, Diff, Compare, AuditLog,
@@ -36,7 +36,8 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   "Show more" button only when it overflows.
 - Charts: line, bar, combo, scatter, heat map, donut and sparkline; a time axis,
   keyboard walking of points, series told apart by marker shape, and lines of many
-  thousand points drawn from buckets that keep every peak.
+  thousand points drawn from buckets that keep every peak; the hidden data table reaches
+  1 000 rows.
 - Review, rules, AI and workflow: PermissionMatrix, ApprovalFlow, Rule, RuleBuilder,
   FilterBar, SavedViews, AiReview, AiChat, Workflow (with Engine and Codec),
   WorkflowNode, WorkflowBuilder, WorkflowRun, StateMachine and UploadQueue.
@@ -49,7 +50,8 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
 - ServerList (server paging, filters and saved views, reply tickets), Pagination and
   a virtual Tree.
 - `Klar.DataGrid`: editable cells, range selection by keyboard or mouse drag, Tab and
-  Enter inside a range, copy, cut, paste and clear, fill down and right, per-row save
+  Enter inside a range, copy, cut, paste and clear, fill down and right (also by dragging
+  the fill handle), a visible cue on read-only cells, per-row save
   states, undo and redo, tap to edit on touch, and virtual scrolling.
 
 ### Forms

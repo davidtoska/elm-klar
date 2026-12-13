@@ -5,6 +5,8 @@
 // that moves the window of drawn rows (also while it is edited), and a key that moves to a
 // cell below the bottom of the page scrolls the page to it. The focus is held by
 // the clipboard box (a hidden textarea) inside the focused cell: copy and paste go through it.
+// The fill handle is dragged with a mouse and with a finger (touch emulation), and Escape
+// cancels its drag.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -391,6 +393,76 @@ test('the data grid in a real browser', { timeout: 240000 }, async t => {
     })()`);
     assert.deepEqual(state, { price: '12.50', priceChanged: true, stock: 'abc', invalid: 'true', focus: 'klar-data-grid__clipboard' }, JSON.stringify(state));
     assert.match(await b.evaluate(status('price-list-grid')), /Pasted 2 cells/);
+  });
+
+  await t.test('n: the fill handle fills by mouse and by finger; Escape cancels', async () => {
+    await open(b, base);
+    const handle = `document.querySelector('#price-list-grid .klar-data-grid__fill-handle')`;
+    const name = row => b.evaluate(`${cell('price-list-grid', row, 2)}.firstChild.textContent`);
+    const center = expression => b.evaluate(`(() => { const r = ${expression}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    const mouse = (type, at, buttons) => b.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: type === 'mouseMoved' && !buttons ? 'none' : 'left', buttons, clickCount: 1 });
+    const outlined = () => b.evaluate(`document.querySelectorAll('#price-list-grid .klar-data-grid__fill-target').length`);
+    await b.evaluate(`${cell('price-list-grid', 1, 2)}.scrollIntoView({ block: 'center' })`);
+    await focusCell(b, 'price-list-grid', 1, 2);
+    const drawn = await b.evaluate(`(() => { const h = ${handle}; const c = ${cell('price-list-grid', 1, 2)};
+      return { inCell: c.contains(h), hidden: h.getAttribute('aria-hidden'), tab: h.tabIndex, touch: getComputedStyle(h).touchAction,
+               right: Math.round(c.getBoundingClientRect().right - h.getBoundingClientRect().right), bottom: Math.round(c.getBoundingClientRect().bottom - h.getBoundingClientRect().bottom) }; })()`);
+    assert.deepEqual([drawn.inCell, drawn.hidden, drawn.tab, drawn.touch], [true, 'true', -1, 'none'], `in the focused cell, aria-hidden, no Tab stop, no scrolling: ${JSON.stringify(drawn)}`);
+    assert.ok(drawn.right <= 1 && drawn.bottom <= 1, `in the cell's corner: ${JSON.stringify(drawn)}`);
+    const names = [await name(1), await name(2), await name(3)];
+    const to = await center(cell('price-list-grid', 3, 2));
+
+    // a mouse: press the handle, move to row 3, let go
+    const from = await center(handle);
+    await mouse('mouseMoved', from, 0);
+    await mouse('mousePressed', from, 1);
+    await frames(b);
+    await mouse('mouseMoved', { x: from.x, y: (from.y + to.y) / 2 }, 1);
+    await mouse('mouseMoved', to, 1);
+    await frames(b);
+    assert.equal(await outlined(), 2, 'the two cells it will fill are outlined');
+    assert.equal(await b.evaluate('document.activeElement.className.trim()'), 'klar-data-grid__clipboard', 'the clipboard box keeps the focus');
+    await mouse('mouseReleased', to, 0);
+    await frames(b);
+    assert.deepEqual([await name(2), await name(3)], [names[0], names[0]], 'rows 2 and 3 take the name of row 1');
+    assert.match(await b.evaluate(status('price-list-grid')), /Filled 2 cells/);
+    assert.equal(await b.evaluate(`document.querySelectorAll('#price-list-grid [aria-selected=true]').length`), 3, 'the range covers the source and the filled cells');
+    await press(b, 'z', ctrl);
+    assert.deepEqual([await name(2), await name(3)], [names[1], names[2]], 'one undo takes the fill back');
+
+    // Escape during the drag cancels it
+    await press(b, 'Escape');
+    await focusCell(b, 'price-list-grid', 1, 2);
+    const again = await center(handle);
+    await mouse('mouseMoved', again, 0);
+    await mouse('mousePressed', again, 1);
+    await frames(b);
+    await mouse('mouseMoved', to, 1);
+    await frames(b);
+    await press(b, 'Escape');
+    await mouse('mouseReleased', to, 0);
+    await frames(b);
+    assert.equal(await name(3), names[2], 'nothing is filled after Escape');
+    assert.equal(await outlined(), 0, 'and the outline is gone');
+
+    // a finger: the handle holds the pointer (implicit capture), the cell comes from geometry
+    await b.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    try {
+      await focusCell(b, 'price-list-grid', 1, 2);
+      const touch = await center(handle);
+      await b.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: touch.x, y: touch.y }] });
+      await frames(b);
+      await b.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: touch.x, y: (touch.y + to.y) / 2 }] });
+      await b.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: to.x, y: to.y }] });
+      await frames(b);
+      assert.equal(await outlined(), 2, 'a finger outlines the cells too');
+      await b.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await frames(b);
+      assert.deepEqual([await name(2), await name(3)], [names[0], names[0]], 'a finger fills down');
+      await press(b, 'z', ctrl);
+    } finally {
+      await b.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    }
   });
 
   await t.test('g: no console errors', async () => {

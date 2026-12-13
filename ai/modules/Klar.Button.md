@@ -229,9 +229,11 @@ An icon after the label, such as a chevron on a button that opens a menu.
 loading : Bool -> Attribute msg
 ```
 
-While `True` the button shows a spinner instead of its icon, announces
-`aria-busy`, and ignores clicks. Pass a field of your model, so the button
-cannot be clicked twice while a request is on its way.
+While `True` the button shows a spinner instead of its `icon` (without one,
+the spinner is drawn centred over the label, which stays in place unseen, so the
+button keeps its width and its accessible name), announces `aria-busy`, and
+ignores clicks. Pass a field of your model, so the button cannot be clicked twice
+while a request is on its way.
 
 ## Behavior
 

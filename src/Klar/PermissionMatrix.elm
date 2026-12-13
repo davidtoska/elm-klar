@@ -193,16 +193,17 @@ the state is never colour alone.
 
 **Size.** Only the permissions that are shown are turned into HTML, up to 500 rows (a
 note says how many were cut: use the filter or the groups). Events are caught once on
-the grid, so no cell has handlers of its own, and each row and each cell is drawn from plain
-values with `Html.Lazy`: a render skips the rows in which nothing changed, and in a row that
-changed draws only the cells that changed. The matrix is still walked once per render (your
-`cell` is called for every cell, for the counts, the group rows and the header checkboxes,
-and once more for each row that is drawn), so a key or a toggle costs at least one pass over the cells. Measured (`--optimize`, a laptop under load):
-500 roles and 25 permissions (12 500 cells) take 1.2 s to draw first and 70 to 105 ms per key
-or toggle; 500 roles and 100 permissions (50 000 cells) about 4 s first and 170 to 270 ms per
-message. Above about 10 000 cells add `virtual`, which draws only the rows in view: the same
-500 by 100 matrix then takes 1.3 s to draw first, 75 to 100 ms per key and 85 to 125 ms per
-toggle. Only rows are left out, not roles: scrolling draws each new row with all its cells,
+the grid, so no cell has handlers of its own, and each row, each cell and each header of a
+role is drawn from plain values with `Html.Lazy`: a render skips the rows and headers in which
+nothing changed, and in a row that changed draws only the cells that changed. The matrix is
+still walked once per render (your `cell` is called for every cell, for the counts, the group
+rows and the header checkboxes, and once more for each row that is drawn), so a key or a
+toggle costs at least one pass over the cells. Measured (`--optimize`, a laptop under load):
+500 roles and 25 permissions (12 500 cells) take 1.2 s to draw first and 50 to 95 ms per key
+or toggle; 500 roles and 100 permissions (50 000 cells) about 4 s first, 115 to 190 ms per key
+and 220 to 330 ms per toggle. Above about 10 000 cells add `virtual`, which draws only the rows
+in view: the same 500 by 100 matrix then takes 1.3 s to draw first, 55 to 80 ms per key and
+100 to 140 ms per toggle. Only rows are left out, not roles: scrolling draws each new row with all its cells,
 so with 500 roles a screenful of scrolling takes about 0.7 s (with 25 roles it is quick).
 Header checkboxes act
 on every permission that matches the filter, folded groups and rows beyond the cap included.
@@ -1277,6 +1278,13 @@ type alias RoleInfo role =
     , locked : Maybe String
     , index : Int
 
+    -- the column as it is written in DOM ids (`Grid.columnToken`), once per render
+    , token : String
+
+    -- `flagLocked` when the role is locked, else 0: the part of the flags of its cells that
+    -- comes from the role
+    , lockedBits : Int
+
     -- the id of the reason of a locked role, once per render ("" when the role is not locked)
     , reasonId : String
     }
@@ -1405,16 +1413,29 @@ prepare toMsg config state freshness (Matrix data) =
                         let
                             key =
                                 data.roleKey r.value
+
+                            -- "r" and the key percent-encoded: encoded once, for the DOM ids
+                            -- of the column and for the id of the reason
+                            token =
+                                Grid.columnToken (RoleKey key)
                         in
                         { value = r.value
                         , key = key
                         , label = r.label
                         , locked = Maybe.map (\reason -> Maybe.withDefault t.lockedDefault (Internal.nonEmpty reason)) r.locked
                         , index = index
+                        , token = token
+                        , lockedBits =
+                            case r.locked of
+                                Just _ ->
+                                    flagLocked
+
+                                Nothing ->
+                                    0
                         , reasonId =
                             case r.locked of
                                 Just _ ->
-                                    reasonIdOf state.id key
+                                    reasonIdOf state.id token
 
                                 Nothing ->
                                     ""
@@ -1464,7 +1485,7 @@ prepare toMsg config state freshness (Matrix data) =
             List.map Grid.rowToken rowKeys
 
         columnTokenList =
-            List.map Grid.columnToken columnKeys
+            Grid.columnToken LabelKey :: List.map .token roles
 
         indexOf tokens =
             tokens
@@ -1484,19 +1505,37 @@ prepare toMsg config state freshness (Matrix data) =
         shownPermissions =
             List.map (\p -> ( p, Set.member p.index matched, Dict.get p.index memberGroup )) permissions
 
-        -- the group each member of a group row belongs to, for the counts of the group rows
-        memberGroup =
-            List.foldl
-                (\row acc ->
+        -- the names of the group rows, in order: a group is counted by its place in this list
+        groupNames =
+            List.filterMap
+                (\row ->
                     case row of
-                        Grid.GroupRow name members ->
-                            List.foldl (\index -> Dict.insert index name) acc members
+                        Grid.GroupRow name _ ->
+                            Just name
 
                         Grid.PermissionRow _ ->
-                            acc
+                            Nothing
                 )
-                Dict.empty
                 layout.rows
+
+        -- the group (its place in `groupNames`) each member of a group row belongs to, for
+        -- the counts of the group rows
+        memberGroup =
+            List.foldl
+                (\row ( place, acc ) ->
+                    case row of
+                        Grid.GroupRow _ members ->
+                            ( place + 1, List.foldl (\index -> Dict.insert index place) acc members )
+
+                        Grid.PermissionRow _ ->
+                            ( place, acc )
+                )
+                ( 0, Dict.empty )
+                layout.rows
+                |> Tuple.second
+
+        noGroupCounts =
+            Array.repeat (List.length groupNames) 0
 
         wantsHash =
             state.acted /= Nothing
@@ -1518,9 +1557,9 @@ prepare toMsg config state freshness (Matrix data) =
                                     in
                                     { groups =
                                         case group of
-                                            Just name ->
+                                            Just place ->
                                                 if dataGranted c then
-                                                    Dict.update name (\count -> Just (Maybe.withDefault 0 count + 1)) acc.groups
+                                                    Array.set place (Maybe.withDefault 0 (Array.get place acc.groups) + 1) acc.groups
 
                                                 else
                                                     acc.groups
@@ -1557,7 +1596,7 @@ prepare toMsg config state freshness (Matrix data) =
                                                )
                                     }
                                 )
-                                { groups = Dict.empty, granted = 0, total = 0, changed = done.changed, hash = done.hash, inherits = done.inherits }
+                                { groups = noGroupCounts, granted = 0, total = 0, changed = done.changed, hash = done.hash, inherits = done.inherits }
                                 shownPermissions
                     in
                     { columns = { granted = column.granted, total = column.total } :: done.columns
@@ -1573,16 +1612,12 @@ prepare toMsg config state freshness (Matrix data) =
         -- for each group row, how many of its members each role is granted, in the order of
         -- the roles: read from the one pass, so the group rows never call `cell` themselves
         groupGranted =
-            layout.rows
-                |> List.filterMap
-                    (\row ->
-                        case row of
-                            Grid.GroupRow name _ ->
-                                Just ( name, List.map (\counts -> Dict.get name counts |> Maybe.withDefault 0) (List.reverse pass.groupColumns) )
-
-                            Grid.PermissionRow _ ->
-                                Nothing
-                    )
+            let
+                byRole =
+                    List.reverse pass.groupColumns
+            in
+            groupNames
+                |> List.indexedMap (\place name -> ( name, List.map (\counts -> Array.get place counts |> Maybe.withDefault 0) byRole ))
                 |> Dict.fromList
 
         bodyRows =
@@ -2244,9 +2279,13 @@ isPermissionRow row =
             False
 
 
+{-| The id of the reason a role is locked, from the id of the matrix and the token of the role's
+column ("r" and the key percent-encoded): the id of the matrix, "/reason/" and the key
+percent-encoded.
+-}
 reasonIdOf : String -> String -> String
-reasonIdOf id roleKey =
-    id ++ "/reason/" ++ Internal.percentEncode roleKey
+reasonIdOf id roleToken =
+    id ++ "/reason/" ++ String.dropLeft 1 roleToken
 
 
 
@@ -2390,45 +2429,6 @@ viewColumns count =
         )
 
 
-{-| The attributes of an element that the arrow keys can stop at: its place in the
-grid, and whether it is the one tab stop.
--}
-placeAttrs : Env role permission msg -> Int -> Int -> List (Html.Attribute msg)
-placeAttrs env row column =
-    [ Attr.attribute "data-r" (String.fromInt row)
-    , Attr.attribute "data-c" (String.fromInt column)
-    ]
-
-
-stopAttrs : Env role permission msg -> Int -> Int -> List (Html.Attribute msg)
-stopAttrs env row column =
-    case domIdAt env row column of
-        Just domId ->
-            placeAttrs env row column
-                ++ [ Attr.id domId
-                   , Attr.tabindex
-                        (if env.stop == ( row, column ) then
-                            0
-
-                         else
-                            -1
-                        )
-                   ]
-
-        Nothing ->
-            placeAttrs env row column
-
-
-{-| The DOM id of the stop at this place, the same as `Grid.domId` gives for its keys, from
-the tokens worked out once per render.
--}
-domIdAt : Env role permission msg -> Int -> Int -> Maybe String
-domIdAt env row column =
-    Maybe.map2 (\rowToken columnToken -> env.state.id ++ "/" ++ rowToken ++ "/" ++ columnToken)
-        (Array.get row env.rowTokens)
-        (Array.get column env.columnTokens)
-
-
 viewHeaderRow : Env role permission msg -> Html msg
 viewHeaderRow env =
     Html.tr [ Attr.attribute "role" "row", Attr.attribute "aria-rowindex" "1", Internal.cls [ "klar-permissions__row", "klar-permissions__row--head" ] ]
@@ -2438,71 +2438,119 @@ viewHeaderRow env =
             , Attr.scope "col"
             ]
             [ Html.text env.t.corner ]
-            :: List.map (viewRoleHeader env) (Array.toList env.roles)
+            :: List.map (viewRoleHeader env (headerShown env) (rowPrefix env 0)) env.roleList
         )
 
 
-viewRoleHeader : Env role permission msg -> RoleInfo role -> Html msg
-viewRoleHeader env r =
+{-| How many permissions the checkbox of a role's header grants when it is checked: -1 for
+all of them, else the number the filter shows.
+-}
+headerShown : Env role permission msg -> Int
+headerShown env =
+    let
+        shownCount =
+            List.length env.layout.matches
+    in
+    if env.filtering && shownCount < env.layout.total then
+        shownCount
+
+    else
+        -1
+
+
+viewRoleHeader : Env role permission msg -> Int -> String -> RoleInfo role -> Html msg
+viewRoleHeader env shown prefix r =
     let
         column =
             r.index + 1
 
-        t =
-            env.t
-
-        shownCount =
-            List.length env.layout.matches
-
-        total =
-            env.layout.total
-
         counts =
             Array.get r.index env.columnCounts |> Maybe.withDefault { granted = 0, total = 0 }
 
-        checkbox =
-            case ( env.config.onChange, r.locked, Grid.shouldGrantCounts counts ) of
-                ( Just toMsg, Nothing, Just _ ) ->
-                    Just
-                        (Checkbox.view
-                            [ Checkbox.ariaLabel
-                                (if env.filtering && shownCount < total then
-                                    t.grantShownRole shownCount r.label
-
-                                 else
-                                    t.grantAllRole r.label
-                                )
-                            , Checkbox.size Small
-                            , Checkbox.checked (Grid.summarizeCounts counts == Grid.AllGranted)
-                            , Checkbox.indeterminate (Grid.summarizeCounts counts == Grid.SomeGranted)
-                            , Checkbox.id (domIdOf env 0 column)
-                            , Checkbox.tabIndex
-                                (if env.stop == ( 0, column ) then
-                                    0
-
-                                 else
-                                    -1
-                                )
-                            , Checkbox.onCheck (\yes -> toMsg (columnChanges env r.index yes))
-                            ]
-                        )
-
-                _ ->
-                    Nothing
-
         hasCheckbox =
-            case checkbox of
-                Just _ ->
+            case ( env.config.onChange, r.locked, Grid.shouldGrantCounts counts ) of
+                ( Just _, Nothing, Just _ ) ->
                     True
 
-                Nothing ->
+                _ ->
                     False
+
+        flags =
+            bitOf hasCheckbox
+                * headHasCheckbox
+                + bitOf (hasCheckbox && Grid.summarizeCounts counts == Grid.AllGranted)
+                * headAllGranted
+                + bitOf (hasCheckbox && Grid.summarizeCounts counts == Grid.SomeGranted)
+                * headSomeGranted
+                + bitOf (env.stop == ( 0, column ))
+                * headStop
+
+        -- the checkbox says only whether it was checked: the changes are worked out here,
+        -- outside the lazy header, so the header itself depends on plain values alone
+        checked yes =
+            case env.config.onChange of
+                Just toMsg ->
+                    toMsg (columnChanges env r.index yes)
+
+                Nothing ->
+                    env.toMsg Noop
+    in
+    Html.map checked (Lazy.lazy8 drawRoleHeader env.t prefix r.token r.label r.reasonId column flags shown)
+
+
+{-| The header of a role, from plain values, so that `Html.Lazy` skips it when nothing in it
+changed (a key that moves the focus in the body draws no header again): the texts, the start
+of the DOM ids of the header row, the token of the role's column, its name, the id of the
+reason it is locked ("" when it is not), its column, its flags as bits and how many
+permissions its checkbox grants (-1 for all, see `headerShown`).
+-}
+drawRoleHeader : Texts -> String -> String -> String -> String -> Int -> Int -> Int -> Html Bool
+drawRoleHeader t prefix token label reasonId column flags shown =
+    let
+        hasCheckbox =
+            hasFlag headHasCheckbox flags
+
+        isLocked =
+            reasonId /= ""
+
+        domId =
+            prefix ++ "/" ++ token
+
+        tabIndex =
+            if hasFlag headStop flags then
+                0
+
+            else
+                -1
+
+        checkbox =
+            if hasCheckbox then
+                Just
+                    (Checkbox.view
+                        [ Checkbox.ariaLabel
+                            (if shown >= 0 then
+                                t.grantShownRole shown label
+
+                             else
+                                t.grantAllRole label
+                            )
+                        , Checkbox.size Small
+                        , Checkbox.checked (hasFlag headAllGranted flags)
+                        , Checkbox.indeterminate (hasFlag headSomeGranted flags)
+                        , Checkbox.id domId
+                        , Checkbox.tabIndex tabIndex
+                        , Checkbox.onCheck identity
+                        ]
+                    )
+
+            else
+                Nothing
     in
     Html.th
         ([ Internal.cls
             [ "klar-permissions__th"
             , "klar-permissions__th--role"
-            , if r.locked /= Nothing then
+            , if isLocked then
                 "klar-permissions__th--locked"
 
               else
@@ -2512,26 +2560,20 @@ viewRoleHeader env r =
          , Attr.scope "col"
 
          -- the name of the column is the role: the checkbox in it has a name of its own
-         , Internal.attrIf hasCheckbox (Attr.attribute "aria-label" r.label)
-         , Internal.attrMaybe (\_ -> Attr.attribute "aria-describedby" r.reasonId) r.locked
+         , Internal.attrIf hasCheckbox (Attr.attribute "aria-label" label)
+         , Internal.attrIf isLocked (Attr.attribute "aria-describedby" reasonId)
          ]
-            ++ (case checkbox of
-                    Just _ ->
-                        placeAttrs env 0 column
+            ++ (if hasCheckbox then
+                    placeOf 0 column
 
-                    Nothing ->
-                        stopAttrs env 0 column
+                else
+                    placeOf 0 column ++ [ Attr.id domId, Attr.tabindex tabIndex ]
                )
         )
         [ Internal.viewMaybe identity checkbox
-        , Html.span [ Internal.cls [ "klar-permissions__name" ], Attr.title r.label ] [ Html.text r.label ]
-        , Internal.viewIf (r.locked /= Nothing) (Html.span [ Internal.cls [ "klar-permissions__lock" ] ] [ Icon.sized Icon.ExtraSmall Icon.lock ])
+        , Html.span [ Internal.cls [ "klar-permissions__name" ], Attr.title label ] [ Html.text label ]
+        , Internal.viewIf isLocked (Html.span [ Internal.cls [ "klar-permissions__lock" ] ] [ Icon.sized Icon.ExtraSmall Icon.lock ])
         ]
-
-
-domIdOf : Env role permission msg -> Int -> Int -> String
-domIdOf env row column =
-    Maybe.withDefault env.state.id (domIdAt env row column)
 
 
 viewRow : Env role permission msg -> Int -> Grid.Row -> ( String, Html msg )
@@ -2622,7 +2664,7 @@ drawGroupRow t codedRoles prefix name rowNumber packed stopColumn grantedCode =
                     :: Attr.scope "row"
                     :: Attr.attribute "aria-expanded" expanded
                     :: Attr.attribute "aria-label" (t.groupName name total)
-                    :: stopAttrsAt prefix (Grid.columnToken LabelKey) rowNumber 0 stopColumn
+                    :: stopAttrsAt prefix labelIdSuffix rowNumber 0 stopColumn
                 )
                 [ Html.span [ Internal.cls [ "klar-permissions__chevron" ], Attr.attribute "aria-hidden" "true" ]
                     [ Icon.sized Icon.Small
@@ -2641,9 +2683,9 @@ drawGroupRow t codedRoles prefix name rowNumber packed stopColumn grantedCode =
             Html.td
                 (Internal.cls [ "klar-permissions__cell", "klar-permissions__cell--summary" ]
                     :: Attr.attribute "role" "gridcell"
-                    :: Attr.attribute "aria-label" (t.groupSummary name r.label yes total)
+                    :: Attr.attribute "aria-label" (t.groupSummary name (roleLabel r) yes total)
                     :: Attr.attribute "aria-expanded" expanded
-                    :: stopAttrsAt prefix r.token rowNumber (index + 1) stopColumn
+                    :: stopAttrsAt prefix r.idSuffix rowNumber (index + 1) stopColumn
                 )
                 [ Html.span [ Internal.cls [ "klar-permissions__content", "klar-tabular" ] ]
                     [ Html.text (String.fromInt yes ++ "/" ++ String.fromInt total) ]
@@ -2719,9 +2761,6 @@ drawn with `Html.Lazy` again, so a row that is drawn again draws only the cells 
 drawPermissionRow : Texts -> String -> String -> String -> Int -> Int -> Int -> String -> Html Bool
 drawPermissionRow t codedRoles prefix label rowNumber rowFlags stopColumn codedCells =
     let
-        labelToken =
-            Grid.columnToken LabelKey
-
         hasCheckbox =
             hasFlag rowHasCheckbox rowFlags
 
@@ -2733,7 +2772,7 @@ drawPermissionRow t codedRoles prefix label rowNumber rowFlags stopColumn codedC
                         , Checkbox.size Small
                         , Checkbox.checked (hasFlag rowAllGranted rowFlags)
                         , Checkbox.indeterminate (hasFlag rowSomeGranted rowFlags)
-                        , Checkbox.id (prefix ++ "/" ++ labelToken)
+                        , Checkbox.id (prefix ++ labelIdSuffix)
                         , Checkbox.tabIndex
                             (if stopColumn == 0 then
                                 0
@@ -2766,7 +2805,7 @@ drawPermissionRow t codedRoles prefix label rowNumber rowFlags stopColumn codedC
                             placeOf rowNumber 0
 
                         else
-                            stopAttrsAt prefix labelToken rowNumber 0 stopColumn
+                            stopAttrsAt prefix labelIdSuffix rowNumber 0 stopColumn
                        )
                 )
                 [ Internal.viewMaybe identity checkbox
@@ -2788,10 +2827,10 @@ drawPermissionRow t codedRoles prefix label rowNumber rowFlags stopColumn codedC
             in
             Lazy.lazy8 drawCell
                 t
-                (prefix ++ "/" ++ r.token)
+                (prefix ++ r.idSuffix)
                 rowNumber
                 column
-                (r.label ++ ", " ++ label)
+                (r.labelPrefix ++ label)
                 (flags + bitOf (column == stopColumn) * flagStop)
                 source
                 r.reasonId
@@ -2801,12 +2840,14 @@ drawPermissionRow t codedRoles prefix label rowNumber rowFlags stopColumn codedC
 
 
 {-| The roles as one string, which the lazy rows take and compare by value: for each role its
-name, its column token and the id of the reason it is locked ("" when it is not).
+name followed by ", ", "/" followed by its column token and the id of the reason it is locked
+("" when it is not). The parts of the name and the DOM id of a cell that come from its role are
+so joined once per render, not once for every cell of every row that is drawn (see `CodedRole`).
 -}
 rolesCodeOf : List (RoleInfo role) -> String
 rolesCodeOf roles =
     roles
-        |> List.map (\r -> escapeCode r.label ++ separator ++ Grid.columnToken (RoleKey r.key) ++ separator ++ escapeCode r.reasonId)
+        |> List.map (\r -> escapeCode r.label ++ ", " ++ separator ++ "/" ++ r.token ++ separator ++ escapeCode r.reasonId)
         |> String.join separator
 
 
@@ -2818,66 +2859,82 @@ checkbox of the row: the cells of a row are made here, once, only for the rows t
 cellsCode : Env role permission msg -> PermissionInfo permission -> { code : String, counts : { granted : Int, total : Int } }
 cellsCode env info =
     let
-        cellRow =
-            List.map (\r -> env.lookup r.value info.value) env.roleList
-
-        factsRow =
-            List.map factsOf cellRow
-
-        counts =
-            List.foldl
-                (\( r, facts ) acc ->
-                    if r.locked == Nothing then
-                        { granted = acc.granted + bitOf (accessGranted facts.access), total = acc.total + 1 }
-
-                    else
-                        acc
-                )
-                { granted = 0, total = 0 }
-                (List.map2 Tuple.pair env.roleList factsRow)
-
         editable =
             bitOf env.editable * flagEditable
 
-        code r facts changed =
-            String.cons
-                (Char.fromCode
-                    (codeBase
-                        + bitOf (accessGranted facts.access)
-                        * flagGranted
-                        + bitOf facts.inheriting
-                        * flagInheriting
-                        + bitOf facts.overriding
-                        * flagOverriding
-                        + bitOf (Maybe.withDefault False (Maybe.map accessGranted facts.inheritedAccess))
-                        * flagInheritedGranted
-                        + bitOf (r.locked /= Nothing)
-                        * flagLocked
-                        + bitOf changed
-                        * flagChanged
-                        + editable
-                    )
-                )
-                (case facts.source of
-                    Just source ->
-                        escapeCode source
-
-                    Nothing ->
-                        ""
-                )
-
-        coded =
+        -- whether the cell differs from `saved`
+        changedAt r c =
             case env.config.saved of
                 Just savedCell ->
-                    List.map3 (\r facts now -> code r facts (not (sameCell now (savedCell r.value info.value))))
-                        env.roleList
-                        factsRow
-                        cellRow
+                    let
+                        (Cell before) =
+                            savedCell r.value info.value
+                    in
+                    not (sameOwn c.own before.own)
 
                 Nothing ->
-                    List.map2 (\r facts -> code r facts False) env.roleList factsRow
+                    False
+
+        -- One step per role, from the last to the first, so the codes come out in order with
+        -- no list to reverse: the cell is asked for once, and its flags are read from it with
+        -- `case`, without making its `Facts` (the same flags as `factsOf` gives).
+        step r acc =
+            let
+                (Cell c) =
+                    env.lookup r.value info.value
+
+                yes =
+                    dataGranted c
+
+                ( inheritance, source ) =
+                    case ( c.own, c.inherited ) of
+                        ( Just _, Just inherited ) ->
+                            ( flagOverriding + bitOf (accessGranted inherited.access) * flagInheritedGranted, inherited.from )
+
+                        ( Nothing, Just inherited ) ->
+                            ( flagInheriting + bitOf (accessGranted inherited.access) * flagInheritedGranted, inherited.from )
+
+                        ( _, Nothing ) ->
+                            ( 0, Nothing )
+
+                code =
+                    String.cons
+                        (Char.fromCode
+                            (codeBase
+                                + bitOf yes
+                                * flagGranted
+                                + inheritance
+                                + r.lockedBits
+                                + bitOf (changedAt r c)
+                                * flagChanged
+                                + editable
+                            )
+                        )
+                        (case source of
+                            Just text ->
+                                escapeCode text
+
+                            Nothing ->
+                                ""
+                        )
+            in
+            if r.lockedBits == 0 then
+                { codes = code :: acc.codes, granted = acc.granted + bitOf yes, total = acc.total + 1 }
+
+            else
+                { codes = code :: acc.codes, granted = acc.granted, total = acc.total }
+
+        done =
+            List.foldr step { codes = [], granted = 0, total = 0 } env.roleList
     in
-    { code = String.join separator coded, counts = counts }
+    { code = String.join separator done.codes, counts = { granted = done.granted, total = done.total } }
+
+
+{-| "/" and the token of the column of the labels: the end of the DOM id of a row's label.
+-}
+labelIdSuffix : String
+labelIdSuffix =
+    "/" ++ Grid.columnToken LabelKey
 
 
 {-| The start of the DOM ids of the stops in a row: the id of the matrix and the row.
@@ -2909,13 +2966,13 @@ placeOf row column =
     ]
 
 
-{-| The attributes of a stop of a lazy row, from the start of the row's DOM ids, the token of
-its column and the column of the tab stop in the row.
+{-| The attributes of a stop of a lazy row, from the start of the row's DOM ids, "/" and the
+token of its column, and the column of the tab stop in the row.
 -}
 stopAttrsAt : String -> String -> Int -> Int -> Int -> List (Html.Attribute msg)
-stopAttrsAt prefix token row column stopColumn =
+stopAttrsAt prefix idSuffix row column stopColumn =
     placeOf row column
-        ++ [ Attr.id (prefix ++ "/" ++ token)
+        ++ [ Attr.id (prefix ++ idSuffix)
            , Attr.tabindex
                 (if column == stopColumn then
                     0

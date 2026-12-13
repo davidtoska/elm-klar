@@ -7,7 +7,7 @@ module Klar.TimeGrid.Month exposing
 and the events of each week as pieces in lanes, with what does not fit behind a "+n
 more" per day. Pure, so it is tested without a view. Not exposed.
 
-The rules, the same as FullCalendar's day grid and Google Calendar's month:
+The rules, the usual ones of a calendar's month view:
 
   - The weeks are whole weeks; each is laid out on its own. An event over several
     days is a bar, cut at the end of a week and drawn again in the next one

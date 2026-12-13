@@ -1,7 +1,7 @@
 module Klar.TimeGrid.Drag exposing
     ( Press, Gesture(..), Point, Sample, Target(..)
     , threshold, longPressMs, waitsForLongPress
-    , offset, passed, columnAt, target, when
+    , offset, passed, columnAt, beyond, target, when
     )
 
 {-| The time grid's pointer, as pure functions: when a press becomes a drag, and
@@ -25,7 +25,10 @@ Invariants:
     auto-scroll at the edges (as `Klar.Sortable`); a finger's drag does not scroll
     (the view prevents `touchmove` while it lasts).
   - The column under the pointer is the pressed column plus whole column widths from
-    where the pointer was in it; the rows move in whole slots (half a slot rounds).
+    where the pointer was in it, counted from the start edge (mirrored when the grid
+    is right to left, `rtl`); the rows move in whole slots (half a slot rounds).
+    A move past the first or last column stays on it (`beyond` tells, so the grid says
+    to drop it there and go on in the next period: it never shows a day of its own).
     Create stays in its column, from the slot pressed to the slot under the pointer;
     a slot that does not exist (the hour the clock is put forward) is never an end.
   - A move keeps the event's wall length (and, on the drop, its true length: see
@@ -36,7 +39,7 @@ Invariants:
 
 @docs Press, Gesture, Point, Sample, Target
 @docs threshold, longPressMs, waitsForLongPress
-@docs offset, passed, columnAt, target, when
+@docs offset, passed, columnAt, beyond, target, when
 
 -}
 
@@ -73,7 +76,9 @@ type alias Sample =
   - `place`, `length`: the event's place (wall minutes) and true length in
     milliseconds (a move or resize; `Nothing` and 0 for create);
   - `columns`, `slot`, `hours`, `zone`: the grid as drawn, so a position turns into a
-    time without the view.
+    time without the view;
+  - `rtl`: the grid is drawn right to left (the nearest `dir` above it), so the first
+    column is on the right and a move to the left goes to later columns.
 
 -}
 type alias Press =
@@ -81,6 +86,7 @@ type alias Press =
     , pointer : String
     , at : Sample
     , column : Int
+    , rtl : Bool
     , inColumn : Point
     , columnWidth : Float
     , slotHeight : Float
@@ -162,7 +168,49 @@ columnAt press dx =
     else
         clamp 0
             (max 0 (List.length press.columns - 1))
-            (press.column + floor ((press.inColumn.x + dx) / press.columnWidth))
+            (press.column + floor (alongColumns press dx / press.columnWidth))
+
+
+{-| The pointer's distance from the start edge of the pressed column (its left, or
+its right in a right-to-left grid) after a move of `dx` pixels, so later columns are
+always further along.
+-}
+alongColumns : Press -> Float -> Float
+alongColumns press dx =
+    if press.rtl then
+        (press.columnWidth - press.inColumn.x) - dx
+
+    else
+        press.inColumn.x + dx
+
+
+{-| Whether a move is held at an edge with the pointer past it: `Just True` past the
+last column shown, `Just False` before the first, `Nothing` inside them, and always
+for create and resize (they stay in their column).
+-}
+beyond : Press -> Sample -> Maybe Bool
+beyond press sample =
+    case press.gesture of
+        Moving _ ->
+            if press.columnWidth <= 0 then
+                Nothing
+
+            else
+                let
+                    raw =
+                        press.column + floor (alongColumns press (offset press sample).x / press.columnWidth)
+                in
+                if raw < 0 then
+                    Just False
+
+                else if raw > List.length press.columns - 1 then
+                    Just True
+
+                else
+                    Nothing
+
+        _ ->
+            Nothing
 
 
 {-| Where the drag lands with the pointer at a sample; `Nothing` when the pressed

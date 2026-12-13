@@ -1,7 +1,7 @@
 module Klar.TimeGrid.Grab exposing
     ( Place, Spot, Geometry, Target(..), Moving
     , previous, next, nearestBeside, first, last
-    , moveVertical, moveSideways, resizeEnd
+    , moveVertical, moveSideways, resizeEnd, beyondEdge
     , target
     )
 
@@ -24,12 +24,12 @@ Invariants:
 
 @docs Place, Spot, Geometry, Target, Moving
 @docs previous, next, nearestBeside, first, last
-@docs moveVertical, moveSideways, resizeEnd
+@docs moveVertical, moveSideways, resizeEnd, beyondEdge
 @docs target
 
 -}
 
-import Klar.Date exposing (Date)
+import Klar.Date as Date exposing (Date)
 import Klar.TimeGrid.Layout as Layout
 import Klar.TimeGrid.Wall as Wall
 import Time
@@ -336,6 +336,73 @@ moveSideways grid bar direction place =
                     , end = start + (place.end - place.start)
                     }
                 )
+
+
+{-| Whether a move to the column to the left (-1) or right (+1) would leave the shown
+columns: `Just True` past the last, `Just False` before the first, `Nothing` when it
+would not (it lands, or cannot move for another reason, such as a bar that begins
+days before the shown period and is still before it a day later). An all-day bar
+looks at the day it would start on; a timed event at its column.
+-}
+beyondEdge : Geometry a -> Bool -> Int -> Place -> Maybe Bool
+beyondEdge grid bar direction place =
+    let
+        dates =
+            List.map (.date >> Date.toEpochDay) grid.columns
+
+        earliest =
+            List.minimum dates
+
+        latest =
+            List.maximum dates
+
+        day =
+            Date.toEpochDay (Wall.dayOf place.start)
+    in
+    if bar then
+        case ( earliest, latest ) of
+            ( Just f, Just l ) ->
+                if direction > 0 && day + 1 > l then
+                    Just True
+
+                else if direction < 0 && day - 1 < f then
+                    if day >= f then
+                        Just False
+
+                    else
+                        Nothing
+
+                else
+                    Nothing
+
+            _ ->
+                Nothing
+
+    else
+        let
+            withResources =
+                List.any (\col -> col.resource /= Nothing) grid.columns
+
+            index =
+                grid.columns
+                    |> List.indexedMap Tuple.pair
+                    |> List.filter (\( _, col ) -> Date.toEpochDay col.date == day && (not withResources || col.resource == place.resource))
+                    |> List.head
+                    |> Maybe.map Tuple.first
+        in
+        case index of
+            Just i ->
+                if direction > 0 && i + 1 >= List.length grid.columns then
+                    Just True
+
+                else if direction < 0 && i - 1 < 0 then
+                    Just False
+
+                else
+                    Nothing
+
+            Nothing ->
+                Nothing
 
 
 keepIf : Bool -> Maybe a -> Maybe a
