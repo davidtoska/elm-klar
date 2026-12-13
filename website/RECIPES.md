@@ -4,8 +4,9 @@ Copy-ready wiring for the screens of a data-dense business app. Each recipe name
 the modules, shows only the Model/Msg/update/view that matters, lists the traps and
 links to an application in [apps](../apps/README.md) that does it for real. Signatures
 are in the [module reference](../ai/modules/README.md); read the "Signatures" block of
-a module before you change a call. Elm in this file is not compiled by the checks:
-the apps are.
+a module before you change a call. The Elm blocks in this file are checked by
+`npm run check:doc-examples` (cut at blank lines and compiled with stand-ins for the
+application's own names, so a wrong Klar name or signature fails); the apps are compiled in full.
 
 Common to all recipes: keep one `settings : Settings.Settings` in the model and pass
 `X.settings model.settings` to every component; give every overlay to one

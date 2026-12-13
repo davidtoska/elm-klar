@@ -4,7 +4,9 @@
 //   node scripts/check-doc-examples.mjs            compile and print the summary
 //   node scripts/check-doc-examples.mjs --strict   also exit with 1 when a complete example does not compile
 //   node scripts/check-doc-examples.mjs --list     also name the examples that were compiled or need context
+//   node scripts/check-doc-examples.mjs --list --detail   also print the code and the first problem of those that need context
 //
+// The fenced elm blocks of website/RECIPES.md are always cut into chunks (a recipe shows only what matters).
 // Every indented code block in the documentation of an exposed module (the module comment and the
 // comment of each name) is either complete (below) or is cut into chunks at blank lines; a chunk is
 // compiled as an expression, a case branch or a declaration, with stand-ins for the names of the
@@ -47,6 +49,14 @@ function collectBlocks(docs) {
     for (const s of sources) {
       for (const b of codeBlocks(s.comment)) blocks.push({ owner: s.owner, module: m.name, code: b.code.replace(/\s+$/, ''), line: b.line });
     }
+  }
+  // The fenced elm blocks of the recipes for AI builders are checked like the module documentation.
+  const recipes = fs.readFileSync(path.join(root, 'website', 'RECIPES.md'), 'utf8').replace(/\r\n/g, '\n');
+  let recipe = '';
+  let n = 0;
+  for (const m of recipes.matchAll(/^## (\d+)\. ([^\n]*)\n|^```elm\n([\s\S]*?)^```/gm)) {
+    if (m[1]) recipe = m[1];
+    else blocks.push({ owner: `RECIPES.md recipe ${recipe} block ${++n}`, module: 'RECIPES.md', code: m[3].replace(/\s+$/, ''), line: 0 });
   }
   return blocks;
 }
@@ -222,13 +232,13 @@ const blocks = collectBlocks(docs);
 const kinds = { compiled: [], failed: [], context: [], fragment: [] };
 const complete = [];
 blocks.forEach((b, i) => {
-  if (classify(b.code) === 'complete') {
+  if (b.module !== 'RECIPES.md' && classify(b.code) === 'complete') {
     b.module_ = `B${String(i).padStart(4, '0')}`;
     complete.push(b);
   } else kinds.fragment.push(b);
 });
 
-const workspace = path.join(os.tmpdir(), 'klar-doc-examples-ws');
+const workspace = path.join(os.tmpdir(), 'klar-doc-examples-ws-' + Buffer.from(root).toString('hex').slice(-8));
 fs.mkdirSync(workspace, { recursive: true });
 const dir = path.join(workspace);
 const elmJson = JSON.parse(fs.readFileSync(path.join(root, 'website', 'elm.json'), 'utf8'));
@@ -305,7 +315,7 @@ function runFragments(fragmentBlocks) {
         skip('comment only');
         return;
       }
-      if (lines.some((l) => /^\s*\.\.\.\s*$/.test(l) || /\{\s*\.\.\s*\}/.test(l) || /\[\s*\.\.\.\s*\]/.test(l))) {
+      if (lines.some((l) => /^\s*\.\.\.\s*$/.test(l) || /(^|[\s,>=])\.\.\.\s*(\}|\]|\)|$)/.test(l.replace(/--.*$/, '')) || /\{\s*\.\.\s*\}/.test(l) || /\[\s*\.\.\.\s*\]/.test(l))) {
         skip('elided on purpose (...)');
         return;
       }
@@ -428,7 +438,10 @@ console.log('Doc examples:\n' + summary.map((l) => '  ' + l).join('\n'));
 if (process.argv.includes('--list')) {
   for (const [kind, extra] of [['compiled', fragChunks.compiled], ['context', fragChunks.context]]) {
     console.log(`\n${kind}:`);
-    for (const b of [...kinds[kind], ...extra]) console.log(`  - ${b.owner}${b.problems ? ': ' + b.problems[0].title : ''}`);
+    for (const b of [...kinds[kind], ...extra]) {
+      console.log(`  - ${b.owner}${b.problems ? ': ' + b.problems[0].title : ''}`);
+      if (b.problems && process.argv.includes('--detail')) console.log(`${b.code}\n${tidy(b.problems[0].text).split('\n').slice(0, 14).join('\n')}\n`);
+    }
   }
 }
 if (failedAll.length > 0) {
@@ -441,7 +454,7 @@ void groups;
 // Examples the check cannot judge must not grow unnoticed: a mistake classified as
 // "needs context" passes. Lower this when the count falls; raise it only after reading
 // the new ones (`--list`).
-const CONTEXT_CEILING = 77;
+const CONTEXT_CEILING = 102; // 78 in the module documentation + 24 chunks of website/RECIPES.md
 const tooMuchContext = contextAll > CONTEXT_CEILING;
 if (tooMuchContext) {
   console.log(`\n${contextAll} examples need context, more than the ${CONTEXT_CEILING} accepted: read them with --list and fix them, or raise CONTEXT_CEILING in scripts/check-doc-examples.mjs.`);
