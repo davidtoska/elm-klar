@@ -6,7 +6,7 @@ delivery exceptions and on-time performance. It is a Klar consumer built to find
 friction in the library; it is not a product. All data is synthetic.
 
 Stack: Elm client (public Klar modules only), Go `net/http` server, SQLite through
-`modernc.org/sqlite`. Default port 8803; `--addr 127.0.0.1:0` picks a free port.
+`modernc.org/sqlite`. Default port 8803; `--addr 127.0.0.1:0` picks a free port (`--host` and `--port` come in F2).
 
 ## Users and roles
 
@@ -19,25 +19,27 @@ Stack: Elm client (public Klar modules only), Go `net/http` server, SQLite throu
 Demo users are documented in README.md. Passwords are stored as salted PBKDF2-SHA256.
 A session is an HttpOnly cookie; a driver user is tied to one driver record.
 
-## Screens (target 12+; built: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 16; marked [built])
+## Screens (state per screen, 14 Dec 2026, after slice F1)
 
-1. [built] Sign-in (demo users listed, never their passwords).
-2. [built] Dashboard: stat tiles, on-time rate per day (line), orders by status (bar),
-   exceptions by kind, vehicles by status.
-3. [built] Orders list: server paging, sort, filter (status, depot, priority, date, text).
-4. [built] Order detail with stop, exceptions, proof of delivery.
-5. [built] Order create/edit form with per-field server errors and version conflicts.
-6. [built] Route board (Klar.Kanban by route status) for one day and depot; a move is
-   `PUT /api/routes/{id}/status` with the route `version` (409 when stale or not allowed).
-7. [built] Route detail: stops in sequence, load against vehicle capacity, status actions.
-8. [built] Vehicles list; 9. [built] vehicle detail with maintenance history and create/edit.
-10. [built] Drivers list and detail.
-11. Shifts: time grid with drivers as resources.
-12. [built] Exceptions queue with resolve dialog (server error on the field).
-13. Driver mobile view: today's route and stop recording with proof upload.
-14. [built] Audit log (manager): server table, entity filter, search.
-15. [built] Settings: language (English, Norwegian), theme (light, dark), density.
-16. [built] Command palette (Ctrl K) across pages, orders, vehicles, drivers and routes.
+Slice F1 took the order, route, vehicle and driver detail and form pages, the route board,
+the exception queue, the audit log and the command palette out of the tree: they sat on
+migration 1's JSON and are rebuilt on the new schema by the slices named here.
+
+1. built: Sign-in (demo users listed, never their passwords).
+2. partial: Dashboard: stat tiles only (charts return with F11 and the report slices).
+3. partial: Orders list: server paging, sort, status filter, text; no row link until F8.
+4. planned (F8): Order detail with stop, exceptions, proof of delivery.
+5. planned (F9): Order create/edit form with per-field server errors and version conflicts.
+6. planned: Route board (Klar.Kanban by route status).
+7. planned (F10): Route detail: stops in sequence, load against capacity, status actions.
+8. partial: Vehicles list (no row link until F25); 9. planned (F25): vehicle detail and form.
+10. planned (F23): Drivers list and detail.
+11. planned: Shifts: time grid with drivers as resources.
+12. planned: Exceptions queue with resolve dialog.
+13. planned: Driver mobile view: today's route and stop recording with proof upload.
+14. planned: Audit log (the endpoint `GET /api/audit` is built, the screen is not).
+15. built: Settings: language (English, Norwegian), theme (light, dark), density.
+16. planned: Command palette (the endpoint `GET /api/search` is built, the screen is not).
 
 ## Data model
 
@@ -56,15 +58,27 @@ A session is an HttpOnly cookie; a driver user is tied to one driver record.
 - `pod_files` (stop, filename, size, path on disk under the data directory).
 - `audit_log` (who, action, entity, detail), `idempotency` (key, scope, stored response).
 
-## API rules
+## API rules (decided 14 Dec 2026, F1; COMMON 1.6-1.12)
 
-- JSON under `/api`. Lists answer `{items, total, page, size}` and accept
-  `page`, `size`, `sort`, `dir` and filters; unknown sort columns are rejected.
-- Every POST, PUT and DELETE (except sign-in/out) needs an `Idempotency-Key`; a repeat
-  returns the stored response with `Idempotent-Replay: true`.
-- Every write appends to the audit log in the same transaction.
-- Validation errors: status 422, `{"error":{"code":"validation","message":...,"fields":[{"field","message"}]}}`.
-- Orders and vehicles carry a `version`; a stale update answers 409 `conflict`.
+- JSON under `/api`. Lists answer `{items, total, page, pageSize}` and accept `page`,
+  `pageSize` (at most 200), `sort`, `dir`, `q`, `from`, `to` and filters; an unknown sort
+  key, filter value or date is 422 with the parameter in `fields`.
+- Every POST, PUT, PATCH and DELETE (except sign-in/out) needs `Content-Type:
+  application/json` (415 otherwise) and an `Idempotency-Key` of 1 to 120 characters
+  (400 `idempotencyKeyRequired`). Idempotency is per user and keyed with a hash of the
+  body: a repeat replays the stored answer with `Idempotent-Replay: true`; the same key for
+  another request is 422 `idempotencyKeyReused`; a failed request stores nothing.
+- Routes are registered only through `read`, `write`, `query` and `upload`, each with a
+  named permission (27 permissions, six roles, `server/perms.go`). A depot-bound
+  dispatcher may change only records of the own depots (403 with the depot message); a
+  driver reads only records of the own routes (404 for others).
+- Every write appends to the audit log in the same transaction (a generic row when the
+  handler wrote none). `at` in answers is Unix milliseconds.
+- Validation errors: status 422, flat Problem
+  `{"code":"validation","message":...,"fields":{"name":"text"}}`.
+- Orders and vehicles carry a `version`; a stale update answers 409 `conflict` with `current`.
+- Roles: the demo seed still has dispatcher, driver and manager; the six roles of plan
+  section 2 arrive with F2.
 
 ## Main journeys
 

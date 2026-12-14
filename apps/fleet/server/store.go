@@ -100,6 +100,53 @@ CREATE TABLE idempotency(
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `},
 	{2, "route version", `ALTER TABLE routes ADD COLUMN version INTEGER NOT NULL DEFAULT 1;`},
+	// infra (F1): the infrastructure tables of plan section 3 other than users and sessions
+	// (F2). idempotency and audit_log of migration 1 have another shape (no user in the key,
+	// no body hash; a role column and no summary), so they are dropped and made again. Both
+	// hold only synthetic and transient rows, and nothing references them.
+	{3, "infra", `
+DROP TABLE idempotency;
+DROP TABLE audit_log;
+CREATE TABLE idempotency(
+  user_id INTEGER NOT NULL, key TEXT NOT NULL, method TEXT NOT NULL, path TEXT NOT NULL, body_hash TEXT NOT NULL,
+  status INTEGER NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(user_id, key));
+CREATE INDEX idempotency_at ON idempotency(at);
+CREATE TABLE audit_log(
+  id INTEGER PRIMARY KEY, at TEXT NOT NULL, user_id INTEGER, user_name TEXT NOT NULL, action TEXT NOT NULL,
+  entity TEXT NOT NULL, entity_id INTEGER, summary TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '{}',
+  idempotency_key TEXT NOT NULL DEFAULT '');
+CREATE INDEX audit_at ON audit_log(at, id);
+CREATE INDEX audit_entity ON audit_log(entity, entity_id);
+CREATE INDEX audit_user ON audit_log(user_id);
+CREATE TABLE user_depots(
+  user_id INTEGER NOT NULL REFERENCES users(id), depot_id INTEGER NOT NULL REFERENCES depots(id),
+  PRIMARY KEY(user_id, depot_id));
+CREATE TABLE preferences(
+  user_id INTEGER PRIMARY KEY REFERENCES users(id), json TEXT NOT NULL DEFAULT '{}', ui TEXT NOT NULL DEFAULT '');
+CREATE TABLE saved_views(
+  user_id INTEGER NOT NULL REFERENCES users(id), list TEXT NOT NULL, json TEXT NOT NULL, updated_at TEXT NOT NULL,
+  PRIMARY KEY(user_id, list));
+CREATE TABLE notifications(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), kind TEXT NOT NULL, entity TEXT NOT NULL,
+  entity_id INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, read_at TEXT);
+CREATE INDEX notifications_user ON notifications(user_id, read_at, id);
+CREATE TABLE planning_rules(
+  id INTEGER PRIMARY KEY CHECK(id = 1),
+  max_continuous_drive_min INTEGER NOT NULL DEFAULT 270, break_min INTEGER NOT NULL DEFAULT 45,
+  max_daily_drive_min INTEGER NOT NULL DEFAULT 540, max_weekly_drive_min INTEGER NOT NULL DEFAULT 3360,
+  max_fortnight_drive_min INTEGER NOT NULL DEFAULT 5400, max_shift_min INTEGER NOT NULL DEFAULT 780,
+  min_rest_min INTEGER NOT NULL DEFAULT 660, max_week_work_min INTEGER NOT NULL DEFAULT 2880,
+  loading_min INTEGER NOT NULL DEFAULT 30, service_base_min INTEGER NOT NULL DEFAULT 6,
+  service_per_50kg_min INTEGER NOT NULL DEFAULT 1, on_time_tolerance_min INTEGER NOT NULL DEFAULT 0,
+  late_reason_min INTEGER NOT NULL DEFAULT 15, long_wait_min INTEGER NOT NULL DEFAULT 30,
+  speed_near_kmh INTEGER NOT NULL DEFAULT 22, speed_mid_kmh INTEGER NOT NULL DEFAULT 35,
+  speed_far_kmh INTEGER NOT NULL DEFAULT 60, detour_percent INTEGER NOT NULL DEFAULT 130,
+  range_percent INTEGER NOT NULL DEFAULT 85, max_attempts INTEGER NOT NULL DEFAULT 3,
+  on_time_target_percent INTEGER NOT NULL DEFAULT 95, exception_urgent_min INTEGER NOT NULL DEFAULT 15,
+  exception_failed_min INTEGER NOT NULL DEFAULT 30, version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '');
+INSERT INTO planning_rules(id) VALUES(1);
+`},
 }
 
 func openStore(path string) (*Store, error) {
@@ -154,6 +201,11 @@ func (s *Store) migrate() error {
 		}
 	}
 	return nil
+}
+
+// expireIdempotency deletes stored answers older than 24 hours (COMMON 1.8).
+func (s *Store) expireIdempotency(now time.Time) {
+	_, _ = s.db.Exec("DELETE FROM idempotency WHERE at < ?", now.UTC().Add(-24*time.Hour).Format(time.RFC3339Nano))
 }
 
 func (s *Store) count(table string) int {

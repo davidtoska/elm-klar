@@ -80,7 +80,7 @@ type alias DemoUser =
 
 
 type alias Paged a =
-    { items : List a, total : Int, page : Int, size : Int }
+    { items : List a, total : Int, page : Int, pageSize : Int }
 
 
 type alias Order =
@@ -322,7 +322,7 @@ itemsDecoder item =
 
 pagedDecoder : Decoder a -> Decoder (Paged a)
 pagedDecoder item =
-    D.map4 Paged (D.field "items" (D.list item)) (D.field "total" D.int) (D.field "page" D.int) (D.field "size" D.int)
+    D.map4 Paged (D.field "items" (D.list item)) (D.field "total" D.int) (D.field "page" D.int) (D.field "pageSize" D.int)
 
 
 orderDecoder : Decoder Order
@@ -573,7 +573,7 @@ listPath : String -> Query -> String
 listPath resource query =
     Url.Builder.absolute [ "api", resource ]
         ([ Url.Builder.int "page" query.page
-         , Url.Builder.int "size" query.size
+         , Url.Builder.int "pageSize" query.size
          , Url.Builder.string "sort" query.sort
          , Url.Builder.string "dir"
             (if query.descending then
@@ -644,19 +644,18 @@ ifEmpty raw =
         raw
 
 
-{-| The server answers `{"error": {"code", "message", "fields": [{"field", "message"}]}}`.
+{-| The server answers the flat Problem `{"code", "message", "fields": {"name": "text"}}`
+(COMMON 1.11); a `conflict` also carries `current`, which no screen reads yet.
 -}
 failureDecoder : Decoder Failure
 failureDecoder =
-    D.field "error"
-        (D.map3 (Failure 0)
-            (D.field "code" D.string)
-            (D.field "message" D.string)
-            (D.oneOf
-                [ D.field "fields" (D.list (D.map2 Tuple.pair (D.field "field" D.string) (D.field "message" D.string))) |> D.map Dict.fromList
-                , D.succeed Dict.empty
-                ]
-            )
+    D.map3 (Failure 0)
+        (D.field "code" D.string)
+        (D.field "message" D.string)
+        (D.oneOf
+            [ D.field "fields" (D.dict D.string)
+            , D.succeed Dict.empty
+            ]
         )
 
 

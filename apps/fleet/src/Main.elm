@@ -1,6 +1,6 @@
 port module Main exposing (main)
 
-import Api exposing (DemoUser, Failure, Hit, Order, Paged, Tiles, User, Vehicle)
+import Api exposing (DemoUser, Failure, Order, Paged, Tiles, User, Vehicle)
 import Browser
 import Browser.Navigation as Nav
 import Copy exposing (Key(..))
@@ -13,37 +13,23 @@ import Klar.Alert as Alert
 import Klar.AppShell as AppShell
 import Klar.Button as Button
 import Klar.Card as Card
-import Klar.CommandPalette as CommandPalette
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
-import Klar.Link as Link
 import Klar.Locale as Locale
-import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
 import Klar.PasswordInput as PasswordInput
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Settings as Settings
-import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
 import Klar.Stat as Stat
 import Klar.Table as Table
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
-import Page.Audit as Audit
-import Page.Driver as Driver
-import Page.Drivers as Drivers
-import Page.Exceptions as Exceptions
-import Page.Order as OrderPage
-import Page.OrderForm as OrderForm
-import Page.RouteBoard as RouteBoard
-import Page.RouteDetail as RouteDetail
-import Page.Vehicle as VehiclePage
-import Page.VehicleForm as VehicleForm
 import Route exposing (Route)
 import Task
 import Time
@@ -71,19 +57,11 @@ type alias ListState a =
 
 {-| The page of the current route that keeps state of its own. The two lists
 (orders, vehicles) are in the model because they keep their query when the user returns.
+No screen has state of its own after F1: the detail, form, board, exception and audit
+pages return in F8-F10, F23 and later slices.
 -}
 type Page
     = Blank
-    | OrderDetailPage OrderPage.Model
-    | OrderFormPage OrderForm.Model
-    | RouteDetailPage RouteDetail.Model
-    | VehicleDetailPage VehiclePage.Model
-    | VehicleFormPage VehicleForm.Model
-    | DriversPage Drivers.Model
-    | DriverDetailPage Driver.Model
-    | RouteBoardPage RouteBoard.Model
-    | ExceptionsPage Exceptions.Model
-    | AuditPage Audit.Model
 
 
 type alias Model =
@@ -102,9 +80,6 @@ type alias Model =
     , tiles : Remote Tiles
     , orders : ListState Order
     , vehicles : ListState Vehicle
-    , palette : CommandPalette.State
-    , shortcuts : Shortcut.State
-    , hits : Remote (List Hit)
     }
 
 
@@ -126,24 +101,6 @@ type Msg
     | VehiclesTable Table.Msg
     | VehiclesStatus (Select.Msg String)
     | GotVehicles Int (Result Failure (Paged Vehicle))
-    | OpenOrder Int
-    | OpenVehicle Int
-    | OrderMsg OrderPage.Msg
-    | OrderFormMsg OrderForm.Msg
-    | RouteMsg RouteDetail.Msg
-    | VehicleMsg VehiclePage.Msg
-    | VehicleFormMsg VehicleForm.Msg
-    | DriversMsg Drivers.Msg
-    | DriverMsg Driver.Msg
-    | BoardMsg RouteBoard.Msg
-    | ExceptionsMsg Exceptions.Msg
-    | AuditMsg Audit.Msg
-    | PaletteMsg CommandPalette.Msg
-    | ShortcutMsg Shortcut.Msg
-    | OpenPalette
-    | GotHits String (Result Failure (List Hit))
-    | RetryHits
-    | GoTo String
     | Reload
     | SetLocale Locale.Locale
     | SetMode Theme.Mode
@@ -185,9 +142,6 @@ init flags url key =
       , tiles = Remote.NotAsked
       , orders = initList "orders"
       , vehicles = initList "vehicles"
-      , palette = CommandPalette.init "fleet-palette"
-      , shortcuts = Shortcut.init
-      , hits = Remote.NotAsked
       }
     , Cmd.batch
         [ Api.get "/api/session" Api.userDecoder GotSession
@@ -431,157 +385,6 @@ update msg model =
                 , Cmd.none
                 )
 
-        OpenOrder id ->
-            ( model, Nav.pushUrl model.key (Route.toPath (Route.OrderShow id)) )
-
-        OpenVehicle id ->
-            ( model, Nav.pushUrl model.key (Route.toPath (Route.VehicleShow id)) )
-
-        OrderMsg inner ->
-            case model.page of
-                OrderDetailPage page ->
-                    pageStep OrderDetailPage OrderMsg (OrderPage.failure inner) (OrderPage.update inner page) model
-
-                _ ->
-                    ( model, Cmd.none )
-
-        OrderFormMsg inner ->
-            case ( model.page, Remote.toMaybe model.session ) of
-                ( OrderFormPage page, Just user ) ->
-                    pageStep OrderFormPage OrderFormMsg (OrderForm.failure inner) (OrderForm.update (context model user) inner page) model
-
-                _ ->
-                    ( model, Cmd.none )
-
-        RouteMsg inner ->
-            case ( model.page, Remote.toMaybe model.session ) of
-                ( RouteDetailPage page, Just user ) ->
-                    pageStep RouteDetailPage RouteMsg (RouteDetail.failure inner) (RouteDetail.update (context model user) inner page) model
-
-                _ ->
-                    ( model, Cmd.none )
-
-        VehicleMsg inner ->
-            case ( model.page, Remote.toMaybe model.session ) of
-                ( VehicleDetailPage page, Just user ) ->
-                    pageStep VehicleDetailPage VehicleMsg (VehiclePage.failure inner) (VehiclePage.update (context model user) inner page) model
-
-                _ ->
-                    ( model, Cmd.none )
-
-        VehicleFormMsg inner ->
-            case ( model.page, Remote.toMaybe model.session ) of
-                ( VehicleFormPage page, Just user ) ->
-                    pageStep VehicleFormPage VehicleFormMsg (VehicleForm.failure inner) (VehicleForm.update (context model user) inner page) model
-
-                _ ->
-                    ( model, Cmd.none )
-
-        DriversMsg inner ->
-            case ( model.page, Remote.toMaybe model.session ) of
-                ( DriversPage page, Just user ) ->
-                    pageStep DriversPage DriversMsg (Drivers.failure inner) (Drivers.update (context model user) inner page) model
-
-                _ ->
-                    ( model, Cmd.none )
-
-        DriverMsg inner ->
-            case ( model.page, Remote.toMaybe model.session ) of
-                ( DriverDetailPage page, Just user ) ->
-                    pageStep DriverDetailPage DriverMsg (Driver.failure inner) (Driver.update (context model user) inner page) model
-
-                _ ->
-                    ( model, Cmd.none )
-
-        BoardMsg inner ->
-            case ( model.page, Remote.toMaybe model.session ) of
-                ( RouteBoardPage page, Just user ) ->
-                    pageStep RouteBoardPage BoardMsg (RouteBoard.failure inner) (RouteBoard.update (context model user) inner page) model
-
-                _ ->
-                    ( model, Cmd.none )
-
-        ExceptionsMsg inner ->
-            case ( model.page, Remote.toMaybe model.session ) of
-                ( ExceptionsPage page, Just user ) ->
-                    pageStep ExceptionsPage ExceptionsMsg (Exceptions.failure inner) (Exceptions.update (context model user) inner page) model
-
-                _ ->
-                    ( model, Cmd.none )
-
-        AuditMsg inner ->
-            case ( model.page, Remote.toMaybe model.session ) of
-                ( AuditPage page, Just user ) ->
-                    pageStep AuditPage AuditMsg (Audit.failure inner) (Audit.update (context model user) inner page) model
-
-                _ ->
-                    ( model, Cmd.none )
-
-        ShortcutMsg inner ->
-            let
-                ( state, fired ) =
-                    Shortcut.update (shortcuts model) inner model.shortcuts
-
-                next =
-                    { model | shortcuts = state }
-            in
-            case fired of
-                Just fired_ ->
-                    update fired_ next
-
-                Nothing ->
-                    ( next, Cmd.none )
-
-        OpenPalette ->
-            if isStaff model then
-                let
-                    ( palette, cmd ) =
-                        CommandPalette.open "palette-opener" model.palette
-                in
-                ( { model | palette = palette, hits = Remote.NotAsked }, Cmd.map PaletteMsg cmd )
-
-            else
-                ( model, Cmd.none )
-
-        PaletteMsg inner ->
-            let
-                ( palette, cmd ) =
-                    CommandPalette.update inner model.palette
-
-                text =
-                    CommandPalette.query palette
-
-                next =
-                    { model | palette = palette }
-            in
-            if text /= CommandPalette.query model.palette then
-                if String.length text < 2 then
-                    ( { next | hits = Remote.NotAsked }, Cmd.map PaletteMsg cmd )
-
-                else
-                    ( { next | hits = Remote.Loading }
-                    , Cmd.batch [ Cmd.map PaletteMsg cmd, searchHits text ]
-                    )
-
-            else
-                ( next, Cmd.map PaletteMsg cmd )
-
-        GotHits asked result ->
-            if asked == CommandPalette.query model.palette then
-                ( { model | hits = Remote.settle model.hits (Result.mapError Api.failureProblem result) }
-                    |> expireOn result
-                , Cmd.none
-                )
-
-            else
-                ( model, Cmd.none )
-
-        RetryHits ->
-            ( { model | hits = Remote.Loading }, searchHits (CommandPalette.query model.palette) )
-
-        GoTo path ->
-            ( model, Nav.pushUrl model.key path )
-
         Reload ->
             enter model
 
@@ -599,23 +402,6 @@ update msg model =
 
         Tick now ->
             ( { model | settings = Settings.withNow now model.settings }, Cmd.none )
-
-
-{-| What a page gets on every message. The key is new for every message, so a write
-started by this message has an Idempotency-Key of its own.
--}
-context : Model -> User -> Ui.Ctx
-context model user =
-    { settings = model.settings
-    , navKey = model.key
-    , key = model.seed ++ "-" ++ String.fromInt model.counter
-    , user = user
-    }
-
-
-pageStep : (a -> Page) -> (b -> Msg) -> Maybe Failure -> ( a, Cmd b ) -> Model -> ( Model, Cmd Msg )
-pageStep wrap toMsg failure ( inner, cmd ) model =
-    ( expireFailure failure { model | page = wrap inner, counter = model.counter + 1 }, Cmd.map toMsg cmd )
 
 
 {-| A 401 from any request ends the session in the client too.
@@ -682,17 +468,11 @@ enter model =
 
         Just user ->
             let
-                ctx =
-                    context model user
-
                 blank =
                     { model | page = Blank, counter = model.counter + 1 }
 
                 staff =
                     user.role /= "driver"
-
-                open wrap toMsg ( page, cmd ) =
-                    ( { blank | page = wrap page }, Cmd.map toMsg cmd )
             in
             case model.route of
                 Route.Dashboard ->
@@ -707,85 +487,9 @@ enter model =
                 Route.Orders ->
                     loadOrders blank
 
-                Route.OrderNew ->
-                    if staff then
-                        open OrderFormPage OrderFormMsg (OrderForm.init ctx OrderForm.Create)
-
-                    else
-                        ( blank, Cmd.none )
-
-                Route.OrderShow id ->
-                    open OrderDetailPage OrderMsg (OrderPage.init id)
-
-                Route.OrderEdit id ->
-                    if staff then
-                        open OrderFormPage OrderFormMsg (OrderForm.init ctx (OrderForm.Edit id))
-
-                    else
-                        ( blank, Cmd.none )
-
-                Route.RouteBoard ->
-                    if staff then
-                        open RouteBoardPage BoardMsg (RouteBoard.init ctx)
-
-                    else
-                        ( blank, Cmd.none )
-
-                Route.Exceptions ->
-                    if staff then
-                        open ExceptionsPage ExceptionsMsg Exceptions.init
-
-                    else
-                        ( blank, Cmd.none )
-
-                Route.Audit ->
-                    if user.role == "manager" then
-                        open AuditPage AuditMsg Audit.init
-
-                    else
-                        ( blank, Cmd.none )
-
-                Route.RouteShow id ->
-                    open RouteDetailPage RouteMsg (RouteDetail.init id)
-
                 Route.Vehicles ->
                     if staff then
                         loadVehicles blank
-
-                    else
-                        ( blank, Cmd.none )
-
-                Route.VehicleNew ->
-                    if staff then
-                        open VehicleFormPage VehicleFormMsg (VehicleForm.init VehicleForm.Create)
-
-                    else
-                        ( blank, Cmd.none )
-
-                Route.VehicleShow id ->
-                    if staff then
-                        open VehicleDetailPage VehicleMsg (VehiclePage.init id)
-
-                    else
-                        ( blank, Cmd.none )
-
-                Route.VehicleEdit id ->
-                    if staff then
-                        open VehicleFormPage VehicleFormMsg (VehicleForm.init (VehicleForm.Edit id))
-
-                    else
-                        ( blank, Cmd.none )
-
-                Route.Drivers ->
-                    if staff then
-                        open DriversPage DriversMsg Drivers.init
-
-                    else
-                        ( blank, Cmd.none )
-
-                Route.DriverShow id ->
-                    if staff then
-                        open DriverDetailPage DriverMsg (Driver.init id)
 
                     else
                         ( blank, Cmd.none )
@@ -859,128 +563,12 @@ loadVehicles model =
 
 
 
--- PALETTE AND SHORTCUTS
-
-
-isStaff : Model -> Bool
-isStaff model =
-    case Remote.toMaybe model.session of
-        Just user ->
-            user.role /= "driver"
-
-        Nothing ->
-            False
+-- SUBSCRIPTIONS
 
 
 subscriptions : Model -> Sub Msg
-subscriptions model =
-    Sub.batch
-        [ Time.every 30000 Tick
-        , Shortcut.subscription ShortcutMsg (shortcuts model) model.shortcuts
-        ]
-
-
-shortcuts : Model -> List (Shortcut.Shortcut Msg)
-shortcuts model =
-    if isStaff model then
-        [ Shortcut.shortcut (Shortcut.mod (Shortcut.char 'k')) (t model PaletteGroup) (t model PaletteOpen) OpenPalette
-            |> Shortcut.inInputs
-        ]
-
-    else
-        []
-
-
-searchHits : String -> Cmd Msg
-searchHits text =
-    Api.get ("/api/search?q=" ++ Url.percentEncode text) Api.hitsDecoder (GotHits text)
-
-
-hitPath : Hit -> String
-hitPath hit =
-    case hit.kind of
-        "order" ->
-            Route.toPath (Route.OrderShow hit.id)
-
-        "vehicle" ->
-            Route.toPath (Route.VehicleShow hit.id)
-
-        "driver" ->
-            Route.toPath (Route.DriverShow hit.id)
-
-        _ ->
-            Route.toPath (Route.RouteShow hit.id)
-
-
-hitKindText : Model -> Hit -> String
-hitKindText model hit =
-    case hit.kind of
-        "order" ->
-            Locale.pick (Settings.locale model.settings) { nb = "Ordre", en = "Order" }
-
-        "vehicle" ->
-            t model VehicleLabel
-
-        "driver" ->
-            t model DriverLabel
-
-        _ ->
-            t model RouteHitKind
-
-
-paletteOverlay : Model -> Overlay.Overlay Msg
-paletteOverlay model =
-    let
-        page route label icon =
-            CommandPalette.item label (GoTo (Route.toPath route))
-                |> CommandPalette.withIcon icon
-                |> CommandPalette.withDescription (t model PaletteGoTo)
-
-        admin =
-            if (Remote.toMaybe model.session |> Maybe.map .role) == Just "manager" then
-                [ page Route.Audit (t model AuditTitle) Icon.history ]
-
-            else
-                []
-
-        recordItem hit =
-            CommandPalette.item hit.title (GoTo (hitPath hit))
-                |> CommandPalette.withDescription (hitKindText model hit ++ " · " ++ hit.hint)
-                |> CommandPalette.withId (hit.kind ++ "-" ++ String.fromInt hit.id)
-    in
-    CommandPalette.view PaletteMsg
-        [ CommandPalette.sections
-            [ CommandPalette.section (t model PaletteGroup)
-                ([ page Route.Dashboard (t model Dashboard) Icon.home
-                 , page Route.Orders (t model Orders) Icon.package
-                 , page Route.RouteBoard (t model RouteBoardTitle) Icon.columns
-                 , page Route.Exceptions (t model ExceptionsQueue) Icon.alertOctagon
-                 , page Route.Vehicles (t model Vehicles) Icon.truck
-                 , page Route.Drivers (t model Drivers) Icon.user
-                 ]
-                    ++ admin
-                    ++ [ page Route.Settings (t model SettingsTitle) Icon.settings ]
-                )
-            , CommandPalette.remote (t model PaletteRecords) (Remote.map (List.map recordItem) model.hits)
-                |> CommandPalette.onRetry RetryHits
-                |> CommandPalette.withEmptyText (t model PaletteNothing)
-            ]
-        , CommandPalette.placeholder (t model PalettePlaceholder)
-        , CommandPalette.ariaLabel (t model PaletteLabel)
-        , CommandPalette.emptyText (t model PaletteNothing)
-        , CommandPalette.settings model.settings
-        ]
-        model.palette
-
-
-pageOverlays : Model -> User -> List (Overlay.Overlay Msg)
-pageOverlays model user =
-    case model.page of
-        ExceptionsPage inner ->
-            List.map (Overlay.map ExceptionsMsg) (Exceptions.overlays (context model user) inner)
-
-        _ ->
-            []
+subscriptions _ =
+    Time.every 30000 Tick
 
 
 
@@ -1004,20 +592,10 @@ navigation model =
 
     else
         [ SideNav.section (t model Operations)
-            ([ item Route.Dashboard (t model Dashboard) Icon.home
-             , item Route.Orders (t model Orders) Icon.package
-             , item Route.RouteBoard (t model RouteBoardTitle) Icon.columns
-             , item Route.Exceptions (t model ExceptionsQueue) Icon.alertOctagon
-             , item Route.Vehicles (t model Vehicles) Icon.truck
-             , item Route.Drivers (t model Drivers) Icon.user
-             ]
-                ++ (if role == "manager" then
-                        [ item Route.Audit (t model AuditTitle) Icon.history ]
-
-                    else
-                        []
-                   )
-            )
+            [ item Route.Dashboard (t model Dashboard) Icon.home
+            , item Route.Orders (t model Orders) Icon.package
+            , item Route.Vehicles (t model Vehicles) Icon.truck
+            ]
         , SideNav.section (t model Administration) [ item Route.Settings (t model SettingsTitle) Icon.settings ]
         ]
 
@@ -1053,44 +631,8 @@ pageName model =
         Route.Orders ->
             t model Orders
 
-        Route.OrderNew ->
-            t model NewOrder
-
-        Route.OrderShow _ ->
-            t model OrderTitle
-
-        Route.OrderEdit _ ->
-            t model EditOrder
-
-        Route.RouteBoard ->
-            t model RouteBoardTitle
-
-        Route.RouteShow _ ->
-            t model RouteTitle
-
-        Route.Exceptions ->
-            t model ExceptionsQueue
-
-        Route.Audit ->
-            t model AuditTitle
-
         Route.Vehicles ->
             t model Vehicles
-
-        Route.VehicleNew ->
-            t model NewVehicle
-
-        Route.VehicleShow _ ->
-            t model VehicleTitle
-
-        Route.VehicleEdit _ ->
-            t model EditVehicle
-
-        Route.Drivers ->
-            t model Drivers
-
-        Route.DriverShow _ ->
-            t model DriverTitle
 
         Route.Settings ->
             t model SettingsTitle
@@ -1111,12 +653,9 @@ appFrame model user =
         , AppShell.pageTitle (pageName model)
         , AppShell.banner (Text.caption (t model DemoSynthetic))
         , AppShell.contentMaxWidth 1600
-        , AppShell.shortcuts (Shortcut.listen ShortcutMsg (shortcuts model) model.shortcuts)
         , AppShell.actions
-            [ Button.view [ Button.ghost, Button.small, Button.icon Icon.search, Button.id "palette-opener", Button.onClick OpenPalette, Button.settings model.settings ] (t model PaletteLabel)
-            , Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick RequestSignOut, Button.settings model.settings ] (t model SignOut)
+            [ Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick RequestSignOut, Button.settings model.settings ] (t model SignOut)
             ]
-        , AppShell.overlays (paletteOverlay model :: pageOverlays model user)
         ]
         [ pageView model user ]
 
@@ -1124,9 +663,6 @@ appFrame model user =
 pageView : Model -> User -> Html Msg
 pageView model user =
     let
-        ctx =
-            context model user
-
         staff =
             user.role /= "driver"
 
@@ -1137,63 +673,24 @@ pageView model user =
             else
                 restricted model
     in
-    case ( model.route, model.page ) of
-        ( Route.Dashboard, _ ) ->
+    case model.route of
+        Route.Dashboard ->
             only staff (dashboardView model user)
 
-        ( Route.Orders, _ ) ->
-            ordersView model user
+        Route.Orders ->
+            ordersView model
 
-        ( Route.OrderNew, OrderFormPage inner ) ->
-            only staff (Html.map OrderFormMsg (OrderForm.view ctx inner))
+        Route.Vehicles ->
+            only staff (vehiclesView model)
 
-        ( Route.OrderEdit _, OrderFormPage inner ) ->
-            only staff (Html.map OrderFormMsg (OrderForm.view ctx inner))
-
-        ( Route.OrderShow _, OrderDetailPage inner ) ->
-            Html.map OrderMsg (OrderPage.view ctx inner)
-
-        ( Route.RouteBoard, RouteBoardPage inner ) ->
-            only staff (Html.map BoardMsg (RouteBoard.view ctx inner))
-
-        ( Route.Exceptions, ExceptionsPage inner ) ->
-            only staff (Html.map ExceptionsMsg (Exceptions.view ctx inner))
-
-        ( Route.Audit, AuditPage inner ) ->
-            only (user.role == "manager") (Html.map AuditMsg (Audit.view ctx inner))
-
-        ( Route.RouteShow _, RouteDetailPage inner ) ->
-            Html.map RouteMsg (RouteDetail.view ctx inner)
-
-        ( Route.Vehicles, _ ) ->
-            only staff (vehiclesView model user)
-
-        ( Route.VehicleNew, VehicleFormPage inner ) ->
-            only staff (Html.map VehicleFormMsg (VehicleForm.view ctx inner))
-
-        ( Route.VehicleEdit _, VehicleFormPage inner ) ->
-            only staff (Html.map VehicleFormMsg (VehicleForm.view ctx inner))
-
-        ( Route.VehicleShow _, VehicleDetailPage inner ) ->
-            only staff (Html.map VehicleMsg (VehiclePage.view ctx inner))
-
-        ( Route.Drivers, DriversPage inner ) ->
-            only staff (Html.map DriversMsg (Drivers.view ctx inner))
-
-        ( Route.DriverShow _, DriverDetailPage inner ) ->
-            only staff (Html.map DriverMsg (Driver.view ctx inner))
-
-        ( Route.Settings, _ ) ->
+        Route.Settings ->
             settingsView model
 
-        ( Route.NotFound, _ ) ->
+        Route.NotFound ->
             Layout.stack [ Layout.gap 4 ]
                 [ PageHeader.view [ PageHeader.title (t model NotFoundTitle) ]
                 , EmptyState.view [ EmptyState.title (t model NotFoundTitle), EmptyState.description (t model NotFoundBody), EmptyState.settings model.settings ]
                 ]
-
-        _ ->
-            restricted model
 
 
 restricted : Model -> Html Msg
@@ -1330,8 +827,8 @@ statusOptions locale values =
     List.map (\value -> Select.option value (Copy.status locale value)) values
 
 
-ordersView : Model -> User -> Html Msg
-ordersView model user =
+ordersView : Model -> Html Msg
+ordersView model =
     let
         locale =
             Settings.locale model.settings
@@ -1340,14 +837,7 @@ ordersView model user =
         [ PageHeader.view
             [ PageHeader.title (t model Orders)
             , PageHeader.actions
-                (Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick Reload, Button.settings model.settings ] (t model Refresh)
-                    :: (if user.role == "driver" then
-                            []
-
-                        else
-                            [ Button.view [ Button.primary, Button.icon Icon.plus, Button.href (Link.internal (Route.toPath Route.OrderNew)), Button.settings model.settings ] (t model NewOrder) ]
-                       )
-                )
+                [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick Reload, Button.settings model.settings ] (t model Refresh) ]
             ]
         , Select.view OrdersStatus
             [ Select.label (t model StatusFilter)
@@ -1375,7 +865,6 @@ ordersView model user =
             , Table.searchable
             , Table.searchPlaceholder (t model SearchOrders)
             , Table.pageSizes [ 25, 50, 100 ]
-            , Table.onRowClick (\o -> OpenOrder o.id)
             , Table.ariaLabel (t model Orders)
             , Table.settings model.settings
             , Table.onRetry Reload
@@ -1390,8 +879,8 @@ ordersView model user =
 -- VEHICLES
 
 
-vehiclesView : Model -> User -> Html Msg
-vehiclesView model user =
+vehiclesView : Model -> Html Msg
+vehiclesView model =
     let
         locale =
             Settings.locale model.settings
@@ -1400,14 +889,7 @@ vehiclesView model user =
         [ PageHeader.view
             [ PageHeader.title (t model Vehicles)
             , PageHeader.actions
-                (Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick Reload, Button.settings model.settings ] (t model Refresh)
-                    :: (if user.role == "manager" then
-                            [ Button.view [ Button.primary, Button.icon Icon.plus, Button.href (Link.internal (Route.toPath Route.VehicleNew)), Button.settings model.settings ] (t model NewVehicle) ]
-
-                        else
-                            []
-                       )
-                )
+                [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick Reload, Button.settings model.settings ] (t model Refresh) ]
             ]
         , Select.view VehiclesStatus
             [ Select.label (t model StatusFilter)
@@ -1434,7 +916,6 @@ vehiclesView model user =
             , Table.searchable
             , Table.searchPlaceholder (t model SearchVehicles)
             , Table.pageSizes [ 25, 50, 100 ]
-            , Table.onRowClick (\v -> OpenVehicle v.id)
             , Table.ariaLabel (t model Vehicles)
             , Table.settings model.settings
             , Table.onRetry Reload

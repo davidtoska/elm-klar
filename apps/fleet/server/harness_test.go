@@ -1,0 +1,286 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// The clock of every test: 2026-12-10 plus ten hours (the seed's anchor is the date).
+var anchor = time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)
+
+var (
+	templateDir  string
+	templateFile string
+	keyCounter   atomic.Int64
+)
+
+// TestMain migrates and seeds once per test process into a file in a temp directory,
+// checkpoints and closes it. newServer(t) copies that file for each test.
+func TestMain(m *testing.M) {
+	pbkdf2Rounds = 1000
+	dir, err := os.MkdirTemp("", "fleet-test")
+	if err != nil {
+		panic(err)
+	}
+	templateDir, templateFile = dir, filepath.Join(dir, "template.sqlite")
+	store, err := openStore(templateFile)
+	if err != nil {
+		panic(err)
+	}
+	if err := store.seed(anchor); err != nil {
+		panic(err)
+	}
+	if _, err := store.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+		panic(err)
+	}
+	store.db.Close()
+	code := m.Run()
+	for i := 0; i < 5; i++ { // Windows keeps files locked for a moment
+		if os.RemoveAll(dir) == nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	os.Exit(code)
+}
+
+// testApp is one server over its own copy of the seeded database.
+type testApp struct {
+	t     *testing.T
+	srv   *Server
+	store *Store
+	url   string
+}
+
+func startApp(t *testing.T, store *Store) *testApp {
+	t.Helper()
+	srv := buildServer(store, t.TempDir(), t.TempDir(), true)
+	srv.now = func() time.Time { return anchor.Add(10 * time.Hour) }
+	ts := httptest.NewServer(srv)
+	t.Cleanup(func() {
+		ts.Close()
+		store.db.Close()
+	})
+	return &testApp{t: t, srv: srv, store: store, url: ts.URL}
+}
+
+// newServer copies the seeded file into t.TempDir() and serves it.
+func newServer(t *testing.T) *testApp {
+	t.Helper()
+	data, err := os.ReadFile(templateFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "fleet.sqlite")
+	if err := os.WriteFile(file, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := openStore(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return startApp(t, store)
+}
+
+// newEmptyServer is for the few tests that need no data: migrated, not seeded.
+func newEmptyServer(t *testing.T) *testApp {
+	t.Helper()
+	store, err := openStore(filepath.Join(t.TempDir(), "fleet.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return startApp(t, store)
+}
+
+type client struct {
+	app *testApp
+	jar *cookiejar.Jar
+}
+
+type reply struct {
+	status int
+	header http.Header
+	body   map[string]any
+	raw    []byte
+}
+
+func (a *testApp) client() *client {
+	jar, _ := cookiejar.New(nil)
+	return &client{app: a, jar: jar}
+}
+
+func (c *client) do(req *http.Request) reply {
+	c.app.t.Helper()
+	res, err := (&http.Client{Jar: c.jar}).Do(req)
+	if err != nil {
+		c.app.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(res.Body)
+	out := reply{status: res.StatusCode, header: res.Header, raw: raw}
+	_ = json.Unmarshal(raw, &out.body)
+	return out
+}
+
+// send sends a JSON body (or raw bytes) with an optional Idempotency-Key and extra headers.
+func (c *client) send(method, path string, body any, key string, headers ...string) reply {
+	c.app.t.Helper()
+	var data []byte
+	if raw, ok := body.([]byte); ok {
+		data = raw
+	} else if body != nil {
+		data, _ = json.Marshal(body)
+	}
+	req, _ := http.NewRequest(method, c.app.url+path, bytes.NewReader(data))
+	if method != "GET" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if key != "" {
+		req.Header.Set(idempotencyHeader, key)
+	}
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
+	return c.do(req)
+}
+
+func (c *client) get(path string) reply { return c.send("GET", path, nil, "") }
+
+func (c *client) write(method, path string, body any) reply {
+	return c.send(method, path, body, fmt.Sprintf("test-%d", keyCounter.Add(1)))
+}
+
+// upload sends one file part as multipart/form-data under a key.
+func (c *client) upload(path, key, filename string, data []byte) reply {
+	c.app.t.Helper()
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	part, _ := w.CreateFormFile("file", filename)
+	_, _ = part.Write(data)
+	_ = w.Close()
+	req, _ := http.NewRequest("POST", c.app.url+path, &buf)
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	if key != "" {
+		req.Header.Set(idempotencyHeader, key)
+	}
+	return c.do(req)
+}
+
+func (c *client) login(email, password string) {
+	c.app.t.Helper()
+	r := c.send("POST", "/api/session", map[string]string{"email": email, "password": password}, "")
+	if r.status != 200 {
+		c.app.t.Fatalf("sign-in %s: %d %s", email, r.status, r.raw)
+	}
+}
+
+func (a *testApp) as(email, password string) *client {
+	c := a.client()
+	c.login(email, password)
+	return c
+}
+
+func (a *testApp) dispatcher() *client { return a.as("dispatch@fleet.test", "dispatch-2026") }
+func (a *testApp) manager() *client    { return a.as("manager@fleet.test", "manager-2026") }
+func (a *testApp) driver() *client     { return a.as("driver@fleet.test", "driver-2026") }
+
+// withRole adds a user of any role (the demo seed has three roles; F2 seeds all of them).
+func (a *testApp) withRole(role string) *client {
+	a.t.Helper()
+	email := role + "-test@fleet.test"
+	salt := newSalt()
+	if _, err := a.store.db.Exec("INSERT OR IGNORE INTO users(email,name,role,salt,hash,created_at) VALUES(?,?,?,?,?,?)",
+		email, "Test "+role, role, salt, hashPassword("role-pass-1", salt), "2026-12-01T00:00:00Z"); err != nil {
+		a.t.Fatal(err)
+	}
+	return a.as(email, "role-pass-1")
+}
+
+func (a *testApp) count(table string) int {
+	var n int
+	if err := a.store.db.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&n); err != nil {
+		a.t.Fatal(err)
+	}
+	return n
+}
+
+func expect(t *testing.T, r reply, status int) {
+	t.Helper()
+	if r.status != status {
+		t.Fatalf("want status %d, got %d: %s", status, r.status, r.raw)
+	}
+}
+
+// fieldsOf reads the flat Problem's fields object.
+func fieldsOf(r reply) map[string]string {
+	out := map[string]string{}
+	if m, ok := r.body["fields"].(map[string]any); ok {
+		for k, v := range m {
+			out[k], _ = v.(string)
+		}
+	}
+	return out
+}
+
+func num(v any) int64 { return int64(v.(float64)) }
+
+// registerTestRoutes adds the test-only routes of the foundation tests. They write to
+// `meta` (key/value) so a test can count what a write stored.
+func registerTestRoutes(s *Server) {
+	s.write("POST /api/_test/note", "order.write", func(c *Ctx) (any, error) {
+		var in struct {
+			Text string `json:"text"`
+			Fail bool   `json:"fail"`
+		}
+		if err := c.decode(&in); err != nil {
+			return nil, err
+		}
+		if _, err := c.db.Exec("INSERT INTO meta(key,value) VALUES(?,?)", fmt.Sprintf("note-%d", time.Now().UnixNano()), in.Text); err != nil {
+			return nil, err
+		}
+		if in.Fail {
+			return nil, fieldProblem("text", "Text is not accepted.")
+		}
+		c.audit("note.create", "note", 1, "Added a note", map[string]any{"changes": []map[string]any{{"field": "text", "from": nil, "to": in.Text}}})
+		return map[string]any{"text": in.Text}, nil
+	})
+	s.write("POST /api/_test/quiet", "order.write", func(c *Ctx) (any, error) {
+		return map[string]any{"ok": true}, nil
+	})
+	s.write("POST /api/_test/depot", "order.write", func(c *Ctx) (any, error) {
+		var in struct {
+			DepotID int64 `json:"depotId"`
+		}
+		if err := c.decode(&in); err != nil {
+			return nil, err
+		}
+		if err := c.requireDepot(in.DepotID); err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true}, nil
+	})
+	s.query("POST /api/_test/check", "order.read", func(c *Ctx) (any, error) {
+		return map[string]any{"matches": 3}, nil
+	})
+	s.upload("POST /api/_test/file", "pod.upload", 64<<10, func(c *Ctx) (any, error) {
+		if len(c.parts) != 1 {
+			return nil, fieldProblem("file", "Send one file.")
+		}
+		if _, err := c.db.Exec("INSERT INTO meta(key,value) VALUES(?,?)", fmt.Sprintf("file-%d", time.Now().UnixNano()), c.parts[0].Filename); err != nil {
+			return nil, err
+		}
+		c.audit("file.upload", "file", 1, "Uploaded "+c.parts[0].Filename, nil)
+		return map[string]any{"name": c.parts[0].Filename, "size": len(c.parts[0].Data)}, nil
+	})
+}

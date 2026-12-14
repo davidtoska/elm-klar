@@ -71,3 +71,18 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
     a text that is gone is dropped by comparing the asked text.
 20. **`elm make --output=/dev/null` fails in Git Bash on Windows** ("nul" is rejected); use a real file path.
 21. Not verified in a browser in this slice (compile, klar-lint, elm-format and Go tests only).
+
+## Slice F1 (server frame, run B5, 14 Dec 2026)
+
+22. **No library friction in F1.** The slice is server work plus removal of seven pages and the S4 screens
+    from the client. Nothing in `src/` of the library was needed or touched.
+23. **Migration 1 tables cannot be changed in place.** `idempotency` and `audit_log` of migration 1 have the
+    wrong shape for COMMON 1.8 and 1.9 (no user in the key and no body hash; a `role` column and no summary).
+    Migration 3 (`infra`) drops and makes them again; it is a new migration, migration 1 is untouched. Both
+    tables hold only synthetic or transient rows. Existing audit rows of a database are lost; the README says so.
+24. **The S4 palette was removed rather than kept.** Its search hits link to detail pages that no longer exist,
+    so it would break "no link leads to a deleted route". `GET /api/search` stays on the new frame for the
+    slice that rebuilds it. The orders and vehicles lists lose their row links for the same reason.
+25. **A DELETE without a body still needs `Content-Type: application/json`** under the new write wrapper
+    (COMMON 1.8). The client's `Api.send` must send the header for every non-GET write; the sign-out route
+    is outside the wrapper and takes no key, so nothing in F1 depends on it.

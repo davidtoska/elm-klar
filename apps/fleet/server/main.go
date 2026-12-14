@@ -42,6 +42,7 @@ func main() {
 		log.Fatal(err)
 	}
 	defer store.db.Close()
+	store.expireIdempotency(time.Now())
 	if *demo {
 		if err := store.seed(time.Now()); err != nil {
 			log.Fatal(err)
@@ -51,7 +52,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	server := &http.Server{Handler: newServer(store, *public, filepath.Dir(*database), *demo), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+	server := &http.Server{Handler: buildServer(store, *public, filepath.Dir(*database), *demo), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	fmt.Printf("Fleet ready at http://%s\n", listener.Addr())
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
