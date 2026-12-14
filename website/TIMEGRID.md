@@ -176,7 +176,8 @@ events never jump: a gesture is a proposal the application accepts.
     (already the Settings recipe). No clock read by the library.
 12. **Look on tokens; colour is never the only sign.** Event colour is a `Theme.Tone` or a
     categorical slot (`category 0..7`, the chart palette), never a hex value. Tentative
-    (`tentative`) is outlined with a pattern, declined/cancelled (`cancelled`) is struck through,
+    (`tentative`) is outlined with a pattern, declined (`declined`: still takes place) is
+    outlined with no fill and its title struck through, cancelled (`cancelled`) is muted and struck through,
     `pending` is dashed with "Saving", `readOnly` has no resize handle and says "read only".
     Density from `Settings`: the slot height is a token (`--klar-timegrid-slot-h`, smaller in
     compact, larger in comfortable). Forced colors: events get a `CanvasText` border, the focused
@@ -229,7 +230,8 @@ TimeGrid.resource : Ids r -> r -> EventAttribute
 TimeGrid.detail : String -> EventAttribute
 TimeGrid.tone : Tone -> EventAttribute
 TimeGrid.category : Int -> EventAttribute
-TimeGrid.tentative, TimeGrid.cancelled, TimeGrid.pending, TimeGrid.locked : EventAttribute
+TimeGrid.tentative, TimeGrid.declined, TimeGrid.cancelled, TimeGrid.pending, TimeGrid.locked : EventAttribute
+TimeGrid.background : EventAttribute                -- a shaded range behind the events, not an event
 
 -- attributes
 TimeGrid.remote : Ids id -> { from : Date, to : Date } -> Remote (List (Event id)) -> Attribute id msg
@@ -434,3 +436,65 @@ Built December 2026: `src/Klar/TimeGrid/Wall.elm`, `Layout.elm`, `Span.elm` (not
 - **Open:** a browser pass of the "+n" popup
   near the bottom edge and in a scrolled body (the absolute fallback is clipped by the
   body without CSS anchor positioning).
+
+## Calendar looks (northstar, T22 item 9)
+
+- **Keyboard keys in the module docs.** The module documentation (and so
+  `ai/modules/Klar.TimeGrid.md`) now names the keys of both Tab stops, read from
+  `Core.eventKeys`, `Core.grabKeys` and `Core.slotKeys`: Space picks an event up (Enter
+  opens it; it does not pick up), arrows move it, Shift+Up/Down change its end, Enter or
+  Space drops, Escape or Tab puts it back.
+- **Event colour: no new function.** `category 0..7` already gives the eight chart series
+  slots (`--klar-chart-1..8`, per theme and per mode), drawn as a 14 % tint behind the
+  theme's text with the full colour on the leading edge, so the text contrast is the
+  theme's own in light and dark; in forced colors every event is `CanvasText` on `Canvas`.
+  Its docs now say it is the calendar's colour and that a colour is never the only sign.
+  Rejected: a `Color` or 24-colour palette (raw colours cannot be checked for contrast or
+  follow the theme; a ninth calendar shares a slot, `modBy 8`); a third colour vocabulary
+  beside `Tone` and the chart slots.
+- **`declined`, apart from `cancelled`.** Declined means the event still takes place and
+  this person does not go; cancelled means it does not take place. The two were one
+  (`cancelled` said "cancelled" for both), which a screen reader user could not tell
+  apart. `declined` is outlined with no fill (keeping the calendar's colour on the border)
+  and its title struck through, said "declined" / "avslått"; `cancelled` stays muted and
+  struck through, "cancelled" / "avlyst". In a "+n" list both are struck through. Forced
+  colors: tentative keeps a `GrayText` stripe (`forced-color-adjust: none`), declined a
+  `Canvas` fill and the line-through. Rejected: a `response` attribute with a union
+  (`Accepted | Tentative | Declined | NeedsAction`), which would duplicate `tentative` and
+  add an exposed union for one more word.
+- **Background ranges are events with `background`.** One `EventAttribute`, not a grid
+  attribute: out of office, holidays and other people's busy time are events of the
+  application's data anyway (they come with the period's `remote`, and have ids), and the
+  existing `When` (timed or all days), `resource`, `tone` and `category` say everything
+  else. The view sets them apart before anything else (`View.view`, partition of the
+  prepared list; `MonthView` filters them out of the `Remote`), so they never reach the
+  layout, the keyboard spots, the "+n" lists, the drag or the all-day lanes. Drawn per
+  column as `klar-time-grid__background` (absolute, first child of the column group, so
+  the events lie over it), cut at midnight and at the shown hours, a hatched tint of
+  their colour with a 2 px edge and the title small at the top, `aria-hidden`; the
+  focused slot says the titles of the ranges over its first minute before the event
+  count. A period with only background ranges says "No events". An unknown resource is
+  warned about like an event's. Not drawn in a month. Rejected: `backgroundRanges :
+  List {...}` plus `resourceBackgroundRanges : Ids r -> ...` on the grid (two functions,
+  a second data channel outside `remote` with its own loading story); drawing them in the
+  slot cells (would break the lazy slot rows, which are keyed by the column text);
+  putting the titles in the column group's `aria-label` (heard only on the events' Tab
+  stop, where they are not).
+- **After REVIEW22.** Backgrounds go through the same first-wins dedupe as events,
+  before the partition, so two ranges with one id, or a range and an event with one id,
+  draw the first and show the duplicate warning (no repeated keys in a keyed column).
+  `placeBackdrops` makes wall minutes once per range and groups the ranges by resource,
+  so a column scans only its own (a week of 20 people with 2 000 busy ranges is 4 000
+  zone conversions per view, not 560 000). Pieces of a column that start within a slot of each other
+  write their titles once, joined ("Holiday, Out of office"), on the first; tints of
+  ranges over each other add up (documented). A focused slot says every range drawn over
+  any part of it, not only its first minute. Forced colors: the title has no `Canvas`
+  box (it hid the focused slot's `Highlight` outline); the hatching starts below the
+  title's line instead, which stays transparent. The default edge is `text-secondary`
+  (the tint stays `border-strong`); a tone or a category colors the edge. All-day ranges
+  shade only the hours, not the all-day row (documented).
+- **Open:** a browser pass of the hatching in dark mode and forced colors, whether a
+  month (or the all-day row) should tint the days of an all-day background range (a
+  holiday), and a test of a range over the spring-forward gap (it hatches over the
+  skipped hour; on the fall-back day a range from the first 02:00 to the second has no
+  length and is not drawn, as an event).

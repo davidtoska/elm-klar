@@ -26,7 +26,9 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   optional resource columns with working hours of their own (shaded to the minute), and a month of events with multi-day bars and "+n more"; create, move and resize by keyboard or pointer, overlap
   layout, remote states and a typed `Change` the application applies. A held event goes
   on into the next or previous period (arrow keys, or a mouse held at the edge); in a
-  right-to-left page the arrow keys follow the screen.
+  right-to-left page the arrow keys follow the screen. `TimeGrid.declined` marks an
+  invitation the person declined, and `TimeGrid.background` draws a shaded range (out of
+  office, holidays) behind the events that the focused slot names.
 - Exact money: Money, MoneyInput and Budget.
 - Text and change: Markdown, MarkdownEditor, Diff, Compare, AuditLog,
   ConflictResolver, CodeBlock and CommentThread. MarkdownEditor's toolbar is
@@ -41,10 +43,16 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
 - Charts: line, bar, combo, scatter, heat map, donut and sparkline; a time axis,
   keyboard walking of points, series told apart by marker shape, and lines of many
   thousand points drawn from buckets that keep every peak; the hidden data table reaches
-  1 000 rows; a scatter chart says whether y rises or falls with x.
+  1 000 rows; a scatter chart says whether y rises or falls with x. `Chart.referenceLine`
+  draws one dashed, labelled target or threshold line that the axis reaches, the legend
+  lists and the trend note says (a sloped ideal line is a `dashed` series).
 - Review, rules, AI and workflow: PermissionMatrix, ApprovalFlow, Rule, RuleBuilder,
   FilterBar, SavedViews, AiReview, AiChat, Workflow (with Engine and Codec),
   WorkflowNode, WorkflowBuilder, WorkflowRun, StateMachine and UploadQueue.
+  `StateMachine.notAllowed` draws a transition as a focusable, aria-disabled button with
+  a visible reason. `WorkQueue.meta` ends each row with short facts (text with an optional
+  tone) and `WorkQueue.onKey` binds the application's keys on the selected row; rows are
+  named by their title alone.
 
 ### Tables and data grid
 
@@ -54,19 +62,23 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
 - ServerList (server paging, filters and saved views, reply tickets), Pagination and
   a virtual Tree. `Rule.valuesOf` gives a choice field's values for servers that take one
   parameter per field. `Table.progress` (a percentage bar) and `Table.trend` (a sparkline per row). `Table.dateTime` shows an instant in the settings' zone and
-  language, sorts by time and exports ISO 8601. `Rule.setConditionOn` lets a control outside
+  language, sorts by time and exports ISO 8601. `Table.link` is a column of real links to a
+  `Link.Target` that sorts, searches and exports by its text and never fires `onRowClick`. `Rule.setConditionOn` lets a control outside
   the filter bar (a status Select) set its own field's condition and keep the rest.
 - `Klar.DataGrid`: editable cells, range selection by keyboard or mouse drag, Tab and
   Enter inside a range, copy, cut, paste and clear, fill down and right (also by dragging
   the fill handle, which continues series such as 1, 2, 3 and fills down on double click),
   Mod+A, Shift+Space and Mod+Space with the focus kept, edge scrolling while dragging, a visible cue on read-only cells, per-row save
-  states, undo and redo, tap to edit on touch, and virtual scrolling.
+  states, undo and redo, tap to edit on touch, and virtual scrolling. `DataGrid.rejected`
+  shows the problems the server found in cells (`lines.2.debit`) like a rule's problem.
 
 ### Forms
 
 - Form with Form.Spec, Layout, Submission and Check; Field and Validate. One
   submission lifecycle (`Form.submit` and `finish`), stable row keys and server
-  problems mapped by `Spec.serverKey`, and server checks of a value while it is typed. MaskedInput, QuantityInput, TagInput and FileDrop.
+  problems mapped by `Spec.serverKey`, and server checks of a value while it is typed. `Spec.label` gives a field's label in
+  each language (the kind's text stays the key); `Form.rejected` and `finish` place row paths
+  such as `lines.2.debit`. MaskedInput, QuantityInput, TagInput and FileDrop.
 - Remote and RemoteView: data kept across loading, failure and refresh, with every
   state shown in the gallery.
 

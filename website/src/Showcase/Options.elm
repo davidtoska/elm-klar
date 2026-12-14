@@ -1161,10 +1161,12 @@ forComponent component =
             ]
 
         "WorkQueue" ->
-            [ { name = "searchable", type_ = "Flag", description = "Adds a search field for loaded titles and summaries. Off by default.", control = Choice [ "Enabled", "omit" ] }
+            [ { name = "meta", type_ = "(record -> List { text : String, tone : Maybe Tone })", description = "Short facts at the end of every row, the ones the person scans the queue for: an SLA state, a severity, an amount, an age. A fact with a tone is drawn as [`Badge.status`](Klar-Badge#status) (a coloured dot and the text), one without as small gray text with tabular digits, like [`ListItem.meta`](Klar-ListItem#meta).", control = Example }
+            , { name = "onKey", type_ = "List { keys : Shortcut.Keys, label : String, onPress : id -> msg }", description = "Keys of the application on the selected row, each with a short label and the message for the selected record's id: Enter opens, `a` assigns.", control = Example }
+            , { name = "searchable", type_ = "Flag", description = "Adds a search field for loaded titles, summaries and `meta` texts. Off by default.", control = Choice [ "Enabled", "omit" ] }
             , { name = "onLoadMore", type_ = "msg", description = "Adds a load-more button. The application appends or replaces the loaded page.", control = Example }
             , { name = "onRetry", type_ = "msg", description = "Retry for initial failures and failed refreshes. Absent by default.", control = Example }
-            , { name = "settings", type_ = "Settings", description = "Built-in text language and formatting of retained-data timestamps. Defaults to `Settings.default`: English, explicitly UTC.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
+            , { name = "settings", type_ = "Settings", description = "Built-in text language, how the keys of `onKey` are shown and announced (PC or Mac key caps; the keys fire with Ctrl or Cmd either way) and formatting of retained-data timestamps. Defaults to `Settings.default`: English, a PC keyboard, explicitly UTC.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "Modal" ->
@@ -1602,8 +1604,9 @@ forComponent component =
             , { name = "yMin", type_ = "Float", description = "Fixes the lower end of the value axis (the horizontal axis of a horizontal bar chart; the vertical axis of a scatter chart). Values below it are cut off at the edge of the plot. A limit that cannot make an axis, such as a minimum above the maximum, is ignored and the axis follows the data.", control = Number }
             , { name = "yMax", type_ = "Float", description = "Fixes the upper end of the value axis (the horizontal axis of a horizontal bar chart; the vertical axis of a scatter chart). Values above it are cut off at the edge of the plot. A limit that cannot make an axis is ignored and the axis follows the data.", control = Number }
             , { name = "includeZero", type_ = "Flag", description = "Starts the value axis of a line chart at zero (or ends it there, for values below zero). By default the axis of a line chart follows the data, unless the chart has an `area`. The axis of a bar chart always includes zero: a bar is read by its length.", control = Choice [ "Enabled", "omit" ] }
-            , { name = "valueFormat", type_ = "(Float -> String)", description = "How a value is written on the axis, in the tooltips, the value labels and the data table, and in the text of a donut, gauge or meter. Use it for currencies, percentages and other units. When it is set, `unit` is not added.", control = Example }
-            , { name = "unit", type_ = "String", description = "A unit written after the value, separated by a non-breaking space: \"USD\". It is added in the tooltips, the data table, the legend of a donut and the value text of a gauge or meter, but not on the axis. It is ignored when `valueFormat` is set.", control = Text }
+            , { name = "referenceLine", type_ = "Float -> String", description = "A dashed reference line across the plot at a value on the value axis, with a short label beside it: a target, an alert threshold, a budget.", control = Example }
+            , { name = "valueFormat", type_ = "(Float -> String)", description = "How a value is written on the axis, in the tooltips, the value labels, the data table and the `referenceLine`, and in the text of a donut, gauge or meter. Use it for currencies, percentages and other units. When it is set, `unit` is not added.", control = Example }
+            , { name = "unit", type_ = "String", description = "A unit written after the value, separated by a non-breaking space: \"USD\". It is added in the tooltips, the data table, the legend of a donut, the value text of a gauge or meter and the text of a `referenceLine`, but not on the axis. It is ignored when `valueFormat` is set.", control = Text }
             , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text (\"No data to show\", \"Line chart\", \"Loading chart\" and so on) and of the number format (English without it, see [Klar.Locale](Klar-Locale)), and the time zone of the time in \"Old data from 14:05\". Without it the time is written in UTC and ends in \"UTC\".", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             , { name = "tone", type_ = "Tone", description = "Colors the chart by meaning instead of by palette: the first series of a line or bar chart (the other series keep their palette colors), a sparkline, and a gauge or meter that has no `thresholds`. The default is `Primary` (blue).", control = Choice [ "Neutral", "Primary", "Info", "Success", "Warning", "Danger" ] }
             , { name = "onRetry", type_ = "msg", description = "The message sent by the \"Try again\" button of a chart from a `Remote` (`lineRemote` and its sisters) that failed, and by the marker of old data. The button is only shown when the problem is worth retrying (see `Klar.Remote.isRetryable` in [Klar.Remote](Klar-Remote)); a sparkline is too small for a message and has none.", control = Example }
@@ -1799,6 +1802,8 @@ forComponent component =
         "StateMachine" ->
             [ { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text and numbers, English by default.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             , { name = "onTransition", type_ = "(String -> msg)", description = "Receive an enabled event name. The host validates and applies it.", control = Example }
+            , { name = "notAllowed", type_ = "String -> String", description = "Mark the transition with this event name as not allowed right now, with a short reason that is drawn under the button. The button looks disabled and stays focusable (`aria-disabled=\"true\"`, never the `disabled` attribute), the reason is its `aria-describedby`, and pressing it (mouse, Enter or Space) sends no message. Several calls mark several even", control = Example }
+            , { name = "id", type_ = "String", description = "The DOM id of the machine, unique on the page. The reasons of `notAllowed` build their ids from it (`<id>-reason-<n>`, which `aria-describedby` points at). Without it the machine has no id and the reason ids are built from the label of the current state, which is unique unless two machines on one page are in the same state: give each machine its ow", control = Text }
             ]
 
         _ ->
@@ -4856,7 +4861,7 @@ klarCardList config original =
             ]
 
 
-klarWorkQueue : Config -> List (KlarWorkQueue.Attribute msg) -> List (KlarWorkQueue.Attribute msg)
+klarWorkQueue : Config -> List (KlarWorkQueue.Attribute record id msg) -> List (KlarWorkQueue.Attribute record id msg)
 klarWorkQueue config original =
     original
         ++ List.filterMap identity
@@ -6432,6 +6437,7 @@ klarStateMachine config original =
     original
         ++ List.filterMap identity
             [ Config.get config "StateMachine" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarStateMachine.settings)
+            , Config.get config "StateMachine" "id" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarStateMachine.id)
             ]
 
 

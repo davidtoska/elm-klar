@@ -56,7 +56,9 @@ Quick path: `item`, `section`, `withIcon`, `entries`; the state, `init`, `update
 
 **In an application, `Klar.AppShell` holds the state and the messages of the side menu**: you write the
 entries (`item`, `withIcon`, with the [Klar.Ids](Klar.Ids.md) of your page type) and give `AppShell.sideNav ShellMsg [ SideNav.entries menu ] model.shell` to the shell's
-`sidebar`. Do not add a `SideNav.State` of your own beside it. The wiring below is for a side menu
+`sidebar`. Do not add a `SideNav.State` of your own beside it. The entries you give to
+`SideNav.entries` in the view decide the labels (build them from the current language
+on every view); `AppShell.setPage` only uses its copy to open the page's group. The wiring below is for a side menu
 without the shell (a gallery, a drawer of your own).
 
     import Klar.Icon as Icon

@@ -92,6 +92,14 @@ marked `inInputs`: a sequence like `g o` must not take the user away behind an
 open dialog. `Escape` in a popup is the popup's own and never fires a shortcut.
 Everywhere else every shortcut fires.
 
+**Data grid cells**: on an editable cell of a [Klar.DataGrid](Klar-DataGrid),
+typing a letter starts editing the cell, so a plain printable key (a letter, a
+digit, a symbol or the space bar, with Shift at most) pressed there is text, as in
+a field: it fires only a shortcut marked `inInputs`. Ctrl, Alt and Cmd
+combinations, and keys like the arrows, `Enter` and `F2`, fire as everywhere
+else. A read-only cell of a data grid and the cells of a [Klar.Table](Klar-Table)
+are not typing targets.
+
 **Keys that are already taken** never fire a shortcut: a key that a component
 handled (an arrow in a menu, `Escape` that closes a dialog, `Enter` in the
 command palette) prevents its default action, and a shortcut ignores a key press
@@ -566,6 +574,7 @@ type alias KeyInfo =
     , editable : Bool
     , inModal : Bool
     , inPopup : Bool
+    , inGridCell : Bool
     , handled : Bool
     , composing : Bool
     , mac : Bool
@@ -587,6 +596,7 @@ keyInfo =
         |> andMap (Decode.oneOf [ Decode.at [ "target", "isContentEditable" ] Decode.bool, Decode.succeed False ])
         |> andMap (Decode.oneOf [ Decode.field "target" (insideModal 0), Decode.succeed False ])
         |> andMap (Decode.oneOf [ Decode.field "target" (insidePopup 0), Decode.succeed False ])
+        |> andMap (Decode.oneOf [ Decode.field "target" (insideEditableGridCell 0), Decode.succeed False ])
         -- a component inside (a menu, a dialog, the palette) has handled the key
         |> andMap (optional "defaultPrevented" Decode.bool False)
         |> andMap Internal.composing
@@ -652,6 +662,36 @@ insidePopup depth =
                             Decode.fail "keep climbing"
                     )
             , Decode.field "parentElement" (Decode.lazy (\_ -> insidePopup (depth + 1)))
+            , Decode.succeed False
+            ]
+
+
+{-| Is the node inside an editable cell of a [Klar.DataGrid](Klar-DataGrid)
+(the `klar-data-grid__cell` element, which has no `klar-data-grid__cell--read-only`
+class)? A cell of a [Klar.Table](Klar-Table) is not one, and neither is a read-only
+cell of a data grid. Walks up through `parentElement`.
+-}
+insideEditableGridCell : Int -> Decoder Bool
+insideEditableGridCell depth =
+    if depth > 40 then
+        Decode.succeed False
+
+    else
+        Decode.oneOf
+            [ Decode.field "className" Decode.string
+                |> Decode.andThen
+                    (\names ->
+                        let
+                            tokens =
+                                String.words names
+                        in
+                        if List.member "klar-data-grid__cell" tokens then
+                            Decode.succeed (not (List.member "klar-data-grid__cell--read-only" tokens))
+
+                        else
+                            Decode.fail "keep climbing"
+                    )
+            , Decode.field "parentElement" (Decode.lazy (\_ -> insideEditableGridCell (depth + 1)))
             , Decode.succeed False
             ]
 
@@ -736,8 +776,12 @@ decide wrapped (State state) info =
             entries =
                 List.indexedMap Tuple.pair (List.map unwrap wrapped)
 
+            -- On an editable cell of a data grid a plain printable key starts
+            -- editing the cell: it is text, as in a field.
             typing =
-                info.editable || isFormField info.targetTag
+                info.editable
+                    || isFormField info.targetTag
+                    || (info.inGridCell && String.length info.key == 1 && not (info.ctrl || info.meta || info.alt))
 
             text =
                 Notation.typedAsText info

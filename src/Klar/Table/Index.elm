@@ -263,8 +263,22 @@ measure toNumber rows =
 
 ranksOfArray : (row -> Key) -> Array row -> Ranks
 ranksOfArray toKey rows =
-    Array.foldr (\row acc -> collect (toKey row) acc) emptyParts rows
-        |> ranksFromParts
+    let
+        parts =
+            Array.foldr (\row acc -> collect (toKey row) acc)
+                { position = Array.length rows - 1, numbers = [], texts = [], missing = [] }
+                rows
+
+        -- `List.sortBy` is stable: equal keys keep their positions ascending
+        numbers =
+            List.sortBy Tuple.first parts.numbers
+
+        texts =
+            List.sortBy Tuple.first parts.texts
+    in
+    { asc = Array.fromList (positionsOnto (positionsOnto parts.missing texts) numbers)
+    , desc = Array.fromList (runsReversedOnto (runsReversedOnto parts.missing numbers) texts)
+    }
 
 
 type alias Parts =
@@ -275,88 +289,57 @@ type alias Parts =
     }
 
 
-emptyParts : Parts
-emptyParts =
-    { position = 0, numbers = [], texts = [], missing = [] }
-
-
-{-| Folds from the right, so the first row met is the last one: `position` counts
-the rows met, and the row met as number `k` (from 0) is stored as `-1 - k`, which
-`ranksFromParts` turns into its real position `count - 1 - k`.
+{-| Folds from the right, so the rows come last first: `position` is the position of
+the row met now, and each list ends up in the order of the rows.
 -}
 collect : Key -> Parts -> Parts
 collect key parts =
     case key of
         Sorting.Number n ->
-            { parts | position = parts.position + 1, numbers = ( n, -1 - parts.position ) :: parts.numbers }
+            { parts | position = parts.position - 1, numbers = ( n, parts.position ) :: parts.numbers }
 
         Sorting.Text t ->
-            { parts | position = parts.position + 1, texts = ( t, -1 - parts.position ) :: parts.texts }
+            { parts | position = parts.position - 1, texts = ( t, parts.position ) :: parts.texts }
 
         Sorting.Missing ->
-            { parts | position = parts.position + 1, missing = (-1 - parts.position) :: parts.missing }
+            { parts | position = parts.position - 1, missing = parts.position :: parts.missing }
 
 
-{-| Positions were collected as -1 - (steps from the end), so the real position is
-`count - 1 - steps`, that is `count + negative`.
+{-| The positions of a sorted list, in its order, in front of `tail`.
 -}
-ranksFromParts : Parts -> Ranks
-ranksFromParts parts =
-    let
-        count =
-            parts.position
-
-        real position =
-            count + position
-
-        numbers =
-            parts.numbers
-                |> List.map (\( n, p ) -> ( n, real p ))
-                |> List.sortBy Tuple.first
-                |> groupEqual
-
-        texts =
-            parts.texts
-                |> List.map (\( t, p ) -> ( t, real p ))
-                |> List.sortBy Tuple.first
-                |> groupEqual
-
-        missing =
-            List.map real parts.missing
-
-        present =
-            List.map List.reverse (numbers ++ texts)
-    in
-    { asc = Array.fromList (List.concat present ++ missing)
-    , desc = Array.fromList (List.concat (List.reverse present) ++ missing)
-    }
+positionsOnto : List Int -> List ( comparable, Int ) -> List Int
+positionsOnto tail sorted =
+    List.foldr (\( _, position ) acc -> position :: acc) tail sorted
 
 
-{-| Splits a sorted list into runs of equal keys, in order (positions of a run
-in reverse, the caller reverses them).
+{-| The runs of equal keys of an ascending list in the opposite order (the largest
+key first), each run keeping its positions ascending, in front of `tail`. Walking
+the list from the smallest key, every finished run goes in front of the ones before.
 -}
-groupEqual : List ( comparable, Int ) -> List (List Int)
-groupEqual sorted =
+runsReversedOnto : List Int -> List ( comparable, Int ) -> List Int
+runsReversedOnto tail sorted =
     case sorted of
         [] ->
-            []
+            tail
 
         ( key, first ) :: rest ->
-            groupLoop key [ first ] rest []
+            runsLoop key [ first ] rest tail
 
 
-groupLoop : comparable -> List Int -> List ( comparable, Int ) -> List (List Int) -> List (List Int)
-groupLoop key current rest done =
+{-| `current` holds the run of `key` so far, last position first.
+-}
+runsLoop : comparable -> List Int -> List ( comparable, Int ) -> List Int -> List Int
+runsLoop key current rest done =
     case rest of
         [] ->
-            List.reverse (current :: done)
+            List.foldl (::) done current
 
         ( next, position ) :: more ->
             if next == key then
-                groupLoop key (position :: current) more done
+                runsLoop key (position :: current) more done
 
             else
-                groupLoop next [ position ] more (current :: done)
+                runsLoop next [ position ] more (List.foldl (::) done current)
 
 
 

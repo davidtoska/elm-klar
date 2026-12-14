@@ -119,6 +119,31 @@ Every menu needs a `State` and an id of its own. The menu has no built-in text,
 so there is no `locale`: the labels come from your application.
 [Klar.Modal](Klar.Modal.md) describes the rules that all popups share.
 
+**Going to another page.** An item is always an action, also when the action
+is to go somewhere ("Settings", "Profile" in a user menu): give it a message of
+your own that changes the address, and let your `onUrlChange` (or the
+[AppShell](Klar.AppShell.md)'s) show the page, as it does for any other address
+change. One `Go Route` message serves every such item:
+
+    import Browser.Navigation as Nav
+
+    -- view
+    Menu.items [ Menu.item "Settings" (Go Settings), Menu.item "Sign out" SignOut ]
+
+    -- update
+    Go route ->
+        ( model, Nav.pushUrl model.key (routeToHref route) )
+
+Picking the item closes the menu and gives focus back to its button. When that
+button goes away with the page (a row menu), send focus to the new page in the
+same update with [`AppShell.goToContent`](Klar.AppShell.md#gotocontent).
+
+There is no link item: focus stays on the menu while the keys move the
+highlight, so an `<a>` in it would never have focus and the keyboard could not
+use it as a link. Pages that people open in a
+new tab belong in the navigation ([Klar.SideNav](Klar.SideNav.md)) or in the page
+as links.
+
 If an item opens a dialog, give the dialog to
 [`Overlay.host`](Klar.Overlay.md#host) and name the menu's button as the opener
 (`Modal.open (Menu.triggerId model.rowMenu)`): the page behind the dialog is then

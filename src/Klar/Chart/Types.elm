@@ -122,6 +122,15 @@ type alias Config msg =
     , xMax : Maybe Float
     , xValueFormat : Maybe (Float -> String)
     , sizeLabel : Maybe String
+    , reference : Maybe Reference
+    }
+
+
+{-| A reference line across the plot at a value on the value axis (`Chart.referenceLine`).
+-}
+type alias Reference =
+    { value : Float
+    , label : String
     }
 
 

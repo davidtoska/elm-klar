@@ -11,8 +11,8 @@ import Klar.Chart.Config exposing (area, ariaLabel, categories, centerCaption, c
 import Klar.Chart.Data exposing (byCategory, byDate, dashed, noData, segment, segmentSlot, segmentTone, series, seriesMaybe, withSlot, withTone)
 import Klar.Chart.Keys as Keys exposing (Keys)
 import Klar.Chart.Numbers exposing (compact, dropTrailingZeros, firstJust, formatLabel, formatTick, formatValue, isWhole, missingOr, num, pct, percentText, roundTo, sanitize, smartFormat, stepDecimals, tickGutter, trimFraction)
-import Klar.Chart.Texts exposing (summaryLine, texts)
-import Klar.Chart.Types exposing (Attribute(..), Axis, Config, Data(..), LegendItem, PSeries, Piece, Prepared, Segment(..), Series(..), Slice, State(..), Texts)
+import Klar.Chart.Texts exposing (referenceName, referenceSentence, summaryLine, texts)
+import Klar.Chart.Types exposing (Attribute(..), Axis, Config, Data(..), LegendItem, PSeries, Piece, Prepared, Reference, Segment(..), Series(..), Slice, State(..), Texts)
 import Klar.EmptyState as EmptyState
 import Klar.ErrorState as ErrorState
 import Klar.ErrorState.Setup as ErrorStateSetup
@@ -566,10 +566,133 @@ legendIfWanted config shape prepared =
                 ""
     in
     if showLegend config (List.length prepared.series) then
-        legendView config.id shape (List.map (\s -> { label = s.name, cls = s.cls, shape = markOf s, detail = "", dashed = s.dashed, select = Nothing }) prepared.series)
+        legendView config.id
+            shape
+            (List.map (\s -> { label = s.name, cls = s.cls, shape = markOf s, detail = "", dashed = s.dashed, select = Nothing }) prepared.series
+                ++ referenceLegend config (formatValue config)
+            )
 
     else
         Html.text ""
+
+
+{-| The label of the reference line as drawn and in the legend: its own label, or
+its value when it has none.
+-}
+referenceLabel : (Float -> String) -> Reference -> String
+referenceLabel format ref =
+    if ref.label == "" then
+        format ref.value
+
+    else
+        ref.label
+
+
+{-| The legend entry of the reference line: a dashed swatch in the reference color
+(never a series color), named by its label or, without one, "Reference line" and its
+value written by `format` ("Reference line (50 kg)"), so it matches the plot.
+-}
+referenceLegend : Config msg -> (Float -> String) -> List (LegendItem msg)
+referenceLegend config format =
+    case config.reference of
+        Just ref ->
+            [ { label =
+                    if ref.label == "" then
+                        referenceName config.locale ++ " (" ++ format ref.value ++ ")"
+
+                    else
+                        ref.label
+              , cls = "klar-chart__swatch--reference"
+              , shape = ""
+              , detail = ""
+              , dashed = False
+              , select = Nothing
+              }
+            ]
+
+        Nothing ->
+            []
+
+
+{-| The reference line in words, for the trend note before the data table, with the
+value written by `format` (the tooltip format of the axis it is drawn against).
+-}
+referenceTrend : Config msg -> (Float -> String) -> List String
+referenceTrend config format =
+    case config.reference of
+        Just ref ->
+            [ referenceSentence config.locale ref.label (format ref.value) ]
+
+        Nothing ->
+            []
+
+
+{-| The reference line of the plot, `heightPx` high: a dashed line at
+`position ref.value` percent from the top, with its label beside it. The label sits
+at the start (left) end of the line, where the data is oldest, so it never covers the
+newest values; it has no box, only a halo, so the data under it still shows. It goes
+below the line when the line is within 24 pixels of the top of the plot.
+
+`vertical` is the upright line of a horizontal bar chart, at `position ref.value`
+percent from the left. It spans the plot (the line is its `::before`, at `--_at`), so
+its label, at the bottom just above the value axis, is bounded by the plot: on the
+right of the line, or on its left when the line is past the middle (`--flip`).
+
+It is drawn only inside the plot: a value outside a fixed `yMin` or `yMax` has no
+line, only its sentence in the trend note. Hidden from screen readers, which hear
+`referenceTrend`.
+
+-}
+referenceView : Config msg -> (Float -> String) -> Int -> Bool -> (Float -> Float) -> Html msg
+referenceView config format heightPx vertical position =
+    case config.reference of
+        Just ref ->
+            let
+                at =
+                    position ref.value
+
+                flip =
+                    if vertical then
+                        at > 50
+
+                    else
+                        at * toFloat heightPx / 100 < 24
+            in
+            if at < -0.001 || at > 100.001 then
+                Html.text ""
+
+            else
+                Html.div
+                    [ Internal.cls
+                        [ "klar-chart__reference"
+                        , if vertical then
+                            "klar-chart__reference--v"
+
+                          else
+                            ""
+                        , if flip then
+                            "klar-chart__reference--flip"
+
+                          else
+                            ""
+                        ]
+                    , Internal.styleVars
+                        [ ( if vertical then
+                                "--_at"
+
+                            else
+                                "top"
+                          , pct (clamp 0 100 at)
+                          )
+                        ]
+                    , Attr.attribute "aria-hidden" "true"
+                    ]
+                    [ Html.span [ Internal.cls [ "klar-chart__reference-label", "klar-tabular" ] ]
+                        [ Html.text (referenceLabel format ref) ]
+                    ]
+
+        Nothing ->
+            Html.text ""
 
 
 {-| The style that puts a category slot at `x` percent of the plot, `width` percent wide (a time axis).

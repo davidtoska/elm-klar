@@ -42,7 +42,7 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay.Focus as Focus
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
-import Klar.TimeGrid.Core as Core exposing (Config, Event, Model, MonthMsg(..), Msg(..), Placement(..), State(..))
+import Klar.TimeGrid.Core as Core exposing (Config, Event(..), Model, MonthMsg(..), Msg(..), Placement(..), State(..))
 import Klar.TimeGrid.Month as Month
 import Klar.TimeGrid.Span as Span
 import Klar.TimeGrid.View as View exposing (Prepared, Texts)
@@ -95,8 +95,12 @@ view toMsg config (State model) =
         range =
             Span.range model.span model.shown
 
+        -- background ranges are drawn only over hours: a month has neither them nor
+        -- their count ("No events this month" when they are all there is)
         ( settled, freshness ) =
-            Freshness.settle (View.remoteFor config range)
+            View.remoteFor config range
+                |> Remote.map (List.filter (\(Event e) -> not e.extra.background))
+                |> Freshness.settle
 
         prepared =
             case settled of
@@ -499,6 +503,7 @@ eventClasses _ p bar piece =
         Nothing ->
             ""
     , View.flag p.extra.tentative "klar-time-grid__event--tentative"
+    , View.flag p.extra.declined "klar-time-grid__event--declined"
     , View.flag p.extra.cancelled "klar-time-grid__event--cancelled"
     , View.flag p.extra.pending "klar-time-grid__event--pending"
     , View.flag piece.continuesBefore "klar-time-grid__event--continues-before"
@@ -527,6 +532,7 @@ eventLabel frame p =
     , when
     , Maybe.withDefault "" p.extra.detail
     , View.flag p.extra.tentative t.tentative
+    , View.flag p.extra.declined t.declined
     , View.flag p.extra.cancelled t.cancelled
     , View.flag p.extra.pending t.saving
     ]
@@ -660,7 +666,7 @@ viewListItem frame p =
         ]
         [ Html.button
             [ Attr.type_ "button"
-            , Internal.cls [ "klar-time-grid__more-item", View.flag p.extra.cancelled "klar-time-grid__more-item--cancelled" ]
+            , Internal.cls [ "klar-time-grid__more-item", View.flag (p.extra.cancelled || p.extra.declined) "klar-time-grid__more-item--cancelled" ]
             , Attr.attribute "aria-label" (eventLabel frame p)
             , Internal.attrMaybe Events.onClick (View.openMsg frame.config p)
             ]

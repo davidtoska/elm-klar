@@ -60,6 +60,7 @@ configure attributes =
         , xMax = Nothing
         , xValueFormat = Nothing
         , sizeLabel = Nothing
+        , reference = Nothing
         }
         attributes
 
@@ -293,6 +294,33 @@ xValueFormat format =
 sizeLabel : String -> Attribute msg
 sizeLabel text =
     Attribute (\config -> { config | sizeLabel = Just text })
+
+
+{-| A reference line at `value` on the value axis, named `label`. A value that is
+not a finite number leaves the chart without a line.
+-}
+referenceLine : Float -> String -> Attribute msg
+referenceLine value label =
+    Attribute
+        (\config ->
+            { config
+                | reference =
+                    sanitize value
+                        |> Maybe.map (\v -> { value = v, label = String.trim label })
+            }
+        )
+
+
+{-| The values the value axis must reach besides the data: the reference line's.
+-}
+referenceValues : Config msg -> List Float
+referenceValues config =
+    case config.reference of
+        Just ref ->
+            [ ref.value ]
+
+        Nothing ->
+            []
 
 
 heightOf : Config msg -> Int -> Int

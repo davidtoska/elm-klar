@@ -23,6 +23,7 @@ For work on the library itself, read [AGENTS.md](AGENTS.md).
 Do not depend on library internals or copy its implementation.
 For Go/SQLite integration see the [kitchen-sink consumer](apps/kitchen-sink/README.md) and its [findings](apps/kitchen-sink/FINDINGS.md),
 the [HTTP boundary guide](website/HTTP.md) and the [recipes for common screens](website/RECIPES.md).
+Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md](website/STARTER.md) (shell, routes, settings, table, form, overlays).
 
 ## Task to module (each is `Klar.<Name>`)
 

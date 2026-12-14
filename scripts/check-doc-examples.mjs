@@ -454,7 +454,7 @@ void groups;
 // Examples the check cannot judge must not grow unnoticed: a mistake classified as
 // "needs context" passes. Lower this when the count falls; raise it only after reading
 // the new ones (`--list`).
-const CONTEXT_CEILING = 122; // run 20: +8 for recipes 10-11 and the Settings, ServerList, Rule and Date examples that need app types
+const CONTEXT_CEILING = 119; // run 22: -4 (Settings.today, Settings.preferencesDecoder x2 and ServerList.valuesOf examples made self-contained)
 const tooMuchContext = contextAll > CONTEXT_CEILING;
 if (tooMuchContext) {
   console.log(`\n${contextAll} examples need context, more than the ${CONTEXT_CEILING} accepted: read them with --list and fix them, or raise CONTEXT_CEILING in scripts/check-doc-examples.mjs.`);

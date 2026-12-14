@@ -50,8 +50,8 @@ suite =
                 Machine.view [ Machine.onTransition Send, Machine.notAllowed "Finish" "Needs an approver" ] machine
                     |> Query.fromHtml
                     |> Expect.all
-                        [ Query.find [ S.id "klar-state-machine-Ready-reason-0" ] >> Query.has [ S.text "Needs an approver" ]
-                        , Query.find [ S.tag "button" ] >> Query.has [ S.attribute (attr "aria-describedby" "klar-state-machine-Ready-reason-0") ]
+                        [ Query.find [ S.id "state-machine-Ready-reason-0" ] >> Query.has [ S.text "Needs an approver" ]
+                        , Query.find [ S.tag "button" ] >> Query.has [ S.attribute (attr "aria-describedby" "state-machine-Ready-reason-0") ]
                         ]
         , test "the id attribute is the root id and prefixes the reason id" <|
             \_ ->
@@ -86,7 +86,7 @@ suite =
                 in
                 Machine.view [ Machine.onTransition Send, Machine.notAllowed "Finish" "x" ] other
                     |> Query.fromHtml
-                    |> Query.has [ S.id "klar-state-machine-Waiting-reason-0" ]
+                    |> Query.has [ S.id "state-machine-Waiting-reason-0" ]
         , test "an unknown event leaves the button enabled" <|
             \_ ->
                 button [ Machine.onTransition Send, Machine.notAllowed "Unknown" "Never" ]

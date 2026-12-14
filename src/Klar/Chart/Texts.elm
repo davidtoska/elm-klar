@@ -220,6 +220,32 @@ relationSentence loc r =
     pick "Sammenheng" "Relation" ++ ": " ++ word ++ "."
 
 
+{-| The name of a reference line without a label of its own (`Chart.referenceLine`).
+-}
+referenceName : Locale -> String
+referenceName loc =
+    Locale.pick loc { nb = "Referanselinje", en = "Reference line" }
+
+
+{-| The reference line in words, for the trend note: its label (left out when
+empty) and its value, formatted as the tooltips format values.
+
+    "Reference line: SLA 95 %, at 95 %."
+
+-}
+referenceSentence : Locale -> String -> String -> String
+referenceSentence loc label value =
+    let
+        at =
+            Locale.pick loc { nb = "ved", en = "at" }
+    in
+    if label == "" then
+        referenceName loc ++ " " ++ at ++ " " ++ value ++ "."
+
+    else
+        referenceName loc ++ ": " ++ label ++ ", " ++ at ++ " " ++ value ++ "."
+
+
 capitalize : String -> String
 capitalize text =
     case String.uncons text of

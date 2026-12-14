@@ -16,11 +16,11 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Klar.Chart.Axis exposing (axisFor, verticalTicks, xPos, yPos)
 import Klar.Chart.Colors exposing (colorClass, shapeClass)
-import Klar.Chart.Config exposing (configure, heightOf, showLegend)
+import Klar.Chart.Config exposing (configure, heightOf, referenceValues, showLegend)
 import Klar.Chart.Data exposing (drawablePoints)
 import Klar.Chart.Keys as Keys
 import Klar.Chart.Numbers exposing (formatTick, formatValue, num, pct, smartFormat, tickGutter)
-import Klar.Chart.Shared exposing (dataTable, gridLine, header, legendView, plotFrameWithTrend, shell, trendNote, withState, xTick, yLabel)
+import Klar.Chart.Shared exposing (dataTable, gridLine, header, legendView, plotFrameWithTrend, referenceLegend, referenceTrend, referenceView, shell, trendNote, withState, xTick, yLabel)
 import Klar.Chart.Texts exposing (correlation, relationSentence, summaryLine, texts, trendSentence)
 import Klar.Chart.Types exposing (Attribute, Config, Point(..), PointSeries(..))
 import Klar.Internal as Internal
@@ -77,7 +77,7 @@ scatterBody config seriesList =
             axisFor 5 False config.xMin config.xMax xs
 
         yAxis =
-            axisFor (verticalTicks height) config.includeZero config.yMin config.yMax ys
+            axisFor (verticalTicks height) config.includeZero config.yMin config.yMax (ys ++ referenceValues config)
 
         xConfig =
             { config | valueFormat = config.xValueFormat }
@@ -230,6 +230,7 @@ scatterBody config seriesList =
                 (List.map (\tick -> gridLine False "klar-chart__grid" (yPos yAxis tick)) yAxis.ticks
                     ++ List.map (\tick -> gridLine True "klar-chart__grid" (xPos xAxis tick)) xAxis.ticks
                     ++ List.map dot drawn
+                    ++ [ referenceView config (formatValue config) height False (yPos yAxis) ]
                 )
 
         yLabels =
@@ -259,6 +260,7 @@ scatterBody config seriesList =
                             (\i (PointSeries s) ->
                                 { label = s.name, cls = classOf i, shape = shapeOf i, detail = "", dashed = False, select = Nothing }
                             )
+                        |> (\items -> items ++ referenceLegend config (formatValue config))
                     )
 
             else
@@ -287,6 +289,7 @@ scatterBody config seriesList =
                 , rangeOf yName (formatValue config) ys
                 , Maybe.map (relationSentence config.locale) (correlation (List.map2 Tuple.pair xs ys))
                 ]
+                ++ referenceTrend config (formatValue config)
 
         rows =
             drawn

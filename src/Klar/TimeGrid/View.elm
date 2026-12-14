@@ -69,7 +69,7 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.TimeGrid.Core as Core exposing (Config, Event(..), Msg(..), Placement(..), State(..))
 import Klar.TimeGrid.Layout as Layout
 import Klar.TimeGrid.Span as Span
-import Klar.TimeGrid.View.Data as Data exposing (Frame, Off(..), carriedCopy, columnsOf, moreSpots, mostColumns, orderSpots, placeBars, placeTimed, resourceHoursMistakes, spotsOf, unplacedCount, validWorking)
+import Klar.TimeGrid.View.Data as Data exposing (Frame, Off(..), carriedCopy, columnsOf, moreSpots, mostColumns, orderSpots, placeBackdrops, placeBars, placeTimed, resourceHoursMistakes, spotsOf, unplacedCount, validWorking)
 import Klar.TimeGrid.View.Events as Events exposing (allDayLanes, viewEvents, viewLayer)
 import Klar.TimeGrid.View.Grid exposing (viewGrid)
 import Klar.TimeGrid.View.Pointer as Pointer exposing (Hit(..), dragging, pointerHooks)
@@ -164,6 +164,11 @@ view toMsg config (State model) =
         ( settled, freshness ) =
             Freshness.settle (remoteFor config range)
 
+        -- what the status line and the live region say: a period with only background
+        -- ranges has no events
+        stated =
+            Remote.map (List.filter (\(Event e) -> not e.extra.background)) settled
+
         loaded =
             case settled of
                 Remote.Loaded list ->
@@ -182,9 +187,17 @@ view toMsg config (State model) =
                 Nothing ->
                     loaded
 
-        -- The first event of a key wins; a second one is reported, not drawn.
-        ( events, unique ) =
+        -- The first event of a key wins; a second one is reported, not drawn. Background
+        -- ranges share the keys of the events (a key used by both is a duplicate too).
+        ( byKey, allUnique ) =
             uniqueEvents prepared
+
+        -- background ranges are then set apart: drawn behind, never events
+        ( backgrounds, unique ) =
+            List.partition (\p -> p.extra.background) allUnique
+
+        events =
+            Dict.filter (\_ p -> not p.extra.background) byKey
 
         heldKey =
             Maybe.map .key model.grab
@@ -314,6 +327,7 @@ view toMsg config (State model) =
             , skippedRanges = skippedByColumn
             , split = split
             , days = days
+            , backdrops = placeBackdrops zone hours slot columns (config.resources /= []) backgrounds
             }
     in
     Freshness.region (Core.rootId model.id)
@@ -336,7 +350,7 @@ view toMsg config (State model) =
                    )
             )
         ]
-        (spokenText frame settled)
+        (spokenText frame stated)
         (Html.p [ Attr.id (Core.helpId model.id), Internal.cls [ "klar-time-grid__help" ] ]
             [ Html.text
                 (if config.readOnly then
@@ -347,12 +361,12 @@ view toMsg config (State model) =
                 )
             ]
             :: List.map (\w -> Html.p [ Internal.cls [ "klar-time-grid__warning" ] ] [ Html.text w ])
-                (warnings frame (List.length prepared /= Dict.size events) (unplacedCount config.resources unique))
+                (warnings frame (List.length prepared /= Dict.size byKey) (unplacedCount config.resources (unique ++ backgrounds)))
             ++ [ Freshness.wrap
                     { locale = locale, settings = settings, onRetry = config.onRetry, inline = False }
                     [ Internal.cls [ "klar-time-grid__frame" ] ]
                     freshness
-                    [ viewStatus frame settled
+                    [ viewStatus frame stated
                     , Html.div
                         (Attr.id (Core.bodyId model.id)
                             :: Internal.cls [ "klar-time-grid__body" ]
