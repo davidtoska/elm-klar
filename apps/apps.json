@@ -165,7 +165,10 @@
       "lint": [
         "src"
       ],
-      "verify": "verify"
+      "verify": "verify",
+      "browserTests": [
+        "apps/pulse/scripts/browser.test.mjs"
+      ]
     },
     {
       "name": "campus",
