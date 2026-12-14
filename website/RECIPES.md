@@ -682,7 +682,7 @@ changed, the query written into the address, and a guard against `Nav.replaceUrl
 | All the rows in the browser | `Table` in client mode, no server |
 | Rows on a server, a table only (search, sort, pages, bulk actions), no filters of its own, no link to the list | `Table.server` ([Table docs](../ai/modules/README.md)) |
 | Rows on a server and a filter bar, saved views, or the list in the address | `ServerList` |
-| The same, and a Select, Checkbox or tabs outside the table that filter it | `ServerList` with `setRule` (this recipe) |
+| The same, and a Select, Checkbox or tabs outside the table that filter it | `ServerList` with `setRule` and `Rule.setConditionOn` (this recipe) |
 | More rows than anyone pages through | `ServerList.initScrolling`, wired the same way |
 
 If you are about to write a ticket counter or `Table.setPage 1`, you want `ServerList`.
@@ -744,26 +744,33 @@ follow model step =
 
 ### The filter outside the table
 
-A Select or a Checkbox only turns its value into a rule and calls `ServerList.setRule`.
-`setRule` puts the rule into the filter bar's state and goes back to page 1 itself, asks once,
-and the list drops the answer of any earlier request (its ticket is inside the state), so
-there is no `Table.setPage 1` and no ticket counter in your code. A rule that is the one
+The list owns one rule, and the filter bar, a saved view and every control outside the
+table edit that same rule. So a control changes only its own condition and keeps the
+others (the user's filter chips, the other control): `Rule.setConditionOn field condition`
+on `ServerList.rule`, given to `ServerList.setRule`. (`setRule` with a rule of the control's
+own would replace the whole rule: the chips and the "Only mine" condition would go.)
+`setRule` puts the new rule into the filter bar's state and goes back to page 1 itself, asks
+once, and the list drops the answer of any earlier request (its ticket is inside the state),
+so there is no `Table.setPage 1` and no ticket counter in your code. A rule that is the one
 already shown asks for nothing, so setting the same value twice sends no request.
 
-```elm
--- the rule of the controls: the whole filter, rebuilt from both of them
-controlsRule : Maybe String -> Maybe String -> Rule.Rule
-controlsRule status owner =
-    Rule.allOf
-        (List.filterMap identity
-            [ Maybe.map (Rule.is "status") status
-            , Maybe.map (Rule.is "owner") owner
-            ])
+`Rule.setConditionOn` replaces the conditions on that field at the top of the rule (or takes
+them away, given `Nothing`) and keeps the rest, the user's nested groups too. The control
+always narrows: when the rule is not a plain "all of" (a saved view with "any of", a negated
+group), it is kept whole as one part of a new "all of" beside the control's condition. Give it
+a condition on that field (`Rule.is`, `Rule.isAnyOf`, or a group of them), or the next call
+will not find it again.
 
-ownerOf : Bool -> String -> Maybe String
+```elm
+-- the list with one field's condition set (Nothing: taken away), the rest kept
+withCondition : String -> Maybe Rule.Rule -> ServerList.State String Order -> ServerList.Step String Order
+withCondition field condition orders =
+    ServerList.setRule (Rule.setConditionOn field condition (ServerList.rule orders)) orders
+
+ownerOf : Bool -> String -> Maybe Rule.Rule
 ownerOf mineOnly me =
     if mineOnly then
-        Just me
+        Just (Rule.is "owner" me)
 
     else
         Nothing
@@ -778,25 +785,28 @@ StatusMsg inner ->
             { model | status = status }
     in
     if Select.value status /= Select.value model.status then
-        follow next (ServerList.setRule (controlsRule (Select.value status) (ownerOf next.mineOnly model.me)) model.orders)
+        follow next (withCondition "status" (Maybe.map (Rule.is "status") (Select.value status)) model.orders)
             |> Tuple.mapSecond (\more -> Cmd.batch [ Cmd.map StatusMsg cmd, more ])
 
     else
         ( next, Cmd.map StatusMsg cmd )
 
 MineOnlyChanged on ->
-    let
-        next =
-            { model | mineOnly = on }
-    in
-    follow next (ServerList.setRule (controlsRule (Select.value next.status) (ownerOf next.mineOnly model.me)) model.orders)
+    follow { model | mineOnly = on } (withCondition "owner" (ownerOf on model.me) model.orders)
 
 OrdersMsg inner ->
+    -- the user may have removed the status or owner chip in the filter bar: the controls follow
     follow model (ServerList.update inner model.orders)
+        |> Tuple.mapFirst controlsShowing
 
 view shown =
     Html.div []
-        [ Select.view StatusMsg
+        [ ServerList.viewFilterBar OrdersMsg
+            [ FilterBar.fields fields
+            , FilterBar.settings shown.settings
+            ]
+            shown.orders
+        , Select.view StatusMsg
             [ Select.label "Status"
             , Select.options (List.map (\c -> Select.option c.value c.label) statuses)
             , Select.clearable
@@ -898,19 +908,48 @@ UrlChanged url ->
             step =
                 ServerList.fromQueryString (Maybe.withDefault "" url.query) model.orders
         in
-        follow { model | status = statusShowing step.state model.status } step
+        follow model step
+            |> Tuple.mapFirst controlsShowing
 
-statusShowing : ServerList.State String Order -> Select.State String -> Select.State String
-statusShowing orders status =
-    Select.setValue
-        (case Rule.valuesOf fields "status" (ServerList.rule orders) of
-            Just [ one ] ->
-                Just one
+-- the Select and the checkbox show what the list's rule says
+controlsShowing : Model -> Model
+controlsShowing model =
+    let
+        current =
+            ServerList.rule model.orders
+    in
+    { model
+        | status =
+            Select.setValue
+                (case Rule.valuesOf fields "status" current of
+                    Just [ one ] ->
+                        Just one
 
-            _ ->
-                Nothing
-        )
-        status
+                    _ ->
+                        Nothing
+                )
+                model.status
+        , mineOnly = ownedBy model.me current
+    }
+
+-- "owner is me" directly in the top "all of" (owner is a text field: valuesOf does not read it)
+ownedBy : String -> Rule.Rule -> Bool
+ownedBy me current =
+    let
+        isMine node =
+            case node of
+                Rule.ConditionRule condition ->
+                    condition.field == "owner" && condition.operator == Rule.Is && condition.values == [ me ]
+
+                Rule.GroupRule _ ->
+                    False
+    in
+    case current of
+        Rule.GroupRule group ->
+            not group.negated && group.combinator == Rule.All && List.any isMine group.children
+
+        Rule.ConditionRule _ ->
+            isMine current
 ```
 
 In `init`, make the list, give its state to `fromQueryString` with the query of the first URL and
@@ -961,7 +1000,9 @@ storeChange change =
             deleteView key
 
 ViewsLoaded (Ok views) ->
+    -- the default view may set a status: the controls follow
     follow model (ServerList.setViews views model.orders)
+        |> Tuple.mapFirst controlsShowing
 
 -- in view: the saved views and the filter bar sit above the table
 -- ServerList.viewSavedViews OrdersMsg [] model.orders
@@ -970,10 +1011,17 @@ ViewsLoaded (Ok views) ->
 
 Traps:
 
-- **`setRule` replaces the whole rule.** If the filter bar is also shown, the chips the user added
-  are replaced by the controls' rule. Show either the outside controls or the filter bar for the same
-  fields, or rebuild the rule from both: `ServerList.rule model.orders` then add yours with `Rule.allOf`.
-- Build the rule from the controls' values every time (`controlsRule`), not by adding to the old rule.
+- **`setRule` replaces the whole rule**, the chips the user added in the filter bar too. A control
+  outside the table changes only its own field's condition in `ServerList.rule` with
+  `Rule.setConditionOn` and sets the result (`withCondition`).
+- Replace the field's condition, do not add to it: adding "status is packed" beside
+  "status is open" in "all of" matches no row.
+- The control owns its field: choosing or clearing a status also takes away the chips the user
+  added on "status" in the filter bar, whatever their operator ("status is not cancelled" too).
+  Leave a field that the control owns out of the filter bar's `fields` if that would surprise.
+- A chip the user removes in the filter bar, a saved view and Back are changes of the rule: read
+  every control back from `ServerList.rule` after them (`controlsShowing`: the Select and the
+  "Only mine" checkbox), or a checkbox stays checked while the list no longer filters by it.
 - No `Table.setPage 1`, no ticket, no `Table.query` comparison, no `Process.sleep`: they are in the list.
 - Give the columns no filter of their own (`Table.filterText`...): the backend reads `request.rule`
   for filters and `request.query` for search, sort and page only.
