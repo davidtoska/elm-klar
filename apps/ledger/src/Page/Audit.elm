@@ -6,7 +6,10 @@ with a 403, which the table shows as its failure state.
 -}
 
 import Api
-import Copy.Legacy exposing (Key(..))
+import Api.Json
+import Api.Reports
+import Copy
+import Copy.Reports as Reports
 import Html exposing (Html)
 import Klar.Date as Date
 import Klar.DateRangePicker as DateRangePicker
@@ -14,21 +17,21 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
-import Klar.Settings exposing (Settings)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
-import Ui exposing (Effect(..), t)
+import Ui exposing (Effect(..))
 
 
 type alias Model =
-    { list : ServerList.State Int Api.AuditRow
+    { list : ServerList.State Int Api.Reports.AuditRow
     , entity : String
     , range : DateRangePicker.State
     }
 
 
 type Msg
-    = ListMsg (ServerList.Msg Api.AuditRow)
-    | Answer ServerList.Request (Result Api.Failure (ServerList.Answer Api.AuditRow))
+    = ListMsg (ServerList.Msg Api.Reports.AuditRow)
+    | Answer ServerList.Request (Result Api.Failure (ServerList.Answer Api.Reports.AuditRow))
     | EntityChosen String
     | RangeMsg DateRangePicker.Msg
 
@@ -50,7 +53,7 @@ filters model =
     ]
 
 
-follow : Model -> ServerList.Step Int Api.AuditRow -> ( Model, Cmd Msg )
+follow : Model -> ServerList.Step Int Api.Reports.AuditRow -> ( Model, Cmd Msg )
 follow model step =
     let
         next =
@@ -66,7 +69,7 @@ follow model step =
                         , path = Api.listUrlWith "audit" (filters next) request
                         , key = ""
                         , body = Nothing
-                        , decoder = Api.answer Api.auditRowDecoder
+                        , decoder = Api.Json.answer Api.Reports.auditRowDecoder
                         , toMsg = Answer request
                         }
                 )
@@ -136,13 +139,13 @@ plain ( model, cmd ) =
 -- VIEW
 
 
-columns : Settings -> List (Table.Column Api.AuditRow Msg)
+columns : Settings -> List (Table.Column Api.Reports.AuditRow Msg)
 columns settings =
-    [ Table.text (Table.columnId "at") (t settings ColWhen) (\a -> Ui.dateTime settings a.at) [ Table.width 180 ]
-    , Table.text (Table.columnId "user") (t settings ColUser) .userName [ Table.width 160 ]
-    , Table.text (Table.columnId "action") (t settings ColAction) .action [ Table.width 170 ]
+    [ Table.text (Table.columnId "at") (Reports.colWhen (Settings.locale settings)) (\a -> Ui.dateTime settings a.at) [ Table.width 180 ]
+    , Table.text (Table.columnId "user") (Reports.colUser (Settings.locale settings)) .userName [ Table.width 160 ]
+    , Table.text (Table.columnId "action") (Reports.colAction (Settings.locale settings)) .action [ Table.width 170 ]
     , Table.text (Table.columnId "entity")
-        (t settings ColEntity)
+        (Reports.colEntity (Settings.locale settings))
         (\a ->
             a.entity
                 ++ (case a.entityId of
@@ -154,13 +157,13 @@ columns settings =
                    )
         )
         [ Table.width 140 ]
-    , Table.text (Table.columnId "detail") (t settings ColDetail) .detail [ Table.unsortable, Table.minWidth 260 ]
+    , Table.text (Table.columnId "detail") (Reports.colDetail (Settings.locale settings)) .detail [ Table.unsortable, Table.minWidth 260 ]
     ]
 
 
 entityOptions : Settings -> List (SegmentedControl.Option String)
 entityOptions settings =
-    SegmentedControl.option "" (t settings FilterAll)
+    SegmentedControl.option "" (Reports.filterAll (Settings.locale settings))
         :: List.map (\name -> SegmentedControl.option name name) [ "journal", "invoice", "account", "customer", "period", "user" ]
 
 
@@ -168,28 +171,28 @@ view : Settings -> Model -> Html Msg
 view settings model =
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader settings
-            { title = t settings PageAudit, subtitle = t settings AuditIntro, back = Nothing, actions = [], badges = [] }
+            { title = Copy.auditLog (Settings.locale settings), subtitle = Reports.auditIntro (Settings.locale settings), back = Nothing, actions = [], badges = [] }
         , Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignEnd ]
             [ SegmentedControl.view
-                [ SegmentedControl.label (t settings FilterEntity)
+                [ SegmentedControl.label (Reports.filterEntity (Settings.locale settings))
                 , SegmentedControl.id "audit-entity"
                 , SegmentedControl.options (entityOptions settings)
                 , SegmentedControl.selected model.entity
                 , SegmentedControl.onChange EntityChosen
                 ]
             , DateRangePicker.view RangeMsg
-                [ DateRangePicker.label (t settings DateFrom ++ " - " ++ t settings DateTo)
+                [ DateRangePicker.label (Reports.dateFrom (Settings.locale settings) ++ " - " ++ Reports.dateTo (Settings.locale settings))
                 , DateRangePicker.settings settings
                 ]
                 model.range
             ]
         , ServerList.viewTable ListMsg
-            [ Table.ariaLabel (t settings ListLabelAudit)
+            [ Table.ariaLabel (Reports.listLabelAudit (Settings.locale settings))
             , Table.settings settings
             , Table.columns (columns settings)
             , Table.rowId Ids.int .id
             , Table.searchable
-            , Table.searchPlaceholder (t settings SearchPlaceholder)
+            , Table.searchPlaceholder (Reports.searchPlaceholder (Settings.locale settings))
             , Table.pageSizes [ 25, 50, 100 ]
             ]
             model.list

@@ -81,6 +81,16 @@ not yet been driven in a browser (S3 forms, projects and sprints included).
 19. **Not driven in a browser.** The board, dashboard, activity and audit screens compile and pass
     `klar-lint`, and their endpoints have Go tests, but no page has been opened in a browser yet.
 
+20. **Browser harness has no role or label finders yet.** `scripts/lib/browser.mjs` clicks by CSS
+    selector and exact text and `navigate` waits for the exact address, which an app that rewrites
+    the address on start never shows. `scripts/server.mjs` therefore has its own `goto`, `see`, `gone`,
+    `signIn`, `checkPage` and `problems` until `apps/testkit/app.mjs` exists (library/tooling, not Klar).
+21. **S4 (14 Dec): migration 5 on SQLite.** `ADD COLUMN access ... CHECK(...)`, copy, `DROP COLUMN role` and
+    `RENAME COLUMN access TO role` run as written in one transaction; the old column carried a CHECK of its
+    own and was still droppable (`TestMigration5KeepsOldUsers`).
+22. **S4: guests are not yet limited to their own requests.** They hold the guest permissions but read all
+    issues until S6 adds `issueScope`; the demo says so in the README.
+
 ## Checked and fine (by compiling and linting only)
 
 - `Table` in server mode: `Table.server`, `Table.remote`, and `Table.query` compared before

@@ -86,3 +86,18 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 25. **A DELETE without a body still needs `Content-Type: application/json`** under the new write wrapper
     (COMMON 1.8). The client's `Api.send` must send the header for every non-GET write; the sign-out route
     is outside the wrapper and takes no key, so nothing in F1 depends on it.
+
+## Slice F2 (sessions, preferences, languages, flags, clock; run B5, 14 Dec 2026)
+
+26. **No library friction in F2.** `Settings.preferencesDecoder`, `withZone`, `withNow` and `Time.customZone`
+    did what the docs say. The session answer now carries `zone` and `now`, so the client no longer asks the
+    browser for `Time.here` (the `GotZone` message is gone).
+27. **`preferencesDecoder` is read from text, not from the flags value.** `boot.js` hands over the saved text
+    (`encodePreferences` output) as `flags.preferences`; Main decodes it with `Decode.decodeString`. An empty
+    object from the server (a user who never saved) leaves the settings as they are.
+28. **Not done in F2, left for F5:** the client does not send `Accept-Language` yet (`Api.get` and `Api.send`
+    have no locale argument; F5 rewrites `Api` and adds `Context`), so server messages arrive in English until
+    then. The server side is tested (`TestMessagesInNorwegian`).
+29. **An app-owned permission `session` (any signed-in user).** The permission map has 27 named permissions
+    and no way to say "every signed-in user" (preferences, planning rules). Fleet adds the constant
+    `anySignedIn` that the route table accepts and `TestEveryWriteNeedsItsPermission` skips; the 27 stay 27.

@@ -51,7 +51,8 @@ seeded on first start and never reset afterwards. The server flags are:
 | `--host` | `127.0.0.1` | Loopback address only |
 | `--db` | `data/tracker.sqlite` | SQLite file |
 | `--public` | `public` | Compiled Elm assets |
-| `--demo` | off | Seed an empty database and list demo users at `/api/v1/demo-users` |
+| `--demo` | off | Seed an empty database and list demo users at `/api/demo-users` |
+| `--seed-size` | `full` | `small` (300 issues, for browser tests) or `full` (12 000) |
 
 Go is found as in the other apps (`KLAR_GO`, the bundled toolchain or `go` on `PATH`).
 To run the server by hand: `go run ./server --demo --port 0 --db /tmp/tracker.sqlite`.
@@ -59,41 +60,53 @@ To run the server by hand: `go run ./server --demo --port 0 --db /tmp/tracker.sq
 ## Test and verify
 
 ```sh
-npm test         # go test ./server
-npm run verify   # elm make (optimized) and go test
+npm test               # go test ./server
+npm run test:browser   # browser cases C1 and C3 (scripts/browser.test.mjs)
+npm run verify         # elm make (optimized), go test and the browser file
 ```
 
 ## Demo users
 
 Only these users can sign in. They are synthetic; the password hashes are PBKDF2-SHA256.
 
-| Email | Role | Password |
-| --- | --- | --- |
-| ada@northwind.test | admin | `admin-demo-pass` |
-| ivar@northwind.test | admin | `admin-demo-pass` |
-| mia@northwind.test | member | `member-demo-pass` |
-| ola@northwind.test | member | `member-demo-pass` |
-| vera@northwind.test | viewer | `viewer-demo-pass` |
+| Email | Name | Role | Password |
+| --- | --- | --- | --- |
+| ada@northwind.test | Ada Nilsen | admin | `tracker-admin-1` |
+| ivar@northwind.test | Ivar Berg | lead (WEB, API) | `tracker-lead-1` |
+| tora@northwind.test | Tora Lund | lead (MOB) | `tracker-lead-2` |
+| mia@northwind.test | Mia Dahl | member | `tracker-member-1` |
+| ola@northwind.test | Ola Haugen | member | `tracker-member-2` |
+| vera@northwind.test | Vera Moen | viewer | `tracker-viewer-1` |
+| gus@fjordbank.test | Gus Fjeld | guest | `tracker-guest-1` |
+| hanne@nordkraft.test | Hanne Vik | guest | `tracker-guest-2` |
 
-The other 55 seeded users own issues but have no password.
+Liam Aasen (guest, bergenmedia.test) is a seeded reporter without a password. The other 55
+seeded users own issues but have no password. The sign-in page lists the eight people when
+the server runs with `--demo`; the sign-in is a demo facility. Guests are not yet limited to
+their own requests (S6 adds the visibility rules).
 
 ## API in brief
 
-JSON under `/api/v1`, cookie session `tracker_session`. Writes also need the header
-`X-Tracker-Request: 1` and `Idempotency-Key: <unique per write>`. A repeat of the same key and
-body returns the first response (`Idempotent-Replay: true`). Lists answer
-`{items, total, page, pageSize}` and take `page`, `pageSize` (max 200) or `offset` and
-`limit`, `sort`, `dir` and filters. Errors are `{code, message, fields}`.
+JSON under `/api`, cookie session `tracker_session`. Writes need `Idempotency-Key: <unique per
+write>`, a JSON body, and an `Origin` (when sent) that is this server. A repeat of the same key
+and body returns the first response (`Idempotent-Replay: true`). Each route names one of 24
+permissions (`GET /api/session` lists the caller's, and `leadOf`); a lead holds the project
+permissions only in projects they lead. `GET /api/health` answers `{status, app, schema}`; an
+unknown `/api/...` path is a JSON 404. Lists answer `{items, total, page, pageSize}` and take
+`page`, `pageSize` (1 to 200), `sort`, `dir`, `from`, `to`, `q` and the filters of that list; an
+unknown sort key, parameter or filter value is 422 with the name in `fields`. Errors are
+`{code, message, fields}` with camelCase codes (`badCredentials`, `notFound`, `conflict`,
+`idempotencyKeyRequired`, `sprintState` ...).
 
 | Path | Notes |
 | --- | --- |
-| `POST/GET/DELETE /session`, `PUT /preferences` | Sign in and out; preferences are `{locale, mode, density}` as `Settings.encodePreferences` writes them (`theme` is still read as `mode`; density may be `normal`) |
+| `POST/GET/DELETE /session`, `PUT /preferences` | Sign in and out; preferences are one JSON object `{locale, mode, density}` as `Settings.encodePreferences` writes them (the old `theme` field is refused) |
 | `GET /issues` | Filters: `project`, `status`, `type`, `priority`, `assignee` (`me`, `none`), `sprint` (`none`), `label`, `parent`, `open`, `overdue`, `q` |
 | `GET /issues/{id}`, `GET /issue-keys/WEB-12` | Detail with children and workflow |
-| `POST /issues`, `PUT /issues/{id}` (with `version`), `DELETE`, `POST /issues/bulk` | 422 per field, 409 `version_conflict` |
+| `POST /issues`, `PUT /issues/{id}` (with `version`), `DELETE`, `POST /issues/bulk` | 422 per field, 409 `conflict` |
 | `GET/POST /issues/{id}/comments`, `GET /issues/{id}/activity`, `GET /activity` | |
-| `GET/POST/PUT /sprints`, `POST /sprints/{id}/start`, `/close` | Admin writes |
-| `GET/POST/PUT /projects`, `PUT /projects/{id}/workflow`, `/members`, `POST /projects/{id}/labels` | Admin writes |
+| `GET/POST/PUT /sprints`, `POST /sprints/{id}/start`, `/close` | `sprint.manage` (a lead: own projects) |
+| `GET/POST/PUT /projects`, `PUT /projects/{id}/workflow`, `/members`, `POST /projects/{id}/labels` | `project.create` (admin), `project.manage`, `workflow.manage` |
 | `GET/POST/DELETE /saved-views` | Personal or shared filters |
 | `GET /dashboard`, `/board`, `/roadmap`, `/search`, `/audit` (admin) | |
 | `GET /sprints/{id}/burndown` | Points left per day against the ideal line; `remaining` is null after the data clock |

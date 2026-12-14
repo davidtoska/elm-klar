@@ -63,9 +63,9 @@ type testApp struct {
 	url   string
 }
 
-func startApp(t *testing.T, store *Store) *testApp {
+func startApp(t *testing.T, store *Store, demo bool) *testApp {
 	t.Helper()
-	srv := buildServer(store, t.TempDir(), t.TempDir(), true)
+	srv := buildServer(store, t.TempDir(), t.TempDir(), demo)
 	srv.now = func() time.Time { return anchor.Add(10 * time.Hour) }
 	ts := httptest.NewServer(srv)
 	t.Cleanup(func() {
@@ -76,7 +76,10 @@ func startApp(t *testing.T, store *Store) *testApp {
 }
 
 // newServer copies the seeded file into t.TempDir() and serves it.
-func newServer(t *testing.T) *testApp {
+func newServer(t *testing.T) *testApp { return newServerDemo(t, true) }
+
+// newServerDemo is newServer with --demo on or off.
+func newServerDemo(t *testing.T, demo bool) *testApp {
 	t.Helper()
 	data, err := os.ReadFile(templateFile)
 	if err != nil {
@@ -90,7 +93,7 @@ func newServer(t *testing.T) *testApp {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return startApp(t, store)
+	return startApp(t, store, demo)
 }
 
 // newEmptyServer is for the few tests that need no data: migrated, not seeded.
@@ -100,7 +103,7 @@ func newEmptyServer(t *testing.T) *testApp {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return startApp(t, store)
+	return startApp(t, store, true)
 }
 
 type client struct {
@@ -191,20 +194,28 @@ func (a *testApp) as(email, password string) *client {
 	return c
 }
 
-func (a *testApp) dispatcher() *client { return a.as("dispatch@fleet.test", "dispatch-2026") }
-func (a *testApp) manager() *client    { return a.as("manager@fleet.test", "manager-2026") }
-func (a *testApp) driver() *client     { return a.as("driver@fleet.test", "driver-2026") }
+func (a *testApp) dispatcher() *client { return a.as("dana@fleet.test", "fleet-dispatcher-1") }
+func (a *testApp) manager() *client    { return a.as("manager@fleet.test", "fleet-manager-1") }
+func (a *testApp) driver() *client     { return a.as("ola@fleet.test", "fleet-driver-1") }
 
-// withRole adds a user of any role (the demo seed has three roles; F2 seeds all of them).
+// roleLogin is the demo user of each role (plan section 2).
+var roleLogin = map[string][2]string{
+	"admin":      {"admin@fleet.test", "fleet-admin-1"},
+	"manager":    {"manager@fleet.test", "fleet-manager-1"},
+	"dispatcher": {"dana@fleet.test", "fleet-dispatcher-1"},
+	"mechanic":   {"mona@fleet.test", "fleet-mechanic-1"},
+	"driver":     {"ola@fleet.test", "fleet-driver-1"},
+	"viewer":     {"viewer@fleet.test", "fleet-viewer-1"},
+}
+
+// withRole signs in as the demo user of a role.
 func (a *testApp) withRole(role string) *client {
 	a.t.Helper()
-	email := role + "-test@fleet.test"
-	salt := newSalt()
-	if _, err := a.store.db.Exec("INSERT OR IGNORE INTO users(email,name,role,salt,hash,created_at) VALUES(?,?,?,?,?,?)",
-		email, "Test "+role, role, salt, hashPassword("role-pass-1", salt), "2026-12-01T00:00:00Z"); err != nil {
-		a.t.Fatal(err)
+	l, ok := roleLogin[role]
+	if !ok {
+		a.t.Fatalf("no demo user for role %s", role)
 	}
-	return a.as(email, "role-pass-1")
+	return a.as(l[0], l[1])
 }
 
 func (a *testApp) count(table string) int {
@@ -250,7 +261,7 @@ func registerTestRoutes(s *Server) {
 			return nil, err
 		}
 		if in.Fail {
-			return nil, fieldProblem("text", "Text is not accepted.")
+			return nil, fieldProblem("text", "Text is not accepted.", "Teksten godtas ikke.")
 		}
 		c.audit("note.create", "note", 1, "Added a note", map[string]any{"changes": []map[string]any{{"field": "text", "from": nil, "to": in.Text}}})
 		return map[string]any{"text": in.Text}, nil
@@ -275,7 +286,7 @@ func registerTestRoutes(s *Server) {
 	})
 	s.upload("POST /api/_test/file", "pod.upload", 64<<10, func(c *Ctx) (any, error) {
 		if len(c.parts) != 1 {
-			return nil, fieldProblem("file", "Send one file.")
+			return nil, fieldProblem("file", "Send one file.", "Send én fil.")
 		}
 		if _, err := c.db.Exec("INSERT INTO meta(key,value) VALUES(?,?)", fmt.Sprintf("file-%d", time.Now().UnixNano()), c.parts[0].Filename); err != nil {
 			return nil, err

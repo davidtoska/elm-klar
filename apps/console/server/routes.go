@@ -1,0 +1,38 @@
+package main
+
+// route is one row of the route table. kind is read (GET), write (a change: key,
+// transaction, audit) or query (a POST that only reads). scope is platform, tenant,
+// signedIn or open (section 2). A tenant pattern contains {tenant}. noKey exempts a write
+// from the Idempotency-Key (sign-in only); closedOK lets a member reach a closed tenant.
+type route struct {
+	kind       string
+	method     string
+	pattern    string
+	scope      string
+	permission string
+	noKey      bool
+	closedOK   bool
+	handler    handler
+}
+
+// routeTable lists every route of this slice. Later slices add rows at the end of their area.
+func routeTable(demo bool) []route {
+	rows := []route{
+		{kind: "read", method: "GET", pattern: "/api/health", scope: "open", handler: health},
+		{kind: "write", method: "POST", pattern: "/api/session", scope: "open", noKey: true, handler: signIn},
+		{kind: "read", method: "GET", pattern: "/api/session", scope: "signedIn", handler: getSession},
+		{kind: "write", method: "DELETE", pattern: "/api/session", scope: "signedIn", handler: signOut},
+		{kind: "write", method: "PUT", pattern: "/api/preferences", scope: "signedIn", handler: putPreferences},
+		{kind: "read", method: "GET", pattern: "/api/permissions", scope: "signedIn", handler: getPermissions},
+		{kind: "read", method: "GET", pattern: "/api/plans", scope: "signedIn", handler: listPlans},
+		{kind: "read", method: "GET", pattern: "/api/plans/{id}", scope: "signedIn", handler: getPlan},
+		{kind: "read", method: "GET", pattern: "/api/tenants", scope: "platform", permission: "tenant.read", handler: listTenants},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}", scope: "tenant", permission: "org.read", closedOK: true, handler: getTenant},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/members", scope: "tenant", permission: "member.read", handler: listMembers},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/members/{id}", scope: "tenant", permission: "member.read", handler: getMember},
+	}
+	if demo {
+		rows = append(rows, route{kind: "read", method: "GET", pattern: "/api/demo-users", scope: "open", handler: demoUsersList})
+	}
+	return rows
+}

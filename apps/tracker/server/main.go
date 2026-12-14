@@ -20,7 +20,16 @@ func main() {
 	database := flag.String("db", "data/tracker.sqlite", "SQLite file (never reset by startup)")
 	public := flag.String("public", "public", "Compiled Elm assets")
 	demo := flag.Bool("demo", false, "Seed an empty database with the demo company and list the demo users")
+	seedSize := flag.String("seed-size", "full", "Size of the demo company: small or full")
 	flag.Parse()
+	size := fullSeed
+	switch *seedSize {
+	case "full":
+	case "small":
+		size = smallSeed
+	default:
+		log.Fatal("--seed-size is small or full")
+	}
 
 	ip := net.ParseIP(*host)
 	if ip == nil || !ip.IsLoopback() {
@@ -32,7 +41,7 @@ func main() {
 	}
 	defer store.db.Close()
 	if *demo {
-		if err = store.seed(fullSeed); err != nil {
+		if err = store.seed(size); err != nil {
 			log.Fatal(err)
 		}
 	}

@@ -6,17 +6,20 @@ delivery exceptions and on-time performance. It is a Klar consumer built to find
 friction in the library; it is not a product. All data is synthetic.
 
 Stack: Elm client (public Klar modules only), Go `net/http` server, SQLite through
-`modernc.org/sqlite`. Default port 8803; `--addr 127.0.0.1:0` picks a free port (`--host` and `--port` come in F2).
+`modernc.org/sqlite`. Default port 8803; `--port 0` picks a free port; flags `--host`, `--port`, `--db`, `--public`, `--demo`, `--seed-size`, `--simulate`, `--simulate-interval`, `--clock` (F2).
 
 ## Users and roles
 
 | Role | Does | Sees |
 | --- | --- | --- |
+| admin | Everything, plus users and roles | Everything |
 | dispatcher | Creates and edits orders, builds routes, assigns orders, dispatches, resolves exceptions | All operational data, no audit log |
 | driver | Starts own route, records stop results (delivered / failed / damaged), uploads proof of delivery | Only own routes, their stops and orders |
 | manager | Everything a dispatcher does, plus vehicle and depot administration, deletion, dashboard, audit log | Everything |
+| mechanic | Vehicles, maintenance plans, work orders (read-only drivers and shifts) | Fleet data, no orders |
+| viewer | Nothing is changed | Everything operational, read-only |
 
-Demo users are documented in README.md. Passwords are stored as salted PBKDF2-SHA256.
+Demo users are documented in README.md. Passwords are stored as PBKDF2-SHA256 in one text column.
 A session is an HttpOnly cookie; a driver user is tied to one driver record.
 
 ## Screens (state per screen, 14 Dec 2026, after slice F1)
@@ -77,8 +80,12 @@ migration 1's JSON and are rebuilt on the new schema by the slices named here.
 - Validation errors: status 422, flat Problem
   `{"code":"validation","message":...,"fields":{"name":"text"}}`.
 - Orders and vehicles carry a `version`; a stale update answers 409 `conflict` with `current`.
-- Roles: the demo seed still has dispatcher, driver and manager; the six roles of plan
-  section 2 arrive with F2.
+- Roles (F2, 14 Dec 2026): six roles (admin, manager, dispatcher, mechanic, driver, viewer),
+  eight demo users, plus System and one deactivated user. Sessions are the SHA-256 of a random
+  token in a Strict cookie (12 hours); five wrong passwords for one address in a minute give
+  429; a deactivated user's sessions stop at once. Preferences (`locale`, `mode`, `density`)
+  and Fleet's interface text are stored per user; the clock under `--demo` starts at 10:30
+  Europe/Oslo. Server messages are English and Norwegian by `Accept-Language`.
 
 ## Main journeys
 

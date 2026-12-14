@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -76,24 +77,39 @@ func recordFailure(email string) {
 	failures.Unlock()
 }
 
+// Preferences is the one JSON object the client stores per user: the nine tokens of the
+// library's Settings (two locales, three modes, three densities and the object itself).
 type Preferences struct {
 	Locale  string `json:"locale"`
 	Mode    string `json:"mode"`
 	Density string `json:"density"`
 }
 
+var defaultPreferences = Preferences{Locale: "en", Mode: "system", Density: "normal"}
+
 type sessionBody struct {
 	User        *Actor      `json:"user"`
+	Permissions []string    `json:"permissions"`
+	LeadOf      []int64     `json:"leadOf"`
 	Preferences Preferences `json:"preferences"`
+	Demo        bool        `json:"demo"`
 }
 
 func (s *Server) sessionBody(db DB, a *Actor) (sessionBody, error) {
-	p := Preferences{Locale: "en", Mode: "system", Density: "normal"}
-	err := db.QueryRow(`SELECT locale,theme,density FROM preferences WHERE user=?`, a.ID).Scan(&p.Locale, &p.Mode, &p.Density)
+	p := defaultPreferences
+	var stored string
+	err := db.QueryRow(`SELECT json FROM preferences WHERE user=?`, a.ID).Scan(&stored)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return sessionBody{}, err
 	}
-	return sessionBody{User: a, Preferences: p}, nil
+	if err == nil {
+		_ = json.Unmarshal([]byte(stored), &p) // fields the object lacks keep their defaults
+	}
+	lead, err := (&Ctx{}).leadOf(db, a.ID)
+	if err != nil {
+		return sessionBody{}, err
+	}
+	return sessionBody{User: a, Permissions: permissionsOf(a.Role), LeadOf: lead, Preferences: p, Demo: s.demo}, nil
 }
 
 func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
@@ -108,7 +124,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
 	if err != nil {
-		respondError(w, fail(413, "too_large", "The request body is too large."))
+		respondError(w, fail(413, "payloadTooLarge", "The request body is too large."))
 		return
 	}
 	c.body = raw
@@ -129,7 +145,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if tooManyFailures(email) {
-		respondError(w, fail(429, "too_many_attempts", "Too many failed attempts. Wait a minute and try again."))
+		respondError(w, fail(429, "tooManyAttempts", "Too many failed attempts. Wait a minute and try again."))
 		return
 	}
 	var a Actor
@@ -138,7 +154,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	ok := checkPassword(in.Password, salt, stored) // always computed, so timing does not show whether the user exists
 	if err != nil || !ok {
 		recordFailure(email)
-		respondError(w, fail(401, "invalid_credentials", "The email or password is not right."))
+		respondError(w, fail(401, "badCredentials", "The email or password is not right."))
 		return
 	}
 	token := randomToken()
@@ -151,7 +167,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	_, err = tx.Exec(`INSERT INTO sessions(token_hash,user,created_at,expires_at) VALUES(?,?,?,?)`, hashToken(token), a.ID, stamp, time.Now().Add(sessionLifetime).UTC().Format(time.RFC3339))
 	if err == nil {
-		_, err = tx.Exec(`INSERT INTO audit(at,user,method,path,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?,?,?)`, stamp, a.ID, "POST", "/api/v1/session", "sign_in", "user", a.ID, a.Name+" signed in")
+		_, err = tx.Exec(`INSERT INTO audit_log(at,user,user_name,method,path,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?,?,?,?)`, stamp, a.ID, a.Name, "POST", "/api/session", "sign_in", "user", a.ID, a.Name+" signed in")
 	}
 	if err == nil {
 		err = tx.Commit()
@@ -178,7 +194,7 @@ func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
 		a, _ := s.authenticate(r)
 		_, _ = s.store.db.Exec(`DELETE FROM sessions WHERE token_hash=?`, hashToken(cookie.Value))
 		if a != nil {
-			_, _ = s.store.db.Exec(`INSERT INTO audit(at,user,method,path,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?,?,?)`, now(), a.ID, "DELETE", "/api/v1/session", "sign_out", "user", a.ID, a.Name+" signed out")
+			_, _ = s.store.db.Exec(`INSERT INTO audit_log(at,user,user_name,method,path,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?,?,?,?)`, now(), a.ID, a.Name, "DELETE", "/api/session", "sign_out", "user", a.ID, a.Name+" signed out")
 		}
 	}
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, MaxAge: -1})
@@ -191,14 +207,10 @@ func (s *Server) putPreferences(c *Ctx) (int, any, error) {
 	var in struct {
 		Locale  *string `json:"locale"`
 		Mode    *string `json:"mode"`
-		Theme   *string `json:"theme"` // the older name of mode
 		Density *string `json:"density"`
 	}
 	if err := c.decode(&in); err != nil {
 		return 0, nil, err
-	}
-	if in.Mode == nil {
-		in.Mode = in.Theme
 	}
 	cur, err := s.sessionBody(c.db, c.actor)
 	if err != nil {
@@ -220,18 +232,19 @@ func (s *Server) putPreferences(c *Ctx) (int, any, error) {
 	}
 	pick("locale", in.Locale, &p.Locale, "en", "nb")
 	pick("mode", in.Mode, &p.Mode, "light", "dark", "system")
-	pick("density", in.Density, &p.Density, "normal", "comfortable", "compact")
+	pick("density", in.Density, &p.Density, "compact", "normal", "comfortable")
 	if len(fields) > 0 {
 		return 0, nil, invalid(fields)
 	}
-	if _, err = c.db.Exec(`INSERT INTO preferences(user,locale,theme,density) VALUES(?,?,?,?) ON CONFLICT(user) DO UPDATE SET locale=excluded.locale,theme=excluded.theme,density=excluded.density`, c.actor.ID, p.Locale, p.Mode, p.Density); err != nil {
+	raw, _ := json.Marshal(p)
+	if _, err = c.db.Exec(`INSERT INTO preferences(user,json) VALUES(?,?) ON CONFLICT(user) DO UPDATE SET json=excluded.json`, c.actor.ID, string(raw)); err != nil {
 		return 0, nil, err
 	}
 	c.note("update", "preferences", c.actor.ID, "Changed preferences")
 	return 200, p, nil
 }
 
-// demoUsers lists the sign-in personas. It is only registered with --demo.
+// demoUsers lists the sign-in personas (name, email, role; never a password). It is only registered with --demo.
 func (s *Server) demoUsers(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.store.db.Query(`SELECT name,email,role FROM users WHERE password_hash<>'' ORDER BY id`)
 	if err != nil {

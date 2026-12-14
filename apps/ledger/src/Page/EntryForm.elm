@@ -5,7 +5,10 @@ and a rate. The server's 422 answers name `lines.2.debit`; they are put on the r
 -}
 
 import Api
-import Copy.Legacy exposing (Key(..))
+import Api.Accounts
+import Api.Journal
+import Api.Json
+import Copy.Legacy exposing (Key(..), t)
 import Dict
 import Html exposing (Html)
 import Json.Encode as Encode
@@ -30,7 +33,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
 import Route
-import Ui exposing (Effect(..), t)
+import Ui exposing (Effect(..))
 
 
 type alias LineFields =
@@ -103,11 +106,11 @@ type alias Model =
 
 
 type Msg
-    = GotAccounts (Result Api.Failure (List Api.Account))
+    = GotAccounts (Result Api.Failure (List Api.Accounts.Account))
     | ReloadAccounts
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Api.Entry)
+    | Saved Submission.Ticket (Result Api.Failure Api.Journal.Entry)
 
 
 init : String -> Settings -> ( Model, Cmd Msg )
@@ -132,7 +135,7 @@ init seed settings =
 
 loadAccounts : Cmd Msg
 loadAccounts =
-    Ui.get "/api/accounts?postable=true&active=true&pageSize=200&sort=code" (Api.listDecoder Api.accountDecoder) GotAccounts
+    Ui.get "/api/accounts?postable=true&active=true&pageSize=200&sort=code" (Api.Json.listDecoder Api.Accounts.accountDecoder) GotAccounts
 
 
 minor : Maybe Float -> Int
@@ -204,7 +207,7 @@ update settings msg model =
                         , path = "/api/journal"
                         , key = key
                         , body = Just (encode r.values)
-                        , decoder = Api.entryDecoder
+                        , decoder = Api.Journal.entryDecoder
                         , toMsg = Saved r.ticket
                         }
             in

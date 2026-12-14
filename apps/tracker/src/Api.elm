@@ -1,6 +1,7 @@
 module Api exposing
     ( Activity
     , Comment
+    , DemoUser
     , Failure
     , Issue
     , IssueDetail
@@ -15,8 +16,10 @@ module Api exposing
     , User
     , activityPageDecoder
     , andMap
+    , can
     , commentDecoder
     , commentPageDecoder
+    , demoUsersDecoder
     , failureProblem
     , get
     , issueDecoder
@@ -53,7 +56,13 @@ type alias User =
 {-| The preferences stay JSON: Klar.Settings.preferencesDecoder reads them onto the settings.
 -}
 type alias Session =
-    { user : User, preferences : D.Value }
+    { user : User, permissions : List String, leadOf : List Int, demo : Bool, preferences : D.Value }
+
+
+{-| A person the sign-in page offers when the server runs with --demo.
+-}
+type alias DemoUser =
+    { name : String, email : String, role : String }
 
 
 type alias Status =
@@ -154,9 +163,24 @@ userDecoder =
 
 sessionDecoder : Decoder Session
 sessionDecoder =
-    D.map2 Session
+    D.map5 Session
         (D.field "user" userDecoder)
+        (D.field "permissions" (D.list D.string))
+        (D.field "leadOf" (D.list D.int))
+        (D.field "demo" D.bool)
         (D.field "preferences" D.value)
+
+
+demoUsersDecoder : Decoder (List DemoUser)
+demoUsersDecoder =
+    D.field "items" (D.list (D.map3 DemoUser (D.field "name" D.string) (D.field "email" D.string) (D.field "role" D.string)))
+
+
+{-| The server decides; this only hides or disables what the session says is not allowed.
+-}
+can : String -> Session -> Bool
+can permission session =
+    List.member permission session.permissions
 
 
 statusDecoder : Decoder Status
@@ -302,6 +326,13 @@ usersDecoder =
     D.field "items" (D.list userDecoder)
 
 
+{-| The one place that knows where the API lives.
+-}
+basePath : String
+basePath =
+    "/api/"
+
+
 get : String -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
 get path decoder toMsg =
     send { method = "GET", path = path, body = Nothing, key = Nothing } decoder toMsg
@@ -314,15 +345,13 @@ send request decoder toMsg =
     Http.request
         { method = request.method
         , headers =
-            Http.header "X-Tracker-Request" "1"
-                :: (case request.key of
-                        Just key ->
-                            [ Http.header "Idempotency-Key" key ]
+            case request.key of
+                Just key ->
+                    [ Http.header "Idempotency-Key" key ]
 
-                        Nothing ->
-                            []
-                   )
-        , url = "/api/v1/" ++ request.path
+                Nothing ->
+                    []
+        , url = basePath ++ request.path
         , body = Maybe.map Http.jsonBody request.body |> Maybe.withDefault Http.emptyBody
         , expect =
             Http.expectStringResponse toMsg

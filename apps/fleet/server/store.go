@@ -147,6 +147,26 @@ CREATE TABLE planning_rules(
   created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '');
 INSERT INTO planning_rules(id) VALUES(1);
 `},
+	// auth (F2): users and sessions in their final shape. A user keeps its stored hash, now as
+	// the one text column pbkdf2$<rounds>$<salt hex>$<key hex> (migration 1 used 60 000
+	// rounds), and is active. Sessions held the token in clear, so they all end: the new table
+	// stores only the SHA-256 of the token. Children of users are empty here (nothing wrote
+	// them before F2), so the drop is safe with foreign keys on.
+	{4, "auth", `
+DROP TABLE sessions;
+CREATE TABLE users_new(
+  id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, role TEXT NOT NULL,
+  password TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, driver_id INTEGER,
+  version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT '');
+INSERT INTO users_new(id,email,name,role,password,active,driver_id,version,created_at,updated_at)
+  SELECT id,email,name,role,'pbkdf2$60000$'||lower(hex(salt))||'$'||lower(hex(hash)),1,driver_id,1,created_at,created_at FROM users;
+DROP TABLE users;
+ALTER TABLE users_new RENAME TO users;
+CREATE TABLE sessions(
+  token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL, expires_at TEXT NOT NULL);
+CREATE INDEX sessions_user ON sessions(user_id);
+`},
 }
 
 func openStore(path string) (*Store, error) {

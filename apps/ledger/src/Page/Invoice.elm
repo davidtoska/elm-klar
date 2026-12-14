@@ -5,7 +5,8 @@ allows: issue a draft, register a payment, credit an unpaid invoice in full.
 -}
 
 import Api
-import Copy.Legacy exposing (Key(..))
+import Api.Invoices
+import Copy.Legacy exposing (Key(..), statusBadge, t)
 import Dict
 import Html exposing (Html)
 import Json.Encode as Encode
@@ -34,7 +35,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
 import Route
-import Ui exposing (Effect(..), t)
+import Ui exposing (Effect(..))
 
 
 
@@ -97,7 +98,7 @@ creditFields =
 
 type alias Model =
     { id : Int
-    , invoice : Remote Api.Invoice
+    , invoice : Remote Api.Invoices.Invoice
     , lines : Table.State Int
     , payments : Table.State Int
     , pay : Form.State ()
@@ -110,18 +111,18 @@ type alias Model =
 
 
 type Msg
-    = GotInvoice (Result Api.Failure Api.Invoice)
+    = GotInvoice (Result Api.Failure Api.Invoices.Invoice)
     | Reload
     | LinesMsg Table.Msg
     | PaymentsMsg Table.Msg
     | Issue
-    | Issued (Result Api.Failure Api.Invoice)
+    | Issued (Result Api.Failure Api.Invoices.Invoice)
     | PayMsg Form.Msg
     | Pay
-    | Paid Submission.Ticket (Result Api.Failure Api.Invoice)
+    | Paid Submission.Ticket (Result Api.Failure Api.Invoices.Invoice)
     | CreditMsg Form.Msg
     | Credit
-    | Credited Submission.Ticket (Result Api.Failure Api.Invoice)
+    | Credited Submission.Ticket (Result Api.Failure Api.Invoices.Invoice)
     | NoOp
 
 
@@ -146,7 +147,7 @@ init seed settings id =
     )
 
 
-freshPay : Maybe Date.Date -> Maybe Api.Invoice -> Form.State ()
+freshPay : Maybe Date.Date -> Maybe Api.Invoices.Invoice -> Form.State ()
 freshPay today invoice =
     Form.init payForm
         |> (case today of
@@ -181,16 +182,16 @@ freshCredit today =
 
 load : Int -> Cmd Msg
 load id =
-    Ui.get ("/api/invoices/" ++ String.fromInt id) Api.invoiceDecoder GotInvoice
+    Ui.get ("/api/invoices/" ++ String.fromInt id) Api.Invoices.invoiceDecoder GotInvoice
 
 
-post : String -> Api.Keys -> String -> Encode.Value -> (Result Api.Failure Api.Invoice -> Msg) -> ( Cmd Msg, Api.Keys )
+post : String -> Api.Keys -> String -> Encode.Value -> (Result Api.Failure Api.Invoices.Invoice -> Msg) -> ( Cmd Msg, Api.Keys )
 post path keys _ body toMsg =
     let
         ( key, next ) =
             Api.takeKey keys
     in
-    ( Api.request { method = "POST", path = path, key = key, body = Just body, decoder = Api.invoiceDecoder, toMsg = toMsg }
+    ( Api.request { method = "POST", path = path, key = key, body = Just body, decoder = Api.Invoices.invoiceDecoder, toMsg = toMsg }
     , next
     )
 
@@ -308,7 +309,7 @@ update settings msg model =
                                     , ( "amount", Encode.int (round (r.values.amount * 100)) )
                                     ]
                                 )
-                        , decoder = Api.invoiceDecoder
+                        , decoder = Api.Invoices.invoiceDecoder
                         , toMsg = Paid r.ticket
                         }
             in
@@ -376,7 +377,7 @@ update settings msg model =
                                     , ( "reason", Encode.string r.values.reason )
                                     ]
                                 )
-                        , decoder = Api.invoiceDecoder
+                        , decoder = Api.Invoices.invoiceDecoder
                         , toMsg = Credited r.ticket
                         }
             in
@@ -416,7 +417,7 @@ update settings msg model =
 
 {-| After a payment the next one defaults to what is still owed.
 -}
-keepAmountFor : Api.Invoice -> Form.State () -> Form.State ()
+keepAmountFor : Api.Invoices.Invoice -> Form.State () -> Form.State ()
 keepAmountFor invoice state =
     state
         |> Form.set payFields.amount (Just (toFloat (Money.toMinor invoice.row.outstanding) / 100))
@@ -427,7 +428,7 @@ keepAmountFor invoice state =
 -- VIEW
 
 
-lineColumns : Settings -> List (Table.Column ( Int, Api.InvoiceLine ) Msg)
+lineColumns : Settings -> List (Table.Column ( Int, Api.Invoices.InvoiceLine ) Msg)
 lineColumns settings =
     [ Table.text (Table.columnId "description") (t settings ColDescription) (\( _, l ) -> l.description) [ Table.minWidth 240, Table.unsortable ]
     , Table.int (Table.columnId "quantity") (t settings ColQuantity) (\( _, l ) -> l.quantity) [ Table.unsortable ]
@@ -443,7 +444,7 @@ vatText bp =
     String.fromInt (bp // 100) ++ " %"
 
 
-paymentColumns : Settings -> List (Table.Column Api.Payment Msg)
+paymentColumns : Settings -> List (Table.Column Api.Invoices.Payment Msg)
 paymentColumns settings =
     [ Table.text (Table.columnId "date") (t settings ColDate) (\p -> Ui.date settings p.date) [ Table.unsortable ]
     , Table.money (Table.columnId "amount") (t settings ColAmount) .amount [ Table.unsortable, Table.footerSum ]
@@ -495,7 +496,7 @@ view settings permissions model =
             , badges =
                 case invoice of
                     Just i ->
-                        [ Ui.statusBadge settings i.row.kind, Ui.statusBadge settings i.row.status ]
+                        [ statusBadge settings i.row.kind, statusBadge settings i.row.status ]
 
                     Nothing ->
                         []
@@ -571,7 +572,7 @@ viewIssueFailure settings model =
                 (String.join " " (failure.message :: Dict.values failure.fields))
 
 
-details : Settings -> Api.Invoice -> Html Msg
+details : Settings -> Api.Invoices.Invoice -> Html Msg
 details settings i =
     let
         row =
@@ -663,7 +664,7 @@ overdueText settings overdue =
         ""
 
 
-viewPay : Settings -> Api.Invoice -> Model -> Html Msg
+viewPay : Settings -> Api.Invoices.Invoice -> Model -> Html Msg
 viewPay settings invoice model =
     Card.view [ Card.title (t settings RegisterPayment), Card.headingLevel 2, Card.id "invoice-pay" ]
         [ Ui.formFrame settings

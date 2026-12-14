@@ -5,7 +5,10 @@ the 409 of a changed revision.
 -}
 
 import Api
-import Copy.Legacy exposing (Key(..))
+import Api.Accounts
+import Api.Journal
+import Api.Json
+import Copy.Legacy exposing (Key(..), kindName, t)
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar
@@ -34,7 +37,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
 import Route
-import Ui exposing (Effect(..), t)
+import Ui exposing (Effect(..))
 
 
 type Mode
@@ -152,26 +155,26 @@ conflictIds =
 type alias Model =
     { mode : Mode
     , id : Maybe Int
-    , account : Remote Api.Account
-    , recent : Remote ( List Api.EntryRow, Int )
+    , account : Remote Api.Accounts.Account
+    , recent : Remote ( List Api.Journal.EntryRow, Int )
     , parents : Remote (List (Select.Option Int))
     , form : Form.State ()
-    , base : Maybe Api.Account
-    , latest : Remote Api.Account
+    , base : Maybe Api.Accounts.Account
+    , latest : Remote Api.Accounts.Account
     , conflict : ConflictResolver.State
     , keys : Api.Keys
     }
 
 
 type Msg
-    = GotAccount (Result Api.Failure Api.Account)
-    | GotRecent (Result Api.Failure ( List Api.EntryRow, Int ))
-    | GotParents (Result Api.Failure (List Api.Account))
+    = GotAccount (Result Api.Failure Api.Accounts.Account)
+    | GotRecent (Result Api.Failure ( List Api.Journal.EntryRow, Int ))
+    | GotParents (Result Api.Failure (List Api.Accounts.Account))
     | Reload
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Api.Account)
-    | GotLatest (Result Api.Failure Api.Account)
+    | Saved Submission.Ticket (Result Api.Failure Api.Accounts.Account)
+    | GotLatest (Result Api.Failure Api.Accounts.Account)
     | ConflictMsg ConflictResolver.Msg
     | Merged (List ( ConflictField, Maybe String ))
     | ReloadLatest
@@ -210,10 +213,10 @@ init seed mode id =
             Cmd.none
 
           else
-            Ui.get "/api/accounts?postable=false&pageSize=200&sort=code" (Api.listDecoder Api.accountDecoder) GotParents
+            Ui.get "/api/accounts?postable=false&pageSize=200&sort=code" (Api.Json.listDecoder Api.Accounts.accountDecoder) GotParents
         , case ( mode, id ) of
             ( Detail, Just accountId ) ->
-                Ui.get ("/api/journal?pageSize=8&accountId=" ++ String.fromInt accountId) (Api.itemsDecoder Api.entryRowDecoder) GotRecent
+                Ui.get ("/api/journal?pageSize=8&accountId=" ++ String.fromInt accountId) (Api.Json.itemsDecoder Api.Journal.entryRowDecoder) GotRecent
 
             _ ->
                 Cmd.none
@@ -223,10 +226,10 @@ init seed mode id =
 
 loadAccount : Int -> Cmd Msg
 loadAccount id =
-    Ui.get ("/api/accounts/" ++ String.fromInt id) Api.accountDecoder GotAccount
+    Ui.get ("/api/accounts/" ++ String.fromInt id) Api.Accounts.accountDecoder GotAccount
 
 
-toForm : Api.Account -> Form.State ()
+toForm : Api.Accounts.Account -> Form.State ()
 toForm account =
     Form.init form
         |> Form.set fields.code account.code
@@ -352,7 +355,7 @@ update settings msg model =
                                     "/api/accounts"
                         , key = key
                         , body = Just (encode revision r.values)
-                        , decoder = Api.accountDecoder
+                        , decoder = Api.Accounts.accountDecoder
                         , toMsg = Saved r.ticket
                         }
             in
@@ -389,7 +392,7 @@ update settings msg model =
                             [ Cmd.map FormMsg cmd
                             , case model.id of
                                 Just id ->
-                                    Ui.get ("/api/accounts/" ++ String.fromInt id) Api.accountDecoder GotLatest
+                                    Ui.get ("/api/accounts/" ++ String.fromInt id) Api.Accounts.accountDecoder GotLatest
 
                                 Nothing ->
                                     Cmd.none
@@ -411,7 +414,7 @@ update settings msg model =
             case model.id of
                 Just id ->
                     ( { model | latest = Remote.refresh model.latest }
-                    , Ui.get ("/api/accounts/" ++ String.fromInt id) Api.accountDecoder GotLatest
+                    , Ui.get ("/api/accounts/" ++ String.fromInt id) Api.Accounts.accountDecoder GotLatest
                     , NoEffect
                     )
 
@@ -455,7 +458,7 @@ applyChoice ( field, value ) state =
             Form.set fields.kind (value |> Maybe.andThen kindFromKey) state
 
 
-conflictFields : Settings -> Model -> Api.Account -> List (ConflictResolver.Field ConflictField)
+conflictFields : Settings -> Model -> Api.Accounts.Account -> List (ConflictResolver.Field ConflictField)
 conflictFields settings model theirs =
     let
         base =
@@ -523,7 +526,7 @@ viewDetail settings permissions model =
             , badges =
                 case Remote.toMaybe model.account of
                     Just a ->
-                        [ Badge.view [ Badge.tone (Ui.kindTone a.kind), Badge.settings settings ] (Ui.kindName settings a.kind) ]
+                        [ Badge.view [ Badge.tone (Ui.kindTone a.kind), Badge.settings settings ] (kindName settings a.kind) ]
 
                     Nothing ->
                         []
@@ -560,12 +563,12 @@ viewDetail settings permissions model =
         ]
 
 
-accountList : Settings -> Api.Account -> Html Msg
+accountList : Settings -> Api.Accounts.Account -> Html Msg
 accountList settings a =
     DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings settings ]
         [ DescriptionList.text (t settings ColCode) a.code
         , DescriptionList.text (t settings ColName) a.name
-        , DescriptionList.text (t settings ColKind) (Ui.kindName settings a.kind)
+        , DescriptionList.text (t settings ColKind) (kindName settings a.kind)
         , DescriptionList.html (t settings ColParent)
             (case a.parentId of
                 Just parent ->
@@ -671,7 +674,7 @@ viewFormBody settings model cancel =
                     , Form.select bound
                         f.kind
                         (Remote.Loaded
-                            (List.map (\k -> Select.option k (Ui.kindName settings (kindKey k))) kinds)
+                            (List.map (\k -> Select.option k (kindName settings (kindKey k))) kinds)
                         )
                         [ Select.label (t settings ColKind), Select.settings settings ]
                     , Form.select bound

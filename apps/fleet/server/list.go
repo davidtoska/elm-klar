@@ -73,7 +73,7 @@ func (c *Ctx) enumFilter(l *listSpec, param, column string, allowed []string) er
 	values := splitList(c.r.URL.Query().Get(param))
 	for _, v := range values {
 		if !contains(allowed, v) {
-			return fieldProblem(param, "Unknown value "+v+".")
+			return fieldProblem(param, "Unknown value "+v+".", "Ukjent verdi "+v+".")
 		}
 	}
 	l.in(column, values)
@@ -88,7 +88,7 @@ func (c *Ctx) idFilter(l *listSpec, param, column string) error {
 	}
 	n, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || n < 1 {
-		return fieldProblem(param, "Must be a record id.")
+		return fieldProblem(param, "Must be a record id.", "Må være en post-id.")
 	}
 	l.and(column+"=?", n)
 	return nil
@@ -100,13 +100,13 @@ func (c *Ctx) dateRange(l *listSpec, column string) error {
 	v := c.r.URL.Query()
 	if d := v.Get("from"); d != "" {
 		if !isDate(d) {
-			return fieldProblem("from", "Use a date like 2026-12-01.")
+			return fieldProblem("from", "Use a date like 2026-12-01.", "Bruk en dato som 2026-12-01.")
 		}
 		l.and(column+">=?", d)
 	}
 	if d := v.Get("to"); d != "" {
 		if !isDate(d) {
-			return fieldProblem("to", "Use a date like 2026-12-01.")
+			return fieldProblem("to", "Use a date like 2026-12-01.", "Bruk en dato som 2026-12-01.")
 		}
 		l.and(column+"<?", nextDay(d))
 	}
@@ -120,14 +120,14 @@ func (c *Ctx) paged(l *listSpec, scan func(*sql.Rows) (any, error)) (*Page, erro
 	if raw := v.Get("page"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 {
-			return nil, fieldProblem("page", "Page must be 1 or more.")
+			return nil, fieldProblem("page", "Page must be 1 or more.", "Side må være 1 eller mer.")
 		}
 		page = n
 	}
 	if raw := v.Get("pageSize"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 || n > 200 {
-			return nil, fieldProblem("pageSize", "Page size must be between 1 and 200.")
+			return nil, fieldProblem("pageSize", "Page size must be between 1 and 200.", "Sidestørrelsen må være mellom 1 og 200.")
 		}
 		size = n
 	}
@@ -137,7 +137,7 @@ func (c *Ctx) paged(l *listSpec, scan func(*sql.Rows) (any, error)) (*Page, erro
 	}
 	expression, ok := l.sorts[sort]
 	if !ok {
-		return nil, fieldProblem("sort", "Unknown sort key "+sort+".")
+		return nil, fieldProblem("sort", "Unknown sort key "+sort+".", "Ukjent sorteringsnøkkel "+sort+".")
 	}
 	dir := l.defaultDir
 	if dir == "" {
@@ -148,7 +148,7 @@ func (c *Ctx) paged(l *listSpec, scan func(*sql.Rows) (any, error)) (*Page, erro
 	case "asc", "desc":
 		dir = v.Get("dir")
 	default:
-		return nil, fieldProblem("dir", "Direction must be asc or desc.")
+		return nil, fieldProblem("dir", "Direction must be asc or desc.", "Retningen må være asc eller desc.")
 	}
 	dir = strings.ToUpper(dir)
 	clause := ""

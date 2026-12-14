@@ -1,19 +1,15 @@
 module Ui exposing
     ( Effect(..)
     , amount
-    , backLink
     , date
     , dateTime
     , formFrame
     , get
-    , kindName
     , kindTone
     , money
     , pageHeader
     , roleOf
     , settle
-    , statusBadge
-    , t
     , trail
     )
 
@@ -22,10 +18,10 @@ a load. Nothing here knows a screen.
 -}
 
 import Api
-import Copy.Legacy as Legacy exposing (Key(..))
+import Api.Journal
+import Copy
 import Html exposing (Html)
 import Json.Decode exposing (Decoder)
-import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Date as Date
 import Klar.Form as Form
@@ -50,11 +46,6 @@ type Effect
     | Unauthorized
     | GoTo String
     | ReplaceUrl String
-
-
-t : Settings -> Key -> String
-t settings key =
-    Legacy.text (Settings.locale settings) key
 
 
 money : Settings -> Money -> String
@@ -139,32 +130,6 @@ pageHeader _ config =
         )
 
 
-backLink : Settings -> String -> Html msg
-backLink settings href =
-    Link.view [ Link.settings settings ] (Link.internal href) (t settings Back)
-
-
-kindName : Settings -> String -> String
-kindName settings kind =
-    t settings
-        (case kind of
-            "asset" ->
-                KindAsset
-
-            "liability" ->
-                KindLiability
-
-            "equity" ->
-                KindEquity
-
-            "revenue" ->
-                KindRevenue
-
-            _ ->
-                KindExpense
-        )
-
-
 kindTone : String -> Theme.Tone
 kindTone kind =
     case kind of
@@ -184,43 +149,9 @@ kindTone kind =
             Theme.Danger
 
 
-{-| The badge for an entry or an invoice status (and for the invoice kind).
--}
-statusBadge : Settings -> String -> Html msg
-statusBadge settings status =
-    let
-        ( tone, key ) =
-            case status of
-                "posted" ->
-                    ( Theme.Success, StatusPosted )
-
-                "reversed" ->
-                    ( Theme.Warning, StatusReversed )
-
-                "draft" ->
-                    ( Theme.Neutral, StatusDraft )
-
-                "issued" ->
-                    ( Theme.Info, StatusIssued )
-
-                "paid" ->
-                    ( Theme.Success, StatusPaid )
-
-                "credited" ->
-                    ( Theme.Warning, StatusCredited )
-
-                "credit_note" ->
-                    ( Theme.Warning, KindCreditNote )
-
-                _ ->
-                    ( Theme.Neutral, KindInvoice )
-    in
-    Badge.view [ Badge.tone tone, Badge.settings settings ] (t settings key)
-
-
 {-| The audit trail of a record as a timeline.
 -}
-trail : Settings -> String -> List Api.Audit -> Html msg
+trail : Settings -> String -> List Api.Journal.Audit -> Html msg
 trail settings label events =
     Timeline.view [ Timeline.settings settings, Timeline.ariaLabel label, Timeline.compact, Timeline.headingLevel 3 ]
         (List.map
@@ -274,7 +205,7 @@ formFrame settings config =
                     , Layout.spacer
                     , case config.cancel of
                         Just href ->
-                            Button.view [ Button.secondary, Button.href (Link.internal href), Button.settings settings ] (t settings Cancel)
+                            Button.view [ Button.secondary, Button.href (Link.internal href), Button.settings settings ] (Copy.cancel (Settings.locale settings))
 
                         Nothing ->
                             Html.text ""

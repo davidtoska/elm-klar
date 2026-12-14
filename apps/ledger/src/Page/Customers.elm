@@ -4,6 +4,7 @@ module Page.Customers exposing (Model, Msg, enter, init, update, view)
 -}
 
 import Api
+import Api.Customers
 import Context exposing (Context)
 import Copy
 import Copy.Lists as Lists
@@ -19,12 +20,12 @@ import Ui exposing (Effect(..))
 
 
 type alias Model =
-    { list : ServerList.State Int Api.Customer }
+    { list : ServerList.State Int Api.Customers.Customer }
 
 
 type Msg
-    = ListMsg (ServerList.Msg Api.Customer)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Api.Customer))
+    = ListMsg (ServerList.Msg Api.Customers.Customer)
+    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Api.Customers.Customer))
 
 
 {-| Nothing is asked until `enter`: the page is made before sign-in.
@@ -56,7 +57,7 @@ update msg model =
                     ( model, Cmd.none, Unauthorized )
 
 
-follow : Model -> ServerList.Step Int Api.Customer -> ( Model, Cmd Msg, Effect )
+follow : Model -> ServerList.Step Int Api.Customers.Customer -> ( Model, Cmd Msg, Effect )
 follow model step =
     let
         ( state, cmd, effect ) =
@@ -64,7 +65,7 @@ follow model step =
                 { path = "customers"
                 , route = Route.Customers
                 , params = []
-                , decoder = Api.customerDecoder
+                , decoder = Api.Customers.customerDecoder
                 , toList = ListMsg
                 , toAnswer = Answered
                 }
@@ -73,7 +74,7 @@ follow model step =
     ( { model | list = state }, cmd, effect )
 
 
-columns : Settings.Settings -> Locale -> List (Table.Column Api.Customer Msg)
+columns : Settings.Settings -> Locale -> List (Table.Column Api.Customers.Customer Msg)
 columns settings locale =
     [ Table.text (Table.columnId "number") (Lists.number locale) .number [ Table.width 110, Table.cell (\c -> ListKit.link settings (Route.CustomerDetail c.id) c.number) ]
     , Table.text (Table.columnId "name") (Lists.name locale) .name [ Table.minWidth 240 ]

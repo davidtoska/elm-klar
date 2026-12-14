@@ -34,7 +34,7 @@ func invalid(fields map[string]string) error {
 
 func fieldError(field, message string) error { return invalid(map[string]string{field: message}) }
 
-var errNotFound = fail(404, "not_found", "That record does not exist.")
+var errNotFound = fail(404, "notFound", "That record does not exist.")
 
 func respondError(w http.ResponseWriter, err error) {
 	var p *Problem

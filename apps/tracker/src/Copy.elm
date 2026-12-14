@@ -171,7 +171,7 @@ signInHint l =
 
 demoHint : Locale -> String
 demoHint l =
-    pick l "Demo data. Demo users are listed in the README, for example ada@northwind.test." "Demodata. Demobrukere står i README, for eksempel ada@northwind.test."
+    pick l "Demo data. Pick a person, then enter the password from the README (tracker-<role>-<n>)." "Demodata. Velg en person og skriv passordet fra README (tracker-<rolle>-<n>)."
 
 
 attemptsFailed : Locale -> String

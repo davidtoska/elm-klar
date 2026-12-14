@@ -84,9 +84,10 @@ Navigation shows only built screens. Addresses are real paths (`/journal/12`), p
 `Main` (flags, session, shell, dispatch), `Route`, `Context` (settings, user, permissions, key
 seed, `meta`), `Navigation`, `Api` (transport, `Failure`, `toProblem`, list URLs, idempotency keys)
 with `Api.Session`, `Api.Accounts`, `Api.Journal`, `Api.Customers`, `Api.Invoices`, `Api.Reports`
-and `Api.Json`, `Copy` and `Copy.Shell`, `Copy.Lists` (texts as functions, COMMON 1.13),
-`Copy.Legacy` (the old `Key` union, temporary), `Ui`, and `Page.*` one module per screen.
-`Api.elm` still re-exports the types of the five partial pages; it goes with them.
+and `Api.Json`, `Flags`, `Copy` and `Copy.Shell`, `Copy.Lists`, `Copy.Reports` (texts as
+functions, COMMON 1.13), `Copy.Legacy` (the old `Key` union, read only by the five partial pages;
+S12 deletes it), `Ui`, and `Page.*` one module per screen. `Api.elm` is transport only; the pages
+import the types from `Api.<Area>`.
 
 ## 6. HTTP API (summary)
 

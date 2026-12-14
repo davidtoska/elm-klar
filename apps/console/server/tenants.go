@@ -1,0 +1,182 @@
+package main
+
+import (
+	"database/sql"
+	"regexp"
+	"strings"
+	"time"
+)
+
+var (
+	tenantStatuses = []string{"trial", "active", "suspended", "cancelled", "pendingDeletion"}
+	planKeys       = []string{"free", "starter", "growth", "scale", "enterprise"}
+	countryCodes   = []string{"NO", "SE", "DK", "DE", "GB", "US", "NL", "FI"}
+	tagPattern     = regexp.MustCompile(`^[a-z0-9-]{1,30}$`)
+)
+
+const planRankSQL = `CASE t.plan_key WHEN 'free' THEN 0 WHEN 'starter' THEN 1 WHEN 'growth' THEN 2 WHEN 'scale' THEN 3 WHEN 'enterprise' THEN 4 ELSE 5 END`
+
+// tagList turns the stored ",beta,partner," into a list.
+func tagList(stored string) []string {
+	out := []string{}
+	for _, t := range strings.Split(stored, ",") {
+		if t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func nullMoment(v sql.NullString) *int64 {
+	if !v.Valid {
+		return nil
+	}
+	return moment(v.String)
+}
+
+// tenantItem is one row of the tenants list.
+type tenantItem struct {
+	ID             int64    `json:"id"`
+	Slug           string   `json:"slug"`
+	Name           string   `json:"name"`
+	Country        string   `json:"country"`
+	Region         string   `json:"region"`
+	Industry       string   `json:"industry"`
+	Status         string   `json:"status"`
+	PlanKey        string   `json:"planKey"`
+	Currency       string   `json:"currency"`
+	Seats          int      `json:"seats"`
+	MrrNokMinor    int64    `json:"mrrNokMinor"`
+	Tags           []string `json:"tags"`
+	CreatedAt      *int64   `json:"createdAt"`
+	LastActivityAt *int64   `json:"lastActivityAt"`
+	TrialEndsAt    *int64   `json:"trialEndsAt"`
+}
+
+// listTenants: GET /api/tenants (platform, tenant.read).
+func listTenants(c *Ctx) (any, error) {
+	l := newList(`t.id,t.slug,t.name,t.country,t.region,t.industry,t.status,t.plan_key,t.currency,t.seats,t.mrr_nok_minor,t.tags,t.created_at,t.last_activity_at,t.trial_ends_at`,
+		`tenants t`, `t.id`, map[string]string{
+			"name": `t.name COLLATE NOCASE`, "status": `t.status`, "plan": planRankSQL, "seats": `t.seats`,
+			"mrr": `t.mrr_nok_minor`, "created": `t.created_at`, "lastActivity": `t.last_activity_at`,
+		}, "name", "asc")
+	l.like(c.str("q"), "t.name", "t.slug", "t.org_number")
+	c.enumFilter(l, "status", "t.status", tenantStatuses)
+	c.enumFilter(l, "plan", "t.plan_key", planKeys)
+	c.enumFilter(l, "country", "t.country", countryCodes)
+	c.enumFilter(l, "region", "t.region", []string{"eu", "us"})
+	l.in("t.industry", c.values("industry"))
+	for _, tag := range c.values("tag") {
+		if !tagPattern.MatchString(tag) {
+			c.badValue(l, "tag")
+			break
+		}
+		l.and(`t.tags LIKE ?`, "%,"+tag+",%")
+	}
+	c.intFilter(l, "mrrMin", "t.mrr_nok_minor", ">=")
+	c.intFilter(l, "mrrMax", "t.mrr_nok_minor", "<=")
+	c.dateFilter(l, "t.created_at")
+	page, err := c.paged(l, func(rows *sql.Rows) (any, error) {
+		var t tenantItem
+		var tags, created, active string
+		var trial sql.NullString
+		if err := rows.Scan(&t.ID, &t.Slug, &t.Name, &t.Country, &t.Region, &t.Industry, &t.Status, &t.PlanKey, &t.Currency,
+			&t.Seats, &t.MrrNokMinor, &tags, &created, &active, &trial); err != nil {
+			return nil, err
+		}
+		t.Tags, t.CreatedAt, t.LastActivityAt, t.TrialEndsAt = tagList(tags), moment(created), moment(active), nullMoment(trial)
+		return t, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return page, nil
+}
+
+// getTenant: GET /api/tenants/{tenant}. A member of a closed tenant gets only the closure facts.
+func getTenant(c *Ctx) (any, error) {
+	var name, slug, org, vat, country, addr, postal, city, region, industry, status, plan, currency, tags, billing, zone string
+	var theme, support, trial, suspendedAt, cause, closedAt, deleteAfter sql.NullString
+	var reason, by, created, active string
+	var seats, extensions, version int
+	var mrr, credit int64
+	err := c.db.QueryRow(`SELECT name,slug,org_number,vat_id,country,address_line,postal_code,city,region,industry,status,plan_key,currency,seats,mrr_nok_minor,tags,billing_email,timezone,theme,support_access_until,credit_balance_minor,created_at,last_activity_at,trial_ends_at,trial_extensions,suspended_at,suspended_cause,suspended_reason,suspended_by_name,closed_at,delete_after,version FROM tenants WHERE id=?`, c.tenantID).
+		Scan(&name, &slug, &org, &vat, &country, &addr, &postal, &city, &region, &industry, &status, &plan, &currency, &seats, &mrr, &tags, &billing, &zone,
+			&theme, &support, &credit, &created, &active, &trial, &extensions, &suspendedAt, &cause, &reason, &by, &closedAt, &deleteAfter, &version)
+	if err != nil {
+		return nil, err
+	}
+	if c.user.Kind == "member" && c.tenant.closed() {
+		return map[string]any{"id": c.tenantID, "name": name, "status": status, "closedAt": nullMoment(closedAt), "deleteAfter": nullText(deleteAfter)}, nil
+	}
+	var members, activeMembers, pending int
+	if err := c.db.QueryRow(`SELECT COUNT(*), COALESCE(SUM(active),0) FROM users WHERE tenant_id=? AND kind='member'`, c.tenantID).Scan(&members, &activeMembers); err != nil {
+		return nil, err
+	}
+	if err := c.db.QueryRow(`SELECT COUNT(*) FROM invitations WHERE tenant_id=? AND status='pending'`, c.tenantID).Scan(&pending); err != nil {
+		return nil, err
+	}
+	perms := []string{}
+	for _, p := range allTenantPermissions() {
+		if c.tperms[p] {
+			perms = append(perms, p)
+		}
+	}
+	return map[string]any{
+		"id": c.tenantID, "slug": slug, "name": name, "orgNumber": org, "vatId": vat, "country": country,
+		"addressLine": addr, "postalCode": postal, "city": city, "region": region, "industry": industry,
+		"status": status, "planKey": plan, "currency": currency, "seats": seats, "mrrNokMinor": mrr,
+		"tags": tagList(tags), "billingEmail": billing, "timezone": zone, "theme": nullText(theme),
+		"supportAccessUntilAt": nullMoment(support), "creditBalanceMinor": credit,
+		"createdAt": moment(created), "lastActivityAt": moment(active), "trialEndsAt": nullMoment(trial),
+		"trialExtensions": extensions, "suspendedAt": nullMoment(suspendedAt), "suspendedCause": nullText(cause),
+		"suspendedReason": reason, "suspendedByName": by, "closedAt": nullMoment(closedAt), "deleteAfter": nullText(deleteAfter),
+		"version":     version,
+		"counts":      map[string]int{"members": members, "activeMembers": activeMembers, "pendingInvitations": pending},
+		"permissions": perms,
+	}, nil
+}
+
+func nullText(v sql.NullString) any {
+	if !v.Valid {
+		return nil
+	}
+	return v.String
+}
+
+// mrrNokMinor is the monthly recurring revenue of one tenant in NOK minor units: the plan's
+// monthly price plus seats times the seat price, converted with the month's rate (num/den),
+// half away from zero. Only an active tenant counts.
+func mrrNokMinor(status string, monthlyMinor, seatMinor int64, seats int, num, den int64) int64 {
+	if status != "active" || den == 0 {
+		return 0
+	}
+	minor := monthlyMinor + seatMinor*int64(seats)
+	return (minor*num + den/2) / den
+}
+
+// applySubscription rewrites the list copies (plan_key, seats, mrr_nok_minor) of a tenant.
+// Every write that changes a plan, seats, interval or price calls it. Until S19 it reads the
+// tenant's own plan_key and seats and the plan's monthly price.
+func applySubscription(db DB, tenantID int64, now time.Time) error {
+	var status, plan, currency string
+	var seats int
+	if err := db.QueryRow(`SELECT status,plan_key,currency,seats FROM tenants WHERE id=?`, tenantID).Scan(&status, &plan, &currency, &seats); err != nil {
+		return err
+	}
+	var monthly, seat int64
+	err := db.QueryRow(`SELECT pp.monthly_minor, pp.seat_minor FROM plan_prices pp JOIN plans p ON p.id=pp.plan_id
+WHERE p.key=? AND pp.currency=? AND pp.effective_from<=? ORDER BY pp.version DESC LIMIT 1`, plan, currency, now.UTC().Format("2006-01-02")).Scan(&monthly, &seat)
+	if err != nil {
+		return err
+	}
+	num, den := int64(1), int64(1)
+	if currency != "NOK" {
+		err := db.QueryRow(`SELECT nok_num,nok_den FROM fx_rates WHERE currency=? AND month<=? ORDER BY month DESC LIMIT 1`, currency, now.UTC().Format("2006-01")).Scan(&num, &den)
+		if err != nil {
+			return err
+		}
+	}
+	_, err = db.Exec(`UPDATE tenants SET mrr_nok_minor=? WHERE id=?`, mrrNokMinor(status, monthly, seat, seats, num, den), tenantID)
+	return err
+}

@@ -5,7 +5,10 @@ field errors and the 409 of a changed revision.
 -}
 
 import Api
-import Copy.Legacy exposing (Key(..))
+import Api.Customers
+import Api.Invoices
+import Api.Json
+import Copy.Legacy exposing (Key(..), statusBadge, t)
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar
@@ -33,7 +36,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
 import Route
-import Ui exposing (Effect(..), t)
+import Ui exposing (Effect(..))
 
 
 type Mode
@@ -112,25 +115,25 @@ conflictIds =
 type alias Model =
     { mode : Mode
     , id : Maybe Int
-    , customer : Remote Api.Customer
-    , invoices : Remote ( List Api.InvoiceRow, Int )
+    , customer : Remote Api.Customers.Customer
+    , invoices : Remote ( List Api.Invoices.InvoiceRow, Int )
     , form : Form.State ()
-    , base : Maybe Api.Customer
-    , latest : Remote Api.Customer
+    , base : Maybe Api.Customers.Customer
+    , latest : Remote Api.Customers.Customer
     , conflict : ConflictResolver.State
     , keys : Api.Keys
     }
 
 
 type Msg
-    = GotCustomer (Result Api.Failure Api.Customer)
-    | GotInvoices (Result Api.Failure ( List Api.InvoiceRow, Int ))
+    = GotCustomer (Result Api.Failure Api.Customers.Customer)
+    | GotInvoices (Result Api.Failure ( List Api.Invoices.InvoiceRow, Int ))
     | Reload
     | ReloadInvoices
     | FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Failure Api.Customer)
-    | GotLatest (Result Api.Failure Api.Customer)
+    | Saved Submission.Ticket (Result Api.Failure Api.Customers.Customer)
+    | GotLatest (Result Api.Failure Api.Customers.Customer)
     | ConflictMsg ConflictResolver.Msg
     | Merged (List ( ConflictField, Maybe String ))
     | ReloadLatest
@@ -172,15 +175,15 @@ init seed mode id =
 
 loadCustomer : Int -> Cmd Msg
 loadCustomer id =
-    Ui.get ("/api/customers/" ++ String.fromInt id) Api.customerDecoder GotCustomer
+    Ui.get ("/api/customers/" ++ String.fromInt id) Api.Customers.customerDecoder GotCustomer
 
 
 loadInvoices : Int -> Cmd Msg
 loadInvoices id =
-    Ui.get ("/api/invoices?pageSize=50&customerId=" ++ String.fromInt id) (Api.itemsDecoder Api.invoiceRowDecoder) GotInvoices
+    Ui.get ("/api/invoices?pageSize=50&customerId=" ++ String.fromInt id) (Api.Json.itemsDecoder Api.Invoices.invoiceRowDecoder) GotInvoices
 
 
-toForm : Api.Customer -> Form.State ()
+toForm : Api.Customers.Customer -> Form.State ()
 toForm customer =
     Form.init form
         |> Form.set fields.name customer.name
@@ -301,7 +304,7 @@ update settings msg model =
                                     "/api/customers"
                         , key = key
                         , body = Just (encode revision r.values)
-                        , decoder = Api.customerDecoder
+                        , decoder = Api.Customers.customerDecoder
                         , toMsg = Saved r.ticket
                         }
             in
@@ -338,7 +341,7 @@ update settings msg model =
                             [ Cmd.map FormMsg cmd
                             , case model.id of
                                 Just id ->
-                                    Ui.get ("/api/customers/" ++ String.fromInt id) Api.customerDecoder GotLatest
+                                    Ui.get ("/api/customers/" ++ String.fromInt id) Api.Customers.customerDecoder GotLatest
 
                                 Nothing ->
                                     Cmd.none
@@ -360,7 +363,7 @@ update settings msg model =
             case model.id of
                 Just id ->
                     ( { model | latest = Remote.refresh model.latest }
-                    , Ui.get ("/api/customers/" ++ String.fromInt id) Api.customerDecoder GotLatest
+                    , Ui.get ("/api/customers/" ++ String.fromInt id) Api.Customers.customerDecoder GotLatest
                     , NoEffect
                     )
 
@@ -407,7 +410,7 @@ applyChoice ( field, value ) state =
             Form.set fields.currency value state
 
 
-conflictFields : Settings -> Model -> Api.Customer -> List (ConflictResolver.Field ConflictField)
+conflictFields : Settings -> Model -> Api.Customers.Customer -> List (ConflictResolver.Field ConflictField)
 conflictFields settings model theirs =
     let
         one id label mine base their =
@@ -494,13 +497,13 @@ viewDetail settings permissions model =
         ]
 
 
-invoiceItem : Settings -> Api.InvoiceRow -> Html Msg
+invoiceItem : Settings -> Api.Invoices.InvoiceRow -> Html Msg
 invoiceItem settings row =
     ListItem.view
         [ ListItem.href (Route.href (Route.InvoiceDetail row.id))
         , ListItem.secondary (t settings ColDue ++ " " ++ Ui.date settings row.dueDate)
         , ListItem.meta (Ui.money settings row.gross)
-        , ListItem.trailing [ Ui.statusBadge settings row.status ]
+        , ListItem.trailing [ statusBadge settings row.status ]
         ]
         (if String.isEmpty row.number then
             t settings StatusDraft
@@ -510,7 +513,7 @@ invoiceItem settings row =
         )
 
 
-customerList : Settings -> Api.Customer -> Html Msg
+customerList : Settings -> Api.Customers.Customer -> Html Msg
 customerList settings c =
     DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings settings ]
         [ DescriptionList.text (t settings ColNumber) c.number

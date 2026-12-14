@@ -5,7 +5,8 @@ controller) the form that reverses it.
 -}
 
 import Api
-import Copy.Legacy exposing (Key(..))
+import Api.Journal
+import Copy.Legacy exposing (Key(..), statusBadge, t)
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar
@@ -28,7 +29,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
 import Route
-import Ui exposing (Effect(..), t)
+import Ui exposing (Effect(..))
 
 
 type alias Fields =
@@ -58,7 +59,7 @@ fields =
 
 type alias Model =
     { id : Int
-    , entry : Remote Api.Entry
+    , entry : Remote Api.Journal.Entry
     , table : Table.State Int
     , form : Form.State ()
     , keys : Api.Keys
@@ -66,12 +67,12 @@ type alias Model =
 
 
 type Msg
-    = GotEntry (Result Api.Failure Api.Entry)
+    = GotEntry (Result Api.Failure Api.Journal.Entry)
     | Reload
     | TableMsg Table.Msg
     | FormMsg Form.Msg
     | Reverse
-    | Reversed Submission.Ticket (Result Api.Failure Api.Entry)
+    | Reversed Submission.Ticket (Result Api.Failure Api.Journal.Entry)
     | NoOp
 
 
@@ -98,7 +99,7 @@ init seed settings id =
 
 load : Int -> Cmd Msg
 load id =
-    Ui.get ("/api/journal/" ++ String.fromInt id) Api.entryDecoder GotEntry
+    Ui.get ("/api/journal/" ++ String.fromInt id) Api.Journal.entryDecoder GotEntry
 
 
 update : Settings -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -154,7 +155,7 @@ update settings msg model =
                                     , ( "reason", Encode.string r.values.reason )
                                     ]
                                 )
-                        , decoder = Api.entryDecoder
+                        , decoder = Api.Journal.entryDecoder
                         , toMsg = Reversed r.ticket
                         }
             in
@@ -196,7 +197,7 @@ update settings msg model =
 -- VIEW
 
 
-lineColumns : Settings -> List (Table.Column Api.EntryLine Msg)
+lineColumns : Settings -> List (Table.Column Api.Journal.EntryLine Msg)
 lineColumns settings =
     [ Table.text (Table.columnId "account") (t settings ColAccount) (\l -> l.accountCode ++ " " ++ l.accountName) [ Table.minWidth 240, Table.unsortable, Table.cell (accountLink settings) ]
     , Table.text (Table.columnId "memo") (t settings ColMemo) .memo [ Table.minWidth 200, Table.unsortable ]
@@ -205,7 +206,7 @@ lineColumns settings =
     ]
 
 
-accountLink : Settings -> Api.EntryLine -> Html Msg
+accountLink : Settings -> Api.Journal.EntryLine -> Html Msg
 accountLink settings l =
     Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.AccountDetail l.accountId))) (l.accountCode ++ " " ++ l.accountName)
 
@@ -225,7 +226,7 @@ view settings permissions model =
             , badges =
                 case entry of
                     Just e ->
-                        [ Ui.statusBadge settings e.status ]
+                        [ statusBadge settings e.status ]
 
                     Nothing ->
                         []
@@ -264,7 +265,7 @@ view settings permissions model =
         ]
 
 
-details : Settings -> Api.Entry -> Html Msg
+details : Settings -> Api.Journal.Entry -> Html Msg
 details settings e =
     let
         entryLink id number =

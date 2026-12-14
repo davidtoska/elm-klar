@@ -5,6 +5,7 @@ fills the email. It is drawn without the shell and has no `Context`: nobody is s
 -}
 
 import Api
+import Api.Session
 import Copy
 import Copy.Shell as Shell
 import Dict
@@ -37,7 +38,7 @@ type Msg
     | PasswordMsg PasswordInput.Msg
     | Submit
     | PickDemoUser String
-    | Got (Result Api.Failure Api.Session)
+    | Got (Result Api.Failure Api.Session.Session)
     | Ignored
 
 
@@ -48,7 +49,7 @@ init =
 
 {-| The seed names the page's Idempotency-Keys. A signed-in session comes out as the third part.
 -}
-update : String -> Msg -> Model -> ( Model, Cmd Msg, Maybe Api.Session )
+update : String -> Msg -> Model -> ( Model, Cmd Msg, Maybe Api.Session.Session )
 update seed msg model =
     case msg of
         EmailChanged email ->
@@ -81,7 +82,7 @@ update seed msg model =
                                 , ( "password", Encode.string (PasswordInput.value model.password) )
                                 ]
                             )
-                    , decoder = Api.sessionDecoder
+                    , decoder = Api.Session.sessionDecoder
                     , toMsg = Got
                     }
                 , Nothing

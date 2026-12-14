@@ -50,6 +50,9 @@ func (s *Server) putWorkflow(c *Ctx) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
+	if err = c.requireProject("workflow.manage", id); err != nil {
+		return 0, nil, err
+	}
 	var in struct {
 		Statuses []struct {
 			Key      string `json:"key"`

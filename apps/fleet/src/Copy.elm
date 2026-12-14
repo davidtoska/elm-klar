@@ -875,5 +875,14 @@ role locale value =
         "manager" ->
             Locale.pick locale { nb = "Leder", en = "Manager" }
 
+        "admin" ->
+            Locale.pick locale { nb = "Administrator", en = "Administrator" }
+
+        "mechanic" ->
+            Locale.pick locale { nb = "Mekaniker", en = "Mechanic" }
+
+        "viewer" ->
+            Locale.pick locale { nb = "Leser", en = "Viewer" }
+
         other ->
             other

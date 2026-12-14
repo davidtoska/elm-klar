@@ -6,7 +6,10 @@ the screen only hides what the signed-in user may not do, and shows the server's
 -}
 
 import Api
-import Copy.Legacy exposing (Key(..))
+import Api.Json
+import Api.Reports
+import Copy
+import Copy.Reports as Reports
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar
@@ -18,12 +21,12 @@ import Klar.Layout as Layout
 import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.SegmentedControl as SegmentedControl
-import Klar.Settings exposing (Settings)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
-import Ui exposing (Effect(..), t)
+import Ui exposing (Effect(..))
 
 
 type Action
@@ -33,11 +36,11 @@ type Action
 
 
 type alias Model =
-    { periods : Remote (List Api.Period)
+    { periods : Remote (List Api.Reports.Period)
     , table : Table.State Int
     , status : String
     , dialog : ConfirmDialog.State
-    , pending : Maybe ( Action, Api.Period )
+    , pending : Maybe ( Action, Api.Reports.Period )
     , text : String
     , fieldError : Maybe String
     , keys : Api.Keys
@@ -45,16 +48,16 @@ type alias Model =
 
 
 type Msg
-    = GotPeriods (Result Api.Failure ( List Api.Period, Int ))
+    = GotPeriods (Result Api.Failure ( List Api.Reports.Period, Int ))
     | Reload
     | StatusChosen String
     | TableMsg Table.Msg
-    | Ask Action Api.Period
+    | Ask Action Api.Reports.Period
     | TextChanged String
     | Confirm
     | CancelDialog
     | DialogMsg ConfirmDialog.Msg
-    | Done (Result Api.Failure Api.Period)
+    | Done (Result Api.Failure Api.Reports.Period)
     | NoOp
 
 
@@ -84,7 +87,7 @@ load status =
                     "&status=" ++ status
                )
         )
-        (Api.itemsDecoder Api.periodDecoder)
+        (Api.Json.itemsDecoder Api.Reports.periodDecoder)
         GotPeriods
 
 
@@ -177,7 +180,7 @@ update msg model =
                         , path = "/api/periods/" ++ String.fromInt period.id ++ "/" ++ actionPath action
                         , key = key
                         , body = Just body
-                        , decoder = Api.periodDecoder
+                        , decoder = Api.Reports.periodDecoder
                         , toMsg = Done
                         }
                     , NoEffect
@@ -236,10 +239,10 @@ closeDialog model =
 
 statusOptions : Settings -> List (SegmentedControl.Option String)
 statusOptions settings =
-    [ SegmentedControl.option "" (t settings FilterAll)
-    , SegmentedControl.option "open" (t settings PeriodOpen)
-    , SegmentedControl.option "closing" (t settings PeriodClosing)
-    , SegmentedControl.option "closed" (t settings PeriodClosed)
+    [ SegmentedControl.option "" (Reports.filterAll (Settings.locale settings))
+    , SegmentedControl.option "open" (Reports.periodOpen (Settings.locale settings))
+    , SegmentedControl.option "closing" (Reports.periodClosing (Settings.locale settings))
+    , SegmentedControl.option "closed" (Reports.periodClosed (Settings.locale settings))
     ]
 
 
@@ -247,29 +250,29 @@ statusName : Settings -> String -> ( Theme.Tone, String )
 statusName settings status =
     case status of
         "open" ->
-            ( Theme.Success, t settings PeriodOpen )
+            ( Theme.Success, Reports.periodOpen (Settings.locale settings) )
 
         "closing" ->
-            ( Theme.Warning, t settings PeriodClosing )
+            ( Theme.Warning, Reports.periodClosing (Settings.locale settings) )
 
         _ ->
-            ( Theme.Neutral, t settings PeriodClosed )
+            ( Theme.Neutral, Reports.periodClosed (Settings.locale settings) )
 
 
-columns : Settings -> List String -> String -> List (Table.Column Api.Period Msg)
+columns : Settings -> List String -> String -> List (Table.Column Api.Reports.Period Msg)
 columns settings permissions me =
-    [ Table.text (Table.columnId "label") (t settings ColPeriod) .label [ Table.width 110 ]
-    , Table.badge (Table.columnId "status") (t settings ColStatus) (\p -> statusName settings p.status) []
-    , Table.int (Table.columnId "entries") (t settings ColEntries) .entries [ Table.alignRight, Table.width 90 ]
-    , Table.int (Table.columnId "drafts") (t settings ColDrafts) .drafts [ Table.alignRight, Table.width 90 ]
-    , Table.text (Table.columnId "requestedBy") (t settings ColRequestedBy) .requestedBy [ Table.unsortable ]
-    , Table.text (Table.columnId "closedBy") (t settings ColClosedBy) .closedBy [ Table.unsortable ]
-    , Table.text (Table.columnId "note") (t settings ColNote) .note [ Table.unsortable, Table.minWidth 160 ]
-    , Table.text (Table.columnId "actions") (t settings ColActions) (\_ -> "") [ Table.unsortable, Table.minWidth 220, Table.cell (actions settings permissions me) ]
+    [ Table.text (Table.columnId "label") (Reports.colPeriod (Settings.locale settings)) .label [ Table.width 110 ]
+    , Table.badge (Table.columnId "status") (Reports.colStatus (Settings.locale settings)) (\p -> statusName settings p.status) []
+    , Table.int (Table.columnId "entries") (Reports.colEntries (Settings.locale settings)) .entries [ Table.alignRight, Table.width 90 ]
+    , Table.int (Table.columnId "drafts") (Reports.colDrafts (Settings.locale settings)) .drafts [ Table.alignRight, Table.width 90 ]
+    , Table.text (Table.columnId "requestedBy") (Reports.colRequestedBy (Settings.locale settings)) .requestedBy [ Table.unsortable ]
+    , Table.text (Table.columnId "closedBy") (Reports.colClosedBy (Settings.locale settings)) .closedBy [ Table.unsortable ]
+    , Table.text (Table.columnId "note") (Reports.colNote (Settings.locale settings)) .note [ Table.unsortable, Table.minWidth 160 ]
+    , Table.text (Table.columnId "actions") (Reports.colActions (Settings.locale settings)) (\_ -> "") [ Table.unsortable, Table.minWidth 220, Table.cell (actions settings permissions me) ]
     ]
 
 
-actions : Settings -> List String -> String -> Api.Period -> Html Msg
+actions : Settings -> List String -> String -> Api.Reports.Period -> Html Msg
 actions settings permissions me p =
     let
         button action label tone =
@@ -285,7 +288,7 @@ actions settings permissions me p =
     case p.status of
         "open" ->
             if Ui.roleOf permissions "post" then
-                button DoRequest (t settings RequestClose) Button.secondary
+                button DoRequest (Reports.requestClose (Settings.locale settings)) Button.secondary
 
             else
                 Html.text ""
@@ -294,11 +297,11 @@ actions settings permissions me p =
             if Ui.roleOf permissions "approve" then
                 Layout.row [ Layout.gap 2, Layout.wrap ]
                     [ if p.requestedBy == me then
-                        Text.caption (t settings OwnRequestHint)
+                        Text.caption (Reports.ownRequestHint (Settings.locale settings))
 
                       else
-                        button DoApprove (t settings ApproveClose) Button.primary
-                    , button DoReject (t settings RejectClose) Button.secondary
+                        button DoApprove (Reports.approveClose (Settings.locale settings)) Button.primary
+                    , button DoReject (Reports.rejectClose (Settings.locale settings)) Button.secondary
                     ]
 
             else
@@ -312,17 +315,17 @@ view : Settings -> List String -> String -> Model -> Html Msg
 view settings permissions me model =
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader settings
-            { title = t settings PagePeriods, subtitle = t settings PeriodsIntro, back = Nothing, actions = [], badges = [] }
+            { title = Copy.periods (Settings.locale settings), subtitle = Reports.periodsIntro (Settings.locale settings), back = Nothing, actions = [], badges = [] }
         , SegmentedControl.view
-            [ SegmentedControl.label (t settings FilterStatus)
+            [ SegmentedControl.label (Reports.filterStatus (Settings.locale settings))
             , SegmentedControl.id "periods-status"
             , SegmentedControl.options (statusOptions settings)
             , SegmentedControl.selected model.status
             , SegmentedControl.onChange StatusChosen
             ]
-        , Card.view [ Card.title (t settings ListLabelPeriods), Card.headingLevel 2, Card.id "periods-body" ]
+        , Card.view [ Card.title (Reports.listLabelPeriods (Settings.locale settings)), Card.headingLevel 2, Card.id "periods-body" ]
             [ Table.view TableMsg
-                [ Table.ariaLabel (t settings ListLabelPeriods)
+                [ Table.ariaLabel (Reports.listLabelPeriods (Settings.locale settings))
                 , Table.settings settings
                 , Table.columns (columns settings permissions me)
                 , Table.rowId Ids.int .id
@@ -340,13 +343,13 @@ overlays settings model =
         copy =
             case Maybe.map Tuple.first model.pending of
                 Just DoApprove ->
-                    { title = t settings DialogApproveTitle, text = t settings DialogApproveText, confirm = t settings ApproveClose, tone = Theme.Warning }
+                    { title = Reports.dialogApproveTitle (Settings.locale settings), text = Reports.dialogApproveText (Settings.locale settings), confirm = Reports.approveClose (Settings.locale settings), tone = Theme.Warning }
 
                 Just DoReject ->
-                    { title = t settings DialogRejectTitle, text = t settings DialogRejectText, confirm = t settings RejectClose, tone = Theme.Danger }
+                    { title = Reports.dialogRejectTitle (Settings.locale settings), text = Reports.dialogRejectText (Settings.locale settings), confirm = Reports.rejectClose (Settings.locale settings), tone = Theme.Danger }
 
                 _ ->
-                    { title = t settings DialogRequestTitle, text = t settings DialogRequestText, confirm = t settings RequestClose, tone = Theme.Info }
+                    { title = Reports.dialogRequestTitle (Settings.locale settings), text = Reports.dialogRequestText (Settings.locale settings), confirm = Reports.requestClose (Settings.locale settings), tone = Theme.Info }
 
         label =
             model.pending
@@ -361,7 +364,7 @@ overlays settings model =
                 Just DoReject ->
                     [ TextInput.view
                         [ TextInput.id "period-reason"
-                        , TextInput.label (t settings ReasonLabel)
+                        , TextInput.label (Reports.reasonLabel (Settings.locale settings))
                         , TextInput.required
                         , TextInput.value model.text
                         , TextInput.onInput TextChanged
@@ -373,7 +376,7 @@ overlays settings model =
                 _ ->
                     [ TextInput.view
                         [ TextInput.id "period-note"
-                        , TextInput.label (t settings NoteOptional)
+                        , TextInput.label (Reports.noteOptional (Settings.locale settings))
                         , TextInput.value model.text
                         , TextInput.onInput TextChanged
                         , TextInput.settings settings
@@ -385,7 +388,7 @@ overlays settings model =
         , ConfirmDialog.message (label ++ ": " ++ copy.text)
         , ConfirmDialog.body askText
         , ConfirmDialog.confirmLabel copy.confirm
-        , ConfirmDialog.cancelLabel (t settings Cancel)
+        , ConfirmDialog.cancelLabel (Copy.cancel (Settings.locale settings))
         , ConfirmDialog.onConfirm Confirm
         , ConfirmDialog.onCancel CancelDialog
         , ConfirmDialog.settings settings

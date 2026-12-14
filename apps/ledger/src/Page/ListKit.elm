@@ -5,6 +5,7 @@ query into the address (`/journal?sort=-date&page=2`), and the page frame.
 -}
 
 import Api
+import Api.Json
 import Context exposing (Context)
 import Html exposing (Html)
 import Json.Decode exposing (Decoder)
@@ -42,7 +43,7 @@ follow config step =
                         , path = Api.listUrlWith config.path config.params request
                         , key = ""
                         , body = Nothing
-                        , decoder = Api.answer config.decoder
+                        , decoder = Api.Json.answer config.decoder
                         , toMsg = config.toAnswer request
                         }
                 )

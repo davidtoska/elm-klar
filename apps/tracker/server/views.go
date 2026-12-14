@@ -68,8 +68,8 @@ func (s *Server) createView(c *Ctx) (int, any, error) {
 	if in.Filters == nil {
 		bad["filters"] = "Send the filters to store."
 	}
-	if in.Shared && roleRank[c.actor.Role] < roleRank[roleMember] {
-		bad["shared"] = "Only members can share a view."
+	if in.Shared && !c.actor.can("view.share") {
+		bad["shared"] = "Sharing a view needs the permission view.share."
 	}
 	var dup int
 	_ = c.db.QueryRow(`SELECT count(*) FROM saved_views WHERE user=? AND name=?`, c.actor.ID, name).Scan(&dup)
@@ -104,7 +104,7 @@ func (s *Server) deleteView(c *Ctx) (int, any, error) {
 	if err = c.db.QueryRow(`SELECT user,name FROM saved_views WHERE id=?`, id).Scan(&owner, &name); err != nil {
 		return 0, nil, errNotFound
 	}
-	if owner != c.actor.ID && c.actor.Role != roleAdmin {
+	if owner != c.actor.ID && !c.actor.can("user.manage") {
 		return 0, nil, fail(403, "forbidden", "Only the owner or an admin can delete this view.")
 	}
 	if _, err = c.db.Exec(`DELETE FROM saved_views WHERE id=?`, id); err != nil {

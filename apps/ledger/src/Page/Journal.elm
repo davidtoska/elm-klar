@@ -4,6 +4,7 @@ module Page.Journal exposing (Model, Msg, enter, init, update, view)
 -}
 
 import Api
+import Api.Journal
 import Context exposing (Context)
 import Copy
 import Copy.Lists as Lists
@@ -20,12 +21,12 @@ import Ui exposing (Effect(..))
 
 
 type alias Model =
-    { list : ServerList.State Int Api.EntryRow }
+    { list : ServerList.State Int Api.Journal.EntryRow }
 
 
 type Msg
-    = ListMsg (ServerList.Msg Api.EntryRow)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Api.EntryRow))
+    = ListMsg (ServerList.Msg Api.Journal.EntryRow)
+    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Api.Journal.EntryRow))
 
 
 {-| Nothing is asked until `enter`: the page is made before sign-in.
@@ -57,7 +58,7 @@ update msg model =
                     ( model, Cmd.none, Unauthorized )
 
 
-follow : Model -> ServerList.Step Int Api.EntryRow -> ( Model, Cmd Msg, Effect )
+follow : Model -> ServerList.Step Int Api.Journal.EntryRow -> ( Model, Cmd Msg, Effect )
 follow model step =
     let
         ( state, cmd, effect ) =
@@ -65,7 +66,7 @@ follow model step =
                 { path = "journal"
                 , route = Route.Journal
                 , params = []
-                , decoder = Api.entryRowDecoder
+                , decoder = Api.Journal.entryRowDecoder
                 , toList = ListMsg
                 , toAnswer = Answered
                 }
@@ -74,7 +75,7 @@ follow model step =
     ( { model | list = state }, cmd, effect )
 
 
-columns : Settings.Settings -> Locale -> List (Table.Column Api.EntryRow Msg)
+columns : Settings.Settings -> Locale -> List (Table.Column Api.Journal.EntryRow Msg)
 columns settings locale =
     [ Table.text (Table.columnId "number") (Lists.number locale) .number [ Table.width 130, Table.cell (\e -> ListKit.link settings (Route.JournalDetail e.id) e.number) ]
     , Table.text (Table.columnId "date") (Lists.date locale) (\e -> Ui.date settings e.date) [ Table.width 130 ]

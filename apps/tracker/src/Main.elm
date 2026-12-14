@@ -1,6 +1,6 @@
 module Main exposing (main)
 
-import Api exposing (Activity, Comment, Failure, Issue, IssueDetail, Page, Project, Session)
+import Api exposing (Activity, Comment, DemoUser, Failure, Issue, IssueDetail, Page, Project, Session)
 import Browser
 import Browser.Navigation as Nav
 import Copy
@@ -229,6 +229,7 @@ type alias Model =
     , email : String
     , password : PasswordInput.State
     , loginProblem : Maybe String
+    , demoUsers : List DemoUser
     , sequence : Int
     , generation : Int
     , table : Table.State Int
@@ -262,6 +263,8 @@ type Msg
     = ShellMsg AppShell.Msg
     | SessionReply (Result Failure Session)
     | EmailInput String
+    | DemoUsersReply (Result Failure (List DemoUser))
+    | PickDemoUser String
     | PasswordMsg PasswordInput.Msg
     | SubmitLogin
     | LoginReply (Result Failure Session)
@@ -328,6 +331,7 @@ init seed url key =
       , email = ""
       , password = PasswordInput.init "login-password"
       , loginProblem = Nothing
+      , demoUsers = []
       , sequence = 0
       , generation = 0
       , table = Table.init "issues" |> Table.setSort [ ( Table.columnId "updated", Table.Descending ) ]
@@ -355,7 +359,7 @@ init seed url key =
       , bulk = BulkEdit.init (seed ++ "-bulk-")
       , notice = Nothing
       }
-    , Cmd.batch [ Api.get "session" Api.sessionDecoder SessionReply, Task.perform GotZone Time.here ]
+    , Cmd.batch [ Api.get "session" Api.sessionDecoder SessionReply, Api.get "demo-users" Api.demoUsersDecoder DemoUsersReply, Task.perform GotZone Time.here ]
     )
 
 
@@ -551,7 +555,7 @@ enterRoute model =
 
 enterLogs : Logs.Target -> Model -> ( Model, Cmd Msg )
 enterLogs target model =
-    if target == Logs.Audit && not (isAdmin model) then
+    if target == Logs.Audit && not (can "audit.read" model) then
         ( { model | logsPage = Just (Tuple.first (Logs.init target)) }, Cmd.none )
 
     else
@@ -569,19 +573,11 @@ pagePrefix model =
     model.seed ++ "-p" ++ String.fromInt model.sequence ++ "-"
 
 
-isMember : Model -> Bool
-isMember model =
-    case Remote.toMaybe model.session of
-        Just session ->
-            session.user.role /= "viewer"
-
-        Nothing ->
-            False
-
-
-isAdmin : Model -> Bool
-isAdmin model =
-    Remote.toMaybe model.session |> Maybe.map (\session -> session.user.role == "admin") |> Maybe.withDefault False
+{-| Whether the session holds a permission. The server decides; this hides or disables controls.
+-}
+can : String -> Model -> Bool
+can permission model =
+    Remote.toMaybe model.session |> Maybe.map (Api.can permission) |> Maybe.withDefault False
 
 
 expired : Failure -> Model -> Model
@@ -640,6 +636,12 @@ update msg model =
 
         EmailInput value ->
             ( { model | email = value }, Cmd.none )
+
+        DemoUsersReply result ->
+            ( { model | demoUsers = Result.withDefault [] result }, Cmd.none )
+
+        PickDemoUser email ->
+            ( { model | email = email }, Cmd.none )
 
         PasswordMsg inner ->
             let
@@ -1229,22 +1231,22 @@ appView model session =
                 pageOr model.issueForm (\page -> Html.map IssueFormMsg (IssueForm.view model.settings page))
 
             ProjectsRoute _ ->
-                pageOr model.projectsPage (\page -> Html.map ProjectsMsg (Projects.view model.settings (isAdmin model) page))
+                pageOr model.projectsPage (\page -> Html.map ProjectsMsg (Projects.view model.settings (can "project.manage" model) page))
 
             DashboardRoute ->
                 pageOr model.dashboardPage (\page -> Html.map DashboardMsg (Dashboard.view model.settings page))
 
             AuditRoute ->
-                pageOr model.logsPage (\page -> Html.map LogsMsg (Logs.view model.settings (isAdmin model) page))
+                pageOr model.logsPage (\page -> Html.map LogsMsg (Logs.view model.settings (can "audit.read" model) page))
 
             ActivityRoute ->
-                pageOr model.logsPage (\page -> Html.map LogsMsg (Logs.view model.settings (isAdmin model) page))
+                pageOr model.logsPage (\page -> Html.map LogsMsg (Logs.view model.settings (can "audit.read" model) page))
 
             BoardRoute ->
-                pageOr model.boardPage (\page -> Html.map BoardMsg (Board.view model.settings (isMember model) page))
+                pageOr model.boardPage (\page -> Html.map BoardMsg (Board.view model.settings (can "board.move" model) page))
 
             SprintsRoute _ ->
-                pageOr model.sprintsPage (\page -> Html.map SprintsMsg (Sprints.view model.settings (isAdmin model) page))
+                pageOr model.sprintsPage (\page -> Html.map SprintsMsg (Sprints.view model.settings (can "sprint.manage" model) page))
 
             SettingsRoute ->
                 settingsView model
@@ -1371,6 +1373,18 @@ loginView model =
                         ]
                     ]
                 , Text.caption (Copy.demoHint l)
+                , if List.isEmpty model.demoUsers then
+                    Html.text ""
+
+                  else
+                    Layout.row [ Layout.gap 2, Layout.wrap ]
+                        (List.map
+                            (\user ->
+                                Button.view [ Button.small, Button.onClick (PickDemoUser user.email), Button.settings model.settings ]
+                                    (user.name ++ " (" ++ user.role ++ ")")
+                            )
+                            model.demoUsers
+                        )
                 ]
             ]
         ]
@@ -1421,7 +1435,7 @@ backlogView model =
             [ PageHeader.title (Copy.backlog l)
             , PageHeader.subtitle (Copy.backlogHint l)
             , PageHeader.actions
-                (if isMember model then
+                (if can "issue.create" model then
                     [ Button.view [ Button.primary, Button.id "new-issue", Button.href (Link.internal "/issues/new"), Button.settings model.settings ] (Copy.newIssue l) ]
 
                  else
@@ -1498,7 +1512,7 @@ issueTable model =
          , Table.onRefresh Refresh
          , Table.emptyState [ EmptyState.title (Copy.noIssues l), EmptyState.settings model.settings ]
          ]
-            ++ (if isMember model then
+            ++ (if can "issue.bulk" model then
                     [ Table.selectable
                     , Table.bulkActions [ Button.view [ Button.small, Button.id "bulk-open", Button.onClick OpenBulk, Button.settings model.settings ] (Copy.editSelected l) ]
                     ]
@@ -1534,7 +1548,7 @@ issueView model issueKey =
             , PageHeader.subtitle subtitle
             , PageHeader.backLink { href = "/issues", label = Copy.backlog l }
             , PageHeader.actions
-                (if isMember model then
+                (if can "issue.edit" model then
                     [ Button.view [ Button.id "edit-issue", Button.href (Link.internal ("/issues/" ++ issueKey ++ "/edit")), Button.settings model.settings ] (Copy.edit l) ]
 
                  else

@@ -1,12 +1,7 @@
 package main
 
 import (
-	"crypto/pbkdf2"
-	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,34 +16,9 @@ import (
 )
 
 const (
-	sessionCookie  = "hd_session"
 	idempotencyKey = "Idempotency-Key"
 	timeLayout     = "2006-01-02T15:04:05Z"
-	hashIterations = 20000
 )
-
-// User is the signed-in staff member as the API shows it. The hash never leaves the store.
-type User struct {
-	ID       int64  `json:"id"`
-	Email    string `json:"email"`
-	Name     string `json:"name"`
-	Role     string `json:"role"`
-	Active   bool   `json:"active"`
-	Language string `json:"language"`
-	Theme    string `json:"theme"`
-}
-
-func rank(role string) int {
-	switch role {
-	case "agent":
-		return 1
-	case "lead":
-		return 2
-	case "admin":
-		return 3
-	}
-	return 0
-}
 
 // Problem is every error the API returns: a status, a stable code, a message and
 // field messages keyed by the JSON field name.
@@ -84,15 +54,43 @@ type Server struct {
 
 func newServer(store *Store, public string) *Server {
 	s := &Server{store: store, db: store.db, public: public, mux: http.NewServeMux(),
-		now: func() time.Time { return time.Now().UTC().Truncate(time.Second) }}
+		now: realClock}
 	s.routes()
 	s.mux.HandleFunc("/", s.static)
 	return s
 }
 
+// realClock is the server's default clock: the real time, whole seconds, UTC. It is the
+// only place besides main.go that reads the system clock; handlers use c.now.
+func realClock() time.Time { return time.Now().UTC().Truncate(time.Second) }
+
+// securityHeaders are set on every answer: pages, files, API answers and errors.
+var securityHeaders = [][2]string{
+	{"X-Content-Type-Options", "nosniff"},
+	{"Referrer-Policy", "same-origin"},
+	{"X-Frame-Options", "DENY"},
+	{"Cross-Origin-Opener-Policy", "same-origin"},
+	{"Permissions-Policy", "camera=(), microphone=(), geolocation=()"},
+	{"Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"},
+}
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("X-Content-Type-Options", "nosniff")
+	for _, h := range securityHeaders {
+		w.Header().Set(h[0], h[1])
+	}
 	s.mux.ServeHTTP(w, r)
+}
+
+// health answers without a session: the database answers and the schema version.
+func health(c *Ctx) (any, error) {
+	var one, schema int
+	if err := c.db.QueryRow(`SELECT 1`).Scan(&one); err != nil {
+		return nil, err
+	}
+	if err := c.db.QueryRow(`SELECT COALESCE(MAX(version),0) FROM schema_migrations`).Scan(&schema); err != nil {
+		return nil, err
+	}
+	return map[string]any{"status": "ok", "app": "helpdesk", "schema": schema}, nil
 }
 
 // Ctx is what one request handler sees. db is a transaction for writes, so the
@@ -104,6 +102,9 @@ type Ctx struct {
 	db   DB
 	user *User
 	now  time.Time
+	// onFailure, when a handler sets it, runs in its own transaction after the request
+	// failed and its transaction rolled back.
+	onFailure func(DB) error
 }
 
 type handler func(c *Ctx) (any, error)
@@ -200,6 +201,18 @@ func (s *Server) write(c *Ctx, o opts, h handler) {
 	c.db = tx
 	res, err := h(c)
 	if err != nil {
+		// The transaction rolls back; what must outlive a refusal (a failed sign-in's
+		// audit row) is written afterwards in a transaction of its own.
+		if c.onFailure != nil {
+			tx.Rollback()
+			if tx2, e2 := s.db.Begin(); e2 == nil {
+				if c.onFailure(tx2) == nil {
+					tx2.Commit()
+				} else {
+					tx2.Rollback()
+				}
+			}
+		}
 		writeProblem(c.w, err)
 		return
 	}
@@ -284,74 +297,6 @@ func (c *Ctx) pathID(name string) (int64, error) {
 }
 
 func (c *Ctx) query(name string) string { return strings.TrimSpace(c.r.URL.Query().Get(name)) }
-
-// audit records a write. Every handler that changes data calls it in the same transaction.
-func (c *Ctx) audit(action, entity string, id int64, detail string) error {
-	var actor sql.NullInt64
-	name := "system"
-	if c.user != nil {
-		actor, name = sql.NullInt64{Int64: c.user.ID, Valid: true}, c.user.Name
-	}
-	_, err := c.db.Exec(`INSERT INTO audit(at,actor_id,actor_name,action,entity,entity_id,detail) VALUES(?,?,?,?,?,?,?)`,
-		c.now.Format(timeLayout), actor, name, action, entity, id, detail)
-	return err
-}
-
-// ---- passwords and sessions ----
-
-func hashPassword(password string) (string, error) {
-	salt := make([]byte, 16)
-	if _, err := rand.Read(salt); err != nil {
-		return "", err
-	}
-	return hashWith(password, salt)
-}
-
-func hashWith(password string, salt []byte) (string, error) {
-	sum, err := pbkdf2.Key(sha256.New, password, salt, hashIterations, 32)
-	if err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("pbkdf2-sha256$%d$%s$%s", hashIterations, hex.EncodeToString(salt), hex.EncodeToString(sum)), nil
-}
-
-func checkPassword(stored, password string) bool {
-	parts := strings.Split(stored, "$")
-	if len(parts) != 4 {
-		return false
-	}
-	salt, err := hex.DecodeString(parts[2])
-	if err != nil {
-		return false
-	}
-	again, err := hashWith(password, salt)
-	return err == nil && subtle.ConstantTimeCompare([]byte(again), []byte(stored)) == 1
-}
-
-func newToken() string {
-	b := make([]byte, 32)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
-}
-
-func (s *Server) authenticate(r *http.Request) (*User, error) {
-	ck, err := r.Cookie(sessionCookie)
-	if err != nil || ck.Value == "" {
-		return nil, nil
-	}
-	var u User
-	var active int
-	err = s.db.QueryRow(`SELECT u.id,u.email,u.name,u.role,u.active,u.language,u.theme FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>? AND u.active=1`,
-		ck.Value, s.now().Format(timeLayout)).Scan(&u.ID, &u.Email, &u.Name, &u.Role, &active, &u.Language, &u.Theme)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	u.Active = active == 1
-	return &u, nil
-}
 
 func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/api/") {

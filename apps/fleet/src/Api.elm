@@ -60,6 +60,7 @@ import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Form.Submission as Submission
 import Klar.Remote as Remote
+import Time
 import Url.Builder
 
 
@@ -71,8 +72,25 @@ type alias Failure =
     }
 
 
+{-| The signed-in person and what the server says about the session: named permissions
+(the client only hides or disables controls with them), the saved preferences (the COMMON
+1.14 object, applied with `Settings.preferencesDecoder`), Fleet's own interface text, the
+zone as the arguments of `Time.customZone`, and the server's clock in Unix milliseconds.
+-}
 type alias User =
-    { id : Int, email : String, name : String, role : String }
+    { id : Int
+    , email : String
+    , name : String
+    , role : String
+    , driverId : Maybe Int
+    , depotIds : List Int
+    , permissions : List String
+    , preferences : D.Value
+    , ui : String
+    , zone : Time.Zone
+    , now : Time.Posix
+    , demo : Bool
+    }
 
 
 type alias DemoUser =
@@ -307,7 +325,28 @@ required name decoder =
 
 userDecoder : Decoder User
 userDecoder =
-    D.map4 User (D.field "id" D.int) (D.field "email" D.string) (D.field "name" D.string) (D.field "role" D.string)
+    D.succeed User
+        |> required "id" D.int
+        |> required "email" D.string
+        |> required "name" D.string
+        |> required "role" D.string
+        |> required "driverId" (D.nullable D.int)
+        |> required "depotIds" (D.list D.int)
+        |> required "permissions" (D.list D.string)
+        |> required "preferences" D.value
+        |> required "ui" D.string
+        |> required "zone" zoneDecoder
+        |> required "now" (D.map Time.millisToPosix D.int)
+        |> required "demo" D.bool
+
+
+{-| `{ offset, eras : [{ start, offset }] }`, minutes, the arguments of `Time.customZone`.
+-}
+zoneDecoder : Decoder Time.Zone
+zoneDecoder =
+    D.map2 Time.customZone
+        (D.field "offset" D.int)
+        (D.field "eras" (D.list (D.map2 (\start offset -> { start = start, offset = offset }) (D.field "start" D.int) (D.field "offset" D.int))))
 
 
 demoUsersDecoder : Decoder (List DemoUser)

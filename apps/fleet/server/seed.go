@@ -8,17 +8,6 @@ import (
 	"time"
 )
 
-// Demo users. The passwords are synthetic and documented in README.md.
-var demoUsers = []struct {
-	email, name, role, password string
-	driver                      int64
-}{
-	{"dispatch@fleet.test", "Dana Dispatcher", "dispatcher", "dispatch-2026", 0},
-	{"manager@fleet.test", "Mats Manager", "manager", "manager-2026", 0},
-	{"driver@fleet.test", "Ola Driver", "driver", "driver-2026", 1},
-	{"driver2@fleet.test", "Kari Driver", "driver", "driver2-2026", 2},
-}
-
 type depotSeed struct {
 	code, name, city string
 	areas            []string
@@ -47,7 +36,7 @@ func (r seedRand) pick(list []string) string { return list[r.IntN(len(list))] }
 // data runs from 45 days before it to 6 days after it. The same anchor gives the same data.
 func (s *Store) seed(anchor time.Time) (result error) {
 	if s.count("users") > 0 {
-		return nil
+		return s.seedExistingUsers(anchor)
 	}
 	defer func() {
 		if r := recover(); r != nil {
@@ -131,13 +120,8 @@ func (s *Store) seed(anchor time.Time) (result error) {
 			}
 		}
 	}
-	for _, u := range demoUsers {
-		salt := newSalt()
-		var driver any
-		if u.driver > 0 {
-			driver = u.driver
-		}
-		must(tx.Exec("INSERT INTO users(email,name,role,salt,hash,driver_id,created_at) VALUES(?,?,?,?,?,?,?)", u.email, u.name, u.role, salt, hashPassword(u.password, salt), driver, created))
+	if err := ensureUsers(tx, created); err != nil {
+		return err
 	}
 
 	orderStmt, err := tx.Prepare(`INSERT INTO orders(number,customer,address,city,depot_id,status,window_start,window_end,weight_kg,priority,version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?)`)

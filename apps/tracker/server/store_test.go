@@ -54,7 +54,7 @@ func TestFullSeedSize(t *testing.T) {
 	// A large page of the biggest table stays quick and correct.
 	token := a.member()
 	var list issueList
-	r := a.get(token, "/api/v1/issues?pageSize=200&page=5&sort=priority&dir=desc")
+	r := a.get(token, "/api/issues?pageSize=200&page=5&sort=priority&dir=desc")
 	expect(t, r, 200)
 	r.into(t, &list)
 	if list.Total < 10000 || len(list.Items) != 200 || list.Page != 5 {

@@ -19,6 +19,9 @@ type seedConfig struct {
 
 var demoSeed = seedConfig{Tickets: 10500, Customers: 2400, Orgs: 160, Staff: 24}
 
+// smallSeed is the quick demo and the browser tests (--seed-size small).
+var smallSeed = seedConfig{Tickets: 400, Customers: 60, Orgs: 12, Staff: 8}
+
 // Demo sign-ins. The password of each is documented in README.md. Every other staff
 // member is an agent with the agent password.
 var demoUsers = []struct{ email, name, role, password string }{

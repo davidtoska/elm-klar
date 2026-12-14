@@ -1,0 +1,234 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestTicketListPagingSortingFiltering(t *testing.T) {
+	e := newEnv(t)
+	c := e.agent()
+	var all Page[Ticket]
+	if c.get("/api/tickets?size=25", &all) != 200 || all.Total != testSeed.Tickets || len(all.Items) != 25 || all.Page != 1 {
+		t.Fatalf("first page: total %d items %d", all.Total, len(all.Items))
+	}
+	var p2 Page[Ticket]
+	c.get("/api/tickets?size=25&page=2", &p2)
+	if p2.Items[0].ID == all.Items[0].ID {
+		t.Fatal("page 2 repeats page 1")
+	}
+	// Sorting: ascending and descending by created agree with each other.
+	var asc, desc Page[Ticket]
+	c.get("/api/tickets?sort=created&dir=asc&size=50", &asc)
+	c.get("/api/tickets?sort=created&dir=desc&size=50", &desc)
+	for i := 1; i < len(asc.Items); i++ {
+		if asc.Items[i-1].CreatedAt > asc.Items[i].CreatedAt {
+			t.Fatal("ascending order broken")
+		}
+	}
+	if asc.Items[0].ID == desc.Items[0].ID {
+		t.Fatal("directions give the same first ticket")
+	}
+	var byPriority Page[Ticket]
+	c.get("/api/tickets?sort=priority&dir=desc&size=10", &byPriority)
+	if byPriority.Items[0].Priority != "urgent" {
+		t.Fatalf("priority sort starts with %s", byPriority.Items[0].Priority)
+	}
+	// Filtering agrees with the database.
+	var open Page[Ticket]
+	c.get("/api/tickets?status=new,open&size=100", &open)
+	if want := count(t, e, `SELECT COUNT(*) FROM tickets WHERE status IN ('new','open')`); open.Total != want {
+		t.Fatalf("status filter: %d, want %d", open.Total, want)
+	}
+	for _, tk := range open.Items {
+		if tk.Status != "new" && tk.Status != "open" {
+			t.Fatalf("status filter leaked %s", tk.Status)
+		}
+	}
+	var breached Page[Ticket]
+	c.get("/api/tickets?sla=breached&size=200", &breached)
+	now := testNow.Format(timeLayout)
+	want := count(t, e, `SELECT COUNT(*) FROM tickets WHERE status IN ('new','open','pending') AND ((first_responded_at IS NULL AND first_response_due<?) OR resolution_due<?)`, now, now)
+	if breached.Total != want || want == 0 {
+		t.Fatalf("breached: %d, want %d", breached.Total, want)
+	}
+	for _, tk := range breached.Items {
+		if tk.Sla != "breached" {
+			t.Fatalf("ticket %d is %s", tk.ID, tk.Sla)
+		}
+	}
+	var risk, ok Page[Ticket]
+	c.get("/api/tickets?sla=atRisk&size=200", &risk)
+	c.get("/api/tickets?sla=ok&size=200", &ok)
+	if breached.Total+risk.Total+ok.Total != count(t, e, `SELECT COUNT(*) FROM tickets WHERE status IN ('new','open','pending')`) {
+		t.Fatalf("sla buckets %d+%d+%d do not add up to the active tickets", breached.Total, risk.Total, ok.Total)
+	}
+	var mine Page[Ticket]
+	c.get("/api/tickets?assignee=me&size=200", &mine)
+	for _, tk := range mine.Items {
+		if tk.AssigneeID == nil || *tk.AssigneeID != 1 {
+			t.Fatal("assignee=me leaked another agent's ticket")
+		}
+	}
+	var none Page[Ticket]
+	c.get("/api/tickets?assignee=none&size=200", &none)
+	for _, tk := range none.Items {
+		if tk.AssigneeID != nil {
+			t.Fatal("assignee=none returned an assigned ticket")
+		}
+	}
+	var search Page[Ticket]
+	c.get("/api/tickets?q=refund&size=200", &search)
+	for _, tk := range search.Items {
+		if !strings.Contains(strings.ToLower(tk.Subject+tk.Customer+tk.Org), "refund") {
+			t.Fatalf("search returned %q", tk.Subject)
+		}
+	}
+	var byID Page[Ticket]
+	c.get("/api/tickets?q=%237", &byID)
+	if byID.Total != 1 || byID.Items[0].ID != 7 {
+		t.Fatalf("#7 search: %+v", byID.Total)
+	}
+	// Bad parameters are field errors, not 500s.
+	for _, q := range []string{"sort=nope", "dir=up", "status=weird", "size=0", "size=9999", "page=x", "sla=late", "queue=a"} {
+		if status := c.get("/api/tickets?"+q, nil); status != 422 {
+			t.Fatalf("%s: %d", q, status)
+		}
+	}
+	// LIKE wildcards in the query are literal.
+	var wild Page[Ticket]
+	c.get("/api/tickets?q=%25", &wild)
+	if wild.Total != 0 {
+		t.Fatalf("a literal %% matched %d tickets", wild.Total)
+	}
+}
+
+func TestCreateTicketValidation(t *testing.T) {
+	e := newEnv(t)
+	c := e.agent()
+	status, body := c.write("POST", "/api/tickets", map[string]any{"subject": "x", "priority": "wow"})
+	f := fieldsOf(t, body)
+	if status != 422 || f["subject"] == "" || f["body"] == "" || f["priority"] == "" || f["customerId"] == "" || f["queueId"] == "" || f["channel"] == "" {
+		t.Fatalf("validation: %d %s", status, body)
+	}
+	before := count(t, e, `SELECT COUNT(*) FROM tickets`)
+	status, body = c.write("POST", "/api/tickets", map[string]any{"subject": "Printer on fire", "body": "It is **smoking**.", "priority": "urgent", "channel": "phone", "customerId": 1, "queueId": 2, "tags": []int{1, 5}})
+	if status != 201 {
+		t.Fatalf("create: %d %s", status, body)
+	}
+	var d Detail
+	decodeInto(t, body, &d)
+	if d.Ticket.Status != "new" || len(d.Messages) != 1 || len(d.Ticket.Tags) != 2 || d.Ticket.Sla != "ok" && d.Ticket.Sla != "atRisk" {
+		t.Fatalf("created ticket: %+v", d.Ticket)
+	}
+	if want := testNow.Add(30 * time.Minute).Format(timeLayout); d.Ticket.FirstResponseDue != want {
+		t.Fatalf("urgent first-response due %s, want %s", d.Ticket.FirstResponseDue, want)
+	}
+	if count(t, e, `SELECT COUNT(*) FROM tickets`) != before+1 {
+		t.Fatal("one ticket added")
+	}
+	// An agent may not hand a new ticket to another agent.
+	status, body = c.write("POST", "/api/tickets", map[string]any{"subject": "For someone else", "body": "x", "priority": "low", "channel": "web", "customerId": 1, "queueId": 1, "assigneeId": 2})
+	if status != 422 || fieldsOf(t, body)["assigneeId"] == "" {
+		t.Fatalf("agent assigning another: %d %s", status, body)
+	}
+}
+
+func TestRevisionConflictAndPermissions(t *testing.T) {
+	e := newEnv(t)
+	agent, lead := e.agent(), e.lead()
+	var d Detail
+	var list Page[Ticket]
+	agent.get("/api/tickets?assignee=none&status=new,open&size=1", &list)
+	if len(list.Items) == 0 {
+		t.Skip("no unassigned ticket in the seed")
+	}
+	id := list.Items[0].ID
+	agent.get(fmt.Sprintf("/api/tickets/%d", id), &d)
+	tk := d.Ticket
+	put := func(c *client, rev int, mutate func(m map[string]any)) (int, []byte) {
+		m := map[string]any{"subject": tk.Subject, "status": tk.Status, "priority": tk.Priority, "queueId": tk.QueueID, "assigneeId": nil, "tags": []int{}, "revision": rev}
+		mutate(m)
+		return c.write("PUT", fmt.Sprintf("/api/tickets/%d", id), m)
+	}
+	// An agent takes it.
+	status, body := put(agent, tk.Revision, func(m map[string]any) { m["assigneeId"] = 1; m["status"] = "open" })
+	if status != 200 {
+		t.Fatalf("take: %d %s", status, body)
+	}
+	// The old revision now conflicts and returns the current ticket.
+	status, body = put(agent, tk.Revision, func(m map[string]any) { m["subject"] = "Stale edit" })
+	var p Problem
+	decodeInto(t, body, &p)
+	if status != 409 || p.Code != "conflict" || p.Current == nil {
+		t.Fatalf("stale revision: %d %s", status, body)
+	}
+	// A lead edits with the current revision and succeeds.
+	agent.get(fmt.Sprintf("/api/tickets/%d", id), &d)
+	if status, body = put(lead, d.Ticket.Revision, func(m map[string]any) { m["assigneeId"] = 1; m["status"] = "open"; m["subject"] = "Renamed by lead" }); status != 200 {
+		t.Fatalf("current revision: %d %s", status, body)
+	}
+}
+
+func TestTicketEditFormAndCsat(t *testing.T) {
+	e := newEnv(t)
+	c := e.lead()
+	_, body := c.write("POST", "/api/tickets", map[string]any{"subject": "Edit me", "body": "Hello", "priority": "normal", "channel": "web", "customerId": 1, "queueId": 1})
+	var made Detail
+	decodeInto(t, body, &made)
+	path := "/api/tickets/" + itoa(made.Ticket.ID)
+
+	edit := map[string]any{"subject": "Edited", "status": "open", "priority": "high", "queueId": 2, "assigneeId": nil, "tags": []int{1, 2}, "revision": made.Ticket.Revision}
+	bad := map[string]any{"subject": "x", "status": "nope", "priority": "high", "queueId": 0, "tags": []int{}, "revision": made.Ticket.Revision}
+	status, out := c.write("PUT", path, bad)
+	f := fieldsOf(t, out)
+	if status != 422 || f["subject"] == "" || f["status"] == "" || f["queueId"] == "" {
+		t.Fatalf("edit validation: %d %s", status, out)
+	}
+
+	status, out = c.do("PUT", path, edit, "edit-key-1")
+	if status != 200 {
+		t.Fatalf("edit: %d %s", status, out)
+	}
+	var saved Detail
+	decodeInto(t, out, &saved)
+	if saved.Ticket.Subject != "Edited" || saved.Ticket.Priority != "high" || len(saved.Ticket.Tags) != 2 || saved.Ticket.Revision != made.Ticket.Revision+1 {
+		t.Fatalf("saved ticket: %+v", saved.Ticket)
+	}
+	rows := count(t, e, `SELECT COUNT(*) FROM audit WHERE action='ticket.update' AND entity_id=?`, made.Ticket.ID)
+	if status, _ = c.do("PUT", path, edit, "edit-key-1"); status != 200 {
+		t.Fatalf("replay: %d", status)
+	}
+	if count(t, e, `SELECT COUNT(*) FROM audit WHERE action='ticket.update' AND entity_id=?`, made.Ticket.ID) != rows {
+		t.Fatal("a repeated key wrote again")
+	}
+
+	// The revision in `edit` is now stale.
+	status, out = c.write("PUT", path, edit)
+	if status != 409 {
+		t.Fatalf("stale revision: %d %s", status, out)
+	}
+
+	// CSAT: not before the ticket is solved, 1 to 5, once.
+	if status, _ = c.write("POST", path+"/csat", map[string]any{"score": 4}); status != 409 {
+		t.Fatalf("rating an open ticket: %d", status)
+	}
+	solve := map[string]any{"subject": "Edited", "status": "solved", "priority": "high", "queueId": 2, "tags": []int{1, 2}, "revision": saved.Ticket.Revision}
+	if status, out = c.write("PUT", path, solve); status != 200 {
+		t.Fatalf("solve: %d %s", status, out)
+	}
+	if status, out = c.write("POST", path+"/csat", map[string]any{"score": 9}); status != 422 || fieldsOf(t, out)["score"] == "" {
+		t.Fatalf("score 9: %d %s", status, out)
+	}
+	status, out = c.write("POST", path+"/csat", map[string]any{"score": 5, "comment": "Quick"})
+	var rated Detail
+	decodeInto(t, out, &rated)
+	if status != 200 || rated.Ticket.Csat == nil || *rated.Ticket.Csat != 5 {
+		t.Fatalf("rate: %d %s", status, out)
+	}
+	if status, _ = c.write("POST", path+"/csat", map[string]any{"score": 3}); status != 409 {
+		t.Fatalf("second rating: %d", status)
+	}
+}

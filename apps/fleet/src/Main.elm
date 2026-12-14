@@ -105,7 +105,6 @@ type Msg
     | SetLocale Locale.Locale
     | SetMode Theme.Mode
     | SetDensity Theme.Density
-    | GotZone Time.Zone
     | Tick Time.Posix
 
 
@@ -146,7 +145,6 @@ init flags url key =
     , Cmd.batch
         [ Api.get "/api/session" Api.userDecoder GotSession
         , Api.get "/api/demo-users" Api.demoUsersDecoder GotDemoUsers
-        , Task.perform GotZone Time.here
         , Task.perform Tick Time.now
         ]
     )
@@ -165,15 +163,44 @@ initList name =
 -- PREFERENCES
 
 
-{-| The flags are what `encodePreferences` wrote (and a `seed`); the decoder never fails.
+{-| The flags are `{ seed, language, preferences }` (`boot.js`): `preferences` is the text
+`encodePreferences` wrote last time, or null on a first visit, when the browser's language
+chooses between Norwegian and English. The decoder never fails.
 -}
 savedSettings : D.Value -> Settings.Settings
 savedSettings flags =
     let
+        language =
+            D.decodeValue (D.field "language" D.string) flags |> Result.withDefault "en"
+
+        locale =
+            if List.any (\prefix -> String.startsWith prefix (String.toLower language)) [ "nb", "no", "nn" ] then
+                Locale.nb
+
+            else
+                Locale.default
+
         base =
-            Settings.default |> Settings.withTheme Theme.ocean
+            Settings.default |> Settings.withTheme Theme.teal |> Settings.withLocale locale
     in
-    D.decodeValue (Settings.preferencesDecoder base) flags |> Result.withDefault base
+    case D.decodeValue (D.field "preferences" (D.nullable D.string)) flags of
+        Ok (Just text) ->
+            D.decodeString (Settings.preferencesDecoder base) text |> Result.withDefault base
+
+        _ ->
+            base
+
+
+{-| What the session answer sets: the server's zone and clock, and the person's saved
+preferences (an object without the keys leaves the settings as they are).
+-}
+withSession : User -> Settings.Settings -> Settings.Settings
+withSession user settings =
+    let
+        zoned =
+            settings |> Settings.withZone user.zone |> Settings.withNow user.now
+    in
+    D.decodeValue (Settings.preferencesDecoder zoned) user.preferences |> Result.withDefault zoned
 
 
 remember : Model -> ( Model, Cmd Msg )
@@ -219,7 +246,8 @@ update msg model =
             ( { model | session = Remote.Failed (Api.failureProblem failure) }, Cmd.none )
 
         GotDemoUsers result ->
-            ( { model | demoUsers = Remote.settle model.demoUsers (Result.mapError Api.failureProblem result) }, Cmd.none )
+            -- Without --demo the server has no such list (404): the sign-in page then has none.
+            ( { model | demoUsers = Remote.Loaded (Result.withDefault [] result) }, Cmd.none )
 
         EmailChanged email ->
             ( { model | email = email }, Cmd.none )
@@ -397,9 +425,6 @@ update msg model =
         SetDensity density ->
             remember { model | settings = Settings.withDensity density model.settings }
 
-        GotZone zone ->
-            ( { model | settings = Settings.withZone zone model.settings }, Cmd.none )
-
         Tick now ->
             ( { model | settings = Settings.withNow now model.settings }, Cmd.none )
 
@@ -441,7 +466,7 @@ signedIn user model =
                 model.route
 
         next =
-            { model | session = Remote.Loaded user, signInFailure = Nothing, route = home }
+            { model | session = Remote.Loaded user, signInFailure = Nothing, route = home, settings = withSession user model.settings }
 
         ( entered, load ) =
             enter { next | shell = AppShell.setPage (navigation next) (Route.key home) next.shell }
@@ -762,21 +787,25 @@ signInView model =
                         , Button.view [ Button.primary, Button.id "sign-in", Button.submit, Button.onClick SubmitSignIn, Button.loading (Remote.isLoading model.session), Button.settings model.settings ] (t model SignIn)
                         ]
                     ]
-                , Card.view [ Card.title (t model DemoUsers), Card.subtitle (t model DemoUsersHint), Card.headingLevel 2 ]
-                    (RemoteView.view [ RemoteView.id "demo-users", RemoteView.settings model.settings ]
-                        model.demoUsers
-                        (\users ->
-                            [ Layout.row [ Layout.gap 2, Layout.wrap ]
-                                (List.map
-                                    (\demo ->
-                                        Button.view [ Button.secondary, Button.small, Button.onClick (PickDemoUser demo.email), Button.settings model.settings ]
-                                            (demo.name ++ " · " ++ Copy.role (Settings.locale model.settings) demo.role)
+                , if Remote.toMaybe model.demoUsers == Just [] then
+                    Html.text ""
+
+                  else
+                    Card.view [ Card.title (t model DemoUsers), Card.subtitle (t model DemoUsersHint), Card.headingLevel 2 ]
+                        (RemoteView.view [ RemoteView.id "demo-users", RemoteView.settings model.settings ]
+                            model.demoUsers
+                            (\users ->
+                                [ Layout.row [ Layout.gap 2, Layout.wrap ]
+                                    (List.map
+                                        (\demo ->
+                                            Button.view [ Button.secondary, Button.small, Button.onClick (PickDemoUser demo.email), Button.settings model.settings ]
+                                                (demo.name ++ " · " ++ Copy.role (Settings.locale model.settings) demo.role)
+                                        )
+                                        users
                                     )
-                                    users
-                                )
-                            ]
+                                ]
+                            )
                         )
-                    )
                 ]
             ]
         ]

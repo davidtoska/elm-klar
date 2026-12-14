@@ -81,6 +81,8 @@ note does not.
 - Errors are `{ code, message, fields }`; `fields` is keyed by the JSON field name. A stale
   `revision` is a 409 `conflict` with the current ticket.
 - Every write writes its audit row in the same transaction as the change.
+- `GET /api/health` (no session) answers `{ status, app, schema }`. Every answer carries six
+  security headers (S3, 14 Dec 2026). `--clock <RFC 3339>` is accepted only with `--demo`.
 
 ## Main journeys
 

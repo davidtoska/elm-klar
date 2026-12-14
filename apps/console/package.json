@@ -1,0 +1,8 @@
+{
+  "name": "console",
+  "private": true,
+  "scripts": {
+    "test": "node scripts/run.mjs --test",
+    "verify": "node scripts/run.mjs --test"
+  }
+}
