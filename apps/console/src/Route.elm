@@ -1,4 +1,4 @@
-module Route exposing (Route(..), all, href, ids, parse, queryOf, section, title, toString)
+module Route exposing (Route(..), href, ids, parse, queryOf, title, toString)
 
 {-| The addresses of the application: real paths (`/tenants`), parsed with `Url.Parser`
 (recipe 10). `parse (href route)` is the route, for every route; an address no screen owns is
@@ -9,28 +9,18 @@ import Copy
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Locale exposing (Locale)
 import Url exposing (Url)
-import Url.Parser as Parser exposing (Parser)
+import Url.Parser as Parser exposing ((</>), Parser)
 
 
 type Route
     = Home
     | SignIn
     | Tenants
+    | Tenant Int
+    | TenantMembers Int
+    | Profile
+    | Appearance
     | NotFound
-
-
-{-| The routes of the side navigation.
--}
-all : List Route
-all =
-    [ Tenants ]
-
-
-{-| The entry of the side navigation a route belongs to.
--}
-section : Route -> Route
-section route =
-    route
 
 
 {-| The path without its first slash; also the id of a navigation entry.
@@ -47,6 +37,18 @@ toString route =
         Tenants ->
             "tenants"
 
+        Tenant id ->
+            "tenants/" ++ String.fromInt id
+
+        TenantMembers id ->
+            "tenants/" ++ String.fromInt id ++ "/members"
+
+        Profile ->
+            "settings/profile"
+
+        Appearance ->
+            "settings/appearance"
+
         NotFound ->
             "not-found"
 
@@ -56,11 +58,14 @@ href route =
     "/" ++ toString route
 
 
-{-| The side navigation knows only its own entries.
+{-| The side navigation keeps its entries by route.
 -}
 ids : Ids Route
 ids =
-    Ids.list toString (Home :: SignIn :: NotFound :: all)
+    Ids.make
+        { toKey = toString
+        , fromKey = \key -> Url.fromString ("http://console/" ++ key) |> Maybe.map parse
+        }
 
 
 {-| The page's own query: what follows the `?`, without the `?`.
@@ -76,6 +81,10 @@ parser =
         [ Parser.map Home Parser.top
         , Parser.map SignIn (Parser.s "sign-in")
         , Parser.map Tenants (Parser.s "tenants")
+        , Parser.map Tenant (Parser.s "tenants" </> Parser.int)
+        , Parser.map TenantMembers (Parser.s "tenants" </> Parser.int </> Parser.s "members")
+        , Parser.map Profile (Parser.s "settings" </> Parser.s "profile")
+        , Parser.map Appearance (Parser.s "settings" </> Parser.s "appearance")
         ]
 
 
@@ -90,13 +99,25 @@ title : Locale -> Route -> String
 title locale route =
     case route of
         Home ->
-            Copy.tenants locale
+            Copy.dashboard locale
 
         SignIn ->
             Copy.signIn locale
 
         Tenants ->
             Copy.tenants locale
+
+        Tenant _ ->
+            Copy.overview locale
+
+        TenantMembers _ ->
+            Copy.members locale
+
+        Profile ->
+            Copy.profile locale
+
+        Appearance ->
+            Copy.appearance locale
 
         NotFound ->
             Copy.notFound locale

@@ -15,6 +15,11 @@ demo users, the Tenants list (search, sort, paging and filters in the address) a
 No access pages. Elm: 17 modules; the browser file has seven cases (C1, C3 and the S2 cases; FINDINGS 6 has the sign-in loop that kept it red until run B9). All data
 is synthetic and the seed text is English.
 
+Slice S3 (first pages, 15 Dec 2026) adds the staff Dashboard (four tiles from core tables, each with its
+own endpoint and retry), the Tenant overview (facts, stats, the read-only lifecycle for staff), the Members
+list, Profile (name, own sessions) and Appearance (five preferences, saved to the server and
+`localStorage`), the demo user switch in the user menu, and a member's start on the own tenant's overview.
+
 ## Run and test
 
 ```sh
@@ -99,6 +104,9 @@ an unknown sort key or filter value is 422 with the parameter's name.
 | `GET /api/health` | open | `{"status":"ok","app":"console","schema":1}` |
 | `POST /api/session`, `GET /api/session`, `DELETE /api/session` | open, signed in | sign in (no key), the session, sign out |
 | `GET /api/demo-users` | open, `--demo` only | the eight demo users without passwords |
+| `POST /api/session/switch` | open, `--demo` only | sign in as one of the eight demo users without a password (the old session ends) |
+| `PUT /api/profile`, `GET /api/profile/sessions`, `DELETE /api/profile/sessions/{id}` | signed in | name 1-120; own sessions (the current one marked); end another session (the current one is 409) |
+| `GET /api/dashboard/{tile}` | staff, `report.read` | tiles `tenants`, `trials`, `members`, `invitations` (counts); other tiles arrive in S12-S22; unknown tile 404 |
 | `PUT /api/preferences` | signed in | keys `locale`, `mode`, `density`, `theme`, `zone` |
 | `GET /api/permissions` | signed in | the 31 tenant permissions in nine groups and the five system roles |
 | `GET /api/plans`, `GET /api/plans/{id}` | signed in | plans with current prices and limits |

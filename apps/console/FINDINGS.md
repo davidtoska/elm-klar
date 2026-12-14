@@ -43,3 +43,8 @@ S2 notes (15 Dec):
    "Your session has ended". The cookie now has `MaxAge` (relative, 12 h); the server still
    ends the session at `expires_at` on its own clock. Every app with a fixed test clock and an
    `Expires` cookie has the same trap (COMMON 5 candidate).
+8. S3 (15 Dec): no library defect blocked a page. Small frictions, none worked around with a
+   marker: `Card` has no `settings` (its text is only what the caller gives it, so fine), `Table.custom`
+   cannot be sorted by default (as documented), and `Stat.onClick` on a tile needs a target that
+   S4 can filter (the four tiles open the plain Tenants list until the list has quick filters).
+   App-side: `Route.ids` uses `Ids.make` with a `Url` parse because the routes carry ids.

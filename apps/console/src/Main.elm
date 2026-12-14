@@ -6,7 +6,7 @@ behind `Pages`. Every request goes through `Api`.
 -}
 
 import Api
-import Api.Session exposing (Session)
+import Api.Session exposing (DemoUser, Session)
 import Browser
 import Browser.Navigation as Nav
 import Context exposing (Context, Out(..))
@@ -20,6 +20,7 @@ import Klar.Alert as Alert
 import Klar.AppShell as AppShell
 import Klar.Icon as Icon
 import Klar.Layout as Layout
+import Klar.Locale as Locale
 import Klar.Menu as Menu
 import Klar.Settings as Settings exposing (Settings)
 import Klar.SideNav as SideNav
@@ -57,6 +58,9 @@ type alias Model =
     , auth : Auth
     , seed : String
     , counter : Int
+    , zoneKey : String
+    , browserZone : Time.Zone
+    , demoUsers : List DemoUser
     , signIn : Page.SignIn.Model
     , userMenu : Menu.State
     , toasts : Toast.State Msg
@@ -74,6 +78,10 @@ type Msg
     | GotSignOut (Result Api.Failure ())
     | PagesMsg Pages.Msg
     | GotTime ( Time.Zone, Time.Posix )
+    | GotDemoUsers (Result Api.Failure (List DemoUser))
+    | SwitchTo String
+    | GotSwitch (Result Api.Failure Session)
+    | PreferenceSaved (Result Api.Failure ())
 
 
 main : Program Decode.Value Model Msg
@@ -100,11 +108,14 @@ init raw url key =
     ( { route = route
       , query = Route.queryOf url
       , settings = flags.settings
-      , shell = AppShell.init { id = "app-shell", key = key, url = url } |> AppShell.setPage (Navigation.entries flags.settings Nothing) (Route.section route)
+      , shell = AppShell.init { id = "app-shell", key = key, url = url } |> AppShell.setPage (Navigation.entries flags.settings Nothing) route
       , navKey = key
       , auth = Checking
       , seed = flags.seed
       , counter = 0
+      , zoneKey = "browser"
+      , browserZone = Time.utc
+      , demoUsers = []
       , signIn = Page.SignIn.init False
       , userMenu = Menu.init "user-menu"
       , toasts = Toast.init "toasts"
@@ -137,7 +148,7 @@ session model =
 
 contextOf : Model -> Session -> Context
 contextOf model signedIn =
-    Context.fromSession model.settings model.seed signedIn
+    Context.fromSession model.settings model.seed model.zoneKey signedIn
 
 
 {-| The language, mode, density and theme the server keeps for this person.
@@ -202,7 +213,45 @@ update msg model =
             ( { model | toasts = toasts }, Cmd.map ToastMsg cmd )
 
         GotTime ( zone, now ) ->
-            ( { model | settings = model.settings |> Settings.withZone zone |> Settings.withNow now }, Cmd.none )
+            ( { model
+                | browserZone = zone
+                , settings = model.settings |> Settings.withZone (zoneOf model.zoneKey zone) |> Settings.withNow now
+              }
+            , Cmd.none
+            )
+
+        GotDemoUsers (Ok users) ->
+            ( { model | demoUsers = users }, Cmd.none )
+
+        GotDemoUsers (Err _) ->
+            ( model, Cmd.none )
+
+        SwitchTo email ->
+            ( { model | counter = model.counter + 1 }
+            , Api.request
+                { locale = Settings.locale model.settings
+                , method = "POST"
+                , path = "/api/session/switch"
+                , key = "console-" ++ model.seed ++ "-switch-" ++ String.fromInt model.counter
+                , body = Just (Encode.object [ ( "email", Encode.string email ) ])
+                , decoder = Api.Session.sessionDecoder
+                , toMsg = GotSwitch
+                }
+            )
+
+        GotSwitch (Ok signedIn) ->
+            -- Every page model is dropped: nothing of the earlier person may stay on screen.
+            let
+                ( next, cmd ) =
+                    signedInAs signedIn { model | pages = Pages.init, route = Route.Home, query = "" }
+            in
+            ( next, Cmd.batch [ cmd, Nav.pushUrl model.navKey (Route.href Route.Home) ] )
+
+        GotSwitch (Err _) ->
+            ( model, Cmd.none )
+
+        PreferenceSaved _ ->
+            ( model, Cmd.none )
 
         GotSession (Ok signedIn) ->
             signedInAs signedIn model
@@ -257,13 +306,97 @@ then open the page the address names.
 signedInAs : Session -> Model -> ( Model, Cmd Msg )
 signedInAs signedIn model =
     let
+        zoneKey =
+            Decode.decodeValue (Decode.field "zone" Decode.string) signedIn.preferences |> Result.withDefault "browser"
+
         settings =
-            withPreferences signedIn.preferences model.settings
+            withPreferences signedIn.preferences model.settings |> Settings.withZone (zoneOf zoneKey model.browserZone)
 
         ( next, cmd ) =
-            enter { model | auth = SignedIn signedIn, settings = settings }
+            enter { model | auth = SignedIn signedIn, settings = settings, zoneKey = zoneKey }
+
+        demoCmd =
+            if signedIn.demo then
+                Api.request
+                    { locale = Settings.locale settings
+                    , method = "GET"
+                    , path = "/api/demo-users"
+                    , key = ""
+                    , body = Nothing
+                    , decoder = Api.Session.demoUsersDecoder
+                    , toMsg = GotDemoUsers
+                    }
+
+            else
+                Cmd.none
     in
-    ( next, Cmd.batch [ cmd, savePreferences signedIn.preferences ] )
+    ( next, Cmd.batch [ cmd, demoCmd, savePreferences (Settings.encodePreferences settings) ] )
+
+
+zoneOf : String -> Time.Zone -> Time.Zone
+zoneOf zoneKey browser =
+    if zoneKey == "utc" then
+        Time.utc
+
+    else
+        browser
+
+
+{-| A preference the person chose on the Appearance page: applied at once, kept for the next
+visit in `localStorage`, and saved on the server so it follows them to another browser.
+-}
+choose : String -> String -> Model -> ( Model, Cmd Msg )
+choose key value model =
+    let
+        settings =
+            case key of
+                "locale" ->
+                    Locale.fromCode value |> Maybe.map (\locale -> Settings.withLocale locale model.settings) |> Maybe.withDefault model.settings
+
+                "mode" ->
+                    Theme.modeFromKey value |> Maybe.map (\mode -> Settings.withMode mode model.settings) |> Maybe.withDefault model.settings
+
+                "density" ->
+                    case value of
+                        "compact" ->
+                            Settings.withDensity Theme.Compact model.settings
+
+                        "comfortable" ->
+                            Settings.withDensity Theme.Comfortable model.settings
+
+                        _ ->
+                            Settings.withDensity Theme.Normal model.settings
+
+                "theme" ->
+                    Theme.fromKey value |> Maybe.map (\theme -> Settings.withTheme theme model.settings) |> Maybe.withDefault model.settings
+
+                "zone" ->
+                    Settings.withZone (zoneOf value model.browserZone) model.settings
+
+                _ ->
+                    model.settings
+
+        zoneKey =
+            if key == "zone" then
+                value
+
+            else
+                model.zoneKey
+    in
+    ( { model | settings = settings, zoneKey = zoneKey, counter = model.counter + 1 }
+    , Cmd.batch
+        [ savePreferences (Settings.encodePreferences settings)
+        , Api.request
+            { locale = Settings.locale settings
+            , method = "PUT"
+            , path = "/api/preferences"
+            , key = "console-" ++ model.seed ++ "-pref-" ++ String.fromInt model.counter
+            , body = Just (Encode.object [ ( key, Encode.string value ) ])
+            , decoder = Decode.succeed ()
+            , toMsg = PreferenceSaved
+            }
+        ]
+    )
 
 
 applyAll : List Out -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
@@ -293,6 +426,21 @@ apply out ( model, cmd ) =
         SessionEnded ->
             signedOut True model |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
 
+        SetPreference key value ->
+            choose key value model |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
+
+        SetName name ->
+            case model.auth of
+                SignedIn signedIn ->
+                    let
+                        user =
+                            signedIn.user
+                    in
+                    ( { model | auth = SignedIn { signedIn | user = { user | name = name } } }, cmd )
+
+                _ ->
+                    ( model, cmd )
+
 
 {-| Back to the sign-in page with nothing of the old session kept. The address stays, so the
 person comes back to the page they were on.
@@ -303,14 +451,15 @@ signedOut ended model =
         | auth = SignedOut
         , signIn = Page.SignIn.init ended
         , pages = Pages.init
-        , shell = AppShell.setPage (Navigation.entries model.settings Nothing) (Route.section model.route) model.shell
+        , demoUsers = []
+        , shell = AppShell.setPage (Navigation.entries model.settings Nothing) model.route model.shell
       }
     , Cmd.map SignInMsg (Page.SignIn.load model.settings)
     )
 
 
 {-| Open what the address names, when the person is signed in. A staff member's start page is
-the Tenants list; `/sign-in` while signed in is the start page too.
+the dashboard; a member's is the own organisation. `/sign-in` while signed in is the start page.
 -}
 enter : Model -> ( Model, Cmd Msg )
 enter model =
@@ -318,13 +467,24 @@ enter model =
         SignedIn signedIn ->
             let
                 shelled =
-                    { model | shell = AppShell.setPage (Navigation.entries model.settings (Just signedIn)) (Route.section model.route) model.shell }
+                    { model | shell = AppShell.setPage (Navigation.entries model.settings (Just signedIn)) (Navigation.current (Just signedIn) model.route) model.shell }
 
                 context =
                     contextOf model signedIn
+
+                start =
+                    case ( signedIn.user.kind, signedIn.tenantId ) of
+                        ( "member", Just tenantId ) ->
+                            Route.Tenant tenantId
+
+                        _ ->
+                            Route.Home
             in
-            if (model.route == Route.Home || model.route == Route.SignIn) && Context.can context "tenant.read" && signedIn.user.kind == "staff" then
-                ( shelled, Nav.replaceUrl model.navKey (Route.href Route.Tenants) )
+            if model.route == Route.SignIn && start == Route.Home then
+                ( shelled, Nav.replaceUrl model.navKey (Route.href Route.Home) )
+
+            else if (model.route == Route.Home || model.route == Route.SignIn) && start /= Route.Home then
+                ( shelled, Nav.replaceUrl model.navKey (Route.href start) )
 
             else
                 let
@@ -412,7 +572,12 @@ viewShell model signedIn =
                 [ Menu.kebab (Copy.userMenu locale)
                 , Menu.alignEnd
                 , Menu.settings model.settings
-                , Menu.items [ Menu.item (Copy.signOut locale) SignOutClicked |> Menu.withIcon Icon.logOut ]
+                , Menu.items
+                    (List.map
+                        (\demo -> Menu.item (Copy.switchTo locale demo.name) (SwitchTo demo.email) |> Menu.withIcon Icon.user)
+                        (List.filter (\demo -> demo.email /= signedIn.user.email) model.demoUsers)
+                        ++ [ Menu.item (Copy.signOut locale) SignOutClicked |> Menu.withIcon Icon.logOut ]
+                    )
                 ]
                 model.userMenu
             )

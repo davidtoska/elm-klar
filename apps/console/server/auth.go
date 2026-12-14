@@ -323,6 +323,14 @@ func signIn(c *Ctx) (any, error) {
 		return nil, fail(401, "badCredentials", c.say("The email or password is not correct.", "E-postadressen eller passordet er feil."))
 	}
 	c.s.clearFailures(in.Email)
+	return c.openSession(&u, "auth.login", u.Name+" signed in")
+}
+
+// openSession stores a new session for u, audits it, sets the cookie and answers like GET
+// /api/session. Sign-in and the demo switch both end here.
+func (c *Ctx) openSession(up *User, action, summary string) (any, error) {
+	u := *up
+	now := c.now()
 	token := newToken()
 	expires := now.Add(sessionLifetime)
 	tx, err := c.s.store.db.Begin()
@@ -344,8 +352,8 @@ func signIn(c *Ctx) (any, error) {
 	if _, err := tx.Exec(`UPDATE users SET last_seen_at=? WHERE id=?`, stamp(now), u.ID); err != nil {
 		return nil, err
 	}
-	if err := c.writeRow(tx, auditRow{UserID: u.ID, UserName: u.Name, Action: "auth.login", Entity: "user", EntityID: u.ID,
-		Summary: u.Name + " signed in", ActorKind: actorKindOf(&u), TenantID: tenantOf(&u)}); err != nil {
+	if err := c.writeRow(tx, auditRow{UserID: u.ID, UserName: u.Name, Action: action, Entity: "user", EntityID: u.ID,
+		Summary: summary, ActorKind: actorKindOf(&u), TenantID: tenantOf(&u)}); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {

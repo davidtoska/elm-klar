@@ -81,13 +81,13 @@ State per screen: `built`, `partial: what is missing`, `planned`. S1 built the s
 |---|---|---|---|---|
 | 1 | `/sign-in` | Sign in | S2 | built (demo users by scope; a 401 elsewhere returns here with a message and comes back to the same address) |
 | 2 | `/invite/{token}` | Accept invitation | S6 | planned |
-| 3 | `/` (staff) | Dashboard | S3, S22 | planned |
+| 3 | `/` (staff) | Dashboard | S3, S22 | partial: four count tiles, each with retry (S3); missing: MRR, overdue, requests, webhooks tiles, charts, attention list (S12-S22); a tile opens the Tenants list until S4 gives it filters |
 | 4 | `/` (member) | Organisation home | S22 | planned |
 | 5 | `/tenants` | Tenants | S2, S4 | partial: search, sort, paging, filters status, plan, country, region, tag, created, MRR in the address; missing: quick pills, saved views, bulk, export, row menu (S4) |
 | 6 | `/tenants/new` | New tenant | S5 | planned |
-| 7 | `/tenants/{id}` | Tenant overview | S3, S4 | planned (read API built in S1) |
+| 7 | `/tenants/{id}` | Tenant overview | S3, S4 | partial: facts, stats (members, MRR, pending invitations), read-only lifecycle for staff (S3); missing: actions, recent activity, suspended cause detail (S4) |
 | 8 | `/tenants/{id}/edit` | Edit tenant | S4 | planned |
-| 9 | `/tenants/{id}/members` | Members | S3, S5 | planned (list API built in S1) |
+| 9 | `/tenants/{id}/members` | Members | S3, S5 | partial: search, sort, paging, filters status and second factor in the address (S3); missing: role filter, last-seen filter, bulk, export (S5) |
 | 10 | `/tenants/{id}/members/{uid}` | Member | S5, S7, S8 | planned (read API built in S1) |
 | 11 | `/tenants/{id}/invitations` | Invitations | S6 | planned |
 | 12 | `/tenants/{id}/invitations/new` | Invite members | S6 | planned |
@@ -98,8 +98,8 @@ State per screen: `built`, `partial: what is missing`, `planned`. S1 built the s
 | 17 | `/audit` | Audit log | S9 | planned |
 | 18 | `/tenants/{id}/audit` | Audit (tenant) | S9 | planned |
 | 19 | `/search` | Search | S10 | planned |
-| 20 | `/settings/profile` | Profile | S3 | planned |
-| 21 | `/settings/appearance` | Appearance | S3 | planned (preferences API built in S1) |
+| 20 | `/settings/profile` | Profile | S3 | built (name, own sessions, end another session; a plain text field and button, not yet `Klar.Form`) |
+| 21 | `/settings/appearance` | Appearance | S3 | built (language, mode, density, theme, UTC switch; the preview card is one alert) |
 | 22 | `/tenants/{id}/api-keys` | API keys | S11 | planned |
 | 23 | `/tenants/{id}/api-keys/new` | New API key | S11 | planned |
 | 24 | `/tenants/{id}/api-requests` | API requests | S12 | planned |

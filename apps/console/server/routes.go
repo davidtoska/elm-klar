@@ -23,6 +23,10 @@ func routeTable(demo bool) []route {
 		{kind: "read", method: "GET", pattern: "/api/session", scope: "signedIn", handler: getSession},
 		{kind: "write", method: "DELETE", pattern: "/api/session", scope: "signedIn", handler: signOut},
 		{kind: "write", method: "PUT", pattern: "/api/preferences", scope: "signedIn", handler: putPreferences},
+		{kind: "write", method: "PUT", pattern: "/api/profile", scope: "signedIn", handler: putProfile},
+		{kind: "read", method: "GET", pattern: "/api/profile/sessions", scope: "signedIn", handler: listOwnSessions},
+		{kind: "write", method: "DELETE", pattern: "/api/profile/sessions/{id}", scope: "signedIn", handler: revokeOwnSession},
+		{kind: "read", method: "GET", pattern: "/api/dashboard/{tile}", scope: "platform", permission: "report.read", handler: getDashboardTile},
 		{kind: "read", method: "GET", pattern: "/api/permissions", scope: "signedIn", handler: getPermissions},
 		{kind: "read", method: "GET", pattern: "/api/plans", scope: "signedIn", handler: listPlans},
 		{kind: "read", method: "GET", pattern: "/api/plans/{id}", scope: "signedIn", handler: getPlan},
@@ -32,7 +36,8 @@ func routeTable(demo bool) []route {
 		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/members/{id}", scope: "tenant", permission: "member.read", handler: getMember},
 	}
 	if demo {
-		rows = append(rows, route{kind: "read", method: "GET", pattern: "/api/demo-users", scope: "open", handler: demoUsersList})
+		rows = append(rows, route{kind: "read", method: "GET", pattern: "/api/demo-users", scope: "open", handler: demoUsersList},
+			route{kind: "write", method: "POST", pattern: "/api/session/switch", scope: "open", noKey: true, handler: switchDemo})
 	}
 	return rows
 }

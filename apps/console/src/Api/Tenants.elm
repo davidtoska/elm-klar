@@ -1,4 +1,4 @@
-module Api.Tenants exposing (Tenant, countries, listParams, plans, regions, statuses, tenantDecoder)
+module Api.Tenants exposing (Overview, Tenant, countries, listParams, overviewDecoder, plans, regions, statuses, tenantDecoder)
 
 {-| The Tenants list: the row, its decoder, the closed sets the filters offer, and the mapping
 from the filter bar's rule to the server's one-parameter-per-filter query (COMMON 1.12).
@@ -26,6 +26,78 @@ type alias Tenant =
     , createdAt : Time.Posix
     , lastActivityAt : Time.Posix
     }
+
+
+{-| One tenant for its overview page (`GET /api/tenants/{id}`).
+-}
+type alias Overview =
+    { id : Int
+    , slug : String
+    , name : String
+    , status : String
+    , planKey : String
+    , country : String
+    , orgNumber : String
+    , vatId : String
+    , billingEmail : String
+    , seats : Int
+    , mrr : Money
+    , createdAt : Time.Posix
+    , members : Int
+    , activeMembers : Int
+    , pendingInvitations : Int
+    , suspendedReason : String
+    , suspendedByName : String
+    }
+
+
+overviewDecoder : Decoder Overview
+overviewDecoder =
+    Decode.map8 (\id slug name status planKey country orgNumber vatId -> { id = id, slug = slug, name = name, status = status, planKey = planKey, country = country, orgNumber = orgNumber, vatId = vatId })
+        (Decode.field "id" Decode.int)
+        (Decode.field "slug" Decode.string)
+        (Decode.field "name" Decode.string)
+        (Decode.field "status" Decode.string)
+        (Decode.field "planKey" Decode.string)
+        (Decode.field "country" Decode.string)
+        (Decode.field "orgNumber" Decode.string)
+        (Decode.field "vatId" Decode.string)
+        |> Decode.andThen
+            (\head ->
+                Decode.map8
+                    (\billingEmail seats mrr createdAt members activeMembers pending reason ->
+                        { id = head.id
+                        , slug = head.slug
+                        , name = head.name
+                        , status = head.status
+                        , planKey = head.planKey
+                        , country = head.country
+                        , orgNumber = head.orgNumber
+                        , vatId = head.vatId
+                        , billingEmail = billingEmail
+                        , seats = seats
+                        , mrr = mrr
+                        , createdAt = createdAt
+                        , members = members
+                        , activeMembers = activeMembers
+                        , pendingInvitations = pending
+                        , suspendedReason = reason
+                        , suspendedByName = ""
+                        }
+                    )
+                    (Decode.field "billingEmail" Decode.string)
+                    (Decode.field "seats" Decode.int)
+                    (Decode.field "mrrNokMinor" (Money.minorDecoder Money.nok))
+                    (Decode.field "createdAt" Json.momentOr)
+                    (Decode.at [ "counts", "members" ] Decode.int)
+                    (Decode.at [ "counts", "activeMembers" ] Decode.int)
+                    (Decode.at [ "counts", "pendingInvitations" ] Decode.int)
+                    (Decode.field "suspendedReason" Decode.string)
+            )
+        |> Decode.andThen
+            (\overview ->
+                Decode.map (\by -> { overview | suspendedByName = by }) (Decode.field "suspendedByName" Decode.string)
+            )
 
 
 statuses : List String

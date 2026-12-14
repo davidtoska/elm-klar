@@ -2,50 +2,124 @@ module Pages exposing (Model, Msg, enter, init, update, view)
 
 {-| The pages behind one union, so that Main stays small: each page has its model, message,
 `enter`, `update` and `view`. A page model survives moving between pages and is dropped when
-the session ends (Main starts again from `init`).
+the session ends or the person is switched (Main starts again from `init`).
 -}
 
 import Context exposing (Context, Out)
 import Html exposing (Html)
+import Page.Appearance
+import Page.Dashboard
+import Page.Members
 import Page.NoAccess
 import Page.NotFound
+import Page.Profile
+import Page.TenantOverview
 import Page.Tenants
 import Route exposing (Route)
 
 
 type alias Model =
-    { tenants : Page.Tenants.Model }
+    { dashboard : Page.Dashboard.Model
+    , tenants : Page.Tenants.Model
+    , overview : Page.TenantOverview.Model
+    , members : Page.Members.Model
+    , profile : Page.Profile.Model
+    }
 
 
 type Msg
-    = TenantsMsg Page.Tenants.Msg
+    = DashboardMsg Page.Dashboard.Msg
+    | TenantsMsg Page.Tenants.Msg
+    | OverviewMsg Page.TenantOverview.Msg
+    | MembersMsg Page.Members.Msg
+    | ProfileMsg Page.Profile.Msg
+    | AppearanceMsg Page.Appearance.Msg
 
 
 init : Model
 init =
-    { tenants = Page.Tenants.init }
+    { dashboard = Page.Dashboard.init
+    , tenants = Page.Tenants.init
+    , overview = Page.TenantOverview.init
+    , members = Page.Members.init
+    , profile = Page.Profile.init
+    }
 
 
 {-| What is shown for a route: a page, or one of the two status pages.
 -}
 type Shown
-    = Tenants
+    = Dashboard
+    | Tenants
+    | Overview Int
+    | Members Int
+    | Profile
+    | Appearance
     | Missing
     | Denied String
+
+
+isStaff : Context -> Bool
+isStaff context =
+    context.user.kind == "staff"
+
+
+{-| A member reaches only the own tenant; every other tenant is not found, as on the server.
+-}
+tenantPage : Context -> Int -> String -> (Int -> Shown) -> Shown
+tenantPage context id permission page =
+    if isStaff context then
+        if Context.can context "tenant.read" then
+            page id
+
+        else
+            Denied "tenant.read"
+
+    else if context.tenantId /= Just id then
+        Missing
+
+    else if Context.can context permission then
+        page id
+
+    else
+        Denied permission
 
 
 shown : Context -> Route -> Shown
 shown context route =
     case route of
+        Route.Home ->
+            if isStaff context then
+                if Context.can context "report.read" then
+                    Dashboard
+
+                else
+                    Denied "report.read"
+
+            else
+                Missing
+
         Route.Tenants ->
             if Context.can context "tenant.read" then
                 Tenants
 
-            else if context.user.kind == "staff" then
+            else if isStaff context then
                 Denied "tenant.read"
 
             else
                 Missing
+
+        Route.Tenant id ->
+            tenantPage context id "org.read" Overview
+
+        Route.TenantMembers id ->
+            tenantPage context id "member.read" Members
+
+        Route.Profile ->
+            Profile
+
+        Route.Appearance ->
+            Appearance
 
         _ ->
             Missing
@@ -56,12 +130,40 @@ shown context route =
 enter : Context -> Route -> String -> Model -> ( Model, Cmd Msg, List Out )
 enter context route query model =
     case shown context route of
+        Dashboard ->
+            let
+                ( next, cmd, out ) =
+                    Page.Dashboard.enter context model.dashboard
+            in
+            ( { model | dashboard = next }, Cmd.map DashboardMsg cmd, out )
+
         Tenants ->
             let
                 ( next, cmd, out ) =
                     Page.Tenants.enter context query model.tenants
             in
             ( { model | tenants = next }, Cmd.map TenantsMsg cmd, out )
+
+        Overview id ->
+            let
+                ( next, cmd, out ) =
+                    Page.TenantOverview.enter context id model.overview
+            in
+            ( { model | overview = next }, Cmd.map OverviewMsg cmd, out )
+
+        Members id ->
+            let
+                ( next, cmd, out ) =
+                    Page.Members.enter context id query model.members
+            in
+            ( { model | members = next }, Cmd.map MembersMsg cmd, out )
+
+        Profile ->
+            let
+                ( next, cmd, out ) =
+                    Page.Profile.enter context model.profile
+            in
+            ( { model | profile = next }, Cmd.map ProfileMsg cmd, out )
 
         _ ->
             ( model, Cmd.none, [] )
@@ -70,6 +172,13 @@ enter context route query model =
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update context msg model =
     case msg of
+        DashboardMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    Page.Dashboard.update context inner model.dashboard
+            in
+            ( { model | dashboard = next }, Cmd.map DashboardMsg cmd, out )
+
         TenantsMsg inner ->
             let
                 ( next, cmd, out ) =
@@ -77,19 +186,59 @@ update context msg model =
             in
             ( { model | tenants = next }, Cmd.map TenantsMsg cmd, out )
 
+        OverviewMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    Page.TenantOverview.update context inner model.overview
+            in
+            ( { model | overview = next }, Cmd.map OverviewMsg cmd, out )
+
+        MembersMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    Page.Members.update context inner model.members
+            in
+            ( { model | members = next }, Cmd.map MembersMsg cmd, out )
+
+        ProfileMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    Page.Profile.update context inner model.profile
+            in
+            ( { model | profile = next }, Cmd.map ProfileMsg cmd, out )
+
+        AppearanceMsg inner ->
+            ( model, Cmd.none, Page.Appearance.update inner )
+
 
 view : Context -> Route -> Model -> { header : Html Msg, body : Html Msg }
 view context route model =
     case shown context route of
+        Dashboard ->
+            wrap DashboardMsg (Page.Dashboard.view context model.dashboard)
+
         Tenants ->
-            let
-                page =
-                    Page.Tenants.view context model.tenants
-            in
-            { header = Html.map TenantsMsg page.header, body = Html.map TenantsMsg page.body }
+            wrap TenantsMsg (Page.Tenants.view context model.tenants)
+
+        Overview _ ->
+            wrap OverviewMsg (Page.TenantOverview.view context model.overview)
+
+        Members _ ->
+            wrap MembersMsg (Page.Members.view context model.members)
+
+        Profile ->
+            wrap ProfileMsg (Page.Profile.view context model.profile)
+
+        Appearance ->
+            wrap AppearanceMsg (Page.Appearance.view context)
 
         Denied permission ->
             { header = Html.text "", body = Page.NoAccess.view context permission }
 
         Missing ->
             { header = Html.text "", body = Page.NotFound.view context }
+
+
+wrap : (a -> Msg) -> { header : Html a, body : Html a } -> { header : Html Msg, body : Html Msg }
+wrap toMsg page =
+    { header = Html.map toMsg page.header, body = Html.map toMsg page.body }

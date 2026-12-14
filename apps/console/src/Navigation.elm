@@ -1,6 +1,8 @@
-module Navigation exposing (entries)
+module Navigation exposing (current, entries)
 
 {-| The side navigation: only screens that are built, and only those the person may open.
+Staff see the platform (dashboard, tenants); a member sees the own organisation. Everyone has
+the settings.
 -}
 
 import Api.Session exposing (Session)
@@ -9,6 +11,30 @@ import Klar.Icon as Icon
 import Klar.Settings as Settings exposing (Settings)
 import Klar.SideNav as SideNav
 import Route exposing (Route)
+
+
+{-| The entry a route belongs to: for staff the pages of one tenant belong to Tenants.
+-}
+current : Maybe Session -> Route -> Route
+current maybeSession route =
+    case ( maybeSession, route ) of
+        ( Just session, Route.Tenant _ ) ->
+            staffOr session Route.Tenants route
+
+        ( Just session, Route.TenantMembers _ ) ->
+            staffOr session Route.Tenants route
+
+        _ ->
+            route
+
+
+staffOr : Session -> Route -> Route -> Route
+staffOr session staffEntry route =
+    if session.user.kind == "staff" then
+        staffEntry
+
+    else
+        route
 
 
 entries : Settings -> Maybe Session -> List (SideNav.Entry Route msg)
@@ -21,23 +47,56 @@ entries settings maybeSession =
             SideNav.item Route.ids { key = route, label = Route.title locale route, href = Route.href route }
                 |> SideNav.withIcon icon
 
-        allowed permission =
-            case maybeSession of
-                Just session ->
-                    session.user.kind == "staff" && List.member permission session.permissions
+        allowed permission session =
+            List.member permission session.permissions
 
-                Nothing ->
-                    False
-
-        platform =
-            if allowed "tenant.read" then
-                [ item Route.Tenants Icon.building ]
+        section label list =
+            if List.isEmpty list then
+                []
 
             else
-                []
+                [ SideNav.section label list ]
     in
-    if List.isEmpty platform then
-        []
+    case maybeSession of
+        Nothing ->
+            []
 
-    else
-        [ SideNav.section (Copy.navPlatform locale) platform ]
+        Just session ->
+            let
+                scoped =
+                    case ( session.user.kind, session.tenantId ) of
+                        ( "staff", _ ) ->
+                            section (Copy.navPlatform locale)
+                                ((if allowed "report.read" session then
+                                    [ item Route.Home Icon.home ]
+
+                                  else
+                                    []
+                                 )
+                                    ++ (if allowed "tenant.read" session then
+                                            [ item Route.Tenants Icon.building ]
+
+                                        else
+                                            []
+                                       )
+                                )
+
+                        ( _, Just tenantId ) ->
+                            section (Copy.navOrganisation locale)
+                                (item (Route.Tenant tenantId) Icon.building
+                                    :: (if allowed "member.read" session then
+                                            [ item (Route.TenantMembers tenantId) Icon.users ]
+
+                                        else
+                                            []
+                                       )
+                                )
+
+                        _ ->
+                            []
+            in
+            scoped
+                ++ section (Copy.navSettings locale)
+                    [ item Route.Profile Icon.user
+                    , item Route.Appearance Icon.settings
+                    ]

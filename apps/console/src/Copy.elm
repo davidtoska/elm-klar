@@ -1,21 +1,28 @@
 module Copy exposing
     ( appName
+    , appearance
     , checkingSession
     , country
+    , dashboard
     , demoCustomers
     , demoStaff
     , demoUsersHint
     , demoUsersTitle
     , email
     , goToStart
+    , members
+    , navOrganisation
     , navPlatform
+    , navSettings
     , needs
     , noAccess
     , noAccessText
     , notFound
     , notFoundText
+    , overview
     , password
     , planName
+    , profile
     , retry
     , roleName
     , sessionEnded
@@ -25,6 +32,8 @@ module Copy exposing
     , signOut
     , signingIn
     , statusName
+    , switchDemoUser
+    , switchTo
     , tenants
     , userMenu
     )
@@ -253,3 +262,48 @@ country locale code =
 
         other ->
             other
+
+
+dashboard : Locale -> String
+dashboard locale =
+    Locale.pick locale { nb = "Oversikt", en = "Dashboard" }
+
+
+overview : Locale -> String
+overview locale =
+    Locale.pick locale { nb = "Organisasjon", en = "Overview" }
+
+
+members : Locale -> String
+members locale =
+    Locale.pick locale { nb = "Medlemmer", en = "Members" }
+
+
+profile : Locale -> String
+profile locale =
+    Locale.pick locale { nb = "Profil", en = "Profile" }
+
+
+appearance : Locale -> String
+appearance locale =
+    Locale.pick locale { nb = "Utseende", en = "Appearance" }
+
+
+navOrganisation : Locale -> String
+navOrganisation locale =
+    Locale.pick locale { nb = "Organisasjonen min", en = "My organisation" }
+
+
+navSettings : Locale -> String
+navSettings locale =
+    Locale.pick locale { nb = "Innstillinger", en = "Settings" }
+
+
+switchTo : Locale -> String -> String
+switchTo locale name =
+    Locale.pick locale { nb = "Bytt til " ++ name, en = "Switch to " ++ name }
+
+
+switchDemoUser : Locale -> String
+switchDemoUser locale =
+    Locale.pick locale { nb = "Bytt demobruker", en = "Switch demo user" }

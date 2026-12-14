@@ -250,7 +250,7 @@ func TestClosedAndSuspendedTenantStates(t *testing.T) {
 
 func TestOpenRoutesAreListed(t *testing.T) {
 	ts := newTestServer(t)
-	want := []string{"GET /api/demo-users", "GET /api/health", "POST /api/session"}
+	want := []string{"GET /api/demo-users", "GET /api/health", "POST /api/session", "POST /api/session/switch"}
 	got := []string{}
 	for _, rt := range ts.srv.routes {
 		if rt.scope == "open" {

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { api, byRole, checkPage, fill, frames, problems, see, sessionCookie, signIn, startApp } from './server.mjs';
+import { api, byRole, checkPage, click, fill, frames, problems, see, sessionCookie, signIn, startApp } from './server.mjs';
 
 const ASTRID = { email: 'astrid@fjordbase.example', password: 'console-admin-1' };
 const KARI = { email: 'kari@nordlys.example', password: 'console-owner-1' };
@@ -47,7 +47,7 @@ const SEARCH = `document.querySelector('input[type=search], input[id$="-search"]
 // Clicks the visible button whose text contains `text` (a demo user row starts with the
 // initials of its avatar, a column header carries its sort mark).
 async function press(text) {
-  const target = `Array.from(document.querySelectorAll('button')).find(e => e.getBoundingClientRect().width > 0 && e.textContent.includes(${JSON.stringify(text)}))`;
+  const target = `Array.from(document.querySelectorAll('button,a,[role=radio],[role=menuitem],label')).find(e => e.getBoundingClientRect().width > 0 && e.textContent.includes(${JSON.stringify(text)}))`;
   await page.wait(`!!${target}`, `button with ${text}`);
   const position = await page.evaluate(`(() => { const e = ${target}; e.scrollIntoView({block: 'center'});
     const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
@@ -83,8 +83,8 @@ test('C1 sign in: a wrong password stays on the form, the right one opens the ap
   await fill(page, 'Password', ASTRID.password);
   await page.key('Enter');
   await page.wait(`document.body.innerText.includes('Astrid Lund') && !document.querySelector('#sign-in')`, "the shell with the person's name");
-  await settled('Tenants');
-  assert.equal(new URL(await page.evaluate('location.href')).pathname, '/tenants', 'the start page of staff is Tenants');
+  await settled('Dashboard');
+  assert.equal(new URL(await page.evaluate('location.href')).pathname, '/', 'the start page of staff is the dashboard');
   assert.deepEqual(problems(page, /401|Failed to load resource/), []);
 });
 
@@ -101,20 +101,29 @@ test('a demo user row fills the sign-in form', { timeout: 120000 }, async () => 
   assert.deepEqual(problems(page, /401|Failed to load resource/), []);
 });
 
-test('a member has an empty sidebar and Not found on /tenants', { timeout: 120000 }, async () => {
+test('a member lands on the own organisation, sees only its sidebar and Not found on /tenants', { timeout: 120000 }, async () => {
   await signedInAs(KARI, 'Kari Nordmann');
+  const tenantId = (await api(app.url, await sessionCookie(app.url, KARI), 'GET', '/api/session')).body.tenantId;
+  await settled('Nordlys Energi AS');
+  assert.equal(await page.evaluate('location.pathname'), `/tenants/${tenantId}`, '/ lands on the own tenant');
+  assert.equal(await page.evaluate(`document.querySelectorAll('nav a[href="/"]').length`), 0, 'no dashboard entry');
+  assert.equal(await page.evaluate(`document.querySelectorAll('nav a[href="/tenants/${tenantId}/members"]').length`), 1, 'the own members entry');
   await visit('/tenants');
   await see(page, 'Not found');
   assert.equal(await page.evaluate(`document.querySelectorAll('nav a[href="/tenants"]').length`), 0, 'no Tenants entry');
+  await visit(`/tenants/${tenantId + 1}`);
+  await see(page, 'Not found');
   assert.deepEqual(problems(page, /401|403|404|Failed to load resource/), []);
   const r = await api(app.url, await sessionCookie(app.url, KARI), 'GET', '/api/tenants');
   assert.equal(r.status, 403, 'the API refuses a member too');
 });
 
 const SWEEP = [
-  ['/', 'Tenants'],
+  ['/', 'Dashboard'],
   ['/tenants', 'Tenants'],
-  ['/sign-in', 'Tenants'],
+  ['/sign-in', 'Dashboard'],
+  ['/settings/profile', 'Profile'],
+  ['/settings/appearance', 'Appearance'],
   ['/no-such-page', 'Not found'],
 ];
 
@@ -193,4 +202,159 @@ test('a 401 on a list shows sign-in and returns to the same address after sign-i
   assert.equal(await page.evaluate('location.pathname + location.search'), address, 'back at the same address');
   await see(page, 'Vestkyst Logistikk AS');
   assert.deepEqual(problems(page, /401|Failed to load resource/), []);
+});
+
+const JONAS = { email: 'jonas@fjordbase.example', password: 'console-billing-1' };
+const INGRID = { email: 'ingrid@fjordbase.example', password: 'console-support-1' };
+
+// The preferences of a demo user go back to the defaults, so that the next case starts clean.
+async function resetPreferences(who) {
+  const own = await sessionCookie(app.url, who);
+  await api(app.url, own, 'PUT', '/api/preferences', { locale: 'en', mode: 'system', density: 'normal', theme: 'klar', zone: 'browser' });
+  await page.evaluate(`localStorage.clear()`).catch(() => {});
+}
+
+test('the tenant overview and the Members list draw, check clean and match the API', { timeout: 180000 }, async () => {
+  await signedInAs(ASTRID, 'Astrid Lund');
+  const found = (await api(app.url, cookie, 'GET', '/api/tenants?q=nordlys')).body.items[0];
+  const nordlys = found.id;
+  await visit(`/tenants/${nordlys}`);
+  await settled('Nordlys Energi AS');
+  await see(page, 'Lifecycle');
+  await see(page, 'Active members');
+  assert.deepEqual(await checkPage(page), [], 'the overview passes the page checks');
+  await visit(`/tenants/${nordlys}/members`);
+  await settled('Members');
+  const total = (await api(app.url, cookie, 'GET', `/api/tenants/${nordlys}/members?pageSize=1`)).body.total;
+  assert.ok(total >= 3, 'Nordlys has its members');
+  await see(page, `of ${total}`);
+  assert.deepEqual(await checkPage(page), [], 'the members list passes the page checks');
+  // C4 on the list of members: the search goes into the address and narrows the rows.
+  await page.wait(`!!${SEARCH}`, 'the search box');
+  await page.evaluate(`${SEARCH}.focus()`);
+  await page.send('Input.insertText', { text: 'ola' });
+  await page.wait(`location.search.includes('search=ola')`, 'the search in the address');
+  await see(page, 'Ola Hansen');
+  await page.wait(`!document.body.innerText.includes('of ${total}')`, 'the list narrowed');
+  assert.deepEqual(problems(page, /401|Failed to load resource/), []);
+});
+
+test('Profile saves the name and lists the own sessions; Appearance draws', { timeout: 180000 }, async () => {
+  await signedInAs(JONAS, 'Jonas Berg');
+  await visit('/settings/profile');
+  await settled('Profile');
+  await see(page, 'This session');
+  await fill(page, 'Name', 'Jonas B. Berg');
+  await click(page, 'button', 'Save');
+  await see(page, 'Saved.');
+  await page.wait(`document.body.innerText.includes('Jonas B. Berg')`, 'the new name in the shell');
+  assert.deepEqual(await checkPage(page), [], 'the profile passes the page checks');
+  await fill(page, 'Name', 'Jonas Berg');
+  await click(page, 'button', 'Save');
+  await page.wait(`document.body.innerText.includes('Jonas Berg') && !document.body.innerText.includes('Jonas B. Berg')`, 'the name back');
+  await visit('/settings/appearance');
+  await settled('Appearance');
+  assert.deepEqual(await checkPage(page), [], 'appearance passes the page checks');
+  assert.deepEqual(problems(page, /401|Failed to load resource/), []);
+});
+
+test('C9 Norwegian: a choice in Appearance changes the app, and it stays after a reload and a new sign-in', { timeout: 180000 }, async () => {
+  try {
+    await signedInAs(JONAS, 'Jonas Berg');
+    await visit('/settings/appearance');
+    await settled('Appearance');
+    await press('Norsk bokmål');
+    await settled('Utseende');
+    await see(page, 'Tetthet');
+    assert.ok(await page.evaluate(`!!${byRole('link', 'Oversikt')}`), 'the navigation is Norwegian');
+    await visit('/');
+    await settled('Oversikt');
+    await see(page, 'Aktive kunder');
+    await open('/');
+    await settled('Oversikt');
+    // signed out, the sign-in page keeps the stored language and the server answers in it
+    await page.send('Network.clearBrowserCookies');
+    await open('/');
+    await page.wait(`!!document.querySelector('#sign-in')`, 'the sign-in card');
+    await fill(page, 'E-post', JONAS.email);
+    await fill(page, 'Passord', 'not-the-password');
+    await page.key('Enter');
+    await see(page, 'Innloggingen mislyktes');
+    await see(page, 'E-postadressen eller passordet er feil');
+    // a new sign-in: the server's preference wins over the empty browser
+    await page.evaluate(`localStorage.clear()`);
+    await page.send('Network.clearBrowserCookies');
+    await open('/');
+    await page.wait(`!!document.querySelector('#sign-in')`, 'the sign-in card');
+    const prefs = (await api(app.url, await sessionCookie(app.url, JONAS), 'GET', '/api/session')).body.preferences;
+    assert.equal(prefs.locale, 'nb', 'the server kept the language');
+    await signIn(page, app.url, JONAS);
+    await settled('Oversikt');
+    // a date in Norwegian: the facts of a tenant carry "Opprettet" and a Norwegian month or numeric date
+    const nordlys = (await api(app.url, cookie, 'GET', '/api/tenants?q=nordlys')).body.items[0].id;
+    await visit(`/tenants/${nordlys}`);
+    await settled('Nordlys Energi AS');
+    await see(page, 'Opprettet');
+    await see(page, 'Aktive medlemmer');
+  } finally {
+    await resetPreferences(JONAS);
+  }
+});
+
+test('C10 dark and compact: the choices apply, persist on the server and the page turns dark', { timeout: 180000 }, async () => {
+  try {
+    await signedInAs(JONAS, 'Jonas Berg');
+    await visit('/settings/appearance');
+    await settled('Appearance');
+    await press('Dark');
+    await press('Compact');
+    const dark = `(() => { let e = document.elementFromPoint(innerWidth - 40, innerHeight / 2);
+      while (e) { const c = getComputedStyle(e).backgroundColor.match(/[\\d.]+/g).map(Number);
+        if ((c[3] ?? 1) > 0) return (c[0] + c[1] + c[2]) / 3 < 100; e = e.parentElement; } return false; })()`;
+    await page.wait(dark, 'a dark page background');
+    const prefs = (await api(app.url, await sessionCookie(app.url, JONAS), 'GET', '/api/session')).body.preferences;
+    assert.equal(prefs.mode, 'dark');
+    assert.equal(prefs.density, 'compact');
+    for (const [path, heading] of [['/', 'Dashboard'], ['/tenants', 'Tenants'], ['/settings/profile', 'Profile']]) {
+      await visit(path);
+      await settled(heading);
+      assert.deepEqual(await checkPage(page), [], `${path} in dark and compact passes the page checks`);
+      await page.wait(dark, `${path} stays dark`);
+    }
+    await open('/');
+    await settled('Dashboard');
+    await page.wait(dark, 'dark after a reload');
+  } finally {
+    await resetPreferences(JONAS);
+  }
+});
+
+test('one click in the user menu switches from Ingrid to Kari and drops every page model', { timeout: 180000 }, async () => {
+  await signedInAs(INGRID, 'Ingrid Solberg');
+  await visit('/tenants');
+  await settled('Tenants');
+  await click(page, 'button', 'User menu');
+  await press('Switch to Kari Nordmann');
+  await page.wait(`document.body.innerText.includes('Kari Nordmann') && !document.body.innerText.includes('Ingrid Solberg')`, 'the shell shows Kari');
+  await settled('Nordlys Energi AS');
+  assert.equal(await page.evaluate(`document.querySelectorAll('nav a[href="/tenants"]').length`), 0, 'no staff entry is left');
+  assert.ok(!(await page.evaluate('document.body.innerText')).includes('Vestkyst'), 'no row of the Tenants list is left');
+  assert.deepEqual(problems(page, /401|403|Failed to load resource/), []);
+});
+
+test('with one tile blocked the other three still draw and the failed one retries', { timeout: 180000 }, async () => {
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { window.__block = true; const open = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function (m, u, ...r) { if (window.__block && String(u).includes('/api/dashboard/trials')) u = 'http://127.0.0.1:1/blocked'; return open.call(this, m, u, ...r); }; })()` });
+  await signedInAs(ASTRID, 'Astrid Lund');
+  await settled('Dashboard');
+  await see(page, 'Active tenants');
+  await see(page, 'Active members');
+  await see(page, 'Pending invitations');
+  await see(page, 'Try again');
+  const tenants = (await api(app.url, cookie, 'GET', '/api/dashboard/tenants')).body;
+  assert.ok((await page.evaluate('document.body.innerText')).includes(String(tenants.active)), 'the tenants tile has its number');
+  await page.evaluate('window.__block = false');
+  await press('Try again');
+  await page.wait(`!document.body.innerText.includes('Try again')`, 'the failed tile to retry');
+  await see(page, 'Trials ending');
 });
