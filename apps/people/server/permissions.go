@@ -13,14 +13,15 @@ import (
 
 // ---- passwords: PBKDF2-HMAC-SHA256 from the standard library ----
 
-var pbkdf2Iterations = 120000
+// pbkdf2Rounds is the cost; test files set it to 1000.
+var pbkdf2Rounds = 100_000
 
 func hashPassword(password string) string {
 	salt := make([]byte, 16)
 	if _, err := rand.Read(salt); err != nil {
 		panic(err)
 	}
-	return hashWithSalt(password, salt, pbkdf2Iterations)
+	return hashWithSalt(password, salt, pbkdf2Rounds)
 }
 
 func hashWithSalt(password string, salt []byte, iterations int) string {
@@ -49,7 +50,9 @@ func verifyPassword(password, stored string) bool {
 
 // dummyHash is verified for unknown users so the response time does not tell
 // whether an account exists.
-var dummyHash = hashWithSalt("not-a-password", []byte("0123456789abcdef"), pbkdf2Iterations)
+func dummyHash() string {
+	return hashWithSalt("not-a-password", []byte("0123456789abcdef"), pbkdf2Rounds)
+}
 
 // ---- roles and permissions ----
 

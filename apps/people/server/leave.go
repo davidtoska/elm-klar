@@ -33,9 +33,9 @@ type leaveRequest struct {
 	Days            int    `json:"days"`
 	Status          string `json:"status"`
 	Reason          string `json:"reason"`
-	CreatedAt       string `json:"createdAt"`
+	CreatedAt       Moment `json:"createdAt"`
 	DecidedByName   string `json:"decidedByName"`
-	DecidedAt       string `json:"decidedAt"`
+	DecidedAt       Moment `json:"decidedAt"`
 	DecisionComment string `json:"decisionComment"`
 	CanDecide       bool   `json:"canDecide"`
 	CanCancel       bool   `json:"canCancel"`
@@ -111,11 +111,19 @@ func (s *Server) listLeave(q *req, db DB) (any, error) {
 		}
 		f.add(`r.kind=?`, v)
 	}
-	if v := q.param("from"); v != "" {
-		f.add(`r.end_date>=?`, v)
+	fromDay, err := q.dateParam("from")
+	if err != nil {
+		return nil, err
 	}
-	if v := q.param("to"); v != "" {
-		f.add(`r.start_date<=?`, v)
+	toDay, err := q.dateParam("to")
+	if err != nil {
+		return nil, err
+	}
+	if fromDay != "" {
+		f.add(`r.end_date>=?`, fromDay)
+	}
+	if toDay != "" {
+		f.add(`r.start_date<=?`, toDay)
 	}
 	if t := q.param("q"); t != "" {
 		f.add(`lower(e.first_name||' '||e.last_name) LIKE ? ESCAPE '\'`, likePattern(t))

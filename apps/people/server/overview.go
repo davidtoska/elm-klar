@@ -8,42 +8,6 @@ import (
 	"time"
 )
 
-func (s *Server) routesPeople() {
-	s.get("/api/employees", "directory.view", s.listEmployees)
-	s.get("/api/employee-options", "directory.view", s.employeeOptions)
-	s.get("/api/employees/{id}", "directory.view", s.getEmployee)
-	s.get("/api/employees/{id}/history", "directory.view", s.employeeHistory)
-	s.get("/api/employees/{id}/onboarding", "onboarding.view", s.employeeOnboarding)
-	s.post("/api/employees", "employees.create", s.createEmployee)
-	s.put("/api/employees/{id}", "profile.edit", s.updateEmployee)
-
-	s.get("/api/departments", "directory.view", s.listDepartments)
-	s.get("/api/departments/{id}", "directory.view", s.getDepartment)
-	s.post("/api/departments", "departments.edit", s.createDepartment)
-	s.put("/api/departments/{id}", "departments.edit", s.updateDepartment)
-	s.del("/api/departments/{id}", "departments.edit", s.deleteDepartment)
-
-	s.get("/api/leave-requests", "leave.view", s.listLeave)
-	s.get("/api/leave-requests/{id}", "leave.view", s.getLeave)
-	s.post("/api/leave-requests", "leave.request", s.createLeave)
-	s.post("/api/leave-requests/{id}/decision", "leave.approve", s.decideLeave)
-	s.del("/api/leave-requests/{id}", "leave.request", s.cancelLeave)
-	s.get("/api/leave-balance", "leave.view", s.leaveBalance)
-	s.get("/api/leave-calendar", "calendar.view", s.leaveCalendar)
-
-	s.get("/api/reviews", "reviews.view", s.listReviews)
-	s.post("/api/reviews", "reviews.write", s.createReview)
-	s.put("/api/reviews/{id}", "reviews.write", s.updateReview)
-	s.post("/api/reviews/{id}/submit", "reviews.write", s.submitReview)
-
-	s.get("/api/onboarding", "onboarding.view", s.onboardingSummary)
-	s.put("/api/onboarding-tasks/{id}", "onboarding.view", s.setTask)
-
-	s.get("/api/audit", "audit.view", s.listAudit)
-	s.get("/api/dashboard", "dashboard.view", s.dashboard)
-	s.get("/api/search", "directory.view", s.search)
-}
-
 // ---- onboarding ----
 
 type onboardingTask struct {
@@ -51,7 +15,7 @@ type onboardingTask struct {
 	Title   string `json:"title"`
 	DueDate string `json:"dueDate"`
 	Done    bool   `json:"done"`
-	DoneAt  string `json:"doneAt"`
+	DoneAt  Moment `json:"doneAt"`
 }
 
 func (s *Server) employeeOnboarding(q *req, db DB) (any, error) {
@@ -113,6 +77,9 @@ func (s *Server) onboardingSummary(q *req, db DB) (any, error) {
 	}
 	if q.param("open") == "true" {
 		f.add(`EXISTS (SELECT 1 FROM onboarding_tasks o WHERE o.employee_id=e.id AND o.done=0)`)
+	}
+	if t := q.param("q"); t != "" {
+		f.add(`lower(e.first_name||' '||e.last_name) LIKE ? ESCAPE '\'`, likePattern(t))
 	}
 	order, pageNo, size, offset, err := q.paging(onboardingSorts)
 	if err != nil {
@@ -187,7 +154,7 @@ func (s *Server) setTask(q *req, db DB) (any, error) {
 	if err := q.audit(db, "update", "onboarding", id, fmt.Sprintf("%s the task \"%s\" of employee %d", state, title, employee)); err != nil {
 		return nil, err
 	}
-	return onboardingTask{ID: id, Title: title, Done: in.Done, DoneAt: doneAt}, nil
+	return onboardingTask{ID: id, Title: title, Done: in.Done, DoneAt: Moment(doneAt)}, nil
 }
 
 func boolInt(b bool) int {
@@ -201,7 +168,7 @@ func boolInt(b bool) int {
 
 type auditEntry struct {
 	ID       int64  `json:"id"`
-	At       string `json:"at"`
+	At       Moment `json:"at"`
 	ActorID  int64  `json:"actorId"`
 	Actor    string `json:"actor"`
 	Action   string `json:"action"`
@@ -229,11 +196,19 @@ func (s *Server) listAudit(q *req, db DB) (any, error) {
 	if v := q.intParam("entityId", 0); v != 0 {
 		f.add(`a.entity_id=?`, v)
 	}
-	if v := q.param("from"); v != "" {
-		f.add(`a.at>=?`, v)
+	fromDay, err := q.dateParam("from")
+	if err != nil {
+		return nil, err
 	}
-	if v := q.param("to"); v != "" {
-		f.add(`a.at<=?`, v+"~")
+	toDay, err := q.dateParam("to")
+	if err != nil {
+		return nil, err
+	}
+	if fromDay != "" {
+		f.add(`a.at>=?`, fromDay)
+	}
+	if toDay != "" {
+		f.add(`a.at<=?`, toDay+"~")
 	}
 	if t := q.param("q"); t != "" {
 		p := likePattern(t)

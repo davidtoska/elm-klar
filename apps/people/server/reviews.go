@@ -20,7 +20,7 @@ type review struct {
 	Rating       int    `json:"rating"`
 	Status       string `json:"status"`
 	Summary      string `json:"summary"`
-	UpdatedAt    string `json:"updatedAt"`
+	UpdatedAt    Moment `json:"updatedAt"`
 	CanEdit      bool   `json:"canEdit"`
 }
 

@@ -21,12 +21,13 @@ import Klar.Settings as Settings
 import Klar.Table as Table
 import Route
 import Shared exposing (Context)
+import Time
 import Url.Builder
 
 
 type alias Entry =
     { id : Int
-    , at : String
+    , at : Time.Posix
     , actor : String
     , action : String
     , entity : String
@@ -39,7 +40,7 @@ entryDecoder : Decoder Entry
 entryDecoder =
     D.map7 Entry
         (D.field "id" D.int)
-        (D.field "at" D.string)
+        (D.field "at" Api.moment)
         (D.field "actor" D.string)
         (D.field "action" D.string)
         (D.field "entity" D.string)
@@ -237,11 +238,9 @@ actionLabel ctx action =
             other
 
 
-whenText : Context -> String -> String
-whenText ctx iso =
-    Date.posixFromIso iso
-        |> Maybe.map (Settings.dateTime ctx.settings)
-        |> Maybe.withDefault iso
+whenText : Context -> Time.Posix -> String
+whenText ctx at =
+    Settings.dateTime ctx.settings at
 
 
 {-| Where a record can be opened: the employee page, the department page, or nowhere.

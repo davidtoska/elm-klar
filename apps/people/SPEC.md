@@ -69,3 +69,58 @@ is 422.
 3. Manager writes a review for a direct report, submits it; the employee sees it.
 4. Employee updates the emergency contact; HR sees it in the change history and the audit log.
 5. HR searches for an employee with Ctrl+K and opens the record by keyboard.
+
+## Step 0 numbers (S3a, 14 Dec 2026)
+
+Counted in the tree at the end of S3a. Last committed People work: `559306d`/`e79aa4d`
+(S2b, S2c); S3a is uncommitted until the orchestrator commits it.
+
+- Go `server/`: 24 files, about 4 950 lines, largest `employees.go` (594). No file over 600.
+- Go test functions: 33 in 9 test files (`harness`, `auth`, `routes`, `employees`,
+  `departments`, `leave`, `reviews`, `overview`, `seed`).
+- Elm `src/`: `Main.elm` 1 545 lines (over the 800 limit, split in a later slice), `Copy.elm`
+  740, `Api.elm` 504, `Route.elm` 90, `Shared.elm` 219, eight `Page/*.elm` modules of 166 to 537.
+- Client routes (`Route.elm`): dashboard, directory, `/people/new`, `/people/:id`,
+  `/people/:id/edit`, `/departments`, `/departments/:id`, `/leave`, `/approvals`,
+  `/reviews`, `/audit`, settings.
+
+### Server layout after S3a
+
+`main.go` flags and clock; `store.go` migrations (schema 3); `http.go` errors, JSON, static
+files, security headers, Origin check; `routes.go` the route table `{kind, method, pattern,
+permission, handler}` and the wrappers; `list.go` the sort and filter builder (422 on an unknown
+sort, filter value or date); `auth.go` PBKDF2, sign-in, throttle, cookie `people_session`
+(`HttpOnly`, `SameSite=Strict`, no bearer header), session, preferences, demo session;
+`audit.go`; `messages.go` (`say`); `permissions.go`; area files.
+
+Flags: `--host`, `--port`, `--db`, `--public`, `--demo`, `--seed-size`, `--simulate`
+(accepted, no ticker yet), `--clock` (only with `--demo`; an RFC 3339 moment or `YYYY-MM-DD`).
+`GET /api/health` answers `{"status":"ok","app":"people","schema":3}`. Every moment in JSON
+is Unix milliseconds in a field named `at` or ending in `At`; calendar dates stay
+`YYYY-MM-DD`.
+
+### API paths the client reads today
+
+Per module; "decodes" lists what `Api.elm` reads.
+
+- `Main`: `GET /api/me` (user: id, employeeId, name, email, role, permissions, preferences);
+  `POST /api/session` (sign-in, no key); `DELETE /api/session`; `PUT /api/me/preferences`;
+  `GET /api/dashboard` (counts, headcount by department, hires per month, leave by kind);
+  `GET /api/employees?...` (directory page: id, number, name, title, department, location,
+  status, hireDate); `GET /api/departments`; `GET /api/search?q=` (employees, departments).
+- `Page.EmployeeDetail`: `GET /api/employees/{id}` (all sections, `version`, `updatedAt` moment);
+  `GET /api/employees/{id}/history?pageSize=100` (id, `at` moment, actor, field, old, new);
+  `GET /api/employees/{id}/onboarding` (tasks: id, title, dueDate, done, `doneAt` moment or null);
+  `PUT /api/onboarding-tasks/{id}`.
+- `Page.EmployeeForm`: `GET /api/departments`; `GET /api/employees/{id}`;
+  `GET /api/employee-options?q=`; `POST /api/employees`; `PUT /api/employees/{id}` (carries
+  `version`; 409 shows the conflict).
+- `Page.Departments`, `Page.Department`: `GET /api/departments`, `GET /api/departments/{id}`,
+  `GET /api/employees?department={id}&direct=1&pageSize=200&sort=name`.
+- `Page.Leave`: `GET /api/leave-balance`; `GET /api/leave-requests?scope=mine&...`;
+  `POST /api/leave-requests`; `DELETE /api/leave-requests/{id}`.
+- `Page.Approvals`: `GET /api/leave-requests?scope=pending...`;
+  `POST /api/leave-requests/{id}/decision`.
+- `Page.Reviews`: `GET /api/reviews?scope=...`; `GET /api/employee-options?q=&reports=1`;
+  `POST /api/reviews`; `POST /api/reviews/{id}/submit`.
+- `Page.Audit`: `GET /api/audit?...` (id, `at` moment, actor, action, entity, entityId, summary).

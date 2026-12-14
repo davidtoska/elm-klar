@@ -2,20 +2,18 @@ package main
 
 import (
 	"bytes"
-	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+	_ "time/tzdata" // so Europe/Oslo works on every machine, Windows included
 )
 
 const (
@@ -28,7 +26,12 @@ type Server struct {
 	db     *sql.DB
 	public string
 	now    func() time.Time
+	demo   bool
 	mux    *http.ServeMux
+	routes []routeDef
+
+	mu       sync.Mutex
+	failures map[string][]time.Time // failed sign-ins per address, for the throttle
 }
 
 type User struct {
@@ -39,7 +42,7 @@ type User struct {
 	Role       string `json:"role"`
 }
 
-// apiErr is the one error shape of the API.
+// apiErr is the one error shape of the API (COMMON 1.11).
 type apiErr struct {
 	Status  int               `json:"-"`
 	Code    string            `json:"code"`
@@ -65,12 +68,14 @@ func notFound(what string) *apiErr {
 	return httpErr(404, "notFound", what+" was not found.")
 }
 
+// req is the context of one request (COMMON's Ctx).
 type req struct {
-	w    http.ResponseWriter
-	r    *http.Request
-	s    *Server
-	user *User
-	body []byte
+	w       http.ResponseWriter
+	r       *http.Request
+	s       *Server
+	user    *User
+	body    []byte
+	audited bool
 }
 
 func (q *req) decode(dst any) error {
@@ -100,147 +105,52 @@ func (q *req) intParam(name string, fallback int) int {
 	return n
 }
 
+// now and today are the server's clock, never time.Now (COMMON 1.2).
+func (q *req) now() time.Time { return q.s.now() }
+func (q *req) today() string  { return q.s.today() }
+
 // handler is shared by reads (db is the pool) and writes (db is the request's transaction).
 type handler func(q *req, db DB) (any, error)
 
 // created answers 201.
 type created struct{ body any }
 
-type route struct {
-	perm   string // permission key; "" = any signed-in user; "-" = public
-	write  bool
-	handle handler
-}
-
-func (s *Server) handle(pattern string, rt route) {
-	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-		q := &req{w: w, r: r, s: s}
-		if rt.perm != "-" {
-			q.user = s.authenticate(r)
-			if q.user == nil {
-				writeError(w, httpErr(401, "unauthenticated", "Sign in to continue."))
-				return
-			}
-			if rt.perm != "" && !can(q.user.Role, rt.perm) {
-				writeError(w, forbidden())
-				return
-			}
-		}
-		if rt.write {
-			raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
-			if err != nil {
-				writeError(w, httpErr(413, "tooLarge", "The request body is too large."))
-				return
-			}
-			q.body = raw
-			s.runWrite(q, rt)
-			return
-		}
-		result, err := rt.handle(q, s.db)
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		writeJSON(w, 200, result)
-	})
-}
-
-func (s *Server) get(pattern, perm string, h handler) {
-	s.handle("GET "+pattern, route{perm: perm, handle: h})
-}
-func (s *Server) post(pattern, perm string, h handler) {
-	s.handle("POST "+pattern, route{perm: perm, write: true, handle: h})
-}
-func (s *Server) put(pattern, perm string, h handler) {
-	s.handle("PUT "+pattern, route{perm: perm, write: true, handle: h})
-}
-func (s *Server) del(pattern, perm string, h handler) {
-	s.handle("DELETE "+pattern, route{perm: perm, write: true, handle: h})
-}
-
-type replay struct {
-	status int
-	body   []byte
-}
-
-// runWrite runs a write handler in one transaction together with the audit rows
-// it writes and the idempotency record. Failed requests store nothing.
-func (s *Server) runWrite(q *req, rt route) {
-	key := q.r.Header.Get(idempotencyHeader)
-	if key == "" && rt.perm != "-" {
-		writeError(q.w, httpErr(400, "idempotencyKeyRequired", "Send an Idempotency-Key header with every write."))
-		return
-	}
-	if len(key) > 200 {
-		writeError(q.w, httpErr(400, "idempotencyKeyInvalid", "The Idempotency-Key is too long."))
-		return
-	}
-	tx, err := s.db.Begin()
-	if err != nil {
-		writeError(q.w, err)
-		return
-	}
-	defer tx.Rollback()
-	scope := ""
-	if key != "" && q.user != nil {
-		sum := sha256.Sum256(q.body)
-		scope = fmt.Sprintf("%d %s %s %x", q.user.ID, q.r.Method, q.r.URL.Path, sum[:8])
-		var stored string
-		var status int
-		var body string
-		err := tx.QueryRow(`SELECT scope,status,body FROM idempotency WHERE key=?`, key).Scan(&stored, &status, &body)
-		if err == nil {
-			if stored != scope {
-				writeError(q.w, httpErr(422, "idempotencyKeyReused", "This Idempotency-Key was already used for another request."))
-				return
-			}
-			q.w.Header().Set("Idempotent-Replay", "true")
-			if status == http.StatusNoContent {
-				q.w.WriteHeader(status)
-				return
-			}
-			writeRaw(q.w, status, []byte(body))
-			return
-		} else if !errors.Is(err, sql.ErrNoRows) {
-			writeError(q.w, err)
-			return
-		}
-	}
-	result, err := rt.handle(q, tx)
-	if err != nil {
-		writeError(q.w, err)
-		return
-	}
-	status := 200
-	if c, ok := result.(created); ok {
-		status, result = 201, c.body
-	}
-	var raw []byte
-	if result == nil {
-		status = 204
-	} else if raw, err = json.Marshal(result); err != nil {
-		writeError(q.w, err)
-		return
-	}
-	if scope != "" {
-		if _, err = tx.Exec(`INSERT INTO idempotency(key,scope,status,body,at) VALUES(?,?,?,?,?)`, key, scope, status, string(raw), s.stamp()); err != nil {
-			writeError(q.w, err)
-			return
-		}
-	}
-	if err = tx.Commit(); err != nil {
-		writeError(q.w, err)
-		return
-	}
-	if status == 204 {
-		q.w.WriteHeader(204)
-		return
-	}
-	writeRaw(q.w, status, raw)
-}
-
 func (s *Server) stamp() string { return s.now().UTC().Format(time.RFC3339) }
-func (s *Server) today() string { return s.now().UTC().Format("2006-01-02") }
+
+var osloZone = func() *time.Location {
+	loc, err := time.LoadLocation("Europe/Oslo")
+	if err != nil {
+		return time.UTC
+	}
+	return loc
+}()
+
+// today is the company's calendar day: the date in Europe/Oslo.
+func (s *Server) today() string { return s.now().In(osloZone).Format("2006-01-02") }
+
+// ---- moments ----
+
+// Moment is a moment stored as UTC RFC 3339 text. In JSON it is Unix
+// milliseconds, or null when there is none (COMMON 1.11). Every field named at or
+// ending in At has this type.
+type Moment string
+
+func (m Moment) MarshalJSON() ([]byte, error) {
+	if m == "" {
+		return []byte("null"), nil
+	}
+	for _, layout := range []string{time.RFC3339, "2006-01-02 15:04:05", "2006-01-02"} {
+		if t, err := time.Parse(layout, string(m)); err == nil {
+			return []byte(strconv.FormatInt(millis(t), 10)), nil
+		}
+	}
+	return nil, fmt.Errorf("moment %q is not a time", string(m))
+}
+
+// millis is the one place that turns a time into the number JSON carries.
+func millis(t time.Time) int64 { return t.UnixMilli() }
+
+// ---- answers ----
 
 func writeRaw(w http.ResponseWriter, status int, raw []byte) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -267,230 +177,11 @@ func writeError(w http.ResponseWriter, err error) {
 	writeJSON(w, e.Status, e)
 }
 
-// audit records a write in the same transaction as the write itself.
-func (q *req) audit(db DB, action, entity string, entityID int64, summary string) error {
-	_, err := db.Exec(`INSERT INTO audit(at,actor_id,actor_name,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?,?)`,
-		q.s.stamp(), q.user.EmployeeID, q.user.Name, action, entity, entityID, summary)
-	return err
-}
-
-// ---- paging ----
-
-type page struct {
-	Items    any `json:"items"`
-	Total    int `json:"total"`
-	Page     int `json:"page"`
-	PageSize int `json:"pageSize"`
-}
-
-type listSpec struct {
-	sorts       map[string]string // sort key to SQL expression
-	defaultSort string
-	defaultDir  string
-}
-
-// order returns the validated ORDER BY, limit and offset of a list request.
-func (q *req) paging(spec listSpec) (order string, pageNo, size, offset int, err error) {
-	pageNo = q.intParam("page", 1)
-	size = q.intParam("pageSize", 25)
-	if pageNo < 1 || size < 1 || size > 200 {
-		return "", 0, 0, 0, fieldErrors(map[string]string{"page": "page must be 1 or more and pageSize between 1 and 200"})
-	}
-	key := q.param("sort")
-	if key == "" {
-		key = spec.defaultSort
-	}
-	expr, ok := spec.sorts[key]
-	if !ok {
-		return "", 0, 0, 0, fieldErrors(map[string]string{"sort": "Unknown sort key " + key})
-	}
-	dir := strings.ToLower(q.param("dir"))
-	if dir == "" {
-		dir = spec.defaultDir
-	}
-	if dir != "asc" && dir != "desc" {
-		return "", 0, 0, 0, fieldErrors(map[string]string{"dir": "dir must be asc or desc"})
-	}
-	// The id tie-breaker keeps paging stable.
-	D := strings.ToUpper(dir)
-	return strings.ReplaceAll(expr, ", ", " "+D+", ") + " " + D + ", 1 " + D, pageNo, size, (pageNo - 1) * size, nil
-}
-
-// filter collects WHERE clauses with their arguments.
-type filter struct {
-	clauses []string
-	args    []any
-}
-
-func (f *filter) add(clause string, args ...any) {
-	f.clauses = append(f.clauses, clause)
-	f.args = append(f.args, args...)
-}
-
-func (f *filter) where() string {
-	if len(f.clauses) == 0 {
-		return ""
-	}
-	return " WHERE " + strings.Join(f.clauses, " AND ")
-}
-
-func likePattern(s string) string {
-	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
-	return "%" + strings.ToLower(r.Replace(s)) + "%"
-}
-
-// ---- sessions ----
-
-func tokenHash(token string) string {
-	sum := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(sum[:])
-}
-
-func (s *Server) authenticate(r *http.Request) *User {
-	token := ""
-	if c, err := r.Cookie(sessionCookie); err == nil {
-		token = c.Value
-	}
-	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
-		token = strings.TrimPrefix(h, "Bearer ")
-	}
-	if token == "" {
-		return nil
-	}
-	var u User
-	err := s.db.QueryRow(`SELECT u.id,u.employee_id,u.email,e.first_name||' '||e.last_name,u.role
-		FROM sessions x JOIN users u ON u.id=x.user_id JOIN employees e ON e.id=u.employee_id
-		WHERE x.token_hash=? AND x.expires>?`, tokenHash(token), s.stamp()).Scan(&u.ID, &u.EmployeeID, &u.Email, &u.Name, &u.Role)
-	if err != nil {
-		return nil
-	}
-	return &u
-}
-
-type signInBody struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
-}
-
-func (s *Server) signIn(q *req, db DB) (any, error) {
-	var in signInBody
-	if err := q.decode(&in); err != nil {
-		return nil, err
-	}
-	fields := map[string]string{}
-	if strings.TrimSpace(in.Email) == "" {
-		fields["email"] = "Enter your email address."
-	}
-	if in.Password == "" {
-		fields["password"] = "Enter your password."
-	}
-	if len(fields) > 0 {
-		return nil, fieldErrors(fields)
-	}
-	var u User
-	var hash string
-	err := db.QueryRow(`SELECT u.id,u.employee_id,u.email,e.first_name||' '||e.last_name,u.role,u.password_hash
-		FROM users u JOIN employees e ON e.id=u.employee_id WHERE u.email=?`, strings.TrimSpace(in.Email)).Scan(&u.ID, &u.EmployeeID, &u.Email, &u.Name, &u.Role, &hash)
-	// Always verify something so that unknown users and wrong passwords take the same time.
-	if errors.Is(err, sql.ErrNoRows) {
-		hash = dummyHash
-	} else if err != nil {
-		return nil, err
-	}
-	okPassword := verifyPassword(in.Password, hash)
-	if err != nil || !okPassword {
-		return nil, httpErr(401, "badCredentials", "The email or password is not correct.")
-	}
-	var raw [24]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return nil, err
-	}
-	token := hex.EncodeToString(raw[:])
-	expires := s.now().UTC().Add(12 * time.Hour)
-	if _, err := db.Exec(`INSERT INTO sessions(token_hash,user_id,expires) VALUES(?,?,?)`, tokenHash(token), u.ID, expires.Format(time.RFC3339)); err != nil {
-		return nil, err
-	}
-	q.user = &u
-	if err := q.audit(db, "signin", "user", u.ID, u.Name+" signed in"); err != nil {
-		return nil, err
-	}
-	http.SetCookie(q.w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Expires: expires})
-	return created{map[string]any{"token": token, "user": u, "expires": expires.Format(time.RFC3339)}}, nil
-}
-
-func (s *Server) signOut(q *req, db DB) (any, error) {
-	token := ""
-	if c, err := q.r.Cookie(sessionCookie); err == nil {
-		token = c.Value
-	}
-	if h := q.r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
-		token = strings.TrimPrefix(h, "Bearer ")
-	}
-	if _, err := db.Exec(`DELETE FROM sessions WHERE token_hash=?`, tokenHash(token)); err != nil {
-		return nil, err
-	}
-	if err := q.audit(db, "signout", "user", q.user.ID, q.user.Name+" signed out"); err != nil {
-		return nil, err
-	}
-	http.SetCookie(q.w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, MaxAge: -1})
-	return nil, nil
-}
-
-// ---- preferences ----
-
-// preferences are the person's choices as Klar's Settings.encodePreferences
-// writes them: locale, mode (light, dark, system) and density. The table column
-// for the mode is still called theme.
-type preferences struct {
-	Locale  string `json:"locale"`
-	Mode    string `json:"mode"`
-	Density string `json:"density"`
-}
-
-func (s *Server) me(q *req, db DB) (any, error) {
-	p := preferences{"en", "system", "normal"}
-	err := db.QueryRow(`SELECT locale,theme,density FROM preferences WHERE user_id=?`, q.user.ID).Scan(&p.Locale, &p.Mode, &p.Density)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
-	}
-	return map[string]any{"user": q.user, "preferences": p, "permissions": permissionsOf(q.user.Role)}, nil
-}
-
-func (s *Server) savePreferences(q *req, db DB) (any, error) {
-	var p preferences
-	if err := q.decode(&p); err != nil {
-		return nil, err
-	}
-	fields := map[string]string{}
-	if p.Locale != "en" && p.Locale != "nb" {
-		fields["locale"] = "Choose English (en) or Norwegian (nb)."
-	}
-	if p.Mode != "light" && p.Mode != "dark" && p.Mode != "system" {
-		fields["mode"] = "Choose light, dark or system."
-	}
-	if p.Density != "comfortable" && p.Density != "normal" && p.Density != "compact" {
-		fields["density"] = "Choose compact, normal or comfortable."
-	}
-	if len(fields) > 0 {
-		return nil, fieldErrors(fields)
-	}
-	if _, err := db.Exec(`INSERT INTO preferences(user_id,locale,theme,density) VALUES(?,?,?,?)
-		ON CONFLICT(user_id) DO UPDATE SET locale=excluded.locale, theme=excluded.theme, density=excluded.density`, q.user.ID, p.Locale, p.Mode, p.Density); err != nil {
-		return nil, err
-	}
-	if err := q.audit(db, "update", "preferences", q.user.ID, "Changed preferences"); err != nil {
-		return nil, err
-	}
-	return p, nil
-}
-
 // ---- static files ----
 
 func (s *Server) static(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'")
 	name := filepath.Clean(strings.TrimPrefix(r.URL.Path, "/"))
-	if name == "." || strings.HasPrefix(r.URL.Path, "/api/") {
+	if name == "." {
 		name = "index.html"
 	}
 	full := filepath.Join(s.public, name)
@@ -505,22 +196,31 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, full)
 }
 
-func newServer(db *sql.DB, public string, now func() time.Time) *Server {
-	s := &Server{db: db, public: public, now: now, mux: http.NewServeMux()}
-	s.handle("POST /api/session", route{perm: "-", write: true, handle: s.signIn})
-	s.del("/api/session", "", s.signOut)
-	s.get("/api/me", "", s.me)
-	s.put("/api/me/preferences", "", s.savePreferences)
-	s.get("/api/permissions", "", s.permissionsHandler)
-	s.routesPeople()
-	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, notFound("The endpoint"))
-	})
-	s.mux.HandleFunc("/", s.static)
-	return s
+const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+
+// ServeHTTP sets the security headers on every answer and refuses a write
+// whose Origin is not this host.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "same-origin")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Cross-Origin-Opener-Policy", "same-origin")
+	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+	h.Set("Content-Security-Policy", contentSecurityPolicy)
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		if origin := r.Header.Get("Origin"); origin != "" && !sameHost(origin, r.Host) {
+			writeError(w, forbidden())
+			return
+		}
+	}
+	s.mux.ServeHTTP(w, r)
 }
 
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	s.mux.ServeHTTP(w, r)
+func sameHost(origin, host string) bool {
+	rest := origin
+	if i := strings.Index(origin, "://"); i >= 0 {
+		rest = origin[i+3:]
+	}
+	return rest == host
 }

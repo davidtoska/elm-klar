@@ -36,7 +36,10 @@ Open **http://127.0.0.1:8804**. Flags of the Go server (`go run ./server`):
 | `--host` | `127.0.0.1` | Must be a loopback address |
 | `--db` | `data/people.sqlite` | SQLite file; never reset by startup |
 | `--public` | `public` | Compiled Elm files |
-| `--demo` | off | Seed the synthetic company when the database is empty |
+| `--demo` | off | Seed the synthetic company when the database is empty; enables the demo flags |
+| `--seed-size` | `full` | `small` or `full` (accepted; one size until S3b) |
+| `--simulate` | off | Accepted; the ticker comes later |
+| `--clock` | real clock | RFC 3339 moment or `YYYY-MM-DD`; only with `--demo`, else the server exits naming `--demo`. Use a fresh `--db` with it |
 
 The seed is deterministic (3,000 employees, about 13,500 history entries, 5,400
 leave requests and 22,700 leave days) and takes a few seconds on first start.
@@ -66,7 +69,7 @@ the later slices.
 
 ## API in short
 
-JSON under `/api`, session in an HttpOnly cookie (`Authorization: Bearer` also works).
+JSON under `/api`, session in the `people_session` cookie (HttpOnly, SameSite=Strict; no bearer header). `GET /api/health` needs no session. Moments in JSON are Unix milliseconds; five wrong passwords for one address in a minute give 429.
 Lists answer `{items,total,page,pageSize}` and take `page`, `pageSize` (1 to 200),
 `sort`, `dir`, `q` and filters (`status`, `department`, ...). Errors are
 `{code,message,fields}`. Every POST, PUT and DELETE except sign-in needs an
@@ -75,9 +78,9 @@ Lists answer `{items,total,page,pageSize}` and take `page`, `pageSize` (1 to 200
 ## Layout
 
 - `server/`: `main.go` (flags), `store.go` (migrations), `seed.go`, `http.go`
-  (routing, sessions, transactions, idempotency, paging), `permissions.go`,
+  (errors, JSON, headers, static files), `routes.go` (route table, wrappers, idempotency), `list.go` (list builder), `auth.go`, `audit.go`, `messages.go`, `permissions.go`,
   `employees.go`, `departments.go`, `leave.go`, `reviews.go`, `lookups.go` (pick lists for forms),
-  `overview.go` (onboarding, audit, dashboard, search), `server_test.go`.
+  `overview.go` (onboarding, audit, dashboard, search), tests per area (`harness_test.go`, `auth_test.go`, `routes_test.go`, ...).
 - `src/`: `Main.elm` (shell, sign-in, directory, dashboard, settings, routing to the pages),
   `Api.elm` (HTTP boundary), `Route.elm`, `Copy.elm` (English and Norwegian),
   `Shared.elm` (context of a page, failure mapping, Idempotency-Key discipline),
