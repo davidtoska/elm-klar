@@ -5,6 +5,7 @@ module Klar.DataGrid exposing
     , Attribute, rowId, remote, onRetry, columns, virtual, ariaLabel, settings
     , Column, ColumnId, columnId, columnName, text, number, money, date, choice, readOnly, required, range, whole
     , changes, Change, problems, Problem, canSave, accept
+    , rejected
     , saves, onRetrySave
     , cellId, inputId, focus, focusAfterRemoval
     )
@@ -66,7 +67,7 @@ Quick path: `init`, `update`, `view` with `rowId` (required: without it the grid
             ]
         ]
 
-Give `changes`, `problems`, `canSave` and `accept` the same attributes as `view`. Draw the
+Give `changes`, `problems`, `canSave`, `accept` and `rejected` the same attributes as `view`. Draw the
 save button disabled while `canSave` is `False`.
 
 The rows are [Klar.Remote](Klar-Remote) data (`remote`): the grid draws every state (loading,
@@ -132,6 +133,58 @@ row with the typed values written in by the columns' `set`. Text that cannot be 
 listed by `problems` and left out of `after`.
 
 @docs changes, Change, problems, Problem, canSave, accept
+
+
+## Problems the server found
+
+The rules of the columns are checked as the user types; what only the server can know
+(an account that was closed, a code already taken) comes back when it refuses the save.
+Give those problems to the grid with `rejected`: each cell shows its message as it
+shows a rule's problem, and it goes away when the user edits the cell.
+
+A server usually names a cell by a path such as `lines.2.price`: the third row of the
+list that was sent (from 0) and a field. Keep the rows as they were sent, in order (here
+in the message that carries the answer), and turn each path into the row sent and a
+`ColumnId` (`columnName` is the field when the column ids are the server's field
+names). The grid reads the row's id and the cell's text from the row sent, so a cell
+the user changed while the request was on its way shows no problem about the old
+value. A problem that names no cell (a field that is not a column, a problem of the
+whole save) is the application's to show, beside the save button.
+
+    SaveClicked ->
+        let
+            sent =
+                List.map .after (Grid.changes (gridAttributes model) model.grid)
+        in
+        ( model, saveProducts sent )
+
+    Saved _ (Ok saved) ->
+        -- accept also forgets the server's problems of the rows it accepts
+        ( { model | products = Remote.settle model.products (Ok saved) }
+            |> (\m -> { m | grid = Grid.accept (gridAttributes m) m.grid })
+        , Cmd.none
+        )
+
+    Saved sent (Err (Refused found)) ->
+        -- found : List { field : String, message : String }, decoded from the 422
+        ( { model | grid = Grid.rejected (gridAttributes model) (List.filterMap (cellOf sent) found) model.grid }
+        , Cmd.none
+        )
+
+    cellOf : List Product -> { field : String, message : String } -> Maybe { row : Product, column : Grid.ColumnId, problem : String }
+    cellOf sent found =
+        case String.split "." found.field of
+            [ "lines", index, field ] ->
+                Maybe.map2 (\row column -> { row = row, column = column, problem = found.message })
+                    (String.toInt index |> Maybe.andThen (\i -> List.head (List.drop i sent)))
+                    (List.head (List.filter (\column -> Grid.columnName column == field) [ sku, price, stock ]))
+
+            _ ->
+                Nothing
+
+(`cellOf` is compiled and tested in the package's own tests.)
+
+@docs rejected
 
 
 ## Saving row by row
@@ -331,7 +384,7 @@ import Klar.DataGrid.Layout exposing (bodyLayout, boxPx, chunkRows, first, pageS
 import Klar.DataGrid.Selection exposing (farCorner, selectedRange)
 import Klar.DataGrid.Series as Series
 import Klar.DataGrid.Types exposing (Action(..), ColumnData, Config, Editing, Env, Hop, Kind(..), RowSave(..), Saying(..), Scope(..), Start(..), StateData, Target, Write(..), Writes)
-import Klar.DataGrid.Values exposing (dataRows, editedCells, isErr, keyed, seriesOf, setTyped, shownOf, shownSave, typedText, verdict)
+import Klar.DataGrid.Values exposing (dataRows, editedCells, isErr, keyed, rowProblems, seriesOf, setTyped, shownOf, shownSave, typedText, verdict)
 import Klar.DataGrid.ViewStatus exposing (fresh, viewEmpty, viewSaveProblems, viewSaveStatus, viewSkeleton, viewStatus)
 import Klar.DataGrid.ViewTable exposing (viewTable)
 import Klar.Date as Date exposing (Date)
@@ -372,7 +425,7 @@ type Msg
 -}
 init : String -> State id
 init id =
-    State { id = id, cell = Nothing, anchor = Nothing, corner = Nothing, drag = Nothing, tap = Nothing, fill = Nothing, typed = Dict.empty, editing = Nothing, past = [], future = [], said = Nothing, scroll = 0, rounds = 0, clip = Nothing }
+    State { id = id, cell = Nothing, anchor = Nothing, corner = Nothing, drag = Nothing, tap = Nothing, fill = Nothing, typed = Dict.empty, editing = Nothing, past = [], future = [], said = Nothing, scroll = 0, rounds = 0, clip = Nothing, server = Dict.empty }
 
 
 {-| Keep the focused cell and the typed text, and move the focus where a key asked.
@@ -846,7 +899,9 @@ editing ids (State s) =
             )
 
 
-{-| Forget what was typed in this row: it shows the application's values again.
+{-| Forget what was typed in this row: it shows the application's values again. The
+problems the server found in it (`rejected`) are forgotten too; an undo brings back
+the typed text, not them.
 -}
 revertRow : Ids id -> id -> State id -> State id
 revertRow ids id (State s) =
@@ -861,16 +916,17 @@ revertRow ids id (State s) =
         cell =
             Dict.get key s.typed |> Maybe.andThen (Dict.keys >> List.head) |> Maybe.withDefault ""
     in
-    State (record WholeRow key cell s.typed removed { s | editing = forgetBefore (\e -> e.row == key) s.editing })
+    State (record WholeRow key cell s.typed removed { s | editing = forgetBefore (\e -> e.row == key) s.editing, server = Dict.remove key s.server })
 
 
 {-| Forget everything that was typed, after a save (the application's rows now hold
 the values) or to throw the edits away. A cell being edited keeps its text box and
-its text, so a revert never takes the focus away from someone typing.
+its text, so a revert never takes the focus away from someone typing. The problems
+the server found (`rejected`) are forgotten too.
 -}
 revertAll : State id -> State id
 revertAll (State s) =
-    State { s | typed = keepEditing s Dict.empty, editing = forgetBefore (\_ -> True) s.editing, past = [], future = [], said = Nothing }
+    State { s | typed = keepEditing s Dict.empty, editing = forgetBefore (\_ -> True) s.editing, past = [], future = [], said = Nothing, server = Dict.empty }
 
 
 {-| Undo the last step: the typed text goes back to what it was and the focus to the cell.
@@ -1310,16 +1366,8 @@ problems attributes (State s) =
         Just toId ->
             List.concatMap
                 (\( key, row ) ->
-                    editedCells config s key row
-                        |> List.filterMap
-                            (\e ->
-                                case e.verdict of
-                                    Err problem ->
-                                        Just { id = toId row, column = ColumnId e.column.id, typed = e.typed, problem = problem }
-
-                                    Ok _ ->
-                                        Nothing
-                            )
+                    rowProblems config s key row
+                        |> List.map (\p -> { id = toId row, column = ColumnId p.column.id, typed = p.typed, problem = p.problem })
                 )
                 (keyed config)
 
@@ -1402,8 +1450,95 @@ acceptRows config s =
 
         isEditingRow key =
             Maybe.map .row s.editing == Just key
+
+        stillTyped =
+            List.foldl forget kept (keyed config)
+
+        -- the server's problems stay only with a row that still has typed text of which
+        -- the save took none (a row not saved yet); a row the save took is done with them
+        server =
+            Dict.filter
+                (\key _ ->
+                    case Dict.get key stillTyped of
+                        Just cells ->
+                            not (Dict.isEmpty cells) && Dict.get key s.typed == Just cells
+
+                        Nothing ->
+                            False
+                )
+                s.server
     in
-    State { s | typed = List.foldl forget kept (keyed config), past = [], future = [], said = Nothing }
+    State { s | typed = stillTyped, server = server, past = [], future = [], said = Nothing }
+
+
+{-| The problems the server found in cells when it refused a save (a 422 that says
+`lines.2.price: "Price is locked"`). Each is the row **as it was sent** (the `after`
+of its `Change`, or whichever row the application sent), the column and the server's
+message, shown as given (the application's own text, in the language it chose). Give
+it the same attributes as `view`, as `changes` and `accept`: the grid reads the row's
+id with `rowId` and the cell's text from the row sent. Without `rowId` it does nothing
+(no cell is editable, and `problems` is empty).
+
+A problem the server found is shown exactly as one of the column's rules: the cell is
+marked invalid (`aria-invalid`, described by the message), it is listed by
+`problems`, counted by the status line ("1 cell needs attention") and `canSave` is
+`False` while it shows. It shows while the cell holds the value that was sent: a
+cell the user changed while the request was on its way shows nothing, and so does a
+cell whose row the application refreshed with another value. Typing, a paste, a fill
+or emptying the cell hides it at once; an undo, or typing the same value again,
+shows it again (the server refused that value).
+
+The problems of the rows named replace what those rows had; other rows keep theirs,
+so rows saved one by one each keep their own answer. They are forgotten by `accept`
+for every row whose typed text the save took (the row was saved) or that has no
+typed text left, by `revertRow` for its row and by `revertAll` for all. A row
+that is not in the grid's rows or a column that is not in the grid is skipped. One
+problem per cell is shown, the first given; a cell whose typed text breaks a rule
+shows the rule's problem. Unlike `Klar.Form.rejected` there is no `Cmd`: the grid has
+no summary to move the focus to (its status line says the count; `focus` with
+`cellId` moves it), and the message is in `problem`, as in `Problem`.
+
+-}
+rejected : List (Attribute id row msg) -> List { row : row, column : ColumnId, problem : String } -> State id -> State id
+rejected attributes found (State s) =
+    let
+        config =
+            configure attributes
+
+        present =
+            Maybe.map (\_ -> List.map Tuple.first (keyed config) |> Set.fromList) (dataRows config)
+
+        named =
+            List.map (\p -> config.rowKey 0 p.row) found |> Set.fromList
+
+        add p server =
+            let
+                key =
+                    config.rowKey 0 p.row
+
+                cells =
+                    Dict.get key server |> Maybe.withDefault Dict.empty
+
+                inRows =
+                    Maybe.map (Set.member key) present |> Maybe.withDefault True
+            in
+            case List.filter (\c -> c.id == columnName p.column) config.columns of
+                c :: _ ->
+                    if not inRows || Dict.member c.id cells then
+                        server
+
+                    else
+                        Dict.insert key (Dict.insert c.id { problem = p.problem, shown = shownOf config.locale c p.row } cells) server
+
+                [] ->
+                    server
+    in
+    case config.toId of
+        Just _ ->
+            State { s | server = Dict.union (List.foldl add Dict.empty found) (Dict.filter (\key _ -> not (Set.member key named)) s.server) }
+
+        Nothing ->
+            State s
 
 
 {-| The save of each row, for an application that saves rows one by one: the same
@@ -1644,7 +1779,11 @@ view toMsg_ attributes (State s) =
                             editedCells config s key row
 
                         problemsHere =
-                            List.length (List.filter (\e -> isErr e.verdict) edited)
+                            if Dict.member key s.server then
+                                List.length (rowProblems config s key row)
+
+                            else
+                                List.length (List.filter (\e -> isErr e.verdict) edited)
 
                         counted =
                             { t | problems = t.problems + problemsHere, index = t.index + 1 }

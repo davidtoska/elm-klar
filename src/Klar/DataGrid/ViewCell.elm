@@ -15,7 +15,7 @@ import Klar.DataGrid.Keys exposing (blurDecoder, cellKeys, dragOver, editKeys, p
 import Klar.DataGrid.Selection exposing (rangeSize)
 import Klar.DataGrid.Texts exposing (cellCount)
 import Klar.DataGrid.Types exposing (Action(..), ColumnData, Env, Kind(..), RowSave(..), Start(..), Write(..))
-import Klar.DataGrid.Values exposing (isNumeric, shownOf, typedText, verdict)
+import Klar.DataGrid.Values exposing (isNumeric, serverProblem, shownOf, typedText, verdict)
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
@@ -71,6 +71,8 @@ viewCell env ri key row shownRowSave ci c =
             else
                 ""
 
+        -- the column's rules first, else a problem the server found (`rejected`): both
+        -- are drawn, described and counted the same way
         problem =
             case typed of
                 Just value ->
@@ -80,13 +82,13 @@ viewCell env ri key row shownRowSave ci c =
                                 Just text_
 
                             Ok _ ->
-                                Nothing
+                                serverProblem env s key row c
 
                     else
-                        Nothing
+                        serverProblem env s key row c
 
                 Nothing ->
-                    Nothing
+                    serverProblem env s key row c
 
         problemId =
             domId ++ "_-_problem"

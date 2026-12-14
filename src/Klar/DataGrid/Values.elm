@@ -1,4 +1,4 @@
-module Klar.DataGrid.Values exposing (dataRows, editedCells, firstFrom, formatNumber, isErr, isNumeric, keyed, outsideRange, rowSaveOf, seriesOf, setTyped, shownOf, shownSave, typedText, verdict)
+module Klar.DataGrid.Values exposing (dataRows, editedCells, firstFrom, formatNumber, isErr, isNumeric, keyed, outsideRange, rowProblems, rowSaveOf, seriesOf, serverProblem, setTyped, shownOf, shownSave, typedText, verdict)
 
 {-| The cells' values: how a column shows, reads and checks a typed text, and the rows' saves.
 -}
@@ -377,3 +377,92 @@ isErr result =
 
         Ok _ ->
             False
+
+
+{-| The problem the server found in a cell (`rejected`), while the cell holds the value
+that was sent: its typed text read by the column and shown again as the row would show
+it (so "1000" typed matches "1,000" sent), or the row's own text. Editing the cell hides
+it; a step back to the refused value shows it again. Only a row with server problems
+reads anything more than one `Dict.get`.
+-}
+serverProblem : { a | locale : Locale, today : Maybe Date } -> StateData -> String -> row -> ColumnData row -> Maybe String
+serverProblem reading s key row c =
+    Dict.get key s.server
+        |> Maybe.andThen (Dict.get c.id)
+        |> Maybe.andThen
+            (\found ->
+                let
+                    now =
+                        case ( c.editable, typedText key c.id s.typed ) of
+                            ( True, Just value ) ->
+                                case verdict reading c value of
+                                    Ok write ->
+                                        shownOf reading.locale c (write row)
+
+                                    Err _ ->
+                                        value
+
+                            _ ->
+                                shownOf reading.locale c row
+                in
+                if now == found.shown then
+                    Just found.problem
+
+                else
+                    Nothing
+            )
+
+
+{-| The cells of a row that need attention, in the order of the columns: a typed text the
+column's rules refuse, else a problem the server found (`serverProblem`). A row without
+server problems reads only its typed cells.
+-}
+rowProblems : Config id row msg -> StateData -> String -> row -> List { column : ColumnData row, typed : String, problem : String }
+rowProblems config s key row =
+    case Dict.get key s.server of
+        Nothing ->
+            editedCells config s key row
+                |> List.filterMap
+                    (\e ->
+                        case e.verdict of
+                            Err problem ->
+                                Just { column = e.column, typed = e.typed, problem = problem }
+
+                            Ok _ ->
+                                Nothing
+                    )
+
+        Just _ ->
+            List.filterMap
+                (\c ->
+                    let
+                        own =
+                            shownOf config.locale c row
+
+                        typed =
+                            typedText key c.id s.typed
+
+                        shown =
+                            Maybe.withDefault own typed
+
+                        rule =
+                            if c.editable && typed /= Nothing && shown /= own then
+                                case verdict config c shown of
+                                    Err problem ->
+                                        Just problem
+
+                                    Ok _ ->
+                                        Nothing
+
+                            else
+                                Nothing
+                    in
+                    case rule of
+                        Just problem ->
+                            Just { column = c, typed = shown, problem = problem }
+
+                        Nothing ->
+                            serverProblem config s key row c
+                                |> Maybe.map (\problem -> { column = c, typed = shown, problem = problem })
+                )
+                config.columns

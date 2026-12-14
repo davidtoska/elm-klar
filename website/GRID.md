@@ -211,6 +211,59 @@ every change. The application drops the saves of the last round when a new save
 starts, and does not send a row whose save is still on its way. `accept` forgets the
 undo history, so with rows saved one by one each answer ends what can be undone.
 
+## Problems the server found
+
+The columns' rules run as the user types; what only the server knows (an account that
+is closed, a code already taken) comes back when it refuses a save, typically a 422 with
+paths such as `lines.2.debit: "Account is closed"`. The application gives these to the
+state with
+`Grid.rejected : List (Attribute id row msg) -> List { row : row, column : ColumnId, problem : String } -> State id -> State id`.
+
+- **The same attributes as `changes`, `problems`, `canSave` and `accept`.** The grid
+  reads the row's key with the grid's own `rowId` (never a second `Ids` that could
+  disagree with it); without `rowId` it does nothing, as `problems` is empty then. A row
+  not in the rows (when there are rows) or a column not in the grid is skipped, so a
+  row that comes back later does not bring an old message with it.
+- **The row as it was sent, not its id.** Each problem carries the row the application
+  sent (`Change.after`), and the grid stores the cell's text in it (`shownOf`). The
+  server's `lines.2` is then simply `List.drop 2 sent`. The problem shows while the cell
+  holds that value: its typed text read by the column and shown as the row would show
+  it (so "1000" typed matches "1,000" sent), else the row's own text. So a cell the user
+  changed while the request was on its way shows nothing about the old value, and a
+  refresh that changes an untouched cell hides it too. Typing, a paste, a fill or Delete
+  hides it with no work in `update`; an undo, or the same value typed again, shows it
+  again (the server refused that value).
+- **Shown as a rule's problem, through the same path.** `Values.rowProblems` gives a
+  row's cells that need attention: the column's rules first, else `serverProblem`.
+  The cell (`viewCell`), `problems`, `canSave` and the status line's count ("1 cell needs
+  attention") all read it, so the cell has the same `klar-data-grid__cell--invalid`
+  class, `aria-invalid` and `aria-describedby` message element; there is no new CSS
+  class or built-in text. The message is the application's text, shown as given. One
+  problem per cell, the first given. A row without server problems costs one `Dict.get`.
+- **Per row, so rows saved one by one need no merging.** The problems of the rows named
+  replace those rows' own; the other rows keep theirs. `accept` forgets every server
+  problem of a row whose typed text the save took or that has no typed text left (the
+  row was saved), untouched cells included; a row still waiting with all its typed text
+  keeps them. `revertRow` forgets its row's, `revertAll` all of them (an undo of a revert
+  brings back the typed text, not the problems).
+- **No `Cmd`, `problem` not `message`.** Unlike `Form.rejected` nothing moves the focus:
+  the grid has no summary, the status line announces the count, and `focus` with
+  `cellId` is there. The field is `problem`, as in `Grid.Problem`.
+- **Rejected alternatives.**
+  - An attribute (`cellProblems`) holding the server's list in the application's model:
+    the grid could not tell an edit after the answer from the text that was sent, so
+    "gone when edited" would fall to the application, with a second copy of the problems.
+  - `Ids id` and a row id (the first version): the snapshot had to be taken when the
+    answer came, so a cell edited during the request showed the problem on a value the
+    server never saw, an untouched cell followed the row's current value, and `Ids`
+    could disagree with the grid's `rowId`.
+  - Taking the `Change`s sent: the same information, but an application that sends whole
+    rows (not only `changes`) has rows, not `Change`s.
+  - Replacing all problems on each call: rows saved one by one would have to merge every
+    answer in the application.
+  - Parsing `Form.Submission.Problem` paths in the grid: ties the grid to one server's
+    path shape and to `Klar.Form`.
+
 ## Read-only columns
 
 The header of a read-only column has a lock on the line of its last word (no hidden
