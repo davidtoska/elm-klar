@@ -92,6 +92,11 @@ Format: what, where, workaround. Nothing in the library was changed.
 ## Slice S3 (run B5)
 
 13. **The route sweep finds nameless buttons and a repeated empty id inside Klar parts.**
+    Confirmed in run B9: the nameless button is Klar `Form`'s hidden submit,
+    `<button type="submit" class="klar-sr-only" tabindex="-1" aria-hidden="true">`, on every
+    form page (`/accounts/new`, `/journal/new`, `/customers/new`, both edit forms, twice on an
+    invoice page). It is out of the accessibility tree, so `checkPage` now skips elements under
+    `aria-hidden="true"`; the `id=""` part did not show up in the sweep (it is skipped).
     Where: C3 (`checkPage` in `scripts/server.mjs`). On the forms (`/accounts/new`, `/journal/new`,
     `/customers/new`, the two edit forms, an invoice page) one `button` has no accessible name, and
     `/periods` and `/audit` draw elements with `id=""`. The app passes no id or label to these, so the
@@ -102,6 +107,14 @@ Format: what, where, workaround. Nothing in the library was changed.
     page must call it on every address change and write the address only when the step asks, or the
     address and the list loop. Workaround: `Page.ListKit.follow` writes the address only for a step
     with requests. Entry 1 (a state that asks nothing) is answered by `refresh`, as the docs now say.
+    Confirmed in run B9 (after the merge 0db2c94): it loops. Each `ReplaceUrl` that `follow` writes
+    comes back as an address change, `fromQueryString` asks again (the rows are still loading),
+    `follow` writes the address again, and the tab stops answering (C3 timed out on
+    `Runtime.evaluate` at the first list). Workaround: `Page.ListKit.written` compares the address
+    with `toQueryString` (and the page's own parameters) before `fromQueryString`, and does nothing
+    when they are the same and the list has asked. Request: `fromQueryString` should return a step
+    without requests when the query equals `toQueryString state`, whether or not an answer is pending.
 15. **`StatusPage.pageNotFound` brings its own title and a heading level 2 by default.** The app needs
     the one `h1` of the page there (COMMON 2.8), so it gives `StatusPage.headingLevel 1` and its own
     title text. A `StatusPage.inShell` kind that draws the `h1` itself would remove the call.
+    Confirmed in run B9: the Not found case passes (one `h1`, shell drawn, title "Not found").

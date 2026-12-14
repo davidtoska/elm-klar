@@ -40,7 +40,11 @@ init =
 -}
 enter : String -> Model -> ( Model, Cmd Msg, Effect )
 enter query model =
-    follow model (ServerList.fromQueryString query model.list)
+    if ListKit.written [] query model.list then
+        ( model, Cmd.none, NoEffect )
+
+    else
+        follow model (ServerList.fromQueryString query model.list)
 
 
 update : Msg -> Model -> ( Model, Cmd Msg, Effect )
