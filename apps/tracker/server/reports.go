@@ -434,6 +434,7 @@ func (s *Server) routes() {
 	s.write("DELETE /api/v1/saved-views/{id}", roleViewer, s.deleteView)
 
 	s.read("/api/v1/dashboard", s.dashboard)
+	s.read("/api/v1/sprints/{id}/burndown", s.burndown)
 	s.read("/api/v1/board", s.board)
 	s.read("/api/v1/roadmap", s.roadmap)
 	s.read("/api/v1/search", s.search)

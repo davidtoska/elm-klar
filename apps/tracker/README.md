@@ -23,8 +23,16 @@ This is a work in progress, built in slices. See [SPEC.md](SPEC.md) for the targ
   create, edit), settings (language, light/dark/system, density, kept with
   `Settings.encodePreferences`), English and Norwegian.
 
-Not built yet: dashboard charts, board, roadmap, command palette, saved views screen, audit
-screen, editing the workflow, members and labels of a project.
+- **Slice 4**: the board (`/board`, Klar.Kanban by workflow status for one project, sprint
+  filter; moving a card is `PUT /issues/{id}` with the card's version and an Idempotency-Key, shown
+  as saving, saved or not saved with retry, taken back when the server refuses; viewers cannot move),
+  the dashboard (`/dashboard`, counts, charts by status, type and priority, created against closed
+  per week, workload, and the sprint burn-down from `GET /sprints/{id}/burndown`), the workspace
+  activity feed (`/activity`) and the audit log (`/audit`, administrators, server paged, sorted,
+  filtered by record and searched).
+
+Not built yet: saved views screen, command palette (Ctrl+K), roadmap timeline, editing the
+workflow, members and labels of a project.
 
 ## Run
 
@@ -88,6 +96,7 @@ body returns the first response (`Idempotent-Replay: true`). Lists answer
 | `GET/POST/PUT /projects`, `PUT /projects/{id}/workflow`, `/members`, `POST /projects/{id}/labels` | Admin writes |
 | `GET/POST/DELETE /saved-views` | Personal or shared filters |
 | `GET /dashboard`, `/board`, `/roadmap`, `/search`, `/audit` (admin) | |
+| `GET /sprints/{id}/burndown` | Points left per day against the ideal line; `remaining` is null after the data clock |
 
 The data clock of the dashboard is the newest issue change, because the seed is anchored in
 time (December 2026), not on the wall clock.

@@ -4,6 +4,7 @@ import Api exposing (Activity, Comment, Failure, Issue, IssueDetail, Page, Proje
 import Browser
 import Browser.Navigation as Nav
 import Copy
+import CopyReports
 import Dict
 import Html exposing (Html)
 import Json.Decode as D
@@ -38,8 +39,11 @@ import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.Board as Board
 import Page.BulkEdit as BulkEdit
+import Page.Dashboard as Dashboard
 import Page.IssueForm as IssueForm
+import Page.Logs as Logs
 import Page.Projects as Projects
 import Page.Sprints as Sprints
 import Task
@@ -55,6 +59,10 @@ import Url.Parser as Parser exposing ((</>), Parser)
 
 type Route
     = BacklogRoute
+    | DashboardRoute
+    | BoardRoute
+    | AuditRoute
+    | ActivityRoute
     | IssueRoute String
     | NewIssueRoute
     | EditIssueRoute String
@@ -67,7 +75,11 @@ type Route
 {-| The pages of the side menu.
 -}
 type Page_
-    = PageBacklog
+    = PageDashboard
+    | PageBoard
+    | PageActivity
+    | PageAudit
+    | PageBacklog
     | PageProjects
     | PageSprints
     | PageSettings
@@ -78,6 +90,10 @@ routeParser =
     Parser.oneOf
         [ Parser.map BacklogRoute Parser.top
         , Parser.map BacklogRoute (Parser.s "issues")
+        , Parser.map DashboardRoute (Parser.s "dashboard")
+        , Parser.map BoardRoute (Parser.s "board")
+        , Parser.map AuditRoute (Parser.s "audit")
+        , Parser.map ActivityRoute (Parser.s "activity")
         , Parser.map NewIssueRoute (Parser.s "issues" </> Parser.s "new")
         , Parser.map EditIssueRoute (Parser.s "issues" </> Parser.string </> Parser.s "edit")
         , Parser.map IssueRoute (Parser.s "issues" </> Parser.string)
@@ -103,6 +119,18 @@ pageOf route =
     case route of
         BacklogRoute ->
             Just PageBacklog
+
+        DashboardRoute ->
+            Just PageDashboard
+
+        BoardRoute ->
+            Just PageBoard
+
+        AuditRoute ->
+            Just PageAudit
+
+        ActivityRoute ->
+            Just PageActivity
 
         IssueRoute _ ->
             Just PageBacklog
@@ -134,6 +162,18 @@ pageKeys =
                 PageBacklog ->
                     "backlog"
 
+                PageDashboard ->
+                    "dashboard"
+
+                PageBoard ->
+                    "board"
+
+                PageActivity ->
+                    "activity"
+
+                PageAudit ->
+                    "audit"
+
                 PageProjects ->
                     "projects"
 
@@ -143,17 +183,25 @@ pageKeys =
                 PageSettings ->
                     "settings"
         )
-        [ PageBacklog, PageProjects, PageSprints, PageSettings ]
+        [ PageDashboard, PageBacklog, PageBoard, PageProjects, PageSprints, PageActivity, PageAudit, PageSettings ]
 
 
 navigation : Locale -> List (SideNav.Entry Page_ msg)
 navigation locale =
     [ SideNav.section "Tracker"
-        [ SideNav.item pageKeys { key = PageBacklog, label = Copy.backlog locale, href = "/issues" }
+        [ SideNav.item pageKeys { key = PageDashboard, label = CopyReports.dashboardTitle locale, href = "/dashboard" }
+            |> SideNav.withIcon Icon.list
+        , SideNav.item pageKeys { key = PageBacklog, label = Copy.backlog locale, href = "/issues" }
+            |> SideNav.withIcon Icon.list
+        , SideNav.item pageKeys { key = PageBoard, label = CopyReports.boardTitle locale, href = "/board" }
             |> SideNav.withIcon Icon.list
         , SideNav.item pageKeys { key = PageProjects, label = Copy.projects locale, href = "/projects" }
             |> SideNav.withIcon Icon.list
         , SideNav.item pageKeys { key = PageSprints, label = Copy.sprints locale, href = "/sprints" }
+            |> SideNav.withIcon Icon.list
+        , SideNav.item pageKeys { key = PageActivity, label = CopyReports.activityTitle locale, href = "/activity" }
+            |> SideNav.withIcon Icon.list
+        , SideNav.item pageKeys { key = PageAudit, label = CopyReports.auditTitle locale, href = "/audit" }
             |> SideNav.withIcon Icon.list
         , SideNav.item pageKeys { key = PageSettings, label = Copy.settings locale, href = "/settings" }
             |> SideNav.withIcon Icon.settings
@@ -202,6 +250,9 @@ type alias Model =
     , issueForm : Maybe IssueForm.Model
     , projectsPage : Maybe Projects.Model
     , sprintsPage : Maybe Sprints.Model
+    , boardPage : Maybe Board.Model
+    , dashboardPage : Maybe Dashboard.Model
+    , logsPage : Maybe Logs.Model
     , bulk : BulkEdit.Model
     , notice : Maybe String
     }
@@ -235,6 +286,9 @@ type Msg
     | IssueFormMsg IssueForm.Msg
     | ProjectsMsg Projects.Msg
     | SprintsMsg Sprints.Msg
+    | BoardMsg Board.Msg
+    | DashboardMsg Dashboard.Msg
+    | LogsMsg Logs.Msg
     | BulkMsg BulkEdit.Msg
     | OpenBulk
     | DismissNotice
@@ -295,6 +349,9 @@ init seed url key =
       , issueForm = Nothing
       , projectsPage = Nothing
       , sprintsPage = Nothing
+      , boardPage = Nothing
+      , dashboardPage = Nothing
+      , logsPage = Nothing
       , bulk = BulkEdit.init (seed ++ "-bulk-")
       , notice = Nothing
       }
@@ -465,11 +522,44 @@ enterRoute model =
             in
             ( { model | sprintsPage = Just page, sequence = model.sequence + 1 }, Cmd.map SprintsMsg cmd )
 
+        DashboardRoute ->
+            let
+                ( page, cmd ) =
+                    Dashboard.init
+            in
+            ( { model | dashboardPage = Just page }, Cmd.map DashboardMsg cmd )
+
+        BoardRoute ->
+            let
+                ( page, cmd ) =
+                    Board.init (pagePrefix model)
+            in
+            ( { model | boardPage = Just page, sequence = model.sequence + 1 }, Cmd.map BoardMsg cmd )
+
+        AuditRoute ->
+            enterLogs Logs.Audit model
+
+        ActivityRoute ->
+            enterLogs Logs.Feed model
+
         SettingsRoute ->
             ( model, Cmd.none )
 
         NotFoundRoute ->
             ( model, Cmd.none )
+
+
+enterLogs : Logs.Target -> Model -> ( Model, Cmd Msg )
+enterLogs target model =
+    if target == Logs.Audit && not (isAdmin model) then
+        ( { model | logsPage = Just (Tuple.first (Logs.init target)) }, Cmd.none )
+
+    else
+        let
+            ( page, cmd ) =
+                Logs.init target
+        in
+        ( { model | logsPage = Just page }, Cmd.map LogsMsg cmd )
 
 
 {-| Idempotency-Keys of a page instance start with this, so no two pages share a key.
@@ -864,6 +954,69 @@ update msg model =
                 Nothing ->
                     ( model, Cmd.none )
 
+        BoardMsg inner ->
+            case model.boardPage of
+                Just page ->
+                    let
+                        ( next, cmd, event ) =
+                            Board.update model.settings inner page
+
+                        moved =
+                            { model | boardPage = Just next }
+                    in
+                    case event of
+                        Just (Board.Open issueKey) ->
+                            ( moved, Cmd.batch [ Cmd.map BoardMsg cmd, Nav.pushUrl model.key ("/issues/" ++ issueKey) ] )
+
+                        Just Board.Expired ->
+                            ( { moved | session = Remote.Failed (Remote.problem Remote.unauthorized) }, Cmd.map BoardMsg cmd )
+
+                        Nothing ->
+                            ( moved, Cmd.map BoardMsg cmd )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        DashboardMsg inner ->
+            case model.dashboardPage of
+                Just page ->
+                    let
+                        ( next, cmd, event ) =
+                            Dashboard.update inner page
+
+                        moved =
+                            { model | dashboardPage = Just next }
+                    in
+                    case event of
+                        Just Dashboard.Expired ->
+                            ( { moved | session = Remote.Failed (Remote.problem Remote.unauthorized) }, Cmd.map DashboardMsg cmd )
+
+                        Nothing ->
+                            ( moved, Cmd.map DashboardMsg cmd )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        LogsMsg inner ->
+            case model.logsPage of
+                Just page ->
+                    let
+                        ( next, cmd, event ) =
+                            Logs.update inner page
+
+                        moved =
+                            { model | logsPage = Just next }
+                    in
+                    case event of
+                        Just Logs.Expired ->
+                            ( { moved | session = Remote.Failed (Remote.problem Remote.unauthorized) }, Cmd.map LogsMsg cmd )
+
+                        Nothing ->
+                            ( moved, Cmd.map LogsMsg cmd )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
         OpenBulk ->
             case Table.selection Ids.int model.table of
                 Table.AllMatching _ ->
@@ -1078,6 +1231,18 @@ appView model session =
             ProjectsRoute _ ->
                 pageOr model.projectsPage (\page -> Html.map ProjectsMsg (Projects.view model.settings (isAdmin model) page))
 
+            DashboardRoute ->
+                pageOr model.dashboardPage (\page -> Html.map DashboardMsg (Dashboard.view model.settings page))
+
+            AuditRoute ->
+                pageOr model.logsPage (\page -> Html.map LogsMsg (Logs.view model.settings (isAdmin model) page))
+
+            ActivityRoute ->
+                pageOr model.logsPage (\page -> Html.map LogsMsg (Logs.view model.settings (isAdmin model) page))
+
+            BoardRoute ->
+                pageOr model.boardPage (\page -> Html.map BoardMsg (Board.view model.settings (isMember model) page))
+
             SprintsRoute _ ->
                 pageOr model.sprintsPage (\page -> Html.map SprintsMsg (Sprints.view model.settings (isAdmin model) page))
 
@@ -1134,6 +1299,18 @@ routeTitle l route =
 
         SprintsRoute _ ->
             Copy.sprints l
+
+        DashboardRoute ->
+            CopyReports.dashboardTitle l
+
+        BoardRoute ->
+            CopyReports.boardTitle l
+
+        AuditRoute ->
+            CopyReports.auditTitle l
+
+        ActivityRoute ->
+            CopyReports.activityTitle l
 
         SettingsRoute ->
             Copy.settings l
