@@ -184,6 +184,9 @@ update msg state =
             -- of an open column, its expand button in a collapsed one.
             ( state, Internal.focusFirst [ regionId state.id key, toggleId state.id key, state.id ] NoOp )
 
+        FocusAway value ->
+            quiet { state | away = value }
+
         SourceLost key ->
             if Maybe.map .source state.session == Just key then
                 endLost key
@@ -224,10 +227,16 @@ update msg state =
                         StepColumn delta board ->
                             adopt board session (stepColumn delta)
 
-                        Commit current ->
+                        Commit current verdict ->
                             case findStage session.target current of
                                 Just stage ->
-                                    if session.target == session.source && session.position == session.origin then
+                                    if verdict.target /= session.target || verdict.position /= session.position then
+                                        -- A handler from an older view (two keys in one frame): its verdict
+                                        -- is about another place. Stay open and say where the card is now;
+                                        -- the next view asks the rule about this place.
+                                        positionAt session.position session
+
+                                    else if session.target == session.source && session.position == session.origin then
                                         -- Dropped back where it started: no request, nothing to save.
                                         ( { state | session = Nothing, note = Returned session.title }
                                         , Internal.focusFirst [ handleId state.id session.card, state.id ] NoOp
@@ -244,6 +253,18 @@ update msg state =
 
                                     else if not (accepts session stage) then
                                         quiet { state | session = Just { session | snapshot = current }, note = refused stage }
+
+                                    else if verdict.refusal /= Nothing then
+                                        -- The application's rule (`validateMove`), asked by the view for
+                                        -- this place: the move stays open, so another place can be chosen.
+                                        -- The note keeps the reason as it was then (a later change of the
+                                        -- rule shows in the panel at once and in the status at the next key).
+                                        -- The flag flips on a repeat, so the status text changes and is said again.
+                                        let
+                                            reason =
+                                                Maybe.withDefault "" verdict.refusal
+                                        in
+                                        quiet { state | session = Just { session | snapshot = current }, note = Refused reason (state.note /= Refused reason True) }
 
                                     else
                                         let

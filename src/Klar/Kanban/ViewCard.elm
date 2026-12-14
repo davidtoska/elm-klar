@@ -24,7 +24,7 @@ import Set
 
 
 draw : Env cardId columnId card msg -> { colKey : String, movable : Bool } -> Int -> card -> ( String, Html msg )
-draw { toMsg, c, data, state, current, good, available, sessionIntact } { colKey, movable } index card =
+draw { toMsg, c, data, state, current, good, available, sessionIntact, refusal } { colKey, movable } index card =
     let
         pick en nb =
             Say.pick c.locale en nb
@@ -50,11 +50,15 @@ draw { toMsg, c, data, state, current, good, available, sessionIntact } { colKey
         canCommit =
             movable && sessionIntact
 
+        -- Only the active card confirms, so `state.session` is there when it is used.
+        confirm =
+            state.session |> Maybe.map (Board.commit current refusal) |> Maybe.withDefault NoOp
+
         keys =
             if active then
                 [ ( "Escape", toMsg Cancel ) ]
                     ++ (if canCommit then
-                            [ ( "ArrowUp", toMsg (StepPosition -1) ), ( "ArrowDown", toMsg (StepPosition 1) ), ( "ArrowLeft", toMsg (StepColumn -1 current) ), ( "ArrowRight", toMsg (StepColumn 1 current) ), ( "Home", toMsg First ), ( "End", toMsg Last ), ( "Enter", toMsg (Commit current) ), ( " ", toMsg (Commit current) ) ]
+                            [ ( "ArrowUp", toMsg (StepPosition -1) ), ( "ArrowDown", toMsg (StepPosition 1) ), ( "ArrowLeft", toMsg (StepColumn -1 current) ), ( "ArrowRight", toMsg (StepColumn 1 current) ), ( "Home", toMsg First ), ( "End", toMsg Last ), ( "Enter", toMsg confirm ), ( " ", toMsg confirm ) ]
 
                         else
                             []
@@ -190,13 +194,32 @@ draw { toMsg, c, data, state, current, good, available, sessionIntact } { colKey
                 Nothing ->
                     Html.text ""
 
-        describedBy =
-            case failure of
-                Just _ ->
-                    helpId ++ " " ++ saveLineId
+        refused =
+            active && refusal /= Nothing
 
-                Nothing ->
-                    helpId
+        busy =
+            case save of
+                Just Saving ->
+                    True
+
+                Just (NotSaved f) ->
+                    f.retrying
+
+                _ ->
+                    False
+
+        -- The moving card is also described by the panel's "Not allowed" line.
+        describedBy =
+            [ Just helpId
+            , Maybe.map (always saveLineId) failure
+            , if refused then
+                Just (Board.refusalId state.id)
+
+              else
+                Nothing
+            ]
+                |> List.filterMap identity
+                |> String.join " "
     in
     ( if good then
         key
@@ -204,7 +227,10 @@ draw { toMsg, c, data, state, current, good, available, sessionIntact } { colKey
       else
         key ++ "-duplicate-" ++ String.fromInt index
     , Html.li
-        [ Internal.classes [ ( "klar-kanban__card", True ), ( "klar-kanban__card--moving", active ), ( "klar-kanban__card--not-saved", failure /= Nothing ) ]
+        [ Internal.classes [ ( "klar-kanban__card", True ), ( "klar-kanban__card--moving", active ), ( "klar-kanban__card--refused", refused ), ( "klar-kanban__card--saving", busy ), ( "klar-kanban__card--not-saved", failure /= Nothing ) ]
+
+        -- A card whose save is on its way (also sent again) is busy: its place is not settled yet.
+        , Internal.attrIf busy (Attr.attribute "aria-busy" "true")
         , case saveRetry of
             Just ( f, _ ) ->
                 Internal.attrIf (not f.retrying) (Event.on "click" onSaveRetryClick)
@@ -241,7 +267,7 @@ draw { toMsg, c, data, state, current, good, available, sessionIntact } { colKey
                             toMsg
                                 (if active then
                                     if canCommit then
-                                        Commit current
+                                        confirm
 
                                     else
                                         Cancel

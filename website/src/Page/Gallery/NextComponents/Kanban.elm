@@ -11,7 +11,7 @@ import Klar.Button as Button
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Kanban as Kanban
 import Klar.Layout as Layout
-import Klar.Locale exposing (Locale)
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
@@ -377,7 +377,28 @@ update msg model =
                 )
 
             else
-                ( { model | moveSave = Remote.settle model.moveSave (Ok ()) }, Cmd.none )
+                -- Confirmed: the "server's" copy of the order (marked confirmed) takes
+                -- the place of ours, where the card already is.
+                let
+                    confirmed =
+                        model.columns
+                            |> List.concatMap Kanban.cards
+                            |> List.filter (\order -> Just order.id == Maybe.map Kanban.cardId model.pending)
+                            |> List.head
+                            |> Maybe.map (\order -> { order | summary = String.replace " · confirmed" "" order.summary ++ " · confirmed" })
+                in
+                ( { model
+                    | moveSave = Remote.settle model.moveSave (Ok ())
+                    , columns =
+                        case confirmed of
+                            Just order ->
+                                Kanban.replaceCard orderIds .id order model.columns
+
+                            Nothing ->
+                                model.columns
+                  }
+                , Cmd.none
+                )
 
         RetryMove _ ->
             -- The columns are back to what the move was made against, so it applies again.
@@ -397,6 +418,21 @@ update msg model =
 
         NoOp ->
             ( model, Cmd.none )
+
+
+{-| The dispatch rule: a picked order does not go back to Waiting, and Waiting keeps its
+arrival order. A refused place is shown and said with this reason and cannot be confirmed.
+-}
+dispatchRule : Locale -> Kanban.Move OrderId Stage -> Maybe String
+dispatchRule locale change =
+    if Kanban.source change == Picking && Kanban.target change == Waiting then
+        Just (Locale.pick locale { en = "A picked order does not go back to Waiting.", nb = "En plukket ordre går ikke tilbake til Venter." })
+
+    else if Kanban.source change == Waiting && Kanban.target change == Waiting then
+        Just (Locale.pick locale { en = "Waiting orders keep their arrival order.", nb = "Ventende ordrer beholder rekkefølgen de kom i." })
+
+    else
+        Nothing
 
 
 {-| A stand-in for the server's answer to a saved move, after a pause.
@@ -442,7 +478,7 @@ remote model =
 view : Config.Config -> Settings -> Locale -> Model -> Html Msg
 view playground settings locale model =
     Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
-        [ Text.paragraph "Move orders between stages without dragging. Picking is deliberately full; arrow navigation skips that stage, while the empty Dispatched stage is available. A move stays a proposal until you confirm it. Many orders loads 210 orders: Waiting shows 50 at a time, and Dispatched starts collapsed, yet stays a destination for moves. Each move is saved optimistically: the card shows saving, then saved. With Server refuses moves on, the card goes back to its stage marked not saved, with the server's message and Try again (saves, onRetrySave)."
+        [ Text.paragraph "Move orders between stages without dragging. Picking is deliberately full; arrow navigation skips that stage, while the empty Dispatched stage is available. A move stays a proposal until you confirm it. Many orders loads 210 orders: Waiting shows 50 at a time, and Dispatched starts collapsed, yet stays a destination for moves. Each move is saved on a \"server\": the card moves at once and shows saving (dashed, aria-busy) until the answer, then saved. With Server refuses moves on, the card goes back to its stage marked not saved, with the server's message and Try again (saves, onRetrySave). A rule refuses some moves before they are sent (validateMove): a picked order does not go back to Waiting, and Waiting keeps its arrival order, so moving ORD-1042 down says why and Move here stays disabled."
         , Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "wrap" Layout.wrap, Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
             (List.map (\( title, mode ) -> Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "pressed" (Button.pressed (model.mode == mode)), Config.keep playground "Button" "onClick" (Button.onClick (Mode mode)) ])) title)
                 [ ( "Data", Data ), ( "Loading", Loading ), ( "Failure", Failure ), ( "Refreshing", Refreshing ), ( "Old data", Stale ), ( "No stages", Empty ) ]
@@ -452,7 +488,7 @@ view playground settings locale model =
                    ]
             )
         , Kanban.view BoardMsg
-            (Options.klarKanban playground (List.concat [ Config.keep playground "Kanban" "settings" (Kanban.settings (Settings.withLocale locale settings)), Config.keep playground "Kanban" "onRetry" (Kanban.onRetry Retry), Config.keep playground "Kanban" "onOpen" (Kanban.onOpen Open), Config.keep playground "Kanban" "saves" (Kanban.saves (saveOf model)), Config.keep playground "Kanban" "onRetrySave" (Kanban.onRetrySave RetryMove) ]))
+            (Options.klarKanban playground (List.concat [ Config.keep playground "Kanban" "settings" (Kanban.settings (Settings.withLocale locale settings)), Config.keep playground "Kanban" "onRetry" (Kanban.onRetry Retry), Config.keep playground "Kanban" "onOpen" (Kanban.onOpen Open), Config.keep playground "Kanban" "saves" (Kanban.saves (saveOf model)), Config.keep playground "Kanban" "onRetrySave" (Kanban.onRetrySave RetryMove), Config.keep playground "Kanban" "validateMove" (Kanban.validateMove stageIds (dispatchRule locale)) ]))
             { label = "Dispatch stages"
             , columns = remote model
             , columnIds = stageIds

@@ -1,4 +1,4 @@
-module Klar.Kanban.Types exposing (Action(..), CardSave(..), ColumnData, Config, Content, Data, Env, Note(..), Readiness(..), Reason(..), Session, Snapshot, Stage)
+module Klar.Kanban.Types exposing (Action(..), CardSave(..), ColumnData, Config, Content, Data, Env, Note(..), Readiness(..), Reason(..), Session, Snapshot, Stage, Verdict)
 
 {-| What the parts of the board share: the state it keeps, its settings, the
 messages and the stages and moves it reasons about.
@@ -56,6 +56,7 @@ type Note
     | EndOfStages (List String) (List String)
     | Changed
     | Revealed String Int
+    | Refused String Bool
 
 
 type alias Data =
@@ -66,7 +67,16 @@ type alias Data =
     , note : Note
     , collapsed : Set.Set String
     , shown : Dict String Int
+    , away : Bool
     }
+
+
+{-| The place a confirmation was drawn for and the application's rule's verdict on it
+(`validateMove`). They travel together: a handler from an older view (two keys in one
+frame) names its own place, and `update` does not confirm another place with its verdict.
+-}
+type alias Verdict =
+    { target : String, position : Int, refusal : Maybe String }
 
 
 type Action
@@ -77,7 +87,8 @@ type Action
     | StepPosition Int
     | First
     | Last
-    | Commit Snapshot
+    | Commit Snapshot Verdict
+    | FocusAway Bool
     | Cancel
     | Leave
     | Toggle String
@@ -98,7 +109,7 @@ type Reason
 
 
 type alias Config cardId msg =
-    { onOpen : Maybe (cardId -> msg), disabled : Bool, headingLevel : Int, onRetry : Maybe msg, onRetryColumn : Maybe (String -> Maybe msg), saves : Maybe (cardId -> Remote ()), onRetrySave : Maybe (cardId -> msg), locale : Locale, settings : Settings }
+    { onOpen : Maybe (cardId -> msg), disabled : Bool, headingLevel : Int, onRetry : Maybe msg, onRetryColumn : Maybe (String -> Maybe msg), saves : Maybe (cardId -> Remote ()), onRetrySave : Maybe (cardId -> msg), validateMove : Maybe (cardId -> Session -> Maybe String), locale : Locale, settings : Settings }
 
 
 {-| Where a card's save stands, read from its `Remote ()` (see `saves`).
@@ -131,4 +142,5 @@ type alias Env cardId columnId card msg =
     , good : Bool
     , available : Bool
     , sessionIntact : Bool
+    , refusal : Maybe String
     }

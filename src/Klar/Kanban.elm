@@ -2,8 +2,8 @@ module Klar.Kanban exposing
     ( view
     , Column, column, remoteColumn, cards, Limit, limit, withLimit
     , State, init, Msg, update, focusCard, collapsedIds, setCollapsedIds
-    , Move, move, cardId, source, target, position, applyMove, Problem, problemText
-    , Attribute, onOpen, disabled, headingLevel, onRetry, onRetryColumn, saves, onRetrySave, settings
+    , Move, move, cardId, source, target, position, applyMove, replaceCard, Problem, problemText
+    , Attribute, onOpen, disabled, headingLevel, onRetry, onRetryColumn, saves, onRetrySave, validateMove, settings
     )
 
 {-| A dense board of ordered work columns, with explicit card moves, work-in-progress
@@ -49,7 +49,9 @@ Quick path: `column`, `init`, `update`, `move`, `applyMove`, `view`
 Make columns with `column`; `limit` validates a non-negative capacity and `withLimit`
 attaches it. A full column refuses incoming cards, while cards already there may
 be reordered or moved out, even if a server update put the count over the limit.
-The board never truncates or silently removes cards.
+The board never truncates or silently removes cards. Moves your own rules forbid (a
+status flow, an order the server keeps) are refused with a reason by `validateMove`,
+before they become a request.
 
 Press a card's move button, then use Up/Down or Home/End to choose its position and
 Left/Right to choose the next available column. Enter or Space confirms; Escape or Tab
@@ -86,37 +88,59 @@ dropped from the data, only from the drawing: the count stays the whole column.
     Kanban.init "orders-board" |> Kanban.setCollapsedIds stageIds [ Shipped ]
 
 Keep the command from `update`: it restores focus to the moved card after a local
-move. For a server-confirmed move, call `focusCard` after applying the answer.
-For an optimistic move, apply it at once, keep the columns and the `Move` from before,
-and put the columns back if the server refuses. Give the board the save of each card
-with `saves` (the same [Klar.Remote](Klar-Remote) `()` as `DataGrid.saves`): the card
-shows "saving", then "not saved" with the server's problem and "Try again"
-(`onRetrySave`), and a polite line counts the cards. Applying the kept `Move` again
-works, as the columns are back to what it was made against. If the board changed in
-the meantime (a refresh, another move), `applyMove` returns a `Problem`: do not retry;
-drop the kept move and its save (`NotAsked`), keep the columns the refresh gave, and
-show `problemText` instead of trying again:
+move.
+
+Saving a move on a server (the server confirms or refuses it): apply the `Move` at once,
+keep the columns and the `Move` from before, send the request, and put the columns back
+if the server refuses. Give the board the save of each card with `saves` (the same
+[Klar.Remote](Klar-Remote) `()` as `DataGrid.saves`). While the request is on its way the
+card stands in its new place marked "saving" (`aria-busy`, a clock, dashed), so the
+person sees the result and knows it is not settled; a polite line counts the cards. When
+the server confirms, put its copy of the card in place with `replaceCard` (a new version
+or status; `applyMove` moves your record as it was). When it refuses, the card goes
+back, marked "not saved" with the server's problem (`Remote.withDetail`) and
+"Try again" (`onRetrySave`). Applying the kept `Move` again works, as the columns are
+back to what it was made against. If the board changed in the meantime (a refresh,
+another move), `applyMove` returns a `Problem`: do not retry; drop the kept move and its
+save (`NotAsked`), keep the columns the refresh gave, and show `problemText` instead.
+Moves the server would always refuse belong in `validateMove`, so they are refused with
+a reason before they are sent. When the card goes back, call `focusCard` with the board
+as it is now: its move button is drawn anew in the old stage, and focus that was on it
+would fall to the page. If the person has put the focus elsewhere since the request,
+`focusCard` leaves it there. Number the requests and ignore an answer to one that is
+no longer the last (a later move, a retry, or a refresh that dropped the kept move):
+putting `before` back then would undo newer work.
 
     -- model: before : List (Kanban.Column StageId Order), pending : Maybe (Kanban.Move OrderId StageId)
-    --        moveSave : Remote ()
-    -- Ok columns from applyMove:
-    ( { next | columns = columns, before = model.columns, pending = Just change, moveSave = Remote.Loading }, saveMove change )
-
-    -- SavedMove result: on Err, the card goes back to where it was, marked "not saved"
-    ( { model
-        | columns =
-            if result == Ok () then
-                model.columns
-
-            else
-                model.before
-        , moveSave = Remote.settle model.moveSave result
-      }
-    , Cmd.none
+    --        moveSave : Remote (), saveRound : Int
+    -- Ok columns from applyMove (saveMove answers with SavedMove (model.saveRound + 1)):
+    ( { next | columns = columns, before = model.columns, pending = Just change, moveSave = Remote.Loading, saveRound = model.saveRound + 1 }
+    , saveMove (model.saveRound + 1) change
     )
 
-    -- RetryMove _: apply model.pending to model.columns again and send it, with
-    -- moveSave = Remote.refresh model.moveSave (the line stays, its button busy)
+    -- SavedMove round result, result : Result Remote.Problem Order. An older round: ( model, Cmd.none ).
+    -- On Ok the server's copy of the card replaces yours (in the same place); on Err the
+    -- card goes back to where it was, marked "not saved"
+    ( { model
+        | columns =
+            case result of
+                Ok order ->
+                    Kanban.replaceCard orderIds .id order model.columns
+
+                Err _ ->
+                    model.before
+        , moveSave = Remote.settle model.moveSave (Result.map (always ()) result)
+      }
+    , case ( result, model.pending ) of
+        ( Err _, Just change ) ->
+            Cmd.map BoardMsg (Kanban.focusCard orderIds (Kanban.cardId change) model.board)
+
+        _ ->
+            Cmd.none
+    )
+
+    -- RetryMove _: apply model.pending to model.columns again and send it as a new round,
+    -- with moveSave = Remote.refresh model.moveSave (the line stays, its button busy)
     -- view:
     Kanban.saves
         (\id ->
@@ -176,12 +200,12 @@ needs wiring for focus. A collapsed failed column shows "Try again" on its strip
 
 # Move requests
 
-@docs Move, move, cardId, source, target, position, applyMove, Problem, problemText
+@docs Move, move, cardId, source, target, position, applyMove, replaceCard, Problem, problemText
 
 
 # Attributes
 
-@docs Attribute, onOpen, disabled, headingLevel, onRetry, onRetryColumn, saves, onRetrySave, settings
+@docs Attribute, onOpen, disabled, headingLevel, onRetry, onRetryColumn, saves, onRetrySave, validateMove, settings
 
 -}
 
@@ -201,7 +225,7 @@ import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness
 import Klar.Kanban.Board as Board exposing (cardList, findStage, fits, hasData, intact, sameBoard, sizeWithout, valid)
 import Klar.Kanban.Say as Say
-import Klar.Kanban.Types exposing (Action(..), ColumnData, Config, Data, Note(..), Reason(..), Snapshot)
+import Klar.Kanban.Types exposing (Action(..), ColumnData, Config, Data, Note(..), Reason(..), Session, Snapshot)
 import Klar.Kanban.Update as Update
 import Klar.Kanban.ViewColumn as ViewColumn
 import Klar.Kanban.ViewPanel as ViewPanel
@@ -284,7 +308,7 @@ showing their first 50 cards. The DOM id must be unique on the page.
 -}
 init : String -> State
 init domId =
-    State { id = domId, session = Nothing, serial = 0, last = Nothing, note = Quiet, collapsed = Set.empty, shown = Dict.empty }
+    State { id = domId, session = Nothing, serial = 0, last = Nothing, note = Quiet, collapsed = Set.empty, shown = Dict.empty, away = False }
 
 
 {-| The columns the person has collapsed, in no particular order; save them to restore
@@ -325,10 +349,21 @@ update (Msg action) (State state) =
 with the same message constructor used for `update`. When the card is in a collapsed
 column, focus goes to that column's expand button when the card is the one last moved on
 this board, else to the board itself.
+
+It does nothing when the person has put the focus somewhere else on the page since
+(the board hears the focus leave it for another element), so a late answer never takes
+the focus away from what they are doing. Focus that fell to the page, because the
+focused move button was drawn anew elsewhere, is brought back. Pass the board's state as
+it is now (`model.board`), not one kept from when the request was sent.
+
 -}
 focusCard : Ids cardId -> cardId -> State -> Cmd Msg
 focusCard ids value (State state) =
-    Internal.focusFirst (Board.cardFocusIds state (Ids.toKey ids value)) (Msg NoOp)
+    if state.away then
+        Cmd.none
+
+    else
+        Internal.focusFirst (Board.cardFocusIds state (Ids.toKey ids value)) (Msg NoOp)
 
 
 {-| A request tied to the exact board order and limits the person reviewed.
@@ -482,6 +517,34 @@ applyMove cardIds columnIds toId (Move change) columns =
                 Err (Problem InvalidMove)
 
 
+{-| Puts a newer copy of one card in the place of the card with the same id, wherever it
+is on the board, and keeps every column's order and `Remote` state. Use it when your
+record of the card changed while it stays where it is: the server's answer to a move
+(a new version or status), or the stage field of a card that `applyMove` just moved
+(`applyMove` moves your record as it was). A card that is not on the board adds
+nothing. A kept `Move` still applies afterwards, as only ids and order guard it.
+
+    -- order : Order, your record of the moved card (Kanban.cardId change)
+    Kanban.applyMove orderIds stageIds .id change model.columns
+        |> Result.map (\columns -> Kanban.replaceCard orderIds .id { order | stage = Kanban.target change } columns)
+
+-}
+replaceCard : Ids cardId -> (card -> cardId) -> card -> List (Column columnId card) -> List (Column columnId card)
+replaceCard cardIds toId fresh columns =
+    let
+        key =
+            Ids.toKey cardIds (toId fresh)
+
+        swap item =
+            if Ids.toKey cardIds (toId item) == key then
+                fresh
+
+            else
+                item
+    in
+    List.map (\(Column data) -> Column { data | cards = Remote.map (List.map swap) data.cards }) columns
+
+
 {-| Optional board behaviour. Later attributes win; the board is movable by default.
 -}
 type Attribute cardId msg
@@ -543,7 +606,8 @@ card) on a server: the same [Klar.Remote](Klar-Remote) vocabulary and the same m
 every card) shows nothing.
 
   - `Loading`, or `Remote.refresh` of an earlier save: **saving**. A clock beside the
-    card's title, and "(saving)" for a screen reader.
+    card's title, "(saving)" for a screen reader, a dashed border and `aria-busy` on
+    the card, as its place is not settled yet.
   - `Loaded ()` (and a fresh `Kept`): **saved**, a check mark and "(saved)".
   - `Failed problem` (and a `Kept` whose last save failed): **not saved**. A warning
     mark, and a line in the card with "Not saved." and the problem's `Remote.title` and
@@ -585,6 +649,52 @@ onRetrySave toMsg =
     Attribute (\c -> { c | onRetrySave = Just toMsg })
 
 
+{-| The application's rule for which moves are allowed: given the proposed `Move`, return
+`Nothing` to allow it or `Just` the reason (your text, in the person's language) to refuse
+it. Absent by default (every move that fits the limits is allowed).
+
+The rule is asked for the place on screen only, so it may depend on the card, both stages
+and the position, also within one stage (`source == target`: refuse reordering where the
+server keeps its own order). A refused place can still be proposed, but not confirmed:
+the "Move to…" panel says "Not allowed: " and the reason (the moving card's move button is
+described by it), "Move here" is disabled, the destination selector marks a stage "not
+allowed here" when the place it would propose is refused, and the polite status says the
+reason with the proposed place. Enter or Space on a refused place keeps the move open and
+says the reason again, so the person can choose another place; `move` returns `Nothing`.
+The place the card started from is never asked about. WIP limits and stages that are not
+ready are checked first, as without a rule. Look the card up by `cardId` in your model;
+keep the rule cheap, it runs on each view while a card is being moved.
+
+The `Ids` must be the board's `columnIds`, as for `onRetryColumn`: the board reads the
+stages of the `Move` back from them, and a stage they cannot read back is not asked about
+(the rule is skipped for that place).
+
+    Kanban.validateMove stageIds
+        (\change ->
+            if Kanban.source change == Kanban.target change then
+                Just "Orders keep their priority order."
+
+            else if Kanban.target change == Shipped && isOnHold model (Kanban.cardId change) then
+                Just "An order on hold cannot be shipped."
+
+            else
+                Nothing
+        )
+
+-}
+validateMove : Ids columnId -> (Move cardId columnId -> Maybe String) -> Attribute cardId msg
+validateMove columnIds rule =
+    Attribute (\c -> { c | validateMove = Just (proposal columnIds rule) })
+
+
+proposal : Ids columnId -> (Move cardId columnId -> Maybe String) -> cardId -> Session -> Maybe String
+proposal columnIds rule card session =
+    Maybe.map2 (\from to -> rule (Move { card = card, source = from, target = to, position = session.position, snapshot = session.snapshot }))
+        (Ids.fromKey columnIds session.source)
+        (Ids.fromKey columnIds session.target)
+        |> Maybe.andThen identity
+
+
 {-| Built-in text language and formatting of retained-data timestamps in the application's zone. Defaults to
 `Settings.default`: English, explicitly UTC.
 -}
@@ -601,7 +711,7 @@ view : (Msg -> msg) -> List (Attribute cardId msg) -> { label : String, columns 
 view toMsg attributes data (State state) =
     let
         c =
-            List.foldl (\(Attribute change) acc -> change acc) { onOpen = Nothing, disabled = False, headingLevel = 3, onRetry = Nothing, onRetryColumn = Nothing, saves = Nothing, onRetrySave = Nothing, locale = Locale.default, settings = Settings.default } attributes
+            List.foldl (\(Attribute change) acc -> change acc) { onOpen = Nothing, disabled = False, headingLevel = 3, onRetry = Nothing, onRetryColumn = Nothing, saves = Nothing, onRetrySave = Nothing, validateMove = Nothing, locale = Locale.default, settings = Settings.default } attributes
 
         pick en nb =
             Locale.pick c.locale { en = en, nb = nb }
@@ -631,8 +741,18 @@ view toMsg attributes data (State state) =
                 |> Maybe.withDefault []
                 |> List.map (\(Column col) -> { key = Ids.toKey data.columnIds col.id, title = col.title, total = List.length (cardList col) })
 
+        -- The application's rule asked once per view, for the one proposal on screen.
+        refusal =
+            state.session |> Maybe.andThen (Board.refusalOf c data.cardIds)
+
+        -- A proposed place the rule refuses is said with its reason as it is reached.
         announce =
-            Say.announce c.locale names state.note
+            case ( state.note, refusal ) of
+                ( Placed _, Just reason ) ->
+                    Say.announce c.locale names state.note ++ " " ++ Say.refusalText c.locale reason
+
+                _ ->
+                    Say.announce c.locale names state.note
 
         -- What the always-drawn alert says: the board is not valid, or the board changed under
         -- a move in progress. Empty text while there is nothing to say (or no board yet).
@@ -681,7 +801,7 @@ view toMsg attributes data (State state) =
                     state.session |> Maybe.map (\moving -> intact moving current) |> Maybe.withDefault False
 
                 env =
-                    { toMsg = toMsg << Msg, c = c, data = content, state = state, current = current, good = good, available = available, sessionIntact = sessionIntact }
+                    { toMsg = toMsg << Msg, c = c, data = content, state = state, current = current, good = good, available = available, sessionIntact = sessionIntact, refusal = refusal }
 
                 panel =
                     case state.session of
@@ -701,13 +821,54 @@ view toMsg attributes data (State state) =
                 , Keyed.node "div" [ Internal.cls [ "klar-kanban__columns" ], Attr.tabindex 0, Attr.attribute "role" "region", Attr.attribute "aria-label" (pick "Work stages" "Arbeidskolonner") ] (List.indexedMap (ViewColumn.draw env) rows)
                 ]
     in
-    Html.section [ Attr.id state.id, Attr.tabindex -1, Attr.attribute "aria-label" data.label, Internal.cls [ "klar-kanban" ] ]
+    Html.section
+        [ Attr.id state.id
+        , Attr.tabindex -1
+        , Attr.attribute "aria-label" data.label
+        , Internal.cls [ "klar-kanban" ]
+
+        -- Where the focus is, for `focusCard`: away once it goes to another element of
+        -- the page, back as soon as it comes into the board. A focusout to nowhere (a
+        -- focused button drawn anew, a click on empty page) is not leaving.
+        , Event.on "focusout"
+            (Decode.field "relatedTarget" (Decode.nullable (within state.id 40))
+                |> Decode.andThen
+                    (\next ->
+                        if next == Just False then
+                            Decode.succeed (toMsg (Msg (FocusAway True)))
+
+                        else
+                            Decode.fail "the focus stays in the board or goes nowhere"
+                    )
+            )
+        , Internal.attrIf state.away (Event.on "focusin" (Decode.succeed (toMsg (Msg (FocusAway False)))))
+        ]
         [ Html.p [ Attr.id helpId, Internal.cls [ "klar-kanban__help" ] ] [ Html.text (pick "Choose a move button. Arrow keys choose a stage and position; Enter confirms, Escape or Tab cancels. Destination controls also work with a pointer." "Velg en flytteknapp. Piltastene velger kolonne og plassering; Enter bekrefter, Escape eller Tab avbryter. Mål og plassering kan også velges med pekeren.") ]
         , Html.div [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status", Attr.attribute "aria-live" "polite", Attr.attribute "aria-atomic" "true" ] [ Html.text announce ]
         , Html.div [ Internal.cls [ "klar-kanban__save-status" ], Attr.attribute "role" "status" ] [ Html.text saveStatus ]
         , Html.div [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "alert" ] [ Html.text boardAlert ]
         , Html.div [] (Collection.view { locale = c.locale, settings = c.settings, onRetry = c.onRetry, onLoadMore = Nothing } (pick "No stages" "Ingen kolonner") data.columns render)
         ]
+
+
+{-| Whether an element is the board (the element with this id) or inside it, looking
+up at most `depth` ancestors (a card's own content sits about a dozen levels down).
+-}
+within : String -> Int -> Decode.Decoder Bool
+within domId depth =
+    Decode.maybe (Decode.field "id" Decode.string)
+        |> Decode.andThen
+            (\id ->
+                if id == Just domId then
+                    Decode.succeed True
+
+                else if depth <= 0 then
+                    Decode.succeed False
+
+                else
+                    Decode.field "parentElement" (Decode.nullable (Decode.lazy (\_ -> within domId (depth - 1))))
+                        |> Decode.map (Maybe.withDefault False)
+            )
 
 
 unwrap : Column columnId card -> ColumnData columnId card

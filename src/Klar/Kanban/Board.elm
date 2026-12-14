@@ -1,4 +1,4 @@
-module Klar.Kanban.Board exposing (accepts, cardFocusIds, cardList, cardSaveOf, findStage, fits, handleId, hasData, holdsSave, intact, moreId, pageSize, readiness, regionId, retryId, sameBoard, saveId, saveOfCard, saveRetryId, sizeWithout, snapshot, sourceHasData, stageOf, toggleId, valid)
+module Klar.Kanban.Board exposing (accepts, cardFocusIds, cardList, cardSaveOf, commit, findStage, fits, handleId, hasData, holdsSave, intact, moreId, pageSize, readiness, refusalId, refusalOf, regionId, retryId, sameBoard, saveId, saveOfCard, saveRetryId, sizeWithout, snapshot, sourceHasData, stageOf, toggleId, valid)
 
 {-| The facts about a board that do not draw anything: the stages of a snapshot,
 whether a move still fits it, the DOM ids and where the focus goes.
@@ -6,7 +6,7 @@ whether a move still fits it, the DOM ids and where the focus goes.
 
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
-import Klar.Kanban.Types exposing (CardSave(..), ColumnData, Config, Content, Readiness(..), Session, Snapshot, Stage)
+import Klar.Kanban.Types exposing (Action(..), CardSave(..), ColumnData, Config, Content, Readiness(..), Session, Snapshot, Stage)
 import Klar.Remote as Remote exposing (Remote)
 import Set
 
@@ -146,6 +146,33 @@ saveId domId key =
 saveRetryId : String -> String -> String
 saveRetryId domId key =
     domId ++ "-save-retry-" ++ Internal.percentEncode key
+
+
+{-| The DOM id of the panel line that says why the proposed place is not allowed.
+-}
+refusalId : String -> String
+refusalId domId =
+    domId ++ "-refusal"
+
+
+{-| The confirmation of the proposal as drawn, with the rule's verdict on that place.
+-}
+commit : Snapshot -> Maybe String -> Session -> Action
+commit current refusal session =
+    Commit current { target = session.target, position = session.position, refusal = refusal }
+
+
+{-| Why the application's rule (`validateMove`) refuses the proposed place, if it does.
+The place the card started from is not a move, so it is never refused. Asked only for
+the one proposal on screen (and once per stage in the panel), never per card.
+-}
+refusalOf : Config cardId msg -> Ids cardId -> Session -> Maybe String
+refusalOf c cardIds session =
+    if session.target == session.source && session.position == session.origin then
+        Nothing
+
+    else
+        c.validateMove |> Maybe.andThen (\rule -> Ids.fromKey cardIds session.card |> Maybe.andThen (\id -> rule id session))
 
 
 {-| How many cards a long column shows at first, and how many more each "Show more" adds.

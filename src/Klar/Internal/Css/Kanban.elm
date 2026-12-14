@@ -68,6 +68,12 @@ css =
 .klar-kanban__save-mark--saved { color: var(--klar-success); }
 .klar-kanban__save-mark--not-saved { color: var(--klar-danger); }
 .klar-kanban__card--not-saved { border-color: var(--klar-danger-border); }
+/* A card whose save is on its way (aria-busy): its place is not settled yet. */
+.klar-kanban__card--saving { border-style: dashed; background: var(--klar-surface-subtle); }
+/* The moving card over a place the application's rule refuses (Kanban.validateMove). */
+.klar-kanban__card--refused { border-color: var(--klar-danger-border); background: var(--klar-danger-subtle); }
+.klar-kanban__destination--refused { color: var(--klar-danger); }
+.klar-kanban__move > .klar-kanban__refusal { display: flex; align-items: center; gap: var(--klar-space-2); color: var(--klar-danger); font-weight: var(--klar-weight-medium); overflow-wrap: anywhere; }
 .klar-kanban__save-problem { display: flex; flex-direction: column; align-items: flex-start; gap: var(--klar-space-2); margin-block-start: var(--klar-space-2); padding: var(--klar-space-2); border-radius: var(--klar-radius); background: var(--klar-danger-subtle); }
 .klar-kanban__save-problem > p { margin: 0; overflow-wrap: anywhere; }
 .klar-kanban__save-status { color: var(--klar-text-secondary); font-size: var(--klar-text-xs); }
@@ -91,5 +97,6 @@ css =
 @media (forced-colors: active) {
   .klar-kanban__strip, .klar-kanban__toggle { border: 1px solid ButtonText; }
   .klar-kanban__card--moving { outline: 2px solid Highlight; outline-offset: -2px; }
+  .klar-kanban__card--refused { outline-style: dashed; }
 }
 """
