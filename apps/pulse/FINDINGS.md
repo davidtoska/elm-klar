@@ -81,3 +81,11 @@ open until S8 (metrics chart) and S10 (log explorer) meet them again. Entry 5 is
 5. Cycle refusal is code `wouldCycle`, status 422, problem on field `dependsOn`; an unknown, repeated or
    self dependency is on `dependsOn.<n>.key`. S4's form must map both.
 6. No library shortfall found in S3 (server only).
+
+## Slice S4 (client shell, run B9)
+
+1. Filters are one `rule=` JSON parameter (D4), so `Api.listUrl` writes no named filter parameter; the shared kit's C4 helper must take the address fragment (`rule=`) as an argument.
+2. `/` redirects to `/services` until S8 builds the overview; `/services/new` and `/services/:key/edit` are known addresses (Planned, permission `service.edit`) without a screen: a permitted person sees Not found until S5. The New service button (service.edit only) points at `/services/new`.
+3. The small seed has 15 services, so C4's "page 2" cannot be shown on /services; it is checked when a list with more than 25 rows exists (deploys, S10 logs).
+4. The shell has no user menu with "Switch demo user" yet (COMMON 1.5): Sign out and in is the way to change person; C8 does that.
+5. KLAR GAP candidates: the CSV link is a plain `a[download]` (Link.external takes absolute addresses only; not verified).
