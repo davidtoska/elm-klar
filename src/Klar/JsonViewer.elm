@@ -1,8 +1,8 @@
 module Klar.JsonViewer exposing
     ( view
-    , State, init, Msg, update
+    , State, init, Msg, update, setFind
     , isExpanded, expand, collapse, toggle, expandAll, collapseAll, expandedIds, setExpandedIds, path
-    , Attribute, toolbar, rootLabel, ariaLabel, maxHeight, maxDepth, maxItems, maxStringLength, settings
+    , Attribute, toolbar, findBox, rootLabel, ariaLabel, maxHeight, maxDepth, maxItems, maxStringLength, settings
     )
 
 {-| A collapsible tree for looking at JSON: an API response, a stored document,
@@ -53,6 +53,28 @@ Left closes it (or goes to its parent), Home and End to the first and the last
 row, and Enter or Space opens and closes a node or shows more rows. The row that
 had the focus keeps it when the value changes, as long as it is still there.
 
+**Find.** `findBox` adds a search box above the tree, the same field as the filter
+of [Klar.Tree](Klar-Tree) (magnifier, clear button). It matches keys and values as
+plain text, ignoring case and accents ("orsted" finds "Ørsted"), a moment after the
+user stops typing. It marks the matches in the rows, shows "3 of 12" with Previous
+and Next buttons, and draws the path to the current match open (also past the
+"Show more" row of its parent, and a cut string in full). Enter and Shift+Enter in
+the box go to the next and the previous match and wrap around, ArrowDown goes to the
+current match in the tree (Tab does too), and Escape clears the box and is not passed
+on to a dialog around the viewer; in an empty box it is. Spaces around the text are
+ignored. Array positions are not searched.
+
+The count is announced politely (`role="status"`, `aria-live="polite"`) once the
+search has settled, with the place of the match: "2 of 3 matches: customer › name".
+The nodes above the current match are drawn open until the user opens or closes
+something (a click, the arrow keys, "Expand all", "Collapse all"); from then on
+`isExpanded` and `expandedIds` say what is drawn. With a new value the box keeps its
+text and its position by number: call `setFind` to start again at the first match.
+While a search is active the matches come from one walk of the value per render (linear in
+the number of nodes); a key press does not start a search until the typing pauses.
+
+    JsonViewer.view ViewerMsg [ JsonViewer.findBox ] model.viewer model.response
+
 There is no copy button: copying takes JavaScript, and the text of every row,
 keys included, is selectable. For a short snippet that does not need exploring,
 `codeBlock` of [Klar.Text](Klar-Text) is simpler.
@@ -70,7 +92,7 @@ server sent byte for byte, show that text with `codeBlock` instead.
 
 # State
 
-@docs State, init, Msg, update
+@docs State, init, Msg, update, setFind
 
 
 # Opening and closing
@@ -80,11 +102,12 @@ server sent byte for byte, show that text with `codeBlock` instead.
 
 # Attributes
 
-@docs Attribute, toolbar, rootLabel, ariaLabel, maxHeight, maxDepth, maxItems, maxStringLength, settings
+@docs Attribute, toolbar, findBox, rootLabel, ariaLabel, maxHeight, maxDepth, maxItems, maxStringLength, settings
 
 -}
 
 import Array
+import Browser.Dom as Dom
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -99,7 +122,11 @@ import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
+import Klar.TextInput as TextInput
+import Klar.Theme as Theme
+import Process
 import Set exposing (Set)
+import Task
 
 
 
@@ -148,6 +175,18 @@ type State
 
         -- the long strings that are shown in full
         , fullStrings : Set String
+
+        -- the text in the find box; the text that is searched (it follows `find`
+        -- after a pause, so a fast typist does not make a walk and a spoken count
+        -- for every key); the ticket of that pause; how many times the user
+        -- stepped to the next match
+        , find : String
+        , searched : String
+        , wait : Int
+        , step : Int
+
+        -- are the nodes above the current match drawn open (until the user opens or closes something)
+        , reveal : Bool
         }
 
 
@@ -160,7 +199,7 @@ buttons, so it must be unique on the page.
 -}
 init : String -> State
 init id =
-    State { id = id, openDepth = 2, flipped = Set.empty, revealed = Dict.empty, focused = Nothing, fullStrings = Set.empty }
+    State { id = id, openDepth = 2, flipped = Set.empty, revealed = Dict.empty, focused = Nothing, fullStrings = Set.empty, find = "", searched = "", wait = 0, step = 0, reveal = False }
 
 
 {-| Is the node at this path open? The root is `""`, a child of the root is
@@ -194,11 +233,15 @@ Nothing else changes.
 
 -}
 expand : String -> State -> State
-expand at (State state) =
-    let
-        ancestors =
-            ancestorsOf at
+expand at current =
+    openPaths (ancestorsOf at ++ [ at ]) current
 
+
+{-| Opens exactly these nodes, whatever they are now.
+-}
+openPaths : List String -> State -> State
+openPaths paths (State state) =
+    let
         openOne p flipped =
             if openAt state.openDepth flipped p (pathDepth p) then
                 flipped
@@ -209,7 +252,7 @@ expand at (State state) =
             else
                 Set.insert p flipped
     in
-    State { state | flipped = List.foldl openOne state.flipped (ancestors ++ [ at ]) }
+    State { state | flipped = List.foldl openOne state.flipped paths }
 
 
 {-| Closes the node at this path. Nothing else changes.
@@ -258,7 +301,7 @@ it should stay open; use `expand` to open a deep node with everything above it.
 -}
 setExpandedIds : List String -> State -> State
 setExpandedIds paths (State state) =
-    State { state | openDepth = 0, flipped = Set.fromList paths, revealed = state.revealed }
+    State { state | openDepth = 0, flipped = Set.fromList paths, revealed = state.revealed, reveal = False }
 
 
 {-| The paths of the open objects and arrays of this value, in document order:
@@ -307,7 +350,7 @@ does.
 -}
 expandAll : State -> State
 expandAll (State state) =
-    State { state | openDepth = 1000, flipped = Set.empty }
+    State { state | openDepth = 1000, flipped = Set.empty, reveal = False }
 
 
 {-| Closes every node except the root. This is what the "Collapse all" button of
@@ -315,7 +358,7 @@ the `toolbar` does.
 -}
 collapseAll : State -> State
 collapseAll (State state) =
-    State { state | openDepth = 1, flipped = Set.empty }
+    State { state | openDepth = 1, flipped = Set.empty, reveal = False }
 
 
 {-| Opens the node at this path (see `isExpanded`) if it is closed and closes it
@@ -331,20 +374,41 @@ toggle at (State state) =
 
                 else
                     Set.insert at state.flipped
+            , reveal = False
         }
+
+
+{-| Puts text in the find box and searches for it at once, with the first match
+current (the box also does this itself, a moment after the user stops typing). Use
+it to start a search from your code, or to start again at the first match when the
+value changes: with a new value the box keeps its text and its position by number,
+so the current match can be another one.
+
+    JsonViewer.setFind "failed" state
+
+An empty text clears the search.
+
+-}
+setFind : String -> State -> State
+setFind text (State state) =
+    State { state | find = text, searched = text, wait = state.wait + 1, step = 0, reveal = text /= "" }
 
 
 {-| The messages of the viewer. Wrap them in a message of your own, give them to
 `update` and use the same wrapper in `view`.
 -}
 type Msg
-    = Toggle String
+    = Toggle String (Maybe String)
     | ExpandAll
     | CollapseAll
     | ShowMore String Int Int
     | FocusRow String
     | Focused String
     | ToggleString String
+    | FindInput String
+    | FindSettle Int
+    | FindStep Int
+    | FindClear
     | Noop
 
 
@@ -355,10 +419,24 @@ focus on a row, so map the command with `Cmd.map`.
 update : Msg -> State -> ( State, Cmd Msg )
 update msg ((State state) as current) =
     case msg of
-        Toggle at ->
+        Toggle at found ->
             let
+                -- Nodes that were drawn open only to show the current match become
+                -- really open first, so that the press changes the one node.
+                opened =
+                    case found of
+                        Just match ->
+                            if state.reveal then
+                                openPaths (ancestorsOf match) current
+
+                            else
+                                current
+
+                        Nothing ->
+                            current
+
                 (State toggled) =
-                    toggle at current
+                    toggle at opened
             in
             ( State { toggled | focused = Just at }, Cmd.none )
 
@@ -410,8 +488,90 @@ update msg ((State state) as current) =
             , Cmd.none
             )
 
+        FindInput text ->
+            if String.trim text == "" then
+                ( State { state | find = text, searched = "", wait = state.wait + 1, step = 0, reveal = False }, Cmd.none )
+
+            else
+                ( State { state | find = text, wait = state.wait + 1, step = 0 }
+                , Process.sleep 300 |> Task.perform (\_ -> FindSettle (state.wait + 1))
+                )
+
+        FindSettle ticket ->
+            if ticket == state.wait then
+                ( State { state | searched = state.find, reveal = True }, scrollToFound state.id )
+
+            else
+                ( current, Cmd.none )
+
+        FindStep by ->
+            -- A step before the pause is over settles the search first.
+            ( State
+                { state
+                    | searched = state.find
+                    , step =
+                        if state.searched == state.find then
+                            state.step + by
+
+                        else
+                            0
+                    , reveal = True
+                }
+            , scrollToFound state.id
+            )
+
+        FindClear ->
+            ( State { state | find = "", searched = "", wait = state.wait + 1, step = 0, reveal = False }
+            , Internal.focus (state.id ++ "-find") Noop
+            )
+
         Noop ->
             ( current, Cmd.none )
+
+
+{-| Brings the current match into view once the view has drawn it: inside the
+scrolling box when there is one (`maxHeight`), else in the page. The match carries
+the id `<viewer id>-found`; when it is not there the task fails and nothing happens.
+-}
+scrollToFound : String -> Cmd Msg
+scrollToFound viewerId =
+    Dom.getElement (viewerId ++ "-found")
+        |> Task.andThen
+            (\target ->
+                Dom.getViewportOf (viewerId ++ "-scroll")
+                    |> Task.andThen
+                        (\box ->
+                            if box.scene.height > box.viewport.height + 1 then
+                                Dom.getElement (viewerId ++ "-scroll")
+                                    |> Task.andThen
+                                        (\boxElement ->
+                                            let
+                                                top =
+                                                    target.element.y - boxElement.element.y + box.viewport.y
+
+                                                bottom =
+                                                    top + target.element.height
+                                            in
+                                            if top < box.viewport.y || bottom > box.viewport.y + box.viewport.height then
+                                                Dom.setViewportOf (viewerId ++ "-scroll") box.viewport.x (max 0 (top - box.viewport.height / 3))
+
+                                            else
+                                                Task.succeed ()
+                                        )
+
+                            else
+                                Dom.getViewport
+                                    |> Task.andThen
+                                        (\page ->
+                                            if target.element.y < page.viewport.y || target.element.y + target.element.height > page.viewport.y + page.viewport.height then
+                                                Dom.setViewport page.viewport.x (max 0 (target.element.y - page.viewport.height / 3))
+
+                                            else
+                                                Task.succeed ()
+                                        )
+                        )
+            )
+        |> Task.attempt (\_ -> Noop)
 
 
 {-| The DOM id of a row: a node by its path, a "Show more" row by "+" and the path
@@ -462,6 +622,7 @@ type Attribute msg
 
 type alias Config =
     { toolbar : Bool
+    , findBox : Bool
     , rootLabel : Maybe String
     , maxDepth : Int
     , maxItems : Int
@@ -476,6 +637,7 @@ configure : List (Attribute msg) -> Config
 configure attributes =
     List.foldl (\(Attribute change) config -> change config)
         { toolbar = False
+        , findBox = False
         , rootLabel = Nothing
         , maxDepth = 12
         , maxItems = 100
@@ -493,6 +655,20 @@ toolbar by default.
 toolbar : Attribute msg
 toolbar =
     Attribute (\config -> { config | toolbar = True })
+
+
+{-| Adds a find box above the tree: it matches keys and values (ignoring case and
+accents) after the user stops typing, marks them, opens the way to the current one
+and shows "3 of 12" with Previous and Next buttons (Enter and Shift+Enter in the box
+do the same; Escape clears it). It shares the bar of `toolbar`; use both for
+"Expand all" and find together. There is no find box by default.
+
+    JsonViewer.view ViewerMsg [ JsonViewer.findBox, JsonViewer.maxHeight 400 ] model.viewer model.response
+
+-}
+findBox : Attribute msg
+findBox =
+    Attribute (\config -> { config | findBox = True })
 
 
 {-| A name for the root node, shown as its key: `"response": { ... }`.
@@ -570,6 +746,12 @@ type alias Texts =
     , json : String
     , showAll : String
     , showLess : String
+    , findLabel : String
+    , previousMatch : String
+    , nextMatch : String
+    , matchCount : Int -> Int -> String
+    , matchSpoken : Int -> Int -> String -> String
+    , noMatches : String
     }
 
 
@@ -589,6 +771,12 @@ texts loc =
     , json = "JSON"
     , showAll = pick "Vis alt" "Show all"
     , showLess = pick "Vis mindre" "Show less"
+    , findLabel = pick "Finn i JSON" "Find in JSON"
+    , previousMatch = pick "Forrige treff" "Previous match"
+    , nextMatch = pick "Neste treff" "Next match"
+    , matchCount = \n total -> Format.int loc n ++ pick " av " " of " ++ Format.int loc total
+    , matchSpoken = \n total at -> Format.int loc n ++ pick " av " " of " ++ Format.int loc total ++ pick " treff: " " matches: " ++ at
+    , noMatches = pick "Ingen treff" "No matches"
     }
 
 
@@ -604,7 +792,264 @@ type alias Context msg =
 
     -- the key of the row that is the tab stop
     , stop : String
+    , find : Find
     }
+
+
+{-| The find box at this render: the lower-cased query (empty when there is none),
+the paths of the matching rows in document order, and the current one.
+-}
+type alias Find =
+    { query : String
+    , total : Int
+    , index : Int
+    , current : Maybe String
+
+    -- the current match while its path is drawn open, else nothing
+    , opening : Maybe String
+    }
+
+
+noFind : Find
+noFind =
+    { query = "", total = 0, index = 0, current = Nothing, opening = Nothing }
+
+
+{-| One walk of the value: the rows (below `maxDepth`) whose key or scalar value
+contains the query, in document order. The query is already lower-cased.
+-}
+findMatches : Config -> String -> Node -> List String
+findMatches config query root =
+    let
+        -- what the row shows, so that what is marked is what was counted
+        has text =
+            String.contains query (Internal.normalize text)
+
+        hasText text =
+            has (shownText text)
+
+        walk at depth key node rest =
+            let
+                hit =
+                    (case key of
+                        Just name ->
+                            hasText name
+
+                        Nothing ->
+                            False
+                    )
+                        || (case node of
+                                JString text ->
+                                    hasText text
+
+                                JNumber number ->
+                                    has (numberText number)
+
+                                JBool flag ->
+                                    has
+                                        (if flag then
+                                            "true"
+
+                                         else
+                                            "false"
+                                        )
+
+                                JNull ->
+                                    has "null"
+
+                                _ ->
+                                    False
+                           )
+
+                below =
+                    if depth >= config.maxDepth then
+                        rest
+
+                    else
+                        case node of
+                            JObject members ->
+                                List.foldr (\( name, child ) acc -> walk (pathOf at name) (depth + 1) (Just name) child acc) rest members
+
+                            JArray items ->
+                                List.foldr (\( i, child ) acc -> walk (pathOf at (String.fromInt i)) (depth + 1) Nothing child acc) rest (List.indexedMap Tuple.pair items)
+
+                            _ ->
+                                rest
+            in
+            if hit then
+                at :: below
+
+            else
+                below
+    in
+    walk "" 0 Nothing root []
+
+
+findOf : Config -> State -> Node -> Find
+findOf config (State state) root =
+    let
+        -- the settled text, folded like the search of Select and Tree ("orsted" finds
+        -- "Ørsted"); spaces around it are not part of the query
+        query =
+            Internal.normalize (String.trim state.searched)
+    in
+    if query == "" then
+        noFind
+
+    else
+        let
+            matches =
+                findMatches config query root
+
+            total =
+                List.length matches
+
+            index =
+                if total == 0 then
+                    0
+
+                else
+                    modBy total state.step
+        in
+        { query = query
+        , total = total
+        , index = index
+        , current = List.head (List.drop index matches)
+        , opening =
+            if state.reveal then
+                List.head (List.drop index matches)
+
+            else
+                Nothing
+        }
+
+
+{-| What the row shows for a key or a string: the text as JSON writes it, without the quotes.
+-}
+shownText : String -> String
+shownText text =
+    String.slice 1 -1 (Encode.encode 0 (Encode.string text))
+
+
+{-| A path written for a person: "customer › name". The root is "JSON".
+-}
+spokenPath : String -> String -> String
+spokenPath rootName at =
+    if at == "" then
+        rootName
+
+    else
+        at
+            |> String.split "/"
+            |> List.drop 1
+            |> List.map (\part -> part |> String.replace "~1" "/" |> String.replace "~0" "~")
+            |> String.join " › "
+
+
+{-| Is this node above the current match, so that it must be open to show it?
+-}
+aboveCurrent : Maybe String -> String -> Bool
+aboveCurrent current at =
+    case current of
+        Just found ->
+            found /= at && (at == "" || String.startsWith (at ++ "/") found)
+
+        Nothing ->
+            False
+
+
+{-| How many children of a node must be drawn to reach the current match, which may
+lie past the "Show more" row.
+-}
+neededChildren : Maybe String -> List String -> Int
+neededChildren current childPaths =
+    case current of
+        Nothing ->
+            0
+
+        Just found ->
+            childPaths
+                |> List.indexedMap
+                    (\i childPath ->
+                        if childPath == found || aboveCurrent current childPath then
+                            i + 1
+
+                        else
+                            0
+                    )
+                |> List.maximum
+                |> Maybe.withDefault 0
+
+
+{-| The text cut into plain parts and `<mark>` parts for the (normalized) query.
+`Internal.normalize` keeps the length of the text, so a position in the folded text
+is the same in the original.
+-}
+marked : String -> String -> List (Html msg)
+marked query text =
+    let
+        lowered =
+            Internal.normalize text
+
+        width =
+            String.length query
+    in
+    if query == "" || String.length lowered /= String.length text then
+        [ Html.text text ]
+
+    else
+        let
+            starts =
+                String.indexes query lowered
+                    |> List.foldl
+                        (\start ( kept, end ) ->
+                            if start >= end then
+                                ( start :: kept, start + width )
+
+                            else
+                                ( kept, end )
+                        )
+                        ( [], 0 )
+                    |> Tuple.first
+                    |> List.reverse
+
+            build start ( position, parts ) =
+                ( start + width
+                , Html.mark [ Internal.cls [ "klar-highlight" ] ] [ Html.text (String.slice start (start + width) text) ]
+                    :: (if start > position then
+                            [ Html.text (String.slice position start text) ]
+
+                        else
+                            []
+                       )
+                    ++ parts
+                )
+
+            ( last, reversed ) =
+                List.foldl build ( 0, [] ) starts
+        in
+        if List.isEmpty starts then
+            [ Html.text text ]
+
+        else
+            List.reverse
+                (if last < String.length text then
+                    Html.text (String.dropLeft last text) :: reversed
+
+                 else
+                    reversed
+                )
+
+
+{-| A string as JSON writes it, in quotes, with the matches marked.
+-}
+quoted : String -> String -> List (Html msg)
+quoted query text =
+    if query == "" then
+        [ Html.text (Encode.encode 0 (Encode.string text)) ]
+
+    else
+        Html.text "\"" :: marked query (shownText text) ++ [ Html.text "\"" ]
 
 
 {-| Shows a JSON value as a collapsible tree. The first argument wraps the
@@ -659,12 +1104,28 @@ view toMsg attributes ((State state) as current) value =
 viewTree : (Msg -> msg) -> Config -> State -> Texts -> Node -> List (Html msg)
 viewTree toMsg config ((State state) as current) t root =
     let
+        find =
+            findOf config current root
+
         rows =
-            rowsOf config state "" 0 Nothing root
+            rowsOf config state find.opening "" 0 Nothing root
 
         -- The row that had the focus stays the tab stop while it is
         -- there; otherwise the first row is.
+        -- While a match is current, Tab from the find box lands on it.
         stop =
+            case find.opening of
+                Just match ->
+                    if List.any (\row -> row.key == match) rows then
+                        match
+
+                    else
+                        focusedStop
+
+                Nothing ->
+                    focusedStop
+
+        focusedStop =
             case state.focused of
                 Just key ->
                     if List.any (\row -> row.key == key) rows then
@@ -677,18 +1138,31 @@ viewTree toMsg config ((State state) as current) t root =
                     ""
 
         context =
-            { toMsg = toMsg, state = current, config = config, t = t, stop = stop }
+            { toMsg = toMsg, state = current, config = config, t = t, stop = stop, find = find }
     in
-    [ if config.toolbar then
+    [ if config.toolbar || config.findBox then
         Html.div [ Internal.cls [ "klar-json__toolbar" ] ]
-            [ Button.view [ Button.small, Button.ghost, Button.icon Icon.maximize, Button.onClick (toMsg ExpandAll) ] t.expandAll
-            , Button.view [ Button.small, Button.ghost, Button.icon Icon.minimize, Button.onClick (toMsg CollapseAll) ] t.collapseAll
-            ]
+            ((if config.toolbar then
+                [ Button.view [ Button.small, Button.ghost, Button.icon Icon.maximize, Button.onClick (toMsg ExpandAll) ] t.expandAll
+                , Button.view [ Button.small, Button.ghost, Button.icon Icon.minimize, Button.onClick (toMsg CollapseAll) ] t.collapseAll
+                ]
+
+              else
+                []
+             )
+                ++ (if config.findBox then
+                        [ viewFind toMsg config state.id t stop state.find find ]
+
+                    else
+                        []
+                   )
+            )
 
       else
         Html.text ""
     , Html.div
         [ Internal.cls [ "klar-json__scroll" ]
+        , Attr.id (state.id ++ "-scroll")
         , case config.maxHeight of
             Just pixels ->
                 Internal.styleVars [ ( "max-height", Internal.px pixels ) ]
@@ -700,11 +1174,92 @@ viewTree toMsg config ((State state) as current) t root =
             [ Internal.cls [ "klar-json__tree" ]
             , Attr.attribute "role" "tree"
             , Attr.attribute "aria-label" (Maybe.withDefault t.json config.ariaLabel)
-            , keyHandler toMsg state.id rows
+            , keyHandler toMsg state.id find.opening rows
             ]
             [ viewNode context "" 0 (Maybe.map (\label -> ( label, False )) config.rootLabel) True root ]
         ]
     ]
+
+
+
+-- FIND
+
+
+{-| The find box: the field, "3 of 12", the two step buttons and the live region.
+The count is drawn for the eye and hidden from the screen reader, which gets it once,
+from the live region.
+-}
+viewFind : (Msg -> msg) -> Config -> String -> Texts -> String -> String -> Find -> Html msg
+viewFind toMsg config viewerId t stop text find =
+    let
+        searching =
+            find.query /= ""
+
+        count =
+            if not searching then
+                ""
+
+            else if find.total == 0 then
+                t.noMatches
+
+            else
+                t.matchCount (find.index + 1) find.total
+
+        -- What is spoken names the match, so that stepping says where it went.
+        spoken =
+            case find.current of
+                Just at ->
+                    t.matchSpoken (find.index + 1) find.total (spokenPath (Maybe.withDefault t.json config.rootLabel) at)
+
+                Nothing ->
+                    count
+
+        stepButton by icon label =
+            Button.iconOnly [ Button.small, Button.ghost, Button.ariaDisabled (find.total == 0), Button.onClick (toMsg (FindStep by)) ] icon label
+    in
+    Html.div
+        [ Internal.cls [ "klar-json__find" ]
+        , Attr.attribute "role" "search"
+        , Attr.attribute "aria-label" t.findLabel
+        , Internal.onKeys
+            (if text == "" then
+                []
+
+             else
+                [ ( "Enter", toMsg (FindStep 1) )
+                , ( "Shift+Enter", toMsg (FindStep -1) )
+
+                -- clears and keeps the key from a dialog around the viewer
+                , ( "Escape", toMsg FindClear )
+                , ( "ArrowDown", toMsg (FocusRow stop) )
+                ]
+            )
+        ]
+        [ Html.div [ Internal.cls [ "klar-json__find-input" ] ]
+            [ TextInput.view
+                [ TextInput.id (viewerId ++ "-find")
+                , TextInput.label t.findLabel
+                , TextInput.labelHidden
+                , TextInput.search
+                , TextInput.clearable
+                , TextInput.size Theme.Small
+                , TextInput.placeholder t.findLabel
+                , TextInput.value text
+                , TextInput.onInput (FindInput >> toMsg)
+                , TextInput.settings (Settings.withLocale config.locale Settings.default)
+                ]
+            ]
+        , Html.span [ Internal.cls [ "klar-json__find-count" ], Attr.attribute "aria-hidden" "true" ] [ Html.text count ]
+        , stepButton -1 Icon.chevronUp t.previousMatch
+        , stepButton 1 Icon.chevronDown t.nextMatch
+        , Html.div
+            [ Internal.cls [ "klar-sr-only" ]
+            , Attr.attribute "role" "status"
+            , Attr.attribute "aria-live" "polite"
+            , Attr.attribute "aria-atomic" "true"
+            ]
+            [ Html.text spoken ]
+        ]
 
 
 
@@ -728,12 +1283,13 @@ type alias Row =
 rowsOf :
     Config
     -> { r | openDepth : Int, flipped : Set String, revealed : Dict String Int }
+    -> Maybe String
     -> String
     -> Int
     -> Maybe String
     -> Node
     -> List Row
-rowsOf config state at depth parent node =
+rowsOf config state current at depth parent node =
     let
         leaf =
             [ { key = at, parent = parent, firstChild = Nothing, expandable = False, open = False, showMore = Nothing } ]
@@ -746,13 +1302,13 @@ rowsOf config state at depth parent node =
             if count == 0 || depth >= config.maxDepth then
                 leaf
 
-            else if not (openAt state.openDepth state.flipped at depth) then
+            else if not (openAt state.openDepth state.flipped at depth || aboveCurrent current at) then
                 [ { key = at, parent = parent, firstChild = Nothing, expandable = True, open = False, showMore = Nothing } ]
 
             else
                 let
                     limit =
-                        config.maxItems + (Dict.get at state.revealed |> Maybe.withDefault 0)
+                        max (config.maxItems + (Dict.get at state.revealed |> Maybe.withDefault 0)) (neededChildren current (List.map Tuple.first children))
 
                     shown =
                         List.take limit children
@@ -770,7 +1326,7 @@ rowsOf config state at depth parent node =
                 , open = True
                 , showMore = Nothing
                 }
-                    :: List.concatMap (\( childPath, child ) -> rowsOf config state childPath (depth + 1) (Just at) child) shown
+                    :: List.concatMap (\( childPath, child ) -> rowsOf config state current childPath (depth + 1) (Just at) child) shown
                     ++ (if hiddenCount > 0 then
                             [ { key = "+" ++ at
                               , parent = Just at
@@ -806,8 +1362,8 @@ rowsOf config state at depth parent node =
 {-| The keys of the row with this key (a path, or "+" and a path). Keys that lead nowhere (Up on the
 first row) still do nothing, so that they never scroll the page.
 -}
-keyBindings : List Row -> String -> List ( String, Msg )
-keyBindings rows stop =
+keyBindings : Maybe String -> List Row -> String -> List ( String, Msg )
+keyBindings opening rows stop =
     let
         keys =
             Array.fromList (List.map .key rows)
@@ -835,7 +1391,7 @@ keyBindings rows stop =
 
                         Nothing ->
                             if row.expandable then
-                                Toggle row.key
+                                Toggle row.key opening
 
                             else
                                 Noop
@@ -851,7 +1407,7 @@ keyBindings rows stop =
       , case current of
             Just row ->
                 if row.expandable && not row.open then
-                    Toggle row.key
+                    Toggle row.key opening
 
                 else
                     Maybe.map FocusRow row.firstChild |> Maybe.withDefault Noop
@@ -863,7 +1419,7 @@ keyBindings rows stop =
       , case current of
             Just row ->
                 if row.expandable && row.open then
-                    Toggle row.key
+                    Toggle row.key opening
 
                 else
                     Maybe.map FocusRow row.parent |> Maybe.withDefault Noop
@@ -881,8 +1437,8 @@ DOM id), not for the stored tab stop, so two presses before the next render (a
 held arrow key, a key right after a click) each start from their own row. It only
 takes key presses on a row, without Ctrl, Alt or Meta.
 -}
-keyHandler : (Msg -> msg) -> String -> List Row -> Html.Attribute msg
-keyHandler toMsg viewerId rows =
+keyHandler : (Msg -> msg) -> String -> Maybe String -> List Row -> Html.Attribute msg
+keyHandler toMsg viewerId opening rows =
     Event.preventDefaultOn "keydown"
         (Decode.map2 Tuple.pair (Decode.at [ "target", "id" ] Decode.string) Internal.keyEvent
             |> Decode.andThen
@@ -893,7 +1449,7 @@ keyHandler toMsg viewerId rows =
                                 Decode.fail "not a key of the tree"
 
                             else
-                                case List.filter (\( key, _ ) -> key == event.key) (keyBindings rows row.key) |> List.head of
+                                case List.filter (\( key, _ ) -> key == event.key) (keyBindings opening rows row.key) |> List.head of
                                     Just ( _, msg ) ->
                                         Decode.succeed ( toMsg msg, True )
 
@@ -942,16 +1498,34 @@ viewNode context at depth key isLast node =
             else
                 Html.span [ Internal.cls [ "klar-json__punct" ] ] [ Html.text "," ]
 
-        keyView =
+        query =
+            context.find.query
+
+        found =
+            context.find.current == Just at
+
+        keyPart =
             case key of
                 Just ( text, True ) ->
                     Html.span [ Internal.cls [ "klar-json__index" ] ] [ Html.text text ]
 
                 Just ( text, False ) ->
-                    Html.span [ Internal.cls [ "klar-json__key" ] ] [ Html.text (Encode.encode 0 (Encode.string text)) ]
+                    Html.span [ Internal.cls [ "klar-json__key" ] ] (quoted query text)
 
                 Nothing ->
                     Html.text ""
+
+        -- The current match carries the id the scrolling looks for.
+        keyView =
+            if found then
+                let
+                    (State state) =
+                        context.state
+                in
+                Html.span [ Attr.id (state.id ++ "-found") ] [ keyPart ]
+
+            else
+                keyPart
 
         colon =
             case key of
@@ -962,7 +1536,7 @@ viewNode context at depth key isLast node =
                     Html.text ""
 
         scalar content =
-            Html.li (Internal.cls [ "klar-json__row" ] :: rowAttributes context at depth)
+            Html.li (rowClass found :: rowAttributes context at depth)
                 [ keyView, colon, content, comma ]
     in
     case node of
@@ -974,23 +1548,23 @@ viewNode context at depth key isLast node =
             scalar (viewString context at (Set.member at state.fullStrings) text)
 
         JNumber number ->
-            scalar (Html.span [ Internal.cls [ "klar-json__number" ] ] [ Html.text (numberText number) ])
+            scalar (Html.span [ Internal.cls [ "klar-json__number" ] ] (marked query (numberText number)))
 
         JBool flag ->
             scalar
                 (Html.span [ Internal.cls [ "klar-json__boolean" ] ]
-                    [ Html.text
+                    (marked query
                         (if flag then
                             "true"
 
                          else
                             "false"
                         )
-                    ]
+                    )
                 )
 
         JNull ->
-            scalar (Html.span [ Internal.cls [ "klar-json__null" ] ] [ Html.text "null" ])
+            scalar (Html.span [ Internal.cls [ "klar-json__null" ] ] (marked query "null"))
 
         JObject members ->
             viewContainer context
@@ -1023,6 +1597,18 @@ viewNode context at depth key isLast node =
                 (List.indexedMap (\i child -> ( pathOf at (String.fromInt i), Just ( String.fromInt i, True ), child )) items)
 
 
+rowClass : Bool -> Html.Attribute msg
+rowClass found =
+    Internal.cls
+        [ "klar-json__row"
+        , if found then
+            "klar-json__row--found"
+
+          else
+            ""
+        ]
+
+
 type alias Brackets =
     { open : String
     , close : String
@@ -1048,7 +1634,10 @@ viewContainer context at depth keyView colon comma brackets children =
             context.state
 
         isOpen =
-            openAt state.openDepth state.flipped at depth
+            openAt state.openDepth state.flipped at depth || aboveCurrent context.find.opening at
+
+        found =
+            context.find.current == Just at
 
         tooDeep =
             depth >= context.config.maxDepth
@@ -1057,11 +1646,11 @@ viewContainer context at depth keyView colon comma brackets children =
             Html.span [ Internal.cls [ "klar-json__punct" ] ] [ Html.text text ]
     in
     if brackets.count == 0 then
-        Html.li (Internal.cls [ "klar-json__row" ] :: rowAttributes context at depth)
+        Html.li (rowClass found :: rowAttributes context at depth)
             [ keyView, colon, punct (brackets.open ++ brackets.close), comma ]
 
     else if tooDeep then
-        Html.li (Internal.cls [ "klar-json__row" ] :: rowAttributes context at depth)
+        Html.li (rowClass found :: rowAttributes context at depth)
             [ keyView
             , colon
             , punct (brackets.open ++ " ")
@@ -1077,7 +1666,7 @@ viewContainer context at depth keyView colon comma brackets children =
                 Dict.get at state.revealed |> Maybe.withDefault 0
 
             limit =
-                context.config.maxItems + revealed
+                max (context.config.maxItems + revealed) (neededChildren context.find.opening (List.map (\( childPath, _, _ ) -> childPath) children))
 
             shown =
                 List.take limit children
@@ -1102,6 +1691,11 @@ viewContainer context at depth keyView colon comma brackets children =
 
                   else
                     ""
+                , if found then
+                    "klar-json__node--found"
+
+                  else
+                    ""
                 ]
              , Attr.attribute "aria-expanded"
                 (if isOpen then
@@ -1119,7 +1713,7 @@ viewContainer context at depth keyView colon comma brackets children =
             ([ -- A click opens and closes; the keys are on the row itself.
                Html.span
                 [ Internal.cls [ "klar-json__toggle" ]
-                , Events.onClick (context.toMsg (Toggle at))
+                , Events.onClick (context.toMsg (Toggle at context.find.opening))
                 ]
                 [ Html.span [ Internal.cls [ "klar-json__chevron" ], Attr.attribute "aria-hidden" "true" ] [ Icon.sized Icon.ExtraSmall Icon.chevronRight ]
                 , Html.span [ Internal.cls [ "klar-json__text" ], Attr.id (domId state.id "name" at) ]
@@ -1201,8 +1795,9 @@ viewString context at full text =
         tooLong =
             String.length text > config.maxStringLength
 
+        -- the current match is never hidden in the cut part
         cut =
-            tooLong && not full
+            tooLong && not full && context.find.current /= Just at
 
         shown =
             if cut then
@@ -1210,9 +1805,6 @@ viewString context at full text =
 
             else
                 text
-
-        encoded =
-            Encode.encode 0 (Encode.string shown)
     in
     Html.span []
         [ Html.span
@@ -1232,7 +1824,7 @@ viewString context at full text =
                         []
                    )
             )
-            [ Html.text encoded ]
+            (quoted context.find.query shown)
         , if tooLong then
             -- Not a button: the row is the control (Enter), this is for the mouse.
             Html.span

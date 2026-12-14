@@ -1,7 +1,8 @@
 module Page.Gallery.NextComponents.Uploads exposing (Model, Msg, init, subscriptions, update, view)
 
 {-| An explicit simulation of a transport-neutral upload workbench. Actual chosen
-files are retained by the example; no file is read or transmitted.
+files are retained by the example; nothing is transmitted. The preview of a chosen image
+is made by the example (File.toUrl, for images under 5 MB), never by the library.
 -}
 
 import File exposing (File)
@@ -18,10 +19,11 @@ import Klar.UploadQueue as Upload
 import Showcase.Config as Config
 import Showcase.Doc as Doc
 import Showcase.Options as Options
+import Task
 
 
 type alias Entry =
-    { id : Int, file : Upload.FileInfo, source : Maybe File, status : Upload.Status, sent : Int, active : Bool }
+    { id : Int, file : Upload.FileInfo, source : Maybe File, status : Upload.Status, sent : Int, active : Bool, preview : Maybe String }
 
 
 type alias Model =
@@ -31,6 +33,7 @@ type alias Model =
 type Msg
     = Picker Upload.Msg
     | Add (List File)
+    | Preview Int String
     | Start Int
     | StartAll (List Int)
     | Retry Int
@@ -47,13 +50,14 @@ init : ( Model, Cmd Msg )
 init =
     ( { staging = Upload.init "transfer-workbench"
       , entries =
-            [ { id = 1, file = { name = "warehouse-orders.csv", size = 1200000, mime = "text/csv" }, source = Nothing, status = Upload.pending, sent = 0, active = False }
-            , { id = 2, file = { name = "product-images.zip", size = 1000000, mime = "application/zip" }, source = Nothing, status = Upload.transferring { sent = 999999, total = Just 1000000 }, sent = 999999, active = True }
-            , { id = 3, file = { name = "delivery-note.pdf", size = 40000, mime = "application/pdf" }, source = Nothing, status = Upload.failed (Remote.problem Remote.network), sent = 0, active = False }
-            , { id = 4, file = { name = "supplier-catalogue.pdf", size = 250000, mime = "application/pdf" }, source = Nothing, status = Upload.completed, sent = 250000, active = False }
-            , { id = 5, file = { name = "customer-attachments.zip", size = 340000, mime = "application/zip" }, source = Nothing, status = Upload.cancelled, sent = 0, active = False }
+            [ { id = 1, file = { name = "warehouse-orders.csv", size = 1200000, mime = "text/csv" }, source = Nothing, status = Upload.pending, sent = 0, active = False, preview = Nothing }
+            , { id = 6, file = { name = "shelf-photo.svg", size = 2400, mime = "image/svg+xml" }, source = Nothing, status = Upload.pending, sent = 0, active = False, preview = Just samplePreview }
+            , { id = 2, file = { name = "product-images.zip", size = 1000000, mime = "application/zip" }, source = Nothing, status = Upload.transferring { sent = 999999, total = Just 1000000 }, sent = 999999, active = True, preview = Nothing }
+            , { id = 3, file = { name = "delivery-note.pdf", size = 40000, mime = "application/pdf" }, source = Nothing, status = Upload.failed (Remote.problem Remote.network), sent = 0, active = False, preview = Nothing }
+            , { id = 4, file = { name = "supplier-catalogue.pdf", size = 250000, mime = "application/pdf" }, source = Nothing, status = Upload.completed, sent = 250000, active = False, preview = Nothing }
+            , { id = 5, file = { name = "customer-attachments.zip", size = 340000, mime = "application/zip" }, source = Nothing, status = Upload.cancelled, sent = 0, active = False, preview = Nothing }
             ]
-      , nextId = 6
+      , nextId = 7
       }
     , Cmd.none
     )
@@ -91,9 +95,33 @@ update msg model =
         Add files ->
             let
                 new =
-                    List.indexedMap (\index file -> { id = model.nextId + index, file = { name = File.name file, size = File.size file, mime = File.mime file }, source = Just file, status = Upload.pending, sent = 0, active = False }) files
+                    List.indexedMap (\index file -> { id = model.nextId + index, file = { name = File.name file, size = File.size file, mime = File.mime file }, source = Just file, status = Upload.pending, sent = 0, active = False, preview = Nothing }) files
+
+                -- The application makes the preview URL, here with File.toUrl for the images.
+                previews =
+                    new
+                        |> List.filter (\entry -> String.startsWith "image/" entry.file.mime && entry.file.size < 5000000)
+                        |> List.filterMap (\entry -> Maybe.map (\file -> Task.perform (Preview entry.id) (File.toUrl file)) entry.source)
             in
-            focus { model | entries = model.entries ++ new, nextId = model.nextId + List.length new, staging = Upload.clear model.staging }
+            ( { model | entries = model.entries ++ new, nextId = model.nextId + List.length new, staging = Upload.clear model.staging }
+            , Cmd.batch (Klar.focus "transfer-workbench" NoOp :: previews)
+            )
+
+        Preview id url ->
+            ( { model
+                | entries =
+                    List.map
+                        (\entry ->
+                            if entry.id == id then
+                                { entry | preview = Just url }
+
+                            else
+                                entry
+                        )
+                        model.entries
+              }
+            , Cmd.none
+            )
 
         Start id ->
             start [ id ]
@@ -177,7 +205,17 @@ update msg model =
 
 toUploads : List Entry -> List (Upload.Upload Int)
 toUploads =
-    List.map (\entry -> Upload.upload { id = entry.id, file = entry.file } |> Upload.withStatus entry.status)
+    List.map
+        (\entry ->
+            Upload.upload { id = entry.id, file = entry.file }
+                |> Upload.withStatus entry.status
+                |> (\item -> Maybe.map (\url -> Upload.withPreview url item) entry.preview |> Maybe.withDefault item)
+        )
+
+
+samplePreview : String
+samplePreview =
+    "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' fill='%23bfdbfe'/%3E%3Ccircle cx='28' cy='12' r='5' fill='%23fde68a'/%3E%3Cpath d='M0 40 L14 18 L26 32 L32 26 L40 40 Z' fill='%2360a5fa'/%3E%3C/svg%3E"
 
 
 subscriptions : Model -> Sub Msg

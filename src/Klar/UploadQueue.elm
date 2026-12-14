@@ -2,7 +2,7 @@ module Klar.UploadQueue exposing
     ( view
     , State, init, Msg, update, files, rawFiles, rejected, canAdd, clear
     , focusNext
-    , Upload, upload, withStatus, FileInfo
+    , Upload, upload, withStatus, withPreview, FileInfo
     , Status, pending, transferring, completed, failed, cancelled
     , Attribute, accept, maxSize, maxFiles, disabled, onStart, onStartAll, onRetryAll, onRetry, onCancel, onRemove, settings
     )
@@ -78,6 +78,16 @@ after removing a row use `focusNext`, which goes to the neighbouring row. The vi
 "Clear selection" action restores focus to its file chooser; the pure `clear`
 function does not move focus.
 
+**Image preview.** Give an upload a preview URL with `withPreview` and its row
+shows a small square thumbnail (40 px, cropped to fill). The application makes the URL
+(`File.toUrl` in a command, or a thumbnail link from the server); the library reads no file.
+`File.toUrl` reads the whole file into memory as a `data:` URL about a third larger than
+the file, and keeps it in your model, so preview only small images (a few MB) and use a
+server thumbnail for the rest. The file name is already in the row, so the image is
+decorative (`alt=""`).
+
+    UploadQueue.upload { id = id, file = info } |> UploadQueue.withPreview dataUrl
+
 **Totals and announcements.** The summary bar is text: counts per status, the
 bytes sent of the bytes expected ("12 MB of 40 MB"; rows with unknown, zero or invalid
 totals are left out, and nothing is said when no bytes are expected) and, when
@@ -104,7 +114,7 @@ files completed. Rows and the summary are not live regions, so one change is spo
 
 # Queue entries
 
-@docs Upload, upload, withStatus, FileInfo
+@docs Upload, upload, withStatus, withPreview, FileInfo
 
 
 # Transfer states
@@ -317,7 +327,7 @@ cancelled =
 {-| One application-identified transfer, with immutable file metadata and a status.
 -}
 type Upload id
-    = Upload { id : id, file : FileInfo, status : Status }
+    = Upload { id : id, file : FileInfo, status : Status, preview : Maybe String }
 
 
 {-| Creates a pending transfer from an application id and file metadata. Keep
@@ -325,7 +335,7 @@ its browser `File` separately in your own model.
 -}
 upload : { id : id, file : FileInfo } -> Upload id
 upload data =
-    Upload { id = data.id, file = data.file, status = Pending }
+    Upload { id = data.id, file = data.file, status = Pending, preview = Nothing }
 
 
 {-| Replaces a transfer's status after your application receives new information.
@@ -334,6 +344,30 @@ The component does not start, retry, finish or cancel a transfer by itself.
 withStatus : Status -> Upload id -> Upload id
 withStatus status (Upload data) =
     Upload { data | status = status }
+
+
+{-| Gives the row a thumbnail: a URL the browser can show as an image, such as the
+result of `File.toUrl` (a `data:` URL that holds the whole file in memory: use it for
+small images only) or a link to a thumbnail on your server. The thumbnail is 40 px
+square, cropped to fill, and decorative because the file name is in the row. An empty
+URL shows no thumbnail, and without one the row has the file icon. The URL must stay
+valid while the row is shown.
+
+    UploadQueue.upload { id = 1, file = info }
+        |> UploadQueue.withPreview "/thumbnails/shelf-photo.png"
+
+-}
+withPreview : String -> Upload id -> Upload id
+withPreview url (Upload data) =
+    Upload
+        { data
+            | preview =
+                if String.trim url == "" then
+                    Nothing
+
+                else
+                    Just url
+        }
 
 
 {-| Optional staging rules and transfer actions. Later attributes win.
@@ -615,7 +649,12 @@ view toMsg attributes data ((State state) as staging) =
             ( rowKey
             , Html.li [ Internal.cls [ "klar-upload-queue__item" ] ]
                 [ Html.div [ Internal.cls [ "klar-upload-queue__file" ] ]
-                    [ Icon.view Icon.file
+                    [ case item.preview of
+                        Just url ->
+                            Html.img [ Internal.cls [ "klar-upload-queue__preview" ], Attr.src url, Attr.alt "", Attr.attribute "loading" "lazy" ] []
+
+                        Nothing ->
+                            Icon.view Icon.file
                     , Html.div [ Internal.cls [ "klar-upload-queue__description" ] ]
                         [ Html.strong [ Internal.cls [ "klar-upload-queue__name" ] ] [ Html.text item.file.name ]
                         , Html.span [ Internal.cls [ "klar-upload-queue__meta" ] ]

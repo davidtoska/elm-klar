@@ -17,6 +17,7 @@ css =
 .klar-upload-queue__item { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: var(--klar-space-4); padding: var(--klar-space-3); background: var(--klar-surface); border-block-end: 1px solid var(--klar-border-subtle); }
 .klar-upload-queue__item:last-child { border-block-end: 0; }
 .klar-upload-queue__file { min-inline-size: 0; display: flex; align-items: center; gap: var(--klar-space-2); }
+.klar-upload-queue__preview { flex: none; inline-size: 40px; block-size: 40px; object-fit: cover; border-radius: var(--klar-radius-sm); border: 1px solid var(--klar-border); background: var(--klar-surface-subtle); }
 .klar-upload-queue__description,
 .klar-upload-queue__transfer,
 .klar-upload-queue__status { min-inline-size: 0; display: flex; flex-direction: column; gap: var(--klar-space-1); }

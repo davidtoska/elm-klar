@@ -599,6 +599,50 @@ css =
   max-width: calc(var(--_at) - var(--klar-space-2));
 }
 
+/* Annotations (Chart.annotations): upright dotted lines at points of the
+   horizontal axis, in the secondary text color (never a series color), with a
+   label at the top, right of the line (left of it in the last third, --flip) and
+   one row lower when it is close to the one before (--low). Hidden from screen
+   readers, which hear them in the trend note. */
+
+.klar-chart__annotations {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.klar-chart__annotation {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 2px dotted var(--klar-text-secondary);
+}
+
+.klar-chart__annotation-label {
+  position: absolute;
+  top: var(--klar-space-1);
+  left: var(--klar-space-1);
+  font-size: var(--klar-text-xs);
+  color: var(--klar-text-secondary);
+  white-space: nowrap;
+  text-shadow:
+    0 0 2px var(--klar-surface),
+    1px 1px 0 var(--klar-surface),
+    -1px -1px 0 var(--klar-surface),
+    1px -1px 0 var(--klar-surface),
+    -1px 1px 0 var(--klar-surface);
+}
+
+.klar-chart__annotation--flip .klar-chart__annotation-label {
+  left: auto;
+  right: var(--klar-space-1);
+}
+
+.klar-chart__annotation--low .klar-chart__annotation-label {
+  top: calc(var(--klar-space-1) + 1.5em);
+}
+
 .klar-chart__swatch.klar-chart__swatch--reference {
   width: 18px;
   height: 0;
@@ -627,6 +671,28 @@ css =
 
 /* The dashed bridge over a gap in the dates (no data there). */
 .klar-chart__line--gap { opacity: 0.55; }
+
+/* The line of a joined point series (Chart.joined), under its points, and the
+   point labels of a labelled one (Chart.labelled): right of the point, or left
+   of it near the right edge (--end), with a halo so the data under it shows. */
+.klar-chart__route { opacity: 0.7; }
+
+.klar-chart__point-label {
+  position: absolute;
+  transform: translate(8px, -50%);
+  font-size: var(--klar-text-xs);
+  color: var(--klar-text);
+  white-space: nowrap;
+  pointer-events: none;
+  text-shadow:
+    0 0 2px var(--klar-surface),
+    1px 1px 0 var(--klar-surface),
+    -1px -1px 0 var(--klar-surface),
+    1px -1px 0 var(--klar-surface),
+    -1px 1px 0 var(--klar-surface);
+}
+
+.klar-chart__point-label--end { transform: translate(calc(-100% - 8px), -50%); }
 
 /* One slot per category, laid over the plot: it carries the tooltip, the hover
    wash and the markers of that category. */
@@ -2012,12 +2078,52 @@ css =
 
 .klar-json__toolbar {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--klar-space-1);
   padding: var(--klar-space-1h) var(--klar-space-2);
   background: var(--klar-surface-subtle);
   border-bottom: 1px solid var(--klar-border);
   border-radius: var(--klar-radius-lg) var(--klar-radius-lg) 0 0;
   font-family: var(--klar-font);
+}
+
+.klar-json__find {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--klar-space-1);
+  min-inline-size: 0;
+}
+
+.klar-json__find-input { flex: 1 1 8rem; max-inline-size: 18rem; min-inline-size: 6rem; }
+
+.klar-json__find-count {
+  min-inline-size: 4.5em;
+  color: var(--klar-text-secondary);
+  font-size: var(--klar-text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The current match: its row is tinted and its marks get a ring, so it stands out among the others. */
+.klar-json__row--found,
+.klar-json__node--found > .klar-json__toggle {
+  background: var(--klar-primary-subtle);
+  border-radius: var(--klar-radius);
+}
+
+.klar-json__row--found .klar-highlight,
+.klar-json__node--found > .klar-json__toggle .klar-highlight {
+  box-shadow: 0 0 0 2px var(--klar-primary);
+}
+
+@media (forced-colors: active) {
+  .klar-json__row--found .klar-highlight,
+  .klar-json__node--found > .klar-json__toggle .klar-highlight {
+    outline: 2px solid CanvasText;
+  }
 }
 
 .klar-json__scroll {
@@ -2076,6 +2182,7 @@ css =
 
 @media (hover: hover) {
   .klar-json__toggle:hover { background: var(--klar-gray-100); }
+  .klar-json__node--found > .klar-json__toggle:hover { background: var(--klar-primary-subtle-hover); }
 }
 
 .klar-json__text {
@@ -2465,6 +2572,9 @@ css =
   .klar-chart__reference--v::before,
   .klar-chart__swatch.klar-chart__swatch--reference { border-color: CanvasText; }
 
+  .klar-chart__annotation { border-color: CanvasText; }
+
+  .klar-chart__annotation-label,
   .klar-chart__reference-label {
     border: 1px solid CanvasText;
     background: Canvas;

@@ -126,8 +126,8 @@ JsonMsg m ->
         , Doc.configuredExample playground
             [ "JsonViewer" ]
             { title = "A response with three thousand records"
-            , description = Just "About thirty thousand values. Only what is open is drawn, and a list shows 50 records at a time: open “orders” and page through with “Show more”. The keyboard and scrolling should still feel immediate."
-            , code = Just "JsonViewer.view HugeMsg [ JsonViewer.maxItems 50, JsonViewer.maxHeight 380 ] model.state response"
+            , description = Just "About thirty thousand values. Only what is open is drawn, and a list shows 50 records at a time: open “orders” and page through with “Show more”. The find box searches every key and value in one pass: type a word, then step through the matches with the arrow buttons or Enter and Shift+Enter; the path to the current match opens and the count is announced. The keyboard and scrolling should still feel immediate."
+            , code = Just "JsonViewer.view HugeMsg [ JsonViewer.findBox, JsonViewer.maxItems 50, JsonViewer.maxHeight 380 ] model.state response"
             }
             (Html.Lazy.lazy2 (hugeViewer playground) locale model.huge)
         , Doc.example
@@ -173,6 +173,7 @@ hugeViewer playground locale state =
         (Options.klarJsonViewer playground
             (List.concat
                 [ Config.keep playground "JsonViewer" "toolbar" JsonViewer.toolbar
+                , Config.keep playground "JsonViewer" "findBox" JsonViewer.findBox
                 , Config.keep playground "JsonViewer" "maxItems" (JsonViewer.maxItems 50)
                 , Config.keep playground "JsonViewer" "maxHeight" (JsonViewer.maxHeight 380)
                 , Config.keep playground "JsonViewer" "ariaLabel" (JsonViewer.ariaLabel "Three thousand orders")
