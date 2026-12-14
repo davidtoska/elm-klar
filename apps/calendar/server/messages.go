@@ -1,0 +1,56 @@
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+)
+
+// Messages of the new routes, English and Norwegian. c.say picks the language from
+// Accept-Language; legacy routes keep their English messages until N20.
+var catalog = map[string][2]string{
+	"unauthenticated":     {"Sign in first.", "Logg inn først."},
+	"forbidden":           {"Your role may not do this. It needs the permission %s.", "Rollen din har ikke lov til dette. Det krever tillatelsen %s."},
+	"idempotencyRequired": {"Send an Idempotency-Key header of 1 to 120 characters.", "Send en Idempotency-Key-header på 1 til 120 tegn."},
+	"idempotencyReused":   {"This Idempotency-Key was already used for another request.", "Denne Idempotency-Key er brukt til en annen forespørsel."},
+	"badRequest":          {"The request could not be read.", "Forespørselen kunne ikke leses."},
+	"unsupportedMedia":    {"Send the body as application/json.", "Send innholdet som application/json."},
+	"tooLarge":            {"The request is too large.", "Forespørselen er for stor."},
+	"validation":          {"Some fields need attention.", "Noen felt må rettes."},
+	"notFound":            {"Not found.", "Finnes ikke."},
+	"internal":            {"Something went wrong on the server.", "Noe gikk galt på serveren."},
+	"databaseDown":        {"The database does not answer.", "Databasen svarer ikke."},
+	"unknownZone":         {"Unknown time zone.", "Ukjent tidssone."},
+	"listNumber":          {"Use a whole number of at least %d.", "Bruk et heltall på minst %d."},
+	"listPageSize":        {"Use a page size from 1 to %d.", "Bruk en sidestørrelse fra 1 til %d."},
+	"listSyntax":          {"The query string is malformed.", "Spørrestrengen er ugyldig."},
+	"listSort":            {"Unknown sort key.", "Ukjent sorteringsnøkkel."},
+	"listDir":             {"Use asc or desc.", "Bruk asc eller desc."},
+	"listDate":            {"Use a date as YYYY-MM-DD.", "Bruk en dato som ÅÅÅÅ-MM-DD."},
+	"listFilter":          {"Unknown value for this filter.", "Ukjent verdi for dette filteret."},
+}
+
+// langOf reads the first language of Accept-Language: nb, no and nn give Norwegian.
+func langOf(r *http.Request) string {
+	tag := strings.ToLower(strings.TrimSpace(strings.Split(strings.Split(r.Header.Get("Accept-Language"), ",")[0], ";")[0]))
+	if tag == "nb" || tag == "no" || tag == "nn" || strings.HasPrefix(tag, "nb-") || strings.HasPrefix(tag, "no-") {
+		return "nb"
+	}
+	return "en"
+}
+
+// say returns the message for key in the request's language, filled with args.
+func (c *Ctx) say(key string, args ...any) string {
+	texts, ok := catalog[key]
+	if !ok {
+		return key
+	}
+	text := texts[0]
+	if c.lang == "nb" {
+		text = texts[1]
+	}
+	if len(args) > 0 {
+		return fmt.Sprintf(text, args...)
+	}
+	return text
+}

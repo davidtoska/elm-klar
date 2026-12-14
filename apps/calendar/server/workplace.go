@@ -511,7 +511,7 @@ func (a *application) workplaceRoute(tx *sql.Tx, q *request, me workEmployee) (a
 		if email == me.Email {
 			return nil, workError(400, "Ask another administrator to change your role.")
 		}
-		if next != "admin" && next != "manager" && next != "employee" && next != "auditor" {
+		if next != "admin" && next != "manager" && next != "employee" && next != "facilities" && next != "auditor" {
 			return nil, workError(400, "Unknown organization role.")
 		}
 		if dept == "" || len(dept) > 100 {

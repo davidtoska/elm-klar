@@ -239,7 +239,10 @@ func (s *store) initialize(legacy string, demo bool) error {
 	if err := s.initializeCalendar(legacy, demo); err != nil {
 		return err
 	}
-	return s.initializeWorkplace(demo)
+	if err := s.initializeWorkplace(demo); err != nil {
+		return err
+	}
+	return s.migrate()
 }
 
 func (s *store) initializeCalendar(legacy string, demo bool) error {
