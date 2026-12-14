@@ -99,6 +99,33 @@ var migrations = []migration{
 	CREATE INDEX audit_entity ON audit(entity, entity_id);
 	CREATE INDEX audit_at ON audit(at);
 	CREATE INDEX sessions_user ON sessions(user_id);`},
+	{3, "contract: versions, audit_log, per-user idempotency, hashed sessions, preferences", `
+	ALTER TABLE tickets RENAME COLUMN revision TO version;
+	ALTER TABLE users ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+	CREATE TABLE preferences(user_id INTEGER PRIMARY KEY REFERENCES users(id), json TEXT NOT NULL);
+	INSERT INTO preferences(user_id, json) SELECT id, json_object('locale', language, 'mode', theme, 'density', 'normal') FROM users;
+	ALTER TABLE users DROP COLUMN language;
+	ALTER TABLE users DROP COLUMN theme;
+	ALTER TABLE audit RENAME TO audit_log;
+	ALTER TABLE audit_log RENAME COLUMN actor_id TO user_id;
+	ALTER TABLE audit_log RENAME COLUMN actor_name TO user_name;
+	ALTER TABLE audit_log ADD COLUMN summary TEXT NOT NULL DEFAULT '';
+	ALTER TABLE audit_log ADD COLUMN idempotency_key TEXT NOT NULL DEFAULT '';
+	UPDATE audit_log SET summary = detail, detail = '';
+	UPDATE audit_log SET action = 'auth.login' WHERE action = 'session.create';
+	UPDATE audit_log SET action = 'auth.logout' WHERE action = 'session.delete';
+	UPDATE audit_log SET action = 'auth.failed' WHERE action = 'session.failed';
+	UPDATE audit_log SET user_name = 'System' WHERE user_name = 'system';
+	DROP INDEX audit_at;
+	CREATE INDEX audit_log_at ON audit_log(at, id);
+	CREATE INDEX audit_log_user ON audit_log(user_id);
+	DROP TABLE idempotency;
+	CREATE TABLE idempotency(user_id INTEGER NOT NULL, key TEXT NOT NULL, method TEXT NOT NULL, path TEXT NOT NULL,
+	  body_hash TEXT NOT NULL, status INTEGER NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(user_id, key));
+	CREATE INDEX idempotency_at ON idempotency(at);
+	DROP TABLE sessions;
+	CREATE TABLE sessions(token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), created_at TEXT NOT NULL, expires_at TEXT NOT NULL);
+	CREATE INDEX sessions_user ON sessions(user_id);`},
 }
 
 func (s *Store) migrate() error {

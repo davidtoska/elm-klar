@@ -90,10 +90,10 @@ func TestMigrations(t *testing.T) {
 		}
 		var names int
 		s.db.QueryRow(`SELECT COUNT(*) FROM schema_migrations WHERE name <> ''`).Scan(&names)
-		if names != 2 {
-			t.Fatalf("%d applied versions carry a name, want 2", names)
+		if names != 3 {
+			t.Fatalf("%d applied versions carry a name, want 3", names)
 		}
-		for table, want := range map[string]int{"users": 1, "sessions": 1, "tickets": 1, "customers": 1} {
+		for table, want := range map[string]int{"users": 1, "sessions": 0, "preferences": 1, "tickets": 1, "customers": 1} {
 			var n int
 			s.db.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&n)
 			if n != want {

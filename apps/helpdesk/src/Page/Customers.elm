@@ -93,7 +93,7 @@ openDetail id state =
     ( { state | id = id, customer = Remote.Loading, tickets = Remote.Loading }
     , Cmd.batch
         [ Api.get ("/api/customers/" ++ String.fromInt id) Api.customer (GotCustomer id)
-        , Api.get (Builder.absolute [ "api", "tickets" ] [ Builder.int "customer" id, Builder.int "size" 100, Builder.string "sort" "created", Builder.string "dir" "desc" ])
+        , Api.get (Builder.absolute [ "api", "tickets" ] [ Builder.int "customer" id, Builder.int "pageSize" 100, Builder.string "sort" "created", Builder.string "dir" "desc" ])
             (Api.page Api.ticket)
             (GotTickets id)
         ]

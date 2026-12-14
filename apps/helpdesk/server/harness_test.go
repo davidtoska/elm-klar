@@ -13,15 +13,15 @@ import (
 	"time"
 )
 
-func init() { hashIterations = 1000 }
+func init() { pbkdf2Rounds = 1000 }
 
 var testNow = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-var testSeed = seedConfig{Tickets: 400, Customers: 60, Orgs: 12, Staff: 8}
 
 type env struct {
 	t     *testing.T
 	store *Store
 	ts    *httptest.Server
+	s     *Server
 }
 
 func newEnv(t *testing.T) *env {
@@ -30,14 +30,14 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = store.seed(testNow, testSeed); err != nil {
+	if err = seedDemo(store, testNow, smallSeed); err != nil {
 		t.Fatal(err)
 	}
-	s := newServer(store, t.TempDir())
+	s := newServer(store, t.TempDir(), true)
 	s.now = func() time.Time { return testNow }
 	ts := httptest.NewServer(s)
 	t.Cleanup(func() { ts.Close(); store.db.Close() })
-	return &env{t, store, ts}
+	return &env{t, store, ts, s}
 }
 
 type client struct {
@@ -56,9 +56,9 @@ func (e *env) as(email, password string) *client {
 	}
 	return c
 }
-func (e *env) agent() *client { return e.as("agent@helpdesk.test", "agent-demo-1") }
-func (e *env) lead() *client  { return e.as("lead@helpdesk.test", "lead-demo-1") }
-func (e *env) admin() *client { return e.as("admin@helpdesk.test", "admin-demo-1") }
+func (e *env) agent() *client { return e.as("agent@helpdesk.test", "helpdesk-agent-1") }
+func (e *env) lead() *client  { return e.as("lead@helpdesk.test", "helpdesk-lead-1") }
+func (e *env) admin() *client { return e.as("admin@helpdesk.test", "helpdesk-admin-1") }
 
 func (c *client) do(method, path string, body any, key string) (int, []byte) {
 	c.e.t.Helper()
@@ -121,4 +121,12 @@ func fieldsOf(t *testing.T, raw []byte) map[string]string {
 	var p Problem
 	decodeInto(t, raw, &p)
 	return p.Fields
+}
+
+// Page is the shape of every list answer, for decoding in tests.
+type Page[T any] struct {
+	Items    []T `json:"items"`
+	Total    int `json:"total"`
+	Page     int `json:"page"`
+	PageSize int `json:"pageSize"`
 }

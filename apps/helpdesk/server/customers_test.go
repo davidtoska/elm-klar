@@ -14,12 +14,12 @@ func TestCustomerAndOrganisationScreens(t *testing.T) {
 	c := e.agent()
 
 	var customers Page[Customer]
-	if c.get("/api/customers?size=5&sort=tickets&dir=desc", &customers) != 200 || len(customers.Items) == 0 {
+	if c.get("/api/customers?pageSize=5&sort=tickets&dir=desc", &customers) != 200 || len(customers.Items) == 0 {
 		t.Fatal("customer list")
 	}
 	cu := customers.Items[0]
 	var tickets Page[Ticket]
-	if c.get("/api/tickets?size=100&customer="+itoa(cu.ID), &tickets) != 200 {
+	if c.get("/api/tickets?pageSize=100&customer="+itoa(cu.ID), &tickets) != 200 {
 		t.Fatal("tickets of a customer")
 	}
 	if tickets.Total != cu.Tickets {
@@ -36,7 +36,7 @@ func TestCustomerAndOrganisationScreens(t *testing.T) {
 		t.Fatal("organisation detail")
 	}
 	var members Page[Customer]
-	if c.get("/api/customers?size=100&org="+itoa(org.ID), &members) != 200 || members.Total != org.Customers {
+	if c.get("/api/customers?pageSize=100&org="+itoa(org.ID), &members) != 200 || members.Total != org.Customers {
 		t.Fatalf("organisation says %d customers, filter finds %d", org.Customers, members.Total)
 	}
 	var plan Page[Organisation]

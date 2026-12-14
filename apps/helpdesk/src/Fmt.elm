@@ -1,40 +1,27 @@
-module Fmt exposing (dateTime, due, nextDue, posix, priorityTone, slaTone, statusTone)
+module Fmt exposing (dateTime, due, nextDue, priorityTone, slaTone, statusTone)
 
-{-| Reading the server's times (UTC, `2026-12-01T12:00:00Z`) and the tones of the badges.
+{-| Showing the server's moments (`Time.Posix`, read by `Api.moment`) and the tones of the badges.
 -}
 
 import Api
-import Klar.Date as Date
 import Klar.Format as Format
-import Klar.Locale as Locale exposing (Locale)
+import Klar.Locale as Locale
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme exposing (Tone)
 import Time
 
 
-{-| The moment of a timestamp from the API.
--}
-posix : String -> Maybe Time.Posix
-posix text =
-    Date.posixFromIso text
-
-
-dateTime : Settings -> String -> String
-dateTime settings text =
-    case posix text of
-        Just moment ->
-            Format.dateTime (Settings.locale settings) (Settings.zone settings) moment
-
-        Nothing ->
-            text
+dateTime : Settings -> Time.Posix -> String
+dateTime settings moment =
+    Format.dateTime (Settings.locale settings) (Settings.zone settings) moment
 
 
 {-| How long until a due time, or how late it is: "in 2 h", "3 h late".
 -}
-due : Settings -> String -> String
-due settings text =
-    case ( posix text, Settings.now settings ) of
-        ( Just moment, Just now ) ->
+due : Settings -> Time.Posix -> String
+due settings moment =
+    case Settings.now settings of
+        Just now ->
             let
                 locale =
                     Settings.locale settings
@@ -51,8 +38,8 @@ due settings text =
             else
                 Locale.pick locale { nb = span ++ " over", en = span ++ " late" }
 
-        _ ->
-            dateTime settings text
+        Nothing ->
+            dateTime settings moment
 
 
 statusTone : String -> Tone
@@ -120,7 +107,16 @@ nextDue settings ticket =
     else
         case ticket.firstRespondedAt of
             Nothing ->
-                due settings (min ticket.firstResponseDue ticket.resolutionDue)
+                due settings (earlier ticket.firstResponseDueAt ticket.resolutionDueAt)
 
             Just _ ->
-                due settings ticket.resolutionDue
+                due settings ticket.resolutionDueAt
+
+
+earlier : Time.Posix -> Time.Posix -> Time.Posix
+earlier a b =
+    if Time.posixToMillis a <= Time.posixToMillis b then
+        a
+
+    else
+        b

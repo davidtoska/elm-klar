@@ -30,28 +30,43 @@ Server flags (`go run ./server`):
 | `--db` | `data/helpdesk.sqlite` | SQLite file |
 | `--public` | `public` | Compiled Elm client |
 | `--demo` | off | Seed the synthetic company when the database is empty |
-| `--seed-size` | `full` | `small` (400 tickets, under a second) or `full` (10 500 tickets); with `--demo` |
+| `--seed-size` | `full` | `small` (150 tickets, under a second) or `full` (10 500 tickets); with `--demo` |
 | `--simulate`, `--simulate-interval` | off, `8s` | Accepted; simulated activity arrives in a later slice |
 | `--clock` | real clock | An RFC 3339 instant the server clock starts at, for demos and tests, for example `2026-12-09T10:30:00+01:00`. Only with `--demo`; without it the server refuses to start. Use a fresh `--db`: a database seeded under one clock is not adjusted when opened under an earlier one |
 
-`GET /api/health` answers `{"status":"ok","app":"helpdesk","schema":2}` without a session. Every
+`GET /api/health` answers `{"status":"ok","app":"helpdesk","schema":3}` without a session. Every
 answer carries the six security headers (nosniff, same-origin referrer policy, frame deny,
 same-origin opener policy, permissions policy, and a content security policy that allows scripts
 from this origin only, so `public/boot.js` mounts the client).
 
 ## Demo users
 
-All passwords are synthetic and only for local evaluation. They are stored hashed
-(PBKDF2-SHA256).
+All passwords are synthetic and only for local evaluation, and the demo sign-in is a demo
+facility (`--demo`). They are stored as `pbkdf2$<rounds>$<salt>$<key>`. Only these users have a
+password; every other seeded person has an empty hash and cannot sign in.
 
 | Role | Email | Password |
 | --- | --- | --- |
-| agent | `agent@helpdesk.test` | `agent-demo-1` |
-| team lead | `lead@helpdesk.test` | `lead-demo-1` |
-| admin | `admin@helpdesk.test` | `admin-demo-1` |
+| agent | `agent@helpdesk.test` (Ada Lindqvist) | `helpdesk-agent-1` |
+| agent | `agent2@helpdesk.test` (Jonas Moen) | `helpdesk-agent-2` |
+| team lead | `lead@helpdesk.test` (Leon Berg) | `helpdesk-lead-1` |
+| admin | `admin@helpdesk.test` (Alma Strand) | `helpdesk-admin-1` |
+| deactivated agent, cannot sign in | `vidar.wold@helpdesk.test` (Vidar Wold) | `helpdesk-agent-9` |
 
-The seed also holds 21 more staff (agents, some leads) with the agent password. Five failed
-sign-ins for one email lock it for ten minutes.
+Five failed sign-ins for one email inside a minute answer 429 `tooManyAttempts`. With `--demo`,
+`GET /api/demo-users` lists the demo users and `POST /api/demo-session` switches to one; the user
+menu has "Switch demo user". Seed text is English.
+
+## API contract (COMMON 1.5 to 1.13)
+
+Cookie `helpdesk_session` (HttpOnly, SameSite=Strict, 12 hours; the table holds its SHA-256).
+Every write needs `Content-Type: application/json` and an `Idempotency-Key` (1 to 120 characters,
+per user; same key and request replays with `Idempotent-Replay: true`, another request is 422
+`idempotencyKeyReused`). Sign-in and the demo switch take no key. Errors are
+`{code, message, fields, current?}`. Lists take `page`, `pageSize` (at most 200), `sort`, `dir`,
+`q`, `from`, `to` and filters; an unknown sort, filter value or date is 422. Moments are Unix
+milliseconds in fields ending `At`. Records that can be edited carry `version`; a stale save is 409
+`conflict` with `current`. Messages follow `Accept-Language` (`nb` or `en`).
 
 ## Test
 
@@ -60,7 +75,7 @@ sign-ins for one email lock it for ten minutes.
     npm run verify    # Elm build, the Go tests, then the browser cases
 
 The Go tests cover sign-in and roles, paging, sorting and filtering, validation errors per
-field, idempotent writes, revision conflicts, permissions, the SLA and macro behaviour, the
+field, idempotent writes, version conflicts, permissions, the SLA and macro behaviour, the
 audit row of every write, the dashboard, migrations and the size and determinism of the seed.
 One test seeds the full 10 500 tickets twice and takes about half a minute on a busy machine.
 

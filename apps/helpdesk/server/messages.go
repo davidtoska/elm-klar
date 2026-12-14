@@ -11,7 +11,7 @@ type messageInput struct {
 	Body     string `json:"body"`
 	Internal bool   `json:"internal"`
 	Status   string `json:"status"`
-	Revision int    `json:"revision"`
+	Version  int    `json:"version"`
 }
 
 // addMessage appends an agent message and applies its effect on the ticket: the
@@ -19,9 +19,9 @@ type messageInput struct {
 // an unassigned ticket goes to the author, and an optional status is applied.
 func (c *Ctx) addMessage(t Ticket, body string, internal bool, status string) error {
 	if t.Status == "closed" {
-		return fail(409, "ticketClosed", "A closed ticket cannot take new messages. Reopen it first.")
+		return fail(409, "ticketClosed", "A closed ticket cannot take new messages. Reopen it first.", "En lukket sak kan ikke få nye meldinger. Gjenåpne den først.")
 	}
-	now := c.now.Format(timeLayout)
+	now := stamp(c.now)
 	if _, err := c.db.Exec(`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at) VALUES(?,?,?,?,?,?,?)`,
 		t.ID, "agent", c.user.ID, c.user.Name, boolInt(internal), body, now); err != nil {
 		return err
@@ -35,11 +35,17 @@ func (c *Ctx) addMessage(t Ticket, body string, internal bool, status string) er
 	if next == "new" && t.FirstRespondedAt != nil {
 		next = t.Status
 	}
-	var first any = t.FirstRespondedAt
+	var first any
+	if t.FirstRespondedAt != nil {
+		first = string(*t.FirstRespondedAt)
+	}
 	if t.FirstRespondedAt == nil && !internal {
 		first = now
 	}
-	var resolved any = t.ResolvedAt
+	var resolved any
+	if t.ResolvedAt != nil {
+		resolved = string(*t.ResolvedAt)
+	}
 	if activeStatuses[next] {
 		resolved = nil
 	} else if t.ResolvedAt == nil {
@@ -49,7 +55,7 @@ func (c *Ctx) addMessage(t Ticket, body string, internal bool, status string) er
 	if t.AssigneeID == nil && !internal {
 		assignee = c.user.ID
 	}
-	_, err := c.db.Exec(`UPDATE tickets SET status=?,first_responded_at=?,resolved_at=?,assignee_id=?,updated_at=?,revision=revision+1 WHERE id=?`, next, first, resolved, assignee, now, t.ID)
+	_, err := c.db.Exec(`UPDATE tickets SET status=?,first_responded_at=?,resolved_at=?,assignee_id=?,updated_at=?,version=version+1 WHERE id=?`, next, first, resolved, assignee, now, t.ID)
 	return err
 }
 
@@ -72,10 +78,10 @@ func postMessage(c *Ctx) (any, error) {
 	f := map[string]string{}
 	in.Body = strings.TrimSpace(in.Body)
 	if n := length(in.Body); n < 1 || n > 20000 {
-		f["body"] = "Write 1 to 20 000 characters."
+		f["body"] = c.say("Write 1 to 20 000 characters.", "Skriv 1 til 20 000 tegn.")
 	}
 	if in.Status != "" && !contains(allStatuses, in.Status) {
-		f["status"] = "Choose a status."
+		f["status"] = c.say("Choose a status.", "Velg en status.")
 	}
 	if len(f) > 0 {
 		return nil, invalid(f)
@@ -84,8 +90,8 @@ func postMessage(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if in.Revision != 0 && in.Revision != t.Revision {
-		return nil, &Problem{Status: 409, Code: "conflict", Message: "Someone else changed this ticket. Review the current version.", Fields: map[string]string{}, Current: t}
+	if in.Version != 0 && in.Version != t.Version {
+		return nil, &Problem{Status: 409, Code: "conflict", Message: c.say("Someone else changed this ticket. Review the current version.", "Noen andre har endret saken. Se gjennom den nåværende versjonen."), Fields: map[string]string{}, Current: t}
 	}
 	if err = c.addMessage(t, in.Body, in.Internal, in.Status); err != nil {
 		return nil, err
@@ -94,7 +100,7 @@ func postMessage(c *Ctx) (any, error) {
 	if in.Internal {
 		action = "ticket.note"
 	}
-	if err = c.audit(action, "ticket", id, fmt.Sprintf("%d characters", len(in.Body))); err != nil {
+	if err = c.audit(action, "ticket", id, fmt.Sprintf("%d characters", len(in.Body)), ""); err != nil {
 		return nil, err
 	}
 	d, err := getDetail(c, id)
@@ -120,10 +126,10 @@ func rateTicket(c *Ctx) (any, error) {
 	}
 	f := map[string]string{}
 	if in.Score < 1 || in.Score > 5 {
-		f["score"] = "The score is 1 to 5."
+		f["score"] = c.say("The score is 1 to 5.", "Karakteren er 1 til 5.")
 	}
 	if length(in.Comment) > 500 {
-		f["comment"] = "At most 500 characters."
+		f["comment"] = c.say("At most 500 characters.", "Høyst 500 tegn.")
 	}
 	if len(f) > 0 {
 		return nil, invalid(f)
@@ -133,15 +139,15 @@ func rateTicket(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if activeStatuses[t.Status] {
-		return nil, fail(409, "notResolved", "Only a solved ticket can be rated.")
+		return nil, fail(409, "notResolved", "Only a solved ticket can be rated.", "Bare en løst sak kan vurderes.")
 	}
 	if t.Csat != nil {
-		return nil, fail(409, "alreadyRated", "This ticket has already been rated.")
+		return nil, fail(409, "alreadyRated", "This ticket has already been rated.", "Denne saken er allerede vurdert.")
 	}
-	if _, err = c.db.Exec(`UPDATE tickets SET csat=?,csat_comment=?,revision=revision+1 WHERE id=?`, in.Score, strings.TrimSpace(in.Comment), id); err != nil {
+	if _, err = c.db.Exec(`UPDATE tickets SET csat=?,csat_comment=?,version=version+1 WHERE id=?`, in.Score, strings.TrimSpace(in.Comment), id); err != nil {
 		return nil, err
 	}
-	if err = c.audit("ticket.csat", "ticket", id, strconv.Itoa(in.Score)); err != nil {
+	if err = c.audit("ticket.csat", "ticket", id, strconv.Itoa(in.Score), ""); err != nil {
 		return nil, err
 	}
 	return getDetail(c, id)

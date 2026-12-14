@@ -3,7 +3,6 @@ package main
 import (
 	"database/sql"
 	"errors"
-	"strconv"
 	"strings"
 )
 
@@ -15,7 +14,7 @@ type Customer struct {
 	Email     string `json:"email"`
 	Phone     string `json:"phone"`
 	Language  string `json:"language"`
-	CreatedAt string `json:"createdAt"`
+	CreatedAt moment `json:"createdAt"`
 	Tickets   int    `json:"tickets"`
 	Open      int    `json:"open"`
 }
@@ -33,7 +32,7 @@ func scanCustomer(row scanner) (Customer, error) {
 func getCustomer(db DB, id int64) (Customer, error) {
 	cu, err := scanCustomer(db.QueryRow(customerColumns+`WHERE cu.id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return cu, fail(404, "notFound", "That customer does not exist.")
+		return cu, fail(404, "notFound", "That customer does not exist.", "Kunden finnes ikke.")
 	}
 	return cu, err
 }
@@ -50,44 +49,22 @@ var customerSorts = map[string]string{"id": "cu.id", "name": "cu.name COLLATE NO
 	"tickets": "(SELECT COUNT(*) FROM tickets t WHERE t.customer_id=cu.id)"}
 
 func listCustomers(c *Ctx) (any, error) {
-	var where []string
-	var args []any
-	if v := c.query("q"); v != "" {
-		where = append(where, `(cu.name LIKE ? ESCAPE '\' OR cu.email LIKE ? ESCAPE '\')`)
-		args = append(args, likePattern(v), likePattern(v))
+	l := &listSpec{
+		columns:     strings.TrimPrefix(strings.TrimSuffix(strings.TrimSpace(customerColumns), "FROM customers cu JOIN organisations o ON o.id=cu.org_id"), "SELECT "),
+		from:        " FROM customers cu JOIN organisations o ON o.id=cu.org_id",
+		sorts:       customerSorts,
+		defaultSort: "name", defaultDir: "asc",
 	}
+	if err := c.parseList(l); err != nil {
+		return nil, err
+	}
+	l.like(c.query("q"), "cu.name", "cu.email")
 	if v := c.query("org"); v != "" {
-		n, err := strconv.ParseInt(v, 10, 64)
-		if err != nil {
-			return nil, oneInvalid("org", "Organisation must be a number.")
+		ids, ok := intList(v)
+		if !ok {
+			return nil, oneInvalid("org", c.say("Use a list of numbers.", "Bruk en liste med tall."))
 		}
-		where = append(where, "cu.org_id=?")
-		args = append(args, n)
+		l.and("cu.org_id IN ("+placeholders(len(ids))+")", ids...)
 	}
-	page, size, order, err := c.paging(customerSorts, "name", "asc")
-	if err != nil {
-		return nil, err
-	}
-	clause := ""
-	if len(where) > 0 {
-		clause = " WHERE " + strings.Join(where, " AND ")
-	}
-	var total int
-	if err = c.db.QueryRow(`SELECT COUNT(*) FROM customers cu JOIN organisations o ON o.id=cu.org_id`+clause, args...).Scan(&total); err != nil {
-		return nil, err
-	}
-	rows, err := c.db.Query(customerColumns+clause+order+" LIMIT ? OFFSET ?", append(args, size, (page-1)*size)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Customer{}
-	for rows.Next() {
-		cu, err := scanCustomer(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, cu)
-	}
-	return Page[Customer]{Items: items, Total: total, Page: page, Size: size}, rows.Err()
+	return c.paged(l, func(rows *sql.Rows) (any, error) { return scanCustomer(rows) })
 }

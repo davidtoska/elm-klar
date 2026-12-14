@@ -47,13 +47,13 @@ English copy for every text.
 - `tickets`: subject, status (`new open pending solved closed`), priority
   (`low normal high urgent`), queue, assignee (nullable), customer, channel, created and
   updated times, `first_response_due`, `resolution_due`, `first_responded_at`,
-  `resolved_at`, `revision` (optimistic locking), `csat` and its comment
+  `resolved_at`, `version` (optimistic locking), `csat` and its comment
 - `ticket_tags`, `messages` (author kind customer/agent/system, `internal`, Markdown body)
 - `macros` (reply body with `{{customer.name}}`, `{{agent.name}}`, `{{ticket.id}}` and
   actions: status, priority, tag, assign to me, internal)
 - `saved_views` (owner, name, filter query, shared)
 - `sla_policies` (per priority: minutes to first response, minutes to resolution)
-- `audit` (time, actor, action, entity, detail) and `idempotency` (key, scope, reply)
+- `audit_log` (at, user, action, entity, summary, detail JSON, idempotency key), `idempotency` (per user: key, method, path, body hash, reply), `preferences` (per user JSON) and `sessions` (SHA-256 of the token)
 - `schema_migrations` (versioned, applied in order at start)
 
 The seed is deterministic for a given time and size: 24 staff, 160 organisations, 2 400
@@ -72,14 +72,14 @@ note does not.
 
 ## API conventions
 
-- JSON under `/api`; session cookie `hd_session` (HttpOnly, SameSite=Lax).
+- JSON under `/api`; session cookie `helpdesk_session` (HttpOnly, SameSite=Strict).
 - Lists answer `{ items, total, page, size }` with `page`, `size`, `sort`, `dir` and
   per-list filters; an unknown sort or filter value is a 422 with a field message.
 - Every POST, PUT and DELETE carries an `Idempotency-Key`; sign-in is the one exception. A
   repeat answers the first reply (`Idempotent-Replay: true`) and writes nothing; the same key
   for another user or path is a 422; a failed request stores nothing.
 - Errors are `{ code, message, fields }`; `fields` is keyed by the JSON field name. A stale
-  `revision` is a 409 `conflict` with the current ticket.
+  `version` is a 409 `conflict` with the current ticket.
 - Every write writes its audit row in the same transaction as the change.
 - `GET /api/health` (no session) answers `{ status, app, schema }`. Every answer carries six
   security headers (S3, 14 Dec 2026). `--clock <RFC 3339>` is accepted only with `--demo`.

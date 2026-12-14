@@ -3,6 +3,7 @@ module Api exposing
     , Customer
     , Dashboard
     , DayCount
+    , DemoUser
     , Detail
     , Error
     , History
@@ -17,11 +18,14 @@ module Api exposing
     , User
     , customer
     , dashboard
+    , demoUsers
     , detail
     , empty
     , error
     , get
     , macro
+    , maybeMoment
+    , moment
     , organisation
     , page
     , queue
@@ -44,10 +48,25 @@ import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Form.Submission as Submission
 import Klar.Remote as Remote
+import Time
 
 
 type alias User =
-    { id : Int, email : String, name : String, role : String, language : String, theme : String }
+    { id : Int
+    , email : String
+    , name : String
+    , role : String
+    , language : String
+    , theme : String
+    , demo : Bool
+    , permissions : List String
+    }
+
+
+{-| A user of the demo (`GET /api/demo-users`), for the sign-in buttons and the switch.
+-}
+type alias DemoUser =
+    { name : String, email : String, role : String }
 
 
 type alias Tag =
@@ -69,20 +88,20 @@ type alias Ticket =
     , org : String
     , channel : String
     , tags : List Tag
-    , createdAt : String
-    , updatedAt : String
-    , firstResponseDue : String
-    , resolutionDue : String
-    , firstRespondedAt : Maybe String
-    , resolvedAt : Maybe String
-    , revision : Int
+    , createdAt : Time.Posix
+    , updatedAt : Time.Posix
+    , firstResponseDueAt : Time.Posix
+    , resolutionDueAt : Time.Posix
+    , firstRespondedAt : Maybe Time.Posix
+    , resolvedAt : Maybe Time.Posix
+    , version : Int
     , csat : Maybe Int
     , sla : String
     }
 
 
 type alias Message =
-    { id : Int, authorKind : String, authorName : String, internal : Bool, body : String, createdAt : String }
+    { id : Int, authorKind : String, authorName : String, internal : Bool, body : String, createdAt : Time.Posix }
 
 
 type alias Customer =
@@ -90,11 +109,11 @@ type alias Customer =
 
 
 type alias Brief =
-    { id : Int, subject : String, status : String, createdAt : String }
+    { id : Int, subject : String, status : String, createdAt : Time.Posix }
 
 
 type alias History =
-    { at : String, actor : String, action : String, detail : String }
+    { at : Time.Posix, actor : String, action : String, detail : String }
 
 
 type alias Detail =
@@ -111,7 +130,7 @@ type alias Organisation =
 
 
 type alias Page a =
-    { items : List a, total : Int, page : Int, size : Int }
+    { items : List a, total : Int, page : Int, pageSize : Int }
 
 
 type alias Macro =
@@ -165,15 +184,32 @@ field name decoder =
     D.map2 (|>) (D.field name decoder)
 
 
+{-| A moment: Unix milliseconds in a field named `at` or ending in `At` (COMMON 1.11).
+-}
+moment : Decoder Time.Posix
+moment =
+    D.map Time.millisToPosix D.int
+
+
+maybeMoment : Decoder (Maybe Time.Posix)
+maybeMoment =
+    D.nullable moment
+
+
+{-| A user as the staff list shows one: no session facts.
+-}
 user : Decoder User
 user =
-    D.succeed User
-        |> field "id" D.int
-        |> field "email" D.string
-        |> field "name" D.string
-        |> field "role" D.string
-        |> field "language" D.string
-        |> field "theme" D.string
+    D.map4 (\id email name role -> { id = id, email = email, name = name, role = role, language = "en", theme = "system", demo = False, permissions = [] })
+        (D.field "id" D.int)
+        (D.field "email" D.string)
+        (D.field "name" D.string)
+        (D.field "role" D.string)
+
+
+demoUsers : Decoder (List DemoUser)
+demoUsers =
+    D.field "items" (D.list (D.map3 DemoUser (D.field "name" D.string) (D.field "email" D.string) (D.field "role" D.string)))
 
 
 users : Decoder (List User)
@@ -181,9 +217,24 @@ users =
     D.field "items" (D.list user)
 
 
+{-| The answer of `GET /api/session` (and sign-in): the user, the permissions, the
+preferences (`locale`, `mode`; null before the first save) and `demo`.
+-}
 session : Decoder User
 session =
-    D.field "user" user
+    D.map4
+        (\u permissions preferences demo ->
+            { u
+                | permissions = permissions
+                , demo = demo
+                , language = Maybe.withDefault u.language (Maybe.map .locale preferences)
+                , theme = Maybe.withDefault u.theme (Maybe.map .mode preferences)
+            }
+        )
+        (D.field "user" user)
+        (D.field "permissions" (D.list D.string))
+        (D.field "preferences" (D.nullable (D.map2 (\a b -> { locale = a, mode = b }) (D.field "locale" D.string) (D.field "mode" D.string))))
+        (D.field "demo" D.bool)
 
 
 tag : Decoder Tag
@@ -208,13 +259,13 @@ ticket =
         |> field "org" D.string
         |> field "channel" D.string
         |> field "tags" (D.list tag)
-        |> field "createdAt" D.string
-        |> field "updatedAt" D.string
-        |> field "firstResponseDue" D.string
-        |> field "resolutionDue" D.string
-        |> field "firstRespondedAt" (D.nullable D.string)
-        |> field "resolvedAt" (D.nullable D.string)
-        |> field "revision" D.int
+        |> field "createdAt" moment
+        |> field "updatedAt" moment
+        |> field "firstResponseDueAt" moment
+        |> field "resolutionDueAt" moment
+        |> field "firstRespondedAt" maybeMoment
+        |> field "resolvedAt" maybeMoment
+        |> field "version" D.int
         |> field "csat" (D.nullable D.int)
         |> field "sla" D.string
 
@@ -227,7 +278,7 @@ message =
         |> field "authorName" D.string
         |> field "internal" D.bool
         |> field "body" D.string
-        |> field "createdAt" D.string
+        |> field "createdAt" moment
 
 
 customer : Decoder Customer
@@ -267,13 +318,13 @@ detail =
         (D.field "ticket" ticket)
         (D.field "messages" (D.list message))
         (D.field "customer" customer)
-        (D.field "related" (D.list (D.map4 Brief (D.field "id" D.int) (D.field "subject" D.string) (D.field "status" D.string) (D.field "createdAt" D.string))))
-        (D.field "history" (D.list (D.map4 History (D.field "at" D.string) (D.field "actor" D.string) (D.field "action" D.string) (D.field "detail" D.string))))
+        (D.field "related" (D.list (D.map4 Brief (D.field "id" D.int) (D.field "subject" D.string) (D.field "status" D.string) (D.field "createdAt" moment))))
+        (D.field "history" (D.list (D.map4 History (D.field "at" moment) (D.field "user" D.string) (D.field "action" D.string) (D.field "summary" D.string))))
 
 
 page : Decoder a -> Decoder (Page a)
 page item =
-    D.map4 Page (D.field "items" (D.list item)) (D.field "total" D.int) (D.field "page" D.int) (D.field "size" D.int)
+    D.map4 Page (D.field "items" (D.list item)) (D.field "total" D.int) (D.field "page" D.int) (D.field "pageSize" D.int)
 
 
 macro : Decoder (List Macro)

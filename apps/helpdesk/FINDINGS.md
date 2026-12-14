@@ -97,3 +97,15 @@ where, and the application workaround.
   `tbody tr`. A documented row role/label query would be steadier.
 - `go test ./server -short` skips only the size half of the full-seed test (it runs the
   determinism check on the small seed); the full seed runs without `-short`.
+
+## Slice S4 (contract conformance; run B12, 15 Dec 2026)
+
+- `Accept-Language` from `Settings.locale`: `Api.get` and `Api.write` take no settings, so a header
+  bound to the locale needs the locale at 43 call sites (S5 moves them behind `Context`). Until then
+  the browser's own `Accept-Language` is what the server reads. Workaround: none needed for the
+  tests; the server side (`c.say`) is complete.
+- Go's HTTP server drops a query pair that contains a raw `;`, so `sort=id;DROP TABLE users` typed
+  by hand reaches the handler as no `sort` at all (the default order). A client that encodes the `;`
+  gets 422. Not a Klar issue; noted because COMMON 1.12's example uses the raw form.
+- `Klar.Menu` has no separator or group label, so "Switch demo user" is one menu item per demo user
+  with the name in the label, below the settings entry.

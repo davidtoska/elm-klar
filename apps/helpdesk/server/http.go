@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -20,24 +19,29 @@ const (
 	timeLayout     = "2006-01-02T15:04:05Z"
 )
 
-// Problem is every error the API returns: a status, a stable code, a message and
-// field messages keyed by the JSON field name.
+// Problem is every error the API returns (COMMON 1.11): a status, a stable code, a
+// message, and field messages keyed by the JSON field name. nb is the Norwegian message;
+// the one in the request's language is chosen when the answer is written.
 type Problem struct {
 	Status  int               `json:"-"`
 	Code    string            `json:"code"`
 	Message string            `json:"message"`
 	Fields  map[string]string `json:"fields"`
 	Current any               `json:"current,omitempty"`
+	nb      string
 }
 
 func (p *Problem) Error() string { return p.Message }
 
-func fail(status int, code, message string) error {
-	return &Problem{Status: status, Code: code, Message: message, Fields: map[string]string{}}
+// fail makes a Problem with its message in both languages, side by side.
+func fail(status int, code, en, nb string) error {
+	return &Problem{Status: status, Code: code, Message: en, Fields: map[string]string{}, nb: nb}
 }
 
+// invalid is a 422 with one message per field; the messages are already in the request's
+// language (made with c.say).
 func invalid(fields map[string]string) error {
-	return &Problem{Status: 422, Code: "validation", Message: "Some fields need attention.", Fields: fields}
+	return &Problem{Status: 422, Code: "validation", Message: "Some fields need attention.", Fields: fields, nb: "Noen felt må rettes."}
 }
 
 func oneInvalid(field, message string) error { return invalid(map[string]string{field: message}) }
@@ -48,13 +52,18 @@ type Server struct {
 	db     *sql.DB
 	public string
 	now    func() time.Time
+	demo   bool
 	mu     sync.Mutex // one writer at a time: SQLite has one anyway
 	mux    *http.ServeMux
+	table  []route
+
+	attemptsMu sync.Mutex
+	attempts   map[string][]time.Time // failed sign-ins per address (COMMON 1.5)
 }
 
-func newServer(store *Store, public string) *Server {
-	s := &Server{store: store, db: store.db, public: public, mux: http.NewServeMux(),
-		now: realClock}
+func newServer(store *Store, public string, demo bool) *Server {
+	s := &Server{store: store, db: store.db, public: public, mux: http.NewServeMux(), now: realClock, demo: demo,
+		attempts: map[string][]time.Time{}}
 	s.routes()
 	s.mux.HandleFunc("/", s.static)
 	return s
@@ -102,6 +111,9 @@ type Ctx struct {
 	db   DB
 	user *User
 	now  time.Time
+	key  string // the request's Idempotency-Key, copied into its audit rows
+	// audited is set by c.audit; a write that commits without it gets a generic row.
+	audited bool
 	// onFailure, when a handler sets it, runs in its own transaction after the request
 	// failed and its transaction rolled back.
 	onFailure func(DB) error
@@ -112,129 +124,24 @@ type handler func(c *Ctx) (any, error)
 type created struct{ value any }
 type empty struct{}
 
-type opts struct {
-	min    int  // minimum role rank; 0 with public false means any signed-in user
-	public bool // no session needed
-	noKey  bool // a write that needs no Idempotency-Key (sign-in)
+// wantsNorwegian reads Accept-Language: the first language the client names decides.
+func wantsNorwegian(r *http.Request) bool {
+	for _, part := range strings.Split(r.Header.Get("Accept-Language"), ",") {
+		tag := strings.ToLower(strings.TrimSpace(strings.SplitN(part, ";", 2)[0]))
+		if tag == "" || tag == "*" {
+			continue
+		}
+		return strings.HasPrefix(tag, "nb") || strings.HasPrefix(tag, "no") || strings.HasPrefix(tag, "nn")
+	}
+	return false
 }
 
-func (s *Server) handle(pattern string, o opts, h handler) {
-	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { s.serve(w, r, o, h) })
-}
-
-func (s *Server) serve(w http.ResponseWriter, r *http.Request, o opts, h handler) {
-	user, err := s.authenticate(r)
-	if err != nil {
-		writeProblem(w, err)
-		return
+// say picks the message in the request's language (COMMON 1.13).
+func (c *Ctx) say(en, nb string) string {
+	if wantsNorwegian(c.r) {
+		return nb
 	}
-	if !o.public && user == nil {
-		writeProblem(w, fail(401, "unauthenticated", "Sign in to continue."))
-		return
-	}
-	if user != nil && rank(user.Role) < o.min {
-		writeProblem(w, fail(403, "forbidden", "Your role may not do this."))
-		return
-	}
-	c := &Ctx{s: s, r: r, w: w, user: user, now: s.now()}
-	if r.Method == http.MethodGet || r.Method == http.MethodHead {
-		c.db = s.db
-		res, err := h(c)
-		if err != nil {
-			writeProblem(w, err)
-			return
-		}
-		writeResult(w, res, false)
-		return
-	}
-	s.write(c, o, h)
-}
-
-// write runs a POST/PUT/DELETE: serialised, in one transaction, with replay of a
-// stored response when the same Idempotency-Key arrives again.
-func (s *Server) write(c *Ctx, o opts, h handler) {
-	key := c.r.Header.Get(idempotencyKey)
-	if key == "" && !o.noKey {
-		writeProblem(c.w, fail(400, "idempotencyKeyRequired", "Send an Idempotency-Key header with every write."))
-		return
-	}
-	if len(key) > 120 {
-		writeProblem(c.w, fail(400, "idempotencyKeyInvalid", "The Idempotency-Key is too long."))
-		return
-	}
-	scope := ""
-	if c.user != nil {
-		scope = strconv.FormatInt(c.user.ID, 10) + " " + c.r.Method + " " + c.r.URL.Path
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	tx, err := s.db.Begin()
-	if err != nil {
-		writeProblem(c.w, err)
-		return
-	}
-	defer tx.Rollback()
-	if key != "" {
-		var storedScope, body string
-		var status int
-		err := tx.QueryRow(`SELECT scope,status,body FROM idempotency WHERE key=?`, key).Scan(&storedScope, &status, &body)
-		if err == nil {
-			if storedScope != scope {
-				writeProblem(c.w, fail(422, "idempotencyKeyReused", "This Idempotency-Key was already used for another request."))
-				return
-			}
-			c.w.Header().Set("Idempotent-Replay", "true")
-			c.w.Header().Set("Cache-Control", "no-store")
-			if status == http.StatusNoContent {
-				c.w.WriteHeader(status)
-				return
-			}
-			c.w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			c.w.WriteHeader(status)
-			_, _ = io.WriteString(c.w, body)
-			return
-		} else if !errors.Is(err, sql.ErrNoRows) {
-			writeProblem(c.w, err)
-			return
-		}
-	}
-	c.db = tx
-	res, err := h(c)
-	if err != nil {
-		// The transaction rolls back; what must outlive a refusal (a failed sign-in's
-		// audit row) is written afterwards in a transaction of its own.
-		if c.onFailure != nil {
-			tx.Rollback()
-			if tx2, e2 := s.db.Begin(); e2 == nil {
-				if c.onFailure(tx2) == nil {
-					tx2.Commit()
-				} else {
-					tx2.Rollback()
-				}
-			}
-		}
-		writeProblem(c.w, err)
-		return
-	}
-	raw, status := encodeResult(res)
-	if key != "" {
-		if _, err = tx.Exec(`INSERT INTO idempotency(key,scope,status,body,created_at) VALUES(?,?,?,?,?)`, key, scope, status, string(raw), c.now.Format(timeLayout)); err != nil {
-			writeProblem(c.w, err)
-			return
-		}
-	}
-	if err = tx.Commit(); err != nil {
-		writeProblem(c.w, err)
-		return
-	}
-	c.w.Header().Set("Cache-Control", "no-store")
-	if status == http.StatusNoContent {
-		c.w.WriteHeader(status)
-		return
-	}
-	c.w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	c.w.WriteHeader(status)
-	_, _ = c.w.Write(raw)
+	return en
 }
 
 func encodeResult(res any) ([]byte, int) {
@@ -254,7 +161,7 @@ func encodeResult(res any) ([]byte, int) {
 	return append(raw, '\n'), status
 }
 
-func writeResult(w http.ResponseWriter, res any, _ bool) {
+func writeResult(w http.ResponseWriter, res any) {
 	raw, status := encodeResult(res)
 	w.Header().Set("Cache-Control", "no-store")
 	if status == http.StatusNoContent {
@@ -266,24 +173,32 @@ func writeResult(w http.ResponseWriter, res any, _ bool) {
 	_, _ = w.Write(raw)
 }
 
-func writeProblem(w http.ResponseWriter, err error) {
+func writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 	var p *Problem
 	if !errors.As(err, &p) {
 		fmt.Fprintln(os.Stderr, "helpdesk: internal error:", err)
-		p = &Problem{Status: 500, Code: "internal", Message: "Something went wrong on the server.", Fields: map[string]string{}}
+		p = &Problem{Status: 500, Code: "internal", Message: "Something went wrong on the server.", Fields: map[string]string{}, nb: "Noe gikk galt på tjeneren."}
 	}
-	raw, _ := json.Marshal(p)
+	out := *p
+	if out.Fields == nil {
+		out.Fields = map[string]string{}
+	}
+	if r != nil && wantsNorwegian(r) && p.nb != "" {
+		out.Message = p.nb
+	}
+	raw, _ := json.Marshal(out)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(p.Status)
 	_, _ = w.Write(append(raw, '\n'))
 }
 
-// decode reads a JSON request body (at most 1 MiB).
+// decode reads the JSON request body. A field the server does not know is a 400.
 func (c *Ctx) decode(v any) error {
-	d := json.NewDecoder(io.LimitReader(c.r.Body, 1<<20))
+	d := json.NewDecoder(c.r.Body)
+	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
-		return fail(400, "badRequest", "The request body is not valid JSON.")
+		return fail(400, "badRequest", "The request body is not valid JSON.", "Forespørselen er ikke gyldig JSON.")
 	}
 	return nil
 }
@@ -291,7 +206,7 @@ func (c *Ctx) decode(v any) error {
 func (c *Ctx) pathID(name string) (int64, error) {
 	id, err := strconv.ParseInt(c.r.PathValue(name), 10, 64)
 	if err != nil || id < 1 {
-		return 0, fail(404, "notFound", "Not found.")
+		return 0, fail(404, "notFound", "Not found.", "Fant ikke siden.")
 	}
 	return id, nil
 }
@@ -300,7 +215,7 @@ func (c *Ctx) query(name string) string { return strings.TrimSpace(c.r.URL.Query
 
 func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/api/") {
-		writeProblem(w, fail(404, "notFound", "Not found."))
+		writeProblem(w, r, fail(404, "notFound", "Not found.", "Fant ikke siden."))
 		return
 	}
 	clean := filepath.Join(s.public, filepath.FromSlash(strings.TrimPrefix(filepath.Clean("/"+r.URL.Path), "/")))

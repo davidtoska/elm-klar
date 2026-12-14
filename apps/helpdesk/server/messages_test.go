@@ -62,25 +62,25 @@ func TestMessagesMacrosAndSLA(t *testing.T) {
 	var tk Detail
 	c.get(fmt.Sprintf("/api/tickets/%d", id), &tk)
 	put := func(cl *client, status string, rev int) int {
-		s, _ := cl.write("PUT", fmt.Sprintf("/api/tickets/%d", id), map[string]any{"subject": tk.Ticket.Subject, "status": status, "priority": tk.Ticket.Priority, "queueId": tk.Ticket.QueueID, "assigneeId": 1, "tags": []int{}, "revision": rev})
+		s, _ := cl.write("PUT", fmt.Sprintf("/api/tickets/%d", id), map[string]any{"subject": tk.Ticket.Subject, "status": status, "priority": tk.Ticket.Priority, "queueId": tk.Ticket.QueueID, "assigneeId": 1, "tags": []int{}, "version": rev})
 		return s
 	}
-	if put(c, "closed", tk.Ticket.Revision) != 200 {
+	if put(c, "closed", tk.Ticket.Version) != 200 {
 		t.Fatal("close")
 	}
 	if status, _ := c.write("POST", path, map[string]any{"body": "late"}); status != 409 {
 		t.Fatalf("message on closed: %d", status)
 	}
 	c.get(fmt.Sprintf("/api/tickets/%d", id), &tk)
-	if put(c, "open", tk.Ticket.Revision) != 422 {
+	if put(c, "open", tk.Ticket.Version) != 422 {
 		t.Fatal("an agent must not reopen a closed ticket")
 	}
-	if put(e.lead(), "open", tk.Ticket.Revision) != 200 {
+	if put(e.lead(), "open", tk.Ticket.Version) != 200 {
 		t.Fatal("a lead reopens")
 	}
 	// An unanswered ticket cannot go back to new once answered.
 	c.get(fmt.Sprintf("/api/tickets/%d", id), &tk)
-	if put(c, "new", tk.Ticket.Revision) != 422 {
+	if put(c, "new", tk.Ticket.Version) != 422 {
 		t.Fatal("answered ticket back to new")
 	}
 }

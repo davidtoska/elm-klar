@@ -74,15 +74,15 @@ func TestIdempotentWrites(t *testing.T) {
 	if count(t, e, `SELECT COUNT(*) FROM tickets`) != before+1 {
 		t.Fatal("a repeated key created two tickets")
 	}
-	if count(t, e, `SELECT COUNT(*) FROM audit WHERE action='ticket.create'`) != 1 {
+	if count(t, e, `SELECT COUNT(*) FROM audit_log WHERE action='ticket.create'`) != 1 {
 		t.Fatal("a repeated key audited twice")
 	}
-	// The same key for another path is a conflict, and so is another user.
+	// The same key for another path is a conflict; another user has a key space of their own.
 	if status, _ := c.do("POST", "/api/views", map[string]any{"name": "x1", "query": ""}, "key-1"); status != 422 {
 		t.Fatalf("key reuse on another path: %d", status)
 	}
-	if status, _ := e.lead().do("POST", "/api/tickets", payload, "key-1"); status != 422 {
-		t.Fatalf("key reuse by another user: %d", status)
+	if status, _ := e.lead().do("POST", "/api/tickets", payload, "key-1"); status != 201 {
+		t.Fatalf("the same key from another user: %d", status)
 	}
 	// No key, no write.
 	status, body := c.do("POST", "/api/tickets", payload, "")
@@ -134,12 +134,12 @@ func TestPermissionsByRole(t *testing.T) {
 		t.Fatalf("duplicate email: %d %s", status, body)
 	}
 	e.as("new.agent@helpdesk.test", "long-enough-1")
-	if status, body := admin.write("PUT", "/api/users/3", map[string]any{"name": "Alma Strand", "role": "agent"}); status != 422 {
+	if status, body := admin.write("PUT", "/api/users/3", map[string]any{"name": "Alma Strand", "role": "agent", "version": 1}); status != 422 {
 		t.Fatalf("admin demotes self: %d %s", status, body)
 	}
 	// An agent cannot reassign another agent's ticket; a lead can.
 	var list Page[Ticket]
-	agent.get("/api/tickets?status=open&size=200", &list)
+	agent.get("/api/tickets?status=open&pageSize=200", &list)
 	var theirs Ticket
 	for _, tk := range list.Items {
 		if tk.AssigneeID != nil && *tk.AssigneeID != 1 {
@@ -151,7 +151,7 @@ func TestPermissionsByRole(t *testing.T) {
 		t.Fatal("seed has no open ticket of another agent")
 	}
 	put := func(c *client, assignee any) (int, []byte) {
-		return c.write("PUT", fmt.Sprintf("/api/tickets/%d", theirs.ID), map[string]any{"subject": theirs.Subject, "status": theirs.Status, "priority": theirs.Priority, "queueId": theirs.QueueID, "assigneeId": assignee, "tags": []int{}, "revision": theirs.Revision})
+		return c.write("PUT", fmt.Sprintf("/api/tickets/%d", theirs.ID), map[string]any{"subject": theirs.Subject, "status": theirs.Status, "priority": theirs.Priority, "queueId": theirs.QueueID, "assigneeId": assignee, "tags": []int{}, "version": theirs.Version})
 	}
 	if status, body := put(agent, 1); status != 403 || fieldsOf(t, body)["assigneeId"] == "" {
 		t.Fatalf("agent steals: %d %s", status, body)

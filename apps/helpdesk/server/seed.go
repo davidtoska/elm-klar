@@ -4,30 +4,37 @@ import (
 	"database/sql"
 	"fmt"
 	"math"
-	"math/rand"
+	"math/rand/v2"
 	"strings"
 	"time"
 )
 
-// seedConfig sizes the synthetic company. The demo uses demoSeed; tests use a small one.
-type seedConfig struct {
+// seedSize sizes the synthetic company: fullSeed is the demo, smallSeed the tests and the
+// browser files (COMMON 1.4).
+type seedSize struct {
 	Tickets   int
 	Customers int
 	Orgs      int
 	Staff     int
 }
 
-var demoSeed = seedConfig{Tickets: 10500, Customers: 2400, Orgs: 160, Staff: 24}
+var fullSeed = seedSize{Tickets: 10500, Customers: 2400, Orgs: 160, Staff: 24}
 
-// smallSeed is the quick demo and the browser tests (--seed-size small).
-var smallSeed = seedConfig{Tickets: 400, Customers: 60, Orgs: 12, Staff: 8}
+// smallSeed: 150 tickets, at most 600 rows in any table, under a second.
+var smallSeed = seedSize{Tickets: 150, Customers: 40, Orgs: 10, Staff: 8}
 
-// Demo sign-ins. The password of each is documented in README.md. Every other staff
-// member is an agent with the agent password.
-var demoUsers = []struct{ email, name, role, password string }{
-	{"agent@helpdesk.test", "Ada Lindqvist", "agent", "agent-demo-1"},
-	{"lead@helpdesk.test", "Leon Berg", "lead", "lead-demo-1"},
-	{"admin@helpdesk.test", "Alma Strand", "admin", "admin-demo-1"},
+// Demo sign-ins, passwords `helpdesk-<role>-<n>` (README.md). Only these users have a
+// password: every other seeded person has an empty hash and cannot sign in. The last one
+// is deactivated.
+var demoUsers = []struct {
+	email, name, role, password string
+	active                      int
+}{
+	{"agent@helpdesk.test", "Ada Lindqvist", "agent", "helpdesk-agent-1", 1},
+	{"lead@helpdesk.test", "Leon Berg", "lead", "helpdesk-lead-1", 1},
+	{"admin@helpdesk.test", "Alma Strand", "admin", "helpdesk-admin-1", 1},
+	{"agent2@helpdesk.test", "Jonas Moen", "agent", "helpdesk-agent-2", 1},
+	{"vidar.wold@helpdesk.test", "Vidar Wold", "agent", "helpdesk-agent-9", 0},
 }
 
 var firstNames = strings.Fields("Anna Bjorn Camilla Daniel Elin Frode Greta Henrik Ida Jonas Kari Lars Maja Nils Olga Per Ragna Sigrid Tor Ulla Vidar Wenche Yngve Aase Birger Cathrine Dag Eva Finn Gro Hakon Ingrid Joar Karin Leif Mari Ole Randi Stein")
@@ -97,9 +104,16 @@ var slaDefaults = []struct {
 	first, resolves int
 }{{"low", 1440, 10080}, {"normal", 480, 4320}, {"high", 120, 1440}, {"urgent", 30, 240}}
 
-func (s *Store) seed(now time.Time, cfg seedConfig) error {
-	rng := rand.New(rand.NewSource(20261213))
-	tx, err := s.db.Begin()
+// seedDemo fills an empty database with the synthetic company, relative to today. It does
+// nothing when the database already has users, and it is deterministic: the same today and
+// size give the same rows.
+func seedDemo(store *Store, today time.Time, cfg seedSize) error {
+	if isEmpty, err := store.empty(); err != nil || !isEmpty {
+		return err
+	}
+	now := today
+	rng := rand.New(rand.NewPCG(20260101, 7))
+	tx, err := store.db.Begin()
 	if err != nil {
 		return err
 	}
@@ -118,16 +132,15 @@ func (s *Store) seed(now time.Time, cfg seedConfig) error {
 			}
 		}()
 		// Staff.
-		agentHash, _ := hashPassword("agent-demo-1")
 		for i, u := range demoUsers {
 			h, e := hashPassword(u.password)
 			if e != nil {
 				panic(e)
 			}
-			must(tx.Exec(`INSERT INTO users(id,email,name,role,password_hash,created_at) VALUES(?,?,?,?,?,?)`, i+1, u.email, u.name, u.role, h, ts(now.AddDate(-2, 0, 0))))
+			must(tx.Exec(`INSERT INTO users(id,email,name,role,password_hash,active,created_at) VALUES(?,?,?,?,?,?,?)`, i+1, u.email, u.name, u.role, h, u.active, ts(now.AddDate(-2, 0, 0))))
 		}
 		var agentIDs []int64
-		agentIDs = append(agentIDs, 1)
+		agentIDs = append(agentIDs, 1, 4)
 		for i := len(demoUsers); i < cfg.Staff; i++ {
 			name := firstNames[(i*7)%len(firstNames)] + " " + lastNames[(i*11+3)%len(lastNames)]
 			role := "agent"
@@ -135,7 +148,7 @@ func (s *Store) seed(now time.Time, cfg seedConfig) error {
 				role = "lead"
 			}
 			email := fmt.Sprintf("%s.%d@helpdesk.test", strings.ToLower(strings.ReplaceAll(name, " ", ".")), i+1)
-			must(tx.Exec(`INSERT INTO users(id,email,name,role,password_hash,created_at) VALUES(?,?,?,?,?,?)`, i+1, email, name, role, agentHash, ts(now.AddDate(-1, -i%10, 0))))
+			must(tx.Exec(`INSERT INTO users(id,email,name,role,password_hash,created_at) VALUES(?,?,?,?,?,?)`, i+1, email, name, role, "", ts(now.AddDate(-1, -i%10, 0))))
 			agentIDs = append(agentIDs, int64(i+1))
 		}
 		for i, q := range queueNames {
@@ -155,7 +168,7 @@ func (s *Store) seed(now time.Time, cfg seedConfig) error {
 				name = fmt.Sprintf("%s %d", name, i) // the number keeps repeated names unique
 			}
 			domain := strings.ToLower(strings.ReplaceAll(name, " ", "-")) + ".example.test"
-			must(tx.Exec(`INSERT INTO organisations(id,name,plan,domain) VALUES(?,?,?,?)`, i+1, name, plans[rng.Intn(len(plans))], domain))
+			must(tx.Exec(`INSERT INTO organisations(id,name,plan,domain) VALUES(?,?,?,?)`, i+1, name, plans[rng.IntN(len(plans))], domain))
 		}
 		orgDomain := func(id int) string {
 			var d string
@@ -169,22 +182,22 @@ func (s *Store) seed(now time.Time, cfg seedConfig) error {
 		}
 		customers := make([]cust, 0, cfg.Customers)
 		for i := 0; i < cfg.Customers; i++ {
-			org := 1 + rng.Intn(cfg.Orgs)
+			org := 1 + rng.IntN(cfg.Orgs)
 			if domains[org] == "" {
 				domains[org] = orgDomain(org)
 			}
-			name := firstNames[rng.Intn(len(firstNames))] + " " + lastNames[rng.Intn(len(lastNames))]
+			name := firstNames[rng.IntN(len(firstNames))] + " " + lastNames[rng.IntN(len(lastNames))]
 			email := fmt.Sprintf("%s.%d@%s", strings.ToLower(strings.ReplaceAll(name, " ", ".")), i+1, domains[org])
 			lang := "en"
-			if rng.Intn(10) < 6 {
+			if rng.IntN(10) < 6 {
 				lang = "nb"
 			}
 			must(tx.Exec(`INSERT INTO customers(id,org_id,name,email,phone,language,created_at) VALUES(?,?,?,?,?,?,?)`,
-				i+1, org, name, email, fmt.Sprintf("+47 %d%07d", 4+rng.Intn(6), rng.Intn(10000000)), lang, ts(now.Add(-time.Duration(rng.Intn(500*24))*time.Hour))))
+				i+1, org, name, email, fmt.Sprintf("+47 %d%07d", 4+rng.IntN(6), rng.IntN(10000000)), lang, ts(now.Add(-time.Duration(rng.IntN(500*24))*time.Hour))))
 			customers = append(customers, cust{i + 1, name})
 		}
 		// Tickets with messages.
-		insTicket, e := tx.Prepare(`INSERT INTO tickets(id,subject,status,priority,queue_id,assignee_id,customer_id,channel,created_at,updated_at,first_response_due,resolution_due,first_responded_at,resolved_at,revision,csat,csat_comment) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+		insTicket, e := tx.Prepare(`INSERT INTO tickets(id,subject,status,priority,queue_id,assignee_id,customer_id,channel,created_at,updated_at,first_response_due,resolution_due,first_responded_at,resolved_at,version,csat,csat_comment) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 		if e != nil {
 			panic(e)
 		}
@@ -218,7 +231,7 @@ func (s *Store) seed(now time.Time, cfg seedConfig) error {
 		}
 		for n := 1; n <= cfg.Tickets; n++ {
 			r := rng.Float64()
-			created := now.Add(-time.Duration(r*r*180*24*60) * time.Minute).Add(-time.Duration(rng.Intn(50)) * time.Minute)
+			created := now.Add(-time.Duration(r*r*180*24*60) * time.Minute).Add(-time.Duration(rng.IntN(50)) * time.Minute)
 			ageDays := now.Sub(created).Hours() / 24
 			roll := rng.Float64()
 			var status string
@@ -230,15 +243,15 @@ func (s *Store) seed(now time.Time, cfg seedConfig) error {
 			default:
 				status = pick(roll, []float64{0.25, 0.65, 0.85}, []string{"new", "open", "pending", "solved"})
 			}
-			prio := priorities[rng.Intn(len(priorities))]
-			tp := topics[rng.Intn(len(topics))]
+			prio := priorities[rng.IntN(len(priorities))]
+			tp := topics[rng.IntN(len(topics))]
 			subject := tp.subject
-			prod := products[rng.Intn(len(products))]
+			prod := products[rng.IntN(len(products))]
 			if strings.Contains(subject, "%s") {
 				subject = fmt.Sprintf(subject, prod)
 			}
 			subject = strings.ToUpper(subject[:1]) + subject[1:]
-			cu := customers[rng.Intn(len(customers))]
+			cu := customers[rng.IntN(len(customers))]
 			pol := policy[prio]
 			frDue := created.Add(minutes(float64(pol[0])))
 			rDue := created.Add(minutes(float64(pol[1])))
@@ -258,8 +271,8 @@ func (s *Store) seed(now time.Time, cfg seedConfig) error {
 				resolved = &t
 			}
 			var assignee any
-			if status != "new" || rng.Intn(10) < 3 {
-				assignee = agentIDs[rng.Intn(len(agentIDs))]
+			if status != "new" || rng.IntN(10) < 3 {
+				assignee = agentIDs[rng.IntN(len(agentIDs))]
 			}
 			// Messages: customer first, then agent and customer turns, internal notes between.
 			type msg struct {
@@ -279,11 +292,11 @@ func (s *Store) seed(now time.Time, cfg seedConfig) error {
 			if firstResp != nil {
 				ag := assignee
 				if ag == nil {
-					ag = agentIDs[rng.Intn(len(agentIDs))]
+					ag = agentIDs[rng.IntN(len(agentIDs))]
 				}
 				agID := ag.(int64)
-				msgs = append(msgs, msg{"agent", agID, staffName(agID), 0, agentReplies[rng.Intn(len(agentReplies))], *firstResp})
-				extra := rng.Intn(5)
+				msgs = append(msgs, msg{"agent", agID, staffName(agID), 0, agentReplies[rng.IntN(len(agentReplies))], *firstResp})
+				extra := rng.IntN(5)
 				span := end.Sub(*firstResp)
 				if span < 0 {
 					span = 0
@@ -292,11 +305,11 @@ func (s *Store) seed(now time.Time, cfg seedConfig) error {
 					at := firstResp.Add(span * time.Duration(i) / time.Duration(extra+1))
 					switch {
 					case i%3 == 0:
-						msgs = append(msgs, msg{"agent", agID, staffName(agID), 1, internalNotes[rng.Intn(len(internalNotes))], at})
+						msgs = append(msgs, msg{"agent", agID, staffName(agID), 1, internalNotes[rng.IntN(len(internalNotes))], at})
 					case i%2 == 1:
-						msgs = append(msgs, msg{"customer", cu.id, cu.name, 0, customerFollowups[rng.Intn(len(customerFollowups))], at})
+						msgs = append(msgs, msg{"customer", cu.id, cu.name, 0, customerFollowups[rng.IntN(len(customerFollowups))], at})
 					default:
-						msgs = append(msgs, msg{"agent", agID, staffName(agID), 0, agentReplies[rng.Intn(len(agentReplies))], at})
+						msgs = append(msgs, msg{"agent", agID, staffName(agID), 0, agentReplies[rng.IntN(len(agentReplies))], at})
 					}
 				}
 			}
@@ -306,11 +319,11 @@ func (s *Store) seed(now time.Time, cfg seedConfig) error {
 			}
 			var csat any
 			comment := ""
-			if resolved != nil && rng.Intn(100) < 45 {
+			if resolved != nil && rng.IntN(100) < 45 {
 				csat = 1 + int(pickScore(rng.Float64()))
 				if csat.(int) <= 2 {
 					comment = "Took too long."
-				} else if csat.(int) == 5 && rng.Intn(3) == 0 {
+				} else if csat.(int) == 5 && rng.IntN(3) == 0 {
 					comment = "Great help, thanks."
 				}
 			}
@@ -320,7 +333,7 @@ func (s *Store) seed(now time.Time, cfg seedConfig) error {
 				}
 				return ts(*t)
 			}
-			must(insTicket.Exec(n, subject, status, prio, tp.queue+1, assignee, cu.id, channels[rng.Intn(len(channels))],
+			must(insTicket.Exec(n, subject, status, prio, tp.queue+1, assignee, cu.id, channels[rng.IntN(len(channels))],
 				ts(created), ts(updated), ts(frDue), ts(rDue), opt(firstResp), opt(resolved), 1+len(msgs)/3, csat, comment))
 			for _, m := range msgs {
 				must(insMsg.Exec(n, m.kind, m.author, m.name, m.internal, m.body, ts(m.at)))
@@ -328,7 +341,7 @@ func (s *Store) seed(now time.Time, cfg seedConfig) error {
 			for _, g := range tp.tags {
 				must(insTag.Exec(n, g+1))
 			}
-			if rng.Intn(25) == 0 {
+			if rng.IntN(25) == 0 {
 				must(insTag.Exec(n, 3)) // vip
 			}
 		}
@@ -366,11 +379,11 @@ func (s *Store) seed(now time.Time, cfg seedConfig) error {
 		}
 		// A little history so the audit screen has content on first start.
 		for i := 0; i < 240; i++ {
-			actor := agentIDs[rng.Intn(len(agentIDs))]
-			tid := 1 + rng.Intn(cfg.Tickets)
-			at := now.Add(-time.Duration(rng.Intn(14*24*60)) * time.Minute)
-			must(tx.Exec(`INSERT INTO audit(at,actor_id,actor_name,action,entity,entity_id,detail) VALUES(?,?,?,?,?,?,?)`,
-				ts(at), actor, staffName(actor), "ticket.update", "ticket", tid, "seeded history"))
+			actor := agentIDs[rng.IntN(len(agentIDs))]
+			tid := 1 + rng.IntN(cfg.Tickets)
+			at := now.Add(-time.Duration(rng.IntN(14*24*60)) * time.Minute)
+			must(tx.Exec(`INSERT INTO audit_log(at,user_id,user_name,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?,?)`,
+				ts(at), actor, staffName(actor), "ticket.update", "ticket", tid, "Ticket updated"))
 		}
 	}()
 	if seedErr != nil {

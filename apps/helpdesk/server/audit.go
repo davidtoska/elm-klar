@@ -2,86 +2,106 @@ package main
 
 import (
 	"database/sql"
-	"strconv"
-	"strings"
+	"encoding/json"
 )
 
-// audit records a write. Every handler that changes data calls it in the same transaction.
-func (c *Ctx) audit(action, entity string, id int64, detail string) error {
+// audit records a change in the transaction of the write (COMMON 1.9). summary is a short
+// English sentence the client shows when it has no text for the action code; detail is
+// JSON, for an edit {"changes":[{"field","from","to"}]}, or empty.
+func (c *Ctx) audit(action, entity string, id int64, summary, detail string) error {
 	var actor sql.NullInt64
-	name := "system"
+	name := "System"
 	if c.user != nil {
 		actor, name = sql.NullInt64{Int64: c.user.ID, Valid: true}, c.user.Name
+	} else if action == "auth.failed" {
+		name = "anonymous"
 	}
-	_, err := c.db.Exec(`INSERT INTO audit(at,actor_id,actor_name,action,entity,entity_id,detail) VALUES(?,?,?,?,?,?,?)`,
-		c.now.Format(timeLayout), actor, name, action, entity, id, detail)
+	c.audited = true
+	_, err := c.db.Exec(`INSERT INTO audit_log(at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?)`,
+		stamp(c.now), actor, name, action, entity, id, summary, detail, c.key)
 	return err
+}
+
+type change struct {
+	Field string `json:"field"`
+	From  string `json:"from"`
+	To    string `json:"to"`
+}
+
+// changesDetail is the detail JSON of an edit.
+func changesDetail(changes []change) string {
+	raw, _ := json.Marshal(map[string]any{"changes": changes})
+	return string(raw)
 }
 
 type AuditEntry struct {
 	ID       int64  `json:"id"`
-	At       string `json:"at"`
-	ActorID  *int64 `json:"actorId"`
-	Actor    string `json:"actor"`
+	At       moment `json:"at"`
+	UserID   *int64 `json:"userId"`
+	User     string `json:"user"`
 	Action   string `json:"action"`
 	Entity   string `json:"entity"`
 	EntityID int64  `json:"entityId"`
+	Summary  string `json:"summary"`
 	Detail   string `json:"detail"`
 }
 
-var auditSorts = map[string]string{"id": "a.id", "at": "a.at", "actor": "a.actor_name COLLATE NOCASE", "action": "a.action", "entity": "a.entity"}
+var auditSorts = map[string]string{"id": "a.id", "at": "a.at", "user": "a.user_name COLLATE NOCASE", "action": "a.action", "entity": "a.entity"}
 
 func listAudit(c *Ctx) (any, error) {
-	var where []string
-	var args []any
-	if v := c.query("q"); v != "" {
-		where = append(where, `(a.detail LIKE ? ESCAPE '\' OR a.actor_name LIKE ? ESCAPE '\' OR a.action LIKE ? ESCAPE '\')`)
-		args = append(args, likePattern(v), likePattern(v), likePattern(v))
+	l := &listSpec{
+		columns:     `a.id,a.at,a.user_id,a.user_name,a.action,a.entity,a.entity_id,a.summary,a.detail`,
+		from:        ` FROM audit_log a`,
+		sorts:       auditSorts,
+		defaultSort: "at", defaultDir: "desc",
 	}
+	if err := c.parseList(l); err != nil {
+		return nil, err
+	}
+	l.like(c.query("q"), "a.summary", "a.user_name", "a.action")
 	if v := c.query("entity"); v != "" {
-		where = append(where, "a.entity=?")
-		args = append(args, v)
+		l.and("a.entity=?", v)
 	}
 	if v := c.query("action"); v != "" {
-		where = append(where, "a.action=?")
-		args = append(args, v)
+		l.in("a.action", csv(v))
 	}
-	if v := c.query("actor"); v != "" {
-		n, err := strconv.ParseInt(v, 10, 64)
+	if v := c.query("user"); v != "" {
+		n, err := parseID(v)
 		if err != nil {
-			return nil, oneInvalid("actor", "Actor must be a user id.")
+			return nil, oneInvalid("user", c.say("User must be a user id.", "Bruker må være en bruker-id."))
 		}
-		where = append(where, "a.actor_id=?")
-		args = append(args, n)
+		l.and("a.user_id=?", n)
 	}
-	page, size, order, err := c.paging(auditSorts, "at", "desc")
-	if err != nil {
+	if err := c.dateRange(l, "a.at"); err != nil {
 		return nil, err
 	}
-	clause := ""
-	if len(where) > 0 {
-		clause = " WHERE " + strings.Join(where, " AND ")
-	}
-	var total int
-	if err = c.db.QueryRow(`SELECT COUNT(*) FROM audit a`+clause, args...).Scan(&total); err != nil {
-		return nil, err
-	}
-	rows, err := c.db.Query(`SELECT a.id,a.at,a.actor_id,a.actor_name,a.action,a.entity,a.entity_id,a.detail FROM audit a`+clause+order+" LIMIT ? OFFSET ?", append(args, size, (page-1)*size)...)
+	return c.paged(l, func(rows *sql.Rows) (any, error) {
+		var e AuditEntry
+		var actor sql.NullInt64
+		if err := rows.Scan(&e.ID, &e.At, &actor, &e.User, &e.Action, &e.Entity, &e.EntityID, &e.Summary, &e.Detail); err != nil {
+			return nil, err
+		}
+		if actor.Valid {
+			e.UserID = &actor.Int64
+		}
+		return e, nil
+	})
+}
+
+// trailOf is the trail of one record, newest first, at most 100 rows.
+func trailOf(db DB, entity string, id int64) ([]HistoryEntry, error) {
+	rows, err := db.Query(`SELECT at,user_name,action,summary,detail FROM audit_log WHERE entity=? AND entity_id=? ORDER BY id DESC LIMIT 100`, entity, id)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []AuditEntry{}
+	out := []HistoryEntry{}
 	for rows.Next() {
-		var e AuditEntry
-		var actor sql.NullInt64
-		if err = rows.Scan(&e.ID, &e.At, &actor, &e.Actor, &e.Action, &e.Entity, &e.EntityID, &e.Detail); err != nil {
+		var h HistoryEntry
+		if err = rows.Scan(&h.At, &h.User, &h.Action, &h.Summary, &h.Detail); err != nil {
 			return nil, err
 		}
-		if actor.Valid {
-			e.ActorID = &actor.Int64
-		}
-		items = append(items, e)
+		out = append(out, h)
 	}
-	return Page[AuditEntry]{Items: items, Total: total, Page: page, Size: size}, rows.Err()
+	return out, rows.Err()
 }

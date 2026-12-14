@@ -95,7 +95,7 @@ fetch scope =
             , Builder.string "status" "new,open,pending"
             , Builder.string "sort" "due"
             , Builder.string "dir" "asc"
-            , Builder.int "size" 100
+            , Builder.int "pageSize" 100
             ]
         )
         (D.field "items" (D.list Api.ticket))
@@ -260,7 +260,7 @@ write seed state ticket change =
                     , ( "queueId", E.int ticket.queueId )
                     , ( "assigneeId", Maybe.map E.int change.assignee |> Maybe.withDefault E.null )
                     , ( "tags", E.list (.id >> E.int) ticket.tags )
-                    , ( "revision", E.int ticket.revision )
+                    , ( "version", E.int ticket.version )
                     ]
         in
         ( { state | busy = True, writes = state.writes + 1, notice = Nothing }

@@ -8,7 +8,7 @@ import (
 func TestSettingsViewsAndSearch(t *testing.T) {
 	e := newEnv(t)
 	c := e.agent()
-	if status, body := c.write("PUT", "/api/me", map[string]any{"name": "A", "language": "xx", "theme": "pink"}); status != 422 || len(fieldsOf(t, body)) != 3 {
+	if status, body := c.write("PUT", "/api/preferences", map[string]any{"locale": "xx", "mode": "pink", "density": "tiny"}); status != 422 || len(fieldsOf(t, body)) != 3 {
 		t.Fatalf("settings validation: %d %s", status, body)
 	}
 	if status, body := c.write("POST", "/api/views", map[string]any{"name": "Shared try", "query": "", "shared": true}); status != 422 || fieldsOf(t, body)["shared"] == "" {
@@ -34,11 +34,11 @@ func TestSettingsViewsAndSearch(t *testing.T) {
 		t.Fatal("search found nothing")
 	}
 	var customers Page[Customer]
-	if c.get("/api/customers?sort=tickets&dir=desc&size=5", &customers) != 200 || len(customers.Items) != 5 || customers.Items[0].Tickets < customers.Items[4].Tickets {
+	if c.get("/api/customers?sort=tickets&dir=desc&pageSize=5", &customers) != 200 || len(customers.Items) != 5 || customers.Items[0].Tickets < customers.Items[4].Tickets {
 		t.Fatalf("customers: %+v", customers)
 	}
 	var orgs Page[Organisation]
-	if c.get("/api/organisations?size=5", &orgs) != 200 || orgs.Total != testSeed.Orgs {
+	if c.get("/api/organisations?pageSize=5", &orgs) != 200 || orgs.Total != smallSeed.Orgs {
 		t.Fatalf("organisations: %+v", orgs.Total)
 	}
 }

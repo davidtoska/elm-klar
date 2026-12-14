@@ -7,20 +7,20 @@ import (
 // slaState derives the SLA label from the stored timestamps. Pending tickets keep
 // their clock running (documented in SPEC.md).
 func slaState(t Ticket, now time.Time) string {
-	n := now.Format(timeLayout)
+	n := stamp(now)
 	if !activeStatuses[t.Status] {
-		missed := (t.FirstRespondedAt == nil || *t.FirstRespondedAt > t.FirstResponseDue) || (t.ResolvedAt != nil && *t.ResolvedAt > t.ResolutionDue)
+		missed := (t.FirstRespondedAt == nil || string(*t.FirstRespondedAt) > string(t.FirstResponseDueAt)) || (t.ResolvedAt != nil && string(*t.ResolvedAt) > string(t.ResolutionDueAt))
 		if missed {
 			return "missed"
 		}
 		return "met"
 	}
-	if (t.FirstRespondedAt == nil && t.FirstResponseDue < n) || t.ResolutionDue < n {
+	if (t.FirstRespondedAt == nil && string(t.FirstResponseDueAt) < n) || string(t.ResolutionDueAt) < n {
 		return "breached"
 	}
-	soon := now.Add(time.Hour).Format(timeLayout)
-	late := now.Add(2 * time.Hour).Format(timeLayout)
-	if (t.FirstRespondedAt == nil && t.FirstResponseDue < soon) || t.ResolutionDue < late {
+	soon := stamp(now.Add(time.Hour))
+	late := stamp(now.Add(2 * time.Hour))
+	if (t.FirstRespondedAt == nil && string(t.FirstResponseDueAt) < soon) || string(t.ResolutionDueAt) < late {
 		return "atRisk"
 	}
 	return "ok"
@@ -71,21 +71,21 @@ func savePolicies(c *Ctx) (any, error) {
 	for _, p := range in.Items {
 		key := p.Priority
 		if !contains(allPriorities, p.Priority) || seen[key] {
-			f["items"] = "Send each of low, normal, high and urgent once."
+			f["items"] = c.say("Send each of low, normal, high and urgent once.", "Send hver av low, normal, high og urgent én gang.")
 			continue
 		}
 		seen[key] = true
 		if p.FirstResponseMinutes < 1 || p.FirstResponseMinutes > 43200 {
-			f[key+".firstResponseMinutes"] = "Between 1 and 43 200 minutes."
+			f[key+".firstResponseMinutes"] = c.say("Between 1 and 43 200 minutes.", "Mellom 1 og 43 200 minutter.")
 		}
 		if p.ResolutionMinutes < 1 || p.ResolutionMinutes > 129600 {
-			f[key+".resolutionMinutes"] = "Between 1 and 129 600 minutes."
+			f[key+".resolutionMinutes"] = c.say("Between 1 and 129 600 minutes.", "Mellom 1 og 129 600 minutter.")
 		} else if p.ResolutionMinutes <= p.FirstResponseMinutes {
-			f[key+".resolutionMinutes"] = "Resolution must be later than the first response."
+			f[key+".resolutionMinutes"] = c.say("Resolution must be later than the first response.", "Løsning må komme etter første svar.")
 		}
 	}
 	if len(seen) != len(allPriorities) {
-		f["items"] = "Send each of low, normal, high and urgent once."
+		f["items"] = c.say("Send each of low, normal, high and urgent once.", "Send hver av low, normal, high og urgent én gang.")
 	}
 	if len(f) > 0 {
 		return nil, invalid(f)
@@ -95,7 +95,7 @@ func savePolicies(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	if err := c.audit("sla.update", "sla", 0, "policies replaced"); err != nil {
+	if err := c.audit("sla.update", "sla", 0, "policies replaced", ""); err != nil {
 		return nil, err
 	}
 	return listPolicies(c)

@@ -21,6 +21,7 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Theme as Theme
 import Listing
+import Time
 
 
 type Out
@@ -30,7 +31,7 @@ type Out
 
 type alias Entry =
     { id : Int
-    , at : String
+    , at : Time.Posix
     , actor : String
     , action : String
     , entity : String
@@ -58,12 +59,12 @@ entry : Decoder Entry
 entry =
     D.map7 Entry
         (D.field "id" D.int)
-        (D.field "at" D.string)
-        (D.field "actor" D.string)
+        (D.field "at" Api.moment)
+        (D.field "user" D.string)
         (D.field "action" D.string)
         (D.field "entity" D.string)
         (D.field "entityId" D.int)
-        (D.field "detail" D.string)
+        (D.field "summary" D.string)
 
 
 open : State -> ( State, Cmd Msg, Out )

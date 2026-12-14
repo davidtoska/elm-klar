@@ -35,8 +35,8 @@ func applyMacro(c *Ctx) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		created, _ := time.Parse(timeLayout, t.CreatedAt)
-		if _, err = c.db.Exec(`UPDATE tickets SET priority=?,first_response_due=?,resolution_due=? WHERE id=?`, m.SetPriority, created.Add(first).Format(timeLayout), created.Add(resolve).Format(timeLayout), id); err != nil {
+		created, _ := time.Parse(timeLayout, string(t.CreatedAt))
+		if _, err = c.db.Exec(`UPDATE tickets SET priority=?,first_response_due=?,resolution_due=? WHERE id=?`, m.SetPriority, stamp(created.Add(first)), stamp(created.Add(resolve)), id); err != nil {
 			return nil, err
 		}
 	}
@@ -50,7 +50,7 @@ func applyMacro(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	if err = c.audit("ticket.macro", "ticket", id, m.Name); err != nil {
+	if err = c.audit("ticket.macro", "ticket", id, m.Name, ""); err != nil {
 		return nil, err
 	}
 	return getDetail(c, id)
@@ -65,7 +65,7 @@ type Macro struct {
 	AddTagID    *int64 `json:"addTagId"`
 	AssignToMe  bool   `json:"assignToMe"`
 	Internal    bool   `json:"internal"`
-	UpdatedAt   string `json:"updatedAt"`
+	UpdatedAt   moment `json:"updatedAt"`
 }
 
 const macroColumns = `SELECT id,name,body,set_status,set_priority,add_tag_id,assign_to_me,internal,updated_at FROM macros `
@@ -85,7 +85,7 @@ func scanMacro(row scanner) (Macro, error) {
 func getMacro(db DB, id int64) (Macro, error) {
 	m, err := scanMacro(db.QueryRow(macroColumns+`WHERE id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return m, fail(404, "notFound", "That macro does not exist.")
+		return m, fail(404, "notFound", "That macro does not exist.", "Makroen finnes ikke.")
 	}
 	return m, err
 }
@@ -111,21 +111,21 @@ func (c *Ctx) validateMacro(m *Macro, id int64) error {
 	f := map[string]string{}
 	m.Name = strings.TrimSpace(m.Name)
 	if n := length(m.Name); n < 2 || n > 60 {
-		f["name"] = "The name must be 2 to 60 characters."
+		f["name"] = c.say("The name must be 2 to 60 characters.", "Navnet må være 2 til 60 tegn.")
 	} else if exists(c.db, `SELECT COUNT(*) FROM macros WHERE name=? AND id<>?`, m.Name, id) {
-		f["name"] = "Another macro has this name."
+		f["name"] = c.say("Another macro has this name.", "En annen makro har dette navnet.")
 	}
 	if n := length(m.Body); n < 1 || n > 5000 {
-		f["body"] = "The reply must be 1 to 5 000 characters."
+		f["body"] = c.say("The reply must be 1 to 5 000 characters.", "Svaret må være 1 til 5 000 tegn.")
 	}
 	if m.SetStatus != "" && !contains(allStatuses, m.SetStatus) {
-		f["setStatus"] = "Choose a status or leave it empty."
+		f["setStatus"] = c.say("Choose a status or leave it empty.", "Velg en status eller la feltet stå tomt.")
 	}
 	if m.SetPriority != "" && !contains(allPriorities, m.SetPriority) {
-		f["setPriority"] = "Choose a priority or leave it empty."
+		f["setPriority"] = c.say("Choose a priority or leave it empty.", "Velg en prioritet eller la feltet stå tomt.")
 	}
 	if m.AddTagID != nil && !exists(c.db, `SELECT COUNT(*) FROM tags WHERE id=?`, *m.AddTagID) {
-		f["addTagId"] = "Unknown tag."
+		f["addTagId"] = c.say("Unknown tag.", "Ukjent merke.")
 	}
 	if len(f) > 0 {
 		return invalid(f)
@@ -152,7 +152,7 @@ func saveMacro(c *Ctx) (any, error) {
 	if err := c.validateMacro(&in, id); err != nil {
 		return nil, err
 	}
-	now := c.now.Format(timeLayout)
+	now := stamp(c.now)
 	if creating {
 		res, err := c.db.Exec(`INSERT INTO macros(name,body,set_status,set_priority,add_tag_id,assign_to_me,internal,updated_at) VALUES(?,?,?,?,?,?,?,?)`,
 			in.Name, in.Body, in.SetStatus, in.SetPriority, in.AddTagID, boolInt(in.AssignToMe), boolInt(in.Internal), now)
@@ -168,7 +168,7 @@ func saveMacro(c *Ctx) (any, error) {
 	if creating {
 		action = "macro.create"
 	}
-	if err := c.audit(action, "macro", id, in.Name); err != nil {
+	if err := c.audit(action, "macro", id, in.Name, ""); err != nil {
 		return nil, err
 	}
 	m, err := getMacro(c.db, id)
@@ -193,7 +193,7 @@ func deleteMacro(c *Ctx) (any, error) {
 	if _, err = c.db.Exec(`DELETE FROM macros WHERE id=?`, id); err != nil {
 		return nil, err
 	}
-	if err = c.audit("macro.delete", "macro", id, m.Name); err != nil {
+	if err = c.audit("macro.delete", "macro", id, m.Name, ""); err != nil {
 		return nil, err
 	}
 	return empty{}, nil

@@ -30,42 +30,22 @@ func scanOrg(row scanner) (Organisation, error) {
 }
 
 func listOrganisations(c *Ctx) (any, error) {
-	var where []string
-	var args []any
-	if v := c.query("q"); v != "" {
-		where = append(where, `(o.name LIKE ? ESCAPE '\' OR o.domain LIKE ? ESCAPE '\')`)
-		args = append(args, likePattern(v), likePattern(v))
+	l := &listSpec{
+		columns:     strings.TrimPrefix(strings.TrimSuffix(strings.TrimSpace(orgColumns), "FROM organisations o"), "SELECT "),
+		from:        " FROM organisations o",
+		sorts:       orgSorts,
+		defaultSort: "name", defaultDir: "asc",
 	}
-	if v := c.query("plan"); v != "" {
-		where = append(where, "o.plan=?")
-		args = append(args, v)
+	if err := c.parseList(l); err != nil {
+		return nil, err
 	}
-	page, size, order, err := c.paging(orgSorts, "name", "asc")
+	plans, err := c.oneOf("plan", []string{"free", "team", "business", "enterprise"})
 	if err != nil {
 		return nil, err
 	}
-	clause := ""
-	if len(where) > 0 {
-		clause = " WHERE " + strings.Join(where, " AND ")
-	}
-	var total int
-	if err = c.db.QueryRow(`SELECT COUNT(*) FROM organisations o`+clause, args...).Scan(&total); err != nil {
-		return nil, err
-	}
-	rows, err := c.db.Query(orgColumns+clause+order+" LIMIT ? OFFSET ?", append(args, size, (page-1)*size)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Organisation{}
-	for rows.Next() {
-		o, err := scanOrg(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, o)
-	}
-	return Page[Organisation]{Items: items, Total: total, Page: page, Size: size}, rows.Err()
+	l.like(c.query("q"), "o.name", "o.domain")
+	l.in("o.plan", plans)
+	return c.paged(l, func(rows *sql.Rows) (any, error) { return scanOrg(rows) })
 }
 
 func showOrganisation(c *Ctx) (any, error) {
@@ -75,7 +55,7 @@ func showOrganisation(c *Ctx) (any, error) {
 	}
 	o, err := scanOrg(c.db.QueryRow(orgColumns+`WHERE o.id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, fail(404, "notFound", "That organisation does not exist.")
+		return nil, fail(404, "notFound", "That organisation does not exist.", "Organisasjonen finnes ikke.")
 	}
 	return o, err
 }

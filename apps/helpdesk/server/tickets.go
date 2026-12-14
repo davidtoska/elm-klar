@@ -16,29 +16,29 @@ type TagRef struct {
 }
 
 type Ticket struct {
-	ID               int64    `json:"id"`
-	Subject          string   `json:"subject"`
-	Status           string   `json:"status"`
-	Priority         string   `json:"priority"`
-	QueueID          int64    `json:"queueId"`
-	Queue            string   `json:"queue"`
-	AssigneeID       *int64   `json:"assigneeId"`
-	Assignee         *string  `json:"assignee"`
-	CustomerID       int64    `json:"customerId"`
-	Customer         string   `json:"customer"`
-	OrgID            int64    `json:"orgId"`
-	Org              string   `json:"org"`
-	Channel          string   `json:"channel"`
-	Tags             []TagRef `json:"tags"`
-	CreatedAt        string   `json:"createdAt"`
-	UpdatedAt        string   `json:"updatedAt"`
-	FirstResponseDue string   `json:"firstResponseDue"`
-	ResolutionDue    string   `json:"resolutionDue"`
-	FirstRespondedAt *string  `json:"firstRespondedAt"`
-	ResolvedAt       *string  `json:"resolvedAt"`
-	Revision         int      `json:"revision"`
-	Csat             *int     `json:"csat"`
-	CsatComment      string   `json:"csatComment"`
+	ID                 int64    `json:"id"`
+	Subject            string   `json:"subject"`
+	Status             string   `json:"status"`
+	Priority           string   `json:"priority"`
+	QueueID            int64    `json:"queueId"`
+	Queue              string   `json:"queue"`
+	AssigneeID         *int64   `json:"assigneeId"`
+	Assignee           *string  `json:"assignee"`
+	CustomerID         int64    `json:"customerId"`
+	Customer           string   `json:"customer"`
+	OrgID              int64    `json:"orgId"`
+	Org                string   `json:"org"`
+	Channel            string   `json:"channel"`
+	Tags               []TagRef `json:"tags"`
+	CreatedAt          moment   `json:"createdAt"`
+	UpdatedAt          moment   `json:"updatedAt"`
+	FirstResponseDueAt moment   `json:"firstResponseDueAt"`
+	ResolutionDueAt    moment   `json:"resolutionDueAt"`
+	FirstRespondedAt   *moment  `json:"firstRespondedAt"`
+	ResolvedAt         *moment  `json:"resolvedAt"`
+	Version            int      `json:"version"`
+	Csat               *int     `json:"csat"`
+	CsatComment        string   `json:"csatComment"`
 	// Sla is "ok", "atRisk", "breached" while the ticket is active and
 	// "met" or "missed" once it is solved.
 	Sla string `json:"sla"`
@@ -52,21 +52,14 @@ type Message struct {
 	AuthorName string `json:"authorName"`
 	Internal   bool   `json:"internal"`
 	Body       string `json:"body"`
-	CreatedAt  string `json:"createdAt"`
-}
-
-type Page[T any] struct {
-	Items []T `json:"items"`
-	Total int `json:"total"`
-	Page  int `json:"page"`
-	Size  int `json:"size"`
+	CreatedAt  moment `json:"createdAt"`
 }
 
 const ticketFrom = ` FROM tickets t JOIN customers cu ON cu.id=t.customer_id JOIN organisations o ON o.id=cu.org_id
  JOIN queues qu ON qu.id=t.queue_id LEFT JOIN users u ON u.id=t.assignee_id `
 
 const ticketColumns = `SELECT t.id,t.subject,t.status,t.priority,t.queue_id,qu.name,t.assignee_id,u.name,t.customer_id,cu.name,cu.org_id,o.name,t.channel,
- t.created_at,t.updated_at,t.first_response_due,t.resolution_due,t.first_responded_at,t.resolved_at,t.revision,t.csat,t.csat_comment`
+ t.created_at,t.updated_at,t.first_response_due,t.resolution_due,t.first_responded_at,t.resolved_at,t.version,t.csat,t.csat_comment`
 
 var activeStatuses = map[string]bool{"new": true, "open": true, "pending": true}
 var allStatuses = []string{"new", "open", "pending", "solved", "closed"}
@@ -89,7 +82,7 @@ func scanTicket(row scanner) (Ticket, error) {
 	var assigneeID, csat sql.NullInt64
 	var assignee, first, resolved sql.NullString
 	err := row.Scan(&t.ID, &t.Subject, &t.Status, &t.Priority, &t.QueueID, &t.Queue, &assigneeID, &assignee, &t.CustomerID, &t.Customer, &t.OrgID, &t.Org,
-		&t.Channel, &t.CreatedAt, &t.UpdatedAt, &t.FirstResponseDue, &t.ResolutionDue, &first, &resolved, &t.Revision, &csat, &t.CsatComment)
+		&t.Channel, &t.CreatedAt, &t.UpdatedAt, &t.FirstResponseDueAt, &t.ResolutionDueAt, &first, &resolved, &t.Version, &csat, &t.CsatComment)
 	if err != nil {
 		return t, err
 	}
@@ -97,10 +90,12 @@ func scanTicket(row scanner) (Ticket, error) {
 		t.AssigneeID, t.Assignee = &assigneeID.Int64, &assignee.String
 	}
 	if first.Valid {
-		t.FirstRespondedAt = &first.String
+		fm := moment(first.String)
+		t.FirstRespondedAt = &fm
 	}
 	if resolved.Valid {
-		t.ResolvedAt = &resolved.String
+		rm := moment(resolved.String)
+		t.ResolvedAt = &rm
 	}
 	if csat.Valid {
 		v := int(csat.Int64)
@@ -139,7 +134,7 @@ func loadTags(db DB, tickets []Ticket) error {
 func getTicket(db DB, id int64, now time.Time) (Ticket, error) {
 	t, err := scanTicket(db.QueryRow(ticketColumns+ticketFrom+`WHERE t.id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return t, fail(404, "notFound", "That ticket does not exist.")
+		return t, fail(404, "notFound", "That ticket does not exist.", "Saken finnes ikke.")
 	}
 	if err != nil {
 		return t, err
@@ -153,41 +148,34 @@ func getTicket(db DB, id int64, now time.Time) (Ticket, error) {
 }
 
 func listTickets(c *Ctx) (any, error) {
-	where, args, err := c.ticketFilter()
+	l := &listSpec{
+		columns:     strings.TrimPrefix(ticketColumns, "SELECT "),
+		from:        ticketFrom,
+		sorts:       ticketSorts,
+		defaultSort: "created", defaultDir: "desc",
+	}
+	if err := c.parseList(l); err != nil {
+		return nil, err
+	}
+	if err := c.ticketFilter(l); err != nil {
+		return nil, err
+	}
+	page, err := c.paged(l, func(rows *sql.Rows) (any, error) { return scanTicket(rows) })
 	if err != nil {
 		return nil, err
 	}
-	page, size, order, err := c.paging(ticketSorts, "created", "desc")
-	if err != nil {
-		return nil, err
-	}
-	var total int
-	if err = c.db.QueryRow(`SELECT COUNT(*)`+ticketFrom+where, args...).Scan(&total); err != nil {
-		return nil, err
-	}
-	rows, err := c.db.Query(ticketColumns+ticketFrom+where+order+" LIMIT ? OFFSET ?", append(args, size, (page-1)*size)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Ticket{}
-	for rows.Next() {
-		t, err := scanTicket(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, t)
-	}
-	if err = rows.Err(); err != nil {
-		return nil, err
+	items := make([]Ticket, len(page.Items))
+	for i, it := range page.Items {
+		items[i] = it.(Ticket)
 	}
 	if err = loadTags(c.db, items); err != nil {
 		return nil, err
 	}
 	for i := range items {
 		items[i].Sla = slaState(items[i], c.now)
+		page.Items[i] = items[i]
 	}
-	return Page[Ticket]{Items: items, Total: total, Page: page, Size: size}, nil
+	return page, nil
 }
 
 // ---- detail ----
@@ -196,14 +184,15 @@ type Brief struct {
 	ID        int64  `json:"id"`
 	Subject   string `json:"subject"`
 	Status    string `json:"status"`
-	CreatedAt string `json:"createdAt"`
+	CreatedAt moment `json:"createdAt"`
 }
 
 type HistoryEntry struct {
-	At     string `json:"at"`
-	Actor  string `json:"actor"`
-	Action string `json:"action"`
-	Detail string `json:"detail"`
+	At      moment `json:"at"`
+	User    string `json:"user"`
+	Action  string `json:"action"`
+	Summary string `json:"summary"`
+	Detail  string `json:"detail"`
 }
 
 type Detail struct {
@@ -258,20 +247,8 @@ func getDetail(c *Ctx, id int64) (Detail, error) {
 		d.Related = append(d.Related, b)
 	}
 	rel.Close()
-	d.History = []HistoryEntry{}
-	his, err := c.db.Query(`SELECT at,actor_name,action,detail FROM audit WHERE entity='ticket' AND entity_id=? ORDER BY id DESC LIMIT 30`, id)
-	if err != nil {
-		return d, err
-	}
-	defer his.Close()
-	for his.Next() {
-		var h HistoryEntry
-		if err = his.Scan(&h.At, &h.Actor, &h.Action, &h.Detail); err != nil {
-			return d, err
-		}
-		d.History = append(d.History, h)
-	}
-	return d, his.Err()
+	d.History, err = trailOf(c.db, "ticket", id)
+	return d, err
 }
 
 func showTicket(c *Ctx) (any, error) {
@@ -294,7 +271,7 @@ type ticketInput struct {
 	CustomerID int64   `json:"customerId"`
 	AssigneeID *int64  `json:"assigneeId"`
 	Tags       []int64 `json:"tags"`
-	Revision   int     `json:"revision"`
+	Version    int     `json:"version"`
 }
 
 func exists(db DB, query string, args ...any) bool {
@@ -308,33 +285,33 @@ func (c *Ctx) validateTicket(in *ticketInput, creating bool) error {
 	f := map[string]string{}
 	in.Subject = strings.TrimSpace(in.Subject)
 	if n := length(in.Subject); n < 3 || n > 160 {
-		f["subject"] = "The subject must be 3 to 160 characters."
+		f["subject"] = c.say("The subject must be 3 to 160 characters.", "Emnet må være 3 til 160 tegn.")
 	}
 	if !contains(allPriorities, in.Priority) {
-		f["priority"] = "Choose low, normal, high or urgent."
+		f["priority"] = c.say("Choose low, normal, high or urgent.", "Velg low, normal, high eller urgent.")
 	}
 	if !exists(c.db, `SELECT COUNT(*) FROM queues WHERE id=?`, in.QueueID) {
-		f["queueId"] = "Choose a queue."
+		f["queueId"] = c.say("Choose a queue.", "Velg en kø.")
 	}
 	if creating {
 		if n := length(in.Body); n < 1 || n > 20000 {
-			f["body"] = "Describe the problem in 1 to 20 000 characters."
+			f["body"] = c.say("Describe the problem in 1 to 20 000 characters.", "Beskriv problemet med 1 til 20 000 tegn.")
 		}
 		if !exists(c.db, `SELECT COUNT(*) FROM customers WHERE id=?`, in.CustomerID) {
-			f["customerId"] = "Choose a customer."
+			f["customerId"] = c.say("Choose a customer.", "Velg en kunde.")
 		}
 		if !contains(allChannels, in.Channel) {
-			f["channel"] = "Choose email, web, chat or phone."
+			f["channel"] = c.say("Choose email, web, chat or phone.", "Velg email, web, chat eller phone.")
 		}
 	} else if !contains(allStatuses, in.Status) {
-		f["status"] = "Choose a status."
+		f["status"] = c.say("Choose a status.", "Velg en status.")
 	}
 	if in.AssigneeID != nil && !exists(c.db, `SELECT COUNT(*) FROM users WHERE id=? AND active=1`, *in.AssigneeID) {
-		f["assigneeId"] = "That agent does not exist or is inactive."
+		f["assigneeId"] = c.say("That agent does not exist or is inactive.", "Den agenten finnes ikke eller er deaktivert.")
 	}
 	for _, g := range in.Tags {
 		if !exists(c.db, `SELECT COUNT(*) FROM tags WHERE id=?`, g) {
-			f["tags"] = "Unknown tag."
+			f["tags"] = c.say("Unknown tag.", "Ukjent merke.")
 			break
 		}
 	}
@@ -347,7 +324,7 @@ func (c *Ctx) validateTicket(in *ticketInput, creating bool) error {
 // canAssign: lead and admin assign anyone; an agent takes an unassigned ticket,
 // keeps or releases their own, and cannot touch another agent's.
 func (c *Ctx) canAssign(current, target *int64) bool {
-	if rank(c.user.Role) >= rank("lead") {
+	if c.user.can("ticket.assignAny") {
 		return true
 	}
 	if current == nil && target == nil || current != nil && target != nil && *current == *target {
@@ -366,7 +343,7 @@ func createTicket(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if !c.canAssign(nil, in.AssigneeID) {
-		return nil, oneInvalid("assigneeId", "Agents can only assign a new ticket to themselves.")
+		return nil, oneInvalid("assigneeId", c.say("Agents can only assign a new ticket to themselves.", "Agenter kan bare tildele en ny sak til seg selv."))
 	}
 	first, resolve, err := c.policy(in.Priority)
 	if err != nil {
@@ -375,7 +352,7 @@ func createTicket(c *Ctx) (any, error) {
 	now := c.now
 	res, err := c.db.Exec(`INSERT INTO tickets(subject,status,priority,queue_id,assignee_id,customer_id,channel,created_at,updated_at,first_response_due,resolution_due) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 		in.Subject, "new", in.Priority, in.QueueID, in.AssigneeID, in.CustomerID, in.Channel,
-		now.Format(timeLayout), now.Format(timeLayout), now.Add(first).Format(timeLayout), now.Add(resolve).Format(timeLayout))
+		stamp(now), stamp(now), stamp(now.Add(first)), stamp(now.Add(resolve)))
 	if err != nil {
 		return nil, err
 	}
@@ -385,13 +362,13 @@ func createTicket(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if _, err = c.db.Exec(`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at) VALUES(?,?,?,?,?,?,?)`,
-		id, "customer", in.CustomerID, cname, 0, strings.TrimSpace(in.Body), now.Format(timeLayout)); err != nil {
+		id, "customer", in.CustomerID, cname, 0, strings.TrimSpace(in.Body), stamp(now)); err != nil {
 		return nil, err
 	}
 	if err = setTags(c.db, id, in.Tags); err != nil {
 		return nil, err
 	}
-	if err = c.audit("ticket.create", "ticket", id, in.Subject); err != nil {
+	if err = c.audit("ticket.create", "ticket", id, in.Subject, ""); err != nil {
 		return nil, err
 	}
 	d, err := getDetail(c, id)
@@ -426,65 +403,62 @@ func updateTicket(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if cur.Revision != in.Revision {
-		return nil, &Problem{Status: 409, Code: "conflict", Message: "Someone else changed this ticket. Review the current version.", Fields: map[string]string{}, Current: cur}
+	if cur.Version != in.Version {
+		return nil, &Problem{Status: 409, Code: "conflict", Message: c.say("Someone else changed this ticket. Review the current version.", "Noen andre har endret saken. Se gjennom den nåværende versjonen."), Fields: map[string]string{}, Current: cur}
 	}
 	if err = c.validateTicket(&in, false); err != nil {
 		return nil, err
 	}
 	if !c.canAssign(cur.AssigneeID, in.AssigneeID) {
-		return nil, &Problem{Status: 403, Code: "forbidden", Message: "Only a team lead can reassign another agent's ticket.", Fields: map[string]string{"assigneeId": "Only a team lead can reassign another agent's ticket."}}
+		return nil, &Problem{Status: 403, Code: "forbidden", Message: c.say("Only a team lead can reassign another agent's ticket.", "Bare en teamleder kan gi en annen agents sak til noen andre."), Fields: map[string]string{"assigneeId": c.say("Only a team lead can reassign another agent's ticket.", "Bare en teamleder kan gi en annen agents sak til noen andre.")}}
 	}
 	if in.Status == "new" && cur.FirstRespondedAt != nil {
-		return nil, oneInvalid("status", "A ticket that has been answered cannot go back to new.")
+		return nil, oneInvalid("status", c.say("A ticket that has been answered cannot go back to new.", "En besvart sak kan ikke bli ny igjen."))
 	}
 	if cur.Status == "closed" && in.Status != "closed" && rank(c.user.Role) < rank("lead") {
-		return nil, oneInvalid("status", "Only a team lead can reopen a closed ticket.")
+		return nil, oneInvalid("status", c.say("Only a team lead can reopen a closed ticket.", "Bare en teamleder kan gjenåpne en lukket sak."))
 	}
-	frd, rd := cur.FirstResponseDue, cur.ResolutionDue
+	frd, rd := cur.FirstResponseDueAt, cur.ResolutionDueAt
 	if in.Priority != cur.Priority {
 		first, resolve, err := c.policy(in.Priority)
 		if err != nil {
 			return nil, err
 		}
-		created, _ := time.Parse(timeLayout, cur.CreatedAt)
-		frd, rd = created.Add(first).Format(timeLayout), created.Add(resolve).Format(timeLayout)
+		created, _ := time.Parse(timeLayout, string(cur.CreatedAt))
+		frd, rd = moment(stamp(created.Add(first))), moment(stamp(created.Add(resolve)))
 	}
 	var resolved any
 	switch {
 	case activeStatuses[in.Status]:
 		resolved = nil
 	case cur.ResolvedAt != nil:
-		resolved = *cur.ResolvedAt
+		resolved = string(*cur.ResolvedAt)
 	default:
-		resolved = c.now.Format(timeLayout)
+		resolved = stamp(c.now)
 	}
-	res, err := c.db.Exec(`UPDATE tickets SET subject=?,status=?,priority=?,queue_id=?,assignee_id=?,first_response_due=?,resolution_due=?,resolved_at=?,updated_at=?,revision=revision+1 WHERE id=? AND revision=?`,
-		in.Subject, in.Status, in.Priority, in.QueueID, in.AssigneeID, frd, rd, resolved, c.now.Format(timeLayout), id, in.Revision)
+	res, err := c.db.Exec(`UPDATE tickets SET subject=?,status=?,priority=?,queue_id=?,assignee_id=?,first_response_due=?,resolution_due=?,resolved_at=?,updated_at=?,version=version+1 WHERE id=? AND version=?`,
+		in.Subject, in.Status, in.Priority, in.QueueID, in.AssigneeID, frd, rd, resolved, stamp(c.now), id, in.Version)
 	if err != nil {
 		return nil, err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
-		return nil, fail(409, "conflict", "Someone else changed this ticket.")
+		return nil, fail(409, "conflict", "Someone else changed this ticket.", "Noen andre har endret saken.")
 	}
 	if err = setTags(c.db, id, in.Tags); err != nil {
 		return nil, err
 	}
-	var changes []string
+	var changes []change
 	diff := func(name, a, b string) {
 		if a != b {
-			changes = append(changes, name+" "+a+" -> "+b)
+			changes = append(changes, change{name, a, b})
 		}
 	}
 	diff("status", cur.Status, in.Status)
 	diff("priority", cur.Priority, in.Priority)
-	diff("queue", strconv.FormatInt(cur.QueueID, 10), strconv.FormatInt(in.QueueID, 10))
-	diff("assignee", idText(cur.AssigneeID), idText(in.AssigneeID))
+	diff("queueId", strconv.FormatInt(cur.QueueID, 10), strconv.FormatInt(in.QueueID, 10))
+	diff("assigneeId", idText(cur.AssigneeID), idText(in.AssigneeID))
 	diff("subject", cur.Subject, in.Subject)
-	if len(changes) == 0 {
-		changes = append(changes, "tags or no visible change")
-	}
-	if err = c.audit("ticket.update", "ticket", id, strings.Join(changes, "; ")); err != nil {
+	if err = c.audit("ticket.update", "ticket", id, "Ticket updated", changesDetail(changes)); err != nil {
 		return nil, err
 	}
 	return getDetail(c, id)

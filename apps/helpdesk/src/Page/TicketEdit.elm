@@ -186,10 +186,10 @@ load l detail state =
                 |> Form.markClean
     in
     if ticket.id /= state.ticketId || not (Form.isDirty state.form) then
-        { state | form = filled, ticketId = ticket.id, revision = ticket.revision, key = Nothing }
+        { state | form = filled, ticketId = ticket.id, revision = ticket.version, key = Nothing }
 
     else
-        { state | revision = ticket.revision }
+        { state | revision = ticket.version }
 
 
 setAssignee : Fields -> Api.Ticket -> Form.State () -> Form.State ()
@@ -245,7 +245,7 @@ update l seed msg state =
             in
             case result of
                 Ok detail ->
-                    ( { state | form = Form.markClean next, key = Nothing, revision = detail.ticket.revision }, Cmd.map FormMsg cmd, Updated detail )
+                    ( { state | form = Form.markClean next, key = Nothing, revision = detail.ticket.version }, Cmd.map FormMsg cmd, Updated detail )
 
                 Err error ->
                     ( { state | form = next }, Cmd.map FormMsg cmd, outOf error )
@@ -292,7 +292,7 @@ update l seed msg state =
             in
             case result of
                 Ok detail ->
-                    ( { state | csat = Form.markClean next, csatKey = Nothing, revision = detail.ticket.revision }, Cmd.map CsatMsg cmd, Updated detail )
+                    ( { state | csat = Form.markClean next, csatKey = Nothing, revision = detail.ticket.version }, Cmd.map CsatMsg cmd, Updated detail )
 
                 Err error ->
                     ( { state | csat = next }, Cmd.map CsatMsg cmd, outOf error )
@@ -355,7 +355,7 @@ encode revision values =
         , ( "queueId", E.int values.queue )
         , ( "assigneeId", Maybe.map E.int values.assignee |> Maybe.withDefault E.null )
         , ( "tags", E.list E.int values.tags )
-        , ( "revision", E.int revision )
+        , ( "version", E.int revision )
         ]
 
 

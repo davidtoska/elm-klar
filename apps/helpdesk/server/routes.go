@@ -1,48 +1,51 @@
 package main
 
-// routes lists the whole API. Roles: agent < lead < admin; min is the lowest role
-// that may call the route. Every write needs an Idempotency-Key (except sign-in).
+// routes lists the whole API from one table (COMMON 1.7). Every route names the
+// permission it needs; permissions.go says which roles hold it. The demo routes exist
+// only with --demo.
 func (s *Server) routes() {
-	any1, lead, admin := opts{}, opts{min: rank("lead")}, opts{min: rank("admin")}
+	s.add(route{kind: kindRead, method: "GET", pattern: "/api/health", handler: health, public: true})
+	s.add(route{kind: kindWrite, method: "POST", pattern: "/api/session", handler: signIn, public: true, noKey: true})
+	s.read("/api/session", "session.use", currentSession)
+	s.write("DELETE", "/api/session", "session.use", signOut)
+	s.write("PUT", "/api/preferences", "session.use", savePreferences)
+	if s.demo {
+		s.add(route{kind: kindRead, method: "GET", pattern: "/api/demo-users", handler: demoUserList, public: true})
+		s.add(route{kind: kindWrite, method: "POST", pattern: "/api/demo-session", permission: "session.use", handler: demoSwitch, noKey: true})
+	}
 
-	s.handle("GET /api/health", opts{public: true}, health)
-	s.handle("POST /api/session", opts{public: true, noKey: true}, signIn)
-	s.handle("GET /api/session", any1, currentSession)
-	s.handle("DELETE /api/session", opts{noKey: true}, signOut)
-	s.handle("PUT /api/me", any1, updateMe)
+	s.read("/api/tickets", "ticket.read", listTickets)
+	s.write("POST", "/api/tickets", "ticket.create", createTicket)
+	s.read("/api/tickets/{id}", "ticket.read", showTicket)
+	s.write("PUT", "/api/tickets/{id}", "ticket.update", updateTicket)
+	s.write("POST", "/api/tickets/{id}/messages", "ticket.reply", postMessage)
+	s.write("POST", "/api/tickets/{id}/macros/{macro}", "macro.use", applyMacro)
+	s.write("POST", "/api/tickets/{id}/csat", "ticket.update", rateTicket)
 
-	s.handle("GET /api/tickets", any1, listTickets)
-	s.handle("POST /api/tickets", any1, createTicket)
-	s.handle("GET /api/tickets/{id}", any1, showTicket)
-	s.handle("PUT /api/tickets/{id}", any1, updateTicket)
-	s.handle("POST /api/tickets/{id}/messages", any1, postMessage)
-	s.handle("POST /api/tickets/{id}/macros/{macro}", any1, applyMacro)
-	s.handle("POST /api/tickets/{id}/csat", any1, rateTicket)
+	s.read("/api/customers", "customer.read", listCustomers)
+	s.read("/api/customers/{id}", "customer.read", showCustomer)
+	s.read("/api/organisations", "customer.read", listOrganisations)
+	s.read("/api/organisations/{id}", "customer.read", showOrganisation)
 
-	s.handle("GET /api/customers", any1, listCustomers)
-	s.handle("GET /api/customers/{id}", any1, showCustomer)
-	s.handle("GET /api/organisations", any1, listOrganisations)
-	s.handle("GET /api/organisations/{id}", any1, showOrganisation)
+	s.read("/api/users", "ticket.read", listUsers)
+	s.write("POST", "/api/users", "user.manage", createUser)
+	s.write("PUT", "/api/users/{id}", "user.manage", updateUser)
+	s.read("/api/queues", "ticket.read", listQueues)
+	s.read("/api/tags", "ticket.read", listTags)
+	s.write("POST", "/api/tags", "tag.manage", createTag)
 
-	s.handle("GET /api/users", any1, listUsers)
-	s.handle("POST /api/users", admin, createUser)
-	s.handle("PUT /api/users/{id}", admin, updateUser)
-	s.handle("GET /api/queues", any1, listQueues)
-	s.handle("GET /api/tags", any1, listTags)
-	s.handle("POST /api/tags", lead, createTag)
+	s.read("/api/macros", "macro.read", listMacros)
+	s.write("POST", "/api/macros", "macro.write", saveMacro)
+	s.write("PUT", "/api/macros/{id}", "macro.write", saveMacro)
+	s.write("DELETE", "/api/macros/{id}", "macro.write", deleteMacro)
+	s.read("/api/sla", "ticket.read", listPolicies)
+	s.write("PUT", "/api/sla", "sla.write", savePolicies)
 
-	s.handle("GET /api/macros", any1, listMacros)
-	s.handle("POST /api/macros", lead, saveMacro)
-	s.handle("PUT /api/macros/{id}", lead, saveMacro)
-	s.handle("DELETE /api/macros/{id}", lead, deleteMacro)
-	s.handle("GET /api/sla", any1, listPolicies)
-	s.handle("PUT /api/sla", lead, savePolicies)
+	s.read("/api/views", "ticket.read", listViews)
+	s.write("POST", "/api/views", "view.save", createView)
+	s.write("DELETE", "/api/views/{id}", "view.save", deleteView)
 
-	s.handle("GET /api/views", any1, listViews)
-	s.handle("POST /api/views", any1, createView)
-	s.handle("DELETE /api/views/{id}", any1, deleteView)
-
-	s.handle("GET /api/dashboard", any1, dashboard)
-	s.handle("GET /api/audit", lead, listAudit)
-	s.handle("GET /api/search", any1, search)
+	s.read("/api/dashboard", "report.read", dashboard)
+	s.read("/api/audit", "audit.read", listAudit)
+	s.read("/api/search", "ticket.read", search)
 }

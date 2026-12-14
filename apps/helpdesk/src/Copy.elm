@@ -61,6 +61,11 @@ signInAs l role =
     p l ("Logg inn som " ++ roleName l role) ("Sign in as " ++ roleName l role)
 
 
+switchDemo : Locale -> String -> String -> String
+switchDemo l name role =
+    p l ("Bytt demobruker: " ++ name ++ " (" ++ roleName l role ++ ")") ("Switch demo user: " ++ name ++ " (" ++ roleName l role ++ ")")
+
+
 signInLead : Locale -> String
 signInLead l =
     p l "Logg inn for å jobbe med kundesaker." "Sign in to work on customer tickets."

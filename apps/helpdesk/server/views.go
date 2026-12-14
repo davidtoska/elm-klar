@@ -41,24 +41,24 @@ func createView(c *Ctx) (any, error) {
 	in.Name, in.Query = strings.TrimSpace(in.Name), strings.TrimSpace(in.Query)
 	f := map[string]string{}
 	if n := length(in.Name); n < 2 || n > 60 {
-		f["name"] = "The name must be 2 to 60 characters."
+		f["name"] = c.say("The name must be 2 to 60 characters.", "Navnet må være 2 til 60 tegn.")
 	}
 	if len(in.Query) > 500 {
-		f["query"] = "The filter is too long."
+		f["query"] = c.say("The filter is too long.", "Filteret er for langt.")
 	}
-	if in.Shared && rank(c.user.Role) < rank("lead") {
-		f["shared"] = "Only a team lead can share a view."
+	if in.Shared && !c.user.can("view.share") {
+		f["shared"] = c.say("Only a team lead can share a view.", "Bare en teamleder kan dele en visning.")
 	}
 	if len(f) > 0 {
 		return nil, invalid(f)
 	}
-	res, err := c.db.Exec(`INSERT INTO saved_views(owner_id,name,query,shared,created_at) VALUES(?,?,?,?,?)`, c.user.ID, in.Name, in.Query, boolInt(in.Shared), c.now.Format(timeLayout))
+	res, err := c.db.Exec(`INSERT INTO saved_views(owner_id,name,query,shared,created_at) VALUES(?,?,?,?,?)`, c.user.ID, in.Name, in.Query, boolInt(in.Shared), stamp(c.now))
 	if err != nil {
 		return nil, err
 	}
 	in.ID, _ = res.LastInsertId()
 	in.OwnerID = c.user.ID
-	if err = c.audit("view.create", "view", in.ID, in.Name); err != nil {
+	if err = c.audit("view.create", "view", in.ID, in.Name, ""); err != nil {
 		return nil, err
 	}
 	return created{in}, nil
@@ -73,18 +73,18 @@ func deleteView(c *Ctx) (any, error) {
 	var name string
 	err = c.db.QueryRow(`SELECT owner_id,name FROM saved_views WHERE id=?`, id).Scan(&owner, &name)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, fail(404, "notFound", "That view does not exist.")
+		return nil, fail(404, "notFound", "That view does not exist.", "Visningen finnes ikke.")
 	}
 	if err != nil {
 		return nil, err
 	}
 	if owner != c.user.ID && rank(c.user.Role) < rank("lead") {
-		return nil, fail(403, "forbidden", "Only the owner or a team lead can delete this view.")
+		return nil, fail(403, "forbidden", "Only the owner or a team lead can delete this view.", "Bare eieren eller en teamleder kan slette denne visningen.")
 	}
 	if _, err = c.db.Exec(`DELETE FROM saved_views WHERE id=?`, id); err != nil {
 		return nil, err
 	}
-	if err = c.audit("view.delete", "view", id, name); err != nil {
+	if err = c.audit("view.delete", "view", id, name, ""); err != nil {
 		return nil, err
 	}
 	return empty{}, nil

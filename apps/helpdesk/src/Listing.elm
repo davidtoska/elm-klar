@@ -53,7 +53,7 @@ url path fields filterIds extra request =
     in
     Builder.absolute [ "api", path ]
         (Builder.int "page" query.page
-            :: Builder.int "size" query.pageSize
+            :: Builder.int "pageSize" query.pageSize
             :: search
             ++ sort
             ++ List.concatMap filter filterIds

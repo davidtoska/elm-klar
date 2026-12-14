@@ -43,7 +43,7 @@ test('C1 Sign in: a wrong password stays on the form, the right one opens the da
   assert.equal(await page.evaluate('document.querySelector("#sign-in-email").value'), 'lead@helpdesk.test', 'the email is kept');
   assert.ok(await page.evaluate('!!document.querySelector("#sign-in-submit")'), 'still on the sign-in page');
 
-  await fill(page, 'Password', 'lead-demo-1');
+  await fill(page, 'Password', 'helpdesk-lead-1');
   await page.click('#sign-in-submit');
   await page.wait('document.querySelector("h1")?.textContent.includes("Dashboard")', 'the dashboard');
   assert.ok(await page.evaluate('document.body.innerText.includes("Leon Berg")'), 'the shell shows the signed-in person');
@@ -51,8 +51,8 @@ test('C1 Sign in: a wrong password stays on the form, the right one opens the da
 });
 
 test('T0 Ticket list: rows are drawn and the count equals the API total', { timeout: 60000 }, async () => {
-  const cookie = await sessionCookie(server.url, 'lead@helpdesk.test', 'lead-demo-1');
-  const total = (await api(server.url, cookie, 'GET', '/api/tickets?size=25')).body.total;
+  const cookie = await sessionCookie(server.url, 'lead@helpdesk.test', 'helpdesk-lead-1');
+  const total = (await api(server.url, cookie, 'GET', '/api/tickets?pageSize=25')).body.total;
   assert.ok(total >= 100, `the small seed has tickets (${total})`);
 
   // The browser may still hold C1's session: sign in only when the page asks for it.
@@ -60,7 +60,7 @@ test('T0 Ticket list: rows are drawn and the count equals the API total', { time
   await page.wait('document.querySelector("#sign-in-submit") || document.querySelector("h1")?.textContent.includes("Dashboard")', 'the sign-in page or the dashboard');
   if (await page.evaluate('!!document.querySelector("#sign-in-submit")')) {
     await fill(page, 'Email', 'lead@helpdesk.test');
-    await fill(page, 'Password', 'lead-demo-1');
+    await fill(page, 'Password', 'helpdesk-lead-1');
     await page.click('#sign-in-submit');
     await page.wait('document.querySelector("h1")?.textContent.includes("Dashboard")', 'the dashboard');
   }
@@ -71,8 +71,38 @@ test('T0 Ticket list: rows are drawn and the count equals the API total', { time
   const shown = await page.evaluate('document.querySelector("h1").parentElement.innerText');
   const digits = shown.replace(/[^0-9]/g, ' ').split(' ').filter(Boolean).map(Number);
   assert.ok(digits.includes(total), `the list says ${total} tickets, as the API does: ${JSON.stringify(shown)}`);
+  // The first row's time cell shows a date: not a number of milliseconds, not "Invalid".
+  const created = await page.evaluate(`(() => {
+    const heads = Array.from(document.querySelectorAll('thead th'));
+    const index = heads.findIndex(h => /^(Created|Opprettet)/.test(h.textContent.trim()));
+    const cell = index < 0 ? null : document.querySelector('tbody tr')?.children[index];
+    return cell ? cell.textContent.trim() : null;
+  })()`);
+  assert.ok(created, 'the table has a Created column with a value in its first row');
+  assert.ok(/\d/.test(created) && !/Invalid|NaN|undefined/.test(created) && !/^\d{9,}$/.test(created), `the Created cell shows a date: ${JSON.stringify(created)}`);
   const rows = await page.evaluate('document.querySelectorAll("tbody tr").length');
   assert.ok(rows > 1 && rows <= Math.min(total, 100), `${rows} rows are drawn`);
   // The 401 answers are the signed-out session probes of C1 and of this case.
   assert.deepEqual(problems(page, /status of 401.*\/api\/session/), []);
+});
+
+test('D0 Switch demo user: the user menu switches to another demo user without typing', { timeout: 60000 }, async () => {
+  await open('/');
+  await page.wait('document.querySelector("#sign-in-submit") || document.querySelector("h1")', 'the sign-in page or a page');
+  if (await page.evaluate('!!document.querySelector("#sign-in-submit")')) {
+    await fill(page, 'Email', 'lead@helpdesk.test');
+    await fill(page, 'Password', 'helpdesk-lead-1');
+    await page.click('#sign-in-submit');
+  }
+  await page.wait('document.body.innerText.includes("Leon Berg")', 'the lead signed in');
+  const press = label => page.evaluate(`(() => { const e = Array.from(document.querySelectorAll('button,[role=menuitem]')).find(x => (x.getAttribute('aria-label') || x.textContent).trim().startsWith(${JSON.stringify(label)})); if (e) e.click(); return !!e; })()`);
+  await page.wait(`!!Array.from(document.querySelectorAll('button')).find(x => (x.getAttribute('aria-label') || '').startsWith('User menu'))`, 'the user menu button');
+  assert.ok(await press('User menu'));
+  await page.wait(`!!Array.from(document.querySelectorAll('[role=menuitem]')).find(x => x.textContent.includes('Switch demo user: Ada Lindqvist'))`, 'the switch entry');
+  assert.ok(await press('Switch demo user: Ada Lindqvist'));
+  await page.wait('document.body.innerText.includes("Ada Lindqvist") && !document.body.innerText.includes("Leon Berg")', 'the agent signed in');
+  const cookie = await sessionCookie(server.url, 'agent@helpdesk.test', 'helpdesk-agent-1');
+  const session = await api(server.url, cookie, 'GET', '/api/session');
+  assert.equal(session.body.user.role, 'agent');
+  assert.equal(session.body.demo, true);
 });

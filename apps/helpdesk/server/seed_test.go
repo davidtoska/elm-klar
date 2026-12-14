@@ -8,8 +8,8 @@ import (
 
 // With -short the same determinism check runs on the small seed; the size check and the
 // full seed run without -short (the orchestrator's run).
-func TestSeedIsDeterministicAndLarge(t *testing.T) {
-	cfg, want := demoSeed, 10000
+func TestSeedDeterministic(t *testing.T) {
+	cfg, want := fullSeed, 10000
 	if testing.Short() {
 		cfg, want = smallSeed, smallSeed.Tickets
 	}
@@ -19,7 +19,7 @@ func TestSeedIsDeterministicAndLarge(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer s.db.Close()
-		if err = s.seed(testNow, cfg); err != nil {
+		if err = seedDemo(s, testNow, cfg); err != nil {
 			t.Fatal(err)
 		}
 		var tickets, messages int

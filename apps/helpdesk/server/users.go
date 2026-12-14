@@ -7,7 +7,7 @@ import (
 )
 
 func listUsers(c *Ctx) (any, error) {
-	rows, err := c.db.Query(`SELECT id,email,name,role,active,language,theme FROM users ORDER BY name COLLATE NOCASE`)
+	rows, err := c.db.Query(`SELECT id,email,name,role,active,version FROM users ORDER BY name COLLATE NOCASE`)
 	if err != nil {
 		return nil, err
 	}
@@ -16,7 +16,7 @@ func listUsers(c *Ctx) (any, error) {
 	for rows.Next() {
 		var u User
 		var active int
-		if err = rows.Scan(&u.ID, &u.Email, &u.Name, &u.Role, &active, &u.Language, &u.Theme); err != nil {
+		if err = rows.Scan(&u.ID, &u.Email, &u.Name, &u.Role, &active, &u.Version); err != nil {
 			return nil, err
 		}
 		u.Active = active == 1
@@ -31,6 +31,7 @@ type userInput struct {
 	Role     string `json:"role"`
 	Password string `json:"password"`
 	Active   *bool  `json:"active"`
+	Version  int    `json:"version"`
 }
 
 func createUser(c *Ctx) (any, error) {
@@ -42,18 +43,18 @@ func createUser(c *Ctx) (any, error) {
 	in.Email = strings.ToLower(strings.TrimSpace(in.Email))
 	in.Name = strings.TrimSpace(in.Name)
 	if !strings.Contains(in.Email, "@") || len(in.Email) > 120 || strings.ContainsAny(in.Email, " ,;") {
-		f["email"] = "Enter a valid email address."
+		f["email"] = c.say("Enter a valid email address.", "Skriv inn en gyldig e-postadresse.")
 	} else if exists(c.db, `SELECT COUNT(*) FROM users WHERE email=?`, in.Email) {
-		f["email"] = "A user with this email already exists."
+		f["email"] = c.say("A user with this email already exists.", "Det finnes allerede en bruker med denne e-postadressen.")
 	}
 	if n := length(in.Name); n < 2 || n > 80 {
-		f["name"] = "The name must be 2 to 80 characters."
+		f["name"] = c.say("The name must be 2 to 80 characters.", "Navnet må være 2 til 80 tegn.")
 	}
 	if rank(in.Role) == 0 {
-		f["role"] = "Choose agent, lead or admin."
+		f["role"] = c.say("Choose agent, lead or admin.", "Velg agent, lead eller admin.")
 	}
 	if len(in.Password) < 10 {
-		f["password"] = "Use at least 10 characters."
+		f["password"] = c.say("Use at least 10 characters.", "Bruk minst 10 tegn.")
 	}
 	if len(f) > 0 {
 		return nil, invalid(f)
@@ -62,15 +63,15 @@ func createUser(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := c.db.Exec(`INSERT INTO users(email,name,role,password_hash,created_at) VALUES(?,?,?,?,?)`, in.Email, in.Name, in.Role, hash, c.now.Format(timeLayout))
+	res, err := c.db.Exec(`INSERT INTO users(email,name,role,password_hash,created_at) VALUES(?,?,?,?,?)`, in.Email, in.Name, in.Role, hash, stamp(c.now))
 	if err != nil {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
-	if err = c.audit("user.create", "user", id, in.Email+" "+in.Role); err != nil {
+	if err = c.audit("user.create", "user", id, in.Email+" "+in.Role, ""); err != nil {
 		return nil, err
 	}
-	return created{User{ID: id, Email: in.Email, Name: in.Name, Role: in.Role, Active: true, Language: "en", Theme: "system"}}, nil
+	return created{User{ID: id, Email: in.Email, Name: in.Name, Role: in.Role, Active: true, Version: 1}}, nil
 }
 
 func updateUser(c *Ctx) (any, error) {
@@ -84,32 +85,36 @@ func updateUser(c *Ctx) (any, error) {
 	}
 	var cur User
 	var active int
-	err = c.db.QueryRow(`SELECT id,email,name,role,active,language,theme FROM users WHERE id=?`, id).Scan(&cur.ID, &cur.Email, &cur.Name, &cur.Role, &active, &cur.Language, &cur.Theme)
+	err = c.db.QueryRow(`SELECT id,email,name,role,active,version FROM users WHERE id=?`, id).Scan(&cur.ID, &cur.Email, &cur.Name, &cur.Role, &active, &cur.Version)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, fail(404, "notFound", "That user does not exist.")
+		return nil, fail(404, "notFound", "That user does not exist.", "Brukeren finnes ikke.")
 	}
 	if err != nil {
 		return nil, err
 	}
+	if in.Version != cur.Version {
+		cur.Active = active == 1
+		return nil, &Problem{Status: 409, Code: "conflict", Message: c.say("Someone else changed this user. Review the current version.", "Noen andre har endret brukeren. Se gjennom den nåværende versjonen."), Fields: map[string]string{}, Current: cur}
+	}
 	f := map[string]string{}
 	in.Name = strings.TrimSpace(in.Name)
 	if n := length(in.Name); n < 2 || n > 80 {
-		f["name"] = "The name must be 2 to 80 characters."
+		f["name"] = c.say("The name must be 2 to 80 characters.", "Navnet må være 2 til 80 tegn.")
 	}
 	if rank(in.Role) == 0 {
-		f["role"] = "Choose agent, lead or admin."
+		f["role"] = c.say("Choose agent, lead or admin.", "Velg agent, lead eller admin.")
 	}
 	want := active == 1
 	if in.Active != nil {
 		want = *in.Active
 	}
 	if id == c.user.ID && (!want || in.Role != cur.Role) {
-		f["role"] = "You cannot change your own role or deactivate yourself."
+		f["role"] = c.say("You cannot change your own role or deactivate yourself.", "Du kan ikke endre din egen rolle eller deaktivere deg selv.")
 	}
 	if len(f) > 0 {
 		return nil, invalid(f)
 	}
-	if _, err = c.db.Exec(`UPDATE users SET name=?,role=?,active=? WHERE id=?`, in.Name, in.Role, boolInt(want), id); err != nil {
+	if _, err = c.db.Exec(`UPDATE users SET name=?,role=?,active=?,version=version+1 WHERE id=?`, in.Name, in.Role, boolInt(want), id); err != nil {
 		return nil, err
 	}
 	if !want {
@@ -117,14 +122,14 @@ func updateUser(c *Ctx) (any, error) {
 		if _, err = c.db.Exec(`DELETE FROM sessions WHERE user_id=?`, id); err != nil {
 			return nil, err
 		}
-		if _, err = c.db.Exec(`UPDATE tickets SET assignee_id=NULL,revision=revision+1 WHERE assignee_id=? AND status IN ('new','open','pending')`, id); err != nil {
+		if _, err = c.db.Exec(`UPDATE tickets SET assignee_id=NULL,version=version+1 WHERE assignee_id=? AND status IN ('new','open','pending')`, id); err != nil {
 			return nil, err
 		}
 	}
-	if err = c.audit("user.update", "user", id, in.Role); err != nil {
+	if err = c.audit("user.update", "user", id, in.Role, ""); err != nil {
 		return nil, err
 	}
-	cur.Name, cur.Role, cur.Active = in.Name, in.Role, want
+	cur.Name, cur.Role, cur.Active, cur.Version = in.Name, in.Role, want, cur.Version+1
 	return cur, nil
 }
 
@@ -179,15 +184,15 @@ func createTag(c *Ctx) (any, error) {
 	in.Name = strings.ToLower(strings.TrimSpace(in.Name))
 	f := map[string]string{}
 	if n := length(in.Name); n < 2 || n > 30 || strings.ContainsAny(in.Name, " ,") {
-		f["name"] = "Use 2 to 30 characters, no spaces or commas."
+		f["name"] = c.say("Use 2 to 30 characters, no spaces or commas.", "Bruk 2 til 30 tegn, uten mellomrom og komma.")
 	} else if exists(c.db, `SELECT COUNT(*) FROM tags WHERE name=?`, in.Name) {
-		f["name"] = "This tag already exists."
+		f["name"] = c.say("This tag already exists.", "Dette merket finnes allerede.")
 	}
 	if in.Color == "" {
 		in.Color = "neutral"
 	}
 	if !contains([]string{"neutral", "info", "success", "warning", "danger"}, in.Color) {
-		f["color"] = "Choose neutral, info, success, warning or danger."
+		f["color"] = c.say("Choose neutral, info, success, warning or danger.", "Velg neutral, info, success, warning eller danger.")
 	}
 	if len(f) > 0 {
 		return nil, invalid(f)
@@ -197,7 +202,7 @@ func createTag(c *Ctx) (any, error) {
 		return nil, err
 	}
 	in.ID, _ = res.LastInsertId()
-	if err = c.audit("tag.create", "tag", in.ID, in.Name); err != nil {
+	if err = c.audit("tag.create", "tag", in.ID, in.Name, ""); err != nil {
 		return nil, err
 	}
 	return created{in}, nil

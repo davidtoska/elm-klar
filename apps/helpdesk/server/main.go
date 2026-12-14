@@ -95,12 +95,12 @@ func main() {
 			log.Fatal(err)
 		}
 		if isEmpty {
-			size := demoSeed
+			size := fullSeed
 			if cfg.seedSize == "small" {
 				size = smallSeed
 			}
 			started := time.Now()
-			if err = store.seed(now().Truncate(time.Hour), size); err != nil {
+			if err = seedDemo(store, localDay(now()), size); err != nil {
 				log.Fatal(err)
 			}
 			fmt.Printf("Seeded %d tickets in %s\n", size.Tickets, time.Since(started).Round(time.Millisecond))
@@ -110,8 +110,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	srv := newServer(store, cfg.public)
+	srv := newServer(store, cfg.public, cfg.demo)
 	srv.now = now
+	if err = srv.pruneIdempotency(); err != nil {
+		log.Fatal(err)
+	}
 	server := &http.Server{Handler: srv, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	fmt.Printf("Helpdesk ready at http://%s\n", listener.Addr())
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -128,4 +131,15 @@ func main() {
 		log.Fatal(err)
 	}
 	<-drained
+}
+
+// localDay is the start of the local (Europe/Oslo) calendar day of an instant: the "today"
+// the seed is built around (COMMON 1.4).
+func localDay(t time.Time) time.Time {
+	zone, err := time.LoadLocation("Europe/Oslo")
+	if err != nil {
+		return t.UTC().Truncate(24 * time.Hour)
+	}
+	y, m, d := t.In(zone).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, zone).UTC()
 }

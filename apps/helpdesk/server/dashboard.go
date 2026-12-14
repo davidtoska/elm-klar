@@ -49,7 +49,7 @@ func dashboard(c *Ctx) (any, error) {
 		n := 0
 		for _, ch := range v {
 			if ch < '0' || ch > '9' {
-				return nil, oneInvalid("days", "Days must be a number from 7 to 90.")
+				return nil, oneInvalid("days", c.say("Days must be a number from 7 to 90.", "Dager må være et tall fra 7 til 90."))
 			}
 			n = n*10 + int(ch-'0')
 			if n > 1000 {
@@ -57,14 +57,14 @@ func dashboard(c *Ctx) (any, error) {
 			}
 		}
 		if n < 7 || n > 90 {
-			return nil, oneInvalid("days", "Days must be a number from 7 to 90.")
+			return nil, oneInvalid("days", c.say("Days must be a number from 7 to 90.", "Dager må være et tall fra 7 til 90."))
 		}
 		days = n
 	}
 	d := Dashboard{Days: days, ByStatus: map[string]int{}, ByPriority: map[string]int{}, Queues: []QueueLoad{}, Agents: []AgentLoad{}, CsatDistribution: make([]int, 5)}
-	now := c.now.Format(timeLayout)
-	soon := c.now.Add(time.Hour).Format(timeLayout)
-	late := c.now.Add(2 * time.Hour).Format(timeLayout)
+	now := stamp(c.now)
+	soon := stamp(c.now.Add(time.Hour))
+	late := stamp(c.now.Add(2 * time.Hour))
 	breached := `(t.status IN ('new','open','pending') AND ((t.first_responded_at IS NULL AND t.first_response_due<?) OR t.resolution_due<?))`
 
 	rows, err := c.db.Query(`SELECT status,COUNT(*) FROM tickets GROUP BY status`)

@@ -20,7 +20,7 @@ func TestSignInAndSession(t *testing.T) {
 		t.Fatalf("empty sign-in: %d %s", status, body)
 	}
 	for _, who := range []struct{ email, password, role string }{
-		{"agent@helpdesk.test", "agent-demo-1", "agent"}, {"lead@helpdesk.test", "lead-demo-1", "lead"}, {"admin@helpdesk.test", "admin-demo-1", "admin"},
+		{"agent@helpdesk.test", "helpdesk-agent-1", "agent"}, {"lead@helpdesk.test", "helpdesk-lead-1", "lead"}, {"admin@helpdesk.test", "helpdesk-admin-1", "admin"},
 	} {
 		c := e.as(who.email, who.password)
 		var s struct{ User User }
@@ -31,13 +31,13 @@ func TestSignInAndSession(t *testing.T) {
 	if status, _ := e.agent().write("DELETE", "/api/session", nil); status != 204 {
 		t.Fatalf("sign-out: %d", status)
 	}
-	if count(t, e, `SELECT COUNT(*) FROM audit WHERE action='session.failed'`) != 1 {
+	if count(t, e, `SELECT COUNT(*) FROM audit_log WHERE action='auth.failed'`) != 1 {
 		t.Fatal("a failed sign-in is audited")
 	}
 	for i := 0; i < 6; i++ {
 		anon.do("POST", "/api/session", map[string]string{"email": "lead@helpdesk.test", "password": "nope"}, "")
 	}
-	if status, _ := anon.do("POST", "/api/session", map[string]string{"email": "lead@helpdesk.test", "password": "lead-demo-1"}, ""); status != 429 {
+	if status, _ := anon.do("POST", "/api/session", map[string]string{"email": "lead@helpdesk.test", "password": "helpdesk-lead-1"}, ""); status != 429 {
 		t.Fatalf("too many attempts: %d", status)
 	}
 }
@@ -48,7 +48,7 @@ func TestPasswordsAreHashed(t *testing.T) {
 	if err := e.store.db.QueryRow(`SELECT password_hash FROM users WHERE email='agent@helpdesk.test'`).Scan(&hash); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(hash, "agent-demo-1") || !strings.HasPrefix(hash, "pbkdf2-sha256$") {
+	if strings.Contains(hash, "helpdesk-agent-1") || !strings.HasPrefix(hash, "pbkdf2$") {
 		t.Fatalf("stored hash: %s", hash)
 	}
 }

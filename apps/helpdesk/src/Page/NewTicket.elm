@@ -144,7 +144,7 @@ open l state =
 
 searchCustomers : String -> Cmd Msg
 searchCustomers query =
-    Api.get (Builder.absolute [ "api", "customers" ] [ Builder.string "q" query, Builder.int "size" 20, Builder.string "sort" "name" ])
+    Api.get (Builder.absolute [ "api", "customers" ] [ Builder.string "q" query, Builder.int "pageSize" 20, Builder.string "sort" "name" ])
         (Api.page Api.customer)
         (GotCustomers query)
 

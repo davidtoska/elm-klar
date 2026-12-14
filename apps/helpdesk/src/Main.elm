@@ -105,6 +105,7 @@ type alias Model =
     , session : Session
     , signIn : SignInForm
     , userMenu : Menu.State
+    , demoUsers : List Api.DemoUser
     , macroMenu : Menu.State
     , tickets : ServerList.State Int Api.Ticket
     , queues : Remote (List Api.QueueInfo)
@@ -140,6 +141,9 @@ type Msg
     | DemoSignIn String String
     | SignedInAs (Result Api.Error Api.User)
     | SignOut
+    | GotDemoUsers (Result Api.Error (List Api.DemoUser))
+    | SwitchDemo String
+    | Switched (Result Api.Error Api.User)
     | SignedOutDone (Result Api.Error ())
     | UserMenuMsg Menu.Msg
     | MacroMenuMsg Menu.Msg
@@ -171,7 +175,7 @@ type Msg
     | Changed Int (Result Api.Error Api.Detail)
     | SetLanguage String
     | SetMode String
-    | SettingsSaved (Result Api.Error Api.User)
+    | SettingsSaved (Result Api.Error ())
     | DismissNotice
     | Go Route
     | NoOp
@@ -205,6 +209,7 @@ init _ url key =
       , session = Booting
       , signIn = emptySignIn
       , userMenu = Menu.init "user-menu"
+      , demoUsers = []
       , macroMenu = Menu.init "macro-menu"
       , tickets = (ServerList.init "tickets" []).state
       , queues = Remote.NotAsked
@@ -229,6 +234,7 @@ init _ url key =
       }
     , Cmd.batch
         [ Api.get "/api/session" Api.session GotSession
+        , Api.get "/api/demo-users" Api.demoUsers GotDemoUsers
         , Task.map2 Clock Time.here Time.now |> Task.perform identity
         ]
     )
@@ -801,7 +807,33 @@ handle msg model =
             ( updateSignIn (\form -> { form | pending = False, errors = error.fields, message = Just error.message }) model, Cmd.none )
 
         SignOut ->
-            ( model, Api.write "DELETE" "" "/api/session" E.null Api.empty SignedOutDone )
+            let
+                ( key, keyed ) =
+                    freshKey model
+            in
+            ( keyed, Api.write "DELETE" key "/api/session" E.null Api.empty SignedOutDone )
+
+        GotDemoUsers (Ok users) ->
+            ( { model | demoUsers = users }, Cmd.none )
+
+        GotDemoUsers (Err _) ->
+            ( { model | demoUsers = [] }, Cmd.none )
+
+        SwitchDemo address ->
+            ( model, Api.write "POST" "" "/api/demo-session" (E.object [ ( "email", E.string address ) ]) Api.session Switched )
+
+        Switched (Ok user) ->
+            let
+                fresh =
+                    resetSession Nothing model
+
+                signedIn =
+                    { fresh | session = SignedIn user, settings = withUser user fresh.settings }
+            in
+            enter model.route signedIn
+
+        Switched (Err error) ->
+            ( { model | notice = Just ( Theme.Danger, error.message ) }, Cmd.none )
 
         SignedOutDone _ ->
             ( resetSession Nothing model, Nav.replaceUrl model.key (Route.href Dashboard) )
@@ -933,7 +965,7 @@ handle msg model =
                                 E.object
                                     [ ( "body", E.string model.reply.body )
                                     , ( "internal", E.bool model.reply.internal )
-                                    , ( "revision", E.int detail.ticket.revision )
+                                    , ( "version", E.int detail.ticket.version )
                                     ]
                         in
                         ( updateReply (\reply -> { reply | pending = True, key = Just key, errors = Dict.empty }) keyed
@@ -1015,8 +1047,8 @@ handle msg model =
         SetMode key ->
             saveSettings { model | settings = Settings.withMode (modeFromKey key) model.settings }
 
-        SettingsSaved (Ok user) ->
-            ( { model | session = SignedIn user }, Cmd.none )
+        SettingsSaved (Ok ()) ->
+            ( model, Cmd.none )
 
         SettingsSaved (Err error) ->
             ( { model | notice = Just ( Theme.Danger, error.message ) }, Cmd.none )
@@ -1088,7 +1120,7 @@ changeTicket model ticket change =
                 , ( "queueId", E.int ticket.queueId )
                 , ( "assigneeId", Maybe.map E.int change.assignee |> Maybe.withDefault E.null )
                 , ( "tags", E.list (.id >> E.int) ticket.tags )
-                , ( "revision", E.int ticket.revision )
+                , ( "version", E.int ticket.version )
                 ]
     in
     ( keyed, Api.write "PUT" key ("/api/tickets/" ++ String.fromInt ticket.id) body Api.detail (Changed ticket.id) )
@@ -1097,19 +1129,19 @@ changeTicket model ticket change =
 saveSettings : Model -> ( Model, Cmd Msg )
 saveSettings model =
     case currentUser model of
-        Just user ->
+        Just _ ->
             let
                 ( key, keyed ) =
                     freshKey model
 
                 body =
                     E.object
-                        [ ( "name", E.string user.name )
-                        , ( "language", E.string (Locale.toCode (locale model)) )
-                        , ( "theme", E.string (Theme.modeKey (Settings.mode model.settings)) )
+                        [ ( "locale", E.string (Locale.toCode (locale model)) )
+                        , ( "mode", E.string (Theme.modeKey (Settings.mode model.settings)) )
+                        , ( "density", E.string "normal" )
                         ]
             in
-            ( keyed, Api.write "PUT" key "/api/me" body (D.field "user" Api.user) SettingsSaved )
+            ( keyed, Api.write "PUT" key "/api/preferences" body (D.succeed ()) SettingsSaved )
 
         Nothing ->
             ( model, Cmd.none )
@@ -1234,9 +1266,9 @@ signInPage model notice =
                 ]
             , Card.view [ Card.title (Copy.demoHint l), Card.headingLevel 2 ]
                 [ Layout.stack [ Layout.gap 8 ]
-                    [ demo "agent" "agent@helpdesk.test" "agent-demo-1"
-                    , demo "lead" "lead@helpdesk.test" "lead-demo-1"
-                    , demo "admin" "admin@helpdesk.test" "admin-demo-1"
+                    [ demo "agent" "agent@helpdesk.test" "helpdesk-agent-1"
+                    , demo "lead" "lead@helpdesk.test" "helpdesk-lead-1"
+                    , demo "admin" "admin@helpdesk.test" "helpdesk-admin-1"
                     ]
                 ]
             ]
@@ -1263,9 +1295,15 @@ shellView model user =
                 [ Menu.kebab (Locale.pick l { nb = "Brukermeny", en = "User menu" })
                 , Menu.alignEnd
                 , Menu.items
-                    [ Menu.item (Copy.settingsTitle l) (Go Settings)
-                    , Menu.item (Copy.signOut l) SignOut |> Menu.withIcon Icon.logOut
-                    ]
+                    ([ Menu.item (Copy.settingsTitle l) (Go Settings) ]
+                        ++ (if user.demo then
+                                List.map (\d -> Menu.item (Copy.switchDemo l d.name d.role) (SwitchDemo d.email) |> Menu.withIcon Icon.user) (List.filter (\d -> d.email /= user.email) model.demoUsers)
+
+                            else
+                                []
+                           )
+                        ++ [ Menu.item (Copy.signOut l) SignOut |> Menu.withIcon Icon.logOut ]
+                    )
                 , Menu.settings model.settings
                 ]
                 model.userMenu
@@ -1705,9 +1743,9 @@ sidebar model detail =
                         Fmt.dateTime model.settings at
 
                     Nothing ->
-                        Fmt.due model.settings ticket.firstResponseDue
+                        Fmt.due model.settings ticket.firstResponseDueAt
                 )
-            , DescriptionList.text (Copy.resolution l) (Fmt.dateTime model.settings ticket.resolutionDue)
+            , DescriptionList.text (Copy.resolution l) (Fmt.dateTime model.settings ticket.resolutionDueAt)
             , DescriptionList.text (Copy.createdAt l) (Fmt.dateTime model.settings ticket.createdAt)
             , DescriptionList.text (Copy.updatedAt l) (Fmt.dateTime model.settings ticket.updatedAt)
             , DescriptionList.values (Copy.tags l) (List.map (\tag -> Badge.view [ Badge.settings model.settings ] tag.name) ticket.tags)
