@@ -68,6 +68,7 @@ hideLegend : Attribute msg
 yMin : Float -> Attribute msg
 yMax : Float -> Attribute msg
 includeZero : Attribute msg
+referenceLine : Float -> String -> Attribute msg
 maxLabels : Int -> Attribute msg
 
 -- Combo charts
@@ -720,8 +721,8 @@ unit : String -> Attribute msg
 ```
 
 A unit written after the value, separated by a non-breaking space: "USD".
-It is added in the tooltips, the data table, the legend of a donut and the value
-text of a gauge or meter, but not on the axis. It is ignored when `valueFormat`
+It is added in the tooltips, the data table, the legend of a donut, the value
+text of a gauge or meter and the text of a `referenceLine`, but not on the axis. It is ignored when `valueFormat`
 is set.
 
 ### `valueFormat`
@@ -730,8 +731,8 @@ is set.
 valueFormat : (Float -> String) -> Attribute msg
 ```
 
-How a value is written on the axis, in the tooltips, the value labels and the
-data table, and in the text of a donut, gauge or meter. Use it for currencies,
+How a value is written on the axis, in the tooltips, the value labels, the
+data table and the `referenceLine`, and in the text of a donut, gauge or meter. Use it for currencies,
 percentages and other units. When it is set, `unit` is not added.
 
     Chart.valueFormat (\amount -> "$" ++ String.fromFloat amount)
@@ -879,6 +880,41 @@ Starts the value axis of a line chart at zero (or ends it there, for values
 below zero). By default the axis of a line chart follows the data, unless the chart
 has an `area`. The axis of a bar chart always includes zero: a bar is read by its
 length.
+
+### `referenceLine`
+
+```elm
+referenceLine : Float -> String -> Attribute msg
+```
+
+A dashed reference line across the plot at a value on the value axis, with a
+short label beside it: a target, an alert threshold, a budget.
+
+    Chart.line
+        [ Chart.categories [ "Mon", "Tue", "Wed", "Thu" ]
+        , Chart.unit "%"
+        , Chart.referenceLine 95 "SLA 95 %"
+        ]
+        [ Chart.series "Uptime" [ 97, 94, 98, 99 ] ]
+
+It is drawn by `line`, `bar`, `combo` (against the left-hand axis, in its format)
+and `scatter` (against the vertical axis); in a `horizontal` bar chart it stands
+upright, since the value axis is horizontal there. The other charts ignore it; for
+the zones of a gauge or meter use `thresholds`. The axis always reaches the line's
+value, so the line is never off the chart, unless a fixed `yMin` or `yMax` leaves
+it out: then the limit wins and only the text below says where the line is.
+
+One reference line per chart, by design; the last one given wins. A line that is
+not level (the ideal line of a burndown), or a second line, is a series:
+`Chart.series "Ideal" [ 40, 30, 20, 10, 0 ] |> Chart.dashed`.
+
+The line has its own color, never a series color, and stays visible in Windows high
+contrast. Its label is the text you give, at the start of the line, so it does not
+cover the newest values; when the label is empty it is the value, written as the
+tooltips write it (with `unit` or `valueFormat`). A chart with a legend lists the
+line there. For screen readers the line is a sentence in the chart's text summary
+before the data table: "Reference line: SLA 95 %, at 95 %." ("Referanselinje: SLA
+95 %, ved 95 %." in Norwegian).
 
 ### `maxLabels`
 

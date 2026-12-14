@@ -208,8 +208,8 @@ per field instead of the rule reads it with `Rule.valuesOf`, given the filter ba
 fields (a choice field, made with `Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]`):
 
     -- ?status=open,pending
-    statusParameter : ServerList.Request -> List ( String, String )
-    statusParameter request =
+    statusParameter : List (Rule.Field row) -> ServerList.Request -> List ( String, String )
+    statusParameter fields request =
         case Rule.valuesOf fields "status" request.rule of
             Just values ->
                 [ ( "status", String.join "," values ) ]

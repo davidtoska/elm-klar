@@ -141,6 +141,14 @@ marked `inInputs`: a sequence like `g o` must not take the user away behind an
 open dialog. `Escape` in a popup is the popup's own and never fires a shortcut.
 Everywhere else every shortcut fires.
 
+**Data grid cells**: on an editable cell of a [Klar.DataGrid](Klar.DataGrid.md),
+typing a letter starts editing the cell, so a plain printable key (a letter, a
+digit, a symbol or the space bar, with Shift at most) pressed there is text, as in
+a field: it fires only a shortcut marked `inInputs`. Ctrl, Alt and Cmd
+combinations, and keys like the arrows, `Enter` and `F2`, fire as everywhere
+else. A read-only cell of a data grid and the cells of a [Klar.Table](Klar.Table.md)
+are not typing targets.
+
 **Keys that are already taken** never fire a shortcut: a key that a component
 handled (an arrow in a menu, `Escape` that closes a dialog, `Enter` in the
 command palette) prevents its default action, and a shortcut ignores a key press

@@ -81,6 +81,13 @@ problems : List (Attribute id row msg) -> State id -> List (Problem id)
 canSave : List (Attribute id row msg) -> State id -> Bool
 accept : List (Attribute id row msg) -> State id -> State id
 
+-- Problems the server found
+rejected :
+    List (Attribute id row msg)
+    -> List { row : row, column : ColumnId, problem : String }
+    -> State id
+    -> State id
+
 -- Saving row by row
 saves : (id -> Remote.Remote ()) -> Attribute id row msg
 onRetrySave : (id -> msg) -> Attribute id row msg
@@ -151,7 +158,7 @@ Quick path: `init`, `update`, `view` with `rowId` (required: without it the grid
             ]
         ]
 
-Give `changes`, `problems`, `canSave` and `accept` the same attributes as `view`. Draw the
+Give `changes`, `problems`, `canSave`, `accept` and `rejected` the same attributes as `view`. Draw the
 save button disabled while `canSave` is `False`.
 
 The rows are [Klar.Remote](Klar.Remote.md) data (`remote`): the grid draws every state (loading,
@@ -268,7 +275,9 @@ The cell being edited, if any.
 revertRow : Ids.Ids id -> id -> State id -> State id
 ```
 
-Forget what was typed in this row: it shows the application's values again.
+Forget what was typed in this row: it shows the application's values again. The
+problems the server found in it (`rejected`) are forgotten too; an undo brings back
+the typed text, not them.
 
 ### `revertAll`
 
@@ -278,7 +287,8 @@ revertAll : State id -> State id
 
 Forget everything that was typed, after a save (the application's rows now hold
 the values) or to throw the edits away. A cell being edited keeps its text box and
-its text, so a revert never takes the focus away from someone typing.
+its text, so a revert never takes the focus away from someone typing. The problems
+the server found (`rejected`) are forgotten too.
 
 ### Undo
 
@@ -673,6 +683,92 @@ server has answered and your rows carry the saved values, with the same attribut
 invalid cell and the cell being edited keep their text, so nothing the user typed
 while the request was on its way is lost. The text of rows that are no longer in
 the rows is forgotten. Use `revertAll` to throw edits away.
+
+### Problems the server found
+
+The rules of the columns are checked as the user types; what only the server can know
+(an account that was closed, a code already taken) comes back when it refuses the save.
+Give those problems to the grid with `rejected`: each cell shows its message as it
+shows a rule's problem, and it goes away when the user edits the cell.
+
+A server usually names a cell by a path such as `lines.2.price`: the third row of the
+list that was sent (from 0) and a field. Keep the rows as they were sent, in order (here
+in the message that carries the answer), and turn each path into the row sent and a
+`ColumnId` (`columnName` is the field when the column ids are the server's field
+names). The grid reads the row's id and the cell's text from the row sent, so a cell
+the user changed while the request was on its way shows no problem about the old
+value. A problem that names no cell (a field that is not a column, a problem of the
+whole save) is the application's to show, beside the save button.
+
+    SaveClicked ->
+        let
+            sent =
+                List.map .after (Grid.changes (gridAttributes model) model.grid)
+        in
+        ( model, saveProducts sent )
+
+    Saved _ (Ok saved) ->
+        -- accept also forgets the server's problems of the rows it accepts
+        ( { model | products = Remote.settle model.products (Ok saved) }
+            |> (\m -> { m | grid = Grid.accept (gridAttributes m) m.grid })
+        , Cmd.none
+        )
+
+    Saved sent (Err (Refused found)) ->
+        -- found : List { field : String, message : String }, decoded from the 422
+        ( { model | grid = Grid.rejected (gridAttributes model) (List.filterMap (cellOf sent) found) model.grid }
+        , Cmd.none
+        )
+
+    cellOf : List Product -> { field : String, message : String } -> Maybe { row : Product, column : Grid.ColumnId, problem : String }
+    cellOf sent found =
+        case String.split "." found.field of
+            [ "lines", index, field ] ->
+                Maybe.map2 (\row column -> { row = row, column = column, problem = found.message })
+                    (String.toInt index |> Maybe.andThen (\i -> List.head (List.drop i sent)))
+                    (List.head (List.filter (\column -> Grid.columnName column == field) [ sku, price, stock ]))
+
+            _ ->
+                Nothing
+
+(`cellOf` is compiled and tested in the package's own tests.)
+
+### `rejected`
+
+```elm
+rejected :
+    List (Attribute id row msg)
+    -> List { row : row, column : ColumnId, problem : String }
+    -> State id
+    -> State id
+```
+
+The problems the server found in cells when it refused a save (a 422 that says
+`lines.2.price: "Price is locked"`). Each is the row **as it was sent** (the `after`
+of its `Change`, or whichever row the application sent), the column and the server's
+message, shown as given (the application's own text, in the language it chose). Give
+it the same attributes as `view`, as `changes` and `accept`: the grid reads the row's
+id with `rowId` and the cell's text from the row sent. Without `rowId` it does nothing
+(no cell is editable, and `problems` is empty).
+
+A problem the server found is shown exactly as one of the column's rules: the cell is
+marked invalid (`aria-invalid`, described by the message), it is listed by
+`problems`, counted by the status line ("1 cell needs attention") and `canSave` is
+`False` while it shows. It shows while the cell holds the value that was sent: a
+cell the user changed while the request was on its way shows nothing, and so does a
+cell whose row the application refreshed with another value. Typing, a paste, a fill
+or emptying the cell hides it at once; an undo, or typing the same value again,
+shows it again (the server refused that value).
+
+The problems of the rows named replace what those rows had; other rows keep theirs,
+so rows saved one by one each keep their own answer. They are forgotten by `accept`
+for every row whose typed text the save took (the row was saved) or that has no
+typed text left, by `revertRow` for its row and by `revertAll` for all. A row
+that is not in the grid's rows or a column that is not in the grid is skipped. One
+problem per cell is shown, the first given; a cell whose typed text breaks a rule
+shows the rule's problem. Unlike `Klar.Form.rejected` there is no `Cmd`: the grid has
+no summary to move the focus to (its status line says the count; `focus` with
+`cellId` moves it), and the message is in `problem`, as in `Problem`.
 
 ### Saving row by row
 

@@ -165,6 +165,12 @@ blocksTotal : Blocks row -> Maybe Int
 -- Columns
 type Column row msg  -- opaque: no constructors are exposed
 text : ColumnId -> String -> (row -> String) -> List (ColumnAttribute row msg) -> Column row msg
+link :
+    ColumnId
+    -> String
+    -> { text : row -> String, target : row -> Link.Target }
+    -> List (ColumnAttribute row msg)
+    -> Column row msg
 int : ColumnId -> String -> (row -> Int) -> List (ColumnAttribute row msg) -> Column row msg
 float :
     ColumnId
@@ -287,7 +293,8 @@ filters, sorts and pages them. In this order:
     own id type) and `ariaLabel` (the name screen readers hear);
   - when you need them: `searchable`, `selectable`, `bulkActions`, `rowActions`, `onRetry`;
   - a row that opens its detail: `onRowClick (\row -> OpenOrder row.id)`, and in that
-    branch `Drawer.open ""` (see `onRowClick`);
+    branch `Drawer.open ""` (see `onRowClick`); a row with a page of its own: a `Table.link`
+    column (`{ text = .id, target = \order -> Link.internal ("/orders/" ++ order.id) }`), not a row click;
   - in client mode the selection is simply `Table.selectedIds Ids.string model.table` (a
     `List String`); read it in the bulk action's branch of your `update`. Only a server
     table needs `Table.selection` (below).
@@ -533,7 +540,7 @@ itself; you give it the current value and the message for the retry button
 **Columns** are data: an id (unique in the table), a title and a function that
 reads the cell's value from a row. The value is shown in the default cell and
 used for search, sorting, CSV export and the filters. Helpers set sensible
-defaults for common kinds: `text`, `int`, `float`, `date`, `maybeDate`, `dateTime`, `badge`,
+defaults for common kinds: `text`, `link`, `int`, `float`, `date`, `maybeDate`, `dateTime`, `badge`,
 `status`, `bool`, `custom` and `actions`. Column attributes such as `width`,
 `pinned` or `filterText` refine them.
 
@@ -1638,6 +1645,10 @@ Mark the row whose details are open with `currentRow`.
 
     Table.onRowClick (\order -> OpenOrder order.id)
 
+A row that opens a page of its own (a new URL) is not an `onRowClick` that pushes
+the URL: give the table a `link` column, a real link that the keyboard reaches and
+that opens in a new tab. A click on that link does not send `onRowClick`.
+
 ### `currentRow`
 
 ```elm
@@ -2217,6 +2228,59 @@ the table's `settings`), exported to CSV and highlighted where it matches the se
 text is cut with an ellipsis and a tooltip, a blank one is shown as a dash and
 sorts last, and the column is at least 120 pixels wide (see `minWidth`).
 
+### `link`
+
+```elm
+link :
+    ColumnId
+    -> String
+    -> { text : row -> String, target : row -> Link.Target }
+    -> List (ColumnAttribute row msg)
+    -> Column row msg
+```
+
+A text column whose cell is a link: a real `<a href>`, so it opens in a new tab
+with Ctrl or Cmd and a middle click, shows its address on hover and is announced as
+a link. `text` is what the cell shows; `target` is where it leads, a `Link.Target`
+made with `Link.internal`, `Link.external` or `Link.download`
+([Klar.Link](Klar.Link.md)), so an address from the data cannot lead somewhere else.
+
+    import Klar.Link as Link
+    import Klar.Table as Table
+
+    type alias Order =
+        { id : String, customer : String }
+
+    orderColumn : Table.Column Order msg
+    orderColumn =
+        Table.link (Table.columnId "id")
+            "Order"
+            { text = .id, target = \order -> Link.internal ("/orders/" ++ order.id) }
+            [ Table.pinned ]
+
+The link is drawn as `Link.view [ Link.standalone ]` draws it (underlined under the
+pointer, no visited color); a page on another site opens in a new tab, with the
+arrow icon and "(opens in a new tab)" for screen readers in the language of the
+table's `settings`.
+
+Apart from the cell it is a `text` column: the text is searched (and highlighted
+in the link), sorted alphabetically, filtered with `filterText` or `filterSelect`
+and exported to CSV, with no `sortText` or `exportAs` of your own. A blank text is
+a dash with no link. `cell` replaces the link with your own HTML: for a cell of
+your own that is also a link, use `text` with `cell`. A `rowDisabled` row keeps
+its link: following it changes nothing.
+
+**A row that opens a page.** Give the table a link column instead of an
+`onRowClick` that pushes a URL: the link is what keyboard and screen reader users
+reach and what the browser can open in a new tab. The link is a control of its row:
+a click on it never sends `onRowClick` (keep `onRowClick` for a row that opens a
+drawer). When the rows take focus (they are clickable, selectable or have a menu),
+the link of the row with the focus is a tab stop, as its checkbox and menu button
+are: ArrowUp, ArrowDown, Home, End, PageUp and PageDown on it move to another row
+(with Shift in a selectable table they also select), Enter follows the link, and
+Space and the menu key are left to the browser (the menu key opens the browser's
+menu of the link, not the row's). Otherwise every link is a tab stop, as on any page.
+
 ### `int`
 
 ```elm
@@ -2656,7 +2720,9 @@ Draws the cell yourself. The text accessor of the column is still used for
 search, sorting, export and filters, but a match is no longer highlighted in the
 cell, and there is no tooltip.
 
-    Table.text (Table.columnId "customer") "Customer" .customer [ Table.cell viewCustomerLink ]
+    Table.text (Table.columnId "customer") "Customer" .customer [ Table.cell viewCustomer ]
+
+For a cell that is a link to the row's page, use `link`.
 
 ### `hint`
 

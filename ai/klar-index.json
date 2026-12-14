@@ -446,11 +446,13 @@
         "item"
       ],
       "related": [
+        "Klar.AppShell",
         "Klar.ContextMenu",
         "Klar.Modal",
         "Klar.Overlay",
         "Klar.Popover",
-        "Klar.Shortcut"
+        "Klar.Shortcut",
+        "Klar.SideNav"
       ],
       "keywords": [
         "menu",
@@ -3299,9 +3301,16 @@
         "update",
         "selected",
         "setSelected",
-        "query"
+        "query",
+        "meta",
+        "onKey"
       ],
-      "related": [],
+      "related": [
+        "Klar.Shortcut",
+        "Klar.Badge",
+        "Klar.ListItem",
+        "Klar.ShortcutHelp"
+      ],
       "keywords": [
         "work queue",
         "workqueue",
@@ -5694,6 +5703,7 @@
         "Klar.ShortcutHelp",
         "Klar.AppShell",
         "Klar.CommandPalette",
+        "Klar.DataGrid",
         "Klar.Drawer",
         "Klar.Modal",
         "Klar.Overlay"

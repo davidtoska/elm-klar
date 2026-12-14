@@ -45,9 +45,11 @@ detail : String -> EventAttribute
 tone : Theme.Tone -> EventAttribute
 category : Int -> EventAttribute
 tentative : EventAttribute
+declined : EventAttribute
 cancelled : EventAttribute
 pending : EventAttribute
 locked : EventAttribute
+background : EventAttribute
 
 -- Attributes
 type Attribute id msg  -- opaque: no constructors are exposed
@@ -186,6 +188,28 @@ it does nothing, the event springs back.
 A gesture is made with the keyboard, by dragging with a mouse, finger or pen, or by
 a mouse click on an empty slot, which makes an event of one slot there (a tap of a
 finger does not, so a scroll that stops makes nothing).
+
+The keyboard has two Tab stops, the events and the slots, each roving:
+
+  - **Events**: Up and Down go to the event before or after in the same column (all-day
+    bars: in their order), Left and Right to the nearest event in time in the next
+    column that has events, Home and End to the first and last event. Enter opens the
+    event (`onOpen`). Space picks it up; on a `locked` event or in a `readOnly` grid
+    Space presses the button instead, which opens it. While a timed event is held, Up
+    and Down move it by a slot, Left and Right by a column (day or resource), and
+    Shift+Up and Shift+Down change its end by a slot; a held all-day bar moves only by
+    a day, with Left and Right. Enter or Space drops it (a `Change`), Escape puts it
+    back, and so does Tab.
+  - **Slots**: the arrows move by a slot and a column, Home and End go to the first
+    and last slot of the column, Ctrl+Home and Ctrl+End (Cmd on a Mac) to the first
+    and last cell, PageUp and PageDown to the period before and after, `t` to today
+    (when the `settings` have a today). Unless the grid is `readOnly`, Enter or Space
+    starts a new event of one slot (Shift+Up or Shift+Down: of two); Up and Down (with
+    or without Shift) then move its end, Enter or Space creates it (a `Change` with no
+    event), Escape cancels.
+
+Each step is said in the grid's live region, with the keys that go on ("Enter to
+drop, Escape to cancel").
 
 An event moves to any day and resource, with the arrow keys or the pointer, also past
 the days shown. A held event that goes Left or Right past the first or last column
@@ -472,7 +496,17 @@ category : Int -> EventAttribute
 ```
 
 The color of the event, as one of the eight categorical colors of the charts
-(0 to 7; a number outside is held to it). The last of `tone` and `category` wins.
+(0 to 7; a number outside is held to it), the same slots as the series of
+`Klar.Chart`. The last of `tone` and `category` wins.
+
+This is the color of a calendar (or a project, a team) the application chooses: keep
+a slot per calendar and give it to every event of that calendar. The colors are
+tokens of the theme, so they follow light and dark mode and keep the event's text
+readable (a light tint of the color behind the theme's text, the full color on the
+event's leading edge); in forced colors every event has the same system colors. A
+color is never the only sign: say the calendar in the `detail` line or the title
+where it matters. Eight slots, not any color: a ninth calendar shares a slot
+(`modBy 8`).
 
 ### `tentative`
 
@@ -480,7 +514,18 @@ The color of the event, as one of the eight categorical colors of the charts
 tentative : EventAttribute
 ```
 
-Not confirmed yet: drawn outlined with a pattern, and said.
+Not confirmed yet: drawn outlined with a pattern, and said ("tentative").
+
+### `declined`
+
+```elm
+declined : EventAttribute
+```
+
+The person whose calendar this is has declined it; it still takes place: drawn
+outlined, with no fill and its title struck through, and said ("declined"). For an
+event that does not take place at all, use `cancelled`. With `tentative` too, the
+declined look wins (it has no fill, so no pattern); both are said.
 
 ### `cancelled`
 
@@ -488,7 +533,8 @@ Not confirmed yet: drawn outlined with a pattern, and said.
 cancelled : EventAttribute
 ```
 
-Declined or cancelled: drawn struck through, and said.
+Cancelled, it does not take place: drawn muted and struck through, and said
+("cancelled"). For an invitation the person has said no to, use `declined`.
 
 ### `pending`
 
@@ -505,6 +551,35 @@ locked : EventAttribute
 ```
 
 This event cannot be moved or resized (it can still be opened).
+
+### `background`
+
+```elm
+background : EventAttribute
+```
+
+Not an event but a shaded range behind the events, such as out of office, a
+holiday or the busy time of a person in a resource column:
+
+    TimeGrid.event b.id
+        { title = "Out of office", when = TimeGrid.AllDay { from = b.from, to = b.to } }
+        [ TimeGrid.background, TimeGrid.resource personIds b.person ]
+
+It goes in with the other events of `remote` (so it comes and goes with their data,
+and its id is one of theirs), over its time in its column (an `AllDay` range over
+the whole of each of its days, cut to the shown `hours`; it shades only the hours,
+not the all-day row), behind the events as a light hatched tint (the slots' selection
+and focus show through it), with its title written small at its top. Ranges over each
+other add their tints; ranges that start within a slot of each other in a column write
+their titles once, joined ("Holiday, Out of office"). Its id shares the events' ids: a
+background and an event with the same id are two events with one id (the first is
+drawn, with a warning). Its `resource`, `tone` and `category` are used
+as for an event; the other event attributes are not. It is not an event: it takes
+no focus, opens nothing, is never moved, is not counted, and does not take room
+from the events beside it; the slots under it stay usable (an event may be created
+there), and `focusEvent` does not reach it. A focused slot it covers (any part of
+it) says its title ("Tuesday 15 December, 10:00, Out
+of office, no events"). Not drawn in a `month`.
 
 ## Attributes
 
