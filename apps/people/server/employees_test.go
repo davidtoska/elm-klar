@@ -108,21 +108,21 @@ func TestEmployeeVisibilityAndSelfService(t *testing.T) {
 	_, r := setup(t)
 	selfID, managerID := myEmployeeID(t, r.employee), myEmployeeID(t, r.manager)
 	own := r.employee.get(fmt.Sprintf("/api/employees/%d", selfID))
-	if own.status != 200 || own.body["salary"] == nil || own.body["emergencyName"] == nil {
+	if own.status != 200 || own.body["salaryMinor"] == nil || own.body["emergencyName"] == nil {
 		t.Fatalf("own record misses sections: %v", own.body)
 	}
 	boss := r.employee.get(fmt.Sprintf("/api/employees/%d", managerID))
-	if boss.status != 200 || boss.body["salary"] != nil || boss.body["address"] != nil || boss.body["birthDate"] != nil {
+	if boss.status != 200 || boss.body["salaryMinor"] != nil || boss.body["address"] != nil || boss.body["birthDate"] != nil {
 		t.Fatalf("a colleague's private sections leaked: %v", boss.body)
 	}
 	if h := r.employee.get(fmt.Sprintf("/api/employees/%d/history", managerID)); h.status != 403 {
 		t.Fatalf("history of another: %d", h.status)
 	}
 	team := r.manager.get(fmt.Sprintf("/api/employees/%d", selfID))
-	if team.body["address"] == nil || team.body["salary"] != nil {
+	if team.body["address"] == nil || team.body["salaryMinor"] != nil {
 		t.Fatalf("a manager sees personal details but not compensation: %v", team.body)
 	}
-	if got := r.hr.get(fmt.Sprintf("/api/employees/%d", selfID)); got.body["salary"] == nil {
+	if got := r.hr.get(fmt.Sprintf("/api/employees/%d", selfID)); got.body["salaryMinor"] == nil {
 		t.Fatal("HR must see compensation")
 	}
 	if got := r.hr.get("/api/employees/999999"); got.status != 404 {
@@ -141,7 +141,7 @@ func TestEmployeeVisibilityAndSelfService(t *testing.T) {
 				in[k] = v
 			}
 		}
-		for _, k := range []string{"departmentId", "managerId", "salary", "bonusPercent", "version"} {
+		for _, k := range []string{"departmentId", "managerId", "bonusPercent", "version"} {
 			if v, ok := src.body[k]; ok {
 				in[k] = v
 			}
@@ -168,9 +168,8 @@ func TestEmployeeVisibilityAndSelfService(t *testing.T) {
 	// Restricted fields are refused per field.
 	fresh := copyFrom(r.employee.get(fmt.Sprintf("/api/employees/%d", selfID)))
 	fresh["title"] = "Chief Everything"
-	fresh["salary"] = 9000000
 	denied := r.employee.write("PUT", fmt.Sprintf("/api/employees/%d", selfID), fresh)
-	if denied.status != 422 || fieldOf(denied, "title") == "" || fieldOf(denied, "salary") == "" {
+	if denied.status != 422 || fieldOf(denied, "title") == "" {
 		t.Fatalf("restricted fields: %d %v", denied.status, denied.body)
 	}
 	if other := r.employee.write("PUT", fmt.Sprintf("/api/employees/%d", managerID), in); other.status != 403 {
@@ -179,7 +178,6 @@ func TestEmployeeVisibilityAndSelfService(t *testing.T) {
 	// HR changes everything.
 	hrIn := copyFrom(r.hr.get(fmt.Sprintf("/api/employees/%d", selfID)))
 	hrIn["title"] = "Principal Engineer"
-	hrIn["salary"] = 910000
 	if got := r.hr.write("PUT", fmt.Sprintf("/api/employees/%d", selfID), hrIn); got.status != 200 || got.body["title"] != "Principal Engineer" {
 		t.Fatalf("HR edit: %d %v", got.status, got.body)
 	}
@@ -229,7 +227,7 @@ func TestFormSupportEndpoints(t *testing.T) {
 		body[k] = e.body[k]
 	}
 	body["birthDate"], body["address"] = e.body["birthDate"], e.body["address"]
-	body["salary"], body["currency"], body["bonusPercent"] = e.body["salary"], e.body["currency"], e.body["bonusPercent"]
+	body["currency"], body["bonusPercent"] = e.body["currency"], e.body["bonusPercent"]
 	body["version"] = 99
 	if got := r.hr.write("PUT", "/api/employees/5", body); got.status != 409 || got.body["current"] == nil {
 		t.Fatalf("stale version: %d %v", got.status, got.body)

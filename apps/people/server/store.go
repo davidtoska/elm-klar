@@ -143,6 +143,8 @@ var migrations = []string{
 		density TEXT NOT NULL DEFAULT 'comfortable');`,
 	// 4: roles, hashed sessions, per-user idempotency, audit_log (migration4.go)
 	migration4(),
+	// 5: organisation, effective-dated records, field access (migration5.go)
+	migration5(),
 }
 
 func openDB(path string) (*sql.DB, error) {

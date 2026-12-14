@@ -37,18 +37,18 @@ type employeeRecord struct {
 	BirthDate, Address, Currency                string
 	EmergencyName, EmergencyPhone, EmergencyRel string
 	UpdatedAt                                   string
-	Salary, BonusPercent, Version               int
+	SalaryMinor, BonusPercent, Version          int
 }
 
 const employeeSelect = `SELECT e.id,e.number,e.first_name,e.last_name,e.email,e.phone,e.title,e.department_id,d.name,
 	COALESCE(e.manager_id,0),COALESCE(m.first_name||' '||m.last_name,''),e.status,e.location,e.employment_type,e.hire_date,
-	e.birth_date,e.address,e.salary,e.currency,e.bonus_percent,e.emergency_name,e.emergency_phone,e.emergency_relation,e.version,e.updated_at
+	e.birth_date,e.address,e.salary_minor,e.currency,e.bonus_percent,e.emergency_name,e.emergency_phone,e.emergency_relation,e.version,e.updated_at
 	FROM employees e JOIN departments d ON d.id=e.department_id LEFT JOIN employees m ON m.id=e.manager_id`
 
 func (e *employeeRecord) scan(row interface{ Scan(...any) error }) error {
 	return row.Scan(&e.ID, &e.Number, &e.FirstName, &e.LastName, &e.Email, &e.Phone, &e.Title, &e.DepartmentID, &e.DepartmentName,
 		&e.ManagerID, &e.ManagerName, &e.Status, &e.Location, &e.EmploymentType, &e.HireDate, &e.BirthDate, &e.Address,
-		&e.Salary, &e.Currency, &e.BonusPercent, &e.EmergencyName, &e.EmergencyPhone, &e.EmergencyRel, &e.Version, &e.UpdatedAt)
+		&e.SalaryMinor, &e.Currency, &e.BonusPercent, &e.EmergencyName, &e.EmergencyPhone, &e.EmergencyRel, &e.Version, &e.UpdatedAt)
 }
 
 func loadEmployee(db DB, id int64) (*employeeRecord, error) {
@@ -102,7 +102,7 @@ type employeeDetail struct {
 	EmergencyName     *string        `json:"emergencyName,omitempty"`
 	EmergencyPhone    *string        `json:"emergencyPhone,omitempty"`
 	EmergencyRelation *string        `json:"emergencyRelation,omitempty"`
-	Salary            *int           `json:"salary,omitempty"`
+	SalaryMinor       *int           `json:"salaryMinor,omitempty"`
 	Currency          *string        `json:"currency,omitempty"`
 	BonusPercent      *int           `json:"bonusPercent,omitempty"`
 	Version           int            `json:"version"`
@@ -129,7 +129,7 @@ func (e *employeeRecord) detailFor(u *User) employeeDetail {
 		d.EmergencyName, d.EmergencyPhone, d.EmergencyRelation = &e.EmergencyName, &e.EmergencyPhone, &e.EmergencyRel
 	}
 	if a.SeesCompensation {
-		d.Salary, d.Currency, d.BonusPercent = &e.Salary, &e.Currency, &e.BonusPercent
+		d.SalaryMinor, d.Currency, d.BonusPercent = &e.SalaryMinor, &e.Currency, &e.BonusPercent
 	}
 	return d
 }
@@ -482,11 +482,6 @@ func changesOf(old *employeeRecord, in *employeeInput) []fieldChange {
 			out = append(out, fieldChange{field, a, b})
 		}
 	}
-	num := func(field string, a, b int) {
-		if a != b {
-			out = append(out, fieldChange{field, fmt.Sprint(a), fmt.Sprint(b)})
-		}
-	}
 	str("firstName", old.FirstName, in.FirstName)
 	str("lastName", old.LastName, in.LastName)
 	str("email", old.Email, in.Email)
@@ -504,9 +499,6 @@ func changesOf(old *employeeRecord, in *employeeInput) []fieldChange {
 	str("hireDate", old.HireDate, in.HireDate)
 	str("birthDate", old.BirthDate, in.BirthDate)
 	str("address", old.Address, in.Address)
-	num("salary", old.Salary, in.Salary)
-	str("currency", old.Currency, in.Currency)
-	num("bonusPercent", old.BonusPercent, in.BonusPercent)
 	str("emergencyName", old.EmergencyName, in.EmergencyName)
 	str("emergencyPhone", old.EmergencyPhone, in.EmergencyPhone)
 	str("emergencyRelation", old.EmergencyRel, in.EmergencyRelation)
@@ -553,9 +545,9 @@ func (s *Server) updateEmployee(q *req, db DB) (any, error) {
 		return old.detailFor(q.user), nil
 	}
 	stamp := s.stamp()
-	_, err = db.Exec(`UPDATE employees SET first_name=?,last_name=?,email=?,phone=?,title=?,department_id=?,manager_id=?,status=?,location=?,employment_type=?,hire_date=?,birth_date=?,address=?,salary=?,currency=?,bonus_percent=?,emergency_name=?,emergency_phone=?,emergency_relation=?,version=version+1,updated_at=? WHERE id=?`,
+	_, err = db.Exec(`UPDATE employees SET first_name=?,last_name=?,email=?,phone=?,title=?,department_id=?,manager_id=?,status=?,location=?,employment_type=?,hire_date=?,birth_date=?,address=?,emergency_name=?,emergency_phone=?,emergency_relation=?,version=version+1,updated_at=? WHERE id=?`,
 		in.FirstName, in.LastName, in.Email, in.Phone, in.Title, in.DepartmentID, nullable(in.ManagerID), in.Status, in.Location, in.EmploymentType, in.HireDate, in.BirthDate,
-		in.Address, in.Salary, in.Currency, in.BonusPercent, in.EmergencyName, in.EmergencyPhone, in.EmergencyRelation, stamp, id)
+		in.Address, in.EmergencyName, in.EmergencyPhone, in.EmergencyRelation, stamp, id)
 	if err != nil {
 		return nil, err
 	}

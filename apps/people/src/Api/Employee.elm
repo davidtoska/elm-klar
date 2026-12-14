@@ -35,7 +35,7 @@ type alias Detail =
     , emergencyName : Maybe String
     , emergencyPhone : Maybe String
     , emergencyRelation : Maybe String
-    , salary : Maybe Int
+    , salaryMinor : Maybe Int
     , currency : Maybe String
     , bonusPercent : Maybe Int
     , version : Int
@@ -83,7 +83,7 @@ detailDecoder =
         |> andMap (optional "emergencyName" D.string)
         |> andMap (optional "emergencyPhone" D.string)
         |> andMap (optional "emergencyRelation" D.string)
-        |> andMap (optional "salary" D.int)
+        |> andMap (optional "salaryMinor" D.int)
         |> andMap (optional "currency" D.string)
         |> andMap (optional "bonusPercent" D.int)
         |> andMap (D.field "version" D.int)
@@ -139,7 +139,6 @@ unchangedJobFields d =
     , ( "location", E.string e.location )
     , ( "employmentType", E.string e.employmentType )
     , ( "hireDate", E.string e.hireDate )
-    , ( "salary", E.int (Maybe.withDefault 0 d.salary) )
     , ( "currency", E.string (Maybe.withDefault "NOK" d.currency) )
     , ( "bonusPercent", E.int (Maybe.withDefault 0 d.bonusPercent) )
     ]

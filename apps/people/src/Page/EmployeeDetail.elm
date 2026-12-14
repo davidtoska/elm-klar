@@ -276,7 +276,7 @@ content ctx model detail =
             [ if detail.seesCompensation then
                 list
                     [ DescriptionList.text (t Copy.salary)
-                        (Maybe.map2 (\amount currency -> Ui.formatAmount lang amount ++ " " ++ currency) detail.salary detail.currency |> Maybe.withDefault "-")
+                        (Maybe.map2 (\amount currency -> Ui.formatAmount lang (amount // 100) ++ " " ++ currency) detail.salaryMinor detail.currency |> Maybe.withDefault "-")
                     , DescriptionList.text (t Copy.bonus) (detail.bonusPercent |> Maybe.map (\p -> String.fromInt p ++ " %") |> Maybe.withDefault "-")
                     ]
 
