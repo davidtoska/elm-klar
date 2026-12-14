@@ -2,23 +2,28 @@
 
 The admin console of **Fjordbase AS**, a fictional Norwegian company that sells a hosted
 document-and-events API. Staff see every tenant and the platform; tenant members see their own
-organisation. Go server, SQLite, Elm client on Klar (the client arrives in slice S2).
+organisation. Go server, SQLite, Elm client on Klar.
 
 Plan: `.autobuild/apps/console.md`. Specification: `SPEC.md`. Friction with Klar: `FINDINGS.md`.
 
 ## Status
 
-Slice S1 (server foundation) is built: the two-scope authorisation, tenants, members, plans,
-sessions, preferences, audit, idempotency, the seed, and the Go tests. There is no client yet,
-so `/` answers a JSON 404; the API is complete for what S1 lists. All data is synthetic and
-the seed text is English.
+Slice S1 (server foundation) and S2 (client shell) are built. The server has the two-scope
+authorisation, tenants, members, plans, sessions, preferences, audit, idempotency, the seed and the Go
+tests. The client has the shell (side navigation by permission, user menu, toasts), Sign in with the
+demo users, the Tenants list (search, sort, paging and filters in the address) and the Not found and
+No access pages. Elm: 17 modules; the browser file has seven cases (C1, C3 and the S2 cases; written, not yet seen green: see FINDINGS 6). All data
+is synthetic and the seed text is English.
 
 ## Run and test
 
 ```sh
+npm run build                        # Elm to public/main.js (then run the next line)
 node scripts/run.mjs                 # the demo on http://127.0.0.1:8808 (--demo --simulate; --port 0 for a free port)
 node scripts/run.mjs --test          # go test ./server -short
-npm test                             # the same; `npm run verify` is the same until S2 and S4 add the Elm and browser steps
+npm test                             # the same
+npm run test:browser                 # the browser file (port 0, small seed, fixed clock)
+npm run verify                       # build + Go tests + browser
 ```
 
 Go is not on the path: the scripts use `apps/kitchen-sink/.tools/go/bin/go.exe` through
@@ -35,6 +40,7 @@ reset by startup; use a fresh `--db` with `--clock`.
 | `--simulate`, `--simulate-interval` | accepted; the ticker arrives in S9 |
 | `--clock <RFC 3339>` | start the clock at this time; needs `--demo` |
 | `--poll-ms` | the change-poll interval returned in `GET /api/session` as `pollMs` (default 10000) |
+| `--public <dir>` | serve the client from this directory instead of the embedded `public/` files |
 | `--fault <path>` | **test only, needs `--demo`**: that API path answers 500 (exit 2 with "--fault needs --demo" otherwise) |
 
 The server prints `Console ready at http://127.0.0.1:<port>` as its last line before serving.

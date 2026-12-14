@@ -1,0 +1,255 @@
+module Copy exposing
+    ( appName
+    , checkingSession
+    , country
+    , demoCustomers
+    , demoStaff
+    , demoUsersHint
+    , demoUsersTitle
+    , email
+    , goToStart
+    , navPlatform
+    , needs
+    , noAccess
+    , noAccessText
+    , notFound
+    , notFoundText
+    , password
+    , planName
+    , retry
+    , roleName
+    , sessionEnded
+    , signIn
+    , signInFailed
+    , signInIntro
+    , signOut
+    , signingIn
+    , statusName
+    , tenants
+    , userMenu
+    )
+
+{-| The texts several pages share, one function per text (COMMON 1.13): the application name,
+the frame, the sign-in, the status pages and the names of codes the server sends.
+-}
+
+import Klar.Locale as Locale exposing (Locale)
+
+
+appName : Locale -> String
+appName _ =
+    "Console"
+
+
+navPlatform : Locale -> String
+navPlatform locale =
+    Locale.pick locale { nb = "Plattform", en = "Platform" }
+
+
+tenants : Locale -> String
+tenants locale =
+    Locale.pick locale { nb = "Kunder", en = "Tenants" }
+
+
+signIn : Locale -> String
+signIn locale =
+    Locale.pick locale { nb = "Logg inn", en = "Sign in" }
+
+
+signingIn : Locale -> String
+signingIn locale =
+    Locale.pick locale { nb = "Logger inn", en = "Signing in" }
+
+
+signOut : Locale -> String
+signOut locale =
+    Locale.pick locale { nb = "Logg ut", en = "Sign out" }
+
+
+userMenu : Locale -> String
+userMenu locale =
+    Locale.pick locale { nb = "Brukermeny", en = "User menu" }
+
+
+signInIntro : Locale -> String
+signInIntro locale =
+    Locale.pick locale { nb = "Administrasjonskonsollen til Fjordbase AS.", en = "The admin console of Fjordbase AS." }
+
+
+signInFailed : Locale -> String
+signInFailed locale =
+    Locale.pick locale { nb = "Innloggingen mislyktes", en = "Could not sign in" }
+
+
+sessionEnded : Locale -> String
+sessionEnded locale =
+    Locale.pick locale { nb = "Økten din er avsluttet. Logg inn igjen.", en = "Your session has ended. Sign in again." }
+
+
+checkingSession : Locale -> String
+checkingSession locale =
+    Locale.pick locale { nb = "Sjekker innloggingen", en = "Checking your session" }
+
+
+email : Locale -> String
+email locale =
+    Locale.pick locale { nb = "E-post", en = "Email" }
+
+
+password : Locale -> String
+password locale =
+    Locale.pick locale { nb = "Passord", en = "Password" }
+
+
+demoUsersTitle : Locale -> String
+demoUsersTitle locale =
+    Locale.pick locale { nb = "Demobrukere", en = "Demo users" }
+
+
+demoUsersHint : Locale -> String
+demoUsersHint locale =
+    Locale.pick locale { nb = "Velg en person for å fylle ut skjemaet.", en = "Pick a person to fill in the form." }
+
+
+demoStaff : Locale -> String
+demoStaff locale =
+    Locale.pick locale { nb = "Fjordbase-ansatte", en = "Fjordbase staff" }
+
+
+demoCustomers : Locale -> String -> String
+demoCustomers locale tenant =
+    Locale.pick locale { nb = "Kunde: ", en = "Customer: " } ++ tenant
+
+
+notFound : Locale -> String
+notFound locale =
+    Locale.pick locale { nb = "Fant ikke siden", en = "Not found" }
+
+
+notFoundText : Locale -> String
+notFoundText locale =
+    Locale.pick locale { nb = "Adressen er ikke en side i Console.", en = "This address is not a page in Console." }
+
+
+noAccess : Locale -> String
+noAccess locale =
+    Locale.pick locale { nb = "Ingen tilgang", en = "No access" }
+
+
+noAccessText : Locale -> String
+noAccessText locale =
+    Locale.pick locale { nb = "Rollen din har ikke tilgang til denne siden.", en = "Your role may not open this page." }
+
+
+needs : Locale -> String -> String
+needs locale permission =
+    Locale.pick locale { nb = "Krever tillatelsen ", en = "Needs the permission " } ++ permission ++ "."
+
+
+goToStart : Locale -> String
+goToStart locale =
+    Locale.pick locale { nb = "Til startsiden", en = "Go to the start" }
+
+
+retry : Locale -> String
+retry locale =
+    Locale.pick locale { nb = "Prøv igjen", en = "Try again" }
+
+
+{-| The name of a staff role (the code the server sends); a member's role name comes from the server.
+-}
+roleName : Locale -> String -> String
+roleName locale role =
+    case role of
+        "admin" ->
+            Locale.pick locale { nb = "Administrator", en = "Administrator" }
+
+        "support" ->
+            "Support"
+
+        "billing" ->
+            Locale.pick locale { nb = "Fakturering", en = "Billing" }
+
+        "engineer" ->
+            Locale.pick locale { nb = "Utvikler", en = "Engineer" }
+
+        "viewer" ->
+            Locale.pick locale { nb = "Leser", en = "Viewer" }
+
+        other ->
+            other
+
+
+statusName : Locale -> String -> String
+statusName locale status =
+    case status of
+        "trial" ->
+            Locale.pick locale { nb = "Prøveperiode", en = "Trial" }
+
+        "active" ->
+            Locale.pick locale { nb = "Aktiv", en = "Active" }
+
+        "suspended" ->
+            Locale.pick locale { nb = "Suspendert", en = "Suspended" }
+
+        "cancelled" ->
+            Locale.pick locale { nb = "Avsluttet", en = "Cancelled" }
+
+        "pendingDeletion" ->
+            Locale.pick locale { nb = "Slettes snart", en = "Pending deletion" }
+
+        other ->
+            other
+
+
+planName : Locale -> String -> String
+planName _ plan =
+    case plan of
+        "free" ->
+            "Free"
+
+        "starter" ->
+            "Starter"
+
+        "growth" ->
+            "Growth"
+
+        "scale" ->
+            "Scale"
+
+        "enterprise" ->
+            "Enterprise"
+
+        other ->
+            other
+
+
+country : Locale -> String -> String
+country locale code =
+    case code of
+        "NO" ->
+            Locale.pick locale { nb = "Norge", en = "Norway" }
+
+        "SE" ->
+            Locale.pick locale { nb = "Sverige", en = "Sweden" }
+
+        "DK" ->
+            Locale.pick locale { nb = "Danmark", en = "Denmark" }
+
+        "DE" ->
+            Locale.pick locale { nb = "Tyskland", en = "Germany" }
+
+        "GB" ->
+            Locale.pick locale { nb = "Storbritannia", en = "United Kingdom" }
+
+        "US" ->
+            Locale.pick locale { nb = "USA", en = "United States" }
+
+        "NL" ->
+            Locale.pick locale { nb = "Nederland", en = "Netherlands" }
+
+        "FI" ->
+            Locale.pick locale { nb = "Finland", en = "Finland" }
+
+        other ->
+            other

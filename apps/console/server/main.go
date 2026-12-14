@@ -30,6 +30,7 @@ type config struct {
 	hasClock    bool
 	pollMs      int
 	fault       string
+	public      string
 }
 
 // parseFlags reads the command line. Refusals are errors with the one line the server prints.
@@ -49,6 +50,7 @@ func parseFlags(args []string) (config, error) {
 	fs.StringVar(&clock, "clock", "", "Start the server clock at this RFC 3339 time (needs --demo)")
 	fs.IntVar(&cfg.pollMs, "poll-ms", 10000, "Milliseconds between the client's change polls")
 	fs.StringVar(&cfg.fault, "fault", "", "Test only: answer 500 on this API path (needs --demo)")
+	fs.StringVar(&cfg.public, "public", "", "Serve the client from this directory instead of the embedded files")
 	if err := fs.Parse(args); err != nil {
 		return cfg, errors.New(out.String() + err.Error())
 	}

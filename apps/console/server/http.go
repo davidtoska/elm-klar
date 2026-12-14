@@ -128,9 +128,7 @@ func newServer(store *Store, cfg config) *Server {
 	for _, rt := range routeTable(cfg.demo) {
 		s.register(rt)
 	}
-	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		writeProblem(w, fail(404, "notFound", "Not found."))
-	})
+	s.mux.HandleFunc("/", staticFiles(cfg.public))
 	return s
 }
 
