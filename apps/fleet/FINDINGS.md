@@ -22,3 +22,31 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
    input (`TextInput.errorMaybe`). Fine for sign-in; forms will use `Form.Spec.serverKey` next.
 7. **Tooling.** `go test` takes 40 s on a cold build in this workspace (modernc.org/sqlite), so
    a verify script with a 2-minute shell limit needs a background run.
+
+## Slice 3 (detail screens and forms)
+
+8. **Form labels are not locale-aware.** `Spec.text "Customer"` fixes the label (and the summary
+   line) in one language, and the form wins over the control's own `label`. Workaround: the
+   declaration is a function `form : Locale -> Form ...`; the field handles come from
+   `Form.fields (form Locale.en)` and are the same for every language. Server messages stay
+   English (the server owns them).
+9. **Idempotency keys are the application's problem.** Nothing in `Form.submit`/`Submission` carries a
+   retry key. Fleet keeps `{key, body}` of the write that got no answer and reuses the key when the
+   same body is sent again (network, timeout, 5xx); a seed from `crypto.randomUUID` in `boot.js` plus
+   a counter makes keys unique per page load.
+10. **`Table.dateTime` does not exist in this checkout** (only `Table.date`/`maybeDate`), so server
+    timestamps are shown with `Settings.dateTime` through `Table.text`, which sorts as text.
+    `Table.progress`, `Date.posixFromIso`/`posixToIso`, `Settings.encodePreferences`/`preferencesDecoder`
+    worked as documented (progress for route completion, ISO timestamps for the order window,
+    preferences saved through the one port). `Rule.valuesOf` had no use: no rule builder in these screens.
+11. **ConflictResolver needs the three-way text by hand.** Each field's base, yours and theirs must be
+    turned into text and back (depot by name, windows as ISO). Fleet lists only fields where theirs
+    changed and yours differs, and applies the choices with `Form.set`; with none in conflict it
+    takes their version and asks for a new save. About 100 lines of glue per form.
+12. **`Table.onRowClick` plus `Nav.pushUrl`** is the only row-to-page link; a real `<a>` per row needs
+    `Table.custom`, which loses sorting. Keyboard Enter on a row works.
+13. **Detail pages and stale replies.** A page model replaced by a page of the same kind (order 1 to
+    order 2) still receives the old reply; every reply carries the id and is ignored when it differs.
+14. **Spec text without `required` yields `Maybe String` in `Values` while the field is `String`.**
+    Easy to miss; compiler messages are clear though.
+15. **Browser check not done in slice 3**: compile, lint and Go tests only.

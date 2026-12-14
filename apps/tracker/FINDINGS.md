@@ -3,7 +3,7 @@
 Friction met while building Tracker on the public Klar API. Each entry: what, where, the
 workaround. The library was not changed. These come from the first slices (Go server, Elm
 shell, backlog and issue detail). The Elm client compiles and passes `klar-lint`, but it has
-not yet been driven in a browser.
+not yet been driven in a browser (S3 forms, projects and sprints included).
 
 ## Open
 
@@ -34,6 +34,36 @@ not yet been driven in a browser.
    issue, `Select.setValue (Just status)` is called on a state that may not have seen the
    options yet. To check in the browser that the label renders on first paint.
 
+7. **Form labels are not localized.** `Spec.text "Title"` fixes the label (and the summary
+   text) in the declaration, a constant. Where: `Klar.Form.Spec`. Workaround: every control
+   gets the translated label as an attribute (`TextInput.label (Copy.title l)`); the summary
+   and the "Required" texts follow the `Locale` given to `Form.bind`, but the label of a
+   problem in the summary stays English.
+8. **`Form.finish` takes a `Result Submission.Error String`.** The success value is a string
+   that nothing reads; I pass `Ok "saved"`. The saved record travels in my own message.
+9. **A choice field needs its options as `Remote (List Option)` on every draw**, while the
+   value is kept in the form. For a record that is loaded after the options (edit form) the
+   label shows only once the options arrive; `Form.setOption` would be needed for
+   searched selects. Dependent options (sprints and epics of the chosen project) are
+   reloaded by hand when the project field changes: read `Form.get` before and after
+   `Form.update`.
+10. **No `Table.dateTime`.** The library announced it, but this checkout only has
+    `Table.date` (a `Date`, no time). The backlog "Updated" column is a `Table.text` of
+    `Settings.dateTime` (the sort is on the server anyway). `Table.progress` (0..100) works for
+    done percent of projects and sprints.
+11. **Table selection in a server table needs `Table.selection`, and "Select all N matching"
+    cannot be sent to a bulk endpoint** that takes ids. The bulk edit works on the ticked rows
+    of the page only (the other case shows a notice).
+12. **Overlays of a page module.** A page that owns a `ConfirmDialog` (start or close a
+    sprint) must hand its overlays to the shell: `Sprints.overlays` is mapped with
+    `Overlay.map` and given to `AppShell.overlays` in `Main`. Easy to forget; klar-lint
+    catches a missing one.
+13. **`PageHeader.actions` is outside the page `h1` rule but inside the loading state**, so an
+    Edit button appears only once the record is there: I read the detail with `Remote.toMaybe`.
+14. **`Date.fromIso` on an empty string** is `Nothing`, which is what a cleared date field
+    needs; the server wants `""` to clear a date and the form gives `Nothing`: the encoder
+    writes `""`.
+
 ## Checked and fine (by compiling and linting only)
 
 - `Table` in server mode: `Table.server`, `Table.remote`, and `Table.query` compared before
@@ -43,3 +73,9 @@ not yet been driven in a browser.
 - A comment draft keeps one `Idempotency-Key` until its text changes, so a retry after a
   network failure repeats the same write.
 - `Settings.withMode` and `Klar.stylesheetFor` give the light and dark theme without CSS.
+- `Settings.preferencesDecoder` and `encodePreferences` replaced the hand-written preference
+  JSON: the server stores `mode` (it still reads `theme`) and accepts density `normal`.
+- One `Api.KeyBook` per page instance keeps an `Idempotency-Key` for an unchanged body (a retry
+  repeats the write) and forgets it after a success.
+- A 422 with `fields` becomes `Submission.Rejected`, keyed by `Spec.serverKey`; a 409 becomes
+  `Submission.Failed` plus an alert with "Load current version".

@@ -12,6 +12,11 @@ type Route
     = Dashboard
     | Directory
     | Employee Int
+    | EmployeeNew
+    | EmployeeEdit Int
+    | Department Int
+    | Leave
+    | Reviews
     | Settings
     | NotFound
 
@@ -21,7 +26,12 @@ parser =
     Parser.oneOf
         [ Parser.map Dashboard Parser.top
         , Parser.map Directory (s "people")
+        , Parser.map EmployeeNew (s "people" </> s "new")
+        , Parser.map EmployeeEdit (s "people" </> Parser.int </> s "edit")
         , Parser.map Employee (s "people" </> Parser.int)
+        , Parser.map Department (s "departments" </> Parser.int)
+        , Parser.map Leave (s "leave")
+        , Parser.map Reviews (s "reviews")
         , Parser.map Settings (s "settings")
         ]
 
@@ -42,6 +52,21 @@ toPath route =
 
         Employee id ->
             "/people/" ++ String.fromInt id
+
+        EmployeeNew ->
+            "/people/new"
+
+        EmployeeEdit id ->
+            "/people/" ++ String.fromInt id ++ "/edit"
+
+        Department id ->
+            "/departments/" ++ String.fromInt id
+
+        Leave ->
+            "/leave"
+
+        Reviews ->
+            "/reviews"
 
         Settings ->
             "/settings"

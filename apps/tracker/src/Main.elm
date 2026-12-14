@@ -14,6 +14,7 @@ import Klar.AppShell as AppShell
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
+import Klar.Date as Date
 import Klar.DescriptionList as DescriptionList
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
@@ -22,6 +23,7 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Markdown as Markdown
+import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
 import Klar.PasswordInput as PasswordInput
 import Klar.Remote as Remote exposing (Remote)
@@ -36,6 +38,10 @@ import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.BulkEdit as BulkEdit
+import Page.IssueForm as IssueForm
+import Page.Projects as Projects
+import Page.Sprints as Sprints
 import Task
 import Time
 import Url exposing (Url)
@@ -50,6 +56,10 @@ import Url.Parser as Parser exposing ((</>), Parser)
 type Route
     = BacklogRoute
     | IssueRoute String
+    | NewIssueRoute
+    | EditIssueRoute String
+    | ProjectsRoute Projects.Target
+    | SprintsRoute Sprints.Target
     | SettingsRoute
     | NotFoundRoute
 
@@ -58,6 +68,8 @@ type Route
 -}
 type Page_
     = PageBacklog
+    | PageProjects
+    | PageSprints
     | PageSettings
 
 
@@ -66,7 +78,17 @@ routeParser =
     Parser.oneOf
         [ Parser.map BacklogRoute Parser.top
         , Parser.map BacklogRoute (Parser.s "issues")
+        , Parser.map NewIssueRoute (Parser.s "issues" </> Parser.s "new")
+        , Parser.map EditIssueRoute (Parser.s "issues" </> Parser.string </> Parser.s "edit")
         , Parser.map IssueRoute (Parser.s "issues" </> Parser.string)
+        , Parser.map (ProjectsRoute Projects.Listing) (Parser.s "projects")
+        , Parser.map (ProjectsRoute Projects.Create) (Parser.s "projects" </> Parser.s "new")
+        , Parser.map (\id -> ProjectsRoute (Projects.Edit id)) (Parser.s "projects" </> Parser.int </> Parser.s "edit")
+        , Parser.map (\id -> ProjectsRoute (Projects.Detail id)) (Parser.s "projects" </> Parser.int)
+        , Parser.map (SprintsRoute Sprints.Listing) (Parser.s "sprints")
+        , Parser.map (SprintsRoute Sprints.Create) (Parser.s "sprints" </> Parser.s "new")
+        , Parser.map (\id -> SprintsRoute (Sprints.Edit id)) (Parser.s "sprints" </> Parser.int </> Parser.s "edit")
+        , Parser.map (\id -> SprintsRoute (Sprints.Detail id)) (Parser.s "sprints" </> Parser.int)
         , Parser.map SettingsRoute (Parser.s "settings")
         ]
 
@@ -85,6 +107,18 @@ pageOf route =
         IssueRoute _ ->
             Just PageBacklog
 
+        NewIssueRoute ->
+            Just PageBacklog
+
+        EditIssueRoute _ ->
+            Just PageBacklog
+
+        ProjectsRoute _ ->
+            Just PageProjects
+
+        SprintsRoute _ ->
+            Just PageSprints
+
         SettingsRoute ->
             Just PageSettings
 
@@ -100,16 +134,26 @@ pageKeys =
                 PageBacklog ->
                     "backlog"
 
+                PageProjects ->
+                    "projects"
+
+                PageSprints ->
+                    "sprints"
+
                 PageSettings ->
                     "settings"
         )
-        [ PageBacklog, PageSettings ]
+        [ PageBacklog, PageProjects, PageSprints, PageSettings ]
 
 
 navigation : Locale -> List (SideNav.Entry Page_ msg)
 navigation locale =
     [ SideNav.section "Tracker"
         [ SideNav.item pageKeys { key = PageBacklog, label = Copy.backlog locale, href = "/issues" }
+            |> SideNav.withIcon Icon.list
+        , SideNav.item pageKeys { key = PageProjects, label = Copy.projects locale, href = "/projects" }
+            |> SideNav.withIcon Icon.list
+        , SideNav.item pageKeys { key = PageSprints, label = Copy.sprints locale, href = "/sprints" }
             |> SideNav.withIcon Icon.list
         , SideNav.item pageKeys { key = PageSettings, label = Copy.settings locale, href = "/settings" }
             |> SideNav.withIcon Icon.settings
@@ -152,8 +196,14 @@ type alias Model =
     , commentDraft : String
     , commentKey : Maybe String
     , commentProblem : Maybe String
+    , commentBusy : Bool
     , statusSelect : Select.State String
     , statusProblem : Maybe String
+    , issueForm : Maybe IssueForm.Model
+    , projectsPage : Maybe Projects.Model
+    , sprintsPage : Maybe Sprints.Model
+    , bulk : BulkEdit.Model
+    , notice : Maybe String
     }
 
 
@@ -182,6 +232,12 @@ type Msg
     | CommentReply Int (Result Failure Comment)
     | StatusMsg (Select.Msg String)
     | StatusReply Int (Result Failure IssueDetail)
+    | IssueFormMsg IssueForm.Msg
+    | ProjectsMsg Projects.Msg
+    | SprintsMsg Sprints.Msg
+    | BulkMsg BulkEdit.Msg
+    | OpenBulk
+    | DismissNotice
     | SetLocale Locale
     | SetMode Theme.Mode
     | SetDensity Theme.Density
@@ -233,8 +289,14 @@ init seed url key =
       , commentDraft = ""
       , commentKey = Nothing
       , commentProblem = Nothing
+      , commentBusy = False
       , statusSelect = Select.init "issue-status"
       , statusProblem = Nothing
+      , issueForm = Nothing
+      , projectsPage = Nothing
+      , sprintsPage = Nothing
+      , bulk = BulkEdit.init (seed ++ "-bulk-")
+      , notice = Nothing
       }
     , Cmd.batch [ Api.get "session" Api.sessionDecoder SessionReply, Task.perform GotZone Time.here ]
     )
@@ -257,18 +319,9 @@ nextKey model =
     ( model.seed ++ "-" ++ String.fromInt model.sequence, { model | sequence = model.sequence + 1 } )
 
 
-applyPreferences : Api.Preferences -> Settings -> Settings
+applyPreferences : D.Value -> Settings -> Settings
 applyPreferences prefs settings =
-    settings
-        |> Settings.withLocale (Locale.fromCode prefs.locale |> Maybe.withDefault Locale.en)
-        |> Settings.withMode (Theme.modeFromKey prefs.theme |> Maybe.withDefault Theme.System)
-        |> Settings.withDensity
-            (if prefs.density == "compact" then
-                Theme.Compact
-
-             else
-                Theme.Comfortable
-            )
+    D.decodeValue (Settings.preferencesDecoder settings) prefs |> Result.withDefault settings
 
 
 
@@ -384,8 +437,61 @@ enterRoute model =
         IssueRoute issueKey ->
             loadDetail issueKey model
 
-        _ ->
+        NewIssueRoute ->
+            let
+                ( page, cmd ) =
+                    IssueForm.init (pagePrefix model) IssueForm.Create
+            in
+            ( { model | issueForm = Just page, sequence = model.sequence + 1 }, Cmd.map IssueFormMsg cmd )
+
+        EditIssueRoute issueKey ->
+            let
+                ( page, cmd ) =
+                    IssueForm.init (pagePrefix model) (IssueForm.Edit issueKey)
+            in
+            ( { model | issueForm = Just page, sequence = model.sequence + 1 }, Cmd.map IssueFormMsg cmd )
+
+        ProjectsRoute target ->
+            let
+                ( page, cmd ) =
+                    Projects.init (pagePrefix model) target
+            in
+            ( { model | projectsPage = Just page, sequence = model.sequence + 1 }, Cmd.map ProjectsMsg cmd )
+
+        SprintsRoute target ->
+            let
+                ( page, cmd ) =
+                    Sprints.init (pagePrefix model) target
+            in
+            ( { model | sprintsPage = Just page, sequence = model.sequence + 1 }, Cmd.map SprintsMsg cmd )
+
+        SettingsRoute ->
             ( model, Cmd.none )
+
+        NotFoundRoute ->
+            ( model, Cmd.none )
+
+
+{-| Idempotency-Keys of a page instance start with this, so no two pages share a key.
+-}
+pagePrefix : Model -> String
+pagePrefix model =
+    model.seed ++ "-p" ++ String.fromInt model.sequence ++ "-"
+
+
+isMember : Model -> Bool
+isMember model =
+    case Remote.toMaybe model.session of
+        Just session ->
+            session.user.role /= "viewer"
+
+        Nothing ->
+            False
+
+
+isAdmin : Model -> Bool
+isAdmin model =
+    Remote.toMaybe model.session |> Maybe.map (\session -> session.user.role == "admin") |> Maybe.withDefault False
 
 
 expired : Failure -> Model -> Model
@@ -592,7 +698,7 @@ update msg model =
                                 Nothing ->
                                     nextKey model
                     in
-                    ( { withKey | commentKey = Just key }
+                    ( { withKey | commentKey = Just key, commentBusy = True, commentProblem = Nothing }
                     , Api.send
                         { method = "POST"
                         , path = "issues/" ++ String.fromInt detail.issue.id ++ "/comments"
@@ -610,13 +716,13 @@ update msg model =
             else
                 case Remote.toMaybe model.detail of
                     Just detail ->
-                        loadDiscussion detail.issue.id { model | commentDraft = "", commentKey = Nothing, commentProblem = Nothing }
+                        loadDiscussion detail.issue.id { model | commentDraft = "", commentKey = Nothing, commentProblem = Nothing, commentBusy = False }
 
                     Nothing ->
                         ( model, Cmd.none )
 
         CommentReply _ (Err failure) ->
-            ( expired failure { model | commentProblem = Just (Dict.get "body" failure.fields |> Maybe.withDefault failure.message) }, Cmd.none )
+            ( expired failure { model | commentBusy = False, commentProblem = Just (Dict.get "body" failure.fields |> Maybe.withDefault failure.message) }, Cmd.none )
 
         StatusMsg inner ->
             let
@@ -687,6 +793,118 @@ update msg model =
                 Cmd.none
             )
 
+        IssueFormMsg inner ->
+            case model.issueForm of
+                Just page ->
+                    let
+                        ( next, cmd, event ) =
+                            IssueForm.update model.settings inner page
+
+                        moved =
+                            { model | issueForm = Just next }
+                    in
+                    case event of
+                        Just (IssueForm.Saved detail) ->
+                            ( { moved | notice = Just (Copy.save (localeOf model) ++ ": " ++ detail.issue.key) }
+                            , Cmd.batch [ Cmd.map IssueFormMsg cmd, Nav.pushUrl model.key ("/issues/" ++ detail.issue.key) ]
+                            )
+
+                        Just IssueForm.Expired ->
+                            ( { moved | session = Remote.Failed (Remote.problem Remote.unauthorized) }, Cmd.map IssueFormMsg cmd )
+
+                        Nothing ->
+                            ( moved, Cmd.map IssueFormMsg cmd )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        ProjectsMsg inner ->
+            case model.projectsPage of
+                Just page ->
+                    let
+                        ( next, cmd, event ) =
+                            Projects.update model.settings inner page
+
+                        moved =
+                            { model | projectsPage = Just next }
+                    in
+                    case event of
+                        Just (Projects.Saved detail) ->
+                            ( moved, Cmd.batch [ Cmd.map ProjectsMsg cmd, Nav.pushUrl model.key ("/projects/" ++ String.fromInt detail.project.id) ] )
+
+                        Just Projects.Expired ->
+                            ( { moved | session = Remote.Failed (Remote.problem Remote.unauthorized) }, Cmd.map ProjectsMsg cmd )
+
+                        Nothing ->
+                            ( moved, Cmd.map ProjectsMsg cmd )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        SprintsMsg inner ->
+            case model.sprintsPage of
+                Just page ->
+                    let
+                        ( next, cmd, event ) =
+                            Sprints.update model.settings inner page
+
+                        moved =
+                            { model | sprintsPage = Just next }
+                    in
+                    case event of
+                        Just (Sprints.Saved sprint) ->
+                            ( moved, Cmd.batch [ Cmd.map SprintsMsg cmd, Nav.pushUrl model.key ("/sprints/" ++ String.fromInt sprint.id) ] )
+
+                        Just Sprints.Expired ->
+                            ( { moved | session = Remote.Failed (Remote.problem Remote.unauthorized) }, Cmd.map SprintsMsg cmd )
+
+                        Nothing ->
+                            ( moved, Cmd.map SprintsMsg cmd )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        OpenBulk ->
+            case Table.selection Ids.int model.table of
+                Table.AllMatching _ ->
+                    -- Cross-page edits belong on the backend; here only the ticked rows of the page change.
+                    ( { model | notice = Just (Copy.bulkSelectSelected (localeOf model)), table = Table.dropAllMatching model.table }, Cmd.none )
+
+                Table.Selected [] ->
+                    ( model, Cmd.none )
+
+                Table.Selected ids ->
+                    let
+                        ( bulk, cmd ) =
+                            BulkEdit.open "bulk-open" ids model.bulk
+                    in
+                    ( { model | bulk = bulk }, Cmd.map BulkMsg cmd )
+
+        BulkMsg inner ->
+            let
+                ( bulk, cmd, event ) =
+                    BulkEdit.update inner model.bulk
+
+                moved =
+                    { model | bulk = bulk }
+            in
+            case event of
+                Just (BulkEdit.Applied count) ->
+                    let
+                        ( reloaded, request ) =
+                            reloadIssues { moved | table = Table.clearSelection moved.table, notice = Just (Copy.bulkDone (localeOf model) count) }
+                    in
+                    ( reloaded, Cmd.batch [ Cmd.map BulkMsg cmd, request ] )
+
+                Just BulkEdit.Expired ->
+                    ( { moved | session = Remote.Failed (Remote.problem Remote.unauthorized) }, Cmd.map BulkMsg cmd )
+
+                Nothing ->
+                    ( moved, Cmd.map BulkMsg cmd )
+
+        DismissNotice ->
+            ( { model | notice = Nothing }, Cmd.none )
+
         SetLocale next ->
             savePreferences { model | settings = Settings.withLocale next model.settings }
 
@@ -718,12 +936,16 @@ expiredFrom result model =
 
 signedIn : Session -> Model -> ( Model, Cmd Msg )
 signedIn session model =
+    let
+        settings =
+            applyPreferences session.preferences model.settings
+    in
     enterRoute
         { model
             | session = Remote.Loaded session
-            , settings = applyPreferences session.preferences model.settings
+            , settings = settings
             , loginProblem = Nothing
-            , shell = AppShell.setPage (navigation (Locale.fromCode session.preferences.locale |> Maybe.withDefault Locale.en)) (pageOf model.route |> Maybe.withDefault PageBacklog) model.shell
+            , shell = AppShell.setPage (navigation (Settings.locale settings)) (pageOf model.route |> Maybe.withDefault PageBacklog) model.shell
         }
 
 
@@ -758,30 +980,12 @@ savePreferences model =
     let
         ( key, withKey ) =
             nextKey model
-
-        settings =
-            model.settings
     in
     ( withKey
     , Api.send
         { method = "PUT"
         , path = "preferences"
-        , body =
-            Just
-                (E.object
-                    [ ( "locale", E.string (Locale.toCode (Settings.locale settings)) )
-                    , ( "theme", E.string (Theme.modeKey (Settings.mode settings)) )
-                    , ( "density"
-                      , E.string
-                            (if Settings.density settings == Theme.Compact then
-                                "compact"
-
-                             else
-                                "comfortable"
-                            )
-                      )
-                    ]
-                )
+        , body = Just (Settings.encodePreferences model.settings)
         , key = Just key
         }
         D.value
@@ -827,6 +1031,7 @@ appView model session =
         , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation l), SideNav.settings model.settings ] model.shell)
         , AppShell.pageTitle (routeTitle l model.route)
         , AppShell.contentMaxWidth 1600
+        , AppShell.overlays (overlaysOf model)
         , AppShell.actions
             [ Button.view
                 [ Button.ghost
@@ -840,6 +1045,7 @@ appView model session =
                             Locale.en
                         )
                     )
+                , Button.settings model.settings
                 ]
                 (if l == Locale.en then
                     "Norsk"
@@ -847,22 +1053,65 @@ appView model session =
                  else
                     "English"
                 )
-            , Button.view [ Button.ghost, Button.small, Button.onClick SignOut ] (Copy.signOut l)
+            , Button.view [ Button.ghost, Button.small, Button.onClick SignOut, Button.settings model.settings ] (Copy.signOut l)
             ]
         ]
-        [ case model.route of
+        [ case model.notice of
+            Just text ->
+                Alert.view [ Alert.tone Theme.Success, Alert.polite, Alert.onDismiss DismissNotice, Alert.settings model.settings ] text
+
+            Nothing ->
+                Html.text ""
+        , case model.route of
             BacklogRoute ->
                 backlogView model
 
             IssueRoute issueKey ->
                 issueView model issueKey
 
+            NewIssueRoute ->
+                pageOr model.issueForm (\page -> Html.map IssueFormMsg (IssueForm.view model.settings page))
+
+            EditIssueRoute _ ->
+                pageOr model.issueForm (\page -> Html.map IssueFormMsg (IssueForm.view model.settings page))
+
+            ProjectsRoute _ ->
+                pageOr model.projectsPage (\page -> Html.map ProjectsMsg (Projects.view model.settings (isAdmin model) page))
+
+            SprintsRoute _ ->
+                pageOr model.sprintsPage (\page -> Html.map SprintsMsg (Sprints.view model.settings (isAdmin model) page))
+
             SettingsRoute ->
                 settingsView model
 
             NotFoundRoute ->
-                notFoundView l
+                notFoundView model.settings
         ]
+
+
+pageOr : Maybe a -> (a -> Html Msg) -> Html Msg
+pageOr page toHtml =
+    case page of
+        Just value ->
+            toHtml value
+
+        Nothing ->
+            Html.text ""
+
+
+overlaysOf : Model -> List (Overlay.Overlay Msg)
+overlaysOf model =
+    BulkEdit.overlay model.settings model.bulk
+        |> Overlay.map BulkMsg
+        |> List.singleton
+        |> (\base ->
+                case ( model.route, model.sprintsPage ) of
+                    ( SprintsRoute _, Just page ) ->
+                        base ++ List.map (Overlay.map SprintsMsg) (Sprints.overlays model.settings page)
+
+                    _ ->
+                        base
+           )
 
 
 routeTitle : Locale -> Route -> String
@@ -874,6 +1123,18 @@ routeTitle l route =
         IssueRoute issueKey ->
             issueKey
 
+        NewIssueRoute ->
+            Copy.newIssue l
+
+        EditIssueRoute issueKey ->
+            Copy.editIssue l ++ " " ++ issueKey
+
+        ProjectsRoute _ ->
+            Copy.projects l
+
+        SprintsRoute _ ->
+            Copy.sprints l
+
         SettingsRoute ->
             Copy.settings l
 
@@ -881,11 +1142,15 @@ routeTitle l route =
             Copy.notFound l
 
 
-notFoundView : Locale -> Html Msg
-notFoundView l =
+notFoundView : Settings -> Html Msg
+notFoundView settings =
+    let
+        l =
+            Settings.locale settings
+    in
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view [ PageHeader.title (Copy.notFound l) ]
-        , EmptyState.view [ EmptyState.title (Copy.notFound l), EmptyState.description (Copy.notFoundHint l), EmptyState.actions [ Button.view [ Button.primary, Button.href (Link.internal "/issues") ] (Copy.backlog l) ] ]
+        , EmptyState.view [ EmptyState.title (Copy.notFound l), EmptyState.description (Copy.notFoundHint l), EmptyState.settings settings, EmptyState.actions [ Button.view [ Button.primary, Button.href (Link.internal "/issues"), Button.settings settings ] (Copy.backlog l) ] ]
         ]
 
 
@@ -925,7 +1190,7 @@ loginView model =
                             , PasswordInput.settings model.settings
                             ]
                             model.password
-                        , Button.view [ Button.primary, Button.id "sign-in", Button.onClick SubmitLogin, Button.loading (Remote.isLoading model.session) ] (Copy.signIn l)
+                        , Button.view [ Button.primary, Button.id "sign-in", Button.onClick SubmitLogin, Button.loading (Remote.isLoading model.session), Button.settings model.settings ] (Copy.signIn l)
                         ]
                     ]
                 , Text.caption (Copy.demoHint l)
@@ -978,6 +1243,13 @@ backlogView model =
         [ PageHeader.view
             [ PageHeader.title (Copy.backlog l)
             , PageHeader.subtitle (Copy.backlogHint l)
+            , PageHeader.actions
+                (if isMember model then
+                    [ Button.view [ Button.primary, Button.id "new-issue", Button.href (Link.internal "/issues/new"), Button.settings model.settings ] (Copy.newIssue l) ]
+
+                 else
+                    []
+                )
             ]
         , Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignEnd ]
             [ SegmentedControl.view
@@ -1026,29 +1298,38 @@ issueTable model =
             localeOf model
     in
     Table.view TableMsg
-        [ Table.rowId Ids.int .id
-        , Table.rowLabel .key
-        , Table.ariaLabel (Copy.backlog l)
-        , Table.remote (Remote.map .items model.issues)
-        , Table.server { total = Remote.toMaybe model.issues |> Maybe.map .total }
-        , Table.columns
-            [ Table.text (Table.columnId "key") (Copy.key l) .key [ Table.width 110, Table.cell (\i -> Link.view [] (Link.internal ("/issues/" ++ i.key)) i.key) ]
+        ([ Table.rowId Ids.int .id
+         , Table.rowLabel .key
+         , Table.ariaLabel (Copy.backlog l)
+         , Table.remote (Remote.map .items model.issues)
+         , Table.server { total = Remote.toMaybe model.issues |> Maybe.map .total }
+         , Table.columns
+            [ Table.text (Table.columnId "key") (Copy.key l) .key [ Table.width 110, Table.cell (\i -> Link.view [ Link.settings model.settings ] (Link.internal ("/issues/" ++ i.key)) i.key) ]
             , Table.text (Table.columnId "title") (Copy.title l) .title [ Table.minWidth 280, Table.wrap ]
             , Table.text (Table.columnId "type") "Type" (\i -> Copy.issueType l i.issueType) [ Table.width 110 ]
             , Table.status (Table.columnId "status") (Copy.status l) (\i -> ( categoryTone i.statusCategory, i.statusName )) [ Table.width 140 ]
             , Table.status (Table.columnId "priority") (Copy.priority l) (\i -> ( priorityTone i.priority, Copy.priorityName l i.priority )) [ Table.width 120 ]
             , Table.int (Table.columnId "estimate") (Copy.estimate l) .estimate [ Table.width 90, Table.alignRight ]
             , Table.text (Table.columnId "assignee") (Copy.assignee l) (\i -> assigneeText l i.assigneeName) [ Table.width 170 ]
-            , Table.text (Table.columnId "updated") (Copy.updated l) (.updatedAt >> String.left 10) [ Table.width 120 ]
+            , Table.text (Table.columnId "updated") (Copy.updated l) (.updatedAt >> timeText model.settings) [ Table.width 120 ]
             ]
-        , Table.searchable
-        , Table.searchPlaceholder (Copy.searchIssues l)
-        , Table.pageSizes [ 25, 50, 100 ]
-        , Table.settings model.settings
-        , Table.onRetry Refresh
-        , Table.onRefresh Refresh
-        , Table.emptyState [ EmptyState.title (Copy.noIssues l) ]
-        ]
+         , Table.searchable
+         , Table.searchPlaceholder (Copy.searchIssues l)
+         , Table.pageSizes [ 25, 50, 100 ]
+         , Table.settings model.settings
+         , Table.onRetry Refresh
+         , Table.onRefresh Refresh
+         , Table.emptyState [ EmptyState.title (Copy.noIssues l), EmptyState.settings model.settings ]
+         ]
+            ++ (if isMember model then
+                    [ Table.selectable
+                    , Table.bulkActions [ Button.view [ Button.small, Button.id "bulk-open", Button.onClick OpenBulk, Button.settings model.settings ] (Copy.editSelected l) ]
+                    ]
+
+                else
+                    []
+               )
+        )
         model.table
 
 
@@ -1075,6 +1356,13 @@ issueView model issueKey =
             [ PageHeader.title issueKey
             , PageHeader.subtitle subtitle
             , PageHeader.backLink { href = "/issues", label = Copy.backlog l }
+            , PageHeader.actions
+                (if isMember model then
+                    [ Button.view [ Button.id "edit-issue", Button.href (Link.internal ("/issues/" ++ issueKey ++ "/edit")), Button.settings model.settings ] (Copy.edit l) ]
+
+                 else
+                    []
+                )
             ]
             :: RemoteView.view [ RemoteView.id "issue-detail", RemoteView.onRetry Refresh, RemoteView.settings model.settings ] model.detail (detailBody model)
         )
@@ -1116,7 +1404,7 @@ detailBody model detail =
                     , DescriptionList.maybe (Copy.parent l) (nonEmpty issue.parentKey)
                     , DescriptionList.maybe (Copy.dueDate l) (nonEmpty issue.dueDate)
                     , DescriptionList.maybe (Copy.labelsLabel l) (nonEmpty (String.join ", " issue.labels))
-                    , DescriptionList.text (Copy.updated l) (String.left 16 issue.updatedAt |> String.replace "T" " ")
+                    , DescriptionList.text (Copy.updated l) (timeText model.settings issue.updatedAt)
                     ]
                 ]
             ]
@@ -1131,7 +1419,7 @@ detailBody model detail =
                     (List.map
                         (\child ->
                             Layout.row [ Layout.gap 3, Layout.alignCenter ]
-                                [ Link.view [] (Link.internal ("/issues/" ++ child.key)) child.key
+                                [ Link.view [ Link.settings model.settings ] (Link.internal ("/issues/" ++ child.key)) child.key
                                 , Text.text child.title
                                 , Badge.status (categoryTone child.statusCategory) child.statusName
                                 ]
@@ -1151,12 +1439,13 @@ detailBody model detail =
                         [ Text.muted (Copy.noComments l) ]
 
                     else
-                        List.map (commentView l) page.items
+                        List.map (commentView model.settings) page.items
                 )
                 ++ [ TextArea.view
                         [ TextArea.id "comment-body"
                         , TextArea.label (Copy.comment l)
                         , TextArea.placeholder (Copy.commentPlaceholder l)
+                        , TextArea.hint (Copy.commentMarkdown l)
                         , TextArea.value model.commentDraft
                         , TextArea.onInput CommentInput
                         , TextArea.onCtrlEnter SubmitComment
@@ -1164,14 +1453,20 @@ detailBody model detail =
                         , TextArea.rows 3
                         , TextArea.settings model.settings
                         ]
-                   , Layout.row [] [ Button.view [ Button.primary, Button.onClick SubmitComment, Button.disabled (String.trim model.commentDraft == "") ] (Copy.saveComment l) ]
+                   , Layout.row [] [ Button.view [ Button.primary, Button.onClick SubmitComment, Button.disabled (String.trim model.commentDraft == ""), Button.loading model.commentBusy, Button.settings model.settings ] (Copy.saveComment l) ]
                    ]
             )
         ]
     , Card.view [ Card.title (Copy.history l) ]
         (RemoteView.view [ RemoteView.id "issue-history", RemoteView.onRetry Refresh, RemoteView.settings model.settings ]
             model.activity
-            (\page -> [ Layout.stack [ Layout.gap 2 ] (List.map (activityView l) page.items) ])
+            (\page ->
+                if List.isEmpty page.items then
+                    [ Text.muted (Copy.noActivity l) ]
+
+                else
+                    [ Layout.stack [ Layout.gap 2 ] (List.map (activityView model.settings) page.items) ]
+            )
         )
     ]
 
@@ -1185,22 +1480,34 @@ nonEmpty value =
         Just value
 
 
-commentView : Locale -> Comment -> Html Msg
-commentView l c =
+{-| A server timestamp in the zone and language of the user.
+-}
+timeText : Settings -> String -> String
+timeText settings iso =
+    case Date.posixFromIso iso of
+        Just posix ->
+            Settings.dateTime settings posix
+
+        Nothing ->
+            iso
+
+
+commentView : Settings -> Comment -> Html Msg
+commentView settings c =
     Layout.stack [ Layout.gap 1 ]
         [ Layout.row [ Layout.gap 2, Layout.alignBaseline ]
             [ Text.strong c.authorName
-            , Text.caption (String.left 16 c.createdAt |> String.replace "T" " ")
+            , Text.caption (timeText settings c.createdAt)
             ]
-        , Text.paragraph c.body
+        , Markdown.view [ Markdown.headingOffset 3, Markdown.settings settings ] c.body
         ]
 
 
-activityView : Locale -> Activity -> Html Msg
-activityView l a =
+activityView : Settings -> Activity -> Html Msg
+activityView settings a =
     Layout.row [ Layout.gap 3, Layout.alignBaseline ]
-        [ Text.caption (String.left 16 a.at |> String.replace "T" " ")
-        , Text.text (Copy.activityLine l { actor = a.actorName, kind = a.kind, field = a.field, old = a.oldValue, new = a.newValue })
+        [ Text.caption (timeText settings a.at)
+        , Text.text (Copy.activityLine (Settings.locale settings) { actor = a.actorName, kind = a.kind, field = a.field, old = a.oldValue, new = a.newValue })
         ]
 
 

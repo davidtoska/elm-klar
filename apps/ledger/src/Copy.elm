@@ -83,6 +83,97 @@ type Key
     | SkipToContent
     | LanguageEnglish
     | LanguageNorwegian
+    | Cancel
+    | Back
+    | StatusDraft
+    | StatusIssued
+    | StatusPaid
+    | StatusCredited
+    | StatusOverdue
+    | KindCreditNote
+    | KindInvoice
+    | PageAccount
+    | PageCustomer
+    | PageEntry
+    | PageInvoice
+    | NewAccount
+    | EditAccount
+    | NewCustomer
+    | EditCustomer
+    | NewEntry
+    | NewEntryIntro
+    | ActionEdit
+    | ActionSave
+    | ActionIssue
+    | TextLoading
+    | TextSaved
+    | TextPaymentSaved
+    | Details
+    | RecentPostings
+    | NoPostings
+    | NoInvoices
+    | NoLines
+    | NoPayments
+    | ColActive
+    | ColChildren
+    | ColCountry
+    | ColVatNo
+    | ColPaymentDays
+    | ColOutstanding
+    | ColDue
+    | ColAccount
+    | ColDebit
+    | ColCredit
+    | ColBaseTotal
+    | ColPeriod
+    | ColSource
+    | ColReason
+    | ColRate
+    | ColCustomer
+    | ColIssueDate
+    | ColNet
+    | ColVat
+    | ColGross
+    | ColPaid
+    | ColNote
+    | ColDescription
+    | ColQuantity
+    | ColUnitPrice
+    | ColVatRate
+    | ColAmount
+    | CodeHint
+    | ParentHint
+    | PostableHint
+    | CountryHint
+    | RateHint
+    | ConflictTitle
+    | ConflictText
+    | ReversesEntry
+    | ReversedBy
+    | ReverseEntry
+    | ReverseHint
+    | AuditTrail
+    | AddLine
+    | PostEntry
+    | BalanceDebit
+    | BalanceCredit
+    | BalanceOk
+    | BalanceDifference
+    | Payments
+    | RegisterPayment
+    | CreateCreditNote
+    | CreditHint
+    | IssueFailed
+    | CreditOf
+    | OriginalInvoice
+    | CreditedBy
+    | CreditNoteLink
+    | JournalEntry
+    | OpenEntry
+    | CustomersIntro
+    | InvoicesIntro
+    | ListLabelCustomers
+    | ListLabelInvoices
 
 
 text : Locale -> Key -> String
@@ -317,3 +408,276 @@ words key =
 
         LanguageNorwegian ->
             { nb = "Norsk", en = "Norwegian" }
+
+        Cancel ->
+            { nb = "Avbryt", en = "Cancel" }
+
+        Back ->
+            { nb = "Tilbake", en = "Back" }
+
+        StatusDraft ->
+            { nb = "Kladd", en = "Draft" }
+
+        StatusIssued ->
+            { nb = "Utstedt", en = "Issued" }
+
+        StatusPaid ->
+            { nb = "Betalt", en = "Paid" }
+
+        StatusCredited ->
+            { nb = "Kreditert", en = "Credited" }
+
+        StatusOverdue ->
+            { nb = "Forfalt", en = "Overdue" }
+
+        KindCreditNote ->
+            { nb = "Kreditnota", en = "Credit note" }
+
+        KindInvoice ->
+            { nb = "Faktura", en = "Invoice" }
+
+        PageAccount ->
+            { nb = "Konto", en = "Account" }
+
+        PageCustomer ->
+            { nb = "Kunde", en = "Customer" }
+
+        PageEntry ->
+            { nb = "Bilag", en = "Journal entry" }
+
+        PageInvoice ->
+            { nb = "Faktura", en = "Invoice" }
+
+        NewAccount ->
+            { nb = "Ny konto", en = "New account" }
+
+        EditAccount ->
+            { nb = "Rediger konto", en = "Edit account" }
+
+        NewCustomer ->
+            { nb = "Ny kunde", en = "New customer" }
+
+        EditCustomer ->
+            { nb = "Rediger kunde", en = "Edit customer" }
+
+        NewEntry ->
+            { nb = "Nytt bilag", en = "New journal entry" }
+
+        NewEntryIntro ->
+            { nb = "Minst to linjer. Debet og kredit må være like store før bilaget kan bokføres.", en = "At least two lines. Debits and credits must be equal before the entry can be posted." }
+
+        ActionEdit ->
+            { nb = "Rediger", en = "Edit" }
+
+        ActionSave ->
+            { nb = "Lagre", en = "Save" }
+
+        ActionIssue ->
+            { nb = "Utsted faktura", en = "Issue invoice" }
+
+        TextLoading ->
+            { nb = "Laster", en = "Loading" }
+
+        TextSaved ->
+            { nb = "Lagret.", en = "Saved." }
+
+        TextPaymentSaved ->
+            { nb = "Betalingen er registrert.", en = "The payment is registered." }
+
+        Details ->
+            { nb = "Detaljer", en = "Details" }
+
+        RecentPostings ->
+            { nb = "Siste bilag på kontoen", en = "Latest entries on the account" }
+
+        NoPostings ->
+            { nb = "Ingen posteringer ennå", en = "No postings yet" }
+
+        NoInvoices ->
+            { nb = "Ingen fakturaer ennå", en = "No invoices yet" }
+
+        NoLines ->
+            { nb = "Ingen linjer", en = "No lines" }
+
+        NoPayments ->
+            { nb = "Ingen betalinger ennå", en = "No payments yet" }
+
+        ColActive ->
+            { nb = "Aktiv", en = "Active" }
+
+        ColChildren ->
+            { nb = "Underkontoer", en = "Child accounts" }
+
+        ColCountry ->
+            { nb = "Land", en = "Country" }
+
+        ColVatNo ->
+            { nb = "MVA-nummer", en = "VAT number" }
+
+        ColPaymentDays ->
+            { nb = "Betalingsfrist (dager)", en = "Payment days" }
+
+        ColOutstanding ->
+            { nb = "Utestående", en = "Outstanding" }
+
+        ColDue ->
+            { nb = "Forfall", en = "Due" }
+
+        ColAccount ->
+            { nb = "Konto", en = "Account" }
+
+        ColDebit ->
+            { nb = "Debet", en = "Debit" }
+
+        ColCredit ->
+            { nb = "Kredit", en = "Credit" }
+
+        ColBaseTotal ->
+            { nb = "Sum i NOK", en = "Total in NOK" }
+
+        ColPeriod ->
+            { nb = "Periode", en = "Period" }
+
+        ColSource ->
+            { nb = "Kilde", en = "Source" }
+
+        ColReason ->
+            { nb = "Begrunnelse", en = "Reason" }
+
+        ColRate ->
+            { nb = "Kurs (NOK per enhet)", en = "Rate (NOK per unit)" }
+
+        ColCustomer ->
+            { nb = "Kunde", en = "Customer" }
+
+        ColIssueDate ->
+            { nb = "Fakturadato", en = "Issue date" }
+
+        ColNet ->
+            { nb = "Netto", en = "Net" }
+
+        ColVat ->
+            { nb = "MVA", en = "VAT" }
+
+        ColGross ->
+            { nb = "Brutto", en = "Gross" }
+
+        ColPaid ->
+            { nb = "Betalt", en = "Paid" }
+
+        ColNote ->
+            { nb = "Merknad", en = "Note" }
+
+        ColDescription ->
+            { nb = "Beskrivelse", en = "Description" }
+
+        ColQuantity ->
+            { nb = "Antall", en = "Quantity" }
+
+        ColUnitPrice ->
+            { nb = "Enhetspris", en = "Unit price" }
+
+        ColVatRate ->
+            { nb = "MVA-sats", en = "VAT rate" }
+
+        ColAmount ->
+            { nb = "Beløp", en = "Amount" }
+
+        CodeHint ->
+            { nb = "Fire til seks siffer.", en = "Four to six digits." }
+
+        ParentHint ->
+            { nb = "Valgfri. Bare overordnede kontoer kan velges.", en = "Optional. Only header accounts can be chosen." }
+
+        PostableHint ->
+            { nb = "Av for overordnede kontoer, som ikke kan bokføres på.", en = "Off for header accounts, which cannot be posted to." }
+
+        CountryHint ->
+            { nb = "To bokstaver, for eksempel NO.", en = "Two letters, for example NO." }
+
+        RateHint ->
+            { nb = "Hvor mange kroner en enhet av valutaen koster.", en = "How many kroner one unit of the currency costs." }
+
+        ConflictTitle ->
+            { nb = "Noen andre endret dette først", en = "Someone else changed this first" }
+
+        ConflictText ->
+            { nb = "Velg for hvert felt om du vil beholde din versjon eller ta deres, og bruk valget. Deretter lagrer du på nytt.", en = "Choose for each field whether to keep yours or take theirs, and apply the choice. Then save again." }
+
+        ReversesEntry ->
+            { nb = "Reverserer bilag", en = "Reverses entry" }
+
+        ReversedBy ->
+            { nb = "Reversert av", en = "Reversed by" }
+
+        ReverseEntry ->
+            { nb = "Reverser bilaget", en = "Reverse the entry" }
+
+        ReverseHint ->
+            { nb = "Et speilvendt bilag bokføres, og dette bilaget merkes som reversert. Bare kontrollere kan gjøre dette.", en = "A mirror entry is posted and this entry is marked reversed. Only a controller can do this." }
+
+        AuditTrail ->
+            { nb = "Endringslogg", en = "Audit trail" }
+
+        AddLine ->
+            { nb = "Legg til linje", en = "Add line" }
+
+        PostEntry ->
+            { nb = "Bokfør bilag", en = "Post entry" }
+
+        BalanceDebit ->
+            { nb = "Debet", en = "Debit" }
+
+        BalanceCredit ->
+            { nb = "Kredit", en = "Credit" }
+
+        BalanceOk ->
+            { nb = "Bilaget balanserer", en = "The entry balances" }
+
+        BalanceDifference ->
+            { nb = "Differanse", en = "Difference" }
+
+        Payments ->
+            { nb = "Betalinger", en = "Payments" }
+
+        RegisterPayment ->
+            { nb = "Registrer betaling", en = "Register payment" }
+
+        CreateCreditNote ->
+            { nb = "Lag kreditnota", en = "Create credit note" }
+
+        CreditHint ->
+            { nb = "En kreditnota reverserer hele fakturaen. Den kan bare lages før noe er betalt.", en = "A credit note reverses the whole invoice. It can only be made before anything is paid." }
+
+        IssueFailed ->
+            { nb = "Fakturaen kunne ikke utstedes", en = "The invoice could not be issued" }
+
+        CreditOf ->
+            { nb = "Krediterer", en = "Credit for" }
+
+        OriginalInvoice ->
+            { nb = "Opprinnelig faktura", en = "Original invoice" }
+
+        CreditedBy ->
+            { nb = "Kreditert av", en = "Credited by" }
+
+        CreditNoteLink ->
+            { nb = "Kreditnota", en = "Credit note" }
+
+        JournalEntry ->
+            { nb = "Bilag", en = "Journal entry" }
+
+        OpenEntry ->
+            { nb = "Åpne bilaget", en = "Open the entry" }
+
+        CustomersIntro ->
+            { nb = "Kunder med utestående beløp i kroner.", en = "Customers with the outstanding amount in kroner." }
+
+        InvoicesIntro ->
+            { nb = "Fakturaer og kreditnotaer.", en = "Invoices and credit notes." }
+
+        ListLabelCustomers ->
+            { nb = "Kunder", en = "Customers" }
+
+        ListLabelInvoices ->
+            { nb = "Fakturaer og kreditnotaer", en = "Invoices and credit notes" }

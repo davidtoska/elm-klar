@@ -26,6 +26,39 @@ workaround. Klar was not changed.
    so the sign-in form mixes two styles and the demo-user buttons call
    `PasswordInput.setValue`.
 
+7. **Form labels are fixed strings in `Spec`, and the state keys come from them.**
+   A declaration is a constant, so its labels cannot follow the language, and a
+   `Form.State` made with English labels does not fit a declaration with Norwegian
+   ones (the keys are slugs of the labels). Workaround: the declaration is a function
+   of the application's `t` (`Page.EmployeeForm.form`), the state is made on entering
+   the page in the language of that moment, and the language cannot change while a form
+   page is open (it is changed on the settings page). `Spec.serverKey` keeps the server
+   names stable. A label that takes the language at `Form.bind` would remove this.
+8. **`Table.dateTime` does not exist in this checkout** (the brief listed it). The history
+   table uses `Table.text` with `Date.posixFromIso` and `Settings.dateTime`; the column
+   then sorts by the formatted text, not by time. `Table.date` works for plain dates (My leave).
+9. **`Rule.valuesOf` has no use here yet:** the directory filters come from `Table.filterSelect`
+   (`Table.query .filters`), not from a `Rule`. It fits a `FilterBar` or `ServerList` later.
+10. **A 409 carries no data into the form.** `Submission.Failed conflict` shows a status
+    without retry, but the server's `current` record is not available to the form. Workaround:
+    an `Alert` with "Load current values" that fetches the record again and refills the form
+    (`Form.set` for every field, then `Form.markClean`). `ConflictResolver` would be the full answer.
+11. **Server-searched `Form.select` needs hand wiring:** compare `Form.query field` before and
+    after `Form.update`, tag the reply with a counter, and give the saved choice a label with
+    `Form.setOption`. It works, but the three steps are only found by reading `Select` and `Form`.
+12. **`Form.finish` does not return the saved values**, so the reply message carries the decoded
+    record itself (`Replied Ticket (Result Failure Detail)`), as documented.
+13. **Idempotency-Key per attempt is the application's job.** `Shared.keyFor` keeps the key of a
+    request that got no answer (network, timeout, 5xx) and reuses it for the same body, so the
+    server can recognise the repeat; a changed body gets a new key. Nothing in `Form.submit`/`finish` helps.
+14. **No confirmation on "Cancel request".** `ConfirmDialog` needs an overlay host in the shell;
+    the cancel button acts at once (the server only cancels what the person may cancel).
+15. **`Form.bind` takes a `Locale`, not `Settings`**, so every `datePicker` needs its own
+    `DatePicker.settings`, and so on for each control with a zone or today (as documented).
+16. **`Settings.encodePreferences`/`preferencesDecoder` fit the server well:** the preferences table
+    keeps `locale`, `mode`, `density` and the client no longer maps strings by hand; the server
+    accepts density `normal`. The select values still need small `Theme.modeFromKey` / density
+    mappings because `Select` values are application ids.
+
 Open for later slices: `Klar.Tree` for the org chart, `PermissionMatrix` fed from
-`GET /api/permissions`, `Form.Spec` with `serverKey` for the employee form (the
-server already answers `fields` keyed by JSON names such as `emergencyPhone`).
+`GET /api/permissions`, `ConflictResolver` for the 409, `ConfirmDialog` for destructive actions.

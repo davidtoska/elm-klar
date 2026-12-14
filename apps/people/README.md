@@ -4,12 +4,15 @@ An HR application for a company of about 3,000 employees, built with Elm, Klar,
 Go and SQLite. See [SPEC.md](SPEC.md) for users, screens, data model and journeys
 and [FINDINGS.md](FINDINGS.md) for the friction met while consuming Klar.
 
-Status: first slices. The Go server (schema migrations, deterministic seed,
+Status: slice S3. The Go server (schema migrations, deterministic seed,
 sessions, roles, audit log, idempotent writes, server paging/sorting/filtering,
 handler tests) is complete for employees, departments, leave, reviews,
 onboarding, audit, dashboard and search. The Elm client has the shell, sign-in,
-directory, employee detail, dashboard figures and settings. The other screens in
-the spec are the next slices.
+directory, dashboard figures, settings and, as page modules in `src/Page/`:
+employee detail (sections, onboarding checklist, change history), the employee
+create/edit form (server field errors, version conflict), department detail with
+members, my leave (balance, requests, new request, cancel) and performance
+reviews (list, create, submit). The other screens in the spec are the next slice.
 
 ## Run
 
@@ -68,6 +71,9 @@ Lists answer `{items,total,page,pageSize}` and take `page`, `pageSize` (1 to 200
 
 - `server/`: `main.go` (flags), `store.go` (migrations), `seed.go`, `http.go`
   (routing, sessions, transactions, idempotency, paging), `permissions.go`,
-  `employees.go`, `departments.go`, `leave.go`, `reviews.go`, `overview.go`
-  (onboarding, audit, dashboard, search), `server_test.go`.
-- `src/`: `Main.elm`, `Api.elm` (HTTP boundary), `Route.elm`, `Copy.elm` (English and Norwegian).
+  `employees.go`, `departments.go`, `leave.go`, `reviews.go`, `lookups.go` (pick lists for forms),
+  `overview.go` (onboarding, audit, dashboard, search), `server_test.go`.
+- `src/`: `Main.elm` (shell, sign-in, directory, dashboard, settings, routing to the pages),
+  `Api.elm` (HTTP boundary), `Route.elm`, `Copy.elm` (English and Norwegian),
+  `Shared.elm` (context of a page, failure mapping, Idempotency-Key discipline),
+  `Page/*.elm` (one module per screen: its own model, messages, update and view).

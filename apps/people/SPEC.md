@@ -19,22 +19,24 @@ for the client's PermissionMatrix.
 
 ## Screens (client, 12+)
 
+Built so far: 1, 2 (figures), 3, 4, 5, 7, 8, 11 and 15; marked **(built)**.
+
 1. Sign in (demo users listed, language switch).
 2. Dashboard: headcount, on leave today, pending approvals, charts (headcount by
    department, hires per month, leave by kind).
 3. Employee directory: server paging, sorting, search, department and status filters.
-4. Employee detail: sections personal, job, compensation, emergency contact; change history; onboarding.
-5. Employee form (create/edit): long form in sections, server field errors, version conflict.
+4. Employee detail: sections personal, job, compensation, emergency contact; change history; onboarding checklist (tick a task). **(built, `/people/:id`)**
+5. Employee form (create/edit): long form in sections, server field errors, version conflict. **(built, `/people/new`, `/people/:id/edit`)**
 6. Departments / org chart (list now, Klar Tree later).
-7. Department detail with members.
-8. My leave: balance, own requests, new request form.
+7. Department detail with members. **(built, `/departments/:id`)**
+8. My leave: balance, own requests (cancel), new request form. **(built, `/leave`)**
 9. Leave approvals (manager/HR): pending queue with decide dialog.
 10. Team calendar: month grid of absences for the team or department.
-11. Performance reviews: list, create, submit.
+11. Performance reviews: list (mine, team, all), create a draft, submit. **(built, `/reviews`)**
 12. Onboarding checklists.
 13. Audit log (HR): filter by entity, actor, text.
 14. Roles and permissions: PermissionMatrix.
-15. Settings: language (English/Norwegian), theme (light/dark/system), density.
+15. Settings: language (English/Norwegian), mode (light/dark/system), density (compact/normal/comfortable). **(built)**
 16. Search / command palette (Ctrl+K): employees, departments, screens.
 
 ## Data model (SQLite, migrations 1 to 3)
@@ -47,7 +49,7 @@ for the client's PermissionMatrix.
 - `reviews(id, employee_id, reviewer_id, period, rating, status, summary)`.
 - `onboarding_tasks(id, employee_id, title, due_date, done, done_at)`.
 - `audit(id, at, actor_id, actor_name, action, entity, entity_id, summary)`: written in the same transaction as every write.
-- `idempotency(key, scope, status, body, at)` and `preferences(user_id, locale, theme, density)`.
+- `idempotency(key, scope, status, body, at)` and `preferences(user_id, locale, theme, density)` (the column `theme` holds the mode; the API calls it `mode`, as `Settings.encodePreferences` writes it).
 
 ## HTTP contract
 
@@ -55,7 +57,7 @@ JSON under `/api`. Lists answer `{items,total,page,pageSize}` with `page`,
 `pageSize`, `sort`, `dir`, `q` and list-specific filters. Errors answer
 `{code,message,fields:{name:message}}`: 401 unauthenticated, 403 forbidden,
 404 not found, 409 conflict (stale `version`, wrong state), 422 validation
-(per-field). Every POST, PUT and DELETE (except sign-in) needs an
+(per-field). Extra reads for the forms: `GET /api/employee-options?q=&reports=1` (at most 20 people for a manager or review pick list) and `GET /api/employees?department=ID&direct=1` (members of one department, without sub-departments). Every POST, PUT and DELETE (except sign-in) needs an
 `Idempotency-Key` header; a repeat with the same key and body returns the first
 response with `Idempotent-Replay: true`; the same key with another body or path
 is 422.

@@ -161,8 +161,13 @@ func (s *Server) listEmployees(q *req, db DB) (any, error) {
 		if _, err := fmt.Sscan(v, &id); err != nil {
 			return nil, fieldErrors(map[string]string{"department": "department must be a department id"})
 		}
-		// A department includes its sub-departments.
-		f.add(`e.department_id IN (WITH RECURSIVE t(id) AS (SELECT ? UNION ALL SELECT d2.id FROM departments d2 JOIN t ON d2.parent_id=t.id) SELECT id FROM t)`, id)
+		if q.param("direct") == "1" {
+			// Only the people placed in this very department.
+			f.add(`e.department_id=?`, id)
+		} else {
+			// A department includes its sub-departments.
+			f.add(`e.department_id IN (WITH RECURSIVE t(id) AS (SELECT ? UNION ALL SELECT d2.id FROM departments d2 JOIN t ON d2.parent_id=t.id) SELECT id FROM t)`, id)
+		}
 	}
 	if v := q.param("status"); v != "" {
 		if !oneOf(v, statuses) {

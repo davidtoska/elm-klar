@@ -1,20 +1,25 @@
-// Mounting and two small browser facts only: the saved settings and a random seed for
-// Idempotency-Keys. Business state, transport and interaction are Elm and Go.
-const saved = (() => {
+// Mounting and two small browser facts only: the saved preferences (written by Elm with
+// Settings.encodePreferences) and a random seed for Idempotency-Keys. Business state,
+// transport and interaction are Elm and Go.
+const read = () => {
   try {
-    return JSON.parse(localStorage.getItem('ledger-settings') || '{}');
+    return JSON.parse(localStorage.getItem('ledger-preferences') || '{}');
   } catch (e) {
     return {};
   }
-})();
-const language = saved.language || (navigator.language || 'en').toLowerCase().startsWith('nb') || (navigator.language || '').toLowerCase().startsWith('no') ? 'nb' : 'en';
+};
+const browserLanguage = (navigator.language || 'en').toLowerCase();
 const app = Elm.Main.init({
-  flags: { seed: crypto.randomUUID(), language: saved.language || language, mode: saved.mode || 'system' },
+  flags: {
+    seed: crypto.randomUUID(),
+    language: browserLanguage.startsWith('nb') || browserLanguage.startsWith('no') ? 'nb' : 'en',
+    preferences: read(),
+  },
 });
-app.ports.saveSettings.subscribe((settings) => {
+app.ports.saveSettings.subscribe((preferences) => {
   try {
-    localStorage.setItem('ledger-settings', JSON.stringify(settings));
+    localStorage.setItem('ledger-preferences', JSON.stringify(preferences));
   } catch (e) {
-    // Private mode: the settings last until the page closes.
+    // Private mode: the preferences last until the page closes.
   }
 });

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -97,6 +98,11 @@ func signIn(t *testing.T, base, email, password string) *client {
 }
 
 type roles struct{ employee, manager, hr *client }
+
+func TestMain(m *testing.M) {
+	pbkdf2Iterations = 1000 // fast tests; production uses 120000
+	os.Exit(m.Run())
+}
 
 func setup(t *testing.T) (*Server, roles) {
 	s, ts := newTestServer(t, 150)
@@ -652,14 +658,17 @@ func TestAuditDashboardSearchPreferences(t *testing.T) {
 	if prefs.status != 200 {
 		t.Fatalf("preferences: %d %v", prefs.status, prefs.body)
 	}
+	if got := r.employee.write("PUT", "/api/me/preferences", preferences{"nb", "dark", "normal"}); got.status != 200 {
+		t.Fatalf("density normal: %d %v", got.status, got.body)
+	}
 	if got := r.employee.get("/api/me"); got.body["preferences"].(map[string]any)["locale"] != "nb" {
 		t.Fatalf("preferences were not stored: %v", got.body)
 	}
-	if got := r.employee.write("PUT", "/api/me/preferences", preferences{"xx", "neon", "huge"}); got.status != 422 || fieldOf(got, "locale") == "" || fieldOf(got, "theme") == "" || fieldOf(got, "density") == "" {
+	if got := r.employee.write("PUT", "/api/me/preferences", preferences{"xx", "neon", "huge"}); got.status != 422 || fieldOf(got, "locale") == "" || fieldOf(got, "mode") == "" || fieldOf(got, "density") == "" {
 		t.Fatalf("invalid preferences: %d %v", got.status, got.body)
 	}
 	log := r.hr.get("/api/audit?entity=preferences")
-	if log.status != 200 || len(items(log)) != 1 || items(log)[0]["actor"] == "" {
+	if log.status != 200 || len(items(log)) != 2 || items(log)[0]["actor"] == "" {
 		t.Fatalf("audit log: %v", log.body)
 	}
 	// Failed writes leave no audit row.
@@ -708,5 +717,53 @@ func TestUnknownRoutesAndMethods(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != 400 {
 		t.Fatalf("unknown field: %d", resp.StatusCode)
+	}
+}
+
+func TestFormSupportEndpoints(t *testing.T) {
+	_, r := setup(t)
+	opts := r.manager.get("/api/employee-options?reports=1")
+	if opts.status != 200 || len(items(opts)) == 0 {
+		t.Fatalf("report options: %d %v", opts.status, opts.body)
+	}
+	mine := myEmployeeID(t, r.manager)
+	for _, o := range items(opts) {
+		e := r.manager.get(fmt.Sprintf("/api/employees/%v", o["id"]))
+		if int64(e.body["managerId"].(float64)) != mine {
+			t.Fatalf("option %v does not report to the manager", o)
+		}
+	}
+	first := items(r.hr.get("/api/employee-options?q=a"))
+	if len(first) == 0 || len(first) > 20 {
+		t.Fatalf("search options: %d", len(first))
+	}
+	// Members of a department: direct only, or with the sub-departments.
+	deps := items(r.hr.get("/api/departments"))
+	var parent float64
+	for _, d := range deps {
+		if d["parentId"].(float64) == 0 {
+			parent = d["id"].(float64)
+			break
+		}
+	}
+	all := r.hr.get(fmt.Sprintf("/api/employees?department=%v&pageSize=1", parent))
+	direct := r.hr.get(fmt.Sprintf("/api/employees?department=%v&direct=1&pageSize=1", parent))
+	if all.status != 200 || direct.status != 200 || direct.body["total"].(float64) > all.body["total"].(float64) {
+		t.Fatalf("members: %v %v", all.body["total"], direct.body["total"])
+	}
+	// Version conflict on edit answers 409 with the current record.
+	e := r.hr.get("/api/employees/5")
+	body := map[string]any{}
+	for _, k := range []string{"firstName", "lastName", "email", "phone", "title", "departmentId", "managerId", "status", "location", "employmentType", "hireDate"} {
+		body[k] = e.body[k]
+	}
+	body["birthDate"], body["address"] = e.body["birthDate"], e.body["address"]
+	body["salary"], body["currency"], body["bonusPercent"] = e.body["salary"], e.body["currency"], e.body["bonusPercent"]
+	body["version"] = 99
+	if got := r.hr.write("PUT", "/api/employees/5", body); got.status != 409 || got.body["current"] == nil {
+		t.Fatalf("stale version: %d %v", got.status, got.body)
+	}
+	if got := r.employee.get("/api/employee-options"); got.status != 200 {
+		t.Fatalf("employee options: %d", got.status)
 	}
 }

@@ -10,6 +10,7 @@ import (
 
 func (s *Server) routesPeople() {
 	s.get("/api/employees", "directory.view", s.listEmployees)
+	s.get("/api/employee-options", "directory.view", s.employeeOptions)
 	s.get("/api/employees/{id}", "directory.view", s.getEmployee)
 	s.get("/api/employees/{id}/history", "directory.view", s.employeeHistory)
 	s.get("/api/employees/{id}/onboarding", "onboarding.view", s.employeeOnboarding)
@@ -120,7 +121,7 @@ func (s *Server) onboardingSummary(q *req, db DB) (any, error) {
 	base := ` FROM employees e JOIN departments d ON d.id=e.department_id JOIN onboarding_tasks t ON t.employee_id=e.id` + f.where()
 	total := count(db, `SELECT COUNT(DISTINCT e.id)`+base, f.args...)
 	rows, err := db.Query(`SELECT e.id,e.first_name||' '||e.last_name,d.name,e.hire_date,COUNT(t.id),SUM(t.done),COALESCE(MIN(CASE WHEN t.done=0 THEN t.due_date END),'')`+
-		base+` GROUP BY e.id ORDER BY `+strings.Replace(order, ", 1 ", ", e.id ", 1), append(append([]any{}, f.args...))...)
+		base+` GROUP BY e.id ORDER BY `+strings.Replace(order, ", 1 ", ", e.id ", 1), f.args...)
 	if err != nil {
 		return nil, err
 	}

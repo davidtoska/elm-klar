@@ -6,10 +6,14 @@ delivery exceptions and on-time performance. Elm client (public Klar modules onl
 Go `net/http` server, SQLite (`modernc.org/sqlite`). All data is synthetic.
 [SPEC.md](SPEC.md) describes the target; [FINDINGS.md](FINDINGS.md) lists Klar friction.
 
-Status: first slices. The Go server is complete for orders, routes, stops, proof of
-delivery, exceptions, vehicles, maintenance, drivers, shifts, dashboard, search and
-audit. The Elm client has sign-in, the shell, a dashboard of tiles, the orders and
-vehicles lists, and settings (language, colour mode, density).
+Status: slices S1 to S3. The Go server is complete for orders, routes, stops, proof of
+delivery, exceptions, vehicles, maintenance, drivers, shifts, dashboard, search and audit.
+The Elm client has sign-in, the shell, the dashboard tiles, orders and vehicles lists, order
+detail and create/edit (422 per field, 409 field-by-field resolver), route detail (stops,
+load against capacity, status actions), vehicle detail (maintenance history, schedule and
+complete) and create/edit, drivers list and detail, and settings (language, colour mode,
+density, kept with `Settings.encodePreferences`). Screens live in `src/Page/*.elm`; the
+route board, shifts, exception queue, driver view, audit log and search are still to build.
 
 ## Run
 

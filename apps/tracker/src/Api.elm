@@ -4,10 +4,13 @@ module Api exposing
     , Failure
     , Issue
     , IssueDetail
+    , KeyBook
+    , Label
     , Page
-    , Preferences
     , Project
+    , ProjectDetail
     , Session
+    , Sprint
     , Status
     , User
     , activityPageDecoder
@@ -17,9 +20,15 @@ module Api exposing
     , get
     , issueDetailDecoder
     , issuePageDecoder
+    , keyDone
+    , keyFor
+    , newKeyBook
+    , projectDetailDecoder
     , projectsDecoder
     , send
     , sessionDecoder
+    , sprintDecoder
+    , sprintPageDecoder
     , usersDecoder
     )
 
@@ -38,12 +47,10 @@ type alias User =
     { id : Int, name : String, email : String, role : String }
 
 
-type alias Preferences =
-    { locale : String, theme : String, density : String }
-
-
+{-| The preferences stay JSON: Klar.Settings.preferencesDecoder reads them onto the settings.
+-}
 type alias Session =
-    { user : User, preferences : Preferences }
+    { user : User, preferences : D.Value }
 
 
 type alias Status =
@@ -69,6 +76,9 @@ type alias Issue =
     , dueDate : String
     , version : Int
     , updatedAt : String
+    , assigneeId : Maybe Int
+    , sprintId : Maybe Int
+    , parentId : Maybe Int
     }
 
 
@@ -93,7 +103,37 @@ type alias Activity =
 
 
 type alias Project =
-    { id : Int, key : String, name : String, openCount : Int }
+    { id : Int, key : String, name : String, description : String, leadName : String, archived : Bool, issueCount : Int, openCount : Int }
+
+
+type alias Label =
+    { id : Int, name : String, color : String, issueCount : Int }
+
+
+type alias ProjectDetail =
+    { project : Project
+    , leadId : Maybe Int
+    , workflow : List Status
+    , members : List User
+    , labels : List Label
+    }
+
+
+type alias Sprint =
+    { id : Int
+    , projectId : Int
+    , projectKey : String
+    , name : String
+    , goal : String
+    , state : String
+    , startDate : String
+    , endDate : String
+    , capacity : Int
+    , issueCount : Int
+    , points : Int
+    , donePoints : Int
+    , doneCount : Int
+    }
 
 
 type alias Page a =
@@ -101,7 +141,7 @@ type alias Page a =
 
 
 type alias Failure =
-    { status : Int, code : String, message : String, fields : Dict String String }
+    { status : Int, code : String, message : String, fields : Dict String String, details : List String }
 
 
 userDecoder : Decoder User
@@ -113,7 +153,7 @@ sessionDecoder : Decoder Session
 sessionDecoder =
     D.map2 Session
         (D.field "user" userDecoder)
-        (D.field "preferences" (D.map3 Preferences (D.field "locale" D.string) (D.field "theme" D.string) (D.field "density" D.string)))
+        (D.field "preferences" D.value)
 
 
 statusDecoder : Decoder Status
@@ -142,6 +182,9 @@ issueDecoder =
         |> andMap (D.field "dueDate" D.string)
         |> andMap (D.field "version" D.int)
         |> andMap (D.field "updatedAt" D.string)
+        |> andMap (D.field "assigneeId" (D.nullable D.int))
+        |> andMap (D.field "sprintId" (D.nullable D.int))
+        |> andMap (D.field "parentId" (D.nullable D.int))
 
 
 andMap : Decoder a -> Decoder (a -> b) -> Decoder b
@@ -200,12 +243,55 @@ activityPageDecoder =
         )
 
 
+projectDecoder : Decoder Project
+projectDecoder =
+    D.succeed Project
+        |> andMap (D.field "id" D.int)
+        |> andMap (D.field "key" D.string)
+        |> andMap (D.field "name" D.string)
+        |> andMap (D.field "description" D.string)
+        |> andMap (D.field "leadName" D.string)
+        |> andMap (D.field "archived" D.bool)
+        |> andMap (D.field "issueCount" D.int)
+        |> andMap (D.field "openCount" D.int)
+
+
 projectsDecoder : Decoder (List Project)
 projectsDecoder =
-    D.field "items"
-        (D.list
-            (D.map4 Project (D.field "id" D.int) (D.field "key" D.string) (D.field "name" D.string) (D.field "openCount" D.int))
-        )
+    D.field "items" (D.list projectDecoder)
+
+
+projectDetailDecoder : Decoder ProjectDetail
+projectDetailDecoder =
+    D.map5 ProjectDetail
+        projectDecoder
+        (D.field "leadId" (D.nullable D.int))
+        (D.field "workflow" (D.list statusDecoder))
+        (D.field "members" (D.list userDecoder))
+        (D.field "labels" (D.list (D.map4 Label (D.field "id" D.int) (D.field "name" D.string) (D.field "color" D.string) (D.field "issueCount" D.int))))
+
+
+sprintDecoder : Decoder Sprint
+sprintDecoder =
+    D.succeed Sprint
+        |> andMap (D.field "id" D.int)
+        |> andMap (D.field "projectId" D.int)
+        |> andMap (D.field "projectKey" D.string)
+        |> andMap (D.field "name" D.string)
+        |> andMap (D.field "goal" D.string)
+        |> andMap (D.field "state" D.string)
+        |> andMap (D.field "startDate" D.string)
+        |> andMap (D.field "endDate" D.string)
+        |> andMap (D.field "capacity" D.int)
+        |> andMap (D.field "issueCount" D.int)
+        |> andMap (D.field "points" D.int)
+        |> andMap (D.field "donePoints" D.int)
+        |> andMap (D.field "doneCount" D.int)
+
+
+sprintPageDecoder : Decoder (Page Sprint)
+sprintPageDecoder =
+    pageDecoder sprintDecoder
 
 
 usersDecoder : Decoder (List User)
@@ -241,21 +327,21 @@ send request decoder toMsg =
                     case response of
                         Http.GoodStatus_ _ raw ->
                             D.decodeString decoder raw
-                                |> Result.mapError (\_ -> Failure 0 "decode" "The reply could not be read." Dict.empty)
+                                |> Result.mapError (\_ -> Failure 0 "decode" "The reply could not be read." Dict.empty [])
 
                         Http.BadStatus_ metadata raw ->
                             D.decodeString failureDecoder raw
-                                |> Result.withDefault (Failure metadata.statusCode "server" "The server could not complete this request." Dict.empty)
+                                |> Result.withDefault (Failure metadata.statusCode "server" "The server could not complete this request." Dict.empty [])
                                 |> (\failure -> Err { failure | status = metadata.statusCode })
 
                         Http.Timeout_ ->
-                            Err (Failure 0 "timeout" "The reply timed out." Dict.empty)
+                            Err (Failure 0 "timeout" "The reply timed out." Dict.empty [])
 
                         Http.NetworkError_ ->
-                            Err (Failure 0 "network" "The connection was interrupted." Dict.empty)
+                            Err (Failure 0 "network" "The connection was interrupted." Dict.empty [])
 
                         Http.BadUrl_ _ ->
-                            Err (Failure 0 "url" "The request address was invalid." Dict.empty)
+                            Err (Failure 0 "url" "The request address was invalid." Dict.empty [])
                 )
         , timeout = Just 30000
         , tracker = Nothing
@@ -264,10 +350,65 @@ send request decoder toMsg =
 
 failureDecoder : Decoder Failure
 failureDecoder =
-    D.map3 (Failure 0)
+    D.map4 (Failure 0)
         (D.field "code" D.string)
         (D.field "message" D.string)
         (D.oneOf [ D.field "fields" (D.dict D.string), D.succeed Dict.empty ])
+        (D.oneOf [ D.field "failures" (D.list failureLine), D.succeed [] ])
+
+
+{-| One refused issue of a bulk edit: "WEB-12: status: not in the workflow".
+-}
+failureLine : Decoder String
+failureLine =
+    D.map2 (\key fields -> key ++ ": " ++ String.join " " (Dict.values fields))
+        (D.field "key" D.string)
+        (D.field "fields" (D.dict D.string))
+
+
+{-| Idempotency-Keys of one page. The same body keeps its key, so a retry after a failure
+repeats the same write; another body gets a fresh key; keyDone forgets the key after a success
+so that a later identical write is a new write. The prefix is unique per page instance.
+-}
+type alias KeyBook =
+    { prefix : String, count : Int, last : Maybe ( String, String ) }
+
+
+newKeyBook : String -> KeyBook
+newKeyBook prefix =
+    { prefix = prefix, count = 0, last = Nothing }
+
+
+keyFor : E.Value -> KeyBook -> ( String, KeyBook )
+keyFor value book =
+    let
+        body =
+            E.encode 0 value
+    in
+    case book.last of
+        Just ( previous, key ) ->
+            if previous == body then
+                ( key, book )
+
+            else
+                fresh body book
+
+        Nothing ->
+            fresh body book
+
+
+fresh : String -> KeyBook -> ( String, KeyBook )
+fresh body book =
+    let
+        key =
+            book.prefix ++ String.fromInt book.count
+    in
+    ( key, { book | count = book.count + 1, last = Just ( body, key ) } )
+
+
+keyDone : KeyBook -> KeyBook
+keyDone book =
+    { book | last = Nothing }
 
 
 failureProblem : Failure -> Remote.Problem

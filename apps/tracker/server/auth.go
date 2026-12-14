@@ -78,7 +78,7 @@ func recordFailure(email string) {
 
 type Preferences struct {
 	Locale  string `json:"locale"`
-	Theme   string `json:"theme"`
+	Mode    string `json:"mode"`
 	Density string `json:"density"`
 }
 
@@ -88,8 +88,8 @@ type sessionBody struct {
 }
 
 func (s *Server) sessionBody(db DB, a *Actor) (sessionBody, error) {
-	p := Preferences{Locale: "en", Theme: "light", Density: "comfortable"}
-	err := db.QueryRow(`SELECT locale,theme,density FROM preferences WHERE user=?`, a.ID).Scan(&p.Locale, &p.Theme, &p.Density)
+	p := Preferences{Locale: "en", Mode: "system", Density: "normal"}
+	err := db.QueryRow(`SELECT locale,theme,density FROM preferences WHERE user=?`, a.ID).Scan(&p.Locale, &p.Mode, &p.Density)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return sessionBody{}, err
 	}
@@ -190,11 +190,15 @@ func (s *Server) getSession(c *Ctx) (any, error) { return s.sessionBody(c.db, c.
 func (s *Server) putPreferences(c *Ctx) (int, any, error) {
 	var in struct {
 		Locale  *string `json:"locale"`
-		Theme   *string `json:"theme"`
+		Mode    *string `json:"mode"`
+		Theme   *string `json:"theme"` // the older name of mode
 		Density *string `json:"density"`
 	}
 	if err := c.decode(&in); err != nil {
 		return 0, nil, err
+	}
+	if in.Mode == nil {
+		in.Mode = in.Theme
 	}
 	cur, err := s.sessionBody(c.db, c.actor)
 	if err != nil {
@@ -215,12 +219,12 @@ func (s *Server) putPreferences(c *Ctx) (int, any, error) {
 		fields[field] = "Must be one of: " + strings.Join(allowed, ", ") + "."
 	}
 	pick("locale", in.Locale, &p.Locale, "en", "nb")
-	pick("theme", in.Theme, &p.Theme, "light", "dark", "system")
-	pick("density", in.Density, &p.Density, "comfortable", "compact")
+	pick("mode", in.Mode, &p.Mode, "light", "dark", "system")
+	pick("density", in.Density, &p.Density, "normal", "comfortable", "compact")
 	if len(fields) > 0 {
 		return 0, nil, invalid(fields)
 	}
-	if _, err = c.db.Exec(`INSERT INTO preferences(user,locale,theme,density) VALUES(?,?,?,?) ON CONFLICT(user) DO UPDATE SET locale=excluded.locale,theme=excluded.theme,density=excluded.density`, c.actor.ID, p.Locale, p.Theme, p.Density); err != nil {
+	if _, err = c.db.Exec(`INSERT INTO preferences(user,locale,theme,density) VALUES(?,?,?,?) ON CONFLICT(user) DO UPDATE SET locale=excluded.locale,theme=excluded.theme,density=excluded.density`, c.actor.ID, p.Locale, p.Mode, p.Density); err != nil {
 		return 0, nil, err
 	}
 	c.note("update", "preferences", c.actor.ID, "Changed preferences")

@@ -1,26 +1,33 @@
 module Api exposing
-    ( Dashboard
+    ( Brief
+    , Customer
+    , Dashboard
     , DayCount
     , Detail
     , Error
     , History
     , Macro
     , Message
+    , Organisation
     , Page
     , QueueInfo
     , QueueLoad
     , Tag
     , Ticket
     , User
+    , customer
     , dashboard
     , detail
     , empty
     , error
     , get
     , macro
+    , organisation
     , page
     , queue
     , session
+    , submissionError
+    , tags
     , ticket
     , user
     , users
@@ -35,6 +42,7 @@ import Dict exposing (Dict)
 import Http
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Klar.Form.Submission as Submission
 import Klar.Remote as Remote
 
 
@@ -96,6 +104,10 @@ type alias Detail =
     , related : List Brief
     , history : List History
     }
+
+
+type alias Organisation =
+    { id : Int, name : String, plan : String, domain : String, customers : Int, tickets : Int, open : Int }
 
 
 type alias Page a =
@@ -232,6 +244,23 @@ customer =
         |> field "open" D.int
 
 
+organisation : Decoder Organisation
+organisation =
+    D.succeed Organisation
+        |> field "id" D.int
+        |> field "name" D.string
+        |> field "plan" D.string
+        |> field "domain" D.string
+        |> field "customers" D.int
+        |> field "tickets" D.int
+        |> field "open" D.int
+
+
+tags : Decoder (List Tag)
+tags =
+    D.field "items" (D.list tag)
+
+
 detail : Decoder Detail
 detail =
     D.map5 Detail
@@ -328,6 +357,17 @@ failure kind status code text fields =
     , fields = fields
     , problem = Remote.problem kind |> Remote.withDetail text |> Remote.withCode code
     }
+
+
+{-| A 422 is the server's message per field; anything else is a failure of the whole request.
+-}
+submissionError : Error -> Submission.Error
+submissionError cause =
+    if cause.status == 422 then
+        Submission.Rejected (Dict.toList cause.fields |> List.map (\( name, text ) -> { field = name, message = text }))
+
+    else
+        Submission.Failed cause.problem
 
 
 error : Remote.Kind -> String -> Error

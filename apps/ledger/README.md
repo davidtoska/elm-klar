@@ -5,9 +5,21 @@ Go (`net/http`) and SQLite (`modernc.org/sqlite`). It is a consumer of Klar: the
 client imports only public `Klar.*` modules. The product description is in
 [SPEC.md](SPEC.md); friction found in Klar is in [FINDINGS.md](FINDINGS.md).
 
-Status: the server (all of the API in SPEC.md, with tests) and the first client slice
-(sign-in, shell, chart of accounts, journal, settings) exist. The other screens in SPEC.md
-are placeholders in the navigation; their APIs are ready.
+Status: the server (all of the API in SPEC.md, with tests) and the client slices S1 to S3
+exist: sign-in, shell, settings, the four lists (accounts, journal, customers, invoices) and
+the detail and form screens: account (detail, create, edit), journal entry (detail, reversal,
+audit trail, new multi-line entry with a balance indicator, currency and rate), customer
+(detail with invoices, create, edit) and invoice (lines, payments, issue, register payment,
+credit note). The other screens in SPEC.md are placeholders in the navigation; their APIs are ready.
+
+Client layout: `src/Main.elm` (session, shell, settings, which page is open), `src/Page/*.elm`
+(one module per screen, each with its own Model, Msg, update and view), `src/Ui.elm` (copy,
+formatting, the form frame), `src/Api.elm` (requests, decoders, Idempotency-Key handling),
+`src/Copy.elm` (English and Norwegian). Every form is a `Klar.Form.Spec` form: client rules
+first, then the server's 422 messages put on the fields they name (`lines.2.debit` on the third
+line), a 409 shows the server's version in a `ConflictResolver`, and a write that got no answer
+(network, timeout) is retried with the same Idempotency-Key. Preferences (language, mode) are
+stored with `Settings.encodePreferences` in `localStorage` (`ledger-preferences`).
 
 ## Run
 
