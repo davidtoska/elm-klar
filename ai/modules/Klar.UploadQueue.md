@@ -35,6 +35,7 @@ type Upload id  -- opaque: no constructors are exposed
 type alias FileInfo = FileDrop.FileInfo
 upload : { id : id, file : FileInfo } -> Upload id
 withStatus : Status -> Upload id -> Upload id
+withPreview : String -> Upload id -> Upload id
 
 -- Transfer states
 type Status  -- opaque: no constructors are exposed
@@ -131,6 +132,16 @@ disappears after your update, run `Klar.focus "order-files" NoOp` in that handle
 after removing a row use `focusNext`, which goes to the neighbouring row. The view's
 "Clear selection" action restores focus to its file chooser; the pure `clear`
 function does not move focus.
+
+**Image preview.** Give an upload a preview URL with `withPreview` and its row
+shows a small square thumbnail (40 px, cropped to fill). The application makes the URL
+(`File.toUrl` in a command, or a thumbnail link from the server); the library reads no file.
+`File.toUrl` reads the whole file into memory as a `data:` URL about a third larger than
+the file, and keeps it in your model, so preview only small images (a few MB) and use a
+server thumbnail for the rest. The file name is already in the row, so the image is
+decorative (`alt=""`).
+
+    UploadQueue.upload { id = id, file = info } |> UploadQueue.withPreview dataUrl
 
 **Totals and announcements.** The summary bar is text: counts per status, the
 bytes sent of the bytes expected ("12 MB of 40 MB"; rows with unknown, zero or invalid
@@ -296,6 +307,22 @@ withStatus : Status -> Upload id -> Upload id
 
 Replaces a transfer's status after your application receives new information.
 The component does not start, retry, finish or cancel a transfer by itself.
+
+### `withPreview`
+
+```elm
+withPreview : String -> Upload id -> Upload id
+```
+
+Gives the row a thumbnail: a URL the browser can show as an image, such as the
+result of `File.toUrl` (a `data:` URL that holds the whole file in memory: use it for
+small images only) or a link to a thumbnail on your server. The thumbnail is 40 px
+square, cropped to fill, and decorative because the file name is in the row. An empty
+URL shows no thumbnail, and without one the row has the file icon. The URL must stay
+valid while the row is shown.
+
+    UploadQueue.upload { id = 1, file = info }
+        |> UploadQueue.withPreview "/thumbnails/shelf-photo.png"
 
 ## Transfer states
 

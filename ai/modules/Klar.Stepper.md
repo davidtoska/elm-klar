@@ -17,6 +17,8 @@ progress : List (Attribute msg) -> List Step -> Html msg
 type Step  -- opaque: no constructors are exposed
 step : String -> Step
 withDescription : String -> Step -> Step
+withHref : String -> Step -> Step
+withCount : Int -> Step -> Step
 failed : Step -> Step
 disabledStep : Step -> Step
 
@@ -35,8 +37,8 @@ settings : Settings.Settings -> Attribute msg
 
 The steps of a wizard or a checkout flow, laid out horizontally or vertically.
 
-Use when: the user needs to see where they are in the steps of a wizard or a checkout flow.
-Do not use when: you need switchable views of the same thing (use `Klar.Tabs`) or a plain progress measure (use `Klar.Progress`).
+Use when: the user needs to see where they are in the steps of a wizard or a checkout flow, or in a chain of related documents (Order, Delivery, Invoice) that are pages of their own.
+Do not use when: you need switchable views of the same thing (use `Klar.Tabs`), a plain progress measure (use `Klar.Progress`) or a hierarchy rather than a sequence (use `Klar.Breadcrumbs`).
 
     import Klar.Stepper as Stepper
 
@@ -73,6 +75,19 @@ The steps are an ordered list. The current step has `aria-current="step"`, and a
 step that is complete, failed or disabled is also announced in words ("completed",
 "has errors", "unavailable"), because the marker alone does not reach screen
 readers.
+
+A chain of documents is a stepper of links with counts. Each page renders the
+chain with its own `current`; no `onSelect` is needed:
+
+    Stepper.view [ Stepper.current 1 ]
+        [ Stepper.step "Order" |> Stepper.withHref "/orders/17"
+        , Stepper.step "Delivery" |> Stepper.withHref "/orders/17/delivery" |> Stepper.withCount 2
+        , Stepper.step "Invoice" |> Stepper.withHref "/orders/17/invoice" |> Stepper.withCount 1
+        ]
+
+A step with `withHref` is a link and wins over `onSelect` (see `withHref`). A chain
+of documents is not progress, so a link step before the current one is not marked
+completed: it keeps its number and is not announced as "completed".
 
 `progress` is the matching one-line summary, "Step 2 of 5", a good companion on
 narrow screens or above a form:
@@ -139,6 +154,43 @@ withDescription : String -> Step -> Step
 
 A line of small gray text under the label, for a hint about what the step
 holds.
+
+### `withHref`
+
+```elm
+withHref : String -> Step -> Step
+```
+
+Makes the step a real link (`<a href>`), for a chain of documents where every
+step is a page of its own (Order, Delivery, Invoice). The link can be opened in a
+new tab and followed with the keyboard, and the current step is the link with
+`aria-current="step"`.
+
+A step with an `href` is always a link, whatever `current`, `nonLinear` and
+`onSelect` say: if both are given, the link wins and `onSelect` is not called for
+that step (the other steps still use `onSelect`). A step marked with `disabledStep`
+is never a link. In a `Browser.application` the click arrives as a `UrlRequest`.
+
+A link step is a document, not a stage: before the current step it is not marked
+completed (no check mark, no "completed" read out).
+
+    Stepper.step "Delivery"
+        |> Stepper.withHref "/orders/17/delivery"
+
+### `withCount`
+
+```elm
+withCount : Int -> Step -> Step
+```
+
+A count shown after the label (documents in the step, open items). It is part
+of the accessible name: "Delivery, 2". The number is written in the language of
+`settings` (as in `Klar.Accordion` and `Klar.Tree`), 0 is shown, and the count
+sits outside the part of the label that is cut with an ellipsis. Put the unit in
+the label when it matters.
+
+    Stepper.step "Delivery"
+        |> Stepper.withCount 2
 
 ### `failed`
 

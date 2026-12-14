@@ -1031,7 +1031,7 @@
         "Klar.InlineEdit",
         "Klar.MarkdownEditor",
         "Klar.Money",
-        "Klar.Rule"
+        "Klar.Picking"
       ],
       "keywords": [
         "form",
@@ -1598,9 +1598,9 @@
       "name": "Klar.InlineEdit",
       "import": "import Klar.InlineEdit as InlineEdit",
       "group": "Inputs",
-      "purpose": "Click-to-edit text.",
-      "whenToUse": "a single text that is edited in place and saved at once, such as a customer name on a detail page.",
-      "whenNot": "the text is one field of a form that is saved with a button; use `Klar.TextInput`.",
+      "purpose": "Click-to-edit text, number, date or choice.",
+      "whenToUse": "a single value (a text, a quantity, a due date, a status) that is edited in place and saved at once, such as a customer name on a detail page.",
+      "whenNot": "the value is one field of a form that is saved with a button; use `Klar.TextInput`, `Klar.NumberInput`, `Klar.DatePicker` or `Klar.Select`.",
       "state": [
         "State"
       ],
@@ -1628,14 +1628,19 @@
         "pending"
       ],
       "related": [
+        "Klar.Date",
         "Klar.Remote",
-        "Klar.Field"
+        "Klar.DatePicker",
+        "Klar.Field",
+        "Klar.NumberInput"
       ],
       "keywords": [
         "inline edit",
         "inlineedit",
         "inputs",
-        "click"
+        "click",
+        "number",
+        "choice"
       ],
       "reference": "ai/modules/Klar.InlineEdit.md"
     },
@@ -4067,8 +4072,8 @@
       "import": "import Klar.Stepper as Stepper",
       "group": "Navigation",
       "purpose": "The steps of a wizard or a checkout flow, laid out horizontally or vertically.",
-      "whenToUse": "the user needs to see where they are in the steps of a wizard or a checkout flow.",
-      "whenNot": "you need switchable views of the same thing (use `Klar.Tabs`) or a plain progress measure (use `Klar.Progress`).",
+      "whenToUse": "the user needs to see where they are in the steps of a wizard or a checkout flow, or in a chain of related documents (Order, Delivery, Invoice) that are pages of their own.",
+      "whenNot": "you need switchable views of the same thing (use `Klar.Tabs`), a plain progress measure (use `Klar.Progress`) or a hierarchy rather than a sequence (use `Klar.Breadcrumbs`).",
       "state": [],
       "msg": [],
       "ids": [],
@@ -4079,6 +4084,8 @@
         "progress",
         "step",
         "withDescription",
+        "withHref",
+        "withCount",
         "failed",
         "disabledStep"
       ],
@@ -5240,14 +5247,15 @@
         "view",
         "init",
         "update",
+        "setFind",
         "isExpanded",
         "expand",
         "collapse",
-        "toggle",
-        "expandAll"
+        "toggle"
       ],
       "related": [
-        "Klar.Text"
+        "Klar.Text",
+        "Klar.Tree"
       ],
       "keywords": [
         "json viewer",

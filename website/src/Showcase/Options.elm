@@ -547,14 +547,20 @@ forComponent component =
             ]
 
         "InlineEdit" ->
-            [ { name = "ariaLabel", type_ = "String", description = "What the text is about, such as `\"Customer name\"`, for screen readers only: it is the accessible name of the input, and part of the name of the text button (\"Edit Customer name: Ada Lovelace\", in the case it was given). Give every inline edit one; the visible label, when there is one, is yours (a `DescriptionList` term, a heading).", control = Text }
+            [ { name = "number", type_ = "Flag", description = "The value is a number, such as a quantity or a price. The user types it in the language of `settings` (`1,234.5` or `1234.5` in English, `1 234,5` in Norwegian; the rules of [Klar.NumberInput](Klar-NumberInput)), and it is shown the same way, with at most 10 decimals (the stored value keeps all of them, and is not changed when the user confirms it ", control = Choice [ "Enabled", "omit" ] }
+            , { name = "date", type_ = "Flag", description = "The value is a calendar date ([Klar.Date](Klar-Date)), such as a due date. It is shown long (`24 December 2026`, `24. desember 2026`) and edited as text (`2026-12-24` in English, `24.12.2026` in Norwegian); the editor reads what the date fields of Klar read (`24/12/2026`, `241226`, `+3` for in three days when `settings` know today). The state holds", control = Choice [ "Enabled", "omit" ] }
+            , { name = "choice", type_ = "List { value : String, label : String }", description = "The value is one of these options, such as the status of an order. Each option has the `value` the state holds and the `label` people see: the label is shown in reading mode and the editor is a native `<select>` (the arrow keys and type-ahead of the platform pick an option, Enter saves, Escape cancels). A value that is none of the options (`\"\"` bef", control = Example }
+            , { name = "required", type_ = "Flag", description = "An empty value is refused: confirming `\"\"` keeps the editor open with \"Required\" (\"Må fylles ut\"), for every kind, and the input is `aria-required`. With it, `pending` of a `number` or a `date` is always one that `String.toFloat` or `Date.fromIso` reads. Default: an empty value is accepted and saved as `\"\"`.", control = Choice [ "Enabled", "omit" ] }
+            , { name = "min", type_ = "Float", description = "The smallest `number` accepted; a smaller one keeps the editor open with \"Must be at least ...\". Nothing is moved into range for the user. An empty field is not checked against it: add `required` for that. Default: none. Only for a `number`.", control = Number }
+            , { name = "max", type_ = "Float", description = "The largest `number` accepted; a larger one keeps the editor open with \"Must be at most ...\". An empty field is not checked against it. Default: none. Only for a `number`.", control = Number }
+            , { name = "ariaLabel", type_ = "String", description = "What the text is about, such as `\"Customer name\"`, for screen readers only: it is the accessible name of the input, and part of the name of the text button (\"Edit Customer name: Ada Lovelace\", in the case it was given). Give every inline edit one; the visible label, when there is one, is yours (a `DescriptionList` term, a heading).", control = Text }
             , { name = "placeholder", type_ = "String", description = "Text shown inside the input while editing, when the input is empty. Default: none.", control = Text }
             , { name = "emptyText", type_ = "String", description = "Shown in gray in reading mode when the text is empty. Default \"Click to add\" (see `settings`).", control = Text }
-            , { name = "maxLength", type_ = "Int", description = "Limits the text to this many characters (the HTML `maxlength` of the input). There is no counter. Default: no limit.", control = Number }
-            , { name = "validate", type_ = "(String -> Maybe String)", description = "Checked when the user confirms, with the text trimmed. Return `Just message` to keep the input open and show the message under it (it goes away when the user types again), or `Nothing` to go on and save. Default: every text is accepted.", control = Example }
-            , { name = "multiline", type_ = "Flag", description = "The text has several lines, such as a note or a description. The editor is a text area: Enter starts a new line, Ctrl+Enter (Cmd+Enter on a Mac) saves, Escape cancels and leaving the field saves, as in a single line. In reading mode the line breaks are kept. Default: a single line.", control = Choice [ "Enabled", "omit" ] }
+            , { name = "maxLength", type_ = "Int", description = "Limits the text to this many characters (the HTML `maxlength` of the input). There is no counter. Default: no limit. Only for a text.", control = Number }
+            , { name = "validate", type_ = "(String -> Maybe String)", description = "Checked when the user confirms, with the text trimmed (for a `number`, `date` or `choice`: the stored form, `\"\"` when empty, after the value was read). Return `Just message` to keep the input open and show the message under it (it goes away when the user types again), or `Nothing` to go on and save. Default: every text is accepted.", control = Example }
+            , { name = "multiline", type_ = "Flag", description = "The text has several lines, such as a note or a description. The editor is a text area: Enter starts a new line, Ctrl+Enter (Cmd+Enter on a Mac) saves, Escape cancels and leaving the field saves, as in a single line. In reading mode the line breaks are kept. Default: a single line. Only for a text: a `number`, `date` or `choice` ignores it.", control = Choice [ "Enabled", "omit" ] }
             , { name = "disabled", type_ = "Bool", description = "While `True` the text cannot be edited: no pencil, and a click does nothing. It stays the same button, marked `aria-disabled` and out of the Tab order, so a field that becomes disabled while it has the focus keeps it. Default `False`.", control = Choice [ "True", "False" ] }
-            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`), which give the language of the built-in text: \"Click to add\", the accessible name \"Edit ...\", the \"Save\" and \"Cancel\" buttons, \"Saving ...\", \"Saved\", \"Could not save.\" and \"Try again\". Default `Locale.default`, which is English. Texts you pass in yourself are shown as they are.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`), which give the language of the built-in text: \"Click to add\", the accessible name \"Edit ...\", the \"Save\" and \"Cancel\" buttons, \"Saving ...\", \"Saved\", \"Could not save.\" and \"Try again\". Default `Locale.default`, which is English. Texts you pass in yourself are shown as they are. The language also sa", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "Checkbox" ->
@@ -1617,6 +1623,7 @@ forComponent component =
             , { name = "yMax", type_ = "Float", description = "Fixes the upper end of the value axis (the horizontal axis of a horizontal bar chart; the vertical axis of a scatter chart). Values above it are cut off at the edge of the plot. A limit that cannot make an axis is ignored and the axis follows the data.", control = Number }
             , { name = "includeZero", type_ = "Flag", description = "Starts the value axis of a line chart at zero (or ends it there, for values below zero). By default the axis of a line chart follows the data, unless the chart has an `area`. The axis of a bar chart always includes zero: a bar is read by its length.", control = Choice [ "Enabled", "omit" ] }
             , { name = "referenceLine", type_ = "Float -> String", description = "A dashed reference line across the plot at a value on the value axis, with a short label beside it: a target, an alert threshold, a budget.", control = Example }
+            , { name = "annotations", type_ = "List Annotation", description = "Upright dotted markers through the plot at points of the horizontal axis, each with a short label at its top: deploys, releases, incidents, a price change. This is the vertical sister of `referenceLine`, which marks a value.", control = Example }
             , { name = "valueFormat", type_ = "(Float -> String)", description = "How a value is written on the axis, in the tooltips, the value labels, the data table and the `referenceLine`, and in the text of a donut, gauge or meter. Use it for currencies, percentages and other units. When it is set, `unit` is not added.", control = Example }
             , { name = "unit", type_ = "String", description = "A unit written after the value, separated by a non-breaking space: \"USD\". It is added in the tooltips, the data table, the legend of a donut, the value text of a gauge or meter and the text of a `referenceLine`, but not on the axis. It is ignored when `valueFormat` is set.", control = Text }
             , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text (\"No data to show\", \"Line chart\", \"Loading chart\" and so on) and of the number format (English without it, see [Klar.Locale](Klar-Locale)), and the time zone of the time in \"Old data from 14:05\". Without it the time is written in UTC and ends in \"UTC\".", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
@@ -1639,6 +1646,7 @@ forComponent component =
             , { name = "xMax", type_ = "Float", description = "Fixes the upper end of the horizontal axis of a scatter chart; the vertical axis uses `yMax`. A limit that cannot make an axis is ignored.", control = Number }
             , { name = "xValueFormat", type_ = "(Float -> String)", description = "How an x value is written on the horizontal axis of a scatter chart, in the tooltips and in the data table; the y values use `valueFormat`.", control = Example }
             , { name = "sizeLabel", type_ = "String", description = "What the size of a bubble means, for the tooltips and the data table: with `sizeLabel \"Orders\"` they say \"Size (Orders)\".", control = Text }
+            , { name = "states", type_ = "List { upTo : Float, label : String, tone : Tone }", description = "Colors the cells of a `heatmap` by named states instead of a scale: each state has an upper limit, a name and a meaning. A cell is in the first state whose limit its value does not exceed; beyond the last limit, in the last state. Use it when the reader acts on the state (ok, warning, critical), not on the size of the number. By default a heat map ", control = Example }
             ]
 
         "Timeline" ->
@@ -1693,6 +1701,7 @@ forComponent component =
 
         "JsonViewer" ->
             [ { name = "toolbar", type_ = "Flag", description = "Shows \"Expand all\" and \"Collapse all\" buttons above the tree. There is no toolbar by default.", control = Choice [ "Enabled", "omit" ] }
+            , { name = "findBox", type_ = "Flag", description = "Adds a find box above the tree: it matches keys and values (ignoring case and accents) after the user stops typing, marks them, opens the way to the current one and shows \"3 of 12\" with Previous and Next buttons (Enter and Shift+Enter in the box do the same; Escape clears it). It shares the bar of `toolbar`; use both for \"Expand all\" and find toget", control = Choice [ "Enabled", "omit" ] }
             , { name = "rootLabel", type_ = "String", description = "A name for the root node, shown as its key: `\"response\": { ... }`.", control = Text }
             , { name = "maxDepth", type_ = "Int", description = "Objects and arrays nested deeper than this are shown as `{ ... }` or `[ ... ]` and cannot be opened. The default is 12, and the value is kept between 1 and 100.", control = Number }
             , { name = "maxItems", type_ = "Int", description = "How many entries of one object or array are shown before a \"Show N more\" row. The default is 100, and the value is kept between 5 and 5000.", control = Number }
@@ -3170,7 +3179,36 @@ klarInlineEdit : Config -> List (KlarInlineEdit.Attribute msg) -> List (KlarInli
 klarInlineEdit config original =
     original
         ++ List.filterMap identity
-            [ Config.get config "InlineEdit" "ariaLabel" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarInlineEdit.ariaLabel)
+            [ Config.get config "InlineEdit" "number"
+                |> Maybe.andThen
+                    (\value ->
+                        if value == "Enabled" then
+                            Just KlarInlineEdit.number
+
+                        else
+                            Nothing
+                    )
+            , Config.get config "InlineEdit" "date"
+                |> Maybe.andThen
+                    (\value ->
+                        if value == "Enabled" then
+                            Just KlarInlineEdit.date
+
+                        else
+                            Nothing
+                    )
+            , Config.get config "InlineEdit" "required"
+                |> Maybe.andThen
+                    (\value ->
+                        if value == "Enabled" then
+                            Just KlarInlineEdit.required
+
+                        else
+                            Nothing
+                    )
+            , Config.get config "InlineEdit" "min" |> Maybe.andThen (\value -> String.toFloat value |> Maybe.map KlarInlineEdit.min)
+            , Config.get config "InlineEdit" "max" |> Maybe.andThen (\value -> String.toFloat value |> Maybe.map KlarInlineEdit.max)
+            , Config.get config "InlineEdit" "ariaLabel" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarInlineEdit.ariaLabel)
             , Config.get config "InlineEdit" "placeholder" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarInlineEdit.placeholder)
             , Config.get config "InlineEdit" "emptyText" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarInlineEdit.emptyText)
             , Config.get config "InlineEdit" "maxLength" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarInlineEdit.maxLength)
@@ -6265,6 +6303,15 @@ klarJsonViewer config original =
                     (\value ->
                         if value == "Enabled" then
                             Just KlarJsonViewer.toolbar
+
+                        else
+                            Nothing
+                    )
+            , Config.get config "JsonViewer" "findBox"
+                |> Maybe.andThen
+                    (\value ->
+                        if value == "Enabled" then
+                            Just KlarJsonViewer.findBox
 
                         else
                             Nothing

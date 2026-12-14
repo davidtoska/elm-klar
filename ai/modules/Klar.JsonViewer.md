@@ -17,6 +17,7 @@ type State  -- opaque: no constructors are exposed
 type Msg  -- opaque: no constructors are exposed
 init : String -> State
 update : Msg -> State -> ( State, Cmd Msg )
+setFind : String -> State -> State
 
 -- Opening and closing
 isExpanded : String -> State -> Bool
@@ -32,6 +33,7 @@ path : List String -> String
 -- Attributes
 type Attribute msg  -- opaque: no constructors are exposed
 toolbar : Attribute msg
+findBox : Attribute msg
 rootLabel : String -> Attribute msg
 ariaLabel : String -> Attribute msg
 maxHeight : Int -> Attribute msg
@@ -90,6 +92,28 @@ to the next and previous row, Right opens a node (or goes to its first child),
 Left closes it (or goes to its parent), Home and End to the first and the last
 row, and Enter or Space opens and closes a node or shows more rows. The row that
 had the focus keeps it when the value changes, as long as it is still there.
+
+**Find.** `findBox` adds a search box above the tree, the same field as the filter
+of [Klar.Tree](Klar.Tree.md) (magnifier, clear button). It matches keys and values as
+plain text, ignoring case and accents ("orsted" finds "Ørsted"), a moment after the
+user stops typing. It marks the matches in the rows, shows "3 of 12" with Previous
+and Next buttons, and draws the path to the current match open (also past the
+"Show more" row of its parent, and a cut string in full). Enter and Shift+Enter in
+the box go to the next and the previous match and wrap around, ArrowDown goes to the
+current match in the tree (Tab does too), and Escape clears the box and is not passed
+on to a dialog around the viewer; in an empty box it is. Spaces around the text are
+ignored. Array positions are not searched.
+
+The count is announced politely (`role="status"`, `aria-live="polite"`) once the
+search has settled, with the place of the match: "2 of 3 matches: customer › name".
+The nodes above the current match are drawn open until the user opens or closes
+something (a click, the arrow keys, "Expand all", "Collapse all"); from then on
+`isExpanded` and `expandedIds` say what is drawn. With a new value the box keeps its
+text and its position by number: call `setFind` to start again at the first match.
+While a search is active the matches come from one walk of the value per render (linear in
+the number of nodes); a key press does not start a search until the typing pauses.
+
+    JsonViewer.view ViewerMsg [ JsonViewer.findBox ] model.viewer model.response
 
 There is no copy button: copying takes JavaScript, and the text of every row,
 keys included, is selectable. For a short snippet that does not need exploring,
@@ -156,6 +180,22 @@ update : Msg -> State -> ( State, Cmd Msg )
 Handles opening and closing, the arrow keys, "expand all", "collapse all" and
 "show more". Moving with the keys and "show more" return a command that puts the
 focus on a row, so map the command with `Cmd.map`.
+
+### `setFind`
+
+```elm
+setFind : String -> State -> State
+```
+
+Puts text in the find box and searches for it at once, with the first match
+current (the box also does this itself, a moment after the user stops typing). Use
+it to start a search from your code, or to start again at the first match when the
+value changes: with a new value the box keeps its text and its position by number,
+so the current match can be another one.
+
+    JsonViewer.setFind "failed" state
+
+An empty text clears the search.
 
 ## Opening and closing
 
@@ -275,6 +315,20 @@ toolbar : Attribute msg
 
 Shows "Expand all" and "Collapse all" buttons above the tree. There is no
 toolbar by default.
+
+### `findBox`
+
+```elm
+findBox : Attribute msg
+```
+
+Adds a find box above the tree: it matches keys and values (ignoring case and
+accents) after the user stops typing, marks them, opens the way to the current one
+and shows "3 of 12" with Previous and Next buttons (Enter and Shift+Enter in the box
+do the same; Escape clears it). It shares the bar of `toolbar`; use both for
+"Expand all" and find together. There is no find box by default.
+
+    JsonViewer.view ViewerMsg [ JsonViewer.findBox, JsonViewer.maxHeight 400 ] model.viewer model.response
 
 ### `rootLabel`
 

@@ -1,6 +1,6 @@
 # Klar.InlineEdit
 
-Click-to-edit text.
+Click-to-edit text, number, date or choice.
 
 Import: `import Klar.InlineEdit as InlineEdit` | Group: Inputs
 
@@ -32,14 +32,22 @@ failed : Remote.Problem -> State -> State
 setValue : String -> State -> State
 edit : State -> ( State, Cmd Msg )
 
+-- Kinds of value
+number : Attribute msg
+date : Attribute msg
+choice : List { value : String, label : String } -> Attribute msg
+
 -- Name and texts
 ariaLabel : String -> Attribute msg
 placeholder : String -> Attribute msg
 emptyText : String -> Attribute msg
 
 -- Rules
+required : Attribute msg
 validate : (String -> Maybe String) -> Attribute msg
 maxLength : Int -> Attribute msg
+min : Float -> Attribute msg
+max : Float -> Attribute msg
 
 -- Behavior
 multiline : Attribute msg
@@ -51,14 +59,15 @@ settings : Settings.Settings -> Attribute msg
 
 ## Documentation
 
-Click-to-edit text. In reading mode it looks like text (with a pencil on
-hover); a click turns it into an input.
+Click-to-edit text, number, date or choice. In reading mode it looks like
+text (with a pencil on hover); a click turns it into an input (a `<select>` for a
+`choice`).
 
 Touch and pen: a device without hover shows the pencil all the time, and a tap
 on the text opens the editor; the keyboard reaches the pencil with focus.
 
-Use when: a single text that is edited in place and saved at once, such as a customer name on a detail page.
-Do not use when: the text is one field of a form that is saved with a button; use `Klar.TextInput`.
+Use when: a single value (a text, a quantity, a due date, a status) that is edited in place and saved at once, such as a customer name on a detail page.
+Do not use when: the value is one field of a form that is saved with a button; use `Klar.TextInput`, `Klar.NumberInput`, `Klar.DatePicker` or `Klar.Select`.
 Quick path: `init`, `update`, `view`, `pending`, `saved`, `failed`
 
     import Klar.InlineEdit as InlineEdit
@@ -152,6 +161,82 @@ message of `validate` is shown under the input.
 
 The built-in texts (the buttons, "Click to add", "Saving ...") follow `settings`.
 
+**Numbers, dates and choices.** The kind of value is an attribute of the view
+(`number`, `date`, `choice`); the state is the same for every kind and holds the
+value as text in one fixed form, so `init`, `value`, `pending` and `setValue`
+are the only way in and out:
+
+  - text: the text itself.
+  - `number`: `"1234.5"`, written with `String.fromFloat` and read with
+    `String.toFloat`; shown as `1,234.5` (en) or `1 234,5` (nb).
+  - `date`: `"2026-12-24"`, written with `Date.toIso` and read with
+    `Date.fromIso` ([Klar.Date](Klar.Date.md)); shown as `24 December 2026` (en) or
+    `24. desember 2026` (nb), and edited as `2026-12-24` (en) or `24.12.2026` (nb).
+  - `choice`: the `value` of the chosen option; shown as its `label`.
+
+The empty text `""` is "no value" for every kind, and an empty field is saved as
+`""` unless it is `required`. The user types a number and a date in the language
+of `settings` (`1 234,5`, `24.12.2026`; also `+3` for in three days when the
+settings know the time, `Settings.withNow`); a text that is not one keeps the
+editor open with "Must be a number" or "Invalid date", and so does a number
+outside `min` and `max`. A value the user did not touch is confirmed as it is
+stored, never as it was shown: opening the editor and pressing Enter saves
+nothing.
+
+    -- model
+    { quantity = InlineEdit.init "order-quantity" (String.fromFloat 12)
+    , dueDate = InlineEdit.init "order-due" (Date.toIso due)
+    , status = InlineEdit.init "order-status" "open"
+    }
+
+    -- update: the quantity is required, so its pending value is always a number
+    case ( startsSaving, InlineEdit.pending quantity |> Maybe.andThen String.toFloat ) of
+        ( True, Just amount ) ->
+            saveQuantity amount
+
+        _ ->
+            Cmd.none
+
+    -- update: the due date can be cleared, so "" has a branch of its own
+    case ( startsSaving, InlineEdit.pending dueDate ) of
+        ( True, Just "" ) ->
+            clearDueDate
+
+        ( True, Just iso ) ->
+            case Date.fromIso iso of
+                Just day ->
+                    saveDueDate day
+
+                Nothing ->
+                    -- not for a date the user confirmed: it is always ISO
+                    Cmd.none
+
+        _ ->
+            Cmd.none
+
+    -- view
+    InlineEdit.view QuantityMsg
+        [ InlineEdit.ariaLabel "Quantity"
+        , InlineEdit.number
+        , InlineEdit.required
+        , InlineEdit.min 1
+        , InlineEdit.settings settings
+        ]
+        model.quantity
+
+    InlineEdit.view DueDateMsg
+        [ InlineEdit.ariaLabel "Due date", InlineEdit.date, InlineEdit.settings settings ]
+        model.dueDate
+
+    InlineEdit.view StatusMsg
+        [ InlineEdit.ariaLabel "Status"
+        , InlineEdit.choice
+            [ { value = "open", label = "Open" }
+            , { value = "shipped", label = "Shipped" }
+            ]
+        ]
+        model.status
+
 ## View
 
 ### `Attribute`
@@ -207,11 +292,14 @@ function you give it; hand them to `update` when they come back.
 init : String -> String -> State
 ```
 
-Starts in reading mode with the given text. The first `String` is the DOM id
+Starts in reading mode with the given value. The first `String` is the DOM id
 of the input shown while editing; it must be unique on the page. The second is
-the text to show.
+the value: the text, or for a `number`, `date` or `choice` its stored form
+(`String.fromFloat`, `Date.toIso`, the option's `value`; `""` for none).
 
     InlineEdit.init "customer-name" "Ada Lovelace"
+
+    InlineEdit.init "order-quantity" (String.fromFloat 12)
 
 ### `update`
 
@@ -234,7 +322,9 @@ value : State -> String
 
 The saved text: the one the field started with, or the last one confirmed
 with `saved` or put there with `setValue`. While the user is editing, or a save
-is on its way, it is still the old text; see `pending`.
+is on its way, it is still the old text; see `pending`. For a `number`, `date`
+or `choice` it is the stored form (`"1234.5"`, `"2026-12-24"`, `"shipped"`); `""`
+is no value, and anything else is what `String.toFloat` or `Date.fromIso` read.
 
 ### `isEditing`
 
@@ -272,6 +362,10 @@ pending : State -> Maybe String
 
 The text waiting to be saved: the confirmed text while `isSaving`, and after
 a failure until the user cancels or opens the editor again. Otherwise `Nothing`.
+For a `number`, `date` or `choice` it is the stored form: `Just "1234.5"`,
+`Just "2026-12-24"`, `Just "shipped"`, or `Just ""` when the user emptied a field
+that is not `required`, so give `""` a branch of its own (clear the value on the
+backend, or call `failed`): a save that never answers stays "Saving ..." for good.
 
 ## Saving and changing it from the application
 
@@ -281,7 +375,8 @@ a failure until the user cancels or opens the editor again. Otherwise `Nothing`.
 saved : State -> State
 ```
 
-The save went well: the pending text is now the value, and the field is back
+The save went well: the pending text (the stored form, for a `number`, `date`
+or `choice`) is now the value, and the field is back
 in reading mode. Call it when the backend answers. It does nothing when no save
 is on its way, so a late answer cannot close an editor the user opened since.
 
@@ -316,7 +411,9 @@ A refusal that names the field:
 setValue : String -> State -> State
 ```
 
-Replaces the saved text, for example after the record was loaded again. In
+Replaces the saved text (for a `number`, `date` or `choice`: its stored form,
+such as `String.fromFloat 40` or `Date.toIso due`), for example after the record
+was loaded again. In
 reading mode the new text is shown at once. While the user is editing, the text
 they typed stays in the editor and only the saved text changes: "Cancel" and
 Escape go back to the new one. (When they have not changed anything yet, the
@@ -342,6 +439,65 @@ that is `disabled`: its editor would open inert.
                 InlineEdit.edit model.customerName
         in
         ( { model | customerName = customerName }, Cmd.map CustomerNameMsg cmd )
+
+## Kinds of value
+
+### `number`
+
+```elm
+number : Attribute msg
+```
+
+The value is a number, such as a quantity or a price. The user types it in
+the language of `settings` (`1,234.5` or `1234.5` in English, `1 234,5` in
+Norwegian; the rules of [Klar.NumberInput](Klar.NumberInput.md)), and it is shown
+the same way, with at most 10 decimals (the stored value keeps all of them, and
+is not changed when the user confirms it untouched). The phone keyboard is the
+numeric one only when `min` is zero or more, since it has no minus key. The state holds it as `String.fromFloat` writes it, so read it with
+`String.toFloat`; an empty field is `""`. A text that is not a number keeps the
+editor open with "Must be a number". Default: a text.
+
+    InlineEdit.view QuantityMsg
+        [ InlineEdit.ariaLabel "Quantity", InlineEdit.number, InlineEdit.min 1 ]
+        model.quantity
+
+### `date`
+
+```elm
+date : Attribute msg
+```
+
+The value is a calendar date ([Klar.Date](Klar.Date.md)), such as a due date.
+It is shown long (`24 December 2026`, `24. desember 2026`) and edited as text
+(`2026-12-24` in English, `24.12.2026` in Norwegian); the editor reads what the
+date fields of Klar read (`24/12/2026`, `241226`, `+3` for in three days when
+`settings` know today). The state holds it as `Date.toIso` writes it, so read it
+with `Date.fromIso`; an empty field is `""`. A text that is not a date keeps the
+editor open with "Invalid date". There is no calendar popup: for one, use
+[Klar.DatePicker](Klar.DatePicker.md) in a form. Default: a text.
+
+### `choice`
+
+```elm
+choice : List { value : String, label : String } -> Attribute msg
+```
+
+The value is one of these options, such as the status of an order. Each
+option has the `value` the state holds and the `label` people see: the label is
+shown in reading mode and the editor is a native `<select>` (the arrow keys and
+type-ahead of the platform pick an option, Enter saves, Escape cancels). A value
+that is none of the options (`""` before the first choice, or `"archived"` from an
+older list) is shown as it is, or as `emptyText` when it is empty, and the select
+starts on an extra first option with that value as its text (empty for `""`), so
+nothing is picked for the user. That option goes away once another is saved: to
+let people clear a choice, give an option of your own with the value `""`, as
+below. Default: a text.
+
+    InlineEdit.choice
+        [ { value = "", label = "No status" }
+        , { value = "open", label = "Open" }
+        , { value = "shipped", label = "Shipped" }
+        ]
 
 ## Name and texts
 
@@ -379,13 +535,30 @@ Shown in gray in reading mode when the text is empty. Default "Click to add"
 
 ## Rules
 
+### `required`
+
+```elm
+required : Attribute msg
+```
+
+An empty value is refused: confirming `""` keeps the editor open with
+"Required" ("Må fylles ut"), for every kind, and the input is `aria-required`.
+With it, `pending` of a `number` or a `date` is always one that `String.toFloat`
+or `Date.fromIso` reads. Default: an empty value is accepted and saved as `""`.
+
+    InlineEdit.view QuantityMsg
+        [ InlineEdit.ariaLabel "Quantity", InlineEdit.number, InlineEdit.required ]
+        model.quantity
+
 ### `validate`
 
 ```elm
 validate : (String -> Maybe String) -> Attribute msg
 ```
 
-Checked when the user confirms, with the text trimmed. Return `Just message`
+Checked when the user confirms, with the text trimmed (for a `number`,
+`date` or `choice`: the stored form, `""` when empty, after the value was read).
+Return `Just message`
 to keep the input open and show the message under it (it goes away when the user
 types again), or `Nothing` to go on and save. Default: every text is accepted.
 
@@ -401,7 +574,28 @@ maxLength : Int -> Attribute msg
 ```
 
 Limits the text to this many characters (the HTML `maxlength` of the input).
-There is no counter. Default: no limit.
+There is no counter. Default: no limit. Only for a text.
+
+### `min`
+
+```elm
+min : Float -> Attribute msg
+```
+
+The smallest `number` accepted; a smaller one keeps the editor open with
+"Must be at least ...". Nothing is moved into range for the user. An empty field
+is not checked against it: add `required` for that. Default: none. Only for a
+`number`.
+
+### `max`
+
+```elm
+max : Float -> Attribute msg
+```
+
+The largest `number` accepted; a larger one keeps the editor open with "Must
+be at most ...". An empty field is not checked against it. Default: none. Only
+for a `number`.
 
 ## Behavior
 
@@ -414,7 +608,8 @@ multiline : Attribute msg
 The text has several lines, such as a note or a description. The editor is a
 text area: Enter starts a new line, Ctrl+Enter (Cmd+Enter on a Mac) saves, Escape
 cancels and leaving the field saves, as in a single line. In reading mode the line
-breaks are kept. Default: a single line.
+breaks are kept. Default: a single line. Only for a text: a `number`, `date` or
+`choice` ignores it.
 
     InlineEdit.view NoteMsg
         [ InlineEdit.ariaLabel "Delivery note", InlineEdit.multiline ]
@@ -448,4 +643,6 @@ settings : Settings.Settings -> Attribute msg
 The settings of the application (`Klar.Settings`), which give the language of the built-in text: "Click to add", the accessible name "Edit
 ...", the "Save" and "Cancel" buttons, "Saving ...", "Saved", "Could not save."
 and "Try again". Default `Locale.default`, which is English. Texts you pass in
-yourself are shown as they are.
+yourself are shown as they are. The language also says how a `number` and a
+`date` are written and read, and today (when the settings know the time) lets a
+`date` be typed as `+3` or `-7`.

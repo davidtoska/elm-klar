@@ -22,6 +22,10 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   `Kanban.validateMove` refuses a place by the application's rule with a reason, also inside
   a stage, `Kanban.replaceCard` puts the server's copy of a card in place, and a card whose
   save is on its way is `aria-busy`). A ConfirmDialog ignores its own cancel while busy.
+  `Stepper.withHref` and `withCount` draw a chain of documents (Order, Delivery (2), Invoice):
+  real links, a count in the locale outside the cut label, and link steps never marked
+  completed. `InlineEdit.number`, `date` and `choice` (with `required`, `min`, `max`) edit a
+  number, a date or a choice in place; confirming an untouched value saves nothing.
 - Dates and time: Date, DatePicker, DateRangePicker, TimePicker, DateTimePicker,
   Calendar, Recurrence and RecurrencePicker. `Date.posixFromIso`/`posixToIso` read and
   write server timestamps (`Format.iso8601` is gone).
@@ -55,9 +59,16 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   lists and the trend note says (a sloped ideal line is a `dashed` series). `Chart.times`
   and `Chart.byTime` give a time axis for moments from minutes to days (ticks on the clock
   in the settings' zone, gaps to scale); month and ISO-week buckets are categories.
+  `Chart.annotations` (with `annotationAt` a moment and `annotationOn` a category) marks
+  deploys and other events on line, bar and combo charts, said in the trend note and the
+  tooltip; `Chart.joined` and `labelled` draw a point series as a route with labels; and
+  `Chart.states` colours heat map cells by named states, said in words.
 - Review, rules, AI and workflow: PermissionMatrix, ApprovalFlow, Rule, RuleBuilder,
   FilterBar, SavedViews, AiReview, AiChat, Workflow (with Engine and Codec),
   WorkflowNode, WorkflowBuilder, WorkflowRun, StateMachine and UploadQueue.
+  `UploadQueue.withPreview` shows an image thumbnail on a row. `JsonViewer.findBox` and
+  `setFind` find keys and values in a long payload ("2 of 3", Enter and Shift+Enter, the
+  path to the current match opened, accents ignored).
   `StateMachine.notAllowed` draws a transition as a focusable, aria-disabled button with
   a visible reason. `WorkQueue.meta` ends each row with short facts (text with an optional
   tone) and `WorkQueue.onKey` binds the application's keys on the selected row; rows are
@@ -84,6 +95,8 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   `ServerList.setParamNames`/`setParams` keep a page's own scope (a tab, a period) in the
   address and the request. `Table.sortableColumns` names the only sortable columns.
   `Tree.fromFlat` (as `Picking.fromFlat`) builds nodes from rows with parent ids.
+  `Tree.withAmount` ends a row with a right-aligned amount (a balance) that is part of the
+  node's name.
   `Table.onKey` binds the application's keys on the focused row (the matcher WorkQueue
   uses), `Table.groupOrder` orders groups by a rank and `Table.groupSubtotals` adds a
   "Subtotal: <group>" row of the footer aggregates to each open group. A sort on a
@@ -109,6 +122,9 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   each language (the kind's text stays the key); `Form.rejected` and `finish` place row paths
   such as `lines.2.debit`; a problem `rejected` cannot place on a field is listed in the
   summary without blocking the form. MaskedInput, QuantityInput, TagInput and FileDrop.
+  `Form.autocomplete`, `treeSelect`, `multiTreeSelect` and `transfer` draw choice fields
+  with Autocomplete, TreeSelect and Transfer, their state kept in the form; any choice
+  control can draw any choice field.
 - Remote and RemoteView: data kept across loading, failure and refresh, with every
   state shown in the gallery.
 

@@ -32,6 +32,7 @@ fromFlat :
 withIcon : Icon.Icon -> Node id -> Node id
 withCount : Int -> Node id -> Node id
 withBadge : Theme.Tone -> String -> Node id -> Node id
+withAmount : String -> Node id -> Node id
 withDescription : String -> Node id -> Node id
 withKeywords : List String -> Node id -> Node id
 disabled : Node id -> Node id
@@ -482,6 +483,21 @@ A small colored label after the label, for a status. The `Tone` (from
 [Klar.Theme](Klar.Theme.md)) sets the color, the `String` is the text.
 
     Tree.leaf Ids.string "wh-4a" "Warehouse 4A" |> Tree.withBadge Warning "Closed"
+
+### `withAmount`
+
+```elm
+withAmount : String -> Node id -> Node id
+```
+
+An amount at the end of the row, right-aligned in tabular numerals: the balance
+of an account in a chart of accounts, a stock level. Write it yourself (with
+`Klar.Format`, so the number follows the language), the tree draws the text as it
+is. It is the last thing on the row, after the count and the badge, it is part of
+the node's accessible name after the label (separated by a comma), and on a narrow tree the label is cut
+before it. It is not searched; use `withKeywords` for that.
+
+    Tree.leaf Ids.string "1920" "Bank account" |> Tree.withAmount "12 450,00"
 
 ### `withDescription`
 

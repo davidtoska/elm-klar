@@ -54,7 +54,7 @@ One file per exposed module, generated from the doc comments by `npm run gen:ai-
 - [Klar.SearchInput](Klar.SearchInput.md): A search field that waits until the user stops typing.
 - [Klar.TagInput](Klar.TagInput.md): Free-form tags: type a word, press Enter or comma, get a chip.
 - [Klar.FileDrop](Klar.FileDrop.md): Choose files by dropping them on a zone or with a "Choose files" button.
-- [Klar.InlineEdit](Klar.InlineEdit.md): Click-to-edit text.
+- [Klar.InlineEdit](Klar.InlineEdit.md): Click-to-edit text, number, date or choice.
 - [Klar.Checkbox](Klar.Checkbox.md): A checkbox, with a label or bare.
 - [Klar.CheckboxGroup](Klar.CheckboxGroup.md): A group of checkboxes: choose any number of the options.
 - [Klar.Radio](Klar.Radio.md): A group of radio buttons: choose exactly one of a few options.
