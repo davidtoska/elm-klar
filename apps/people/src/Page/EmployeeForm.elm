@@ -1,12 +1,15 @@
 module Page.EmployeeForm exposing (Model, Msg, init, update, view)
 
-{-| Create and edit an employee: one long form in sections. The server answers
-per-field problems (422) and a stale version (409); both show on the form.
+{-| Edit the personal details of an employee. The server answers per-field problems
+(422) and a stale version (409); both show on the form. Job and pay edits return in S7;
+a new employee returns as the hiring wizard in S18a.
 -}
 
-import Api exposing (Detail, Failure)
+import Api exposing (Failure)
+import Api.Employee exposing (Detail)
 import Browser.Navigation as Nav
-import Copy exposing (Key(..))
+import Context exposing (Context)
+import Copy
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
@@ -18,19 +21,17 @@ import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
 import Klar.Icon as Icon
-import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
-import Klar.NumberInput as NumberInput
+import Klar.Locale exposing (Locale)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
-import Klar.Select as Select
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
 import Route
-import Shared exposing (Context, Writes)
+import Ui
 
 
 
@@ -42,18 +43,8 @@ type alias Fields =
     , lastName : Form.Field String
     , email : Form.Field String
     , phone : Form.Field String
-    , title : Form.Field String
-    , department : Form.Field (Maybe Int)
-    , manager : Form.Field (Maybe Int)
-    , status : Form.Field (Maybe String)
-    , location : Form.Field (Maybe String)
-    , employmentType : Form.Field (Maybe String)
-    , hireDate : Form.Field (Maybe Date)
     , birthDate : Form.Field (Maybe Date)
     , address : Form.Field String
-    , salary : Form.Field (Maybe Float)
-    , currency : Form.Field (Maybe String)
-    , bonus : Form.Field (Maybe Float)
     , emergencyName : Form.Field String
     , emergencyPhone : Form.Field String
     , emergencyRelation : Form.Field String
@@ -65,18 +56,8 @@ type alias Values =
     , lastName : String
     , email : String
     , phone : Maybe String
-    , title : String
-    , department : Int
-    , manager : Maybe Int
-    , status : String
-    , location : String
-    , employmentType : String
-    , hireDate : Date
     , birthDate : Maybe Date
     , address : Maybe String
-    , salary : Float
-    , currency : String
-    , bonus : Float
     , emergencyName : Maybe String
     , emergencyPhone : Maybe String
     , emergencyRelation : Maybe String
@@ -87,34 +68,24 @@ type alias Values =
 of the language. The page is entered in one language and the language cannot
 change while the form is open.
 -}
-form : (Copy.Key -> String) -> Form.Form () Fields Values
+form : ((Locale -> String) -> String) -> Form.Form () Fields Values
 form l =
     Spec.define "employee" Fields Values
-        |> Spec.with (Spec.text (l FirstName) |> Spec.rules [ Validate.maxLength 60 ] |> Spec.required |> Spec.serverKey "firstName")
-        |> Spec.with (Spec.text (l LastName) |> Spec.rules [ Validate.maxLength 60 ] |> Spec.required |> Spec.serverKey "lastName")
-        |> Spec.with (Spec.text (l Email) |> Spec.rules [ Validate.email ] |> Spec.required |> Spec.serverKey "email")
-        |> Spec.with (Spec.text (l Phone) |> Spec.serverKey "phone")
-        |> Spec.with (Spec.text (l JobTitle) |> Spec.rules [ Validate.maxLength 80 ] |> Spec.required |> Spec.serverKey "title")
-        |> Spec.with (Spec.choice Ids.int (l DepartmentName) |> Spec.required |> Spec.serverKey "departmentId")
-        |> Spec.with (Spec.choice Ids.int (l Manager) |> Spec.serverKey "managerId")
-        |> Spec.with (Spec.choice Ids.string (l Status) |> Spec.required |> Spec.serverKey "status")
-        |> Spec.with (Spec.choice Ids.string (l Location) |> Spec.required |> Spec.serverKey "location")
-        |> Spec.with (Spec.choice Ids.string (l EmploymentType) |> Spec.required |> Spec.serverKey "employmentType")
-        |> Spec.with (Spec.date (l Hired) |> Spec.required |> Spec.serverKey "hireDate")
-        |> Spec.with (Spec.date (l BirthDate) |> Spec.serverKey "birthDate")
-        |> Spec.with (Spec.text (l Address) |> Spec.rules [ Validate.maxLength 200 ] |> Spec.serverKey "address")
-        |> Spec.with (Spec.number (l Salary) |> Spec.range 0 10000000 |> Spec.whole |> Spec.required |> Spec.serverKey "salary")
-        |> Spec.with (Spec.choice Ids.string (l Currency) |> Spec.required |> Spec.serverKey "currency")
-        |> Spec.with (Spec.number (l Bonus) |> Spec.range 0 100 |> Spec.whole |> Spec.required |> Spec.serverKey "bonusPercent")
-        |> Spec.with (Spec.text (l EmergencyName) |> Spec.serverKey "emergencyName")
-        |> Spec.with (Spec.text (l EmergencyPhone) |> Spec.serverKey "emergencyPhone")
-        |> Spec.with (Spec.text (l EmergencyRelation) |> Spec.serverKey "emergencyRelation")
+        |> Spec.with (Spec.text (l Copy.firstName) |> Spec.rules [ Validate.maxLength 60 ] |> Spec.required |> Spec.serverKey "firstName")
+        |> Spec.with (Spec.text (l Copy.lastName) |> Spec.rules [ Validate.maxLength 60 ] |> Spec.required |> Spec.serverKey "lastName")
+        |> Spec.with (Spec.text (l Copy.email) |> Spec.rules [ Validate.email ] |> Spec.required |> Spec.serverKey "email")
+        |> Spec.with (Spec.text (l Copy.phone) |> Spec.serverKey "phone")
+        |> Spec.with (Spec.date (l Copy.birthDate) |> Spec.serverKey "birthDate")
+        |> Spec.with (Spec.text (l Copy.address) |> Spec.rules [ Validate.maxLength 200 ] |> Spec.serverKey "address")
+        |> Spec.with (Spec.text (l Copy.emergencyName) |> Spec.serverKey "emergencyName")
+        |> Spec.with (Spec.text (l Copy.emergencyPhone) |> Spec.serverKey "emergencyPhone")
+        |> Spec.with (Spec.text (l Copy.emergencyRelation) |> Spec.serverKey "emergencyRelation")
         |> Spec.build
 
 
 formFor : Context -> Form.Form () Fields Values
 formFor ctx =
-    form (Shared.t ctx)
+    form (Ui.t ctx)
 
 
 
@@ -122,14 +93,11 @@ formFor ctx =
 
 
 type alias Model =
-    { id : Maybe Int
+    { id : Int
     , source : Remote ()
     , form : Form.State ()
-    , departments : Remote (List Api.Department)
-    , managers : Remote (List (Select.Option Int))
-    , managerAsk : Int
-    , version : Int
-    , writes : Writes
+    , base : Maybe Detail
+    , writes : Api.Writes
     , conflict : Bool
     }
 
@@ -137,125 +105,71 @@ type alias Model =
 type Msg
     = FormMsg Form.Msg
     | GotDetail (Result Failure Detail)
-    | GotDepartments (Result Failure (List Api.Department))
-    | GotManagers Int (Result Failure (List Api.EmployeeOption))
     | Save
     | Replied Submission.Ticket (Result Failure Detail)
     | Reload
-    | RetryDepartments
 
 
-init : Context -> Maybe Int -> ( Model, Cmd Msg )
+init : Context -> Int -> ( Model, Cmd Msg )
 init ctx id =
-    let
-        f =
-            formFor ctx
-
-        fields =
-            Form.fields f
-
-        blank =
-            Form.init f
-                |> Form.set fields.status (Just "active")
-                |> Form.set fields.location (Just "Oslo")
-                |> Form.set fields.employmentType (Just "permanent")
-                |> Form.set fields.currency (Just "NOK")
-                |> Form.set fields.bonus (Just 0)
-                |> Form.markClean
-    in
     ( { id = id
-      , source =
-            case id of
-                Just _ ->
-                    Remote.Loading
-
-                Nothing ->
-                    Remote.Loaded ()
-      , form = blank
-      , departments = Remote.Loading
-      , managers = Remote.NotAsked
-      , managerAsk = 0
-      , version = 0
-      , writes = Shared.noWrites
+      , source = Remote.Loading
+      , form = Form.init (formFor ctx)
+      , base = Nothing
+      , writes = Api.noWrites
       , conflict = False
       }
-    , Cmd.batch
-        [ Api.get "/api/departments" Api.departmentsDecoder GotDepartments
-        , case id of
-            Just n ->
-                Api.get ("/api/employees/" ++ String.fromInt n) Api.detailDecoder GotDetail
-
-            Nothing ->
-                Cmd.none
-        ]
+    , load id
     )
+
+
+load : Int -> Cmd Msg
+load id =
+    Api.get ("/api/employees/" ++ String.fromInt id) Api.Employee.detailDecoder GotDetail
 
 
 fill : Detail -> Fields -> Form.State () -> Form.State ()
 fill d fields state =
     let
-        e =
-            d.employee
-
         text value =
             Maybe.withDefault "" value
     in
     state
-        |> Form.set fields.firstName e.firstName
-        |> Form.set fields.lastName e.lastName
-        |> Form.set fields.email e.email
-        |> Form.set fields.phone e.phone
-        |> Form.set fields.title e.title
-        |> Form.set fields.department (Just e.departmentId)
-        |> (if e.managerId == 0 then
-                Form.set fields.manager Nothing
-
-            else
-                Form.setOption fields.manager (Select.option e.managerId e.managerName)
-           )
-        |> Form.set fields.status (Just e.status)
-        |> Form.set fields.location (Just e.location)
-        |> Form.set fields.employmentType (Just e.employmentType)
-        |> Form.set fields.hireDate (Date.fromIso e.hireDate)
+        |> Form.set fields.firstName d.employee.firstName
+        |> Form.set fields.lastName d.employee.lastName
+        |> Form.set fields.email d.employee.email
+        |> Form.set fields.phone d.employee.phone
         |> Form.set fields.birthDate (d.birthDate |> Maybe.andThen Date.fromIso)
         |> Form.set fields.address (text d.address)
-        |> Form.set fields.salary (d.salary |> Maybe.map toFloat)
-        |> Form.set fields.currency (d.currency |> Maybe.withDefault "NOK" |> Just)
-        |> Form.set fields.bonus (d.bonusPercent |> Maybe.withDefault 0 |> toFloat |> Just)
         |> Form.set fields.emergencyName (text d.emergencyName)
         |> Form.set fields.emergencyPhone (text d.emergencyPhone)
         |> Form.set fields.emergencyRelation (text d.emergencyRelation)
         |> Form.markClean
 
 
-body : Int -> Values -> E.Value
-body version v =
+{-| The personal fields as typed; the job and pay fields the server still asks for
+travel unchanged from the record that was loaded (`Api.Employee.unchangedJobFields`).
+-}
+body : Detail -> Values -> E.Value
+body base v =
     let
         text value =
             E.string (Maybe.withDefault "" value)
     in
     E.object
-        [ ( "firstName", E.string v.firstName )
-        , ( "lastName", E.string v.lastName )
-        , ( "email", E.string v.email )
-        , ( "phone", text v.phone )
-        , ( "title", E.string v.title )
-        , ( "departmentId", E.int v.department )
-        , ( "managerId", E.int (Maybe.withDefault 0 v.manager) )
-        , ( "status", E.string v.status )
-        , ( "location", E.string v.location )
-        , ( "employmentType", E.string v.employmentType )
-        , ( "hireDate", E.string (Date.toIso v.hireDate) )
-        , ( "birthDate", E.string (v.birthDate |> Maybe.map Date.toIso |> Maybe.withDefault "") )
-        , ( "address", text v.address )
-        , ( "salary", E.int (round v.salary) )
-        , ( "currency", E.string v.currency )
-        , ( "bonusPercent", E.int (round v.bonus) )
-        , ( "emergencyName", text v.emergencyName )
-        , ( "emergencyPhone", text v.emergencyPhone )
-        , ( "emergencyRelation", text v.emergencyRelation )
-        , ( "version", E.int version )
-        ]
+        ([ ( "firstName", E.string v.firstName )
+         , ( "lastName", E.string v.lastName )
+         , ( "email", E.string v.email )
+         , ( "phone", text v.phone )
+         , ( "birthDate", E.string (v.birthDate |> Maybe.map Date.toIso |> Maybe.withDefault "") )
+         , ( "address", text v.address )
+         , ( "emergencyName", text v.emergencyName )
+         , ( "emergencyPhone", text v.emergencyPhone )
+         , ( "emergencyRelation", text v.emergencyRelation )
+         , ( "version", E.int base.version )
+         ]
+            ++ Api.Employee.unchangedJobFields base
+        )
 
 
 
@@ -276,94 +190,52 @@ update ctx msg model =
             let
                 ( state, cmd ) =
                     Form.update f inner model.form
-
-                asked =
-                    Form.query fields.manager state
             in
-            if asked /= Form.query fields.manager model.form then
-                ( { model | form = state, managers = Remote.refresh model.managers |> startIfEmpty, managerAsk = model.managerAsk + 1 }
-                , Cmd.batch [ Cmd.map FormMsg cmd, Api.get ("/api/employee-options?q=" ++ asked) Api.employeeOptionsDecoder (GotManagers (model.managerAsk + 1)) ]
-                , False
-                )
-
-            else
-                ( { model | form = state }, Cmd.map FormMsg cmd, False )
+            ( { model | form = state }, Cmd.map FormMsg cmd, False )
 
         GotDetail result ->
             case result of
                 Ok detail ->
-                    ( { model | source = Remote.Loaded (), version = detail.version, conflict = False, form = fill detail fields model.form }, Cmd.none, False )
+                    ( { model | source = Remote.Loaded (), base = Just detail, conflict = False, form = fill detail fields model.form }, Cmd.none, False )
 
                 Err failure ->
-                    ( { model | source = Remote.Failed (Api.failureProblem failure) }, Cmd.none, Shared.expired result )
-
-        GotDepartments result ->
-            ( { model | departments = Shared.settle model.departments result }, Cmd.none, Shared.expired result )
-
-        GotManagers ask result ->
-            if ask /= model.managerAsk then
-                ( model, Cmd.none, False )
-
-            else
-                ( { model
-                    | managers =
-                        Shared.settle model.managers (Result.map (List.map (\o -> Select.option o.id (o.name ++ " · " ++ o.number) |> Select.withDescription o.title)) result)
-                  }
-                , Cmd.none
-                , Shared.expired result
-                )
-
-        RetryDepartments ->
-            ( { model | departments = Remote.refresh model.departments }, Api.get "/api/departments" Api.departmentsDecoder GotDepartments, False )
+                    ( { model | source = Remote.Failed (Api.toProblem failure) }, Cmd.none, Ui.expired result )
 
         Reload ->
-            case model.id of
-                Just n ->
-                    ( { model | source = Remote.Loading }, Api.get ("/api/employees/" ++ String.fromInt n) Api.detailDecoder GotDetail, False )
-
-                Nothing ->
-                    ( model, Cmd.none, False )
+            ( { model | source = Remote.Loading }, load model.id, False )
 
         Save ->
             let
                 attempt =
-                    Form.submit (Shared.lang ctx) f model.form
+                    Form.submit (Ui.lang ctx) f model.form
             in
-            case attempt.request of
-                Nothing ->
-                    ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, False )
-
-                Just request ->
+            case ( attempt.request, model.base ) of
+                ( Just request, Just base ) ->
                     let
                         payload =
-                            body model.version request.values
+                            body base request.values
 
                         ( key, writes ) =
-                            Shared.keyFor ctx "employee" payload model.writes
-
-                        ( method, path ) =
-                            case model.id of
-                                Just n ->
-                                    ( "PUT", "/api/employees/" ++ String.fromInt n )
-
-                                Nothing ->
-                                    ( "POST", "/api/employees" )
+                            Api.keyFor ctx.keySeed "employee" payload model.writes
                     in
                     ( { model | form = attempt.state, writes = writes, conflict = False }
                     , Cmd.batch
                         [ Cmd.map FormMsg attempt.cmd
-                        , Api.send method path key payload Api.detailDecoder (Replied request.ticket)
+                        , Api.send "PUT" ("/api/employees/" ++ String.fromInt model.id) key payload Api.Employee.detailDecoder (Replied request.ticket)
                         ]
                     , False
                     )
 
+                _ ->
+                    ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, False )
+
         Replied ticket result ->
             let
                 writes =
-                    Shared.settleWrite result model.writes
+                    Api.settleWrite result model.writes
 
                 outcome =
-                    result |> Result.map (\_ -> Shared.t ctx Saved) |> Result.mapError Shared.submissionError
+                    result |> Result.map (\_ -> Ui.t ctx Copy.saved) |> Result.mapError Api.toSubmission
 
                 ( state, cmd ) =
                     Form.finish ticket outcome f model.form
@@ -386,18 +258,8 @@ update ctx msg model =
                     Err _ ->
                         Cmd.none
                 ]
-            , Shared.expired result
+            , Ui.expired result
             )
-
-
-startIfEmpty : Remote a -> Remote a
-startIfEmpty remote =
-    case remote of
-        Remote.NotAsked ->
-            Remote.Loading
-
-        other ->
-            other
 
 
 
@@ -408,27 +270,15 @@ view : Context -> Model -> Html Msg
 view ctx model =
     let
         t =
-            Shared.t ctx
+            Ui.t ctx
 
         backTo =
-            case model.id of
-                Just n ->
-                    Route.toPath (Route.Employee n)
-
-                Nothing ->
-                    Route.toPath Route.Directory
+            Route.toPath (Route.Employee model.id)
     in
     Layout.stack [ Layout.gap 6 ]
         (PageHeader.view
-            [ PageHeader.title
-                (case model.id of
-                    Just _ ->
-                        t EditEmployee
-
-                    Nothing ->
-                        t NewEmployee
-                )
-            , PageHeader.backLink { href = backTo, label = t Back }
+            [ PageHeader.title (t Copy.editEmployee)
+            , PageHeader.backLink { href = backTo, label = t Copy.back }
             ]
             :: RemoteView.view [ RemoteView.id "employee-form", RemoteView.onRetry Reload, RemoteView.settings ctx.settings ]
                 model.source
@@ -440,7 +290,7 @@ formView : Context -> Model -> String -> Html Msg
 formView ctx model backTo =
     let
         t =
-            Shared.t ctx
+            Ui.t ctx
 
         f =
             formFor ctx
@@ -449,28 +299,13 @@ formView ctx model backTo =
             Form.fields f
 
         v =
-            Form.bind (Shared.lang ctx) FormMsg f model.form
-
-        hr =
-            ctx.me.user.role == "hr"
+            Form.bind (Ui.lang ctx) FormMsg f model.form
 
         lock =
-            not hr && model.id /= Nothing
+            not (ctx.can "personal.editAll")
 
         saving =
             Submission.status (Form.submission model.form) == FormLayout.Submitting
-
-        departmentOptions =
-            Remote.map (List.map (\d -> Select.option d.id (String.repeat d.depth "  " ++ d.name))) model.departments
-
-        choices keys label =
-            List.map (\k -> Select.option k (label k)) keys
-
-        locale =
-            Shared.lang ctx
-
-        sel =
-            Select.settings ctx.settings
     in
     FormLayout.view [ FormLayout.id "employee", FormLayout.onSubmit Save, FormLayout.saving saving, FormLayout.settings ctx.settings ]
         [ Form.summary v
@@ -479,14 +314,14 @@ formView ctx model backTo =
                 [ Alert.tone Theme.Warning
                 , Alert.polite
                 , Alert.settings ctx.settings
-                , Alert.actions [ Button.view [ Button.small, Button.onClick Reload, Button.settings ctx.settings ] (t ReloadCurrent) ]
+                , Alert.actions [ Button.view [ Button.small, Button.onClick Reload, Button.settings ctx.settings ] (t Copy.reloadCurrent) ]
                 ]
-                (t VersionConflict)
+                (t Copy.versionConflict)
 
           else
             Html.text ""
-        , FormLayout.section (t SectionPersonal)
-            (t FormPersonalHint)
+        , FormLayout.section (t Copy.sectionPersonal)
+            (t Copy.formPersonalHint)
             [ FormLayout.grid 2
                 [ Form.textInput v fields.firstName [ TextInput.disabled lock, TextInput.autocomplete "off", TextInput.settings ctx.settings ]
                 , Form.textInput v fields.lastName [ TextInput.disabled lock, TextInput.settings ctx.settings ]
@@ -496,31 +331,8 @@ formView ctx model backTo =
                 , FormLayout.fullRow (Form.textInput v fields.address [ TextInput.settings ctx.settings ])
                 ]
             ]
-        , FormLayout.section (t SectionJob)
-            (t FormJobHint)
-            [ FormLayout.grid 2
-                [ Form.textInput v fields.title [ TextInput.disabled lock, TextInput.settings ctx.settings ]
-                , Form.select v fields.department departmentOptions [ Select.disabled lock, Select.onRetry RetryDepartments, sel ]
-                , Form.select v
-                    fields.manager
-                    model.managers
-                    [ Select.serverSearch, Select.clearable, Select.disabled lock, Select.searchPlaceholder (t SearchEmployees), sel ]
-                , Form.select v fields.status (Remote.Loaded (choices [ "active", "on_leave", "terminated" ] (Copy.statusLabel locale))) [ Select.disabled lock, sel ]
-                , Form.select v fields.location (Remote.Loaded (choices [ "Oslo", "Bergen", "Trondheim", "Stavanger", "Stockholm", "Copenhagen", "Remote" ] identity)) [ Select.disabled lock, sel ]
-                , Form.select v fields.employmentType (Remote.Loaded (choices [ "permanent", "fixed_term", "contractor", "intern" ] (Copy.employmentLabel locale))) [ Select.disabled lock, sel ]
-                , Form.datePicker v fields.hireDate [ DatePicker.disabled lock, DatePicker.settings ctx.settings ]
-                ]
-            ]
-        , FormLayout.section (t SectionCompensation)
-            (t FormCompensationHint)
-            [ FormLayout.grid 3
-                [ Form.numberInput v fields.salary [ NumberInput.disabled lock, NumberInput.settings ctx.settings ]
-                , Form.select v fields.currency (Remote.Loaded (choices [ "NOK", "EUR", "SEK", "DKK", "USD" ] identity)) [ Select.disabled lock, sel ]
-                , Form.numberInput v fields.bonus [ NumberInput.disabled lock, NumberInput.suffixText "%", NumberInput.settings ctx.settings ]
-                ]
-            ]
-        , FormLayout.section (t SectionEmergency)
-            (t FormEmergencyHint)
+        , FormLayout.section (t Copy.sectionEmergency)
+            (t Copy.formEmergencyHint)
             [ FormLayout.grid 3
                 [ Form.textInput v fields.emergencyName [ TextInput.settings ctx.settings ]
                 , Form.textInput v fields.emergencyPhone [ TextInput.settings ctx.settings ]
@@ -531,7 +343,7 @@ formView ctx model backTo =
         , FormLayout.actions
             [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
             , Layout.spacer
-            , Button.view [ Button.secondary, Button.href (Link.internal backTo), Button.settings ctx.settings ] (t Cancel)
-            , Button.view [ Button.primary, Button.submit, Button.icon Icon.check, Button.id "save-employee", Button.loading saving, Button.settings ctx.settings ] (t Save_)
+            , Button.view [ Button.secondary, Button.href (Link.internal backTo), Button.settings ctx.settings ] (t Copy.cancel)
+            , Button.view [ Button.primary, Button.submit, Button.icon Icon.check, Button.id "save-employee", Button.loading saving, Button.settings ctx.settings ] (t Copy.save)
             ]
         ]

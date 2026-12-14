@@ -6,7 +6,9 @@ The server checks who may decide and answers per-field errors (a rejection needs
 -}
 
 import Api exposing (Failure, Page)
+import Context exposing (Context)
 import Copy
+import Copy.Labels as Labels
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
@@ -29,8 +31,8 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Table as Table
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
-import Shared exposing (Context, Writes)
 import Time
+import Ui
 import Url.Builder
 
 
@@ -88,7 +90,7 @@ type alias Values =
 form : Context -> Form.Form () Fields Values
 form ctx =
     Spec.define "decision" Fields Values
-        |> Spec.with (Spec.text (Shared.pick ctx "Kommentar" "Comment") |> Spec.hint (Shared.pick ctx "Påkrevd når du avslår." "Required when you reject.") |> Spec.serverKey "comment")
+        |> Spec.with (Spec.text (Ui.pick ctx "Kommentar" "Comment") |> Spec.hint (Ui.pick ctx "Påkrevd når du avslår." "Required when you reject.") |> Spec.serverKey "comment")
         |> Spec.build
 
 
@@ -100,7 +102,7 @@ type alias Model =
     , target : Maybe Approval
     , decision : String
     , form : Form.State ()
-    , writes : Writes
+    , writes : Api.Writes
     , notice : Maybe ( Theme.Tone, String )
     }
 
@@ -128,7 +130,7 @@ init ctx =
             , target = Nothing
             , decision = "approve"
             , form = Form.init (form ctx)
-            , writes = Shared.noWrites
+            , writes = Api.noWrites
             , notice = Nothing
             }
     in
@@ -230,7 +232,7 @@ update ctx msg model =
                 ( model, Cmd.none, False )
 
             else
-                ( { model | requests = Shared.settle model.requests result }, Cmd.none, Shared.expired result )
+                ( { model | requests = Ui.settle model.requests result }, Cmd.none, Ui.expired result )
 
         Refresh ->
             let
@@ -271,7 +273,7 @@ update ctx msg model =
                 Just approval ->
                     let
                         attempt =
-                            Form.submit (Shared.lang ctx) f model.form
+                            Form.submit (Ui.lang ctx) f model.form
                     in
                     case attempt.request of
                         Nothing ->
@@ -286,7 +288,7 @@ update ctx msg model =
                                         ]
 
                                 ( key, writes ) =
-                                    Shared.keyFor ctx ("decide" ++ String.fromInt approval.id) payload model.writes
+                                    Api.keyFor ctx.keySeed ("decide" ++ String.fromInt approval.id) payload model.writes
                             in
                             ( { model | form = attempt.state, writes = writes, decision = decision }
                             , Cmd.batch
@@ -303,18 +305,18 @@ update ctx msg model =
                         |> Result.map
                             (\_ ->
                                 if model.decision == "approve" then
-                                    Shared.pick ctx "Forespørselen er godkjent." "The request is approved."
+                                    Ui.pick ctx "Forespørselen er godkjent." "The request is approved."
 
                                 else
-                                    Shared.pick ctx "Forespørselen er avslått." "The request is rejected."
+                                    Ui.pick ctx "Forespørselen er avslått." "The request is rejected."
                             )
-                        |> Result.mapError Shared.submissionError
+                        |> Result.mapError Api.toSubmission
 
                 ( state, cmd ) =
                     Form.finish ticket outcome f model.form
 
                 writes =
-                    Shared.settleWrite result model.writes
+                    Api.settleWrite result model.writes
             in
             case result of
                 Ok () ->
@@ -340,7 +342,7 @@ update ctx msg model =
                         ( next, Cmd.batch [ Cmd.map FormMsg cmd, load ], False )
 
                     else
-                        ( { model | form = state, writes = writes }, Cmd.map FormMsg cmd, Shared.expired result )
+                        ( { model | form = state, writes = writes }, Cmd.map FormMsg cmd, Ui.expired result )
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none, False )
@@ -349,17 +351,17 @@ update ctx msg model =
 outcomeText : Context -> String -> String
 outcomeText ctx decision =
     if decision == "approve" then
-        Shared.pick ctx "Forespørselen er godkjent." "The request is approved."
+        Ui.pick ctx "Forespørselen er godkjent." "The request is approved."
 
     else
-        Shared.pick ctx "Forespørselen er avslått." "The request is rejected."
+        Ui.pick ctx "Forespørselen er avslått." "The request is rejected."
 
 
 overlays : Context -> Model -> List (Overlay Msg)
 overlays ctx model =
     let
         title =
-            Shared.pick ctx "Behandle fraværsforespørsel" "Decide on leave request"
+            Ui.pick ctx "Behandle fraværsforespørsel" "Decide on leave request"
     in
     [ Modal.view DialogMsg
         [ Modal.settings ctx.settings, Modal.medium, Modal.busy (saving model) ]
@@ -384,7 +386,7 @@ dialogBody : Context -> Model -> Approval -> Html Msg
 dialogBody ctx model approval =
     let
         lang =
-            Shared.lang ctx
+            Ui.lang ctx
 
         f =
             form ctx
@@ -400,13 +402,13 @@ dialogBody ctx model approval =
     in
     Layout.stack [ Layout.gap 4 ]
         [ DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings ctx.settings ]
-            [ DescriptionList.text (Shared.pick ctx "Ansatt" "Employee") approval.employeeName
-            , DescriptionList.text (Shared.pick ctx "Avdeling" "Department") approval.departmentName
-            , DescriptionList.text (Shared.pick ctx "Type" "Kind") (Copy.leaveKindLabel lang approval.kind)
-            , DescriptionList.text (Shared.pick ctx "Virkedager" "Working days") (String.fromInt approval.days)
-            , DescriptionList.text (Shared.pick ctx "Fra" "From") approval.startDate
-            , DescriptionList.text (Shared.pick ctx "Til" "To") approval.endDate
-            , DescriptionList.maybe (Shared.pick ctx "Begrunnelse" "Reason") (nonEmpty approval.reason) |> DescriptionList.fullWidth
+            [ DescriptionList.text (Ui.pick ctx "Ansatt" "Employee") approval.employeeName
+            , DescriptionList.text (Ui.pick ctx "Avdeling" "Department") approval.departmentName
+            , DescriptionList.text (Ui.pick ctx "Type" "Kind") (Labels.leaveKindLabel lang approval.kind)
+            , DescriptionList.text (Ui.pick ctx "Virkedager" "Working days") (String.fromInt approval.days)
+            , DescriptionList.text (Ui.pick ctx "Fra" "From") approval.startDate
+            , DescriptionList.text (Ui.pick ctx "Til" "To") approval.endDate
+            , DescriptionList.maybe (Ui.pick ctx "Begrunnelse" "Reason") (nonEmpty approval.reason) |> DescriptionList.fullWidth
             ]
         , FormLayout.view [ FormLayout.id "decision-form", FormLayout.saving busy, FormLayout.settings ctx.settings ]
             [ Form.summary v
@@ -414,8 +416,8 @@ dialogBody ctx model approval =
             , FormLayout.actions
                 [ Submission.view [ FormLayout.onRetry (Decide model.decision), FormLayout.settings ctx.settings ] (Form.submission model.form)
                 , Layout.spacer
-                , Button.view [ Button.danger, Button.icon Icon.close, Button.id "reject-leave", Button.disabled busy, Button.onClick (Decide "reject"), Button.settings ctx.settings ] (Shared.pick ctx "Avslå" "Reject")
-                , Button.view [ Button.primary, Button.icon Icon.check, Button.id "approve-leave", Button.loading busy, Button.onClick (Decide "approve"), Button.settings ctx.settings ] (Shared.pick ctx "Godkjenn" "Approve")
+                , Button.view [ Button.danger, Button.icon Icon.close, Button.id "reject-leave", Button.disabled busy, Button.onClick (Decide "reject"), Button.settings ctx.settings ] (Ui.pick ctx "Avslå" "Reject")
+                , Button.view [ Button.primary, Button.icon Icon.check, Button.id "approve-leave", Button.loading busy, Button.onClick (Decide "approve"), Button.settings ctx.settings ] (Ui.pick ctx "Godkjenn" "Approve")
                 ]
             ]
         ]
@@ -434,23 +436,23 @@ view : Context -> Model -> Html Msg
 view ctx model =
     let
         lang =
-            Shared.lang ctx
+            Ui.lang ctx
 
         day iso =
             Date.fromIso iso |> Maybe.withDefault (Date.fromEpochDay 0)
 
         kindOptions =
-            List.map (\k -> { value = k, label = Copy.leaveKindLabel lang k }) [ "annual", "sick", "parental", "unpaid", "study" ]
+            List.map (\k -> { value = k, label = Labels.leaveKindLabel lang k }) [ "annual", "sick", "parental", "unpaid", "study" ]
     in
     Layout.stack [ Layout.gap 6 ]
         [ PageHeader.view
-            [ PageHeader.title (Shared.pick ctx "Godkjenninger" "Leave approvals")
+            [ PageHeader.title (Ui.pick ctx "Godkjenninger" "Leave approvals")
             , PageHeader.subtitle
                 (Remote.toMaybe model.requests
-                    |> Maybe.map (\p -> String.fromInt p.total ++ Shared.pick ctx " venter" " pending")
+                    |> Maybe.map (\p -> String.fromInt p.total ++ Ui.pick ctx " venter" " pending")
                     |> Maybe.withDefault ""
                 )
-            , PageHeader.actions [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick Refresh, Button.settings ctx.settings ] (Shared.t ctx Copy.Retry) ]
+            , PageHeader.actions [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick Refresh, Button.settings ctx.settings ] (Ui.t ctx Copy.retry) ]
             ]
         , case model.notice of
             Just ( tone, message ) ->
@@ -464,13 +466,13 @@ view ctx model =
             , Table.remote (Remote.map .items model.requests)
             , Table.server { total = Remote.toMaybe model.requests |> Maybe.map .total }
             , Table.columns
-                [ Table.text (Table.columnId "employee") (Shared.pick ctx "Ansatt" "Employee") .employeeName [ Table.minWidth 180 ]
-                , Table.text (Table.columnId "department") (Shared.pick ctx "Avdeling" "Department") .departmentName [ Table.unsortable ]
-                , Table.text (Table.columnId "kind") (Shared.pick ctx "Type" "Kind") (.kind >> Copy.leaveKindLabel lang) [ Table.filterSelect, Table.filterOptions kindOptions ]
-                , Table.date (Table.columnId "startDate") (Shared.pick ctx "Fra" "From") (.startDate >> day) []
-                , Table.date (Table.columnId "end") (Shared.pick ctx "Til" "To") (.endDate >> day) [ Table.unsortable ]
-                , Table.text (Table.columnId "days") (Shared.pick ctx "Dager" "Days") (.days >> String.fromInt) [ Table.alignRight ]
-                , Table.text (Table.columnId "reason") (Shared.pick ctx "Begrunnelse" "Reason") .reason [ Table.wrap, Table.unsortable, Table.hiddenByDefault ]
+                [ Table.text (Table.columnId "employee") (Ui.pick ctx "Ansatt" "Employee") .employeeName [ Table.minWidth 180 ]
+                , Table.text (Table.columnId "department") (Ui.pick ctx "Avdeling" "Department") .departmentName [ Table.unsortable ]
+                , Table.text (Table.columnId "kind") (Ui.pick ctx "Type" "Kind") (.kind >> Labels.leaveKindLabel lang) [ Table.filterSelect, Table.filterOptions kindOptions ]
+                , Table.date (Table.columnId "startDate") (Ui.pick ctx "Fra" "From") (.startDate >> day) []
+                , Table.date (Table.columnId "end") (Ui.pick ctx "Til" "To") (.endDate >> day) [ Table.unsortable ]
+                , Table.text (Table.columnId "days") (Ui.pick ctx "Dager" "Days") (.days >> String.fromInt) [ Table.alignRight ]
+                , Table.text (Table.columnId "reason") (Ui.pick ctx "Begrunnelse" "Reason") .reason [ Table.wrap, Table.unsortable, Table.hiddenByDefault ]
                 , Table.text (Table.columnId "actions")
                     ""
                     (\_ -> "")
@@ -485,7 +487,7 @@ view ctx model =
                                     , Button.onClick (Open a)
                                     , Button.settings ctx.settings
                                     ]
-                                    (Shared.pick ctx "Behandle" "Decide")
+                                    (Ui.pick ctx "Behandle" "Decide")
 
                             else
                                 Html.text ""
@@ -493,16 +495,16 @@ view ctx model =
                     ]
                 ]
             , Table.searchable
-            , Table.searchPlaceholder (Shared.pick ctx "Søk etter ansatt" "Search by employee")
+            , Table.searchPlaceholder (Ui.pick ctx "Søk etter ansatt" "Search by employee")
             , Table.pageSizes [ 10, 25, 50 ]
             , Table.columnChooser
             , Table.settings ctx.settings
             , Table.onRetry Refresh
             , Table.onRefresh Refresh
-            , Table.ariaLabel (Shared.pick ctx "Ventende fraværsforespørsler" "Pending leave requests")
+            , Table.ariaLabel (Ui.pick ctx "Ventende fraværsforespørsler" "Pending leave requests")
             , Table.emptyState
-                [ EmptyState.title (Shared.pick ctx "Ingen ventende forespørsler" "No pending requests")
-                , EmptyState.description (Shared.pick ctx "Alt er behandlet." "Everything has been decided.")
+                [ EmptyState.title (Ui.pick ctx "Ingen ventende forespørsler" "No pending requests")
+                , EmptyState.description (Ui.pick ctx "Alt er behandlet." "Everything has been decided.")
                 ]
             ]
             model.table

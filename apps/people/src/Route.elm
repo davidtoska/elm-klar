@@ -1,9 +1,15 @@
-module Route exposing (Route(..), fromUrl, toPath)
+module Route exposing (Route(..), declared, href, parse, title, toPath)
 
 {-| The addresses of the application. They are real paths: the Go server answers
 every path that is not `/api/...` with the application page.
+
+`declared` lists the paths of the tier 1 screens of the plan that are not built yet.
+They resolve to Not found and are in no navigation; the slice that builds one moves
+its path into `parser` and out of `declared`.
+
 -}
 
+import Klar.Locale as Locale exposing (Locale)
 import Url exposing (Url)
 import Url.Parser as Parser exposing ((</>), Parser, s)
 
@@ -12,7 +18,6 @@ type Route
     = Dashboard
     | Directory
     | Employee Int
-    | EmployeeNew
     | EmployeeEdit Int
     | Departments
     | Department Int
@@ -29,7 +34,6 @@ parser =
     Parser.oneOf
         [ Parser.map Dashboard Parser.top
         , Parser.map Directory (s "people")
-        , Parser.map EmployeeNew (s "people" </> s "new")
         , Parser.map EmployeeEdit (s "people" </> Parser.int </> s "edit")
         , Parser.map Employee (s "people" </> Parser.int)
         , Parser.map Departments (s "departments")
@@ -42,13 +46,22 @@ parser =
         ]
 
 
-fromUrl : Url -> Route
-fromUrl url =
+{-| Paths of screens the plan declares and no slice has built yet (section 4 of the
+plan): "/people/new" (S18a), "/inbox" (S11a), "/org" (S8a), "/admin/roles" (S14a)
+and the others of tier 1.
+-}
+declared : List String
+declared =
+    [ "/people/new", "/inbox", "/org", "/leave/new", "/leave/requests", "/leave/calendar", "/checklists", "/pay", "/admin/users", "/admin/roles", "/search" ]
+
+
+parse : Url -> Route
+parse url =
     Parser.parse parser url |> Maybe.withDefault NotFound
 
 
-toPath : Route -> String
-toPath route =
+href : Route -> String
+href route =
     case route of
         Dashboard ->
             "/"
@@ -58,9 +71,6 @@ toPath route =
 
         Employee id ->
             "/people/" ++ String.fromInt id
-
-        EmployeeNew ->
-            "/people/new"
 
         EmployeeEdit id ->
             "/people/" ++ String.fromInt id ++ "/edit"
@@ -87,4 +97,58 @@ toPath route =
             "/settings"
 
         NotFound ->
-            "/"
+            "/not-found"
+
+
+toPath : Route -> String
+toPath =
+    href
+
+
+{-| The document title is `<page> - People`.
+-}
+title : Locale -> Route -> String
+title locale route =
+    let
+        pick nb en =
+            Locale.pick locale { nb = nb, en = en }
+
+        page =
+            case route of
+                Dashboard ->
+                    pick "Oversikt" "Home"
+
+                Directory ->
+                    pick "Ansatte" "Directory"
+
+                Employee _ ->
+                    pick "Ansatt" "Employee"
+
+                EmployeeEdit _ ->
+                    pick "Rediger ansatt" "Edit employee"
+
+                Departments ->
+                    pick "Organisasjon" "Organization"
+
+                Department _ ->
+                    pick "Avdeling" "Department"
+
+                Leave ->
+                    pick "Fravær" "Time off"
+
+                Reviews ->
+                    pick "Vurderinger" "Reviews"
+
+                Approvals ->
+                    pick "Godkjenninger" "Leave approvals"
+
+                Audit ->
+                    pick "Revisjonslogg" "Audit log"
+
+                Settings ->
+                    pick "Innstillinger" "Settings"
+
+                NotFound ->
+                    pick "Finnes ikke" "Not found"
+    in
+    page ++ " - People"

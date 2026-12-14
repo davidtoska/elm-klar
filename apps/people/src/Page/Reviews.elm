@@ -4,8 +4,11 @@ module Page.Reviews exposing (Model, Msg, init, update, view)
 the submit of a draft. The person under review sees a review once it is submitted.
 -}
 
-import Api exposing (EmployeeOption, Failure, Page, Review)
-import Copy exposing (Key(..))
+import Api exposing (Failure, Page, Review)
+import Api.Employee exposing (EmployeeOption)
+import Context exposing (Context)
+import Copy
+import Copy.Labels as Labels
 import Dict
 import Html exposing (Html)
 import Json.Encode as E
@@ -29,7 +32,7 @@ import Klar.Table as Table
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
-import Shared exposing (Context, Writes)
+import Ui
 
 
 type alias Fields =
@@ -52,13 +55,13 @@ form : Context -> Form.Form () Fields Values
 form ctx =
     let
         l =
-            Shared.t ctx
+            Ui.t ctx
     in
     Spec.define "review" Fields Values
-        |> Spec.with (Spec.choice Ids.int (l ReviewEmployee) |> Spec.required |> Spec.serverKey "employeeId")
-        |> Spec.with (Spec.text (l ReviewPeriod) |> Spec.hint (l PeriodHint) |> Spec.required |> Spec.serverKey "period")
-        |> Spec.with (Spec.number (l Rating) |> Spec.range 1 5 |> Spec.whole |> Spec.required |> Spec.serverKey "rating")
-        |> Spec.with (Spec.text (l Summary) |> Spec.serverKey "summary")
+        |> Spec.with (Spec.choice Ids.int (l Copy.reviewEmployee) |> Spec.required |> Spec.serverKey "employeeId")
+        |> Spec.with (Spec.text (l Copy.reviewPeriod) |> Spec.hint (l Copy.periodHint) |> Spec.required |> Spec.serverKey "period")
+        |> Spec.with (Spec.number (l Copy.rating) |> Spec.range 1 5 |> Spec.whole |> Spec.required |> Spec.serverKey "rating")
+        |> Spec.with (Spec.text (l Copy.summary) |> Spec.serverKey "summary")
         |> Spec.build
 
 
@@ -70,8 +73,8 @@ type alias Model =
     , people : Remote (List (Select.Option Int))
     , ask : Int
     , generation : Int
-    , writes : Writes
-    , submits : Writes
+    , writes : Api.Writes
+    , submits : Api.Writes
     , notice : Maybe ( Theme.Tone, String )
     }
 
@@ -105,8 +108,8 @@ init ctx =
             , people = Remote.Loading
             , ask = 0
             , generation = 1
-            , writes = Shared.noWrites
-            , submits = Shared.noWrites
+            , writes = Api.noWrites
+            , submits = Api.noWrites
             , notice = Nothing
             }
     in
@@ -124,7 +127,7 @@ init ctx =
 
 canWrite : Context -> Bool
 canWrite ctx =
-    Shared.can ctx "reviews.manage" || Shared.can ctx "leave.viewTeam"
+    Ui.can ctx "reviews.manage" || Ui.can ctx "leave.viewTeam"
 
 
 fetchReviews : Model -> Cmd Msg
@@ -142,7 +145,7 @@ fetchPeople ctx query =
             else
                 ""
     in
-    Api.get ("/api/employee-options?q=" ++ query ++ reports) Api.employeeOptionsDecoder (GotPeople 0)
+    Api.get ("/api/employee-options?q=" ++ query ++ reports) Api.Employee.employeeOptionsDecoder (GotPeople 0)
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Bool )
@@ -160,16 +163,16 @@ update ctx msg model =
                 ( model, Cmd.none, False )
 
             else
-                ( { model | reviews = Shared.settle model.reviews result }, Cmd.none, Shared.expired result )
+                ( { model | reviews = Ui.settle model.reviews result }, Cmd.none, Ui.expired result )
 
         GotPeople ask result ->
             if ask /= model.ask then
                 ( model, Cmd.none, False )
 
             else
-                ( { model | people = Shared.settle model.people (Result.map (List.map (\o -> Select.option o.id (o.name ++ " · " ++ o.number) |> Select.withDescription o.title)) result) }
+                ( { model | people = Ui.settle model.people (Result.map (List.map (\o -> Select.option o.id (o.name ++ " · " ++ o.number) |> Select.withDescription o.title)) result) }
                 , Cmd.none
-                , Shared.expired result
+                , Ui.expired result
                 )
 
         RetryPeople ->
@@ -216,7 +219,7 @@ update ctx msg model =
         Save ->
             let
                 attempt =
-                    Form.submit (Shared.lang ctx) f model.form
+                    Form.submit (Ui.lang ctx) f model.form
             in
             case attempt.request of
                 Nothing ->
@@ -236,7 +239,7 @@ update ctx msg model =
                                 ]
 
                         ( key, writes ) =
-                            Shared.keyFor ctx "review" payload model.writes
+                            Api.keyFor ctx.keySeed "review" payload model.writes
                     in
                     ( { model | form = attempt.state, writes = writes, notice = Nothing }
                     , Cmd.batch
@@ -249,7 +252,7 @@ update ctx msg model =
         Replied ticket result ->
             let
                 outcome =
-                    result |> Result.map (\_ -> Shared.t ctx ReviewCreated) |> Result.mapError Shared.submissionError
+                    result |> Result.map (\_ -> Ui.t ctx Copy.reviewCreated) |> Result.mapError Api.toSubmission
 
                 ( state, cmd ) =
                     Form.finish ticket outcome f model.form
@@ -268,7 +271,7 @@ update ctx msg model =
                             state
 
                 next =
-                    { model | form = cleared, writes = Shared.settleWrite result model.writes, generation = model.generation + 1 }
+                    { model | form = cleared, writes = Api.settleWrite result model.writes, generation = model.generation + 1 }
             in
             ( next
             , Cmd.batch
@@ -280,13 +283,13 @@ update ctx msg model =
                     Err _ ->
                         Cmd.none
                 ]
-            , Shared.expired result
+            , Ui.expired result
             )
 
         SubmitReview review ->
             let
                 ( key, submits ) =
-                    Shared.keyFor ctx ("submit" ++ String.fromInt review.id) E.null model.submits
+                    Api.keyFor ctx.keySeed ("submit" ++ String.fromInt review.id) E.null model.submits
             in
             ( { model | submits = submits, notice = Nothing }
             , Api.send "POST" ("/api/reviews/" ++ String.fromInt review.id ++ "/submit") key E.null Api.reviewDecoder Submitted
@@ -296,13 +299,13 @@ update ctx msg model =
         Submitted result ->
             let
                 submits =
-                    Shared.settleWrite result model.submits
+                    Api.settleWrite result model.submits
             in
             case result of
                 Ok _ ->
                     let
                         next =
-                            { model | submits = submits, notice = Just ( Theme.Success, Shared.t ctx ReviewSubmitted ), generation = model.generation + 1 }
+                            { model | submits = submits, notice = Just ( Theme.Success, Ui.t ctx Copy.reviewSubmitted ), generation = model.generation + 1 }
                     in
                     ( next, fetchReviews next, False )
 
@@ -316,7 +319,7 @@ update ctx msg model =
                                 problems ->
                                     String.join " " problems
                     in
-                    ( { model | submits = submits, notice = Just ( Theme.Danger, message ) }, Cmd.none, Shared.expired result )
+                    ( { model | submits = submits, notice = Just ( Theme.Danger, message ) }, Cmd.none, Ui.expired result )
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none, False )
@@ -340,16 +343,16 @@ view : Context -> Model -> Html Msg
 view ctx model =
     let
         t =
-            Shared.t ctx
+            Ui.t ctx
 
         scopes =
-            [ SegmentedControl.option "mine" (t ReviewsMine) ]
+            [ SegmentedControl.option "mine" (t Copy.reviewsMine) ]
                 ++ (case ctx.me.user.role of
                         "manager" ->
-                            [ SegmentedControl.option "team" (t ReviewsTeam) ]
+                            [ SegmentedControl.option "team" (t Copy.reviewsTeam) ]
 
                         "hr" ->
-                            [ SegmentedControl.option "all" (t ReviewsAll) ]
+                            [ SegmentedControl.option "all" (t Copy.reviewsAll) ]
 
                         _ ->
                             []
@@ -357,8 +360,8 @@ view ctx model =
     in
     Layout.stack [ Layout.gap 6 ]
         [ PageHeader.view
-            [ PageHeader.title (t NavReviews)
-            , PageHeader.actions [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick Refresh, Button.settings ctx.settings ] (t Retry) ]
+            [ PageHeader.title (t Copy.navReviews)
+            , PageHeader.actions [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick Refresh, Button.settings ctx.settings ] (t Copy.retry) ]
             ]
         , case model.notice of
             Just ( tone, message ) ->
@@ -371,15 +374,15 @@ view ctx model =
                 [ SegmentedControl.options scopes
                 , SegmentedControl.selected model.scope
                 , SegmentedControl.onChange ScopeChanged
-                , SegmentedControl.label (t ReviewsScope)
+                , SegmentedControl.label (t Copy.reviewsScope)
                 , SegmentedControl.id "reviews-scope"
                 ]
 
           else
             Html.text ""
-        , Card.view [ Card.title (t NavReviews) ] [ reviewsTable ctx model ]
+        , Card.view [ Card.title (t Copy.navReviews) ] [ reviewsTable ctx model ]
         , if canWrite ctx then
-            Card.view [ Card.title (t NewReview) ] [ reviewForm ctx model ]
+            Card.view [ Card.title (t Copy.newReview) ] [ reviewForm ctx model ]
 
           else
             Html.text ""
@@ -390,21 +393,21 @@ reviewsTable : Context -> Model -> Html Msg
 reviewsTable ctx model =
     let
         t =
-            Shared.t ctx
+            Ui.t ctx
 
         lang =
-            Shared.lang ctx
+            Ui.lang ctx
     in
     Table.view TableMsg
         [ Table.rowId Ids.int .id
         , Table.rowLabel (\r -> r.employeeName ++ " " ++ r.period)
         , Table.remote (Remote.map .items model.reviews)
         , Table.columns
-            [ Table.text (Table.columnId "employee") (t ReviewEmployee) .employeeName [ Table.minWidth 160 ]
-            , Table.text (Table.columnId "reviewer") (t ReviewReviewer) .reviewerName []
-            , Table.text (Table.columnId "period") (t ReviewPeriod) .period [ Table.width 100 ]
+            [ Table.text (Table.columnId "employee") (t Copy.reviewEmployee) .employeeName [ Table.minWidth 160 ]
+            , Table.text (Table.columnId "reviewer") (t Copy.reviewReviewer) .reviewerName []
+            , Table.text (Table.columnId "period") (t Copy.reviewPeriod) .period [ Table.width 100 ]
             , Table.text (Table.columnId "rating")
-                (t Rating)
+                (t Copy.rating)
                 (\r ->
                     if r.rating == 0 then
                         "-"
@@ -413,8 +416,8 @@ reviewsTable ctx model =
                         String.fromInt r.rating ++ " / 5"
                 )
                 [ Table.width 90 ]
-            , Table.status (Table.columnId "status") (t Status) (\r -> ( Shared.statusTone r.status, Copy.reviewStatusLabel lang r.status )) []
-            , Table.text (Table.columnId "summary") (t Summary) .summary [ Table.wrap, Table.minWidth 220 ]
+            , Table.status (Table.columnId "status") (t Copy.status) (\r -> ( Ui.statusTone r.status, Labels.reviewStatusLabel lang r.status )) []
+            , Table.text (Table.columnId "summary") (t Copy.summary) .summary [ Table.wrap, Table.minWidth 220 ]
             , Table.text (Table.columnId "actions")
                 ""
                 (\_ -> "")
@@ -422,7 +425,7 @@ reviewsTable ctx model =
                 , Table.cell
                     (\r ->
                         if r.canEdit then
-                            Button.view [ Button.secondary, Button.small, Button.onClick (SubmitReview r), Button.settings ctx.settings ] (t SubmitReviewLabel)
+                            Button.view [ Button.secondary, Button.small, Button.onClick (SubmitReview r), Button.settings ctx.settings ] (t Copy.submitReviewLabel)
 
                         else
                             Html.text ""
@@ -432,8 +435,8 @@ reviewsTable ctx model =
         , Table.pageSizes [ 10, 25 ]
         , Table.settings ctx.settings
         , Table.onRetry Refresh
-        , Table.ariaLabel (t NavReviews)
-        , Table.emptyState [ EmptyState.title (t NoReviews) ]
+        , Table.ariaLabel (t Copy.navReviews)
+        , Table.emptyState [ EmptyState.title (t Copy.noReviews) ]
         ]
         model.table
 
@@ -442,7 +445,7 @@ reviewForm : Context -> Model -> Html Msg
 reviewForm ctx model =
     let
         t =
-            Shared.t ctx
+            Ui.t ctx
 
         f =
             form ctx
@@ -451,7 +454,7 @@ reviewForm ctx model =
             Form.fields f
 
         v =
-            Form.bind (Shared.lang ctx) FormMsg f model.form
+            Form.bind (Ui.lang ctx) FormMsg f model.form
 
         saving =
             Submission.status (Form.submission model.form) == FormLayout.Submitting
@@ -462,7 +465,7 @@ reviewForm ctx model =
             [ Form.select v
                 fields.employee
                 model.people
-                [ Select.serverSearch, Select.clearable, Select.onRetry RetryPeople, Select.searchPlaceholder (t SearchEmployees), Select.settings ctx.settings ]
+                [ Select.serverSearch, Select.clearable, Select.onRetry RetryPeople, Select.searchPlaceholder (t Copy.searchEmployees), Select.settings ctx.settings ]
             , Form.textInput v fields.period [ TextInput.placeholder "2026-H2", TextInput.settings ctx.settings ]
             , Form.numberInput v fields.rating [ NumberInput.min 1, NumberInput.max 5, NumberInput.settings ctx.settings ]
             , FormLayout.fullRow (Form.textArea v fields.summary [ TextArea.minRows 4, TextArea.maxLength 2000, TextArea.settings ctx.settings ])
@@ -470,6 +473,6 @@ reviewForm ctx model =
         , FormLayout.actions
             [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings ctx.settings ] (Form.submission model.form)
             , Layout.spacer
-            , Button.view [ Button.primary, Button.submit, Button.icon Icon.check, Button.id "save-review", Button.loading saving, Button.settings ctx.settings ] (t SaveDraft)
+            , Button.view [ Button.primary, Button.submit, Button.icon Icon.check, Button.id "save-review", Button.loading saving, Button.settings ctx.settings ] (t Copy.saveDraft)
             ]
         ]

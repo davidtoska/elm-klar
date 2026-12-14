@@ -3,9 +3,12 @@ module Page.Department exposing (Model, Msg, init, update, view)
 {-| One department: its head, cost center, sub-departments and members.
 -}
 
-import Api exposing (DepartmentDetail, Employee, Failure, Page)
+import Api exposing (DepartmentDetail, Failure, Page)
+import Api.Employee exposing (Employee)
 import Browser.Navigation as Nav
-import Copy exposing (Key(..))
+import Context exposing (Context)
+import Copy
+import Copy.Labels as Labels
 import Html exposing (Html)
 import Klar.Badge as Badge
 import Klar.Card as Card
@@ -20,7 +23,7 @@ import Klar.RemoteView as RemoteView
 import Klar.Table as Table
 import Klar.Theme as Theme
 import Route
-import Shared exposing (Context)
+import Ui
 
 
 type alias Model =
@@ -50,7 +53,7 @@ requests : Int -> Cmd Msg
 requests id =
     Cmd.batch
         [ Api.get ("/api/departments/" ++ String.fromInt id) Api.departmentDetailDecoder GotDetail
-        , Api.get ("/api/employees?department=" ++ String.fromInt id ++ "&direct=1&pageSize=200&sort=name") Api.employeePageDecoder GotMembers
+        , Api.get ("/api/employees?department=" ++ String.fromInt id ++ "&direct=1&pageSize=200&sort=name") Api.Employee.employeePageDecoder GotMembers
         ]
 
 
@@ -58,10 +61,10 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg, Bool )
 update ctx msg model =
     case msg of
         GotDetail result ->
-            ( { model | detail = Shared.settle model.detail result }, Cmd.none, Shared.expired result )
+            ( { model | detail = Ui.settle model.detail result }, Cmd.none, Ui.expired result )
 
         GotMembers result ->
-            ( { model | members = Shared.settle model.members result }, Cmd.none, Shared.expired result )
+            ( { model | members = Ui.settle model.members result }, Cmd.none, Ui.expired result )
 
         TableMsg inner ->
             let
@@ -81,7 +84,7 @@ view : Context -> Model -> Html Msg
 view ctx model =
     let
         t =
-            Shared.t ctx
+            Ui.t ctx
     in
     Layout.stack [ Layout.gap 6 ]
         (header ctx model
@@ -93,35 +96,35 @@ view ctx model =
                             detail.department
                     in
                     [ Layout.grid [ Layout.minColumn 380, Layout.gap 6 ]
-                        [ Card.view [ Card.title (t SectionDepartment) ]
+                        [ Card.view [ Card.title (t Copy.sectionDepartment) ]
                             [ DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings ctx.settings ]
-                                [ DescriptionList.text (t DepartmentHead)
+                                [ DescriptionList.text (t Copy.departmentHead)
                                     (if d.headId == 0 then
                                         "-"
 
                                      else
                                         d.headName
                                     )
-                                , DescriptionList.text (t CostCenter) d.costCenter
-                                , DescriptionList.text (t MembersTitle) (String.fromInt d.employeeCount)
+                                , DescriptionList.text (t Copy.costCenter) d.costCenter
+                                , DescriptionList.text (t Copy.membersTitle) (String.fromInt d.employeeCount)
                                 ]
                             ]
-                        , Card.view [ Card.title (t SubDepartments) ]
+                        , Card.view [ Card.title (t Copy.subDepartments) ]
                             [ if List.isEmpty detail.children then
-                                EmptyState.view [ EmptyState.title (t NoSubDepartments), EmptyState.settings ctx.settings ]
+                                EmptyState.view [ EmptyState.title (t Copy.noSubDepartments), EmptyState.settings ctx.settings ]
 
                               else
                                 DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings ctx.settings ]
                                     (List.map
                                         (\c ->
                                             DescriptionList.html c.name
-                                                (Link.view [ Link.settings ctx.settings ] (Link.internal (Route.toPath (Route.Department c.id))) (t (MembersCount c.employeeCount)))
+                                                (Link.view [ Link.settings ctx.settings ] (Link.internal (Route.toPath (Route.Department c.id))) (t (Copy.membersCount c.employeeCount)))
                                         )
                                         detail.children
                                     )
                             ]
                         ]
-                    , Card.view [ Card.title (t MembersTitle) ]
+                    , Card.view [ Card.title (t Copy.membersTitle) ]
                         [ membersTable ctx model ]
                     ]
                 )
@@ -134,22 +137,22 @@ header : Context -> Model -> Html Msg
 header ctx model =
     let
         t =
-            Shared.t ctx
+            Ui.t ctx
 
         back =
-            PageHeader.backLink { href = Route.toPath Route.Directory, label = t NavDirectory }
+            PageHeader.backLink { href = Route.toPath Route.Directory, label = t Copy.navDirectory }
     in
     PageHeader.view
         (case Remote.toMaybe model.detail of
             Just detail ->
                 [ PageHeader.title detail.department.name
-                , PageHeader.subtitle (t (MembersCount detail.department.employeeCount))
+                , PageHeader.subtitle (t (Copy.membersCount detail.department.employeeCount))
                 , back
                 , PageHeader.badges [ Badge.status Theme.Neutral detail.department.costCenter ]
                 ]
 
             Nothing ->
-                [ PageHeader.title (t SectionDepartment), back ]
+                [ PageHeader.title (t Copy.sectionDepartment), back ]
         )
 
 
@@ -157,10 +160,10 @@ membersTable : Context -> Model -> Html Msg
 membersTable ctx model =
     let
         t =
-            Shared.t ctx
+            Ui.t ctx
 
         lang =
-            Shared.lang ctx
+            Ui.lang ctx
 
         name e =
             e.firstName ++ " " ++ e.lastName
@@ -170,17 +173,17 @@ membersTable ctx model =
         , Table.rowLabel name
         , Table.remote (Remote.map .items model.members)
         , Table.columns
-            [ Table.text (Table.columnId "name") (t Name) name [ Table.cell (\e -> Link.view [ Link.settings ctx.settings ] (Link.internal (Route.toPath (Route.Employee e.id))) (name e)), Table.minWidth 200 ]
-            , Table.text (Table.columnId "title") (t JobTitle) .title [ Table.minWidth 180 ]
-            , Table.text (Table.columnId "location") (t Location) .location []
-            , Table.status (Table.columnId "status") (t Status) (\e -> ( Shared.statusTone e.status, Copy.statusLabel lang e.status )) []
-            , Table.text (Table.columnId "hireDate") (t Hired) .hireDate []
+            [ Table.text (Table.columnId "name") (t Copy.name) name [ Table.cell (\e -> Link.view [ Link.settings ctx.settings ] (Link.internal (Route.toPath (Route.Employee e.id))) (name e)), Table.minWidth 200 ]
+            , Table.text (Table.columnId "title") (t Copy.jobTitle) .title [ Table.minWidth 180 ]
+            , Table.text (Table.columnId "location") (t Copy.location) .location []
+            , Table.status (Table.columnId "status") (t Copy.status) (\e -> ( Ui.statusTone e.status, Labels.statusLabel lang e.status )) []
+            , Table.text (Table.columnId "hireDate") (t Copy.hired) .hireDate []
             ]
         , Table.onRowClick OpenEmployee
         , Table.pageSizes [ 10, 25, 50 ]
         , Table.settings ctx.settings
         , Table.onRetry Refresh
-        , Table.ariaLabel (t MembersTitle)
-        , Table.emptyState [ EmptyState.title (t NoMembers) ]
+        , Table.ariaLabel (t Copy.membersTitle)
+        , Table.emptyState [ EmptyState.title (t Copy.noMembers) ]
         ]
         model.table

@@ -6,6 +6,7 @@ Rows of employees, departments and leave link to the record.
 -}
 
 import Api exposing (Failure, Page)
+import Context exposing (Context)
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
 import Klar.Button as Button
@@ -20,8 +21,8 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings
 import Klar.Table as Table
 import Route
-import Shared exposing (Context)
 import Time
+import Ui
 import Url.Builder
 
 
@@ -166,7 +167,7 @@ update _ msg model =
                 ( model, Cmd.none, False )
 
             else
-                ( { model | entries = Shared.settle model.entries result }, Cmd.none, Shared.expired result )
+                ( { model | entries = Ui.settle model.entries result }, Cmd.none, Ui.expired result )
 
         Refresh ->
             let
@@ -180,25 +181,25 @@ entityLabel : Context -> String -> String
 entityLabel ctx entity =
     case entity of
         "employee" ->
-            Shared.pick ctx "Ansatt" "Employee"
+            Ui.pick ctx "Ansatt" "Employee"
 
         "department" ->
-            Shared.pick ctx "Avdeling" "Department"
+            Ui.pick ctx "Avdeling" "Department"
 
         "leave" ->
-            Shared.pick ctx "Fravær" "Leave"
+            Ui.pick ctx "Fravær" "Leave"
 
         "review" ->
-            Shared.pick ctx "Vurdering" "Review"
+            Ui.pick ctx "Vurdering" "Review"
 
         "onboarding" ->
-            Shared.pick ctx "Onboarding" "Onboarding"
+            Ui.pick ctx "Onboarding" "Onboarding"
 
         "preferences" ->
-            Shared.pick ctx "Innstillinger" "Preferences"
+            Ui.pick ctx "Innstillinger" "Preferences"
 
         "user" ->
-            Shared.pick ctx "Bruker" "User"
+            Ui.pick ctx "Bruker" "User"
 
         other ->
             other
@@ -208,31 +209,31 @@ actionLabel : Context -> String -> String
 actionLabel ctx action =
     case action of
         "create" ->
-            Shared.pick ctx "Opprettet" "Created"
+            Ui.pick ctx "Opprettet" "Created"
 
         "update" ->
-            Shared.pick ctx "Endret" "Updated"
+            Ui.pick ctx "Endret" "Updated"
 
         "delete" ->
-            Shared.pick ctx "Slettet" "Deleted"
+            Ui.pick ctx "Slettet" "Deleted"
 
         "cancel" ->
-            Shared.pick ctx "Trukket" "Cancelled"
+            Ui.pick ctx "Trukket" "Cancelled"
 
         "approve" ->
-            Shared.pick ctx "Godkjent" "Approved"
+            Ui.pick ctx "Godkjent" "Approved"
 
         "reject" ->
-            Shared.pick ctx "Avslått" "Rejected"
+            Ui.pick ctx "Avslått" "Rejected"
 
         "submit" ->
-            Shared.pick ctx "Sendt inn" "Submitted"
+            Ui.pick ctx "Sendt inn" "Submitted"
 
         "signin" ->
-            Shared.pick ctx "Innlogging" "Sign-in"
+            Ui.pick ctx "Innlogging" "Sign-in"
 
         "signout" ->
-            Shared.pick ctx "Utlogging" "Sign-out"
+            Ui.pick ctx "Utlogging" "Sign-out"
 
         other ->
             other
@@ -266,9 +267,9 @@ view ctx model =
     in
     Layout.stack [ Layout.gap 6 ]
         [ PageHeader.view
-            [ PageHeader.title (Shared.pick ctx "Revisjonslogg" "Audit log")
+            [ PageHeader.title (Ui.pick ctx "Revisjonslogg" "Audit log")
             , PageHeader.subtitle (Remote.toMaybe model.entries |> Maybe.map (.total >> String.fromInt) |> Maybe.withDefault "")
-            , PageHeader.actions [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick Refresh, Button.settings ctx.settings ] (Shared.pick ctx "Last på nytt" "Reload") ]
+            , PageHeader.actions [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick Refresh, Button.settings ctx.settings ] (Ui.pick ctx "Last på nytt" "Reload") ]
             ]
         , Table.view TableMsg
             [ Table.rowId Ids.int .id
@@ -276,12 +277,12 @@ view ctx model =
             , Table.remote (Remote.map .items model.entries)
             , Table.server { total = Remote.toMaybe model.entries |> Maybe.map .total }
             , Table.columns
-                [ Table.text (Table.columnId "at") (Shared.pick ctx "Tidspunkt" "When") (.at >> whenText ctx) [ Table.minWidth 170 ]
-                , Table.text (Table.columnId "actor") (Shared.pick ctx "Utført av" "Actor") .actor [ Table.minWidth 140 ]
-                , Table.text (Table.columnId "action") (Shared.pick ctx "Handling" "Action") (.action >> actionLabel ctx) [ Table.filterSelect, Table.filterOptions (options actionLabel actions) ]
-                , Table.text (Table.columnId "entity") (Shared.pick ctx "Type" "Entity") (.entity >> entityLabel ctx) [ Table.filterSelect, Table.filterOptions (options entityLabel entities) ]
+                [ Table.text (Table.columnId "at") (Ui.pick ctx "Tidspunkt" "When") (.at >> whenText ctx) [ Table.minWidth 170 ]
+                , Table.text (Table.columnId "actor") (Ui.pick ctx "Utført av" "Actor") .actor [ Table.minWidth 140 ]
+                , Table.text (Table.columnId "action") (Ui.pick ctx "Handling" "Action") (.action >> actionLabel ctx) [ Table.filterSelect, Table.filterOptions (options actionLabel actions) ]
+                , Table.text (Table.columnId "entity") (Ui.pick ctx "Type" "Entity") (.entity >> entityLabel ctx) [ Table.filterSelect, Table.filterOptions (options entityLabel entities) ]
                 , Table.text (Table.columnId "summary")
-                    (Shared.pick ctx "Sammendrag" "Summary")
+                    (Ui.pick ctx "Sammendrag" "Summary")
                     .summary
                     [ Table.unsortable
                     , Table.wrap
@@ -298,16 +299,16 @@ view ctx model =
                     ]
                 ]
             , Table.searchable
-            , Table.searchPlaceholder (Shared.pick ctx "Søk i sammendrag og utfører" "Search summary and actor")
+            , Table.searchPlaceholder (Ui.pick ctx "Søk i sammendrag og utfører" "Search summary and actor")
             , Table.pageSizes [ 25, 50, 100 ]
             , Table.columnChooser
             , Table.settings ctx.settings
             , Table.onRetry Refresh
             , Table.onRefresh Refresh
-            , Table.ariaLabel (Shared.pick ctx "Revisjonslogg" "Audit log")
+            , Table.ariaLabel (Ui.pick ctx "Revisjonslogg" "Audit log")
             , Table.emptyState
-                [ EmptyState.title (Shared.pick ctx "Ingen oppføringer" "No entries")
-                , EmptyState.description (Shared.pick ctx "Ingen treff for dette søket." "Nothing matches this search.")
+                [ EmptyState.title (Ui.pick ctx "Ingen oppføringer" "No entries")
+                , EmptyState.description (Ui.pick ctx "Ingen treff for dette søket." "Nothing matches this search.")
                 ]
             ]
             model.table

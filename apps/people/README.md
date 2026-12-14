@@ -4,7 +4,7 @@ An HR application for a company of about 3,000 employees, built with Elm, Klar,
 Go and SQLite. See [SPEC.md](SPEC.md) for users, screens, data model and journeys
 and [FINDINGS.md](FINDINGS.md) for the friction met while consuming Klar.
 
-Status: slice S3b (roles, migration 4, seed signature) on top of S4. The Go server (schema migrations, deterministic seed,
+Status: slice S4a (client structure and the first browser cases) on top of S3b (roles, migration 4, seed signature) and S4. The Go server (schema migrations, deterministic seed,
 sessions, roles, audit log, idempotent writes, server paging/sorting/filtering,
 handler tests) is complete for employees, departments, leave, reviews,
 onboarding, audit, dashboard and search. The Elm client has the shell, sign-in,
@@ -17,7 +17,14 @@ decide dialog with a comment and server field errors), the org chart (`/departme
 dashboard charts (headcount by department, hires per month, leave days by kind), the audit log
 (`/audit`, HR: server paging, sorting, search, entity and action filters) and a command palette
 (Ctrl K or the Search button: screens, employees and departments from `/api/search`).
-The team calendar, onboarding and the PermissionMatrix are the next slice.
+The team calendar, onboarding and the PermissionMatrix are a later slice.
+
+Client layout (S4a): `Main.elm` holds the session, the shell, the palette and the notice;
+`Pages.elm` dispatches to the screens in `src/Page/` (`SignIn`, `Home`, `Directory`,
+`Settings`, `NotFound`, `NoAccess` and the older ones). Beside them: `Context`, `Ui`, `Route`,
+`Navigation`, `Palette`, `Api` (transport, `Failure`, `toProblem`, `toSubmission`, `keyFor`,
+`download`), `Api/Employee`, `Api/Session`, `Copy` (one function per text) and `Copy/Labels`.
+The edit form changes personal details only; `/people/new` is Not found until S18a.
 
 ## Run
 
@@ -70,11 +77,13 @@ The sign-in page lists the users of `GET /api/demo-users` (only with `--demo`) a
 ```sh
 npm test      # go test ./server: handlers, validation, idempotency, roles, seed
 npm run build # elm make --optimize
+npm run test:elm     # elm-test --offline (tests/RouteTest.elm, tests/ApiTest.elm)
+npm run test:browser # scripts/browser.test.mjs: C1 sign in, C3 route sweep
 npm run verify
 ```
 
-`npm run verify` is the build and the Go tests for now. Browser tests come with
-the later slices.
+`npm run verify` runs the build, the Go tests, elm-test and the browser file. The browser
+server starts on port 0 with the small seed and `--clock 2026-06-10T09:00:00+02:00`.
 
 ## API in short
 

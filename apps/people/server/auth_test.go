@@ -55,8 +55,8 @@ func TestSessionCookieStrictAndHashed(t *testing.T) {
 	if ck == nil || !ck.HttpOnly || ck.SameSite != http.SameSiteStrictMode || ck.Path != "/" {
 		t.Fatalf("cookie is not HttpOnly, Strict and Path=/: %+v", ck)
 	}
-	if d := ck.Expires.Sub(testClock); d < 12*time.Hour-time.Minute || d > 12*time.Hour+time.Minute {
-		t.Fatalf("cookie lifetime: %v", d)
+	if ck.MaxAge != 12*3600 {
+		t.Fatalf("cookie lifetime: Max-Age %d", ck.MaxAge)
 	}
 	if len(ck.Value) != 64 {
 		t.Fatalf("the token should be 32 random bytes in hex, got %d characters", len(ck.Value))

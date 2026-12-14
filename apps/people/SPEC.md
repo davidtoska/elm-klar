@@ -73,10 +73,13 @@ equality statement.
 
 | Screen | State |
 | --- | --- |
-| Sign in | built |
+| Sign in | built (S4a: own page module, demo users as a list, language control) |
 | Dashboard (old shape, `/api/dashboard`) | built, replaced by Home in S13a |
 | Directory | built (hand-wired table until S4b) |
-| Employee detail, create/edit form | built (cut and rebuilt in S4a, S6) |
+| Employee detail | built (moved as it is in S4a; Page/Employee.elm in S6) |
+| Edit personal details (/people/:id/edit) | built (S4a: personal and emergency fields only; job and pay edits return in S7) |
+| New employee (/people/new) | planned (S18a); the address is Not found until then |
+| Not found, No access | built (S4a: StatusPage; No access names the permission) |
 | Departments, department detail | built (replaced by Organisation in S8a) |
 | My leave, Leave approvals | built (replaced in S9a, S10, S11a) |
 | Reviews | built (replaced in S19) |

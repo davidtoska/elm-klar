@@ -1,0 +1,157 @@
+module Ui exposing
+    ( can
+    , centered
+    , expired
+    , formatAmount
+    , lang
+    , pick
+    , roleLabel
+    , settle
+    , statCard
+    , statusTone
+    , t
+    )
+
+{-| View helpers several pages share: texts, the failure mapping, status tones and
+the page frame of the pages that stand outside the shell.
+-}
+
+import Api exposing (Failure)
+import Context exposing (Context)
+import Html exposing (Html)
+import Klar.Card as Card
+import Klar.Icon as Icon
+import Klar.Layout as Layout
+import Klar.Locale as Locale exposing (Locale)
+import Klar.Remote as Remote exposing (Remote)
+import Klar.Settings as Settings exposing (Settings)
+import Klar.Stat as Stat
+import Klar.Theme as Theme
+
+
+lang : Context -> Locale
+lang =
+    Context.lang
+
+
+{-| A text of `Copy`: `t ctx Copy.save`.
+-}
+t : Context -> (Locale -> String) -> String
+t ctx text =
+    text (lang ctx)
+
+
+{-| A text of the newer screens, written beside its use: Norwegian first, then English.
+-}
+pick : Context -> String -> String -> String
+pick ctx nb en =
+    Locale.pick (lang ctx) { nb = nb, en = en }
+
+
+can : Context -> String -> Bool
+can ctx permission =
+    ctx.can permission
+
+
+settle : Remote a -> Result Failure a -> Remote a
+settle old result =
+    Remote.settle old (Result.mapError Api.toProblem result)
+
+
+{-| A 401 on any request means the session ended.
+-}
+expired : Result Failure a -> Bool
+expired result =
+    case result of
+        Err failure ->
+            failure.status == 401
+
+        Ok _ ->
+            False
+
+
+centered : Settings -> List (Html msg) -> Html msg
+centered settings content =
+    Settings.scope settings [ Layout.container [ Layout.maxWidth 520, Layout.padding 12 ] content ]
+
+
+statCard : Settings -> String -> Int -> Icon.Icon -> Html msg
+statCard settings label value icon =
+    Card.view [] [ Stat.view [ Stat.label label, Stat.int value, Stat.icon icon, Stat.settings settings ] ]
+
+
+statusTone : String -> Theme.Tone
+statusTone status =
+    case status of
+        "active" ->
+            Theme.Success
+
+        "approved" ->
+            Theme.Success
+
+        "submitted" ->
+            Theme.Success
+
+        "on_leave" ->
+            Theme.Warning
+
+        "pending" ->
+            Theme.Warning
+
+        "draft" ->
+            Theme.Warning
+
+        "rejected" ->
+            Theme.Danger
+
+        _ ->
+            Theme.Neutral
+
+
+formatAmount : Locale -> Int -> String
+formatAmount locale amount =
+    let
+        separator =
+            Locale.thousandSeparator locale
+
+        digits =
+            String.fromInt amount |> String.toList |> List.reverse
+    in
+    digits
+        |> List.indexedMap
+            (\i c ->
+                if i > 0 && modBy 3 i == 0 then
+                    String.toList separator ++ [ c ]
+
+                else
+                    [ c ]
+            )
+        |> List.concat
+        |> List.reverse
+        |> String.fromList
+
+
+roleLabel : Locale -> String -> String
+roleLabel locale role =
+    let
+        pick_ nb en =
+            Locale.pick locale { nb = nb, en = en }
+    in
+    case role of
+        "hr" ->
+            pick_ "HR-administrator" "HR admin"
+
+        "manager" ->
+            pick_ "Leder" "Manager"
+
+        "payroll" ->
+            pick_ "Lønn" "Payroll"
+
+        "auditor" ->
+            pick_ "Revisor" "Auditor"
+
+        "admin" ->
+            pick_ "Systemadministrator" "Administrator"
+
+        _ ->
+            pick_ "Ansatt" "Employee"
