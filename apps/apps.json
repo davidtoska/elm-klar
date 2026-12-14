@@ -113,7 +113,10 @@
       "lint": [
         "src"
       ],
-      "verify": "verify"
+      "verify": "verify",
+      "browserTests": [
+        "apps/tracker/scripts/browser.test.mjs"
+      ]
     },
     {
       "name": "ledger",
@@ -127,7 +130,10 @@
       "lint": [
         "src"
       ],
-      "verify": "verify"
+      "verify": "verify",
+      "browserTests": [
+        "apps/ledger/scripts/browser.test.mjs"
+      ]
     },
     {
       "name": "helpdesk",
