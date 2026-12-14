@@ -278,11 +278,13 @@ async function runCase(name) {
     add(label, 'filter keystroke, narrow', await runOp(tab, { ...t.narrow, count: 3 }), T);
   } else if (name.startsWith('matrix-')) {
     const stop = 'document.querySelector("[role=gridcell][tabindex=\\"0\\"]")';
-    const cells = 'document.querySelectorAll(".klar-permissions__cell--editable")';
+    // Role columns are windowed past 48 roles: only drawn cells are editable, so pick among those (wrapped)
+    // instead of by a fixed index into all cells.
+    const cell = (k) => `((l) => l[(${k}) % l.length])(document.querySelectorAll(".klar-permissions__cell--editable"))`;
     add(label, 'key press (ArrowDown on the focused cell)', await runOp(tab, { act: `window.__key(${stop}, "ArrowDown");` }), T);
     add(label, 'key press (ArrowRight on the focused cell)', await runOp(tab, { act: `window.__key(${stop}, "ArrowRight");` }), T);
-    add(label, 'toggle one cell (click)', await runOp(tab, { act: `${cells}[i * 37 + 5].click();` }), T);
-    add(label, 'toggle one cell (Space)', await runOp(tab, { act: `window.__key(${cells}[i * 41 + 700], " ");` }), T);
+    add(label, 'toggle one cell (click)', await runOp(tab, { act: `${cell("i * 37 + 5")}.click();` }), T);
+    add(label, 'toggle one cell (Space)', await runOp(tab, { act: `window.__key(${cell("i * 41 + 700")}, " ");` }), T);
     if (name.endsWith('-virtual')) {
       // the focus at row 13, near the bottom of the box (600 px, 40 px rows): ArrowDown scrolls
       const deep = 'document.getElementById("pm/p12/r1")';
