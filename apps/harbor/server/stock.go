@@ -1,0 +1,172 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+)
+
+func (o Operation) movement(batch, record string, q int64, reason string) error {
+	_, e := o.db.Exec(`INSERT INTO movements VALUES(?,?,?,?,?,?,?)`, newID("movement"), o.actor.Org, batch, record, q, reason, now())
+	return e
+}
+
+func stockBalance(db DB, org, batch string) (onHand, reserved int64, err error) {
+	err = db.QueryRow(`SELECT COALESCE(sum(quantity),0) FROM movements WHERE org=? AND batch=?`, org, batch).Scan(&onHand)
+	if err != nil {
+		return
+	}
+	err = db.QueryRow(`SELECT COALESCE(sum(quantity),0) FROM reservations WHERE org=? AND batch=?`, org, batch).Scan(&reserved)
+	return
+}
+
+func (o Operation) shortage(r Record) (int64, error) {
+	var reserved, transit, pending int64
+	if e := o.db.QueryRow(`SELECT COALESCE(sum(quantity),0) FROM reservations WHERE org=? AND order_id=?`, r.Org, r.ID).Scan(&reserved); e != nil {
+		return 0, e
+	}
+	if e := o.db.QueryRow(`SELECT COALESCE(sum(json_extract(data,'$.quantity')),0) FROM records WHERE org=? AND kind='shipments' AND parent=? AND status IN ('dispatched','delivery failed')`, r.Org, r.ID).Scan(&transit); e != nil {
+		return 0, e
+	}
+	if e := o.db.QueryRow(`SELECT COALESCE(sum(json_extract(data,'$.quantity')-json_extract(data,'$.received')),0) FROM records WHERE org=? AND kind='purchases' AND parent=? AND status NOT IN ('cancelled','cancelled remainder','received')`, r.Org, r.ID).Scan(&pending); e != nil {
+		return 0, e
+	}
+	return max(0, orderedQuantity(r)-deliveredQuantity(r)-reserved-transit-pending), nil
+}
+
+func (o Operation) allocate(r *Record) error {
+	if _, e := o.db.Exec(`UPDATE reservations SET quantity=0 WHERE org=? AND order_id=? AND batch IN (SELECT id FROM records WHERE org=? AND kind='stock' AND status!='available')`, r.Org, r.ID, r.Org); e != nil {
+		return e
+	}
+	needed := map[string]int64{}
+	for _, l := range objects(r.Data, "lines") {
+		needed[str(l, "product")] += num(l, "quantity") - num(l, "delivered")
+	}
+	shipments, e := recordsWhere(o.db, `org=? AND kind='shipments' AND parent=? AND status IN ('dispatched','delivery failed')`, r.Org, r.ID)
+	if e != nil {
+		return e
+	}
+	for _, s := range shipments {
+		needed[str(s.Data, "product")] -= num(s.Data, "quantity")
+	}
+	rows, e := o.db.Query(`SELECT b.data,x.quantity FROM reservations x JOIN records b ON b.id=x.batch WHERE x.org=? AND x.order_id=?`, r.Org, r.ID)
+	if e != nil {
+		return e
+	}
+	for rows.Next() {
+		var data string
+		var q int64
+		if e = rows.Scan(&data, &q); e != nil {
+			rows.Close()
+			return e
+		}
+		var d Object
+		if e = json.Unmarshal([]byte(data), &d); e != nil {
+			rows.Close()
+			return e
+		}
+		needed[str(d, "product")] -= q
+	}
+	e = rows.Err()
+	rows.Close()
+	if e != nil {
+		return e
+	}
+	batches, e := recordsWhere(o.db, `org=? AND kind='stock' AND status='available' ORDER BY id`, r.Org)
+	if e != nil {
+		return e
+	}
+	for _, batch := range batches {
+		product := str(batch.Data, "product")
+		if needed[product] <= 0 {
+			continue
+		}
+		balance, reserved, e := stockBalance(o.db, r.Org, batch.ID)
+		if e != nil {
+			return e
+		}
+		q := min(needed[product], balance-reserved)
+		if q <= 0 {
+			continue
+		}
+		_, e = o.db.Exec(`INSERT INTO reservations(id,org,batch,order_id,quantity) VALUES(?,?,?,?,?) ON CONFLICT(batch,order_id) DO UPDATE SET quantity=quantity+excluded.quantity`, newID("reservation"), r.Org, batch.ID, r.ID, q)
+		if e != nil {
+			return e
+		}
+		needed[product] -= q
+	}
+	var missing int64
+	for _, n := range needed {
+		missing += max(0, n)
+	}
+	r.Data["unallocated"] = missing
+	return nil
+}
+
+func (o Operation) stock(r Record) (Record, error) {
+	f := o.command.Fields
+	balance, reserved, e := stockBalance(o.db, r.Org, r.ID)
+	if e != nil {
+		return r, e
+	}
+	switch o.command.Action {
+	case "split-hold":
+		return o.splitHold(r)
+	case "hold":
+		r.Status = "quarantined"
+		r.Data["holdReason"] = f["reason"]
+	case "release":
+		r.Status = "available"
+		r.Data["releaseEvidence"] = f["reason"]
+	case "adjust":
+		difference, e := strconv.ParseInt(f["difference"], 10, 64)
+		if e != nil || difference == 0 || difference < -1000000 || difference > 1000000 {
+			return r, invalid("difference", "Enter a nonzero whole adjustment up to one million units.")
+		}
+		if balance+difference < reserved || balance+difference < 0 {
+			return r, invalid("difference", "This would remove reserved goods or make stock negative.")
+		}
+		if e = o.movement(r.ID, r.ID, difference, f["reason"]); e != nil {
+			return r, e
+		}
+	case "transfer":
+		q, e := positive(f, "quantity", balance-reserved)
+		if e != nil {
+			return r, e
+		}
+		warehouse, e := o.sameKind(f["warehouse"], "warehouses")
+		if e != nil {
+			return r, e
+		}
+		if warehouse.ID == str(r.Data, "warehouse") {
+			return r, invalid("warehouse", "Choose another warehouse.")
+		}
+		transfer, e := o.add("transfers", "Transfer · "+r.Title, "in transit", r.ID, "", "", Object{"product": str(r.Data, "product"), "source": str(r.Data, "warehouse"), "warehouse": warehouse.ID, "quantity": q, "evidence": f["reason"]})
+		if e != nil {
+			return r, e
+		}
+		if e = o.movement(r.ID, transfer.ID, -q, "Transfer dispatched"); e != nil {
+			return r, e
+		}
+		if e = o.save(&r); e != nil {
+			return r, e
+		}
+		return transfer, nil
+	}
+	return r, o.save(&r)
+}
+
+func (o Operation) receiveTransfer(r Record) (Record, error) {
+	batch, e := o.add("stock", "Transferred batch · "+r.Title, "available", r.ID, "", "", Object{"product": str(r.Data, "product"), "warehouse": str(r.Data, "warehouse"), "bin": "Receiving"})
+	if e != nil {
+		return r, e
+	}
+	if e = o.movement(batch.ID, r.ID, num(r.Data, "quantity"), "Transfer received"); e != nil {
+		return r, e
+	}
+	r.Status = "received"
+	r.Data["evidence"] = o.command.Fields["reason"]
+	return r, o.save(&r)
+}
+
+func describeInt(n int64) string { return fmt.Sprintf("%d", n) }

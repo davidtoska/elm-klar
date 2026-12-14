@@ -1,0 +1,97 @@
+package main
+
+func (o Operation) purchase(r Record) (Record, error) {
+	f := o.command.Fields
+	switch o.command.Action {
+	case "cancel-remainder":
+		r.Status = "cancelled remainder"
+		r.Data["cancelledQuantity"] = num(r.Data, "quantity") - num(r.Data, "received")
+		if _, e := o.add("outbox", "Cancel remaining · "+r.Title, "queued", r.ID, "", r.Supplier, Object{"purchase": r.ID, "quantity": num(r.Data, "cancelledQuantity"), "reason": f["reason"], "operation": o.command.ID, "configuration": 1}); e != nil {
+			return r, e
+		}
+	case "submit":
+		r.Status = "awaiting approval"
+	case "approve":
+		if r.CreatedBy == o.actor.ID || str(r.Data, "requestedBy") == o.actor.ID {
+			return r, fail(403, "independent_review", "The purchase requester cannot approve it.")
+		}
+		r.Status = "approved"
+		r.Data["approvedBy"] = o.actor.ID
+		r.Data["approvedRevision"] = r.Revision
+	case "place":
+		if str(r.Data, "approvedBy") == "" {
+			return r, fail(409, "review_required", "Purchase approval is required.")
+		}
+		r.Status = "placed"
+		r.Data["placedAt"] = now()
+		connector, e := getRecord(o.db, r.Org, r.Org+"-connector-supplier")
+		if e != nil {
+			return r, e
+		}
+		_, e = o.add("outbox", "Purchase placement · "+r.Title, "queued", r.ID, "", r.Supplier, Object{"purchase": r.ID, "operation": o.command.ID, "configuration": num(connector.Data, "configuration"), "quantity": num(r.Data, "quantity"), "total": num(r.Data, "total"), "currency": str(r.Data, "currency"), "attempts": 0})
+		if e != nil {
+			return r, e
+		}
+	case "acknowledge":
+		due, e := dateValue(f, "due")
+		if e != nil {
+			return r, e
+		}
+		r.Status = "acknowledged"
+		r.Data["acknowledgedDue"] = due
+	case "delay":
+		due, e := dateValue(f, "due")
+		if e != nil {
+			return r, e
+		}
+		r.Status = "delayed"
+		r.Data["revisedDue"] = due
+		r.Data["delayReason"] = f["reason"]
+		order, e := getRecord(o.db, r.Org, r.Parent)
+		if e != nil {
+			return r, e
+		}
+		order.Data["exception"] = "supplier delay"
+		if e = o.save(&order); e != nil {
+			return r, e
+		}
+	case "receive":
+		q, e := positive(f, "quantity", num(r.Data, "quantity")-num(r.Data, "received"))
+		if e != nil {
+			return r, e
+		}
+		damaged, e := nonnegative(f, "damaged", q)
+		if e != nil {
+			return r, e
+		}
+		warehouse, e := o.sameKind(f["warehouse"], "warehouses")
+		if e != nil {
+			return r, e
+		}
+		receipt, e := o.add("receipts", "Receipt · "+r.Title, "posted", r.ID, r.Customer, r.Supplier, Object{"purchase": r.ID, "quantity": q, "damaged": damaged, "warehouse": warehouse.ID, "evidence": f["reason"]})
+		if e != nil {
+			return r, e
+		}
+		for _, part := range []struct {
+			q      int64
+			status string
+		}{{q - damaged, "available"}, {damaged, "quarantined"}} {
+			if part.q == 0 {
+				continue
+			}
+			batch, e := o.add("stock", "Batch · "+receipt.Title+" · "+part.status, part.status, receipt.ID, "", "", Object{"product": str(r.Data, "product"), "warehouse": warehouse.ID, "bin": "Receiving", "purchase": r.ID})
+			if e != nil {
+				return r, e
+			}
+			if e = o.movement(batch.ID, receipt.ID, part.q, "Purchase receipt"); e != nil {
+				return r, e
+			}
+		}
+		r.Data["received"] = num(r.Data, "received") + q
+		r.Status = "partially received"
+		if num(r.Data, "received") == num(r.Data, "quantity") {
+			r.Status = "received"
+		}
+	}
+	return r, o.save(&r)
+}

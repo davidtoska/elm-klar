@@ -1,0 +1,300 @@
+package main
+
+import (
+	"strings"
+)
+
+func lineTotal(lines []Object) int64 {
+	var total int64
+	for _, l := range lines {
+		total += (num(l, "quantity")*num(l, "price")*(10000-num(l, "discount")) + 5000) / 10000
+	}
+	return total
+}
+
+func orderedQuantity(r Record) int64 {
+	var n int64
+	for _, l := range objects(r.Data, "lines") {
+		n += num(l, "quantity")
+	}
+	return n
+}
+
+func deliveredQuantity(r Record) int64 {
+	var n int64
+	for _, l := range objects(r.Data, "lines") {
+		n += num(l, "delivered")
+	}
+	return n
+}
+
+func (o Operation) validateQuote(r Record) error {
+	c, e := o.sameKind(r.Customer, "customers")
+	if e != nil {
+		return e
+	}
+	sites := objects(c.Data, "sites")
+	lines := objects(r.Data, "lines")
+	if len(lines) == 0 {
+		return invalid("lines", "Add at least one line.")
+	}
+	problems := map[string]string{}
+	for _, l := range lines {
+		key := "line:" + str(l, "id")
+		p, e := o.sameKind(str(l, "product"), "products")
+		if e != nil || p.Status != "active" {
+			problems[key] = "The product must be active."
+		}
+		if num(l, "quantity") < 1 || num(l, "price") < 1 {
+			problems[key] = "Quantity and price must be positive."
+		}
+		found := false
+		for _, site := range sites {
+			if str(site, "id") == str(l, "site") {
+				found = true
+				if strings.TrimSpace(str(site, "contact")) == "" {
+					problems[key] = "Add a site contact for " + str(site, "name") + " on the customer record."
+				}
+			}
+		}
+		if !found {
+			problems[key] = "Unknown delivery site."
+		}
+	}
+	if len(problems) > 0 {
+		return &Problem{Status: 422, Code: "validation", Message: "Correct the quotation lines and missing site contacts before review.", Fields: problems}
+	}
+	return nil
+}
+
+func (o Operation) quotation(r Record) (Record, error) {
+	f := o.command.Fields
+	switch o.command.Action {
+	case "edit-line":
+		q, e := positive(f, "quantity", 1000000)
+		if e != nil {
+			return r, e
+		}
+		price, e := positive(f, "price", 100000000)
+		if e != nil {
+			return r, e
+		}
+		discount, e := nonnegative(f, "discount", 10000)
+		if e != nil {
+			return r, e
+		}
+		lines := objects(r.Data, "lines")
+		found := false
+		for _, l := range lines {
+			if str(l, "id") == f["line"] {
+				l["quantity"] = q
+				l["price"] = price
+				l["discount"] = discount
+				found = true
+			}
+		}
+		if !found {
+			return r, invalid("line", "Choose an existing line.")
+		}
+		r.Data["lines"] = lines
+		r.Data["total"] = lineTotal(lines)
+		r.Data["quantity"] = orderedQuantity(r)
+		r.Status = "draft"
+		delete(r.Data, "approvedBy")
+		delete(r.Data, "approvedRevision")
+	case "submit":
+		if e := o.validateQuote(r); e != nil {
+			return r, e
+		}
+		r.Status = "in review"
+		r.Data["submittedBy"] = o.actor.ID
+	case "approve":
+		if r.CreatedBy == o.actor.ID || str(r.Data, "submittedBy") == o.actor.ID {
+			return r, fail(403, "independent_review", "The preparer cannot approve their own offer.")
+		}
+		if e := o.validateQuote(r); e != nil {
+			return r, e
+		}
+		r.Status = "approved"
+		r.Data["approvedBy"] = o.actor.ID
+		r.Data["approvedRevision"] = r.Revision
+		r.Data["approvedTotal"] = num(r.Data, "total")
+	case "reject":
+		r.Status = "rejected"
+		r.Data["reviewReason"] = f["reason"]
+	case "send":
+		if str(r.Data, "approvedBy") == "" || num(r.Data, "approvedTotal") != num(r.Data, "total") {
+			return r, fail(409, "review_required", "The exact quotation needs independent approval.")
+		}
+		r.Status = "sent"
+		r.Data["sentAt"] = now()
+	case "accept":
+		if r.Customer != o.actor.Scope {
+			return r, fail(403, "scope", "Only the customer's authorized contact may accept.")
+		}
+		r.Status = "accepted"
+		r.Data["acceptedBy"] = o.actor.ID
+		r.Data["acceptedAt"] = now()
+		if e := o.save(&r); e != nil {
+			return r, e
+		}
+		data := clone(r.Data)
+		data["quotation"] = r.ID
+		data["quotationRevision"] = r.Revision
+		data["financial"] = "not invoiced"
+		data["exception"] = "none"
+		order, e := o.add("orders", "Order · "+r.Title, "confirmed", r.ID, r.Customer, "", data)
+		if e != nil {
+			return r, e
+		}
+		if e = o.allocate(&order); e != nil {
+			return r, e
+		}
+		if e = o.save(&order); e != nil {
+			return r, e
+		}
+		return order, nil
+	}
+	return r, o.save(&r)
+}
+
+func (o Operation) order(r Record) (Record, error) {
+	f := o.command.Fields
+	switch o.command.Action {
+	case "rfq":
+		return o.requestOffers(r)
+	case "choose-offer":
+		return o.chooseOffer(r)
+	case "change":
+		return o.prepareChange(r)
+	case "reserve":
+		if e := o.allocate(&r); e != nil {
+			return r, e
+		}
+	case "purchase":
+		short, e := o.shortage(r)
+		if e != nil {
+			return r, e
+		}
+		q, e := positive(f, "quantity", short)
+		if e != nil {
+			return r, e
+		}
+		supplier, e := o.sameKind(f["supplier"], "suppliers")
+		if e != nil {
+			return r, e
+		}
+		cost, e := positive(f, "cost", 100000000)
+		if e != nil {
+			return r, e
+		}
+		due, e := dateValue(f, "due")
+		if e != nil {
+			return r, e
+		}
+		lines := objects(r.Data, "lines")
+		if len(lines) == 0 {
+			return r, invalid("order", "No order lines.")
+		}
+		product := str(lines[0], "product")
+		for _, l := range lines {
+			if str(l, "product") != product {
+				return r, invalid("order", "This purchase action currently supports a single product per order. Split the purchase explicitly.")
+			}
+		}
+		return o.add("purchases", "Purchase · "+r.Title, "draft", r.ID, r.Customer, supplier.ID, Object{"product": product, "quantity": q, "received": 0, "cost": cost, "total": q * cost, "currency": str(r.Data, "currency"), "due": due, "order": r.ID, "requestedBy": o.actor.ID})
+	case "shipment":
+		var line Object
+		for _, l := range objects(r.Data, "lines") {
+			if str(l, "id") == f["line"] {
+				line = l
+			}
+		}
+		if line == nil {
+			return r, invalid("line", "Choose an order line.")
+		}
+		var planned int64
+		e := o.db.QueryRow(`SELECT COALESCE(sum(json_extract(data,'$.quantity')),0) FROM records WHERE org=? AND kind='shipments' AND parent=? AND json_extract(data,'$.line')=? AND status!='cancelled'`, r.Org, r.ID, f["line"]).Scan(&planned)
+		if e != nil {
+			return r, e
+		}
+		q, e := positive(f, "quantity", num(line, "quantity")-planned)
+		if e != nil {
+			return r, e
+		}
+		due := f["due"]
+		if due == "" {
+			due = str(r.Data, "due")
+		}
+		if _, e := dateValue(map[string]string{"due": due}, "due"); e != nil {
+			return r, e
+		}
+		late := due > str(r.Data, "due")
+		limit := num(line, "quantity") - num(line, "lateQuantity")
+		condition := "<="
+		if late {
+			if due != str(line, "revisedDue") {
+				return r, invalid("due", "This site has not accepted that later delivery date.")
+			}
+			limit = num(line, "lateQuantity")
+			condition = ">"
+		}
+		var scheduled int64
+		if e = o.db.QueryRow(`SELECT COALESCE(sum(json_extract(data,'$.quantity')),0) FROM records WHERE org=? AND kind='shipments' AND parent=? AND json_extract(data,'$.line')=? AND status!='cancelled' AND json_extract(data,'$.due') `+condition+` ?`, r.Org, r.ID, f["line"], str(r.Data, "due")).Scan(&scheduled); e != nil {
+			return r, e
+		}
+		if q+scheduled > limit {
+			return r, invalid("quantity", "This exceeds the accepted quantity for this site's selected delivery date.")
+		}
+		return o.add("shipments", "Delivery · "+str(line, "site")+" · "+r.Title, "planned", r.ID, r.Customer, "", Object{"order": r.ID, "line": f["line"], "product": str(line, "product"), "site": str(line, "site"), "quantity": q, "due": due})
+	case "project":
+		var n int
+		if e := o.db.QueryRow(`SELECT count(*) FROM records WHERE org=? AND kind='projects' AND parent=?`, r.Org, r.ID).Scan(&n); e != nil {
+			return r, e
+		}
+		if n > 0 {
+			return r, fail(409, "exists", "This order already has an installation project.")
+		}
+		project, e := o.add("projects", "Installation · "+r.Title, "planned", r.ID, r.Customer, "", Object{"due": str(r.Data, "due"), "owner": "alex"})
+		if e != nil {
+			return r, e
+		}
+		for _, l := range objects(r.Data, "lines") {
+			if _, e = o.add("work-items", "Install · "+str(l, "site"), "ready", project.ID, r.Customer, "", Object{"owner": "alex", "due": str(r.Data, "due"), "site": str(l, "site"), "dependencies": []string{}}); e != nil {
+				return r, e
+			}
+		}
+		return project, nil
+	case "invoice":
+		var n int
+		if e := o.db.QueryRow(`SELECT count(*) FROM records WHERE org=? AND kind='invoices' AND parent=? AND json_extract(data,'$.direction')='customer'`, r.Org, r.ID).Scan(&n); e != nil {
+			return r, e
+		}
+		if n > 0 {
+			return r, fail(409, "exists", "This order has already been invoiced.")
+		}
+		invoice, e := o.add("invoices", "Invoice · "+r.Title, "issued", r.ID, r.Customer, "", Object{"direction": "customer", "total": num(r.Data, "total"), "currency": str(r.Data, "currency"), "paid": 0, "order": r.ID, "quotation": str(r.Data, "quotation"), "quotationRevision": num(r.Data, "quotationRevision")})
+		if e != nil {
+			return r, e
+		}
+		r.Data["financial"] = "invoiced"
+		if e = o.save(&r); e != nil {
+			return r, e
+		}
+		return invoice, nil
+	case "cancel-remainder":
+		var active int
+		if e := o.db.QueryRow(`SELECT count(*) FROM records WHERE org=? AND kind='shipments' AND parent=? AND status NOT IN ('delivered','cancelled')`, r.Org, r.ID).Scan(&active); e != nil {
+			return r, e
+		}
+		if active > 0 {
+			return r, fail(409, "shipments_active", "Resolve active shipments before cancelling the remainder.")
+		}
+		if _, e := o.db.Exec(`UPDATE reservations SET quantity=0 WHERE org=? AND order_id=?`, r.Org, r.ID); e != nil {
+			return r, e
+		}
+		r.Status = "cancelled"
+		r.Data["cancelReason"] = f["reason"]
+	}
+	return r, o.save(&r)
+}

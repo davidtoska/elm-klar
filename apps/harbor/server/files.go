@@ -117,6 +117,7 @@ func (s *Server) stageFile(w http.ResponseWriter, r *http.Request, a Actor, targ
 	}
 	respond(w, 200, Outcome{Record: id, Kind: "attachments", Revision: 1, Message: "File staged. Attach it after reviewing the target and evidence.", Command: uploadID})
 }
+
 func (o Operation) attachment(r Record) (Record, error) {
 	if r.CreatedBy != o.actor.ID {
 		return r, fail(403, "owner", "Only the uploader may decide this staged upload.")
@@ -140,6 +141,7 @@ func (o Operation) attachment(r Record) (Record, error) {
 	r.Data["evidence"] = o.command.Fields["reason"]
 	return r, o.save(&r)
 }
+
 func (s *Server) downloadFile(w http.ResponseWriter, r *http.Request, a Actor, id string) {
 	attachment, e := authorized(s.store.db, a, id)
 	if e != nil || attachment.Status != "attached" {
@@ -161,4 +163,16 @@ func (s *Server) downloadFile(w http.ResponseWriter, r *http.Request, a Actor, i
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
 	w.Header().Set("Content-Length", fmt.Sprint(len(body)))
 	_, _ = w.Write(body)
+}
+
+func (s *Server) file(w http.ResponseWriter, r *http.Request, a Actor, parts []string) {
+	if r.Method == "GET" && len(parts) == 2 {
+		s.downloadFile(w, r, a, parts[1])
+		return
+	}
+	if r.Method == "POST" && len(parts) == 3 && parts[2] == "stage" {
+		s.stageFile(w, r, a, parts[1])
+		return
+	}
+	respondError(w, fail(405, "method", "Unsupported file operation."))
 }
