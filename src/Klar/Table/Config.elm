@@ -7,6 +7,7 @@ import Html exposing (Html)
 import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
+import Klar.Internal.Keys as Notation
 import Klar.Locale as Locale
 import Klar.Menu as Menu
 import Klar.Remote as Remote exposing (Remote)
@@ -57,6 +58,9 @@ configure attributes =
         , paged = True
         , virtual = False
         , groupBy = Nothing
+        , groupOrder = Nothing
+        , groupSubtotals = False
+        , rowKeys = []
         , resizable = False
         , columnMenu = False
         , multiSort = False
@@ -344,6 +348,28 @@ serverScroll value =
 groupBy : ColumnId -> Attribute id row msg
 groupBy (ColumnId colId) =
     Attribute (\config -> { config | groupBy = Just colId })
+
+
+{-| The order of the groups of `groupBy`: by the rank of a group's first row,
+lower first, ties by name (`Klar.Table.groupOrder`).
+-}
+groupOrder : (row -> Int) -> Attribute id row msg
+groupOrder rank =
+    Attribute (\config -> { config | groupOrder = Just rank })
+
+
+{-| A subtotal row at the end of each open group (`Klar.Table.groupSubtotals`).
+-}
+groupSubtotals : Attribute id row msg
+groupSubtotals =
+    Attribute (\config -> { config | groupSubtotals = True })
+
+
+{-| The application's keys on the focused data row (`Klar.Table.onKey`).
+-}
+onKey : List { keys : Notation.Keys, label : String, onPress : row -> msg } -> Attribute id row msg
+onKey bindings =
+    Attribute (\config -> { config | rowKeys = bindings })
 
 
 resizable : Attribute id row msg

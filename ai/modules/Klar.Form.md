@@ -897,8 +897,14 @@ and in the summary until that field is edited, and counts as a problem
 on, the form moves to the step of the first problem (so that its summary is the
 one on screen), and the focus goes to the summary. On the review step (the last
 step, when it has no fields) the form stays: its summary lists every problem of
-every step, each with a button that goes there. A problem for a field the form
-does not have is ignored.
+every step, each with a button that goes there. A problem the form cannot place
+on a field (a row the user has since removed, or a form-level key such as `"_"`
+that no field has) is never dropped: the summary lists it for the whole form,
+on every step, with its own `label` and `message`. It is a message, not a
+problem the user can fix in a field, so it holds nothing back: it is not in
+`problems`, does not mark a step, and Next (`advance`, `goTo`) and Save work as
+before. It goes with the next save (`advance` on the last step, or `submit`), the
+next `rejected`, `markClean` or `revert`.
 
 A problem's `field` is a handle's `domId` (what `problem` and `problemInRow`
 give) or the server's key for the field, as `finish` reads it: a

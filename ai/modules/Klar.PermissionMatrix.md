@@ -44,6 +44,7 @@ fromBool : Bool -> Access
 isGranted : Access -> Bool
 cell : { own : Maybe Access, inherited : Maybe { access : Access, from : Maybe String } } -> Cell
 direct : Access -> Cell
+refused : String -> Cell -> Cell
 
 -- Changes
 type Change role permission  -- opaque: no constructors are exposed
@@ -250,9 +251,18 @@ every word, with their group, and opens the groups that have a match.
 and turns the column to read-only, with a lock and the reason written under the grid.
 Header checkboxes skip a locked column.
 
+**Refused changes.** When you (or your server) refuse a change, do not apply it, or put the
+cell back as it was when the request fails, and mark the cell with `refused` and the reason
+("Owners always have billing access", "You need the Owner role to change billing"). The cell
+shows what it shows now, so the toggle reverts, with a warning mark; the reason is its
+description and is written under the grid (the first 20, then how many more), and it is said in
+the polite region when the person has just changed that cell (after a whole role or permission:
+how many changes were not made). Clear it when the person changes the cell again. A role that can never change is `locked` instead.
+
 **Accessibility.** The grid is a `grid` with sticky headers. A cell is read as "Supervisor,
 Cancel orders, granted", with ", inherited from Dispatcher", ", overrides inherited denied
-from Dispatcher", ", locked" (read-only) and ", unsaved change" when that is so. An editable
+from Dispatcher", ", locked" (read-only), ", unsaved change" and ", change refused" (described
+by the reason) when that is so. An editable
 grid is described by a short instruction ("Space or Enter changes a cell") and every cell that
 can change names its keys in `aria-keyshortcuts`. There is one polite region. What a person
 does is announced in it ("Cancel orders granted to Supervisor. 2 unsaved changes"), from the
@@ -516,6 +526,53 @@ A cell that has this access of its own and inherits nothing: the usual cell of a
 matrix without inheritance.
 
     PermissionMatrix.direct PermissionMatrix.granted
+
+### `refused`
+
+```elm
+refused : String -> Cell -> Cell
+```
+
+Says that you refused the last change of this cell, and why: a rule of your own
+("Owners always have billing access") or an answer from the server ("You need the Owner role
+to change billing"). Give the cell the access it has (the one before the change), so the
+toggle reverts; the matrix marks the cell, makes the reason its description, and writes it
+under the grid ("Owner, Billing: ...", the first 20 refused cells, then how many more): that
+line is where people read it. The native tooltip of the cell is only a convenience for the
+mouse (it cannot be hovered and does not show on touch). The polite region says the reason when
+the person has just changed that cell (". 3 changes not made" after a whole role or permission);
+an answer that comes later than five seconds, or after the person moved on, is only written
+under the grid. The cell can still be changed: clear the reason when the person tries again, or
+a change that goes through would still be announced as refused. A blank reason says "This
+change was not allowed". Not refused by default.
+
+    -- update: a new change clears the refusals of its cells; a refused save sets them
+    CellsChanged changes ->
+        ( { model
+            | grants = Remote.map (applyChanges changes) model.grants
+            , refusals =
+                List.foldl
+                    (\c ->
+                        Dict.remove
+                            ( Role.toString (PermissionMatrix.changedRole c)
+                            , Permission.toString (PermissionMatrix.changedPermission c)
+                            )
+                    )
+                    model.refusals
+                    changes
+          }
+        , Cmd.none
+        )
+
+    -- the cell
+    PermissionMatrix.direct (PermissionMatrix.fromBool (Grants.has role permission grants))
+        |> (case Dict.get ( Role.toString role, Permission.toString permission ) model.refusals of
+                Just reason ->
+                    PermissionMatrix.refused reason
+
+                Nothing ->
+                    identity
+           )
 
 ## Changes
 

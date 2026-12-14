@@ -32,6 +32,7 @@ suite =
         , renderTests
         , textTests
         , toolbarTests
+        , insertTests
         ]
 
 
@@ -970,4 +971,200 @@ toolbarTests =
                 render (Editor.readOnly True :: chosen) (start "")
                     |> Query.find [ Selector.tag "button", Selector.attribute (Attr.attribute "aria-label" "Placeholder") ]
                     |> Query.has [ Selector.disabled True ]
+        ]
+
+
+
+-- INSERT
+
+
+{-| The text area reports a selection, as it does when it loses the focus to a menu.
+-}
+movedTo : Int -> Int -> Result String State -> Result String State
+movedTo selectionStart selectionEnd =
+    Result.andThen
+        (\state ->
+            render [] state
+                |> textarea
+                |> Event.simulate (Event.custom "focusout" (Encode.object (target (Editor.value state) selectionStart selectionEnd)))
+                |> Event.toResult
+                |> Result.map (\msg -> Editor.update msg state |> Tuple.first)
+        )
+
+
+inserted : String -> Result String State -> Result String State
+inserted text =
+    Result.map (\state -> Editor.insert text state |> Tuple.first)
+
+
+{-| The Preview tab is chosen with a click, as the user does.
+-}
+previewShown : Result String State -> Result String State
+previewShown =
+    Result.andThen
+        (\state ->
+            render [ Editor.tabbed ] state
+                |> Query.find [ Selector.attribute (Attr.attribute "role" "tab"), Selector.containing [ Selector.text "Preview" ] ]
+                |> Event.simulate Event.click
+                |> Event.toResult
+                |> Result.map (\msg -> Editor.update msg state |> Tuple.first)
+        )
+
+
+{-| How many editors show their Preview tab: 1 or 0.
+-}
+previewTab : Result String State -> Expect.Expectation
+previewTab result =
+    case result of
+        Ok state ->
+            render [ Editor.tabbed ] state
+                |> Query.findAll [ Selector.class "klar-mdeditor--showing-preview" ]
+                |> Query.count (Expect.equal 1)
+
+        Err problem ->
+            Expect.fail problem
+
+
+writeTab : Result String State -> Expect.Expectation
+writeTab result =
+    case result of
+        Ok state ->
+            render [ Editor.tabbed ] state
+                |> Query.findAll [ Selector.class "klar-mdeditor--showing-preview" ]
+                |> Query.count (Expect.equal 0)
+
+        Err problem ->
+            Expect.fail problem
+
+
+insertTests : Test
+insertTests =
+    let
+        undo =
+            Result.andThen
+                (\state ->
+                    shortcut { key = "z", ctrl = True, shift = False } (Editor.value state) 0 0 state
+                        |> Result.map Tuple.first
+                )
+
+        redo =
+            Result.andThen
+                (\state ->
+                    shortcut { key = "y", ctrl = True, shift = False } (Editor.value state) 0 0 state
+                        |> Result.map Tuple.first
+                )
+
+        textOf =
+            Result.map Editor.value
+    in
+    describe "insert"
+        [ test "at the caret" <|
+            \_ ->
+                Ok (start "Hello world")
+                    |> movedTo 6 6
+                    |> inserted "dear "
+                    |> textOf
+                    |> Expect.equal (Ok "Hello dear world")
+        , test "in place of the selection" <|
+            \_ ->
+                Ok (start "Hello world")
+                    |> movedTo 6 11
+                    |> inserted "@ada"
+                    |> textOf
+                    |> Expect.equal (Ok "Hello @ada")
+        , test "a selection made backwards counts the same" <|
+            \_ ->
+                Ok (start "Hello world")
+                    |> movedTo 11 6
+                    |> inserted "@ada"
+                    |> textOf
+                    |> Expect.equal (Ok "Hello @ada")
+        , test "at the end of a text the text area has not reported on" <|
+            \_ ->
+                Ok (start "Hello")
+                    |> inserted "!"
+                    |> textOf
+                    |> Expect.equal (Ok "Hello!")
+        , test "the caret is after the text, so a second insert follows the first" <|
+            \_ ->
+                Ok (start "ab")
+                    |> movedTo 1 1
+                    |> inserted "X"
+                    |> inserted "Y"
+                    |> textOf
+                    |> Expect.equal (Ok "aXYb")
+        , test "a selection outside the text is clamped" <|
+            \_ ->
+                Ok (start "ab")
+                    |> movedTo 1 1
+                    |> Result.map (Editor.setValue "a")
+                    |> movedTo 40 40
+                    |> inserted "!"
+                    |> textOf
+                    |> Expect.equal (Ok "a!")
+        , test "line breaks become \\n" <|
+            \_ ->
+                Ok (Editor.init "note")
+                    |> inserted "Kind regards,\u{000D}\nThe warehouse"
+                    |> textOf
+                    |> Expect.equal (Ok "Kind regards,\nThe warehouse")
+        , test "an empty text changes nothing" <|
+            \_ ->
+                Ok (start "Hello world")
+                    |> movedTo 0 5
+                    |> inserted ""
+                    |> textOf
+                    |> Expect.equal (Ok "Hello world")
+        , test "ctrl z undoes it" <|
+            \_ ->
+                Ok (start "Hello world")
+                    |> movedTo 6 11
+                    |> inserted "@ada"
+                    |> undo
+                    |> textOf
+                    |> Expect.equal (Ok "Hello world")
+        , test "and ctrl y redoes it" <|
+            \_ ->
+                Ok (start "Hello world")
+                    |> movedTo 6 11
+                    |> inserted "@ada"
+                    |> undo
+                    |> redo
+                    |> textOf
+                    |> Expect.equal (Ok "Hello @ada")
+        , test "an insert after an undo ends what could be redone" <|
+            \_ ->
+                Ok (start "Hello world")
+                    |> movedTo 6 11
+                    |> inserted "@ada"
+                    |> undo
+                    |> inserted "!"
+                    |> redo
+                    |> Result.toMaybe
+                    |> Expect.equal Nothing
+        , test "the Preview tab can be shown (the setting of the next test)" <|
+            \_ ->
+                Ok (start "Hello")
+                    |> previewShown
+                    |> previewTab
+        , test "the Write tab is shown when the Preview tab was" <|
+            \_ ->
+                Ok (start "Hello")
+                    |> previewShown
+                    |> inserted "!"
+                    |> writeTab
+        , test "an empty text leaves the Preview tab shown" <|
+            \_ ->
+                Ok (start "Hello")
+                    |> previewShown
+                    |> inserted ""
+                    |> previewTab
+        , test "the preview shows the inserted text" <|
+            \_ ->
+                Editor.insert "**macro**" (start "")
+                    |> Tuple.first
+                    |> render []
+                    |> Query.find [ Selector.attribute (Attr.attribute "aria-label" "Preview") ]
+                    |> Query.find [ Selector.tag "strong" ]
+                    |> Query.has [ Selector.text "macro" ]
         ]

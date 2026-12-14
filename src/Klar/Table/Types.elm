@@ -8,6 +8,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Klar.EmptyState as EmptyState
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
+import Klar.Internal.Keys as Notation
 import Klar.Internal.Window as Window
 import Klar.Link.Destination as Destination
 import Klar.Locale as Locale exposing (Locale)
@@ -182,6 +183,9 @@ type Popup
 
 type Msg
     = NoOp
+      -- any message of a view whose state sorts by a column that does not sort: keep
+      -- only the sorts on these (the sortable column ids), then the message itself
+    | SortsPruned (List String) Msg
     | SortClicked String Bool
     | PageChanged Int
     | PageSizeChanged Int
@@ -390,6 +394,15 @@ type alias Config row msg =
 
     -- client mode: the column whose text groups the rows (one level)
     , groupBy : Maybe String
+
+    -- `groupOrder`: the rank of a group, read from its first row (lower first)
+    , groupOrder : Maybe (row -> Int)
+
+    -- `groupSubtotals`: a subtotal row at the end of each open group
+    , groupSubtotals : Bool
+
+    -- `onKey`: the application's keys on the focused data row
+    , rowKeys : List { keys : Notation.Keys, label : String, onPress : row -> msg }
     , resizable : Bool
     , columnMenu : Bool
     , multiSort : Bool
@@ -518,11 +531,15 @@ type alias Data row =
 {-| A row as drawn in a grouped table. `count` is the number of rows in the group
 that match, also when the group is collapsed. `repeatedFrom` is set on the group
 row drawn again at the top of a page that starts inside its group: the visual
-position of the group row itself.
+position of the group row itself. A `SubtotalRow` (`groupSubtotals`) follows the
+last data row of an open group: the aggregates of its footers for the group's rows.
+It is counted among the visual rows (it takes the focus, `aria-rowindex`) but not
+among the data rows the pages are counted over.
 -}
 type VisualRow
     = GroupRow { key : String, title : String, count : Int, collapsed : Bool, repeatedFrom : Maybe Int }
     | DataRow Int
+    | SubtotalRow { key : String, title : String, count : Int }
 
 
 type DataStatus
@@ -555,6 +572,11 @@ type alias Ctx row msg =
 
     -- the rows are grouped (`Data.visual` holds group rows)
     , grouped : Bool
+
+    -- the bindings of `onKey` that can fire (`Keyboard.reservedSteps` left out), and
+    -- their `aria-keyshortcuts` for the row that has the tab stop
+    , appKeys : List { step : String, binding : { keys : Notation.Keys, label : String, onPress : row -> msg } }
+    , keyShortcuts : String
     , activeRow : Int
     , rowCount : Int
     , pageKeys : List String
@@ -572,4 +594,7 @@ type alias RowInfo msg =
     , click : Maybe msg
     , menu : Maybe msg
     , menuTrigger : String
+
+    -- the application's keys (`onKey`) for this row, as steps of `Klar.Internal.Keys`
+    , appKeys : List ( String, msg )
     }

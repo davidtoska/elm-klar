@@ -112,6 +112,7 @@ selectable : Attribute id row msg
 bulkActions : List (Html msg) -> Attribute id row msg
 rowActions : (row -> List (Menu.Item msg)) -> Attribute id row msg
 onRowClick : (row -> msg) -> Attribute id row msg
+onKey : List { keys : Shortcut.Keys, label : String, onPress : row -> msg } -> Attribute id row msg
 currentRow : (row -> Bool) -> Attribute id row msg
 expandedRow : (row -> Html msg) -> Attribute id row msg
 rowTone : (row -> Maybe Theme.Tone) -> Attribute id row msg
@@ -135,6 +136,8 @@ rangeText : (Int -> Int -> Int -> String) -> Attribute id row msg
 unpaged : Attribute id row msg
 virtual : Attribute id row msg
 groupBy : ColumnId -> Attribute id row msg
+groupOrder : (row -> Int) -> Attribute id row msg
+groupSubtotals : Attribute id row msg
 resizable : Attribute id row msg
 columnMenu : Attribute id row msg
 zebra : Attribute id row msg
@@ -583,7 +586,8 @@ the focus is selected, and a step back shrinks the range; Shift+Home, Shift+End,
 Shift+PageUp and Shift+PageDown select the rows from there to the first row, the
 last row or a screenful away, also in a table that scrolls; Ctrl+A or Cmd+A every row
 of the page), ArrowRight and ArrowLeft expand and collapse it, and Shift+F10 or the menu key opens its menu; a `rowDisabled` row
-only takes part in the movement. Controls you put in an `actions` column stay tab
+only takes part in the movement. Your own keys on the focused row (`e` edits it,
+Delete deletes it) are `onKey`. Controls you put in an `actions` column stay tab
 stops in every row. Filter popovers and menus close with Escape, and Escape in
 the search box clears it. Both use the key up (its default is prevented), so a
 dialog or drawer that closes only on an Escape that nothing inside took stays open;
@@ -1592,10 +1596,18 @@ sorts by a few keys: name those, and add nothing to the other columns.
 A named column sorts by its own sort attribute (`sortNumber`, `sortDate` ...) or its
 value; a named `custom`, `actions` or `unsortable` column still does not sort (the two
 combine: a column sorts when it is named and not `unsortable`). An unknown id in the list
-is ignored. In client mode a sort in the state on a column that is not named is ignored,
-as on an `unsortable` one. In server mode the table cannot drop it: a sort that came from
-`setSort` or an address stays in `query`, so send the backend only the sort keys it
-knows (as for an `unsortable` column).
+is ignored. A column that does not sort never sorts, in either mode: a sort on it that
+came in through `setQuery`, `setSort` or `setLayout` (an address, a saved view) is never
+drawn, announced or applied to the rows, and the table's next message (any click, key or
+scroll in it) drops it from the state, so the `query` you compare after `update` no longer
+has it. Until that first message `query` still returns what you gave it, and when the
+message drops it, `query` changes: a server table then asks again, and a table over
+`serverScroll` blocks loads its rows again. So drop sort keys you do not know before
+`setQuery` or `setSort` (when you read an address or a saved view); a backend checks its
+sort keys anyway.
+
+Per column, `unsortable` does the same for one column; use whichever list is shorter.
+Where both are given, a column sorts only when both allow it (`unsortable` wins).
 
 ## Selection and rows
 
@@ -1671,6 +1683,44 @@ Mark the row whose details are open with `currentRow`.
 A row that opens a page of its own (a new URL) is not an `onRowClick` that pushes
 the URL: give the table a `link` column, a real link that the keyboard reaches and
 that opens in a new tab. A click on that link does not send `onRowClick`.
+
+### `onKey`
+
+```elm
+onKey : List { keys : Shortcut.Keys, label : String, onPress : row -> msg } -> Attribute id row msg
+```
+
+Keys of the application on the row that has the keyboard focus, each with a short
+label and the message for that row: `e` edits, Delete deletes. The same keys and
+record as `WorkQueue.onKey`; the message gets the row, as `onRowClick` does.
+
+    Table.onKey
+        [ { keys = Shortcut.char 'e', label = "Edit", onPress = \order -> EditOrder order.id }
+        , { keys = Shortcut.delete, label = "Delete", onPress = \order -> AskToDelete order.id }
+        , { keys = Shortcut.backspace, label = "Delete", onPress = \order -> AskToDelete order.id } -- the delete key of a Mac
+        ]
+
+The keys are matched as [`Klar.Shortcut`](Klar.Shortcut.md) matches them: letters
+whatever Caps Lock says, `shift` for capitals and named keys, `mod` for Ctrl or Cmd,
+and with Ctrl, Alt or Cmd held a letter by the place of its key.
+
+They work while a data row itself has the focus (the row the arrow keys moved to or
+that was clicked), and only there: not on its checkbox or menu button, not in a
+control of an `actions` column, not on a group or subtotal row, and not on a
+`rowDisabled` row. With `onKey` the rows take the focus even when they do nothing
+else. The row that has the tab stop names them in `aria-keyshortcuts` (as the
+selected row of `WorkQueue` does), so screen readers announce them. The table does not
+show the labels: list them yourself, for example in
+[`Klar.ShortcutHelp`](Klar.ShortcutHelp.md) through `ShortcutHelp.extra`, with the same
+keys and labels and a group name of your own.
+
+Reserved, and ignored here: the keys of the rows (see "Keyboard" at the top): the
+arrows, Home, End, PageUp, PageDown, Enter (that is `onRowClick`), Space, Tab, Escape,
+the menu key, each of them with Shift, Shift+F10, and Ctrl+A, Ctrl+Home and Ctrl+End,
+also with Shift. Unlike `WorkQueue.onKey`, Enter cannot be bound here.
+A `Shortcut.sequence` of two or more keys is ignored too, and of two bindings for the
+same keys the first wins. A bound key no longer does what the browser does with it,
+so leave the browser's own keys alone (`mod (char 'c')` copies). None by default.
 
 ### `currentRow`
 
@@ -1897,8 +1947,9 @@ groupBy : ColumnId -> Attribute id row msg
 Groups the rows by the text of a column (orders by status): each group gets a
 row of its own with its name and its number of rows, and a button that collapses
 and opens it. One level; the column may be hidden. The groups come in the order
-of the user's sort when it is on that column, otherwise by name; the rows of a
-group keep the user's sort. Filters and the search apply first, so a group with
+of the user's sort when it is on that column, otherwise in the order of
+`groupOrder` when there is one, otherwise by name; the rows of a group keep the
+user's sort. Filters and the search apply first, so a group with
 no matching row is not shown.
 
 A page holds `pageSize` rows of the open groups and the group rows among them; a
@@ -1912,8 +1963,9 @@ over the rows as they are drawn, so in a table that scrolls the rows of a collap
 group are left out of it; Ctrl+A still selects every matching row.
 A column with a footer (`footerSum`, `footerAverage` and the others) shows the same
 aggregate for the rows of each group on its group row (for the first column at
-the end of the cell that holds the group's name). Which groups are collapsed is kept
-in the `State`.
+the end of the cell that holds the group's name); with `groupSubtotals` an open
+group says them on a subtotal row at its end instead. Which groups are collapsed is
+kept in the `State`.
 
 Client mode only (without `server`); a table in server mode ignores it, and so
 does a table that has no column with this id: either way the rows are shown
@@ -1924,6 +1976,70 @@ ungrouped, with no error. Works with `virtual`.
         , Table.remote model.orders
         , Table.rowId Ids.string .id
         , Table.groupBy (Table.columnId "status")
+        ]
+        model.table
+
+### `groupOrder`
+
+```elm
+groupOrder : (row -> Int) -> Attribute id row msg
+```
+
+The order of the groups of `groupBy`, when it is not by name: the rank of a
+group is the rank of its first row, lower first, and groups of the same rank go by
+name. Give every row of a group the same rank, as a function of the value the rows
+are grouped by (the status order of a workflow, not the alphabet):
+
+    statusRank : Order -> Int
+    statusRank order =
+        case order.status of
+            New ->
+                0
+
+            Picking ->
+                1
+
+            Shipped ->
+                2
+
+    Table.groupOrder statusRank
+
+A sort the user chooses on the group column still orders the groups (give that
+column `sortNumber (statusRank >> toFloat)` and the user's sort follows the same order).
+Without `groupBy` it does nothing. By name by default.
+
+### `groupSubtotals`
+
+```elm
+groupSubtotals : Attribute id row msg
+```
+
+Ends each open group of `groupBy` with a subtotal row: "Subtotal:" and the name of
+the group ("Delsum:" in Norwegian), then the aggregates of the column footers
+(`footerSum`, `footerAverage`, `footerCount`, `footerMin`, `footerMax`, `footer`) for
+the rows of that group, under their columns. The group row then shows them only while
+the group is collapsed, so each total is said once. The footer of the table still
+shows the grand total.
+
+The subtotal row is a row of level 2 in the tree grid, like the rows of its group: the
+keys move over it, ArrowLeft goes to its group row, and it cannot be selected or
+opened. It stays on the page of the group's last row; it is not counted in the
+"Showing 1-50 of 980 rows" text nor in `pageSize`. A table with no visible column with
+a footer draws no subtotal rows.
+
+Like `groupBy`, client mode only: a server table only has its page of rows, so it
+cannot add up a group beyond that page; there the footers sum the page. Off by default.
+
+    Table.view TableMsg
+        [ Table.columns
+            [ Table.text (Table.columnId "id") "Order" .id []
+            , Table.text (Table.columnId "status") "Status" .status []
+            , Table.money (Table.columnId "total") "Total" .total [ Table.footerSum ]
+            ]
+        , Table.remote model.orders
+        , Table.rowId Ids.string .id
+        , Table.groupBy (Table.columnId "status")
+        , Table.groupSubtotals
         ]
         model.table
 
@@ -2814,8 +2930,12 @@ unsortable : ColumnAttribute row msg
 ```
 
 Turns sorting off for the column: its header is a plain title instead of a
-button. When only a few columns sort (a backend with a short list of sort keys), name
-those with the table's `sortableColumns` instead of marking every other one.
+button, and a sort on it given with `setQuery` or `setSort` is not applied and is
+dropped from the state by the table's next message (see `sortableColumns`). When only a
+few columns sort (a backend with a short list of sort keys), name those with the
+table's `sortableColumns` instead of marking every other one. Where both are given,
+`unsortable` wins: a column named in `sortableColumns` and marked `unsortable` does not
+sort.
 
 ## Column search and export
 

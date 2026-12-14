@@ -353,11 +353,16 @@ confirmDialogTests =
                     ConfirmDialog.close failedDialog
                         |> Tuple.first
                         |> expectForgotten
-            , test "a close request from the frame before the dialog drew itself as busy ends the busy phase" <|
+            , test "a close request from the frame before the dialog drew itself as busy is ignored: a running request ends only with close or setFailed" <|
                 \_ ->
                     send (drawDialog False openDialog) [ Selector.id (dialogId ++ "-close") ] Event.click
                         |> Result.map (settle (ConfirmDialog.setBusy openDialog))
-                        |> expectOk expectForgotten
+                        |> expectOk
+                            (Expect.all
+                                [ ConfirmDialog.isOpen >> Expect.equal True
+                                , ConfirmDialog.isBusy >> Expect.equal True
+                                ]
+                            )
             ]
         , describe "a closed dialog has no problem"
             [ test "not even when the failure comes late" <|

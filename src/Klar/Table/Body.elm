@@ -176,6 +176,7 @@ pendingRow ctx index =
             , click = Nothing
             , menu = Nothing
             , menuTrigger = ""
+            , appKeys = []
             }
     in
     Html.tr
@@ -233,6 +234,9 @@ drawnPageRows ctx =
                 case ( entry, rows ) of
                     ( GroupRow group, _ ) ->
                         ( index + 1, rows, ( index, [ viewGroupRow ctx index group ] ) :: acc )
+
+                    ( SubtotalRow subtotal, _ ) ->
+                        ( index + 1, rows, ( index, [ viewSubtotalRow ctx index subtotal ] ) :: acc )
 
                     ( DataRow _, row :: rest ) ->
                         ( index + 1, rest, ( index, viewRowAndDetail ctx index row ) :: acc )
@@ -327,6 +331,8 @@ viewGroupRow ctx index group =
         ]
         (groupCells ctx
             group.key
+            -- with subtotal rows an open group says its aggregates once, at its end
+            (group.collapsed || not (subtotalsDrawn ctx))
             [ Html.button
                 [ Internal.cls [ "klar-table__group-toggle" ]
                 , Attr.type_ "button"
@@ -348,16 +354,90 @@ viewGroupRow ctx index group =
     )
 
 
-{-| The cells of a group row. Without column footers one cell across the row.
-With them, the aggregates of the footers stand under their columns for the rows
-of the group (as the footer of the table does for all the rows), and the name of
-the group spans the columns before the first one with a footer. When the first
-column has a footer itself, the name takes the first column (and the cells of the
-checkbox and the toggle before it) and the aggregate of that column follows the
-name at the end of the same cell.
+{-| Does a grouped table draw a subtotal row at the end of each open group? With
+`groupSubtotals` and a visible column with a footer: the same test as
+`Processing.processClient`, which puts the `SubtotalRow`s among the visual rows.
 -}
-groupCells : Ctx row msg -> String -> List (Html msg) -> List (Html msg)
-groupCells ctx key title =
+subtotalsDrawn : Ctx row msg -> Bool
+subtotalsDrawn ctx =
+    ctx.config.groupSubtotals && List.any hasFooter ctx.visible
+
+
+{-| The subtotal row at the end of an open group (`groupSubtotals`): "Subtotal"
+and the group's name, then the aggregates of the footers for the rows of the
+group, under their columns, as on the group row. In the tree grid it is a row of
+level 2, a sibling of the group's rows; the keys move over it as over any row, and
+ArrowLeft goes to the row of its group. It cannot be selected, opened or expanded.
+-}
+viewSubtotalRow : Ctx row msg -> Int -> { key : String, title : String, count : Int } -> ( String, Html msg )
+viewSubtotalRow ctx index subtotal =
+    let
+        domId =
+            rowDomId ctx.model.id index
+
+        title =
+            if String.isEmpty (String.trim subtotal.title) then
+                "–"
+
+            else
+                subtotal.title
+
+        info =
+            { index = index
+            , key = ""
+            , domId = domId
+            , disabled = True
+            , selected = False
+            , expanded = False
+            , click = Nothing
+            , menu = Nothing
+            , menuTrigger = ""
+            , appKeys = []
+            }
+    in
+    ( "subtotal-" ++ subtotal.key
+    , Html.tr
+        ([ Internal.cls [ "klar-table__row", "klar-table__subtotal-row" ]
+         , Attr.id domId
+         , Attr.attribute "aria-rowindex" (String.fromInt (ctx.data.visualOffset + index + 2))
+         , gridPart ctx "row"
+         , Internal.attrIf (isTreegrid ctx) (Attr.attribute "aria-level" "2")
+         ]
+            ++ (if ctx.interactiveRows then
+                    [ Attr.tabindex
+                        (if index == ctx.activeRow then
+                            0
+
+                         else
+                            -1
+                        )
+                    , Event.on "focusin" (Decode.succeed (ctx.toMsg (RowFocused index)))
+                    , Event.preventDefaultOn "keydown" (rowKeys ctx info)
+                    ]
+
+                else
+                    []
+               )
+        )
+        (groupCells ctx
+            subtotal.key
+            True
+            [ Html.span [ Internal.cls [ "klar-table__group-title" ] ] [ Html.text (ctx.t.subtotal title) ] ]
+        )
+    )
+
+
+{-| The cells of a group row or a subtotal row. Without column footers one cell
+across the row. With them, the aggregates of the footers stand under their columns
+for the rows of the group (as the footer of the table does for all the rows), and
+the name of the group spans the columns before the first one with a footer. When
+the first column has a footer itself, the name takes the first column (and the
+cells of the checkbox and the toggle before it) and the aggregate of that column
+follows the name at the end of the same cell. Without `withAggregates` the cells
+are there, empty (an open group whose subtotal row says them).
+-}
+groupCells : Ctx row msg -> String -> Bool -> List (Html msg) -> List (Html msg)
+groupCells ctx key withAggregates title =
     let
         nameCell span content =
             Html.td
@@ -386,7 +466,7 @@ groupCells ctx key title =
                 ctx.data.groupRows key
 
             aggregate index col =
-                if hasFooter col then
+                if withAggregates && hasFooter col then
                     footerContent groupCtx rows index col
 
                 else
@@ -783,7 +863,23 @@ viewRow ctx index row key expanded =
                 else
                     Just (ctx.toMsg (RowMenuOpened key menuId fallback))
             , menuTrigger = menuId ++ "-trigger"
+            , appKeys =
+                -- as `onRowClick`: a disabled row sends none of them
+                if disabled then
+                    []
+
+                else
+                    List.map (\{ step, binding } -> ( step, binding.onPress row )) ctx.appKeys
             }
+
+        -- named on the row that has the tab stop only, as `WorkQueue` names them on
+        -- its selected row: the keys move it, and a disabled row has none
+        keyShortcuts =
+            if disabled || index /= ctx.activeRow then
+                ""
+
+            else
+                ctx.keyShortcuts
 
         pinClass =
             if ctx.pinStart > 0 then
@@ -1000,6 +1096,7 @@ viewRow ctx index row key expanded =
                         )
                   , Internal.attrIf disabled (Attr.attribute "aria-disabled" "true")
                   , Internal.attrIf current (Attr.attribute "aria-current" "true")
+                  , Internal.attrIf (keyShortcuts /= "") (Attr.attribute "aria-keyshortcuts" keyShortcuts)
                   , gridPart ctx "row"
 
                   -- a tree grid tells on the row whether its details are open; a

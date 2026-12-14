@@ -38,7 +38,7 @@ brand : Html msg -> Attribute msg
 brandLink : { name : String, href : String, logo : Maybe (Html msg) } -> Html msg
 onSearch : msg -> Attribute msg
 searchPlaceholder : String -> Attribute msg
-searchShortcut : List String -> Attribute msg
+searchShortcut : Shortcut.Keys -> Attribute msg
 actions : List (Html msg) -> Attribute msg
 userName : String -> Attribute msg
 userRole : String -> Attribute msg
@@ -688,15 +688,18 @@ The text in the search field, which is also its accessible name. Default
 ### `searchShortcut`
 
 ```elm
-searchShortcut : List String -> Attribute msg
+searchShortcut : Shortcut.Keys -> Attribute msg
 ```
 
-The key caps shown at the right of the search field. Default
-`[ "Ctrl", "K" ]`; an empty list shows none. They only describe the shortcut
-(also in the tooltip and in `aria-keyshortcuts`): the shell does not listen for
-the keys, so bind them yourself with [Klar.Shortcut](Klar.Shortcut.md).
+The keys shown at the right of the search field, the same `Shortcut.Keys`
+you bind with [Klar.Shortcut](Klar.Shortcut.md). Default
+`Shortcut.mod (Shortcut.char 'k')`; `Shortcut.sequence []` shows none. One
+value draws the caps (with [Klar.Kbd](Klar.Kbd.md)), the tooltip and
+`aria-keyshortcuts`, so on a Mac (`Settings.withPlatform Settings.mac` in
+`settings`) all three say ⌘ K. The keys only describe the shortcut: the shell does
+not listen for them, so bind the same value yourself.
 
-    AppShell.searchShortcut [ "Ctrl", "K" ]
+    AppShell.searchShortcut (Shortcut.mod (Shortcut.char 'k'))
 
 ### `actions`
 

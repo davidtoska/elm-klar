@@ -19,6 +19,7 @@ type Entry id  -- opaque: no constructors are exposed
 entry : { id : id, actor : String, action : String, at : Time.Posix } -> Entry id
 withDetail : String -> Entry id -> Entry id
 withDiff : Diff.Diff -> Entry id -> Entry id
+withActingAs : String -> Entry id -> Entry id
 
 -- Attributes
 type Attribute msg  -- opaque: no constructors are exposed
@@ -51,6 +52,12 @@ Do not use when: the events describe a schedule or milestones; use `Klar.Timelin
                 , at = Time.millisToPosix 0
                 }
                 |> AuditLog.withDiff (Diff.lines [] "Bergen" "Oslo")
+            , AuditLog.entry
+                { id = 2, actor = "Bo Berg", action = "Cancelled the order"
+                , at = Time.millisToPosix 60000
+                }
+                -- support staff signed in as the customer: "Bo Berg as Ada Lund"
+                |> AuditLog.withActingAs "Ada Lund"
             ]
         }
 
@@ -107,6 +114,23 @@ withDiff : Diff.Diff -> Entry id -> Entry id
 
 Attaches a precomputed diff, collapsed initially. Replaces an earlier diff.
 
+### `withActingAs`
+
+```elm
+withActingAs : String -> Entry id -> Entry id
+```
+
+The person the actor acted as: impersonation ("Bo Berg" signed in as the customer "Ada
+Lund") or delegation (an assistant acting with a manager's rights; the word is always "as",
+there is no "for"). The `actor` stays the one who
+really did it; the entry reads "Bo Berg as Ada Lund · Cancelled the order" ("som" in
+Norwegian), in the text and in what screen readers read, and search finds both names.
+A blank name, or the actor's own name, is ignored; a later call replaces an earlier one.
+Nobody by default.
+
+    AuditLog.entry { id = 2, actor = "Bo Berg", action = "Cancelled the order", at = at }
+        |> AuditLog.withActingAs "Ada Lund"
+
 ## Attributes
 
 ### `Attribute`
@@ -133,7 +157,7 @@ Absent by default; then the search field derives its id from its label.
 search : String -> (String -> msg) -> Attribute msg
 ```
 
-Adds a controlled search of actor, action and detail in loaded entries.
+Adds a controlled search of actor (and the person acted as), action and detail in loaded entries.
 Search ignores case and accents. No search field by default.
 
 ### `onLoadMore`

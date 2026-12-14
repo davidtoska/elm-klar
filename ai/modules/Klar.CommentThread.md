@@ -19,7 +19,9 @@ view :
 -- Comments
 type Comment id  -- opaque: no constructors are exposed
 comment : { id : id, author : String, body : String, at : Time.Posix } -> Comment id
+event : { id : id, text : String, at : Time.Posix } -> Comment id
 replyTo : id -> Comment id -> Comment id
+internal : Bool -> Comment id -> Comment id
 edited : Time.Posix -> Comment id -> Comment id
 removed : Comment id -> Comment id
 resolved : Bool -> Comment id -> Comment id
@@ -33,6 +35,7 @@ draft : State -> String
 setDraft : String -> State -> State
 setReplyTo : Ids.Ids id -> Maybe id -> State -> State
 reset : State -> State
+commentId : Ids.Ids id -> id -> State -> String
 
 -- Posting
 type Submission id  -- opaque: no constructors are exposed
@@ -49,6 +52,10 @@ errorMaybe : Maybe String -> Attribute id msg
 maxLength : Int -> Attribute id msg
 onResolve : (id -> Bool -> msg) -> Attribute id msg
 actions : (id -> List (Html msg)) -> Attribute id msg
+menu : (id -> List (Menu.Item msg)) -> Attribute id msg
+editing :
+    Maybe { id : id, editor : Html msg, onSave : msg, onCancel : msg, saving : Bool, error : Maybe String }
+    -> Attribute id msg
 onLoadMore : msg -> Attribute id msg
 onRetry : msg -> Attribute id msg
 settings : Settings.Settings -> Attribute id msg
@@ -60,7 +67,7 @@ A reply thread with safe Markdown, exact timestamps and a draft that survives
 failed posting, refreshes and late acknowledgements.
 
 Use when: people discuss a case, order or document and need replies in context.
-Do not use when: the content records immutable system changes (use `Klar.AuditLog`), or the comments are a flat list with no replies, such as the comments under an article (compose [Klar.RemoteView](Klar.RemoteView.md) with [Klar.Card](Klar.Card.md)).
+Do not use when: the history is only immutable system changes with no discussion (use `Klar.AuditLog`; a few status changes between comments are `event` lines here), or the comments are a flat list with no replies, such as the comments under an article (compose [Klar.RemoteView](Klar.RemoteView.md) with [Klar.Card](Klar.Card.md)).
 Quick path: `comment`, `init`, `update`, `view`, `acknowledge`
 
     import Klar.CommentThread as Thread
@@ -106,6 +113,76 @@ Give each thread a unique `init` id. Use `reset` when switching to another recor
 it invalidates outstanding draft acknowledgements. The root id is a stable focus
 target for the application's retry/load-more handlers (`Klar.focus`).
 
+**Kinds of entry.** A `comment` is a public reply. `internal True` marks an
+internal note (a helpdesk note only staff see): it gets a tinted box, an
+"Internal note" label and the accessible name "Internal note by ...", so it is
+never told apart by colour alone. An `event` is a compact line written by the
+system ("Ada changed status to Closed"): plain text with its time, no Markdown,
+no reply, resolve, menu or edit. Which entries a person may see is decided by
+the application before it builds the list.
+
+    -- entry.kind : Kind, with type Kind = Public | Note | StatusChange
+    entries
+        |> List.map
+            (\entry ->
+                case entry.kind of
+                    StatusChange ->
+                        Thread.event { id = entry.id, text = entry.body, at = entry.at }
+
+                    _ ->
+                        Thread.comment { id = entry.id, author = entry.author, body = entry.body, at = entry.at }
+                            |> Thread.internal (entry.kind == Note)
+            )
+
+**Per-comment menu and editing.** `menu` adds a "more" button to each comment
+that opens a [Klar.Menu](Klar.Menu.md) with your items; its state lives in this
+thread's `State` (one menu open at a time), so the menu needs no wiring of its
+own. Its accessible name names the kind, the author and the time. While a comment
+is being edited, the application gives `editing` the comment's id and its own
+editor (a `Klar.TextArea` or `Klar.MarkdownEditor` whose text the application
+keeps); the thread draws it in place of the body with Save and Cancel:
+
+    import Klar.Icon as Icon
+    import Klar.Menu as Menu
+    import Klar.TextArea as TextArea
+
+    -- model: editingId : Maybe CommentId, editText : String, savingEdit : Bool, editError : Maybe String
+    Thread.view ThreadMsg
+        [ Thread.onSubmit PostComment
+        , Thread.menu
+            (\id ->
+                [ Menu.item "Edit" (StartEdit id) |> Menu.withIcon Icon.edit
+                , Menu.item "Copy link" (CopyLink id) |> Menu.withIcon Icon.link
+                , Menu.separator
+                , Menu.item "Delete" (AskDelete id) |> Menu.danger |> Menu.withIcon Icon.trash
+                ]
+            )
+        , Thread.editing
+            (model.editingId
+                |> Maybe.map
+                    (\id ->
+                        { id = id
+                        , editor = TextArea.view [ TextArea.id "edit-comment", TextArea.label "Comment", TextArea.value model.editText, TextArea.onInput EditText, TextArea.settings model.settings ]
+                        , onSave = SaveEdit id model.editText
+                        , onCancel = CancelEdit
+                        , saving = model.savingEdit
+                        , error = model.editError
+                        }
+                    )
+            )
+        ]
+        { label = "Order discussion", ids = commentIds, comments = model.comments }
+        model.thread
+
+    -- update: StartEdit id -> ( { model | editingId = Just id, editText = bodyOf id }, Klar.focus "edit-comment" NoOp )
+    -- SaveEdit carries the id and text it sends, so a late answer cannot be applied to another edit.
+    -- After saving or cancelling, return focus to the comment:
+    --   Klar.focus (Thread.commentId commentIds id model.thread) NoOp
+
+Mark the saved comment `edited` with the server's time. Only offer Edit to
+comments the person may edit. A delete confirmation and permissions belong to
+the application.
+
 ### `view`
 
 ```elm
@@ -136,8 +213,20 @@ A comment's content, context and moderation state. Build it with `comment`.
 comment : { id : id, author : String, body : String, at : Time.Posix } -> Comment id
 ```
 
-A top-level comment with exact source text and an instant. No text is parsed
-or changed until it is rendered; raw HTML remains text.
+A top-level public comment with exact source text and an instant. No text is
+parsed or changed until it is rendered; raw HTML remains text.
+
+### `event`
+
+```elm
+event : { id : id, text : String, at : Time.Posix } -> Comment id
+```
+
+A compact line written by the system, such as "Ada changed status to Closed",
+with its time. The text is plain (never Markdown) and the application writes it
+in the reader's language. An event has no author line, Reply, Resolve, `menu`,
+`actions` or `editing`; `internal`, `edited`, `removed` and `resolved` do not
+change it. It keeps its place in the list and may itself be a `replyTo` target.
 
 ### `replyTo`
 
@@ -146,6 +235,17 @@ replyTo : id -> Comment id -> Comment id
 ```
 
 Marks a comment as a reply to an application id. Missing parents stay visible.
+
+### `internal`
+
+```elm
+internal : Bool -> Comment id -> Comment id
+```
+
+Marks a comment as an internal note (`True`) or a public reply (`False`, the
+default). An internal note has a tinted box, a visible "Internal note" label and
+the accessible name "Internal note by ...". The application decides who may see
+it; the thread shows every entry it is given.
 
 ### `edited`
 
@@ -181,8 +281,8 @@ False by default; `onResolve` asks the application to change it.
 type State  -- opaque: no constructors are exposed
 ```
 
-A raw draft, optional reply key and acknowledgement revision. No records or
-functions are stored in the state.
+A raw draft, optional reply key, acknowledgement revision and the comment menu
+that is open (at most one). No records or functions are stored in the state.
 
 ### `Msg`
 
@@ -190,7 +290,7 @@ functions are stored in the state.
 type Msg  -- opaque: no constructors are exposed
 ```
 
-Internal draft, preview and focus interactions. Route through `update`.
+Internal draft, preview, focus and comment-menu interactions. Route through `update`.
 
 ### `init`
 
@@ -243,6 +343,19 @@ reset : State -> State
 
 Clears the draft and target, preserving the DOM id and invalidating pending
 acknowledgements. Use when beginning a different record's discussion.
+
+### `commentId`
+
+```elm
+commentId : Ids.Ids id -> id -> State -> String
+```
+
+The DOM id of a comment's `article` (of an event's line), unique on the page
+and the same in every remote state. Give it to `Klar.focus` after Save or Cancel
+of `editing` takes the editor away, name it as the opener of a dialog opened from
+the comment's `menu` (`ConfirmDialog.open`, `Modal.open`), or use it as the
+fragment of a "Copy link" address. A duplicate id's second record has a different
+id of its own.
 
 ## Posting
 
@@ -352,8 +465,69 @@ These controls are disabled while history is stale or refreshing.
 actions : (id -> List (Html msg)) -> Attribute id msg
 ```
 
-Additional per-comment actions, keyed by your own id. Empty by default.
-Permission checks and edit/delete confirmation belong to the application.
+Additional per-comment actions, keyed by your own id, drawn as visible
+controls after Reply and Resolve. Empty by default. Use it for one or two
+actions that deserve a visible button; put the rest in `menu`. Permission checks
+and edit/delete confirmation belong to the application.
+
+### `menu`
+
+```elm
+menu : (id -> List (Menu.Item msg)) -> Attribute id msg
+```
+
+A "more" menu on each comment, keyed by your own id: a
+[Klar.Menu](Klar.Menu.md) of your items, such as Edit, Copy link and Delete (the
+same idea as `Table.rowActions`). No menu by default. Use `actions` for one or
+two actions that deserve visible buttons and `menu` for the rest.
+
+A comment whose list is empty gets no button, and so do events, `removed`
+comments, the second record of a duplicate id and the comment being edited.
+The button's accessible name names the kind, the author and the time ("Actions
+for comment by Ada, 2026-12-14 10:02 UTC"; two comments by one person in the same
+minute share that name). The keyboard is the menu's own. The thread keeps the
+menu's state (one open at a time), so it needs no wiring beyond `update`.
+
+An item that opens a dialog names the comment as the opener, so focus goes back
+to the comment's article when the dialog closes (the menu button itself is not
+exposed; after a delete the article remains, showing that it was removed):
+
+    AskDelete id ->
+        let
+            ( confirm, cmd ) =
+                ConfirmDialog.open (Thread.commentId commentIds id model.thread) model.confirm
+        in
+        ( { model | confirm = confirm, deleting = Just id }, Cmd.map ConfirmMsg cmd )
+
+### `editing`
+
+```elm
+editing :
+    Maybe { id : id, editor : Html msg, onSave : msg, onCancel : msg, saving : Bool, error : Maybe String }
+    -> Attribute id msg
+```
+
+The comment being edited and the application's editor for it, or Nothing (the
+default). The thread draws `editor` in place of the comment's body, in a group
+named "Edit comment by ..." ("Edit internal note by ..." for a note), then an
+alert region with `error` (a failed save, announced when it arrives; Nothing
+when there is none) and Save (`onSave`) and Cancel (`onCancel`) buttons. The
+application keeps the text, sends it, and on success marks the comment `edited`
+and sets `editing Nothing`; on failure it keeps editing with `error` set.
+
+`saving` is a save that is outstanding: Save shows it is busy, and Save and Cancel
+are blocked until the answer arrives (Save is also blocked while the history is
+stale or refreshing). Reply, Resolve, `actions` and the `menu` of that comment
+are hidden while it is edited.
+
+The editor is drawn only while its comment is loaded, is not an event or
+`removed`, and is the first record of its id. If the comment goes away or is
+removed while it is edited (another person deleted it, a refresh), the editor
+and the text in it are no longer drawn and focus falls to the page. The thread
+cannot end editing for you: when your data marks the edited comment removed or
+drops it, set `editing Nothing`, tell the person, and `Klar.focus` the
+`commentId` (a removed comment keeps its article). Focus the editor when editing
+starts and `commentId` when it ends.
 
 ### `onLoadMore`
 

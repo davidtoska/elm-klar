@@ -16,7 +16,7 @@ css =
        .klar-permissions__toolbar      filter, number of unsaved changes, the application's buttons
        .klar-permissions__scroll       the scroll area: sticky headers and sticky first column
          table.klar-permissions__grid  role="grid"
-       .klar-permissions__notes        counts, locked roles and their reasons
+       .klar-permissions__notes        counts, locked roles and their reasons, refused changes
 
    ApprovalFlow:
      .klar-approval                    the list of steps, vertical or horizontal
@@ -155,6 +155,31 @@ css =
   align-items: center;
   gap: var(--klar-space-1h);
 }
+
+/* PermissionMatrix.refused: why the application refused a change, one line per cell. */
+.klar-permissions__refused-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--klar-warning);
+  font-size: var(--klar-text-sm);
+}
+
+.klar-permissions__refused-list > li {
+  display: flex;
+  align-items: center;
+  gap: var(--klar-space-1h);
+}
+
+.klar-permissions__refused-list > li > span { color: var(--klar-text-secondary); }
+
+/* past the first lines: hidden, but still what their cells are described by */
+.klar-permissions__refused-list > li[hidden] { display: none; }
+
+.klar-permissions__refused-more { color: var(--klar-text-muted); }
 
 /* ---- The scroll area --------------------------------------------------- */
 
@@ -466,6 +491,23 @@ css =
 
 .klar-permissions__cell--locked .klar-permissions__mark { opacity: 0.7; }
 
+/* A refused change: the cell shows what it has, with a warning mark and a warning frame; the
+   reason is the cell's tooltip and description, and is written under the grid. */
+.klar-permissions__cell--refused {
+  background: var(--klar-warning-subtle);
+  box-shadow: inset 0 0 0 1px var(--klar-warning-border);
+}
+
+.klar-permissions__refused-mark {
+  position: absolute;
+  top: 50%;
+  left: var(--klar-space-1h);
+  display: inline-flex;
+  margin-top: calc(var(--klar-space-2) * -1);
+  color: var(--klar-warning);
+  pointer-events: none;
+}
+
 /* An unsaved change: a dot in the corner (and "unsaved change" in the name). */
 .klar-permissions__dot {
   display: inline-block;
@@ -518,6 +560,12 @@ css =
   }
 
   .klar-permissions__dot { forced-color-adjust: none; background: Highlight; }
+
+  /* a refused change keeps its frame, solid where an unsaved change is dashed */
+  .klar-permissions__cell--refused {
+    outline: 1px solid CanvasText;
+    outline-offset: -3px;
+  }
 }
 
 /* ---- Skeleton -------------------------------------------------------------- */
@@ -568,6 +616,7 @@ css =
 
 .klar-approval__summary--approved { color: var(--klar-success); }
 .klar-approval__summary--rejected { color: var(--klar-danger); }
+.klar-approval__summary--returned { color: var(--klar-warning); }
 .klar-approval__summary--in-progress,
 .klar-approval__summary--waiting,
 .klar-approval__summary--skipped { color: var(--klar-blue-700); }
@@ -635,6 +684,13 @@ css =
   color: var(--klar-on-solid);
 }
 
+/* Returned for changes: neither done nor failed, it waits for the author (an amber fill). */
+.klar-approval__step--returned .klar-approval__marker {
+  background: var(--klar-warning-subtle);
+  border-color: var(--klar-warning);
+  color: var(--klar-warning);
+}
+
 .klar-approval__step--in-progress .klar-approval__marker {
   background: var(--klar-blue-50);
   border-color: var(--klar-primary);
@@ -671,6 +727,7 @@ css =
   border-color: var(--klar-danger-border);
 }
 
+.klar-approval__step--returned.klar-approval__step--current .klar-approval__body,
 .klar-approval__step--overdue.klar-approval__step--current .klar-approval__body {
   background: var(--klar-warning-subtle);
   border-color: var(--klar-warning-border);
@@ -705,6 +762,7 @@ css =
 
 .klar-approval__step--approved .klar-approval__status { color: var(--klar-success); }
 .klar-approval__step--rejected .klar-approval__status { color: var(--klar-danger); }
+.klar-approval__step--returned .klar-approval__status { color: var(--klar-warning); }
 .klar-approval__step--in-progress .klar-approval__status { color: var(--klar-blue-700); }
 
 .klar-approval__meta {
@@ -761,6 +819,7 @@ css =
 
 .klar-approval__person--approved .klar-approval__decision { color: var(--klar-success); }
 .klar-approval__person--rejected .klar-approval__decision { color: var(--klar-danger); }
+.klar-approval__person--returned .klar-approval__decision { color: var(--klar-warning); }
 
 /* Not asked on this step: not needed any more, not asked yet, or not reached. */
 .klar-approval__person--idle .klar-approval__decision { color: var(--klar-text-muted); }
@@ -853,6 +912,7 @@ css =
   .klar-approval__marker { forced-color-adjust: none; border-color: CanvasText; }
   .klar-approval__step--approved .klar-approval__marker,
   .klar-approval__step--rejected .klar-approval__marker { background: Highlight; color: HighlightText; }
+  .klar-approval__step--returned .klar-approval__marker { border-color: Highlight; color: Highlight; }
 
   /* the step being decided: its ring is a box-shadow, which forced colours remove */
   .klar-approval__step--in-progress .klar-approval__marker { outline: 2px solid Highlight; outline-offset: 1px; }

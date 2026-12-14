@@ -1,6 +1,6 @@
 module Klar.AuditLog exposing
     ( view
-    , Entry, entry, withDetail, withDiff
+    , Entry, entry, withDetail, withDiff, withActingAs
     , Attribute, id, search, onLoadMore, onRetry, settings
     )
 
@@ -24,6 +24,12 @@ Do not use when: the events describe a schedule or milestones; use `Klar.Timelin
                 , at = Time.millisToPosix 0
                 }
                 |> AuditLog.withDiff (Diff.lines [] "Bergen" "Oslo")
+            , AuditLog.entry
+                { id = 2, actor = "Bo Berg", action = "Cancelled the order"
+                , at = Time.millisToPosix 60000
+                }
+                -- support staff signed in as the customer: "Bo Berg as Ada Lund"
+                |> AuditLog.withActingAs "Ada Lund"
             ]
         }
 
@@ -39,7 +45,7 @@ zone, or explicitly UTC until one is supplied. All `Remote` states are handled.
 
 # Entries
 
-@docs Entry, entry, withDetail, withDiff
+@docs Entry, entry, withDetail, withDiff, withActingAs
 
 
 # Attributes
@@ -67,14 +73,44 @@ import Time
 {-| An event with an application id, actor, action and exact instant.
 -}
 type Entry id
-    = Entry { id : id, actor : String, action : String, at : Time.Posix, detail : String, diff : Maybe Diff }
+    = Entry { id : id, actor : String, actingAs : Maybe String, action : String, at : Time.Posix, detail : String, diff : Maybe Diff }
 
 
 {-| Creates an event without a description or diff. Actor and action are your text.
 -}
 entry : { id : id, actor : String, action : String, at : Time.Posix } -> Entry id
 entry data =
-    Entry { id = data.id, actor = data.actor, action = data.action, at = data.at, detail = "", diff = Nothing }
+    Entry { id = data.id, actor = data.actor, actingAs = Nothing, action = data.action, at = data.at, detail = "", diff = Nothing }
+
+
+{-| The person the actor acted as: impersonation ("Bo Berg" signed in as the customer "Ada
+Lund") or delegation (an assistant acting with a manager's rights; the word is always "as",
+there is no "for"). The `actor` stays the one who
+really did it; the entry reads "Bo Berg as Ada Lund · Cancelled the order" ("som" in
+Norwegian), in the text and in what screen readers read, and search finds both names.
+A blank name, or the actor's own name, is ignored; a later call replaces an earlier one.
+Nobody by default.
+
+    AuditLog.entry { id = 2, actor = "Bo Berg", action = "Cancelled the order", at = at }
+        |> AuditLog.withActingAs "Ada Lund"
+
+-}
+withActingAs : String -> Entry id -> Entry id
+withActingAs person (Entry data) =
+    Entry
+        { data
+            | actingAs =
+                Internal.nonEmpty person
+                    |> Maybe.map String.trim
+                    |> Maybe.andThen
+                        (\name ->
+                            if name == String.trim data.actor then
+                                Nothing
+
+                            else
+                                Just name
+                        )
+        }
 
 
 {-| Adds a plain-text description, also included in search. Replaces an earlier detail.
@@ -116,7 +152,7 @@ id value =
     Attribute (\c -> { c | id = Just value })
 
 
-{-| Adds a controlled search of actor, action and detail in loaded entries.
+{-| Adds a controlled search of actor (and the person acted as), action and detail in loaded entries.
 Search ignores case and accents. No search field by default.
 -}
 search : String -> (String -> msg) -> Attribute msg
@@ -166,7 +202,21 @@ view attributes data =
                     Maybe.map Tuple.first c.search |> Maybe.withDefault ""
 
                 visible =
-                    List.filter (\(Entry e) -> Search.matches query (e.actor ++ " " ++ e.action ++ " " ++ e.detail)) entries
+                    -- the text as people read it ("Bo Berg as Ada Lund"), so the sentence is found too
+                    List.filter (\(Entry e) -> Search.matches query (e.actor ++ (Maybe.map (\person -> pick " as " " som " ++ person) e.actingAs |> Maybe.withDefault "") ++ " " ++ e.action ++ " " ++ e.detail)) entries
+
+                -- "Bo Berg" or "Bo Berg as Ada Lund": both names stand out, the word between is text
+                who e =
+                    Html.strong [] [ Html.text e.actor ]
+                        :: (case e.actingAs of
+                                Just person ->
+                                    [ Html.text (pick " as " " som ")
+                                    , Html.strong [] [ Html.text person ]
+                                    ]
+
+                                Nothing ->
+                                    []
+                           )
 
                 row (Entry e) =
                     ( Ids.toKey data.ids e.id
@@ -174,7 +224,7 @@ view attributes data =
                         [ Html.div [ Internal.cls [ "klar-audit-log__rail" ], Attr.attribute "aria-hidden" "true" ] []
                         , Html.div [ Internal.cls [ "klar-audit-log__body" ] ]
                             [ Html.div [ Internal.cls [ "klar-audit-log__head" ] ]
-                                [ Html.span [] [ Html.strong [] [ Html.text e.actor ], Html.text (" · " ++ e.action) ]
+                                [ Html.span [] (who e ++ [ Html.text (" · " ++ e.action) ])
                                 , Html.span [ Internal.cls [ "klar-workbench__meta" ] ] [ Html.text (Settings.dateTime (Settings.withLocale c.locale c.settings) e.at) ]
                                 ]
                             , if e.detail == "" then

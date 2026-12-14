@@ -373,11 +373,12 @@ import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Internal.Escape as Escape
 import Klar.Internal.Event as Event
-import Klar.Internal.Keys as Notation
+import Klar.Kbd as Kbd
 import Klar.Kbd.Aria as Aria
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Settings as Settings exposing (Settings)
+import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
 import Klar.Theme exposing (Density(..))
 import Task
@@ -429,7 +430,7 @@ type alias Config msg =
     , onCloseDrawer : Maybe msg
     , onSearch : Maybe msg
     , searchPlaceholder : Maybe String
-    , searchShortcut : List String
+    , searchShortcut : Shortcut.Keys
     , actions : List (Html msg)
     , userName : Maybe String
     , userRole : Maybe String
@@ -445,7 +446,7 @@ type alias Config msg =
     , onStrayDrop : Maybe msg
     , shortcuts : Maybe (Html.Attribute msg)
     , locale : Locale
-    , mac : Bool
+    , shared : Settings
     , density : Density
     }
 
@@ -488,7 +489,7 @@ defaults =
     , onCloseDrawer = Nothing
     , onSearch = Nothing
     , searchPlaceholder = Nothing
-    , searchShortcut = [ "Ctrl", "K" ]
+    , searchShortcut = Shortcut.mod (Shortcut.char 'k')
     , actions = []
     , userName = Nothing
     , userRole = Nothing
@@ -504,7 +505,7 @@ defaults =
     , onStrayDrop = Nothing
     , shortcuts = Nothing
     , locale = Locale.default
-    , mac = False
+    , shared = Settings.default
     , density = Normal
     }
 
@@ -620,15 +621,18 @@ searchPlaceholder value =
     Attribute (\config -> { config | searchPlaceholder = Just value })
 
 
-{-| The key caps shown at the right of the search field. Default
-`[ "Ctrl", "K" ]`; an empty list shows none. They only describe the shortcut
-(also in the tooltip and in `aria-keyshortcuts`): the shell does not listen for
-the keys, so bind them yourself with [Klar.Shortcut](Klar-Shortcut).
+{-| The keys shown at the right of the search field, the same `Shortcut.Keys`
+you bind with [Klar.Shortcut](Klar-Shortcut). Default
+`Shortcut.mod (Shortcut.char 'k')`; `Shortcut.sequence []` shows none. One
+value draws the caps (with [Klar.Kbd](Klar-Kbd)), the tooltip and
+`aria-keyshortcuts`, so on a Mac (`Settings.withPlatform Settings.mac` in
+`settings`) all three say ⌘ K. The keys only describe the shortcut: the shell does
+not listen for them, so bind the same value yourself.
 
-    AppShell.searchShortcut [ "Ctrl", "K" ]
+    AppShell.searchShortcut (Shortcut.mod (Shortcut.char 'k'))
 
 -}
-searchShortcut : List String -> Attribute msg
+searchShortcut : Shortcut.Keys -> Attribute msg
 searchShortcut value =
     Attribute (\config -> { config | searchShortcut = value })
 
@@ -813,7 +817,7 @@ settings value =
             { config
                 | density = Settings.density value
                 , locale = Settings.locale value
-                , mac = Settings.platform value == Settings.mac
+                , shared = value
             }
         )
 
@@ -1716,6 +1720,14 @@ viewBar config strings =
 
 viewSearch : Config msg -> Texts -> msg -> Html msg
 viewSearch config strings msg =
+    let
+        -- one notation for the caps, the tooltip and aria-keyshortcuts (⌘ K on a Mac)
+        kbdSettings =
+            [ Kbd.settings (Settings.withLocale config.locale config.shared) ]
+
+        written =
+            Kbd.toString kbdSettings config.searchShortcut
+    in
     Html.button
         ([ Internal.cls [ "klar-app-shell__search" ]
          , Attr.id (searchId config.id)
@@ -1724,11 +1736,11 @@ viewSearch config strings msg =
          -- The name contains the visible text (WCAG "label in name").
          , Attr.attribute "aria-label" (Maybe.withDefault strings.searchLabel config.searchPlaceholder)
          , Attr.title
-            (if List.isEmpty config.searchShortcut then
+            (if String.isEmpty written then
                 strings.searchLabel
 
              else
-                strings.searchLabel ++ " (" ++ String.join "+" config.searchShortcut ++ ")"
+                strings.searchLabel ++ " (" ++ written ++ ")"
             )
          , Events.onClick msg
          ]
@@ -1737,23 +1749,19 @@ viewSearch config strings msg =
         [ Icon.view Icon.search
         , Html.span [ Internal.cls [ "klar-app-shell__search-text" ] ]
             [ Html.text (Maybe.withDefault strings.search config.searchPlaceholder) ]
-        , Internal.viewIf (not (List.isEmpty config.searchShortcut))
-            (Html.span [ Internal.cls [ "klar-app-shell__search-keys" ] ] [ Internal.kbdCombo config.searchShortcut ])
+        , Internal.viewIf (not (String.isEmpty written))
+            (Html.span [ Internal.cls [ "klar-app-shell__search-keys" ] ] [ Kbd.view (Kbd.small :: kbdSettings) config.searchShortcut ])
         ]
 
 
 searchAria : Config msg -> List (Html.Attribute msg)
 searchAria config =
-    if List.isEmpty config.searchShortcut then
-        []
+    case Aria.keyShortcuts { mac = Settings.platform config.shared == Settings.mac } config.searchShortcut of
+        Just value ->
+            [ Attr.attribute "aria-keyshortcuts" value ]
 
-    else
-        case Aria.keyShortcuts { mac = config.mac } (Notation.Keys (String.join "+" config.searchShortcut)) of
-            Just value ->
-                [ Attr.attribute "aria-keyshortcuts" value ]
-
-            Nothing ->
-                []
+        Nothing ->
+            []
 
 
 viewUser : Config msg -> Html msg

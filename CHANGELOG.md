@@ -36,7 +36,11 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
 - Text and change: Markdown, MarkdownEditor, Diff, Compare, AuditLog,
   ConflictResolver, CodeBlock and CommentThread. MarkdownEditor's toolbar is
   chosen with `toolbar` (built-in tools, `separator`, the application's own
-  `wrapTool` and `insertTool`); Ctrl B/I/K follow the tools shown.
+  `wrapTool` and `insertTool`); Ctrl B/I/K follow the tools shown. `MarkdownEditor.insert`
+  puts text chosen at run time (a macro, a link, a mention) at the caret, undoable.
+  CommentThread has internal notes (`internal`), system lines (`event`), a menu per comment
+  (`menu`), editing in place with Save, Cancel and an announced error (`editing`) and
+  `commentId` for focus and links. `AuditLog.withActingAs` names a person acting as another.
 - `Klar.PinInput`: one-time codes and PINs in a row of boxes, with paste of a whole
   code, `one-time-code` autofill, masked PINs and letters.
 - `Klar.Indicator`: a count or dot on the corner of an icon button, avatar or nav
@@ -58,7 +62,13 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   a visible reason. `WorkQueue.meta` ends each row with short facts (text with an optional
   tone) and `WorkQueue.onKey` binds the application's keys on the selected row; rows are
   named by their title alone. `WorkQueue.totalCount` adds the server's count, and Load more
-  becomes an "All loaded" button that keeps the focus.
+  becomes an "All loaded" button that keeps the focus. `WorkQueue.loadingMore` keeps Load
+  more busy while a page is on its way. ApprovalFlow has `returned` decisions (Returned for
+  changes, `onReturn`, `isReturned`) and deputies (`decidedBy`: "Bo Berg for Ada Lund", who
+  may decide for a pending seat). `PermissionMatrix.refused` shows a change the application
+  refused with its reason (marked cell, a note under the grid, announced).
+  `AppShell.searchShortcut` takes `Shortcut.Keys` (was a list of strings), so its caps, title
+  and `aria-keyshortcuts` agree, also on a Mac.
 
 ### Tables and data grid
 
@@ -74,6 +84,13 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   `ServerList.setParamNames`/`setParams` keep a page's own scope (a tab, a period) in the
   address and the request. `Table.sortableColumns` names the only sortable columns.
   `Tree.fromFlat` (as `Picking.fromFlat`) builds nodes from rows with parent ids.
+  `Table.onKey` binds the application's keys on the focused row (the matcher WorkQueue
+  uses), `Table.groupOrder` orders groups by a rank and `Table.groupSubtotals` adds a
+  "Subtotal: <group>" row of the footer aggregates to each open group. A sort on a
+  column that does not sort is never applied. `ServerList.rowsAdded` is a live tail: new
+  rows show in place at the top and otherwise wait behind "Show N new rows" while requests
+  skip them; `ServerList.setTotals`/`totals` carry the server's totals over all matching
+  rows. Page parameters are no longer counted as filters or cleared by "Reset filters".
 - `Klar.DataGrid`: editable cells, range selection by keyboard or mouse drag, Tab and
   Enter inside a range, copy, cut, paste and clear, fill down and right (also by dragging
   the fill handle, which continues series such as 1, 2, 3 and fills down on double click),
@@ -90,7 +107,8 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   submission lifecycle (`Form.submit` and `finish`), stable row keys and server
   problems mapped by `Spec.serverKey`, and server checks of a value while it is typed. `Spec.label` gives a field's label in
   each language (the kind's text stays the key); `Form.rejected` and `finish` place row paths
-  such as `lines.2.debit`. MaskedInput, QuantityInput, TagInput and FileDrop.
+  such as `lines.2.debit`; a problem `rejected` cannot place on a field is listed in the
+  summary without blocking the form. MaskedInput, QuantityInput, TagInput and FileDrop.
 - Remote and RemoteView: data kept across loading, failure and refresh, with every
   state shown in the gallery.
 

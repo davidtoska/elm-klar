@@ -4,7 +4,7 @@ A list whose rows live on a server: a table, a filter bar and saved views that e
 
 Import: `import Klar.ServerList as ServerList` | Group: Rules and filters
 
-Types: `Msg`, `State`, `Target`, `Ticket`, `Step`, `Answer`, `Request`
+Types: `Msg`, `State`, `Target`, `Ticket`, `Attribute`, `Step`, `Answer`, `Request`
 
 ## Signatures
 
@@ -57,6 +57,18 @@ fromQueryString : String -> State id row -> Step id row
 setParamNames : List String -> State id row -> State id row
 setParams : List ( String, String ) -> State id row -> Step id row
 params : State id row -> List ( String, String )
+
+-- Rows added at the top
+type Attribute  -- opaque: no constructors are exposed
+rowsAdded : Int -> State id row -> Step id row
+showNewRows : State id row -> Step id row
+newRowCount : State id row -> Int
+viewNewRows : (Msg row -> msg) -> List Attribute -> State id row -> Html msg
+settings : Settings.Settings -> Attribute
+
+-- Totals of all matching rows
+setTotals : Request -> Dict String String -> State id row -> State id row
+totals : State id row -> Dict String String
 
 -- Reading the state
 rows : State id row -> Remote.Remote (List row)
@@ -396,6 +408,22 @@ A server that cannot count sends `total = Nothing`; the list learns the end from
 first block that comes back shorter than its `limit`. Until then the filter bar shows
 no count (the table says "at least" in its range).
 
+**Starting over when something outside the list changes** (a time range, a host, a
+tab): keep it as a parameter of the page (its name declared once with `setParamNames`)
+and set it with `setParams` (or put it in the
+rule with `setRule`). A new value starts over at the top: the blocks of the old value
+are forgotten, the scroll area goes back to the first row, the first blocks are asked
+with the new value and the answers to the old one are dropped. There is nothing else
+to call. The same parameters ask for nothing, so a range that moves with the clock
+("the last 15 minutes", whose parameters stay the same) is asked again with `refresh`.
+
+    -- the time range Select of the page
+    RangeChanged range ->
+        follow model (ServerList.setParams [ ( "range", rangeKey range ) ] model.events)
+
+New rows that arrive at the top while the list is open (a live tail of a log) are
+`rowsAdded`: see "Rows added at the top".
+
 ### `initScrolling`
 
 ```elm
@@ -468,7 +496,9 @@ the rows wanted: `offset` (the first, counting from 0) and `limit` (how many). W
 pages, `offset` and `limit` say the page of the query (`(page - 1) * pageSize` and
 `pageSize`); in a list that scrolls they say a block, and the query's `page` and
 `pageSize` say the same block as a page (`offset // limit + 1` and `limit`), so a
-backend that pages serves it too. `params` are the page's own filters, as `setParams`
+backend that pages serves it too. While rows added at the top wait (`rowsAdded`),
+`offset` is moved past them and the query's `page` is not: a backend that tails reads
+`offset`. `params` are the page's own filters, as `setParams`
 gave them (sorted by name, no empty value). Answer with `got request`; the ticket inside it lets the list drop an answer that
 is no longer wanted.
 
@@ -517,9 +547,11 @@ answers come; a refresh that fails keeps them as old data with Try again.
 clearFilters : State id row -> Step id row
 ```
 
-Takes away every filter: the chips of the filter bar, the column filters, the
-search of the table and the page's own parameters (`setParams`). The table's own "Reset
-filters" button does it too; use this for a command or a shortcut ("Clear filters").
+Takes away every filter: the chips of the filter bar, the column filters and the
+search of the table. The page's own parameters (`setParams`) are the scope of the page,
+not filters, and stay (a tab stays the tab); take them away with `setParams []`. The
+table's own "Reset filters" button does the same; use this for a command or a shortcut
+("Clear filters").
 
 ### `setRule`
 
@@ -696,8 +728,9 @@ values); the list keeps the pairs sorted by name and then by value, each pair on
 the order of several values is not kept. Send them as `request.params`.
 `toQueryString` writes them and `fromQueryString` reads the declared names back, so a link
 and Back restore them; read your record from `params` after any step rather than keeping
-a copy that can drift. `setParams []` and `clearFilters` take them away; the table counts
-them as active filters (its empty state says "no matches" and offers its reset).
+a copy that can drift. `setParams []` takes them away. They are the scope of the page,
+not filters: the table does not count them as active filters (an empty tab says "no
+rows", not "no matches"), and its "Reset filters" and `clearFilters` leave them.
 
 A saved view keeps the rule and the query, not these parameters, and applying a view
 leaves them as they are. So a filter that the user should save in a view, or see as a
@@ -721,6 +754,192 @@ no empty value. Read the controls from it:
             |> List.map Tuple.second
             |> List.head
             |> Maybe.withDefault ""
+
+## Rows added at the top
+
+A live tail: the server tells the page that new rows came at the top of the list (a
+log line, an event), by a poll or a socket of the application. Give the list their
+number with `rowsAdded`: the new rows that match the current query and come first in
+its sort (see `rowsAdded` for the contract). The list never moves the rows under the
+user:
+
+  - at the top of a list that scrolls (the scroll area at its first row), or on page 1
+    of a list with pages, it asks again for the rows on the screen, which stay there
+    until the answer comes, and the new rows appear at the top. A fast tail asks once
+    per answer, not once per arrival: rows that come while the answer is on its way are
+    asked for once more after it;
+  - scrolled down, or on a later page, it only counts them. `viewNewRows` then shows
+    "Show 3 new rows", which goes to the top (to page 1) and asks again, and moves focus
+    to the table; `showNewRows` does the same from a shortcut. Meanwhile both kinds of
+    list skip the added rows in their requests (`offset` is moved by their number), so
+    the next page, or the blocks the user scrolls to next, are the rows that followed
+    the ones they were reading, not the same rows again. An answer to a request made
+    before more rows came is asked again with the new number.
+
+`viewNewRows` is also the live region that announces waiting rows politely ("3 new
+rows", in English and Norwegian), at most once every three seconds with the count so
+far; rows shown in place at the top are not announced (they are where the user looks).
+Put it on the page even where the button is not wanted: above the table, or in the
+table's `toolbarActions`.
+
+    -- your socket or poll: { added : Int }
+    LogsAdded added ->
+        follow model (ServerList.rowsAdded added model.logs)
+
+    -- in view
+    ServerList.viewNewRows LogsMsg [ ServerList.settings model.settings ] model.logs
+
+The cap is the list's own memory: the table keeps a bounded number of blocks (and a
+list with pages one page), and added rows are never kept beside them, so a tail that
+runs for hours holds no more rows than a list that was just opened. The count grows
+without a cap until the user shows the rows. A new query (a search, a sort, a rule,
+`setParams`) starts over from the top and forgets the count. The `query` of a request
+says its page or block without the skipped rows: a backend that tails reads `offset`.
+A total in the answer counts the added rows too; the list takes them off, so the count
+and the last page stay those of the rows the user pages through.
+
+### `Attribute`
+
+```elm
+type Attribute  -- opaque: no constructors are exposed
+```
+
+An attribute of `viewNewRows`.
+
+### `rowsAdded`
+
+```elm
+rowsAdded : Int -> State id row -> Step id row
+```
+
+Tells the list that `count` rows were added at the top on the server (a live tail).
+
+**The contract:** `count` is the number of new rows that match the list's current
+request (its search, rule and `params`) and come first in its current sort (newest
+first). The list skips that many rows in its requests, so a count that is not that
+hides real rows: when the rows came elsewhere in the order (the user sorted oldest
+first) or you cannot tell whether they match, call `refresh` instead. A count your poll
+learned for an earlier query is not for this one: drop it (compare what the poll asked
+with `query` and `params`); a new query forgets the count anyway.
+
+At the top of a list that scrolls, or on page 1 of a list with pages, the rows on the
+screen are asked again and stay until the answer comes, and the new rows appear at the
+top; arrivals while that answer is on its way are asked for once more after it, not
+once each. Elsewhere the list only counts them: the user's place and focus stay, the
+requests skip the added rows (so the next page or block is the one the user expects),
+and `viewNewRows` offers "Show 3 new rows", announced politely at most once every few
+seconds. Rows shown in place are not announced. A failed first request and a `count`
+below 1 change nothing; rows added before the first answer came (also while a list
+that may not ask yet waits) are asked for once more after it.
+
+    LogsAdded added ->
+        follow model (ServerList.rowsAdded added model.logs)
+
+The step has a command (a list that scrolls looks where its scroll area is; the
+announcement waits on a timer): follow it like any other. When the table is not on the
+page, a list that scrolls counts the rows; they show after `showNewRows`, or with the
+next arrival once the user is at the top.
+
+### `showNewRows`
+
+```elm
+showNewRows : State id row -> Step id row
+```
+
+Shows the rows added at the top (`rowsAdded`), as the button of `viewNewRows` does:
+a list that scrolls goes back to its first row and a list with pages to page 1, and asks
+again. For a shortcut or a command; with no rows waiting it asks again from the top all
+the same. Unlike the button it leaves focus where it is.
+
+### `newRowCount`
+
+```elm
+newRowCount : State id row -> Int
+```
+
+How many rows were added at the top (`rowsAdded`) and are not shown yet: 0 when
+none wait, and after they were shown or the query changed.
+
+### `viewNewRows`
+
+```elm
+viewNewRows : (Msg row -> msg) -> List Attribute -> State id row -> Html msg
+```
+
+The rows added at the top (`rowsAdded`): a polite live region that announces them
+("3 new rows"), always on the page, and, while rows wait, a small button "Show 3 new
+rows" (`showNewRows`, then focus on the table). Put it above the table or in the
+table's `toolbarActions`; it takes no room while nothing waits.
+
+    ServerList.viewNewRows LogsMsg [ ServerList.settings model.settings ] model.logs
+
+### `settings`
+
+```elm
+settings : Settings.Settings -> Attribute
+```
+
+The language of `viewNewRows`, from the application's settings (default English).
+
+## Totals of all matching rows
+
+A server that sums the whole filtered set (not only the page) sends the sums beside
+the rows: give them to the list with `setTotals request`, in the branch that gives
+the answer to `got`, and read them with `totals`. They are text, keyed by a name of
+your choosing (a column name is a good one), so the server or your decoder formats
+them. `Answer` stays `{ rows, total }`: decode the answer and the totals side by side,
+and call `setTotals` with every answer that came, an empty `Dict` when the server sent
+none, so totals of an earlier filter never stay under new rows:
+
+    -- the body of GET /api/invoices: { rows, total, totals? }
+    invoicesDecoder : Decode.Decoder { answer : ServerList.Answer Invoice, totals : Dict String String }
+    invoicesDecoder =
+        Decode.map2 (\answer sums -> { answer = answer, totals = sums })
+            (Decode.map2 ServerList.Answer
+                (Decode.field "rows" (Decode.list invoiceDecoder))
+                (Decode.maybe (Decode.field "total" Decode.int))
+            )
+            (Decode.oneOf [ Decode.field "totals" (Decode.dict Decode.string), Decode.succeed Dict.empty ])
+
+    GotInvoices request (Ok body) ->
+        follow model
+            (ServerList.update (ServerList.got request (Ok body.answer))
+                (ServerList.setTotals request body.totals model.invoices)
+            )
+
+    -- in the columns, built in view: the footer ignores the rows of the page
+    Table.money (Table.columnId "amount") "Amount" .amount
+        [ Table.footer (\_ -> Dict.get "amount" (ServerList.totals model.invoices) |> Maybe.withDefault "") ]
+
+The totals stay until an answer to a later query brings its own, as the rows on the
+screen do, so a footer does not blink empty while the list asks. Elsewhere on the page
+(a summary line above the table), draw them with the state of `rows` (refreshing, old).
+While rows added at the top wait (`rowsAdded`), the server's totals include them,
+though the rows on the screen do not.
+
+### `setTotals`
+
+```elm
+setTotals : Request -> Dict String String -> State id row -> State id row
+```
+
+Gives the list the server's totals over all the rows that match the request (not
+only the page or block it answers): sums, counts, a balance, as text keyed by names of
+yours. They are kept when `request` is the latest of the list (an older one is
+ignored, as its rows are) and stay until later ones replace them. Call it beside `got`
+with the same request, for every answer that came, with an empty `Dict` when the
+server sent no totals (they are taken away then); the order of the two does not matter.
+
+    ServerList.setTotals request (Dict.fromList [ ( "amount", "12 450.00" ) ]) model.invoices
+
+### `totals`
+
+```elm
+totals : State id row -> Dict String String
+```
+
+The totals the server sent last for the list (`setTotals`), empty before any. Show
+them in a `Table.footer` or above the table (see "Totals of all matching rows").
 
 ## Reading the state
 

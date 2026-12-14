@@ -4598,12 +4598,14 @@
         "value",
         "setValue",
         "focus",
+        "insert",
         "update",
-        "bold",
-        "italic"
+        "bold"
       ],
       "related": [
         "Klar.Markdown",
+        "Klar.Menu",
+        "Klar.CommandPalette",
         "Klar.Toolbar"
       ],
       "keywords": [
@@ -4719,7 +4721,8 @@
         "view",
         "entry",
         "withDetail",
-        "withDiff"
+        "withDiff",
+        "withActingAs"
       ],
       "related": [],
       "keywords": [
@@ -4816,7 +4819,7 @@
       "group": "Text and change",
       "purpose": "A reply thread with safe Markdown, exact timestamps and a draft that survives failed posting, refreshes and late acknowledgements.",
       "whenToUse": "people discuss a case, order or document and need replies in context.",
-      "whenNot": "the content records immutable system changes (use `Klar.AuditLog`), or the comments are a flat list with no replies, such as the comments under an article (compose Klar.RemoteView with Klar.Card).",
+      "whenNot": "the history is only immutable system changes with no discussion (use `Klar.AuditLog`; a few status changes between comments are `event` lines here), or the comments are a flat list with no replies, such as the comments under an article (compose Klar.RemoteView with Klar.Card).",
       "state": [
         "State"
       ],
@@ -4835,14 +4838,15 @@
       "mainFunctions": [
         "view",
         "comment",
+        "event",
         "replyTo",
+        "internal",
         "edited",
         "removed",
-        "resolved",
-        "init",
-        "update"
+        "resolved"
       ],
       "related": [
+        "Klar.Menu",
         "Klar.Card",
         "Klar.RemoteView"
       ],
@@ -4933,9 +4937,9 @@
       ],
       "related": [
         "Klar.Stepper",
+        "Klar.Timeline",
         "Klar.Format",
-        "Klar.Locale",
-        "Klar.Timeline"
+        "Klar.Locale"
       ],
       "keywords": [
         "approval flow",

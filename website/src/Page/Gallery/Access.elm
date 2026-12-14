@@ -321,6 +321,7 @@ personOf user =
 type Verdict
     = Yes
     | No
+    | Back
 
 
 type alias Verdicted =
@@ -359,6 +360,9 @@ decisionOf decisions user =
 
                 No ->
                     ApprovalFlow.rejected { at = Just decided.at, comment = decided.comment }
+
+                Back ->
+                    ApprovalFlow.returned { at = Just decided.at, comment = decided.comment }
 
 
 who : Dict String Verdicted -> User -> ApprovalFlow.Approver User
@@ -409,6 +413,26 @@ rejectedRequest =
         , ApprovalFlow.step "Finance"
             ApprovalFlow.all
             (ApprovalFlow.approver Grace (ApprovalFlow.rejected { at = Just (daysBefore 3 Sample.now), comment = Just "The amount does not match the invoice." }))
+            [ ApprovalFlow.approver Alan ApprovalFlow.pending ]
+        , ApprovalFlow.step "Director" ApprovalFlow.all (ApprovalFlow.approver Edsger ApprovalFlow.pending) []
+        ]
+
+
+{-| Returned for changes at the finance step, by Barbara on behalf of Grace: the flow
+waits for its author, and the director waits too.
+-}
+returnedRequest : ApprovalFlow.Flow User
+returnedRequest =
+    ApprovalFlow.flow
+        [ ApprovalFlow.step "Team lead"
+            ApprovalFlow.all
+            (ApprovalFlow.approver Ada (ApprovalFlow.approved { at = Just (daysBefore 4 Sample.now), comment = Nothing }))
+            []
+        , ApprovalFlow.step "Finance"
+            ApprovalFlow.any
+            (ApprovalFlow.approver Grace (ApprovalFlow.returned { at = Just (daysBefore 2 Sample.now), comment = Just "Attach the receipt for the hotel." })
+                |> ApprovalFlow.decidedBy Barbara
+            )
             [ ApprovalFlow.approver Alan ApprovalFlow.pending ]
         , ApprovalFlow.step "Director" ApprovalFlow.all (ApprovalFlow.approver Edsger ApprovalFlow.pending) []
         ]
@@ -489,6 +513,7 @@ type Msg
     | ViewerPicked (Maybe User)
     | ApproveClicked
     | RejectClicked
+    | ReturnClicked
     | ReasonTyped String
     | RejectConfirmed
     | RejectCancelled
@@ -647,6 +672,10 @@ update msg model =
 
         RejectClicked ->
             ( { model | rejecting = True, reason = "" }, Cmd.none )
+
+        ReturnClicked ->
+            -- an application asks what should change, as for a rejection; the demo sends a fixed note
+            ( { model | rejecting = False, deciding = True }, answerLater (Decided Back (Just "Please attach the receipt.")) )
 
         ReasonTyped text ->
             ( { model | reason = text }, Cmd.none )
@@ -915,6 +944,7 @@ flowAttributes playground settings locale model =
         (List.concat
             [ Config.keep playground "ApprovalFlow" "viewer" (ApprovalFlow.viewer model.viewer)
             , Config.keep playground "ApprovalFlow" "onApprove" (ApprovalFlow.onApprove ApproveClicked)
+            , Config.keep playground "ApprovalFlow" "onReturn" (ApprovalFlow.onReturn ReturnClicked)
             , Config.keep playground "ApprovalFlow" "onReject" (ApprovalFlow.onReject RejectClicked)
             , Config.keep playground "ApprovalFlow" "deciding" (ApprovalFlow.deciding model.deciding)
             , Config.keep playground "ApprovalFlow" "settings" (ApprovalFlow.settings (Settings.withNow Sample.now settings))
@@ -977,12 +1007,13 @@ approvalSection playground settings locale model =
         , Doc.configuredExample playground
             [ "ApprovalFlow" ]
             { title = "Every status"
-            , description = Just "A finance step that is overdue, a rejection after which the director is not reached, a flow in which an any step was approved by the second person, a board where two of three must approve (atLeast 2), and a flow without steps. Each status is an icon and words, never only a color."
+            , description = Just "A finance step that is overdue, a rejection after which the director is not reached, a request returned for changes by a deputy who decided for the approver (it waits for its author, it is not rejected), a flow in which an any step was approved by the second person, a board where two of three must approve (atLeast 2), and a flow without steps. Each status is an icon and words, never only a color."
             , code = Just statusCode
             }
             (Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 340), Config.keep playground "Layout" "gap" (Layout.gap 4) ]))
                 [ labelled "Overdue" (ApprovalFlow.view personOf (ApprovalFlow.ariaLabel "Purchase request, overdue" :: staticAttributes playground settings locale) lateRequest)
                 , labelled "Rejected" (ApprovalFlow.view personOf (ApprovalFlow.ariaLabel "Purchase request, rejected" :: staticAttributes playground settings locale) rejectedRequest)
+                , labelled "Returned for changes, by a deputy" (ApprovalFlow.view personOf (ApprovalFlow.ariaLabel "Purchase request, returned for changes" :: staticAttributes playground settings locale) returnedRequest)
                 , labelled "Approved" (ApprovalFlow.view personOf (ApprovalFlow.ariaLabel "Purchase request, approved" :: staticAttributes playground settings locale) approvedRequest)
                 , labelled "Two of three" (ApprovalFlow.view personOf (ApprovalFlow.ariaLabel "Investment, two of three" :: staticAttributes playground settings locale) boardRequest)
                 , labelled "No approval required" (ApprovalFlow.view personOf (ApprovalFlow.settings settings :: []) (ApprovalFlow.flow []))
@@ -1126,6 +1157,7 @@ flowCode =
     """ApprovalFlow.view personOf
     [ ApprovalFlow.viewer (Just model.me)
     , ApprovalFlow.onApprove Approve
+    , ApprovalFlow.onReturn AskWhatToChange  -- your own dialog; send what should change with the decision
     , ApprovalFlow.onReject AskWhy        -- your own dialog; send the reason with the decision
     , ApprovalFlow.deciding model.deciding  -- True while the request is on its way
     , ApprovalFlow.settings settings
@@ -1158,4 +1190,8 @@ statusCode =
 
 ApprovalFlow.approved { at = Just time, comment = Just "Within budget." }
 ApprovalFlow.rejected { at = Just time, comment = Just "The amount is wrong." }
-ApprovalFlow.pending"""
+ApprovalFlow.returned { at = Just time, comment = Just "Attach the receipt." }
+ApprovalFlow.pending
+
+-- a deputy decided for the approver: "Barbara Liskov for Grace Hopper"
+ApprovalFlow.approver grace decision |> ApprovalFlow.decidedBy barbara"""

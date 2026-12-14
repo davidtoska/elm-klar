@@ -1,7 +1,7 @@
 module Klar.PermissionMatrix exposing
     ( view, viewRemote
     , Matrix, matrix, Role, role, locked, Permission, permission, inGroup
-    , Access, granted, denied, fromBool, isGranted, Cell, cell, direct
+    , Access, granted, denied, fromBool, isGranted, Cell, cell, direct, refused
     , Change, changedRole, changedPermission, newAccess, unsavedChanges
     , State, init, Msg, update, query, setQuery, collapsedGroups, setCollapsedGroups
     , Attribute, onChange, saved, toolbarActions, density, ariaLabel, maxHeight, virtual, onRetry, settings
@@ -177,9 +177,18 @@ every word, with their group, and opens the groups that have a match.
 and turns the column to read-only, with a lock and the reason written under the grid.
 Header checkboxes skip a locked column.
 
+**Refused changes.** When you (or your server) refuse a change, do not apply it, or put the
+cell back as it was when the request fails, and mark the cell with `refused` and the reason
+("Owners always have billing access", "You need the Owner role to change billing"). The cell
+shows what it shows now, so the toggle reverts, with a warning mark; the reason is its
+description and is written under the grid (the first 20, then how many more), and it is said in
+the polite region when the person has just changed that cell (after a whole role or permission:
+how many changes were not made). Clear it when the person changes the cell again. A role that can never change is `locked` instead.
+
 **Accessibility.** The grid is a `grid` with sticky headers. A cell is read as "Supervisor,
 Cancel orders, granted", with ", inherited from Dispatcher", ", overrides inherited denied
-from Dispatcher", ", locked" (read-only) and ", unsaved change" when that is so. An editable
+from Dispatcher", ", locked" (read-only), ", unsaved change" and ", change refused" (described
+by the reason) when that is so. An editable
 grid is described by a short instruction ("Space or Enter changes a cell") and every cell that
 can change names its keys in `aria-keyshortcuts`. There is one polite region. What a person
 does is announced in it ("Cancel orders granted to Supervisor. 2 unsaved changes"), from the
@@ -226,7 +235,7 @@ The built-in text follows the language of `settings` (English by default). Names
 
 # Cells
 
-@docs Access, granted, denied, fromBool, isGranted, Cell, cell, direct
+@docs Access, granted, denied, fromBool, isGranted, Cell, cell, direct, refused
 
 
 # Changes
@@ -449,6 +458,9 @@ type Cell
     = Cell
         { own : Maybe Access
         , inherited : Maybe { access : Access, from : Maybe String }
+
+        -- the reason the application refused the last change of the cell (`refused`)
+        , refused : Maybe String
         }
 
 
@@ -485,6 +497,7 @@ cell given =
             Maybe.map
                 (\inheritance -> { inheritance | from = Maybe.andThen Internal.nonEmpty inheritance.from |> Maybe.map String.trim })
                 given.inherited
+        , refused = Nothing
         }
 
 
@@ -496,7 +509,54 @@ matrix without inheritance.
 -}
 direct : Access -> Cell
 direct access =
-    Cell { own = Just access, inherited = Nothing }
+    Cell { own = Just access, inherited = Nothing, refused = Nothing }
+
+
+{-| Says that you refused the last change of this cell, and why: a rule of your own
+("Owners always have billing access") or an answer from the server ("You need the Owner role
+to change billing"). Give the cell the access it has (the one before the change), so the
+toggle reverts; the matrix marks the cell, makes the reason its description, and writes it
+under the grid ("Owner, Billing: ...", the first 20 refused cells, then how many more): that
+line is where people read it. The native tooltip of the cell is only a convenience for the
+mouse (it cannot be hovered and does not show on touch). The polite region says the reason when
+the person has just changed that cell (". 3 changes not made" after a whole role or permission);
+an answer that comes later than five seconds, or after the person moved on, is only written
+under the grid. The cell can still be changed: clear the reason when the person tries again, or
+a change that goes through would still be announced as refused. A blank reason says "This
+change was not allowed". Not refused by default.
+
+    -- update: a new change clears the refusals of its cells; a refused save sets them
+    CellsChanged changes ->
+        ( { model
+            | grants = Remote.map (applyChanges changes) model.grants
+            , refusals =
+                List.foldl
+                    (\c ->
+                        Dict.remove
+                            ( Role.toString (PermissionMatrix.changedRole c)
+                            , Permission.toString (PermissionMatrix.changedPermission c)
+                            )
+                    )
+                    model.refusals
+                    changes
+          }
+        , Cmd.none
+        )
+
+    -- the cell
+    PermissionMatrix.direct (PermissionMatrix.fromBool (Grants.has role permission grants))
+        |> (case Dict.get ( Role.toString role, Permission.toString permission ) model.refusals of
+                Just reason ->
+                    PermissionMatrix.refused reason
+
+                Nothing ->
+                    identity
+           )
+
+-}
+refused : String -> Cell -> Cell
+refused reason (Cell data) =
+    Cell { data | refused = Just (String.trim reason) }
 
 
 {-| The facts of a cell, as the matrix uses them.
@@ -584,7 +644,7 @@ sameOwn a b =
 {-| Whether a cell shows granted, without making its `Facts`: it runs for every cell on
 every render.
 -}
-dataGranted : { own : Maybe Access, inherited : Maybe { access : Access, from : Maybe String } } -> Bool
+dataGranted : { c | own : Maybe Access, inherited : Maybe { access : Access, from : Maybe String } } -> Bool
 dataGranted c =
     case c.own of
         Just own ->
@@ -1213,6 +1273,12 @@ type alias Texts =
     , lockedWord : String
     , changedWord : String
     , lockedDefault : String
+    , refusedWord : String
+    , refusedDefault : String
+    , refusedSaid : String -> String
+    , refusedNote : String -> String
+    , refusedCount : Int -> String
+    , refusedMore : Int -> String
     , grantAllRole : String -> String
     , grantShownRole : Int -> String -> String
     , grantRowToAll : String -> String
@@ -1297,6 +1363,12 @@ textsIn loc =
     , lockedWord = pick "låst" "locked"
     , changedWord = pick "ulagret endring" "unsaved change"
     , lockedDefault = pick "Denne rollen kan ikke endres" "This role cannot be changed"
+    , refusedWord = pick "endring avvist" "change refused"
+    , refusedDefault = pick "Denne endringen ble ikke tillatt" "This change was not allowed"
+    , refusedSaid = \reason -> pick ("Ikke endret: " ++ reason) ("Not changed: " ++ reason)
+    , refusedNote = \names -> names ++ ": "
+    , refusedCount = \n -> pick (number n ++ " " ++ Format.plural loc n { one = "endring ikke gjort", other = "endringer ikke gjort" }) (number n ++ " " ++ Format.plural loc n { one = "change not made", other = "changes not made" })
+    , refusedMore = \n -> pick ("og " ++ number n ++ " " ++ Format.plural loc n { one = "avvist endring til", other = "avviste endringer til" }) ("and " ++ number n ++ " more refused " ++ Format.plural loc n { one = "change", other = "changes" })
     , grantAllRole = \name -> pick ("Gi " ++ name ++ " alle tilganger") ("Grant all permissions for " ++ name)
     , grantShownRole = \n name -> pick ("Gi " ++ name ++ " de " ++ number n ++ " viste tilgangene") ("Grant the " ++ number n ++ " permissions shown for " ++ name)
     , grantRowToAll = \name -> pick ("Gi " ++ name ++ " til alle roller") ("Grant " ++ name ++ " to all roles")
@@ -1463,6 +1535,10 @@ type alias Env role permission msg =
 
     -- the fingerprint of the own access of every cell (0 unless an action is being announced)
     , fingerprinted : Int
+
+    -- also from the one pass, in the order of the permissions and the roles: every refused
+    -- cell (`refused`), with the id of its reason under the grid, "Role, Permission" and the reason
+    , refusals : List Refusal
     }
 
 
@@ -1470,6 +1546,27 @@ type alias RowCode =
     { code : String
     , counts : { granted : Int, total : Int }
     }
+
+
+{-| A refused cell (`refused`): the id of its reason under the grid, "Role, Permission", the
+reason, and the places of its role and permission (for the announcement of a whole role or
+permission).
+-}
+type alias Refusal =
+    { id : String
+    , names : String
+    , reason : String
+    , role : Int
+    , permission : Int
+    }
+
+
+{-| How many lines of refused changes are written under the grid; the others are counted in a
+line of their own and kept, hidden, as what their cells are described by.
+-}
+refusalLines : Int
+refusalLines =
+    20
 
 
 {-| Is the role at this place drawn?
@@ -1708,10 +1805,10 @@ prepare toMsg config state freshness (Matrix data) =
         -- the row), and the counts over every cell.
         rowPass p wantCode =
             let
-                walk rs bits codes grantedSoFar totalSoFar changedSoFar hash inherits =
+                walk rs bits codes grantedSoFar totalSoFar changedSoFar hash inherits refusals =
                     case rs of
                         [] ->
-                            { bits = bits, codes = codes, granted = grantedSoFar, total = totalSoFar, changed = changedSoFar, hash = hash, inherits = inherits }
+                            { bits = bits, codes = codes, granted = grantedSoFar, total = totalSoFar, changed = changedSoFar, hash = hash, inherits = inherits, refusals = refusals }
 
                         r :: rest ->
                             let
@@ -1757,14 +1854,29 @@ prepare toMsg config state freshness (Matrix data) =
                                                     + bitOf differs
                                                     * flagChanged
                                                     + editableBits
+                                                    + (case refusal of
+                                                        Just _ ->
+                                                            flagRefused
+
+                                                        Nothing ->
+                                                            0
+                                                      )
                                                 )
                                             )
-                                            (case source of
+                                            ((case source of
                                                 Just text ->
-                                                    escapeCode text
+                                                    escapeCellText text
 
                                                 Nothing ->
                                                     ""
+                                             )
+                                                ++ (case refusal of
+                                                        Just reason ->
+                                                            refusalMark ++ escapeCellText reason
+
+                                                        Nothing ->
+                                                            ""
+                                                   )
                                             )
                                             :: codes
 
@@ -1773,6 +1885,18 @@ prepare toMsg config state freshness (Matrix data) =
 
                                 unlocked =
                                     r.lockedBits == 0
+
+                                -- the reason the application refused the last change, "" made the default
+                                refusal =
+                                    Maybe.map
+                                        (\reason ->
+                                            if reason == "" then
+                                                t.refusedDefault
+
+                                            else
+                                                reason
+                                        )
+                                        c.refused
                             in
                             walk rest
                                 (bitOf yes :: bits)
@@ -1787,6 +1911,19 @@ prepare toMsg config state freshness (Matrix data) =
                                     hash
                                 )
                                 (inherits || inheritance /= 0)
+                                (case refusal of
+                                    Just reason ->
+                                        { id = refusalIdOf state.id (Grid.rowToken (PermissionKey p.key)) r.token
+                                        , names = r.label ++ ", " ++ p.label
+                                        , reason = reason
+                                        , role = r.index
+                                        , permission = p.index
+                                        }
+                                            :: refusals
+
+                                    Nothing ->
+                                        refusals
+                                )
             in
             walk rolesReversed [] [] 0 0
 
@@ -1809,7 +1946,7 @@ prepare toMsg config state freshness (Matrix data) =
                             Set.member p.index drawnPermissions
 
                         row =
-                            rowPass p wantCode done.changed done.hash done.inherits
+                            rowPass p wantCode done.changed done.hash done.inherits []
                     in
                     { rows =
                         { code =
@@ -1843,6 +1980,12 @@ prepare toMsg config state freshness (Matrix data) =
                     , changed = row.changed
                     , hash = row.hash
                     , inherits = row.inherits
+                    , refusals =
+                        if List.isEmpty row.refusals then
+                            done.refusals
+
+                        else
+                            row.refusals :: done.refusals
                     }
                 )
                 { rows = []
@@ -1852,6 +1995,7 @@ prepare toMsg config state freshness (Matrix data) =
                 , changed = 0
                 , hash = 0
                 , inherits = False
+                , refusals = []
                 }
                 permissions
 
@@ -1964,6 +2108,7 @@ prepare toMsg config state freshness (Matrix data) =
     , columnsWindowed = columnsWindowed
     , changed = pass.changed
     , fingerprinted = pass.hash
+    , refusals = List.concat (List.reverse pass.refusals)
     }
 
 
@@ -2482,7 +2627,7 @@ viewNotes env =
         hasDuplicates =
             env.duplicateRoles > 0 || env.duplicatePermissions > 0
     in
-    if countNote == Nothing && List.isEmpty lockedRoles && not hasDuplicates then
+    if countNote == Nothing && List.isEmpty lockedRoles && not hasDuplicates && List.isEmpty env.refusals then
         Html.text ""
 
     else
@@ -2511,7 +2656,62 @@ viewNotes env =
                         lockedRoles
                     )
                 )
+
+            -- every refused cell, also one that is filtered out, folded or scrolled away
+            , if List.isEmpty env.refusals then
+                Html.text ""
+
+              else
+                Lazy.lazy2 drawRefusals
+                    t
+                    (env.refusals
+                        |> List.map (\refusal -> escapeCode refusal.id ++ separator ++ escapeCode refusal.names ++ separator ++ escapeCode refusal.reason)
+                        |> String.join separator
+                    )
             ]
+
+
+{-| The refused changes under the grid, from plain values so that `Html.Lazy` skips them when
+none changed (an arrow key does not draw them again): each refusal as its id, its names and its
+reason. The first `refusalLines` are written out; the others are counted in one line and kept,
+hidden, because their cells are described by them (a description may name a hidden element).
+-}
+drawRefusals : Texts -> String -> Html msg
+drawRefusals t code =
+    let
+        go parts acc =
+            case parts of
+                refusalId :: names :: reason :: rest ->
+                    go rest (( refusalId, names, reason ) :: acc)
+
+                _ ->
+                    List.reverse acc
+
+        all =
+            go (String.split separator code) []
+
+        hiddenCount =
+            List.length all - refusalLines
+
+        line visible ( refusalId, names, reason ) =
+            -- the id is on the reason alone: it describes a cell that already says its names
+            Html.li [ Internal.attrIf (not visible) (Attr.hidden True) ]
+                [ Icon.sized Icon.ExtraSmall Icon.warning
+                , Html.span []
+                    [ Html.text (t.refusedNote names)
+                    , Html.span [ Attr.id refusalId ] [ Html.text reason ]
+                    ]
+                ]
+    in
+    Html.ul [ Internal.cls [ "klar-permissions__refused-list" ], Attr.attribute "role" "list" ]
+        (List.indexedMap (\index refusal -> line (index < refusalLines) refusal) all
+            ++ (if hiddenCount > 0 then
+                    [ Html.li [ Internal.cls [ "klar-permissions__refused-more" ] ] [ Html.text (t.refusedMore hiddenCount) ] ]
+
+                else
+                    []
+               )
+        )
 
 
 isPermissionRow : Grid.Row -> Bool
@@ -2531,6 +2731,20 @@ percent-encoded.
 reasonIdOf : String -> String -> String
 reasonIdOf id roleToken =
     id ++ "/reason/" ++ String.dropLeft 1 roleToken
+
+
+{-| The id of the reason a cell's change was refused, from the id of the matrix, the token of
+the permission's row and the token of the role's column: the DOM id of the cell followed by
+"/refused", so a drawn cell finds it from its own id.
+-}
+refusalIdOf : String -> String -> String -> String
+refusalIdOf id rowToken roleToken =
+    id ++ "/" ++ rowToken ++ "/" ++ roleToken ++ refusalIdSuffix
+
+
+refusalIdSuffix : String
+refusalIdSuffix =
+    "/refused"
 
 
 
@@ -3267,10 +3481,34 @@ the facts as bits, where it inherits from ("" for nowhere) and the id of the rea
 locked role ("" when the role is not locked).
 -}
 drawCell : Texts -> String -> Int -> Int -> String -> Int -> String -> String -> Html msg
-drawCell t domId rowNumber column names flags sourceText lockReasonId =
+drawCell t domId rowNumber column names flags segment lockReasonId =
     let
         is flag =
             hasFlag flag flags
+
+        -- where it inherits from, then the reason a change was refused when it was
+        ( sourceText, refusal ) =
+            if is flagRefused then
+                case String.split refusalMark segment of
+                    source :: reason :: _ ->
+                        ( source, Just reason )
+
+                    _ ->
+                        ( segment, Just t.refusedDefault )
+
+            else
+                ( segment, Nothing )
+
+        describedBy =
+            [ lockReasonId
+            , if refusal == Nothing then
+                ""
+
+              else
+                domId ++ refusalIdSuffix
+            ]
+                |> List.filter (\part -> part /= "")
+                |> String.join " "
 
         accessOf yes =
             if yes then
@@ -3311,6 +3549,12 @@ drawCell t domId rowNumber column names flags sourceText lockReasonId =
 
         name =
             cellName t names facts isLocked changed
+                ++ (if refusal == Nothing then
+                        ""
+
+                    else
+                        ", " ++ t.refusedWord
+                   )
 
         word =
             if facts.inheriting then
@@ -3377,6 +3621,11 @@ drawCell t domId rowNumber column names flags sourceText lockReasonId =
 
               else
                 ""
+            , if refusal == Nothing then
+                ""
+
+              else
+                "klar-permissions__cell--refused"
             ]
         , Attr.attribute "role" "gridcell"
         , Attr.attribute "aria-label" name
@@ -3384,7 +3633,10 @@ drawCell t domId rowNumber column names flags sourceText lockReasonId =
         -- the cell can be focused and read, but not changed: that is "read-only", not "disabled"
         , Internal.attrIf isLocked (Attr.attribute "aria-readonly" "true")
         , Internal.attrMaybe (Attr.attribute "aria-keyshortcuts") keys
-        , Internal.attrMaybe (Attr.attribute "aria-describedby") (Internal.nonEmpty lockReasonId)
+        , Internal.attrMaybe (Attr.attribute "aria-describedby") (Internal.nonEmpty describedBy)
+
+        -- the reason under the pointer; the keyboard has it as the description, and under the grid
+        , Internal.attrMaybe Attr.title refusal
         , Attr.attribute "data-r" (String.fromInt rowNumber)
         , Attr.attribute "data-c" (String.fromInt column)
         , Attr.attribute "aria-colindex" (String.fromInt (column + 1))
@@ -3407,6 +3659,7 @@ drawCell t domId rowNumber column names flags sourceText lockReasonId =
                     Html.text ""
             ]
         , Internal.viewIf changed (Html.span [ Internal.cls [ "klar-permissions__dot", "klar-permissions__dot--cell" ], Attr.attribute "aria-hidden" "true" ] [])
+        , Internal.viewIf (refusal /= Nothing) (Html.span [ Internal.cls [ "klar-permissions__refused-mark" ], Attr.attribute "aria-hidden" "true" ] [ Icon.sized Icon.ExtraSmall Icon.warning ])
 
         -- for the pointer; the keyboard has Delete and Backspace, named in aria-keyshortcuts
         , Internal.viewIf canInheritAgain
@@ -3553,6 +3806,23 @@ announcement env subject =
                                  else
                                     Nothing
                                 )
+                                ++ (case found of
+                                        Cell foundData ->
+                                            case foundData.refused of
+                                                Just reason ->
+                                                    -- the application refused it: say why, after what the cell still shows
+                                                    ". "
+                                                        ++ t.refusedSaid
+                                                            (if reason == "" then
+                                                                t.refusedDefault
+
+                                                             else
+                                                                reason
+                                                            )
+
+                                                Nothing ->
+                                                    ""
+                                   )
 
                         _ ->
                             ""
@@ -3568,6 +3838,7 @@ announcement env subject =
                             columnCells env roleInfo.index
                     in
                     t.announceRole roleInfo.label (List.length (List.filter identity cells)) (List.length cells)
+                        ++ refusedIn env (\refusal -> refusal.role == roleInfo.index)
 
                 Nothing ->
                     ""
@@ -3583,9 +3854,23 @@ announcement env subject =
                                 |> List.map cellGranted
                     in
                     t.announcePermission permissionInfo.label (List.length (List.filter identity cells)) (List.length cells)
+                        ++ refusedIn env (\refusal -> refusal.permission == permissionInfo.index)
 
                 Nothing ->
                     ""
+
+
+{-| After a change of a whole role or permission: ". 3 changes not made" when the application
+refused cells of it ("" when it refused none). The reasons are under the grid.
+-}
+refusedIn : Env role permission msg -> (Refusal -> Bool) -> String
+refusedIn env inSubject =
+    case List.length (List.filter inSubject env.refusals) of
+        0 ->
+            ""
+
+        n ->
+            ". " ++ env.t.refusedCount n
 
 
 

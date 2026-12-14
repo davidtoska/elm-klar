@@ -12,16 +12,19 @@ import Json.Decode as Decode
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
+import Klar.Internal.KeyBindings as KeyBindings
 import Klar.Pagination as Pagination
 import Klar.Remote as Remote
+import Klar.Settings as Settings
 import Klar.Sortable.Machine as Machine
 import Klar.Table.Body exposing (retryClicked, viewBodies)
-import Klar.Table.ColumnLogic exposing (findColumn, visibleColumns)
+import Klar.Table.ColumnLogic exposing (findColumn, isSortable, visibleColumns)
 import Klar.Table.Config exposing (configure, onRetry, settings)
 import Klar.Table.DomIds exposing (scrollDomId)
 import Klar.Table.Footer exposing (viewFoot, viewFooter)
 import Klar.Table.Header exposing (dragGroup, viewHead)
 import Klar.Table.Identity exposing (isJust)
+import Klar.Table.Keyboard exposing (reservedSteps)
 import Klar.Table.Layout exposing (activeRowHidden, activeRowRequested, fixedWidth, hasFocusableContent, isTreegrid, pinCounts, pinOffsets, scrollVars, tableMinWidth, viewColgroup)
 import Klar.Table.Order as Order
 import Klar.Table.Processing exposing (process)
@@ -34,15 +37,31 @@ import Klar.Table.Window exposing (virtualGeometry)
 
 
 view : (Msg -> msg) -> List (Attribute id row msg) -> State id -> Html msg
-view toMsg attributes (State model) =
+view toMsg attributes (State stored) =
     let
         config =
             configure attributes
 
         allColumns =
             List.map (\(Column col) -> col) config.columns
-                |> Order.arrange model.order
-                |> Order.applyPins model.pins
+                |> Order.arrange stored.order
+                |> Order.applyPins stored.pins
+
+        -- The effective sort: only the sorts on columns that sort. A sort on any other
+        -- column (from `setQuery` or `setSort`) is never drawn, announced or applied:
+        -- everything below reads this `model`; `SortsPruned` cleans the stored state.
+        sortable =
+            List.filter isSortable allColumns |> List.map .id
+
+        pruneSorts =
+            List.any (\( colId, _ ) -> not (List.member colId sortable)) stored.sort
+
+        model =
+            if pruneSorts then
+                { stored | sort = List.filter (\( colId, _ ) -> List.member colId sortable) stored.sort }
+
+            else
+                stored
 
         visible =
             visibleColumns model allColumns
@@ -116,7 +135,7 @@ view toMsg attributes (State model) =
                                 DataRow _ ->
                                     Just (data.keyPosition (data.visualOffset + i))
 
-                                GroupRow _ ->
+                                _ ->
                                     Nothing
                         )
 
@@ -129,8 +148,18 @@ view toMsg attributes (State model) =
         ctx =
             { unpinned | pinOffsets = pinOffsets unpinned }
 
+        appKeys =
+            KeyBindings.usable reservedSteps config.rowKeys
+
+        -- the next message of the table drops a sort that does not apply from the
+        -- stored state, so it leaves `query` too
         unpinned =
-            { toMsg = toMsg
+            { toMsg =
+                if pruneSorts then
+                    SortsPruned sortable >> toMsg
+
+                else
+                    toMsg
             , config = config
             , model = model
             , t = Texts.texts loc
@@ -178,8 +207,10 @@ view toMsg attributes (State model) =
                        else
                         0
                       )
-            , interactiveRows = isJust config.onRowClick || hasSelect || hasExpand || hasMenu || not (Array.isEmpty data.visual)
+            , interactiveRows = isJust config.onRowClick || hasSelect || hasExpand || hasMenu || not (Array.isEmpty data.visual) || not (List.isEmpty appKeys)
             , grouped = not (Array.isEmpty data.visual)
+            , appKeys = appKeys
+            , keyShortcuts = KeyBindings.ariaKeyShortcuts { mac = Settings.platform config.settings == Settings.mac } reservedSteps config.rowKeys
             , activeRow =
                 if model.activeRow < rowCount then
                     model.activeRow
@@ -349,7 +380,15 @@ liveSummary ctx =
                             List.filterMap
                                 (\( colId, direction ) ->
                                     findColumn colId ctx.allColumns
-                                        |> Maybe.map (\col -> ( col.title, direction == Descending ))
+                                        |> Maybe.andThen
+                                            (\col ->
+                                                -- a column that does not sort is never said to
+                                                if isSortable col then
+                                                    Just ( col.title, direction == Descending )
+
+                                                else
+                                                    Nothing
+                                            )
                                 )
                                 ctx.model.sort
                         of

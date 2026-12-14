@@ -33,6 +33,7 @@ onKey :
     -> Attribute record id msg
 searchable : Attribute record id msg
 onLoadMore : msg -> Attribute record id msg
+loadingMore : Bool -> Attribute record id msg
 totalCount : Int -> Attribute record id msg
 onRetry : msg -> Attribute record id msg
 settings : Settings.Settings -> Attribute record id msg
@@ -117,6 +118,7 @@ once all of them are:
 
     WorkQueue.view QueueMsg
         [ WorkQueue.onLoadMore LoadMoreOrders
+        , WorkQueue.loadingMore model.loadingMore
         , WorkQueue.totalCount model.orderCount
         ]
         { label = "Orders to review"
@@ -128,6 +130,19 @@ once all of them are:
         , detail = viewOrder
         }
         model.queue
+
+`loadingMore` says a page is on its way: "Load more" is then busy and ignores
+presses, so a double press never asks for the same page twice. `items` stays as it
+is while the page loads (the records the user works on are not being replaced):
+
+    LoadMoreOrders ->
+        ( { model | loadingMore = True }, fetchOrders (List.length (Remote.withDefault [] model.orders)) )
+
+    GotMoreOrders (Ok page) ->
+        ( { model | loadingMore = False, orders = Remote.map (\loaded -> loaded ++ page) model.orders }, Cmd.none )
+
+    GotMoreOrders (Err _) ->
+        ( { model | loadingMore = False }, Cmd.none )
 
 The status above the list then reads "20 of 20 loaded · 340 in queue". For a queue
 of tens of thousands of rows that people scan rather than work through, use
@@ -298,14 +313,29 @@ onLoadMore : msg -> Attribute record id msg
 ```
 
 Adds a "Load more" button under the list, for a queue that the server sends a
-page at a time. The message asks for the next page; append the answer to `items`.
-The selection stays, and so does the focus on the button. Absent by default.
+page at a time. The message asks for the next page; append the answer to `items`,
+and give `loadingMore` while it is on its way. The selection stays, and so does the
+focus on the button. Absent by default.
 
 Give `totalCount` when the server counts: once every record is loaded the button
 stays where it is as an unavailable "All loaded" (`aria-disabled`), so the
 keyboard focus on it is not lost. Without a count, drop `onLoadMore` when the
 server says there is nothing more; the button then goes away, so move the focus
 yourself (`Klar.focus` on the queue's id, say).
+
+### `loadingMore`
+
+```elm
+loadingMore : Bool -> Attribute record id msg
+```
+
+Whether the page that "Load more" asked for is on its way. Pass a field of your
+model, set when you send the request and cleared when its answer (or its failure)
+comes. While `True` the button is busy (`aria-busy` and `aria-disabled`, a spinner
+over its label) and sends nothing, so a second press cannot load the same page
+twice; it keeps its place and the keyboard focus. `False` by default.
+
+    WorkQueue.loadingMore model.loadingMore
 
 ### `totalCount`
 

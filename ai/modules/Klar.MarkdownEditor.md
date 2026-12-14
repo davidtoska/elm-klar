@@ -19,6 +19,7 @@ init : String -> State
 value : State -> String
 setValue : String -> State -> State
 focus : State -> Cmd Msg
+insert : String -> State -> ( State, Cmd Msg )
 update : Msg -> State -> ( State, Cmd Msg )
 
 -- Label, hint and error
@@ -151,13 +152,43 @@ follow, and both are about the browser, not about this module:
     is given the selection of the last button change once, clamped to the text. The
     property cannot be taken away: Elm would write `null`, which for a selection is 0.
 
-**The text is the user's.** The editor changes it only for a button or a shortcut,
-and never by itself. `maxLength` does not cut anything off: the counter turns red
+**The text is the user's.** The editor changes it only for a button, a shortcut
+or an `insert` of the application, and never by itself. `maxLength` does not cut anything off: the counter turns red
 and shows by how much, an error says that the text is longer than the limit, and the
 browser's `maxlength` is not set, because that would cut off a pasted text without a
 word. Check `String.length (MarkdownEditor.value state)` before you save. Screen
 readers hear the limit when the text comes close to it and when it goes over, once
 each time, not at every key.
+
+**Text chosen at run time.** A tool of the toolbar writes a fixed text. A text the
+application picks while it runs (a reply macro, a link to an article, a mention
+chosen from a list of people) goes in with `insert`, at the caret or in place of the
+selection, undoable with `Ctrl Z`. Let the user choose it in a
+[Klar.Menu](Klar.Menu.md) beside the editor or a [Klar.CommandPalette](Klar.CommandPalette.md),
+and call `insert` in the branch of the message the choice sends:
+
+    -- view, beside the editor
+    Menu.view MacroMenuMsg
+        [ Menu.label "Insert macro"
+        , Menu.items (List.map (\macro -> Menu.item macro.name (PickedMacro macro.text)) model.macros)
+        ]
+        model.macroMenu
+
+    -- update
+    PickedMacro text ->
+        let
+            ( reply, cmd ) =
+                MarkdownEditor.insert text model.reply
+        in
+        ( { model | reply = reply }, Cmd.map ReplyMsg cmd )
+
+The text goes where the caret was when the editor lost the focus to the menu, and
+the focus and the caret come back to the text area after it; that focus wins over
+any other move of the focus in the same update (see `insert`). A palette opened with
+`Ctrl K` cannot be opened from inside the text, where `Ctrl K` is the link: open it
+from a button or another key. A mention is inserted
+as the text you choose (`"@ada "`, `"[Ada Lovelace](/people/12) "`); the editor does
+not watch for an `@` typed in the text.
 
 The accessible name of the text area is its label; the preview is a group named
 "Preview" and takes the Tab key, so that it can be scrolled. All built-in text comes
@@ -240,6 +271,51 @@ Moves the keyboard focus to the text area, for example when a dialog with the
 editor opens. When the editor has tabs and the Preview tab is shown, the Write tab
 is shown first, because a text area that is not shown cannot take the focus. Map the
 command with your message constructor.
+
+### `insert`
+
+```elm
+insert : String -> State -> ( State, Cmd Msg )
+```
+
+Puts a text chosen while the application runs in place of the selection of the
+text area, as pasting it would, with the caret after it and the focus back in the
+text area: a reply macro, a link to an article, a mention picked from a list. When
+nothing is selected the text goes in at the caret; when the text area has never had
+the focus, at the end of the text, where `setValue` and `init` leave the caret.
+
+The selection is the last one the text area reported: it is read at every key, click
+and selection, and when the text area loses the focus, so a menu, a command palette
+or a dialog that takes the focus to pick the text still puts it where the caret was.
+The change is undone with `Ctrl Z` and redone with `Ctrl Y`, like a button of the
+toolbar. Line breaks written as `\r\n` or `\r` become `\n`. An empty text is no
+change at all: no tab, no focus, no command. When the editor has tabs and the
+Preview tab is shown, the Write tab is shown first. The editor does not check
+`disabled` or `readOnly` (they are attributes of the view): do not call it for an
+editor that is either. Map the command with your message constructor.
+
+**The focus.** `insert` takes the focus for the text area a frame later than
+anything else in the same update, so that it comes back to the text also when the
+[Klar.Menu](Klar.Menu.md) that was picked from gives the focus to its own button as it
+closes. It therefore wins over every other move of the focus in that update:
+
+  - Call it only in the branch of a choice the user just made, never for a text that
+    arrives by itself (a reply from the server, a timer): it would take the focus from
+    wherever the user is.
+  - A choice that also opens a dialog or a drawer, or moves the focus with
+    `Klar.focus`, must not open it in the same update: insert the text, and open the
+    dialog from a later message.
+  - With a menu, the text area loses the focus to the menu button for a frame before
+    it gets it back, so `onBlur` and `onFocus` are sent once more.
+
+The update branch of the choice:
+
+    PickedMacro text ->
+        let
+            ( reply, cmd ) =
+                MarkdownEditor.insert text model.reply
+        in
+        ( { model | reply = reply }, Cmd.map ReplyMsg cmd )
 
 ### `update`
 

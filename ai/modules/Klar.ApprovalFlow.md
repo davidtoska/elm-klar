@@ -32,9 +32,11 @@ atLeast : Int -> Quorum
 type Approver approver  -- opaque: no constructors are exposed
 type Decision  -- opaque: no constructors are exposed
 approver : approver -> Decision -> Approver approver
+decidedBy : approver -> Approver approver -> Approver approver
 pending : Decision
 approved : { at : Maybe Time.Posix, comment : Maybe String } -> Decision
 rejected : { at : Maybe Time.Posix, comment : Maybe String } -> Decision
+returned : { at : Maybe Time.Posix, comment : Maybe String } -> Decision
 
 -- Where the flow stands
 type Status  -- opaque: no constructors are exposed
@@ -42,12 +44,14 @@ status : Flow approver -> Status
 isInProgress : Status -> Bool
 isApproved : Status -> Bool
 isRejected : Status -> Bool
+isReturned : Status -> Bool
 type StepStatus  -- opaque: no constructors are exposed
 stepStatuses : Flow approver -> List StepStatus
 stepIsWaiting : StepStatus -> Bool
 stepIsInProgress : StepStatus -> Bool
 stepIsApproved : StepStatus -> Bool
 stepIsRejected : StepStatus -> Bool
+stepIsReturned : StepStatus -> Bool
 stepIsSkipped : StepStatus -> Bool
 currentStep : Flow approver -> Maybe Int
 pendingApprovers : Flow approver -> List approver
@@ -57,6 +61,7 @@ type Attribute approver msg  -- opaque: no constructors are exposed
 viewer : Maybe approver -> Attribute approver msg
 onApprove : msg -> Attribute approver msg
 onReject : msg -> Attribute approver msg
+onReturn : msg -> Attribute approver msg
 deciding : Bool -> Attribute approver msg
 settings : Settings.Settings -> Attribute approver msg
 horizontal : Attribute approver msg
@@ -180,11 +185,17 @@ cannot contradict its own data. The steps are taken in order:
     that is neither met nor failed is in progress and the steps after it wait. The
     first step that failed is rejected and the steps after it are skipped ("Not
     reached"): nobody is asked once the flow is rejected.
+  - A step that is neither met nor failed but where an approver returned the item
+    for changes (`returned`) is returned: one return is enough, whatever the rule,
+    because the item goes back to its author and nobody can decide on it until it
+    is sent again. The steps after it wait. A step that is met or failed is that,
+    whatever else was returned.
   - A decision recorded on a step that waits or is skipped is shown, but it does
     not count: the order of the steps is respected.
-  - The flow is rejected when a step is, approved when every step is (a flow
-    without steps requires nothing and counts as approved) and in progress
-    otherwise. A flow is never "waiting" or "skipped": those are states of a step.
+  - The flow is rejected when a step is, returned for changes when a step is
+    returned, approved when every step is (a flow without steps requires nothing
+    and counts as approved) and in progress otherwise. A flow is never "waiting" or
+    "skipped": those are states of a step.
 
 `status`, `stepStatuses`, `currentStep` and `pendingApprovers` give you the same
 answers the viewer draws, for a list of requests, a badge or a check on the server:
@@ -193,8 +204,30 @@ answers the viewer draws, for a list of requests, a badge or a check on the serv
         shipOrder
 
 Both kinds of status are opaque and asked with `isApproved`, `stepIsSkipped` and
-the like, so that states such as "withdrawn" or "returned for changes" can be added
-without breaking an application.
+the like, so that states such as "withdrawn" can be added without breaking an
+application.
+
+**Returned for changes.** Besides approving and rejecting, an approver can send
+the item back to its author (`returned`, offered to the viewer with `onReturn`).
+The item is not rejected: it waits for the author to change it and send it again.
+The step and the flow say "Returned for changes" with an icon of their own, the
+comment says what to change, nobody is asked to decide (`pendingApprovers` is
+empty) and `isReturned` is true. Your server should refuse decisions on a returned
+item until it is sent again, so the data and the screen agree. When the author
+sends it again, your server starts a new round: give the flow its new decisions
+(usually all `pending` again) and show the earlier rounds, if you keep them, with
+[Klar.Timeline](Klar.Timeline.md).
+
+    ApprovalFlow.approver grace (ApprovalFlow.returned { at = Just time, comment = Just "Attach the receipt." })
+
+**Deputies.** When someone acts on behalf of an approver (a deputy or substitute),
+keep the approver as the seat of the step and name the deputy with `decidedBy`: the
+person reads "Bo Berg for Ada Lund", on the screen and for a screen reader, and the
+step counts the decision as Ada's. While Ada's seat is pending, a `viewer` who is
+her deputy gets the decide buttons, as Ada would.
+
+    ApprovalFlow.approver ada (ApprovalFlow.approved { at = Just time, comment = Nothing })
+        |> ApprovalFlow.decidedBy bo
 
 **What is shown.** The steps form an ordered list, connected by a line. Each step
 shows its title as a heading (`headingLevel`, `h3` by default), its status as an icon
@@ -216,11 +249,13 @@ the time now (`Settings.withNow`), and an unfinished current step past its due t
 and update the time, for example with `Time.every`.
 
 **Deciding.** When `viewer` is one of the approvers who still has to decide on the
-current step, the step shows "Approve" and "Reject" buttons, as far as you gave
-`onApprove` and `onReject`. They only send your message: the dialog that asks for
-the reason of a rejection, the request to the server and the new decision are
-yours. A reject message is the place to open a comment field; when the answer
-comes back, put it in the decision (`rejected { at = ..., comment = ... }`). While the
+current step (or their deputy, see `decidedBy`), the step shows "Approve", "Return
+for changes" and "Reject" buttons, as far as you gave `onApprove`, `onReturn` and
+`onReject`. They only send your message: the dialog that asks for the reason, the
+request to the server and the new decision are yours. The reject message is the place
+to ask why, and the return message the place to ask what should change; when the
+answer comes back, put it in the decision (`rejected { at = ..., comment = ... }`,
+`returned { at = ..., comment = ... }`). While the
 request is on its way say `deciding True`: the buttons show that they are busy, keep the
 focus and cannot send the decision twice (a refresh of the flow does not make them busy).
 When the answer is an error, set `deciding False` and say what went wrong (a toast): the
@@ -399,8 +434,9 @@ One person who has to decide on a step, with the decision so far. Make it with
 type Decision  -- opaque: no constructors are exposed
 ```
 
-What an approver has decided: nothing yet (`pending`), `approved` or
-`rejected`, the last two with an optional time and an optional comment.
+What an approver has decided: nothing yet (`pending`), `approved`, `rejected`
+or `returned` for changes, the last three with an optional time and an optional
+comment.
 
 ### `approver`
 
@@ -421,6 +457,28 @@ open, pass the eligible viewer as that seat (`viewer (Just (RoleSeat "Manager"))
 so the buttons appear for them; once someone has decided, show them as `Person`.
 The library does not know who belongs to the role, so your server stays the
 authority on who may decide.
+
+### `decidedBy`
+
+```elm
+decidedBy : approver -> Approver approver -> Approver approver
+```
+
+The deputy or substitute who acts for the approver: who made the decision, or, on
+a `pending` approver, who may make it. The approver stays the seat of the step (the
+rule counts the decision as theirs, `pendingApprovers` lists the approver, and a person
+listed twice is found by the approver). The viewer shows "Bo Berg for Ada Lund" ("Bo
+Berg på vegne av Ada Lund" in Norwegian) in the visible text and so in what a screen
+reader reads, with the deputy's picture, also while the seat is pending.
+
+While the seat is pending on the step being decided, a `viewer` who is the deputy gets
+the decide buttons, as the approver would; record the answer on the approver with
+`decidedBy` again. "(you)" follows the name of the viewer: "Bo Berg (you) for Ada Lund"
+or "Bo Berg for Ada Lund (you)". A deputy who is the approver changes nothing. The
+default is that the approver acts themselves.
+
+    ApprovalFlow.approver ada (ApprovalFlow.approved { at = Just time, comment = Nothing })
+        |> ApprovalFlow.decidedBy bo
 
 ### `pending`
 
@@ -453,6 +511,21 @@ presses "Reject".
 
     ApprovalFlow.rejected { at = Just time, comment = Just "The amount is wrong." }
 
+### `returned`
+
+```elm
+returned : { at : Maybe Time.Posix, comment : Maybe String } -> Decision
+```
+
+The approver sent the item back to its author for changes, with the time and what
+to change if you have them. This is not a rejection: the step is "Returned for
+changes" (whatever its rule, unless it is already met or failed), the steps after it
+wait, and the flow waits for the author to send the item again (`isReturned`). Like a
+rejection it is worth a comment, which the viewer shows under the name, so ask for one
+when the user presses "Return for changes" (`onReturn`).
+
+    ApprovalFlow.returned { at = Just time, comment = Just "Attach the receipt." }
+
 ## Where the flow stands
 
 ### `Status`
@@ -461,10 +534,11 @@ presses "Reject".
 type Status  -- opaque: no constructors are exposed
 ```
 
-Where the whole flow stands: in progress, approved or rejected. Get it with
-`status` and ask it with `isApproved`, `isRejected` and `isInProgress`. It is opaque,
-so that a state such as "withdrawn" or "returned for changes" can be added later
-without breaking anyone. How it is derived is described in the module documentation.
+Where the whole flow stands: in progress, approved, rejected or returned for
+changes. Get it with `status` and ask it with `isApproved`, `isRejected`,
+`isReturned` and `isInProgress`. It is opaque, so that a state such as "withdrawn"
+can be added later without breaking anyone. How it is derived is described in the
+module documentation.
 
 ### `status`
 
@@ -472,9 +546,9 @@ without breaking anyone. How it is derived is described in the module documentat
 status : Flow approver -> Status
 ```
 
-Where the whole flow stands: rejected when a step was rejected, approved when
-every step is approved (also when there are no steps, which require nothing), in
-progress otherwise.
+Where the whole flow stands: rejected when a step was rejected, returned for
+changes when a step was returned, approved when every step is approved (also when
+there are no steps, which require nothing), in progress otherwise.
 
     ApprovalFlow.isInProgress (ApprovalFlow.status (creditNoteFlow deadline)) --> True
 
@@ -484,7 +558,9 @@ progress otherwise.
 isInProgress : Status -> Bool
 ```
 
-The flow is not finished: a step is being decided.
+The flow is not finished: a step is being decided. A flow that was returned for
+changes is not in progress: nobody can decide until the author sends it again
+(`isReturned`).
 
 ### `isApproved`
 
@@ -502,16 +578,32 @@ isRejected : Status -> Bool
 
 A step was rejected: the item stops here.
 
+### `isReturned`
+
+```elm
+isReturned : Status -> Bool
+```
+
+An approver of the step being decided sent the item back to its author for
+changes (`returned`), and no step was rejected: the item is neither approved nor
+rejected, it waits for the author to change it and send it again.
+
+    if ApprovalFlow.isReturned (ApprovalFlow.status flow) then
+        Button.view [ Button.onClick EditAndResubmit ] "Change and send again"
+
+    else
+        Html.text ""
+
 ### `StepStatus`
 
 ```elm
 type StepStatus  -- opaque: no constructors are exposed
 ```
 
-Where one step stands: waiting, in progress, approved, rejected or skipped
-(shown as "Not reached"). Get the list with `stepStatuses` and ask each with
-`stepIsWaiting`, `stepIsInProgress`, `stepIsApproved`, `stepIsRejected` and
-`stepIsSkipped`. It is opaque for the same reason as `Status`.
+Where one step stands: waiting, in progress, approved, rejected, returned for
+changes or skipped (shown as "Not reached"). Get the list with `stepStatuses` and ask
+each with `stepIsWaiting`, `stepIsInProgress`, `stepIsApproved`, `stepIsRejected`,
+`stepIsReturned` and `stepIsSkipped`. It is opaque for the same reason as `Status`.
 
 ### `stepStatuses`
 
@@ -520,9 +612,10 @@ stepStatuses : Flow approver -> List StepStatus
 ```
 
 Where each step stands, in the order of the steps. The list always has as many
-entries as the flow has steps and has one of three shapes: some approved steps,
+entries as the flow has steps and has one of four shapes: some approved steps,
 then either nothing more, or one step in progress followed by waiting steps, or one
-rejected step followed by skipped steps.
+returned step followed by waiting steps, or one rejected step followed by skipped
+steps.
 
 ### `stepIsWaiting`
 
@@ -556,6 +649,15 @@ stepIsRejected : StepStatus -> Bool
 
 The step can no longer be met: it was rejected.
 
+### `stepIsReturned`
+
+```elm
+stepIsReturned : StepStatus -> Bool
+```
+
+The step was being decided when an approver sent the item back for changes; the
+steps after it wait.
+
 ### `stepIsSkipped`
 
 ```elm
@@ -572,9 +674,10 @@ currentStep : Flow approver -> Maybe Int
 ```
 
 The step the flow stands at, counting from 0 like [Klar.Stepper](Klar.Stepper.md):
-the first step that is not approved, which is the step being decided or the step
-that was rejected. Nothing when every step is approved, and for a flow without
-steps. The viewer marks this step with `aria-current="step"`.
+the first step that is not approved, which is the step being decided, the step that
+was returned for changes or the step that was rejected. Nothing when every step is
+approved, and for a flow without steps. The viewer marks this step with
+`aria-current="step"`.
 
 ### `pendingApprovers`
 
@@ -583,9 +686,10 @@ pendingApprovers : Flow approver -> List approver
 ```
 
 The people who still have to decide for the flow to move on: the approvers of
-the step being decided who have not decided. Empty when the flow is approved or
-rejected. The viewer offers "Approve" and "Reject" to a `viewer` in this list,
-and you can use it to find the requests that wait for a person.
+the step being decided who have not decided. Empty when the flow is approved,
+rejected or returned for changes. The viewer offers its decide buttons to a `viewer`
+in this list (and to the deputy of one, see `decidedBy`), and you can use it to find
+the requests that wait for a person. It lists the approvers, not their deputies.
 
     List.member model.me (ApprovalFlow.pendingApprovers flow)
 
@@ -632,6 +736,20 @@ The message sent by the "Reject" button, shown like "Approve". The viewer asks
 for nothing: if a rejection needs a reason, open your own dialog or field when
 this message arrives and send the decision with its comment afterwards.
 
+### `onReturn`
+
+```elm
+onReturn : msg -> Attribute approver msg
+```
+
+The message sent by the "Return for changes" button, shown like "Approve" between
+"Approve" and "Reject", for an approver who wants the author to change the item rather
+than reject it. Like `onReject` it only sends your message: ask what should be changed,
+send the decision, and give it back as `returned { at = ..., comment = ... }`. Without
+it there is no such button.
+
+    ApprovalFlow.onReturn AskWhatToChange
+
 ### `deciding`
 
 ```elm
@@ -639,9 +757,9 @@ deciding : Bool -> Attribute approver msg
 ```
 
 Whether a decision of the viewer is on its way: set it to `True` when you send the
-request (in the branch of the `onApprove` or `onReject` message, or when the reason of a
-rejection is sent) and back to `False` when the answer comes. While it is `True` the
-"Approve" and "Reject" buttons show a spinner, say `aria-busy`, ignore clicks and keep the
+request (in the branch of the `onApprove`, `onReturn` or `onReject` message, or when the
+comment of a rejection or a return is sent) and back to `False` when the answer comes.
+While it is `True` the decide buttons ("Approve", "Return for changes", "Reject") show a spinner, say `aria-busy`, ignore clicks and keep the
 focus, so a slow request is not sent twice. The default is `False`. Only this makes the
 buttons busy: while `viewRemote` shows a flow that is being refreshed (a poll, a reload)
 the flow is dimmed and `aria-busy`, but the buttons stay as they are.

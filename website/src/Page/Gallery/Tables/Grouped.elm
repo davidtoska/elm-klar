@@ -10,7 +10,9 @@ import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote
 import Klar.Settings as Settings
+import Klar.Shortcut as Shortcut
 import Klar.Table as Table
+import Klar.Text as Text
 import Page.Gallery.DataDisplay.Pretend as Pretend
 import Page.Gallery.Tables.States as States
 import Showcase.Config as Config
@@ -67,6 +69,7 @@ type alias Model =
     { table : Table.State String
     , states : Table.State String
     , demo : States.Demo
+    , lastKey : String
     }
 
 
@@ -75,6 +78,7 @@ init =
     { table = Table.init "grouped-orders"
     , states = Table.init "grouped-states" |> Table.setPageSize 10
     , demo = States.init
+    , lastKey = "Focus a row and press E or Delete."
     }
 
 
@@ -84,6 +88,8 @@ type Msg
     | StateChosen String
     | Retry
     | RetryDone
+    | EditOrder String
+    | DeleteOrder String
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -106,6 +112,12 @@ update msg model =
         RetryDone ->
             ( { model | demo = States.retryDone model.demo }, Cmd.none )
 
+        EditOrder id ->
+            ( { model | lastKey = "E: edit " ++ id }, Cmd.none )
+
+        DeleteOrder id ->
+            ( { model | lastKey = "Delete: delete " ++ id }, Cmd.none )
+
 
 
 -- VIEW
@@ -114,6 +126,24 @@ update msg model =
 orderIds : Ids String
 orderIds =
     Ids.string
+
+
+{-| The order of the statuses in the workflow, not the alphabet.
+-}
+statusRank : Order -> Int
+statusRank row =
+    case row.status of
+        "Open" ->
+            0
+
+        "Packed" ->
+            1
+
+        "Late" ->
+            2
+
+        _ ->
+            3
 
 
 columns : List (Table.Column Order msg)
@@ -130,27 +160,41 @@ view playground locale model =
     Doc.configuredSection playground
         [ "Table" ]
         "Grouped rows"
-        "Table.groupBy puts the rows of a column under a group row each. Here the orders are grouped by status: collapse a group with its button or with ArrowLeft, open it with ArrowRight (on an open group ArrowRight goes to its first row, and ArrowLeft on a row back to its group). The footer sums are added up per group on the group rows. A page holds its rows and the group rows among them, and the group row is repeated at the top of a page that starts inside a group."
+        "Table.groupBy puts the rows of a column under a group row each. Here the orders are grouped by status, in the order of the workflow (Table.groupOrder): collapse a group with its button or with ArrowLeft, open it with ArrowRight (on an open group ArrowRight goes to its first row, and ArrowLeft on a row back to its group). With Table.groupSubtotals each open group ends with a subtotal row of the footer sums; a collapsed group shows them on its group row. A page holds its rows and the group rows among them, and the group row is repeated at the top of a page that starts inside a group. Table.onKey gives the focused row keys of the application: E and Delete here."
         [ Doc.configuredExample playground
             [ "Table" ]
             { title = "Orders by status"
-            , description = Just "60 orders, in the default page size. The group rows count in the page and in the range text."
+            , description = Just "60 orders, in the default page size. A page and the range text count the order rows; the group and subtotal rows come between them."
             , code = Just groupedCode
             }
-            (Table.view TableMsg
-                (Options.klarTable playground
-                    (List.concat
-                        [ Config.keep playground "Table" "columns" (Table.columns columns)
-                        , [ Table.remote (Remote.Loaded orders) ]
-                        , Config.keep playground "Table" "rowId" (Table.rowId orderIds .id)
-                        , Config.keep playground "Table" "groupBy" (Table.groupBy (Table.columnId "status"))
-                        , Config.keep playground "Table" "selectable" Table.selectable
-                        , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Orders, grouped by status")
-                        , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale Settings.default))
-                        ]
+            (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
+                [ Table.view TableMsg
+                    (Options.klarTable playground
+                        (List.concat
+                            [ Config.keep playground "Table" "columns" (Table.columns columns)
+                            , [ Table.remote (Remote.Loaded orders) ]
+                            , Config.keep playground "Table" "rowId" (Table.rowId orderIds .id)
+                            , Config.keep playground "Table" "groupBy" (Table.groupBy (Table.columnId "status"))
+                            , Config.keep playground "Table" "groupOrder" (Table.groupOrder statusRank)
+                            , Config.keep playground "Table" "groupSubtotals" Table.groupSubtotals
+                            , Config.keep playground
+                                "Table"
+                                "onKey"
+                                (Table.onKey
+                                    [ { keys = Shortcut.char 'e', label = "Edit", onPress = \row -> EditOrder row.id }
+                                    , { keys = Shortcut.delete, label = "Delete", onPress = \row -> DeleteOrder row.id }
+                                    , { keys = Shortcut.backspace, label = "Delete", onPress = \row -> DeleteOrder row.id }
+                                    ]
+                                )
+                            , Config.keep playground "Table" "selectable" Table.selectable
+                            , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Orders, grouped by status")
+                            , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale Settings.default))
+                            ]
+                        )
                     )
-                )
-                model.table
+                    model.table
+                , Text.secondary model.lastKey
+                ]
             )
         , Doc.configuredExample playground
             [ "Table" ]
@@ -199,6 +243,13 @@ groupedCode =
     , Table.remote model.orders
     , Table.rowId Ids.string .id
     , Table.groupBy (Table.columnId "status")
+    , Table.groupOrder statusRank -- Open, Packed, Late, Shipped
+    , Table.groupSubtotals -- the footer sums of each group, at its end
+    , Table.onKey
+        [ { keys = Shortcut.char 'e', label = "Edit", onPress = \\order -> EditOrder order.id }
+        , { keys = Shortcut.delete, label = "Delete", onPress = \\order -> DeleteOrder order.id }
+        , { keys = Shortcut.backspace, label = "Delete", onPress = \\order -> DeleteOrder order.id } -- a Mac's delete key
+        ]
     , Table.selectable
     ]
     model.table"""

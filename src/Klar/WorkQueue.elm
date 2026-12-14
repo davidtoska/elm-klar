@@ -1,7 +1,7 @@
 module Klar.WorkQueue exposing
     ( view
     , State, init, Msg, update, selected, setSelected, query
-    , Attribute, meta, onKey, searchable, onLoadMore, totalCount, onRetry, settings
+    , Attribute, meta, onKey, searchable, onLoadMore, loadingMore, totalCount, onRetry, settings
     )
 
 {-| A keyboard-driven work list beside a detail pane, for processing one record
@@ -81,6 +81,7 @@ once all of them are:
 
     WorkQueue.view QueueMsg
         [ WorkQueue.onLoadMore LoadMoreOrders
+        , WorkQueue.loadingMore model.loadingMore
         , WorkQueue.totalCount model.orderCount
         ]
         { label = "Orders to review"
@@ -92,6 +93,19 @@ once all of them are:
         , detail = viewOrder
         }
         model.queue
+
+`loadingMore` says a page is on its way: "Load more" is then busy and ignores
+presses, so a double press never asks for the same page twice. `items` stays as it
+is while the page loads (the records the user works on are not being replaced):
+
+    LoadMoreOrders ->
+        ( { model | loadingMore = True }, fetchOrders (List.length (Remote.withDefault [] model.orders)) )
+
+    GotMoreOrders (Ok page) ->
+        ( { model | loadingMore = False, orders = Remote.map (\loaded -> loaded ++ page) model.orders }, Cmd.none )
+
+    GotMoreOrders (Err _) ->
+        ( { model | loadingMore = False }, Cmd.none )
 
 The status above the list then reads "20 of 20 loaded · 340 in queue". For a queue
 of tens of thousands of rows that people scan rather than work through, use
@@ -107,7 +121,7 @@ of tens of thousands of rows that people scan rather than work through, use
 
 # Attributes
 
-@docs Attribute, meta, onKey, searchable, onLoadMore, totalCount, onRetry, settings
+@docs Attribute, meta, onKey, searchable, onLoadMore, loadingMore, totalCount, onRetry, settings
 
 -}
 
@@ -124,11 +138,10 @@ import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Internal.Collection as Collection
 import Klar.Internal.Event as Event
-import Klar.Internal.Keys as Notation
+import Klar.Internal.KeyBindings as KeyBindings
 import Klar.Kbd as Kbd
-import Klar.Kbd.Aria as Aria
 import Klar.Locale as Locale exposing (Locale)
-import Klar.Remote exposing (Remote)
+import Klar.Remote as Remote exposing (Remote)
 import Klar.Search as Search
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
@@ -205,6 +218,7 @@ type Attribute record id msg
 type alias Config record id msg =
     { searchable : Bool
     , onLoadMore : Maybe msg
+    , loadingMore : Bool
     , total : Maybe Int
     , onRetry : Maybe msg
     , locale : Locale
@@ -285,8 +299,9 @@ searchable =
 
 
 {-| Adds a "Load more" button under the list, for a queue that the server sends a
-page at a time. The message asks for the next page; append the answer to `items`.
-The selection stays, and so does the focus on the button. Absent by default.
+page at a time. The message asks for the next page; append the answer to `items`,
+and give `loadingMore` while it is on its way. The selection stays, and so does the
+focus on the button. Absent by default.
 
 Give `totalCount` when the server counts: once every record is loaded the button
 stays where it is as an unavailable "All loaded" (`aria-disabled`), so the
@@ -298,6 +313,20 @@ yourself (`Klar.focus` on the queue's id, say).
 onLoadMore : msg -> Attribute record id msg
 onLoadMore msg =
     Attribute (\c -> { c | onLoadMore = Just msg })
+
+
+{-| Whether the page that "Load more" asked for is on its way. Pass a field of your
+model, set when you send the request and cleared when its answer (or its failure)
+comes. While `True` the button is busy (`aria-busy` and `aria-disabled`, a spinner
+over its label) and sends nothing, so a second press cannot load the same page
+twice; it keeps its place and the keyboard focus. `False` by default.
+
+    WorkQueue.loadingMore model.loadingMore
+
+-}
+loadingMore : Bool -> Attribute record id msg
+loadingMore value =
+    Attribute (\c -> { c | loadingMore = value })
 
 
 {-| How many records the whole queue holds on the server, when the server counts
@@ -338,79 +367,13 @@ reservedSteps =
     [ "up", "down", "j", "k", "home", "end", "tab", "shift+tab", "space", "esc" ]
 
 
-{-| The bindings of `onKey` that can fire, each with its one step: no sequences, no
-reserved keys, and the first of two bindings for the same keys.
--}
-usableKeys : List { keys : Shortcut.Keys, label : String, onPress : id -> msg } -> List { step : String, binding : { keys : Shortcut.Keys, label : String, onPress : id -> msg } }
-usableKeys bindings =
-    List.foldl
-        (\binding acc ->
-            case Notation.steps ((\(Notation.Keys notation) -> notation) binding.keys) of
-                [ step ] ->
-                    if step == "" || List.member step reservedSteps || List.any (\taken -> taken.step == step) acc then
-                        acc
-
-                    else
-                        acc ++ [ { step = step, binding = binding } ]
-
-                _ ->
-                    acc
-        )
-        []
-        bindings
-
-
-{-| A `keydown` matched against steps like `Klar.Shortcut` matches it; a key of an
-input method composition matches nothing.
+{-| A `keydown` matched against steps like `Klar.Shortcut` matches it
+(`Klar.Internal.KeyBindings`); a key of an input method composition matches nothing.
 -}
 onSteps : List ( String, msg ) -> Html.Attribute msg
 onSteps bindings =
     Event.preventDefaultOn "keydown"
-        (Internal.composing
-            |> Decode.andThen
-                (\isComposing ->
-                    if isComposing then
-                        Decode.fail "a key of an input method composition"
-
-                    else
-                        press
-                )
-            |> Decode.andThen
-                (\info ->
-                    case firstBinding (Notation.pressed info) bindings of
-                        Just msg ->
-                            Decode.succeed ( msg, True )
-
-                        Nothing ->
-                            Decode.fail "unhandled key"
-                )
-        )
-
-
-press : Decoder { key : String, code : String, ctrl : Bool, meta : Bool, alt : Bool, shift : Bool, mac : Bool }
-press =
-    Decode.map7 (\key code ctrl metaKey alt shift mac -> { key = key, code = code, ctrl = ctrl, meta = metaKey, alt = alt, shift = shift, mac = mac })
-        (Decode.field "key" Decode.string)
-        (Decode.oneOf [ Decode.field "code" Decode.string, Decode.succeed "" ])
-        (Decode.field "ctrlKey" Decode.bool)
-        (Decode.field "metaKey" Decode.bool)
-        (Decode.field "altKey" Decode.bool)
-        (Decode.field "shiftKey" Decode.bool)
-        Notation.onMac
-
-
-firstBinding : List String -> List ( String, msg ) -> Maybe msg
-firstBinding steps bindings =
-    case bindings of
-        [] ->
-            Nothing
-
-        ( step, msg ) :: rest ->
-            if List.member step steps then
-                Just msg
-
-            else
-                firstBinding steps rest
+        (KeyBindings.match bindings |> Decode.map (\msg -> ( msg, True )))
 
 
 {-| Draws a named queue of uniquely identified records and the selected record's
@@ -426,16 +389,14 @@ view toMsg attributes data (State state) =
     let
         c =
             List.foldl (\(Attribute change) acc -> change acc)
-                { searchable = False, onLoadMore = Nothing, total = Nothing, onRetry = Nothing, locale = Locale.default, settings = Settings.default, meta = Nothing, keys = [] }
+                { searchable = False, onLoadMore = Nothing, loadingMore = False, total = Nothing, onRetry = Nothing, locale = Locale.default, settings = Settings.default, meta = Nothing, keys = [] }
                 attributes
 
         appKeys =
-            usableKeys c.keys
+            KeyBindings.usable reservedSteps c.keys
 
         keyShortcuts =
-            appKeys
-                |> List.filterMap (\{ binding } -> Aria.keyShortcuts { mac = Settings.platform c.settings == Settings.mac } binding.keys)
-                |> String.join " "
+            KeyBindings.ariaKeyShortcuts { mac = Settings.platform c.settings == Settings.mac } reservedSteps c.keys
 
         pick en nb =
             Locale.pick c.locale { en = en, nb = nb }
@@ -473,7 +434,8 @@ view toMsg attributes data (State state) =
                             Button.view [ Button.small, Button.ariaDisabled True ] (pick "All loaded" "Alt er lastet inn")
 
                           else
-                            Button.view [ Button.small, Button.ariaDisabled False, Button.onClick msg ] (pick "Load more" "Last flere")
+                            -- a page on its way: busy, so a second press cannot ask for it again
+                            Button.view [ Button.small, Button.ariaDisabled False, Button.loading c.loadingMore, Button.onClick msg ] (pick "Load more" "Last flere")
                         ]
 
                 Nothing ->
@@ -665,7 +627,15 @@ view toMsg attributes data (State state) =
                 ]
     in
     Html.section [ Attr.id state.id, Attr.tabindex -1, Attr.attribute "aria-label" data.label, Internal.cls [ "klar-work-queue" ] ]
-        (Collection.view { locale = c.locale, settings = c.settings, onRetry = c.onRetry, onLoadMore = loadMore 0 } (pick "Queue is empty" "Køen er tom") data.items render)
+        (Collection.view { locale = c.locale, settings = c.settings, onRetry = c.onRetry, onLoadMore = Nothing } (pick "Queue is empty" "Køen er tom") data.items render
+            -- an empty first page draws the queue's own Load more, busy while `loadingMore`, as under a list
+            ++ [ if Remote.toMaybe data.items == Just [] && loadMore 0 /= Nothing then
+                    moreButton 0
+
+                 else
+                    Html.text ""
+               ]
+        )
 
 
 viewFact : { text : String, tone : Maybe Tone } -> Html msg

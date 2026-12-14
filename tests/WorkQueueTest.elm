@@ -337,6 +337,37 @@ suite =
                         |> Event.simulate Event.click
                         |> Event.toResult
                         |> Expect.equal (Ok LoadMore)
+            , test "while a page is on its way (loadingMore) Load more is busy and ignores a second press" <|
+                \_ ->
+                    queue [ Queue.onLoadMore LoadMore, Queue.loadingMore True, Queue.totalCount 40 ] selectedFirst
+                        |> Query.fromHtml
+                        |> Query.find [ S.class "klar-workbench__more" ]
+                        |> Query.find [ S.tag "button" ]
+                        |> Expect.all
+                            [ Query.has [ S.text "Load more", aria "aria-busy" "true", aria "aria-disabled" "true" ]
+                            , Query.hasNot [ S.attribute (Html.Attributes.disabled True) ]
+                            , Event.simulate Event.click >> Event.toResult >> Expect.err
+                            ]
+            , test "without loadingMore Load more is pressable, the same button" <|
+                \_ ->
+                    queue [ Queue.onLoadMore LoadMore, Queue.loadingMore False, Queue.totalCount 40 ] selectedFirst
+                        |> Query.fromHtml
+                        |> Query.find [ S.class "klar-workbench__more" ]
+                        |> Query.find [ S.tag "button" ]
+                        |> Expect.all
+                            [ Query.hasNot [ aria "aria-busy" "true" ]
+                            , Query.hasNot [ aria "aria-disabled" "true" ]
+                            , Event.simulate Event.click >> Event.toResult >> Expect.equal (Ok LoadMore)
+                            ]
+            , test "the Load more of an empty first page is busy too while loadingMore" <|
+                \_ ->
+                    queueOf [] [ Queue.onLoadMore LoadMore, Queue.loadingMore True, Queue.totalCount 5 ] (Queue.init "q")
+                        |> Query.fromHtml
+                        |> Query.find [ S.tag "button", S.containing [ S.text "Load more" ] ]
+                        |> Expect.all
+                            [ Query.has [ aria "aria-busy" "true", aria "aria-disabled" "true" ]
+                            , Event.simulate Event.click >> Event.toResult >> Expect.err
+                            ]
             , test "once the total is loaded the button stays, unavailable, so focus on it survives" <|
                 \_ ->
                     queue [ Queue.onLoadMore LoadMore, Queue.totalCount 2 ] selectedFirst
