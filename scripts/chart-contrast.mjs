@@ -7,8 +7,9 @@
 // color-mix the CSS says (srgb or oklab) and prints the WCAG ratio of the text on
 // each step. Text needs 4.5:1; the cell against the surface is shown too (3:1 for a
 // non-text boundary), but the number in the cell carries the value, so it only warns.
+// It also checks the colored series (slots 1-5) against the surface: 3:1.
 //
-//   node scripts/chart-contrast.mjs          (exit code 1 when a text pair is under 4.5)
+//   node scripts/chart-contrast.mjs          (exit code 1 when a pair is under its minimum)
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -79,6 +80,11 @@ function resolve(tokens, value, depth = 0) {
     if (!(ref[1] in tokens)) return null; // undefined token
     return resolve(tokens, tokens[ref[1]], depth + 1);
   }
+  const cm = v.match(/^color-mix\(in (\w+),\s*(var\(--[\w-]+\))\s+([\d.]+)%,\s*(var\(--[\w-]+\))\)$/);
+  if (cm) {
+    const a = resolve(tokens, cm[2], depth + 1), b = resolve(tokens, cm[4], depth + 1);
+    return a && b ? mix(cm[1], a, +cm[3], b) : null;
+  }
   return parseColor(v);
 }
 
@@ -140,6 +146,18 @@ const textPairs = [ // other text of the new charts: [what, foreground token, ba
   ['secondary text', 'var(--klar-text-secondary)', 'var(--klar-surface)'],
 ];
 
+// The series colors (--_c of .klar-chart-s0 ... s7), in the order the stylesheet puts the
+// modules together, so that a later rule wins. Slots 1-5 are the colored series and need
+// 3:1 against the surface (WCAG 1.4.11: a point, a line or a swatch is a graphical object);
+// slots 6-8 are the neutral "rest" colors and are only shown.
+const seriesRules = {};
+for (const file of ['Display', 'ChartMore', 'ChartScatter']) {
+  const src = read(`src/Klar/Internal/Css/${file}.elm`);
+  for (const m of src.matchAll(/\.klar-chart-s(\d)\b[^{]*\{\s*--_c:\s*([^;]+);/g)) seriesRules[+m[1]] = m[2].trim();
+}
+if (Object.keys(seriesRules).length !== 8) { console.error('expected 8 series colors (.klar-chart-s0 ... s7), found ' + Object.keys(seriesRules).length); process.exit(2); }
+const checkedSlots = 5;
+
 const themes = [{ key: 'klar', dark: false, css: {} }, ...(await paletteCss()).filter((t) => !(t.key === 'klar' && !t.dark))];
 const f = (n) => n.toFixed(2).padStart(5);
 let failures = 0;
@@ -161,7 +179,12 @@ for (const t of themes) {
     if (r < 4.5) failures++;
     return { what, r };
   });
-  rows.push({ label, cells, others });
+  const slots = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+    const r = ratio(resolve(tokens, seriesRules[i]), surface);
+    if (i < checkedSlots && r < 3) failures++;
+    return r;
+  });
+  rows.push({ label, cells, others, slots });
 }
 
 console.log('Heat map text on the cell (needs 4.5), by step; the token the text uses in brackets');
@@ -173,5 +196,8 @@ console.log('\nText token per step (first theme, light): ' + rows[0].cells.map((
 console.log('\nOther text (needs 4.5)');
 console.log(' '.repeat(14) + textPairs.map(([w]) => w.slice(0, 14).padStart(15)).join(''));
 for (const r of rows) console.log(r.label + r.others.map((o) => ` ${f(o.r)}${o.r < 4.5 ? '!' : ' '}`.padStart(15)).join(''));
-console.log(failures === 0 ? '\nOK: every text pair reaches 4.5:1.' : `\n${failures} text pair(s) under 4.5:1 (marked !).`);
+console.log(`\nSeries color against the surface (slots 1-${checkedSlots} need 3:1; the rest colors are shown only)`);
+console.log(' '.repeat(14) + [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ` slot ${n}`.padStart(8)).join(''));
+for (const r of rows) console.log(r.label + r.slots.map((s, i) => ` ${f(s)}${i < checkedSlots && s < 3 ? '!' : ' '}`.padStart(8)).join(''));
+console.log(failures === 0 ? '\nOK: every text pair reaches 4.5:1 and every colored series 3:1.' : `\n${failures} pair(s) under their minimum (marked !).`);
 process.exit(failures === 0 ? 0 : 1);

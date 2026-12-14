@@ -9,6 +9,7 @@ import Expect
 import Klar.Chart as Chart
 import Klar.Chart.Colors as Colors
 import Klar.Theme exposing (Tone(..))
+import Support.Css as Css
 import Test exposing (Test, describe, test)
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector
@@ -165,6 +166,52 @@ suite =
                         |> Query.fromHtml
                         |> Query.findAll [ Selector.tag "button", Selector.classes [ "klar-chart__dot--button", shape "square" ] ]
                         |> Query.count (Expect.equal 1)
+            ]
+        , describe "every slot"
+            [ test "the eight palette slots give eight different shapes on the points of a line" <|
+                \_ ->
+                    Chart.line [ Chart.categories months ]
+                        (List.map (\s -> Chart.series ("Series " ++ String.fromInt s) [ 1, 2, 3, 4 ] |> Chart.withSlot s) (List.range 1 8))
+                        |> Query.fromHtml
+                        |> Expect.all
+                            (List.map2
+                                (\i name -> countOf [ "klar-chart__point", "klar-chart-s" ++ String.fromInt i, shape name ] 4)
+                                (List.range 0 7)
+                                [ "circle", "square", "triangle", "diamond", "triangle-down", "plus", "cross", "star" ]
+                            )
+            , test "nine series without slots: the ninth is a circle again, and every legend swatch has a shape" <|
+                \_ ->
+                    Chart.line [ Chart.categories months ]
+                        (List.map (\s -> Chart.series ("Series " ++ String.fromInt s) [ 1, 2, 3, 4 ]) (List.range 1 9))
+                        |> Query.fromHtml
+                        |> legend
+                        |> Expect.all
+                            [ countOf [ "klar-chart__swatch--line", shape "circle" ] 2
+                            , Query.findAll [ Selector.class "klar-chart__swatch--line" ] >> Query.count (Expect.equal 9)
+                            ]
+            , test "a combo line pinned to slot 7 is a cross on its points and in the legend" <|
+                \_ ->
+                    Chart.combo [ Chart.categories months ]
+                        [ Chart.series "Revenue" [ 120, 140, 90, 160 ] |> Chart.asBars
+                        , Chart.series "Margin" [ 12, 15, 11, 18 ] |> Chart.withSlot 7
+                        ]
+                        |> Query.fromHtml
+                        |> Expect.all
+                            [ countOf [ "klar-chart__point", "klar-chart-s6", shape "cross" ] 4
+                            , legend >> countOf [ "klar-chart__swatch--line", "klar-chart-s6", shape "cross" ] 1
+                            ]
+            ]
+        , describe "slot 4 color"
+            [ test "the amber series is drawn darkened with the text color, not with the bare token (3:1 on the surface)" <|
+                \_ ->
+                    Css.rules
+                        |> String.contains ".klar-chart-s3{--_c: color-mix(in oklab,var(--klar-chart-4) 86%,var(--klar-text))"
+                        |> Expect.equal True
+            , test "no other rule sets the color of slot 4 back to the bare token" <|
+                \_ ->
+                    Css.rules
+                        |> String.contains "--_c: var(--klar-chart-4)"
+                        |> Expect.equal False
             ]
         , describe "other charts"
             [ test "a combo line has shaped points and a shaped swatch; its bars do not" <|

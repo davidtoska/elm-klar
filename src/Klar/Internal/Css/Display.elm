@@ -22,7 +22,8 @@ css =
    Slots 1-5 are in the lightness band with real chroma, and the adjacent pairs
    clear the normal-vision floor (dE >= 15) and the color-blind floor (dE >= 8);
    checked with the dataviz palette validator. Slot 4 (amber) is below 3:1
-   against white: color is never the only cue, since every slot also has its own
+   against white as a token, so its series draws it darkened (.klar-chart-s3
+   below). Color is never the only cue, since every slot also has its own
    marker shape on line and scatter points and in the legend (.klar-chart__shape--*),
    and every chart has a legend with names, tooltips and a data table for screen
    readers. Slots 6-8 are the neutral
@@ -373,7 +374,13 @@ css =
 .klar-chart-s0, .klar-chart-t-primary, .klar-chart-t-info { --_c: var(--klar-chart-1); --_t: var(--klar-blue-100); }
 .klar-chart-s1 { --_c: var(--klar-chart-2); --_t: var(--klar-green-100); }
 .klar-chart-s2 { --_c: var(--klar-chart-3); --_t: var(--klar-blue-100); }
-.klar-chart-s3 { --_c: var(--klar-chart-4); --_t: var(--klar-amber-100); }
+/* Slot 4: the amber of --klar-chart-4 is 2.8:1 on a light surface, under the 3:1 a
+   point, a line or a swatch needs (WCAG 1.4.11). The series draws it mixed with the
+   text color: darker in a light mode, lighter in a dark one, so it moves away from the
+   surface in both and stays amber (3.5:1 or more in every theme and mode). The token
+   itself is left as it is (a time grid category). scripts/chart-contrast.mjs checks
+   slots 1-5 at 3:1. */
+.klar-chart-s3 { --_c: color-mix(in oklab, var(--klar-chart-4) 86%, var(--klar-text)); --_t: var(--klar-amber-100); }
 .klar-chart-s4 { --_c: var(--klar-chart-5); --_t: var(--klar-red-100); }
 .klar-chart-s5 { --_c: var(--klar-chart-6); --_t: var(--klar-gray-150); }
 .klar-chart-s6 { --_c: var(--klar-chart-7); --_t: var(--klar-blue-100); }
