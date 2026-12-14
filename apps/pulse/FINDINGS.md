@@ -89,3 +89,11 @@ open until S8 (metrics chart) and S10 (log explorer) meet them again. Entry 5 is
 3. The small seed has 15 services, so C4's "page 2" cannot be shown on /services; it is checked when a list with more than 25 rows exists (deploys, S10 logs).
 4. The shell has no user menu with "Switch demo user" yet (COMMON 1.5): Sign out and in is the way to change person; C8 does that.
 5. KLAR GAP candidates: the CSV link is a plain `a[download]` (Link.external takes absolute addresses only; not verified).
+
+## Slice S4 repair and S5 start (run B12)
+
+1. The browser file opened addresses with `page.navigate`, which waits for the exact href; Pulse rewrites `/services` (its list query) and a service (its tab), so C3, C4, C15 and the palette timed out. The file now loads an address and waits for the new document (`open`, the Console pattern); no app change was needed.
+2. The filter bar's editor controls are `<bar>-draft-n<node>-field`, `-op` and `-v0` (the value of a choice field); C4 finds them by those suffixes inside the editor dialog. The ids are not in `ai/modules/Klar.FilterBar.md`: a test that drives the bar has to guess them (KLAR GAP candidate: document the control ids, or give them accessible names a test can find).
+3. `Api.Failure` carries `current` (the record sent with a 409 `conflict`), so the service form can open `Klar.ConflictResolver` with base (as loaded), yours (the form) and theirs (`current`). Lists and tags are compared as comma-joined text, since the resolver takes `Maybe String` per field.
+4. KLAR GAP: `Klar.Select` has no way to read the id of an `Option` (no `optionValue`), so filtering a list of options (a service may not depend on itself) keeps the raw pairs and builds options last.
+5. `/services/new` and `/services/:key/edit` are routes now (`Route.ServiceNew`, `Route.ServiceEdit`), no longer Planned. Main.elm is at 599 lines: the next page must first move code out of Main (for example the page dispatch into a `Pages` module).

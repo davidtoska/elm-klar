@@ -11,6 +11,7 @@ import Copy
 import Copy.Catalogue as Copy
 import Html exposing (Html)
 import Klar.Badge as Badge
+import Klar.Button as Button
 import Klar.Card as Card
 import Klar.DescriptionList as DescriptionList
 import Klar.Ids as Ids
@@ -206,6 +207,7 @@ view ctx model =
                         Just d ->
                             [ PageHeader.subtitle d.row.key
                             , PageHeader.badges [ Ui.statusBadge ctx.settings d.row.status, Ui.tierBadge ctx.settings d.row.tier ]
+                            , PageHeader.actions (editAction ctx d)
                             ]
 
                         Nothing ->
@@ -220,6 +222,37 @@ view ctx model =
             )
     , overlays = []
     }
+
+
+{-| Edit, for a person with `service.edit`: open to an administrator and to a member of the owning team;
+anyone else sees it disabled with the team that owns the service (the server answers 403 `notYourTeam`).
+-}
+editAction : Context -> ServiceDetail -> List (Html Msg)
+editAction ctx d =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        owns =
+            ctx.user.role == "admin" || List.any (\t -> t.key == d.row.team.key) ctx.user.teams
+
+        edit =
+            Button.view
+                [ Button.id "edit-service"
+                , Button.href (Link.internal (Route.href (Route.ServiceEdit d.row.key)))
+                , Button.disabled (not owns)
+                , Button.settings ctx.settings
+                ]
+                (Copy.editService l)
+    in
+    if not (ctx.can "service.edit") then
+        []
+
+    else if owns then
+        [ edit ]
+
+    else
+        [ Html.span [] [ Text.text (Copy.ownedBy l d.row.team.name) ], edit ]
 
 
 facts : Context -> ServiceDetail -> Html Msg

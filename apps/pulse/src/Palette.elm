@@ -32,7 +32,6 @@ init =
 open : Model -> ( Model, Cmd Msg )
 open model =
     let
-        -- klar-lint: verified the palette opens from the shell's search field and a shortcut; "" returns focus to the element that had it (Klar.CommandPalette docs)
         ( state, cmd ) =
             CommandPalette.open "" model.state
     in

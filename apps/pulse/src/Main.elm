@@ -24,6 +24,7 @@ import Klar.Toast as Toast
 import Page.NoAccess as NoAccess
 import Page.NotFound as NotFound
 import Page.Service as Service
+import Page.ServiceForm as ServiceForm
 import Page.Services as Services
 import Page.Settings as SettingsPage
 import Page.SignIn as SignIn
@@ -53,6 +54,7 @@ type Page
     = NoPage
     | ServicesPage Services.Model
     | ServicePage Service.Model
+    | FormPage ServiceForm.Model
 
 
 type alias Model =
@@ -79,6 +81,7 @@ type Msg
     | SignInMsg SignIn.Msg
     | ServicesMsg Services.Msg
     | ServiceMsg Service.Msg
+    | FormMsg ServiceForm.Msg
     | SettingsMsg SettingsPage.Msg
     | SavedPreferences (Result Failure ())
     | RequestSignOut
@@ -224,6 +227,14 @@ update msg model =
                 _ ->
                     ( model, Cmd.none )
 
+        FormMsg inner ->
+            case ( model.page, model.auth ) of
+                ( FormPage page, SignedIn session ) ->
+                    ServiceForm.update (context session model) inner page |> pageStep FormPage FormMsg model
+
+                _ ->
+                    ( model, Cmd.none )
+
         SettingsMsg inner ->
             remember { model | settings = SettingsPage.update inner model.settings }
 
@@ -256,18 +267,10 @@ update msg model =
                 |> (\( palette, cmd, outs ) -> List.foldl carryOut ( { model | palette = palette }, Cmd.map PaletteMsg cmd ) outs)
 
         OpenHelp ->
-            let
-                ( help, cmd ) =
-                    ShortcutHelp.open "" model.help
-            in
-            ( { model | help = help }, Cmd.map HelpMsg cmd )
+            ShortcutHelp.open "" model.help |> Tuple.mapBoth (\help -> { model | help = help }) (Cmd.map HelpMsg)
 
         HelpMsg inner ->
-            let
-                ( help, cmd ) =
-                    ShortcutHelp.update inner model.help
-            in
-            ( { model | help = help }, Cmd.map HelpMsg cmd )
+            ShortcutHelp.update inner model.help |> Tuple.mapBoth (\help -> { model | help = help }) (Cmd.map HelpMsg)
 
         ShortcutMsg inner ->
             let
@@ -282,11 +285,7 @@ update msg model =
                     ( { model | shortcuts = state }, Cmd.none )
 
         ToastMsg inner ->
-            let
-                ( toasts, cmd ) =
-                    Toast.update inner model.toasts
-            in
-            ( { model | toasts = toasts }, Cmd.map ToastMsg cmd )
+            Toast.update inner model.toasts |> Tuple.mapBoth (\toasts -> { model | toasts = toasts }) (Cmd.map ToastMsg)
 
         GoTo route ->
             ( model, Nav.pushUrl model.key (Route.href route) )
@@ -443,6 +442,12 @@ openRoute model =
                     Route.Service key ->
                         Service.init ctx key query |> pageStep ServicePage ServiceMsg here
 
+                    Route.ServiceNew ->
+                        ServiceForm.init ctx Nothing |> pageStep FormPage FormMsg here
+
+                    Route.ServiceEdit key ->
+                        ServiceForm.init ctx (Just key) |> pageStep FormPage FormMsg here
+
                     _ ->
                         ( here, Cmd.none )
 
@@ -557,12 +562,11 @@ pageParts model ctx =
         ( _, ServicePage page, _ ) ->
             mapParts ServiceMsg (Service.view ctx page)
 
+        ( _, FormPage page, _ ) ->
+            mapParts FormMsg (ServiceForm.view ctx page)
+
         ( _, _, Route.Settings ) ->
-            let
-                shown =
-                    SettingsPage.view model.settings
-            in
-            plain { header = Html.map SettingsMsg shown.header, body = Html.map SettingsMsg shown.body }
+            plain { header = Html.map SettingsMsg (SettingsPage.view model.settings).header, body = Html.map SettingsMsg (SettingsPage.view model.settings).body }
 
         ( _, _, Route.NotFound ) ->
             plain (NotFound.view model.settings)

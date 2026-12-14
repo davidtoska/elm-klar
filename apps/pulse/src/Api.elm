@@ -38,9 +38,10 @@ import Url.Builder
 
 
 {-| Status 0 is no network, -1 a timeout, 200 with code `decode` an answer the decoder refused.
+`current` is the record as the server has it, sent with a 409 `conflict` (COMMON 1.10).
 -}
 type alias Failure =
-    { status : Int, code : String, message : String, fields : Dict String String }
+    { status : Int, code : String, message : String, fields : Dict String String, current : Maybe D.Value }
 
 
 type alias UserTeam =
@@ -183,28 +184,29 @@ expect decoder toMsg =
                          else
                             body
                         )
-                        |> Result.mapError (\error -> Failure 200 "decode" (D.errorToString error) Dict.empty)
+                        |> Result.mapError (\error -> Failure 200 "decode" (D.errorToString error) Dict.empty Nothing)
 
                 Http.BadStatus_ meta body ->
-                    Err (D.decodeString (failureDecoder meta.statusCode) body |> Result.withDefault (Failure meta.statusCode "" "" Dict.empty))
+                    Err (D.decodeString (failureDecoder meta.statusCode) body |> Result.withDefault (Failure meta.statusCode "" "" Dict.empty Nothing))
 
                 Http.Timeout_ ->
-                    Err (Failure -1 "timeout" "" Dict.empty)
+                    Err (Failure -1 "timeout" "" Dict.empty Nothing)
 
                 Http.NetworkError_ ->
-                    Err (Failure 0 "network" "" Dict.empty)
+                    Err (Failure 0 "network" "" Dict.empty Nothing)
 
                 Http.BadUrl_ _ ->
-                    Err (Failure 0 "network" "" Dict.empty)
+                    Err (Failure 0 "network" "" Dict.empty Nothing)
         )
 
 
 failureDecoder : Int -> D.Decoder Failure
 failureDecoder status =
-    D.map3 (Failure status)
+    D.map4 (Failure status)
         (D.oneOf [ D.field "code" D.string, D.succeed "" ])
         (D.oneOf [ D.field "message" D.string, D.succeed "" ])
         (D.oneOf [ D.field "fields" (D.dict D.string), D.succeed Dict.empty ])
+        (D.maybe (D.field "current" D.value))
 
 
 {-| A 401 while signed in ends the session in the client too.

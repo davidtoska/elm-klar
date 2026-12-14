@@ -15,6 +15,8 @@ type Route
     | SignIn
     | Services
     | Service String
+    | ServiceNew
+    | ServiceEdit String
     | Settings
     | Planned { path : String, permission : String }
     | NotFound
@@ -31,8 +33,8 @@ parser =
         [ Parser.map Home Parser.top
         , Parser.map SignIn (Parser.s "sign-in")
         , Parser.map Services (Parser.s "services")
-        , Parser.map (planned "/services/new" "service.edit") (Parser.s "services" </> Parser.s "new")
-        , Parser.map (\k -> planned ("/services/" ++ k ++ "/edit") "service.edit") (Parser.s "services" </> Parser.string </> Parser.s "edit")
+        , Parser.map ServiceNew (Parser.s "services" </> Parser.s "new")
+        , Parser.map ServiceEdit (Parser.s "services" </> Parser.string </> Parser.s "edit")
         , Parser.map Service (Parser.s "services" </> Parser.string)
         , Parser.map Settings (Parser.s "settings")
         , Parser.map (planned "/audit" "audit.read") (Parser.s "audit")
@@ -60,6 +62,12 @@ href route =
         Service k ->
             "/services/" ++ k
 
+        ServiceNew ->
+            "/services/new"
+
+        ServiceEdit k ->
+            "/services/" ++ k ++ "/edit"
+
         Settings ->
             "/settings"
 
@@ -81,6 +89,12 @@ permission route =
         Service _ ->
             Just "service.read"
 
+        ServiceNew ->
+            Just "service.edit"
+
+        ServiceEdit _ ->
+            Just "service.edit"
+
         Planned p ->
             Just p.permission
 
@@ -94,6 +108,12 @@ key : Route -> String
 key route =
     case route of
         Service _ ->
+            "services"
+
+        ServiceNew ->
+            "services"
+
+        ServiceEdit _ ->
             "services"
 
         Services ->
@@ -124,6 +144,12 @@ title locale route =
 
         Service k ->
             k
+
+        ServiceNew ->
+            pick "New service" "Ny tjeneste"
+
+        ServiceEdit k ->
+            pick ("Edit " ++ k) ("Endre " ++ k)
 
         Settings ->
             pick "Settings" "Innstillinger"

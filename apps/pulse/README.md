@@ -9,7 +9,7 @@ while using Klar. The build plan is `.autobuild/apps/pulse.md` in the autobuild 
 
 ## Status (slice S4, 14 Dec 2026)
 
-S4 built the client shell: `Browser.application` with path routes, a session model `Checking | SignedOut | SignedIn`, the server-offset clock (`Clock.elm`, the settings's now is the server's), preferences kept on the server and in `localStorage`, a command palette (Ctrl+K, finds services), the shortcut sheet (`?`), toasts, sign-in with the demo users, Services (list with `rule=` in the address and a CSV link), Service (facts, Dependencies, Deploys, History), Settings, Not found and No access. Tests: `npm run test:elm` (31 cases) and `npm run test:browser`.
+S4 built the client shell: `Browser.application` with path routes, a session model `Checking | SignedOut | SignedIn`, the server-offset clock (`Clock.elm`, the settings's now is the server's), preferences kept on the server and in `localStorage`, a command palette (Ctrl+K, finds services), the shortcut sheet (`?`), toasts, sign-in with the demo users, Services (list with `rule=` in the address and a CSV link), Service (facts, Dependencies, Deploys, History), Settings, Not found and No access. S5 (partial, run B12) adds the service form at `/services/new` and `/services/:key/edit`: one `Klar.Form` spec, the server's field problems on their fields, the version on save and a `ConflictResolver` on 409; Edit on a service is open to an administrator and the owning team, disabled with "Owned by team ..." for others. Tests: `npm run test:elm` (34 cases) and `npm run test:browser` (C1-C8, C15, palette, ownership).
 
 Slice S3 text follows.
 

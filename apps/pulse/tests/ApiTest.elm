@@ -31,7 +31,7 @@ withRequest check =
 
 failure : Int -> String -> List ( String, String ) -> Api.Failure
 failure status code fields =
-    { status = status, code = code, message = "m", fields = Dict.fromList fields }
+    { status = status, code = code, message = "m", fields = Dict.fromList fields, current = Nothing }
 
 
 suite : Test

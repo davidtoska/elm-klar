@@ -28,8 +28,8 @@ suite =
                 , Service "payments"
                 , Settings
                 , Planned { path = "/audit", permission = "audit.read" }
-                , Planned { path = "/services/new", permission = "service.edit" }
-                , Planned { path = "/services/payments/edit", permission = "service.edit" }
+                , ServiceNew
+                , ServiceEdit "payments"
                 ]
             )
         , test "a query does not change the route" <|
@@ -40,6 +40,8 @@ suite =
             \_ -> Expect.equal (Just "service.read") (Route.permission (Service "orders"))
         , test "the audit address names audit.read" <|
             \_ -> Expect.equal (Just "audit.read") (Route.permission (parse "/audit"))
+        , test "the service form needs service.edit" <|
+            \_ -> Expect.equal (Just "service.edit") (Route.permission (parse "/services/payments/edit"))
         , test "settings need no permission" <|
             \_ -> Expect.equal Nothing (Route.permission Settings)
         , test "a service belongs to the Services entry" <|

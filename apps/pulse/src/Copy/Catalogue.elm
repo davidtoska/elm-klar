@@ -13,6 +13,7 @@ module Copy.Catalogue exposing
     , deploysEmpty
     , deploysTab
     , descriptionLabel
+    , editService
     , errorRateColumn
     , exportCsv
     , factsAria
@@ -36,6 +37,7 @@ module Copy.Catalogue exposing
     , noMatchHint
     , noteColumn
     , openIncidentsLabel
+    , ownedBy
     , p95Column
     , repoLabel
     , runbookLabel
@@ -82,6 +84,16 @@ servicesAria l =
 searchPlaceholder : Locale -> String
 searchPlaceholder l =
     pick l "Search name, key or description" "Søk i navn, nøkkel eller beskrivelse"
+
+
+editService : Locale -> String
+editService l =
+    pick l "Edit" "Endre"
+
+
+ownedBy : Locale -> String -> String
+ownedBy l team =
+    pick l ("Owned by team " ++ team) ("Eies av teamet " ++ team)
 
 
 newService : Locale -> String

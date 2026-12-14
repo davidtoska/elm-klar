@@ -54,7 +54,7 @@ init locale =
 -}
 sessionEnded : Model -> Model
 sessionEnded model =
-    { model | submitting = False, password = PasswordInput.clear model.password, failure = Just { status = 401, code = "unauthenticated", message = "", fields = Dict.empty } }
+    { model | submitting = False, password = PasswordInput.clear model.password, failure = Just { status = 401, code = "unauthenticated", message = "", fields = Dict.empty, current = Nothing } }
 
 
 {-| The third part is the session when the person is in.
