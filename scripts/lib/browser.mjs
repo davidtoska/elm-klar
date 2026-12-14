@@ -75,7 +75,7 @@ export async function browser({ waitMs = 12000, commandMs = 15000 } = {}) {
   }
   // Cleanup never fails a test: the browser is asked to close, then stopped (its whole
   // process tree on Windows, where the helper processes keep the profile open after the
-  // main one exits), then the profile is removed with growing pauses (about half a
+  // main one exits), then the profile is removed with growing pauses (a
   // few seconds in all: under load Windows releases the files late). A profile that is still
   // locked after that is left, and the next run sweeps it away.
   function close() {
