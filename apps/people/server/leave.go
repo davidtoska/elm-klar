@@ -33,9 +33,9 @@ type leaveRequest struct {
 	Days            int    `json:"days"`
 	Status          string `json:"status"`
 	Reason          string `json:"reason"`
-	CreatedAt       string `json:"createdAt"`
+	CreatedAt       Moment `json:"createdAt"`
 	DecidedByName   string `json:"decidedByName"`
-	DecidedAt       string `json:"decidedAt"`
+	DecidedAt       Moment `json:"decidedAt"`
 	DecisionComment string `json:"decisionComment"`
 	CanDecide       bool   `json:"canDecide"`
 	CanCancel       bool   `json:"canCancel"`
@@ -53,8 +53,8 @@ func (s *Server) scanLeave(rows interface{ Scan(...any) error }, u *User) (leave
 	if err != nil {
 		return l, err
 	}
-	l.CanDecide = l.Status == "pending" && l.EmployeeID != u.EmployeeID && (u.Role == roleHR || l.managerID == u.EmployeeID)
-	l.CanCancel = (l.Status == "pending" || (l.Status == "approved" && l.EndDate >= s.today())) && (l.EmployeeID == u.EmployeeID || u.Role == roleHR)
+	l.CanDecide = l.Status == "pending" && l.EmployeeID != u.EmployeeID && u.can("leave.approve") && (u.can("leave.override") || l.managerID == u.EmployeeID)
+	l.CanCancel = (l.Status == "pending" || (l.Status == "approved" && l.EndDate >= s.today())) && (l.EmployeeID == u.EmployeeID || u.can("leave.override"))
 	return l, nil
 }
 
@@ -71,7 +71,7 @@ func (s *Server) loadLeave(db DB, id int64, u *User) (*leaveRequest, error) {
 
 // canSeeLeave: own, direct reports for a manager, everyone for HR.
 func canSeeLeave(u *User, employeeID, managerID int64) bool {
-	return u.Role == roleHR || employeeID == u.EmployeeID || (u.Role == roleManager && managerID == u.EmployeeID)
+	return u.can("leave.viewAll") || employeeID == u.EmployeeID || (u.can("leave.viewTeam") && managerID == u.EmployeeID)
 }
 
 var leaveSorts = listSpec{
@@ -88,12 +88,12 @@ func (s *Server) listLeave(q *req, db DB) (any, error) {
 	case "", "mine":
 		f.add(`r.employee_id=?`, q.user.EmployeeID)
 	case "team":
-		if q.user.Role == roleEmployee {
+		if !q.user.can("leave.viewTeam") && !q.user.can("leave.viewAll") {
 			return nil, forbidden()
 		}
 		f.add(`e.manager_id=?`, q.user.EmployeeID)
 	case "all":
-		if q.user.Role != roleHR {
+		if !q.user.can("leave.viewAll") {
 			return nil, forbidden()
 		}
 	default:
@@ -111,11 +111,19 @@ func (s *Server) listLeave(q *req, db DB) (any, error) {
 		}
 		f.add(`r.kind=?`, v)
 	}
-	if v := q.param("from"); v != "" {
-		f.add(`r.end_date>=?`, v)
+	fromDay, err := q.dateParam("from")
+	if err != nil {
+		return nil, err
 	}
-	if v := q.param("to"); v != "" {
-		f.add(`r.start_date<=?`, v)
+	toDay, err := q.dateParam("to")
+	if err != nil {
+		return nil, err
+	}
+	if fromDay != "" {
+		f.add(`r.end_date>=?`, fromDay)
+	}
+	if toDay != "" {
+		f.add(`r.start_date<=?`, toDay)
 	}
 	if t := q.param("q"); t != "" {
 		f.add(`lower(e.first_name||' '||e.last_name) LIKE ? ESCAPE '\'`, likePattern(t))
@@ -198,7 +206,7 @@ func (s *Server) createLeave(q *req, db DB) (any, error) {
 	if in.EmployeeID == 0 {
 		in.EmployeeID = q.user.EmployeeID
 	}
-	if in.EmployeeID != q.user.EmployeeID && q.user.Role != roleHR {
+	if in.EmployeeID != q.user.EmployeeID && !q.user.can("leave.override") {
 		return nil, forbidden()
 	}
 	if count(db, `SELECT COUNT(*) FROM employees WHERE id=? AND status<>'terminated'`, in.EmployeeID) == 0 {
@@ -293,7 +301,7 @@ func (s *Server) decideLeave(q *req, db DB) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if l.EmployeeID == q.user.EmployeeID || (q.user.Role != roleHR && l.managerID != q.user.EmployeeID) {
+	if l.EmployeeID == q.user.EmployeeID || (!q.user.can("leave.override") && l.managerID != q.user.EmployeeID) {
 		return nil, forbidden()
 	}
 	in.Comment = strings.TrimSpace(in.Comment)
@@ -346,7 +354,7 @@ func (s *Server) cancelLeave(q *req, db DB) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if l.EmployeeID != q.user.EmployeeID && q.user.Role != roleHR {
+	if l.EmployeeID != q.user.EmployeeID && !q.user.can("leave.override") {
 		return nil, forbidden()
 	}
 	if !l.CanCancel {
@@ -390,7 +398,7 @@ func (s *Server) leaveCalendar(q *req, db DB) (any, error) {
 	var f filter
 	f.add(`r.status IN ('pending','approved')`)
 	f.add(`r.start_date<=? AND r.end_date>=?`, last.Format("2006-01-02"), first.Format("2006-01-02"))
-	if q.user.Role == roleHR {
+	if q.user.can("leave.viewAll") {
 		if v := q.intParam("department", 0); v != 0 {
 			f.add(`e.department_id IN (WITH RECURSIVE t(id) AS (SELECT ? UNION ALL SELECT d2.id FROM departments d2 JOIN t ON d2.parent_id=t.id) SELECT id FROM t)`, v)
 		}

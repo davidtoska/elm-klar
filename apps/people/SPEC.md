@@ -1,71 +1,166 @@
 # People: specification
 
-People is an HR application for a company of about 3,000 employees. It is a
-Klar consumer: an Elm client on public Klar modules only, a Go `net/http`
-server and SQLite (`modernc.org/sqlite`). Business rules live in Go; the client
-shows state and reports server problems per field.
+Rewritten from the plan in S3b (14 Dec 2026). The plan is `.autobuild/apps/people.md`; this
+file says what is true of the code now and marks each screen `built`, `partial` or `planned`.
 
-## Users and roles
+People is the HR system of record for **Nordvik Group AS**, a fictional software and
+logistics company of about 3 000 employees in Oslo, Bergen, Trondheim, Stockholm and London.
+It is a Klar consumer: an Elm client on public Klar modules only, a Go `net/http` server and
+SQLite (`modernc.org/sqlite`). Business rules live in Go; the client shows state and reports
+server problems per field.
 
-| Role | Demo user | Can do |
+## Product
+
+Who works where, for whom and for what pay, what was true on an earlier date and what is
+planned for a later one; time off with balances that can be audited row by row, approval
+chains and an absence calendar; review cycles with calibration; onboarding and offboarding
+checklists; salary bands and a yearly pay round; and each person sees only the fields their
+role and their relation to the employee allow. What exists today (S3b): employees,
+departments, leave requests with approval, simple reviews, onboarding tasks, an audit log,
+roles with editable grants. The rest of the plan (effective-dated records, ledger leave,
+cycles, checklists as workflows, reports) is built by the later slices.
+
+## Roles and permissions
+
+One role per user. Being a manager for record rules is derived (direct or indirect reports),
+not a role.
+
+| Role | Demo user (`@people.example`, password `people-<name>-1`) | Who |
 | --- | --- | --- |
-| Employee | `employee@people.example` | Browse the directory, see own profile and compensation, edit own phone, address and emergency contact, request and cancel own leave, see own reviews and onboarding. |
-| Manager | `manager@people.example` | Everything an employee can, plus: see the team's personal details, approve or reject leave of direct reports, see the team calendar, write reviews for direct reports, tick onboarding tasks of the team, see the dashboard. |
-| HR admin | `hr@people.example` | Everything: create and edit employees (all sections, including compensation), departments, all leave, all reviews, the audit log, the permission overview. |
+| `employee` | `employee` (Maja Lunde), `newhire` (Sofie Dahl, starts in 9 days) | everyone without another role |
+| `manager` | `manager` (Henrik Solberg, 8 direct reports, one is `employee`), `director` (Astrid Haugen, his manager) | people leaders |
+| `hr` | `hr` (Kari Moen) | HR partners |
+| `payroll` | `payroll` (Erik Lindqvist) | pay, bands, exports |
+| `auditor` | `auditor` (Priya Shah) | read-only |
+| `admin` | `admin` (Tor Halvorsen) | users, roles; every permission, locked |
 
-Authorization is decided on the server. The permission table is one list in Go
-(`permissions.go`) used by the handlers and returned by `GET /api/permissions`
-for the client's PermissionMatrix.
+`deactivated@people.example` (Olav Strand) is a ninth account with `users.active = 0`: it
+cannot sign in and a session it had stops working at once.
 
-## Screens (client, 12+)
+32 permissions (`server/roles.go`, `permissionTable`). Default grants are in `defaultGrants`
+and are inserted by migration 4 into `role_permissions`; `TestDefaultGrantsMatchMigration`
+proves the two agree. The grants are cached in the `Server` and reloaded after
+`PUT /api/roles/grants`. `admin` is locked (422 `roleLocked`); every role keeps
+`directory.view` (nearly every route needs it). The names: `directory.view`,
+`profile.editOwn`, `personal.viewTeam`, `personal.viewAll`, `personal.editAll`,
+`employment.viewAll`, `employment.propose`, `employment.change`, `compensation.viewTeam`,
+`compensation.viewAll`, `compensation.change`, `bands.manage`, `employee.create`,
+`org.manage`, `leave.request`, `leave.viewTeam`, `leave.viewAll`, `leave.approve`,
+`leave.override`, `leave.manage`, `calendar.view`, `reviews.participate`, `reviews.manage`,
+`checklists.work`, `checklists.manage`, `documents.manage`, `reports.view`,
+`reports.compensation`, `audit.view`, `export.csv`, `users.manage`, `roles.manage`.
 
-Built so far: 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 13, 15 and 16; marked **(built)**.
+Record rules inside handlers use permissions, not role names: `leave.viewAll` or
+`leave.viewTeam` for the scope of leave lists, `leave.override` to act for others,
+`reviews.manage` for all reviews, `checklists.manage` for all onboarding, `reports.view` for
+company figures on the dashboard (others get their team), and the field groups of an
+employee by `personal.*` and `compensation.*` with the self and direct-report relation.
+Routes that everyone may call but that are scoped per record name `directory.view`.
+Under `--demo` the user menu can switch demo user (`POST /api/demo-session`).
 
-1. Sign in (demo users listed, language switch).
-2. Dashboard: headcount, on leave today, pending approvals, charts (headcount by
-   department, hires per month, leave by kind). **(built)**
-3. Employee directory: server paging, sorting, search, department and status filters.
-4. Employee detail: sections personal, job, compensation, emergency contact; change history; onboarding checklist (tick a task). **(built, `/people/:id`)**
-5. Employee form (create/edit): long form in sections, server field errors, version conflict. **(built, `/people/new`, `/people/:id/edit`)**
-6. Departments / org chart with Klar.Tree. **(built, `/departments`)**
-7. Department detail with members. **(built, `/departments/:id`)**
-8. My leave: balance, own requests (cancel), new request form. **(built, `/leave`)**
-9. Leave approvals (manager/HR): pending queue with decide dialog. **(built, `/approvals`)**
-10. Team calendar: month grid of absences for the team or department.
-11. Performance reviews: list (mine, team, all), create a draft, submit. **(built, `/reviews`)**
-12. Onboarding checklists.
-13. Audit log (HR): filter by entity, action, text. **(built, `/audit`)**
-14. Roles and permissions: PermissionMatrix.
-15. Settings: language (English/Norwegian), mode (light/dark/system), density (compact/normal/comfortable). **(built)**
-16. Search / command palette (Ctrl+K): employees, departments, screens. **(built)**
+## Screens
 
-## Data model (SQLite, migrations 1 to 3)
+Built in the client today: sign in (demo users from `GET /api/demo-users`), dashboard,
+directory, employee detail, employee create and edit, departments (org chart), department
+detail, my leave, leave approvals, reviews, audit log, settings, command palette.
+The 36 screens of the plan are listed in plan section 4 and are `planned` until their slices:
+Home, Inbox, New hire wizard, Employee record tabs, Change job or pay, History and compare,
+Organisation, My time off, Request time off, Leave requests, Leave request, Absence calendar,
+Leave policies, Balances, Reviews, Review cycle, Review form, Calibration, Checklists,
+Checklist, Pay and bands, Pay round, Documents, Headcount, Absence report, Equality
+statement, Users, Roles and permissions, Search, Employment confirmation and the printed
+equality statement.
 
-- `departments(id, name, parent_id, head_id, cost_center)`: a tree.
-- `employees(id, number, first_name, last_name, email, phone, title, department_id, manager_id, status, location, employment_type, hire_date, birth_date, address, salary, currency, bonus_percent, emergency_*, version, updated_at)`.
-- `users(id, employee_id, email, role, password_hash)` and `sessions(token_hash, user_id, expires)`.
-- `history(id, employee_id, at, actor, field, old_value, new_value)`: change history, 10,000+ rows.
-- `leave_requests(id, employee_id, kind, start_date, end_date, days, status, reason, decided_by, decided_at, decision_comment)` and `leave_days(request_id, employee_id, day)`, the largest table.
-- `reviews(id, employee_id, reviewer_id, period, rating, status, summary)`.
-- `onboarding_tasks(id, employee_id, title, due_date, done, done_at)`.
-- `audit(id, at, actor_id, actor_name, action, entity, entity_id, summary)`: written in the same transaction as every write.
-- `idempotency(key, scope, status, body, at)` and `preferences(user_id, locale, theme, density)` (the column `theme` holds the mode; the API calls it `mode`, as `Settings.encodePreferences` writes it).
+| Screen | State |
+| --- | --- |
+| Sign in | built |
+| Dashboard (old shape, `/api/dashboard`) | built, replaced by Home in S13a |
+| Directory | built (hand-wired table until S4b) |
+| Employee detail, create/edit form | built (cut and rebuilt in S4a, S6) |
+| Departments, department detail | built (replaced by Organisation in S8a) |
+| My leave, Leave approvals | built (replaced in S9a, S10, S11a) |
+| Reviews | built (replaced in S19) |
+| Audit log | built |
+| Settings | built |
+| Roles and permissions | partial: server `GET /api/roles`, `PUT /api/roles/grants` built; screen planned (S14a) |
+| All others | planned |
+
+## Data model (SQLite, migrations 1 to 4)
+
+Migrations 1 to 3 are as committed (`migrations(version, at)` is the tracking table).
+Migration 4 (S3b) recreates `users` without the role `CHECK` and with `active`, `version`,
+`last_sign_in_at`; recreates `sessions(token_hash, user_id, expires_at, created_at)` and
+`preferences(user_id, json)` (the old rows are copied); `idempotency(user_id, key, method,
+path, body_hash, status, body, at)` with the key per user; renames `audit` to `audit_log`
+(`user_id`, `user_name`, `detail`, `idempotency_key`); adds `role_permissions`, `meta(key,
+value)` (`seed_version`) and `saved_views`.
+
+- `departments`, `employees`, `history`, `leave_requests`, `leave_days`, `reviews`,
+  `onboarding_tasks` as in migrations 1 and 2 (`employees.salary` is whole kroner until S5).
+- Moments are UTC RFC 3339 text in SQLite and Unix milliseconds in JSON (a field named `at`
+  or ending in `At`). Dates are `YYYY-MM-DD`.
+- Seed: `seedDemo(db, today, size)` with `smallSeed` (60 employees; tests) and `fullSeed`
+  (3 000 employees; the demo), `rand.NewPCG(20260101, 7)`, relative to `today`. Employee
+  numbers are `10000 + id`, so 10020 to 10028 are the nine named people.
 
 ## HTTP contract
 
-JSON under `/api`. Lists answer `{items,total,page,pageSize}` with `page`,
-`pageSize`, `sort`, `dir`, `q` and list-specific filters. Errors answer
-`{code,message,fields:{name:message}}`: 401 unauthenticated, 403 forbidden,
-404 not found, 409 conflict (stale `version`, wrong state), 422 validation
-(per-field). Extra reads for the forms: `GET /api/employee-options?q=&reports=1` (at most 20 people for a manager or review pick list) and `GET /api/employees?department=ID&direct=1` (members of one department, without sub-departments). Every POST, PUT and DELETE (except sign-in) needs an
-`Idempotency-Key` header; a repeat with the same key and body returns the first
-response with `Idempotent-Replay: true`; the same key with another body or path
-is 422.
+JSON under `/api`; session cookie `people_session` (HttpOnly, Strict, hashed in
+`sessions`). Lists answer `{items,total,page,pageSize}`. Errors answer
+`{code,message,fields}`, in Norwegian when `Accept-Language` starts with `nb`/`no`/`nn`:
+401, 403, 404, 409 `conflict`, 422 `validation`, `roleLocked`, `idempotencyKeyReused`.
+Every write except sign-in and the demo switch needs `Idempotency-Key` (1 to 120
+characters); a repeat by the same user with the same method, path and body replays the first
+answer with `Idempotent-Replay: true`; rows older than 24 hours are removed at startup.
+`GET /api/health` answers `{"status":"ok","app":"people","schema":4}`.
+`PUT /api/preferences` takes `{locale, mode, density}`.
+New in S3b: `GET /api/roles`, `PUT /api/roles/grants` (`{changes:[{role, permission,
+granted}]}`), `GET /api/demo-users` (only with `--demo`). `GET /api/permissions` is gone.
 
-## Main journeys
+The routes the old client still reads are listed below.
+
+## Journeys
 
 1. HR hires someone: form with server validation, onboarding checklist appears, history and audit rows are written.
-2. Employee requests leave: balance and overlap are checked on the server; the manager approves or rejects with a comment; leave days appear in the team calendar.
-3. Manager writes a review for a direct report, submits it; the employee sees it.
-4. Employee updates the emergency contact; HR sees it in the change history and the audit log.
-5. HR searches for an employee with Ctrl+K and opens the record by keyboard.
+2. Employee requests leave; the manager approves or rejects with a comment; the days appear in the team calendar.
+3. Manager writes a review for a direct report and submits it; the employee sees it.
+4. Employee updates the emergency contact; HR sees it in the history and the audit log.
+5. HR searches with Ctrl+K and opens a record by keyboard.
+6. Admin gives managers a permission; the manager sees the change on the next request.
+7. Switch demo user (employee, manager, hr, admin) without typing a password.
+
+## Limits
+
+No effective dates yet (S5), no field-group omission by access (S5), pay is whole kroner,
+leave is whole days with the constant entitlement, reviews have one form per employee. A
+seed from an older version is left alone and the start says so: delete
+`data/people.sqlite` for the new company.
+
+## Step 0 numbers (S3a, 14 Dec 2026; still true except where S3b changed them)
+
+- Go `server/`: no file over 600 lines. Go test functions: 33 after S3a, 43 after S3b.
+- Elm `src/`: `Main.elm` 1 560 lines (over the 800 limit, split in S4a), `Copy.elm` 740,
+  `Api.elm` about 520, `Route.elm` 90, `Shared.elm` 219, eight `Page/*.elm` modules.
+- Client routes (`Route.elm`): dashboard, directory, `/people/new`, `/people/:id`,
+  `/people/:id/edit`, `/departments`, `/departments/:id`, `/leave`, `/approvals`,
+  `/reviews`, `/audit`, settings.
+- Flags: `--host`, `--port`, `--db`, `--public`, `--demo`, `--seed-size` (`small`, `full`),
+  `--simulate` (accepted, no ticker yet), `--clock` (only with `--demo`).
+
+### API paths the client reads today
+
+- `Main`: `GET /api/me` (user, permissions, preferences); `GET /api/demo-users`;
+  `POST /api/session` (sign-in, no key); `DELETE /api/session`; `PUT /api/me/preferences`;
+  `GET /api/dashboard`; `GET /api/employees?...`; `GET /api/departments`; `GET /api/search?q=`.
+- `Page.EmployeeDetail`: `GET /api/employees/{id}`; `GET /api/employees/{id}/history`;
+  `GET /api/employees/{id}/onboarding`; `PUT /api/onboarding-tasks/{id}`.
+- `Page.EmployeeForm`: `GET /api/departments`, `GET /api/employees/{id}`,
+  `GET /api/employee-options?q=`, `POST /api/employees`, `PUT /api/employees/{id}`.
+- `Page.Departments`, `Page.Department`: `GET /api/departments`, `GET /api/departments/{id}`,
+  `GET /api/employees?department={id}&direct=1&pageSize=200&sort=name`.
+- `Page.Leave`: `GET /api/leave-balance`, `GET /api/leave-requests?scope=mine`,
+  `POST /api/leave-requests`, `DELETE /api/leave-requests/{id}`.
+- `Page.Approvals`: `GET /api/leave-requests?scope=...`, `POST /api/leave-requests/{id}/decision`.
+- `Page.Reviews`: `GET /api/reviews?scope=...`, `GET /api/employee-options?q=&reports=1`,
+  `POST /api/reviews`, `POST /api/reviews/{id}/submit`.
+- `Page.Audit`: `GET /api/audit?...`.

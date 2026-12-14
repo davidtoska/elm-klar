@@ -49,3 +49,35 @@ this file itself).
 - Seed: `PRAGMA synchronous=OFF` for the seed, 500 log rows and 1 000 samples per insert, log
   indexes dropped and rebuilt inside the seed transaction. The full seed was not re-timed in
   this slice (the machine was shared); the Go tests use a 200 to 5 000 line seed.
+
+## Slice S2 reconciliation (runs B6-B8)
+
+The screens of B4 (and with them entries 4, 6 and 8) are removed by S2; the entries stay
+open until S8 (metrics chart) and S10 (log explorer) meet them again. Entry 5 is settled:
+`PUT /preferences` now takes only the `Settings.encodePreferences` body.
+
+9. No new library shortfall in S2: the client is sign-in and a placeholder only.
+10. Go's `url.ParseQuery` drops a whole parameter that holds a bare `;`, so a test that sends
+    `sort=id;DROP TABLE users` never reaches the sort check (it answered 200 with the default
+    sort). The injection test now sends `%3B`, which reaches the server and is a 422. A note for
+    every Go app's list tests, not a Klar matter.
+11. `TestEveryRouteIsHit` counts registrations on the mux by text; `mux.Handler(r)` (the 404
+    probe in `http.go`) matched `mux.Handle`. The test now counts `mux.Handle(` and
+    `mux.HandleFunc(`.
+12. The B3 helper `likePattern` lived in the removed `logs.go`; `rule.go` (kept as is from
+    `rules.go`) still needs it, so it is defined next to `escapeLike` in `rule.go`.
+13. Load: in runs B6 and B7 the Go test binary did not finish on an overloaded machine. On a
+    quiet machine the first `go vet` (SQLite compile) took 2 min 19 s, the test compile 3 min,
+    and the 23 tests 3.5 to 15 s.
+
+## Slice S3 (catalogue on the server, run B8)
+
+1. `rule.go` changed from "kept untouched": `validate` now returns a bilingual `ruleProblem`, groups may
+   nest 3 deep (plan 5.3; B3 allowed 8), and a `ruleField.exists` makes `tag` an `EXISTS` over a side table
+   (`tag is not pci` means no pci tag). `Ctx.ruleFilter` is the one place a list reads `rule=`.
+2. `list.go` has `orderBy` and `condition` so the CSV export shares every parameter with the list.
+3. A handler that writes its own body (CSV) returns `rawDone{}`; `serve` then writes nothing more.
+4. `TestEveryRouteIsHit` and the permission walk fill `{key}` with `payments` (`walkPath`).
+5. Cycle refusal is code `wouldCycle`, status 422, problem on field `dependsOn`; an unknown, repeated or
+   self dependency is on `dependsOn.<n>.key`. S4's form must map both.
+6. No library shortfall found in S3 (server only).

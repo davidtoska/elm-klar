@@ -106,25 +106,24 @@ type employeeDetail struct {
 	Currency          *string        `json:"currency,omitempty"`
 	BonusPercent      *int           `json:"bonusPercent,omitempty"`
 	Version           int            `json:"version"`
-	UpdatedAt         string         `json:"updatedAt"`
+	UpdatedAt         Moment         `json:"updatedAt"`
 	Access            employeeAccess `json:"access"`
 }
 
 func accessFor(u *User, e *employeeRecord) employeeAccess {
 	self := u.EmployeeID == e.ID
 	team := e.ManagerID == u.EmployeeID
-	hr := u.Role == roleHR
 	return employeeAccess{
-		CanEdit:          hr || self,
-		CanEditAll:       hr,
-		SeesPersonal:     hr || self || team,
-		SeesCompensation: hr || self,
+		CanEdit:          u.can("personal.editAll") || (self && u.can("profile.editOwn")),
+		CanEditAll:       u.can("personal.editAll"),
+		SeesPersonal:     u.can("personal.viewAll") || self || (team && u.can("personal.viewTeam")),
+		SeesCompensation: u.can("compensation.viewAll") || self || (team && u.can("compensation.viewTeam")),
 	}
 }
 
 func (e *employeeRecord) detailFor(u *User) employeeDetail {
 	a := accessFor(u, e)
-	d := employeeDetail{listedEmployee: e.listed(), Version: e.Version, UpdatedAt: e.UpdatedAt, Access: a}
+	d := employeeDetail{listedEmployee: e.listed(), Version: e.Version, UpdatedAt: Moment(e.UpdatedAt), Access: a}
 	if a.SeesPersonal {
 		d.BirthDate, d.Address = &e.BirthDate, &e.Address
 		d.EmergencyName, d.EmergencyPhone, d.EmergencyRelation = &e.EmergencyName, &e.EmergencyPhone, &e.EmergencyRel
@@ -176,6 +175,9 @@ func (s *Server) listEmployees(q *req, db DB) (any, error) {
 		f.add(`e.status=?`, v)
 	}
 	if v := q.param("location"); v != "" {
+		if count(db, `SELECT COUNT(*) FROM employees WHERE location=?`, v) == 0 {
+			return nil, fieldErrors(map[string]string{"location": q.say("Unknown location "+v, "Ukjent sted "+v)})
+		}
 		f.add(`e.location=?`, v)
 	}
 	if v := q.param("manager"); v != "" {
@@ -221,7 +223,7 @@ func (s *Server) getEmployee(q *req, db DB) (any, error) {
 
 type historyEntry struct {
 	ID    int64  `json:"id"`
-	At    string `json:"at"`
+	At    Moment `json:"at"`
 	Actor string `json:"actor"`
 	Field string `json:"field"`
 	Old   string `json:"old"`

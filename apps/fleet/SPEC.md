@@ -22,7 +22,7 @@ Stack: Elm client (public Klar modules only), Go `net/http` server, SQLite throu
 Demo users are documented in README.md. Passwords are stored as PBKDF2-SHA256 in one text column.
 A session is an HttpOnly cookie; a driver user is tied to one driver record.
 
-## Screens (state per screen, 14 Dec 2026, after slice F1)
+## Screens (state per screen, 14 Dec 2026, after slice F3)
 
 Slice F1 took the order, route, vehicle and driver detail and form pages, the route board,
 the exception queue, the audit log and the command palette out of the tree: they sat on
@@ -30,7 +30,7 @@ migration 1's JSON and are rebuilt on the new schema by the slices named here.
 
 1. built: Sign-in (demo users listed, never their passwords).
 2. partial: Dashboard: stat tiles only (charts return with F11 and the report slices).
-3. partial: Orders list: server paging, sort, status filter, text; no row link until F8.
+3. partial: Orders list: server paging, sort, status filter, text, a line saying the list shows the last 90 days (F5 adds the "All dates" link and the other filters); no row link until F8.
 4. planned (F8): Order detail with stop, exceptions, proof of delivery.
 5. planned (F9): Order create/edit form with per-field server errors and version conflicts.
 6. planned: Route board (Klar.Kanban by route status).
@@ -46,20 +46,19 @@ migration 1's JSON and are rebuilt on the new schema by the slices named here.
 
 ## Data model
 
-- `users` (role, password hash, optional `driver_id`), `sessions`.
-- `depots` (code, name, city). `vehicles` (plate, depot, kind, capacity_kg,
-  status available/maintenance/retired, odometer, next_service_on, version).
-  `maintenance` (vehicle, kind, due_on, done_on, note).
-- `drivers` (depot, licence class, active). `shifts` (driver, vehicle, route, start, end).
-- `routes` (code, depot, driver, vehicle, planned_on, status draft -> planned ->
-  dispatched -> in_progress -> completed, version; migration 2 added `version`).
-- `orders` (number, customer, address, depot, status new/planned/dispatched/
-  delivered/failed, time window, weight_kg, priority, version) and `stops`
-  (order, route, seq, status pending/delivered/failed, completed_at, on_time).
-  Orders and stops are the largest tables (12 000 rows each).
-- `exceptions` (order, stop, kind failed/late/damaged, status open/resolved).
-- `pod_files` (stop, filename, size, path on disk under the data directory).
-- `audit_log` (who, action, entity, detail), `idempotency` (key, scope, stored response).
+Decided 14 Dec 2026 (F3), as plan section 3 of `.autobuild/apps/fleet.md`: migration 5 `domain`
+drops migration 1's domain tables and creates `depots`, `areas`, `customers`, `addresses`
+(sites and recipient addresses, placed by `placeAddress`), `drivers`, `driver_absences`,
+`vehicles` (kinds, grams and litres, cooled, regulated, range), `shifts`, `routes` (draft,
+published, loading, out, completed, cancelled; planned totals), `orders` (nine statuses,
+window in minutes of the day, delivery code, attempts, `route_id` of the current or last route),
+`stops` (one row per attempt, copies of day, depot, customer, driver and area),
+`daily_stats`, `order_events`, `order_messages`, `pod_blobs`, `pod_files`, `exceptions`,
+`maintenance_plans`, `maintenance_plan_dates`, `work_orders`, `work_order_lines`, `imports`,
+`import_rows`, `standing_orders`, `standing_order_dates`. F4 fills the tables F3 leaves empty.
+Decision (F3): an order that is delivered, failed or returned keeps `route_id` of the route of
+its last stop, so a driver's scope and the lists can join on it; it names an open stop's route
+only while a stop is `pending` or `arrived`.
 
 ## API rules (decided 14 Dec 2026, F1; COMMON 1.6-1.12)
 

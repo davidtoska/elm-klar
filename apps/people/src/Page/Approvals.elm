@@ -30,6 +30,7 @@ import Klar.Table as Table
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Shared exposing (Context, Writes)
+import Time
 import Url.Builder
 
 
@@ -43,7 +44,7 @@ type alias Approval =
     , days : Int
     , status : String
     , reason : String
-    , createdAt : String
+    , createdAt : Time.Posix
     , canDecide : Bool
     }
 
@@ -66,7 +67,7 @@ approvalDecoder =
             (\partial ->
                 D.map3 partial
                     (D.field "reason" D.string)
-                    (D.field "createdAt" D.string)
+                    (D.field "createdAt" Api.moment)
                     (D.field "canDecide" D.bool)
             )
 

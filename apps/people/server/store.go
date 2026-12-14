@@ -141,6 +141,8 @@ var migrations = []string{
 		locale TEXT NOT NULL DEFAULT 'en',
 		theme TEXT NOT NULL DEFAULT 'system',
 		density TEXT NOT NULL DEFAULT 'comfortable');`,
+	// 4: roles, hashed sessions, per-user idempotency, audit_log (migration4.go)
+	migration4(),
 }
 
 func openDB(path string) (*sql.DB, error) {
@@ -149,13 +151,13 @@ func openDB(path string) (*sql.DB, error) {
 			return nil, err
 		}
 	}
-	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)")
+	db, err := sql.Open("sqlite", path+"?_txlock=immediate&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
 	if err != nil {
 		return nil, err
 	}
-	// One connection serializes access; a write transaction never waits on itself
-	// because write handlers use the transaction, never the pool.
-	db.SetMaxOpenConns(1)
+	// Reads use the pool; a write handler uses only its own transaction, because a
+	// second connection would wait for the first and the request would hang.
+	db.SetMaxOpenConns(4)
 	if err := migrate(db); err != nil {
 		db.Close()
 		return nil, err

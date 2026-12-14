@@ -167,9 +167,13 @@ CREATE TABLE sessions(
   created_at TEXT NOT NULL, expires_at TEXT NOT NULL);
 CREATE INDEX sessions_user ON sessions(user_id);
 `},
+	{5, "domain", domainSQL},
 }
 
-func openStore(path string) (*Store, error) {
+func openStore(path string) (*Store, error) { return openStoreUpTo(path, len(migrations)) }
+
+// openStoreUpTo opens the database and migrates it to the given version (tests use an old one).
+func openStoreUpTo(path string, max int) (*Store, error) {
 	if path != ":memory:" {
 		path = filepath.ToSlash(path)
 	}
@@ -186,18 +190,24 @@ func openStore(path string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(8)
 	s := &Store{db: db}
-	if err := s.migrate(); err != nil {
+	if err := s.migrateUpTo(max); err != nil {
 		db.Close()
 		return nil, err
 	}
 	return s, nil
 }
 
-func (s *Store) migrate() error {
+func (s *Store) migrate() error { return s.migrateUpTo(len(migrations)) }
+
+// migrateUpTo applies the migrations up to and including version max.
+func (s *Store) migrateUpTo(max int) error {
 	if _, err := s.db.Exec("CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)"); err != nil {
 		return err
 	}
 	for _, m := range migrations {
+		if m.version > max {
+			break
+		}
 		var found int
 		if err := s.db.QueryRow("SELECT COUNT(*) FROM schema_migrations WHERE version=?", m.version).Scan(&found); err != nil {
 			return err

@@ -1,6 +1,9 @@
 package main
 
-import "time"
+import (
+	"database/sql"
+	"time"
+)
 
 // seedUser is one seeded person. Only the eight demo users have a password; System (the
 // ticker's actor) and the deactivated former employee have none and cannot sign in.
@@ -69,7 +72,11 @@ func ensureUsers(db querier, created string) error {
 		id, _ := res.LastInsertId()
 		for _, code := range u.depots {
 			var depot int64
-			if err := db.QueryRow("SELECT id FROM depots WHERE code=?", code).Scan(&depot); err != nil {
+			err := db.QueryRow("SELECT id FROM depots WHERE code=?", code).Scan(&depot)
+			if err == sql.ErrNoRows { // the small seed has two depots only
+				continue
+			}
+			if err != nil {
 				return err
 			}
 			if _, err := db.Exec("INSERT INTO user_depots(user_id,depot_id) VALUES(?,?)", id, depot); err != nil {

@@ -29,6 +29,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Route
 import Shared exposing (Context, Writes)
+import Time
 
 
 type alias Model =
@@ -326,11 +327,9 @@ content ctx model detail =
 
 {-| A server timestamp in the person's zone and language.
 -}
-whenText : Context -> String -> String
-whenText ctx iso =
-    Date.posixFromIso iso
-        |> Maybe.map (Settings.dateTime ctx.settings)
-        |> Maybe.withDefault iso
+whenText : Context -> Time.Posix -> String
+whenText ctx at =
+    Settings.dateTime ctx.settings at
 
 
 onboardingCard : Context -> Model -> Html Msg

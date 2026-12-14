@@ -67,6 +67,7 @@ type Key
     | ServiceDueSoon
     | OnTimeRate
     | WelcomeBack String
+    | WindowLine Int String
     | DriverHome
     | NotFoundTitle
     | NotFoundBody
@@ -366,6 +367,11 @@ text locale key =
 
             WelcomeBack name ->
                 { nb = "Hei, " ++ name, en = "Welcome back, " ++ name }
+
+            WindowLine days from ->
+                { nb = "Viser ordrer med leveringsdato siste " ++ String.fromInt days ++ " dager, fra " ++ from ++ "."
+                , en = "Showing orders due in the last " ++ String.fromInt days ++ " days, from " ++ from ++ "."
+                }
 
             DriverHome ->
                 { nb = "Se dagens ruter under Ordrer.", en = "See today's deliveries under Orders." }
@@ -783,6 +789,39 @@ status locale value =
         "failed" ->
             Locale.pick locale { nb = "Mislyktes", en = "Failed" }
 
+        "out" ->
+            Locale.pick locale { nb = "Ute", en = "Out" }
+
+        "on_hold" ->
+            Locale.pick locale { nb = "På vent", en = "On hold" }
+
+        "returned" ->
+            Locale.pick locale { nb = "Returnert", en = "Returned" }
+
+        "cancelled" ->
+            Locale.pick locale { nb = "Kansellert", en = "Cancelled" }
+
+        "in_service" ->
+            Locale.pick locale { nb = "I drift", en = "In service" }
+
+        "workshop" ->
+            Locale.pick locale { nb = "På verksted", en = "In the workshop" }
+
+        "cargo_bike" ->
+            Locale.pick locale { nb = "Lastesykkel", en = "Cargo bike" }
+
+        "electric_van" ->
+            Locale.pick locale { nb = "Elektrisk varebil", en = "Electric van" }
+
+        "box_truck" ->
+            Locale.pick locale { nb = "Skapbil", en = "Box truck" }
+
+        "reefer_van" ->
+            Locale.pick locale { nb = "Kjølebil, liten", en = "Reefer van" }
+
+        "reefer_truck" ->
+            Locale.pick locale { nb = "Kjølebil, stor", en = "Reefer truck" }
+
         "available" ->
             Locale.pick locale { nb = "Ledig", en = "Available" }
 
@@ -855,6 +894,12 @@ priority locale value =
 
         "high" ->
             Locale.pick locale { nb = "Høy", en = "High" }
+
+        "express" ->
+            Locale.pick locale { nb = "Ekspress", en = "Express" }
+
+        "critical" ->
+            Locale.pick locale { nb = "Kritisk", en = "Critical" }
 
         "urgent" ->
             Locale.pick locale { nb = "Haster", en = "Urgent" }

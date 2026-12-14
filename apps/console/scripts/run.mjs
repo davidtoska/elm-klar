@@ -7,6 +7,6 @@ const cwd = fileURLToPath(new URL('..', import.meta.url));
 const testing = process.argv.includes('--test');
 const args = testing
   ? ['test', './server', '-short', '-count=1', '-timeout', '300s']
-  : ['run', './server', '--demo', '--simulate', ...process.argv.slice(2)];
+  : ['run', './server', '--demo', '--simulate', '--public', 'public', ...process.argv.slice(2)];
 const result = runGo(args, { cwd, stdio: 'inherit' });
 process.exitCode = result.status ?? 1;

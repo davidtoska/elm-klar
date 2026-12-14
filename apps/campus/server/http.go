@@ -8,103 +8,166 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"log"
+	"mime"
 	"net/http"
-	"path/filepath"
+	"os"
+	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"klar-campus/public"
 )
 
 const (
-	roleGuardian = "guardian"
-	roleTeacher  = "teacher"
-	roleAdmin    = "admin"
-
 	sessionCookie   = "campus_session"
-	idempotencyKey  = "Idempotency-Key"
-	requestHeader   = "X-Campus-Request"
 	maxBody         = 1 << 20
 	sessionLifetime = 12 * time.Hour
+	permPublic      = "public"  // needs no session
+	permSession     = "session" // any signed-in user
 )
 
-var roleRank = map[string]int{roleGuardian: 1, roleTeacher: 2, roleAdmin: 3}
-
-type Actor struct {
-	ID    int64  `json:"id"`
-	Name  string `json:"name"`
-	Email string `json:"email"`
-	Role  string `json:"role"`
-	Team  string `json:"team"`
-}
-
-// Problem is the error body of every failed request.
+// Problem is the one error body (COMMON 1.11).
 type Problem struct {
-	Status   int               `json:"-"`
-	Code     string            `json:"code"`
-	Message  string            `json:"message"`
-	Fields   map[string]string `json:"fields"`
-	Current  any               `json:"current,omitempty"`
-	Failures []BulkFailure     `json:"failures,omitempty"`
-}
-
-type BulkFailure struct {
-	ID     int64             `json:"id"`
-	Key    string            `json:"key"`
-	Fields map[string]string `json:"fields"`
+	Status  int               `json:"-"`
+	Code    string            `json:"code"`
+	Message string            `json:"message"`
+	Fields  map[string]string `json:"fields"`
+	Current any               `json:"current,omitempty"`
 }
 
 func (p *Problem) Error() string { return p.Message }
 
-func fail(status int, code, message string) error {
+func problem(status int, code, message string) *Problem {
 	return &Problem{Status: status, Code: code, Message: message, Fields: map[string]string{}}
 }
 
-func invalid(fields map[string]string) error {
-	return &Problem{Status: 422, Code: "validation", Message: "Some fields need attention.", Fields: fields}
-}
-
-func fieldError(field, message string) error { return invalid(map[string]string{field: message}) }
-
-var errNotFound = fail(404, "not_found", "That record does not exist.")
+type handler func(*Ctx) (any, error)
 
 type Server struct {
-	store  *Store
-	public string
-	mux    *http.ServeMux
-	demo   bool
+	store    *Store
+	now      func() time.Time
+	demo     bool
+	public   string // directory; empty means the embedded files
+	mux      *http.ServeMux
+	routes   []route
+	mu       sync.Mutex
+	failures map[string][]time.Time
 }
 
-type note struct {
-	action, entity string
-	id             int64
-	summary        string
+func newServer(store *Store, now func() time.Time, demo bool, publicDir string) *Server {
+	s := &Server{store: store, now: now, demo: demo, public: publicDir, mux: http.NewServeMux(), failures: map[string][]time.Time{}}
+	s.routes = routeTable(s)
+	for _, r := range s.routes {
+		s.mux.HandleFunc(r.method+" "+r.pattern, s.wrap(r))
+	}
+	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		writeProblem(w, problem(404, "notFound", "No such route."))
+	})
+	return s
 }
 
-// Ctx is one request. Writes run inside a transaction: c.db is then the transaction.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "same-origin")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Cross-Origin-Opener-Policy", "same-origin")
+	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		h.Set("Cache-Control", "no-store")
+		s.mux.ServeHTTP(w, r)
+		return
+	}
+	h.Set("Cache-Control", "no-cache")
+	s.static(w, r)
+}
+
+func (s *Server) static(w http.ResponseWriter, r *http.Request) {
+	var files fs.FS = public.Files
+	if s.public != "" {
+		files = os.DirFS(s.public)
+	}
+	name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+	if name == "" {
+		name = "index.html"
+	}
+	data, err := fs.ReadFile(files, name)
+	if err != nil {
+		name = "index.html"
+		data, err = fs.ReadFile(files, name)
+		if err != nil {
+			http.Error(w, "Not found", 404)
+			return
+		}
+	}
+	if t := mime.TypeByExtension(path.Ext(name)); t != "" {
+		w.Header().Set("Content-Type", t)
+	}
+	_, _ = w.Write(data)
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	if v != nil {
+		_ = json.NewEncoder(w).Encode(v)
+	}
+}
+
+func writeProblem(w http.ResponseWriter, err error) {
+	var p *Problem
+	if errors.As(err, &p) {
+		writeJSON(w, p.Status, p)
+		return
+	}
+	log.Printf("campus: %v", err)
+	writeJSON(w, 500, problem(500, "internal", "The server could not complete the request."))
+}
+
+// Ctx is one request. In a write, c.db is the transaction.
 type Ctx struct {
-	w     http.ResponseWriter
-	r     *http.Request
-	s     *Server
-	actor *Actor
-	db    DB
-	body  []byte
-	key   string
-	notes []note
+	w       http.ResponseWriter
+	r       *http.Request
+	s       *Server
+	user    *User
+	db      DB
+	body    []byte
+	key     string
+	lang    string
+	status  int
+	audited bool
 }
 
-func (c *Ctx) note(action, entity string, id int64, summary string) {
-	c.notes = append(c.notes, note{action, entity, id, summary})
+func (c *Ctx) now() time.Time { return c.s.now() }
+
+func (c *Ctx) say(en, nb string) string {
+	if c.lang == "nb" {
+		return nb
+	}
+	return en
+}
+
+func langOf(r *http.Request) string {
+	al := strings.ToLower(strings.TrimSpace(r.Header.Get("Accept-Language")))
+	if strings.HasPrefix(al, "nb") || strings.HasPrefix(al, "no") || strings.HasPrefix(al, "nn") {
+		return "nb"
+	}
+	return "en"
 }
 
 func (c *Ctx) decode(v any) error {
 	d := json.NewDecoder(bytes.NewReader(c.body))
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
-		return fail(400, "bad_request", "The request body is not valid: "+err.Error())
+		return problem(400, "badRequest", c.say("The request body is not valid.", "Forespørselen er ugyldig."))
 	}
 	if d.More() {
-		return fail(400, "bad_request", "Only one JSON value is permitted.")
+		return problem(400, "badRequest", c.say("Only one JSON value is allowed.", "Bare én JSON-verdi er tillatt."))
 	}
 	return nil
 }
@@ -112,14 +175,30 @@ func (c *Ctx) decode(v any) error {
 func (c *Ctx) pathID(name string) (int64, error) {
 	id, err := strconv.ParseInt(c.r.PathValue(name), 10, 64)
 	if err != nil || id <= 0 {
-		return 0, errNotFound
+		return 0, c.notFound()
 	}
 	return id, nil
 }
 
+func (c *Ctx) notFound() error {
+	return problem(404, "notFound", c.say("That record does not exist.", "Posten finnes ikke."))
+}
+
+func (c *Ctx) forbidden(permission string) error {
+	p := problem(403, "forbidden", c.say("Your role may not do this. It needs "+permission+".", "Rollen din har ikke lov til dette. Det krever "+permission+"."))
+	return p
+}
+
+func (c *Ctx) require(permission string) error {
+	if c.user == nil || !c.user.can(permission) {
+		return c.forbidden(permission)
+	}
+	return nil
+}
+
 func (c *Ctx) q(name string) string { return strings.TrimSpace(c.r.URL.Query().Get(name)) }
 
-func (c *Ctx) csv(name string) []string {
+func (c *Ctx) csvParam(name string) []string {
 	var out []string
 	for _, part := range strings.Split(c.q(name), ",") {
 		if part = strings.TrimSpace(part); part != "" {
@@ -129,296 +208,212 @@ func (c *Ctx) csv(name string) []string {
 	return out
 }
 
-func respond(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	if v != nil {
-		_ = json.NewEncoder(w).Encode(v)
+// fieldErrors collects every field problem of a request before answering 422.
+type fieldErrors struct {
+	c      *Ctx
+	fields map[string]string
+}
+
+func (c *Ctx) validator() *fieldErrors { return &fieldErrors{c: c, fields: map[string]string{}} }
+
+func (v *fieldErrors) add(field, message string) {
+	if _, ok := v.fields[field]; !ok {
+		v.fields[field] = message
 	}
 }
 
-func respondError(w http.ResponseWriter, err error) {
-	var p *Problem
-	if errors.As(err, &p) {
-		respond(w, p.Status, p)
-		return
+func (v *fieldErrors) err() error {
+	if len(v.fields) == 0 {
+		return nil
 	}
-	log.Printf("campus: %v", err)
-	respond(w, 500, &Problem{Code: "internal", Message: "The server could not complete the request. Nothing was changed; try again.", Fields: map[string]string{}})
+	return &Problem{Status: 422, Code: "validation", Message: v.c.say("Some fields need attention.", "Noen felt må rettes."), Fields: v.fields}
 }
 
-func newServer(store *Store, public string, demo bool) *Server {
-	s := &Server{store: store, public: public, mux: http.NewServeMux(), demo: demo}
-	s.routes()
-	return s
+func (c *Ctx) invalidParam(name, en, nb string) error {
+	p := problem(422, "validation", c.say("Some fields need attention.", "Noen felt må rettes."))
+	p.Fields[name] = c.say(en, nb)
+	return p
 }
 
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	h := w.Header()
-	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Referrer-Policy", "same-origin")
-	h.Set("Cache-Control", "no-store")
-	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
-	if !strings.HasPrefix(r.URL.Path, "/api/") {
-		switch r.URL.Path {
-		case "/main.js", "/boot.js":
-			http.ServeFile(w, r, filepath.Join(s.public, strings.TrimPrefix(r.URL.Path, "/")))
-		case "/favicon.ico":
-			w.WriteHeader(204)
-		default:
-			http.ServeFile(w, r, filepath.Join(s.public, "index.html"))
-		}
-		return
-	}
-	s.mux.ServeHTTP(w, r)
-}
-
-// authenticate returns the signed-in user or a 401.
-func (s *Server) authenticate(r *http.Request) (*Actor, error) {
+// authenticate resolves the cookie to a user whose account is active.
+func (s *Server) authenticate(r *http.Request, db DB) (*User, error) {
 	cookie, err := r.Cookie(sessionCookie)
 	if err != nil || cookie.Value == "" {
-		return nil, fail(401, "unauthenticated", "Sign in to continue.")
+		return nil, problem(401, "unauthenticated", say(langOf(r), "Sign in to continue.", "Logg inn for å fortsette."))
 	}
-	var a Actor
-	var expires string
-	err = s.store.db.QueryRow(`SELECT u.id,u.name,u.email,u.role,u.team,s.expires_at FROM sessions s JOIN users u ON u.id=s.user WHERE s.token_hash=? AND u.active=1`, hashToken(cookie.Value)).
-		Scan(&a.ID, &a.Name, &a.Email, &a.Role, &a.Team, &expires)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, fail(401, "unauthenticated", "Your session has ended. Sign in again.")
-	}
+	u, err := loadUserBySession(db, hashToken(cookie.Value), s.now())
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, problem(401, "unauthenticated", say(langOf(r), "Your session has ended. Sign in again.", "Økten er avsluttet. Logg inn på nytt."))
+		}
 		return nil, err
 	}
-	if t, e := time.Parse(time.RFC3339, expires); e != nil || time.Now().After(t) {
-		return nil, fail(401, "unauthenticated", "Your session has ended. Sign in again.")
+	return u, nil
+}
+
+func say(lang, en, nb string) string {
+	if lang == "nb" {
+		return nb
 	}
-	return &a, nil
+	return en
 }
 
-func requireRole(a *Actor, min string) error {
-	if roleRank[a.Role] < roleRank[min] {
-		return fail(403, "forbidden", "Your role ("+a.Role+") may not do this. It needs "+min+".")
+func isJSON(r *http.Request) bool {
+	t, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	return err == nil && t == "application/json"
+}
+
+func sameOrigin(r *http.Request) bool {
+	o := r.Header.Get("Origin")
+	if o == "" {
+		return true
 	}
-	return nil
+	return strings.HasSuffix(o, "//"+r.Host)
 }
 
-// read registers a GET handler for a signed-in user.
-func (s *Server) read(pattern string, handler func(*Ctx) (any, error)) {
-	s.mux.HandleFunc("GET "+pattern, func(w http.ResponseWriter, r *http.Request) {
-		a, err := s.authenticate(r)
+// prepare does what every non-GET route does first: session, permission, origin, media type, body.
+func (s *Server) prepare(w http.ResponseWriter, r *http.Request, permission string, needJSON bool) (*Ctx, error) {
+	c := &Ctx{w: w, r: r, s: s, db: s.store.db, lang: langOf(r)}
+	if permission != permPublic {
+		u, err := s.authenticate(r, s.store.db)
 		if err != nil {
-			respondError(w, err)
-			return
+			return nil, err
 		}
-		c := &Ctx{w: w, r: r, s: s, actor: a, db: s.store.db}
-		out, err := handler(c)
-		if err != nil {
-			respondError(w, err)
-			return
+		c.user = u
+		if permission != permSession && !u.can(permission) {
+			return nil, c.forbidden(permission)
 		}
-		respond(w, 200, out)
-	})
+	}
+	if r.Method == http.MethodGet {
+		return c, nil
+	}
+	if !sameOrigin(r) {
+		return nil, problem(403, "forbidden", c.say("The request origin does not match.", "Opprinnelsen til forespørselen stemmer ikke."))
+	}
+	if needJSON && !isJSON(r) {
+		return nil, problem(415, "unsupportedMedia", c.say("Send application/json.", "Send application/json."))
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+	if err != nil {
+		return nil, problem(413, "payloadTooLarge", c.say("The request body is too large.", "Forespørselen er for stor."))
+	}
+	c.body = body
+	return c, nil
 }
 
-// write registers a POST, PUT or DELETE handler. It is the only way to change data, so every
-// write checks the role and the request header, needs an Idempotency-Key, runs in one
-// transaction with its audit rows, and stores its response for replays.
-func (s *Server) write(pattern, min string, handler func(*Ctx) (int, any, error)) {
-	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-		a, err := s.authenticate(r)
+// read registers a GET.
+func (s *Server) read(permission string, h handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c, err := s.prepare(w, r, permission, false)
+		if err == nil {
+			var out any
+			if out, err = h(c); err == nil {
+				writeJSON(w, 200, out)
+				return
+			}
+		}
+		writeProblem(w, err)
+	}
+}
+
+// query registers a POST that only reads: JSON body, permission, no key, no transaction, no audit.
+func (s *Server) query(permission string, h handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c, err := s.prepare(w, r, permission, true)
+		if err == nil {
+			var out any
+			if out, err = h(c); err == nil {
+				writeJSON(w, 200, out)
+				return
+			}
+		}
+		writeProblem(w, err)
+	}
+}
+
+// write registers a change: key, one transaction with the audit rows and the stored answer.
+func (s *Server) write(permission string, h handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c, err := s.prepare(w, r, permission, true)
 		if err != nil {
-			respondError(w, err)
+			writeProblem(w, err)
 			return
 		}
-		if err = requireRole(a, min); err != nil {
-			respondError(w, err)
+		key := r.Header.Get("Idempotency-Key")
+		if key == "" || len(key) > 120 {
+			writeProblem(w, problem(400, "idempotencyKeyRequired", c.say("Writes need an Idempotency-Key header of 1 to 120 characters.", "Endringer trenger en Idempotency-Key på 1 til 120 tegn.")))
 			return
 		}
-		if err = checkWriteHeaders(r); err != nil {
-			respondError(w, err)
-			return
-		}
-		key := r.Header.Get(idempotencyKey)
-		if key == "" || len(key) > 200 {
-			respondError(w, &Problem{Status: 400, Code: "idempotency_required", Message: "Writes need an Idempotency-Key header of 1 to 200 characters.", Fields: map[string]string{idempotencyKey: "Required."}})
-			return
-		}
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
-		if err != nil {
-			respondError(w, fail(413, "too_large", "The request body is too large."))
-			return
-		}
-		sum := sha256.Sum256(append([]byte(r.Method+" "+r.URL.Path+"\n"), body...))
+		c.key = key
+		sum := sha256.Sum256(append([]byte(r.Method+" "+r.URL.Path+"\n"), c.body...))
 		hash := hex.EncodeToString(sum[:])
-		status, out, err := s.transact(a, r, w, key, hash, body, handler)
+		status, out, replay, err := s.transact(c, hash, h)
 		if err != nil {
-			respondError(w, err)
+			writeProblem(w, err)
 			return
+		}
+		if replay {
+			w.Header().Set("Idempotent-Replay", "true")
 		}
 		if status == http.StatusNoContent {
 			w.WriteHeader(status)
 			return
 		}
-		respond(w, status, out)
-	})
-}
-
-func checkWriteHeaders(r *http.Request) error {
-	if r.Header.Get(requestHeader) != "1" {
-		return fail(403, "csrf", "A same-origin application request is required.")
+		writeJSON(w, status, out)
 	}
-	if origin := r.Header.Get("Origin"); origin != "" && !strings.HasSuffix(origin, "//"+r.Host) {
-		return fail(403, "csrf", "The request origin does not match this application.")
-	}
-	return nil
 }
 
-// storedReply is what an idempotent replay returns.
-type storedReply struct {
-	status int
-	raw    json.RawMessage
-}
-
-func (s *Server) transact(a *Actor, r *http.Request, w http.ResponseWriter, key, hash string, body []byte, handler func(*Ctx) (int, any, error)) (int, any, error) {
+func (s *Server) transact(c *Ctx, hash string, h handler) (int, any, bool, error) {
 	tx, err := s.store.db.Begin()
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, false, err
 	}
 	defer tx.Rollback()
 	var storedHash, storedBody string
 	var storedStatus int
-	err = tx.QueryRow(`SELECT request_hash,status,body FROM idempotency WHERE user=? AND key=?`, a.ID, key).Scan(&storedHash, &storedStatus, &storedBody)
+	err = tx.QueryRow(`SELECT body_hash,status,body FROM idempotency WHERE user_id=? AND key=?`, c.user.ID, c.key).Scan(&storedHash, &storedStatus, &storedBody)
 	if err == nil {
 		if storedHash != hash {
-			return 0, nil, &Problem{Status: 422, Code: "idempotency_key_reused", Message: "This Idempotency-Key was already used for a different request.", Fields: map[string]string{idempotencyKey: "Use a new key for a different request."}}
+			p := problem(422, "idempotencyKeyReused", c.say("This Idempotency-Key was used for a different request.", "Denne Idempotency-Key er brukt for en annen forespørsel."))
+			p.Fields["Idempotency-Key"] = c.say("Use a new key.", "Bruk en ny nøkkel.")
+			return 0, nil, false, p
 		}
-		w.Header().Set("Idempotent-Replay", "true")
-		if storedStatus == http.StatusNoContent {
-			return storedStatus, nil, nil
-		}
-		return storedStatus, json.RawMessage(storedBody), nil
+		return storedStatus, json.RawMessage(storedBody), true, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return 0, nil, err
+		return 0, nil, false, err
 	}
-	c := &Ctx{w: w, r: r, s: s, actor: a, db: tx, body: body, key: key}
-	status, out, err := handler(c)
+	c.db = tx
+	c.status = 200
+	out, err := h(c)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, false, err
 	}
-	if len(c.notes) == 0 {
-		c.note(strings.ToLower(r.Method), "request", 0, r.Method+" "+r.URL.Path)
-	}
-	stamp := now()
-	for _, n := range c.notes {
-		if _, err = tx.Exec(`INSERT INTO audit(at,user,method,path,action,entity,entity_id,summary,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?)`,
-			stamp, a.ID, r.Method, r.URL.Path, n.action, n.entity, n.id, n.summary, key); err != nil {
-			return 0, nil, err
+	if !c.audited {
+		if err = c.audit("request.write", "request", 0, c.r.Method+" "+c.r.URL.Path, nil); err != nil {
+			return 0, nil, false, err
 		}
 	}
 	raw := ""
-	if status != http.StatusNoContent {
+	if out != nil {
 		b, e := json.Marshal(out)
 		if e != nil {
-			return 0, nil, e
+			return 0, nil, false, e
 		}
 		raw = string(b)
 	}
-	if _, err = tx.Exec(`INSERT INTO idempotency(user,key,method,path,request_hash,status,body,at) VALUES(?,?,?,?,?,?,?,?)`, a.ID, key, r.Method, r.URL.Path, hash, status, raw, stamp); err != nil {
-		return 0, nil, err
+	if _, err = tx.Exec(`INSERT INTO idempotency(user_id,key,method,path,body_hash,status,body,at) VALUES(?,?,?,?,?,?,?,?)`,
+		c.user.ID, c.key, c.r.Method, c.r.URL.Path, hash, c.status, raw, formatMoment(c.now())); err != nil {
+		return 0, nil, false, err
 	}
 	if err = tx.Commit(); err != nil {
-		return 0, nil, err
+		return 0, nil, false, err
 	}
-	return status, out, nil
+	return c.status, out, false, nil
 }
 
-// paging reads page, pageSize or offset and limit. pageSize is 1 to 200.
-type paging struct{ Page, Size, Offset int }
-
-func (c *Ctx) paging(defaultSize int) paging {
-	size := defaultSize
-	if n, err := strconv.Atoi(c.q("pageSize")); err == nil && n > 0 {
-		size = n
-	}
-	if n, err := strconv.Atoi(c.q("limit")); err == nil && n > 0 {
-		size = n
-	}
-	if size > 200 {
-		size = 200
-	}
-	if off, err := strconv.Atoi(c.q("offset")); err == nil && off >= 0 && c.q("offset") != "" {
-		return paging{Page: off/size + 1, Size: size, Offset: off}
-	}
-	page := 1
-	if n, err := strconv.Atoi(c.q("page")); err == nil && n > 0 {
-		page = n
-	}
-	return paging{Page: page, Size: size, Offset: (page - 1) * size}
-}
-
-type Page struct {
-	Items    any `json:"items"`
-	Total    int `json:"total"`
-	Page     int `json:"page"`
-	PageSize int `json:"pageSize"`
-}
-
-// sortClause picks a whitelisted ORDER BY from the sort and dir parameters.
-func (c *Ctx) sortClause(allowed map[string]string, fallback string) string {
-	column, ok := allowed[c.q("sort")]
-	if !ok {
-		return fallback
-	}
-	dir := "ASC"
-	if strings.EqualFold(c.q("dir"), "desc") {
-		dir = "DESC"
-	}
-	return column + " " + dir + ", " + fallback
-}
-
-// where collects SQL conditions and their arguments.
-type where struct {
-	parts []string
-	args  []any
-}
-
-func (w *where) add(cond string, args ...any) {
-	w.parts = append(w.parts, cond)
-	w.args = append(w.args, args...)
-}
-
-func (w *where) in(column string, values []string) {
-	if len(values) == 0 {
-		return
-	}
-	args := make([]any, len(values))
-	for i, v := range values {
-		args[i] = v
-	}
-	w.add(column+" IN ("+placeholders(len(values))+")", args...)
-}
-
-func (w *where) sql() string {
-	if len(w.parts) == 0 {
-		return ""
-	}
-	return " WHERE " + strings.Join(w.parts, " AND ")
-}
-
-func likePattern(q string) string {
-	q = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q)
-	return "%" + q + "%"
-}
-
-func nullInt(v sql.NullInt64) any {
-	if v.Valid {
-		return v.Int64
-	}
-	return nil
-}
-
-func parseDate(s string) (time.Time, bool) {
-	t, err := time.Parse("2006-01-02", s)
-	return t, err == nil
+// pruneIdempotency deletes keys older than 24 hours.
+func pruneIdempotency(db DB, now time.Time) error {
+	_, err := db.Exec(`DELETE FROM idempotency WHERE at < ?`, formatMoment(now.Add(-24*time.Hour)))
+	return err
 }

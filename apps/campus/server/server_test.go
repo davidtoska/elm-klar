@@ -1,156 +1,21 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
-	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
 
-type app struct {
-	t     *testing.T
-	store *Store
-	h     http.Handler
-	n     int
-}
-
-type reply struct {
-	Status int
-	Header http.Header
-	Raw    []byte
-}
-
-func (r reply) into(t *testing.T, v any) {
-	t.Helper()
-	if err := json.Unmarshal(r.Raw, v); err != nil {
-		t.Fatalf("not JSON (%d): %s", r.Status, r.Raw)
-	}
-}
-
-func (r reply) obj(t *testing.T) map[string]any {
-	t.Helper()
-	var m map[string]any
-	r.into(t, &m)
-	return m
-}
-
-func init() { pbkdf2Rounds = 1000 }
-
-var testAnchor = time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
-
-func smallSeed() seedConfig {
-	return seedConfig{Levels: []int{8, 9}, PerLevel: 2, PerClass: 6, SchoolDays: 10, Assessments: 3, Anchor: testAnchor}
-}
-
-func newApp(t *testing.T) *app {
-	t.Helper()
-	store, err := openStore(filepath.Join(t.TempDir(), "test.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { store.db.Close() })
-	if err = store.seed(smallSeed()); err != nil {
-		t.Fatal(err)
-	}
-	return &app{t: t, store: store, h: newServer(store, t.TempDir(), true)}
-}
-
-func (a *app) login(email, password string) string {
-	a.t.Helper()
-	body, _ := json.Marshal(map[string]string{"email": email, "password": password})
-	r := httptest.NewRequest("POST", "/api/v1/session", bytes.NewReader(body))
-	r.Header.Set(requestHeader, "1")
-	w := httptest.NewRecorder()
-	a.h.ServeHTTP(w, r)
-	for _, c := range w.Result().Cookies() {
-		if c.Name == sessionCookie {
-			return c.Value
-		}
-	}
-	a.t.Fatalf("sign-in of %s failed: %d %s", email, w.Code, w.Body.String())
-	return ""
-}
-
-func (a *app) admin() string    { return a.login("ada@campus.test", "admin-demo-pass") }
-func (a *app) teacher() string  { return a.login("tove@campus.test", "teacher-demo-pass") }
-func (a *app) teacher2() string { return a.login("tor@campus.test", "teacher-demo-pass") }
-func (a *app) guardian() string { return a.login("gro@campus.test", "guardian-demo-pass") }
-
-func (a *app) get(token, path string) reply {
-	r := httptest.NewRequest("GET", path, nil)
-	if token != "" {
-		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
-	}
-	w := httptest.NewRecorder()
-	a.h.ServeHTTP(w, r)
-	return reply{w.Code, w.Header(), w.Body.Bytes()}
-}
-
-func (a *app) send(token, method, path string, body any) reply {
-	a.n++
-	return a.sendKey(token, method, path, fmt.Sprintf("test-key-%d", a.n), body)
-}
-
-func (a *app) sendKey(token, method, path, key string, body any) reply {
-	b, _ := json.Marshal(body)
-	r := httptest.NewRequest(method, path, bytes.NewReader(b))
-	r.Header.Set(requestHeader, "1")
-	if key != "" {
-		r.Header.Set(idempotencyKey, key)
-	}
-	if token != "" {
-		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
-	}
-	w := httptest.NewRecorder()
-	a.h.ServeHTTP(w, r)
-	return reply{w.Code, w.Header(), w.Body.Bytes()}
-}
-
-func (a *app) count(query string, args ...any) int {
-	a.t.Helper()
-	var n int
-	if err := a.store.db.QueryRow(query, args...).Scan(&n); err != nil {
-		a.t.Fatal(err)
-	}
-	return n
-}
-
-func expect(t *testing.T, r reply, status int) {
-	t.Helper()
-	if r.Status != status {
-		t.Fatalf("status %d, want %d: %s", r.Status, status, r.Raw)
-	}
-}
-
-type pageOf struct {
-	Items    []map[string]any `json:"items"`
-	Total    int              `json:"total"`
-	Page     int              `json:"page"`
-	PageSize int              `json:"pageSize"`
-}
-
-func (a *app) page(token, path string) pageOf {
-	a.t.Helper()
-	r := a.get(token, path)
-	expect(a.t, r, 200)
-	var p pageOf
-	r.into(a.t, &p)
-	return p
-}
-
-func TestMigrationsAreRecordedAndRepeatable(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "m.sqlite")
+func TestMigrationsFreshAndReopen(t *testing.T) {
+	path := t.TempDir() + "/m.sqlite"
 	s, err := openStore(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	v := s.schemaVersion()
-	if v != len(migrations) {
-		t.Fatalf("schema version %d, want %d", v, len(migrations))
+	if got := s.schemaVersion(); got != len(migrations) {
+		t.Fatalf("schema %d, want %d", got, len(migrations))
 	}
 	s.db.Close()
 	s, err = openStore(path)
@@ -158,326 +23,418 @@ func TestMigrationsAreRecordedAndRepeatable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.db.Close()
-	if s.schemaVersion() != v {
-		t.Fatal("reopening changed the schema version")
+	var n int
+	_ = s.db.QueryRow(`SELECT count(*) FROM schema_migrations`).Scan(&n)
+	if n != len(migrations) {
+		t.Fatalf("reopening changed the migrations: %d", n)
 	}
 }
 
-func TestSeedIsDeterministicAndFastAtFullSize(t *testing.T) {
-	store, err := openStore(filepath.Join(t.TempDir(), "full.sqlite"))
+func TestClockFlag(t *testing.T) {
+	now, err := newClock("2026-12-14T10:20:00+01:00", true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.db.Close()
-	start := time.Now()
-	if err = store.seed(fullSeed()); err != nil {
-		t.Fatal(err)
+	if d := now().Sub(testNow); d < 0 || d > time.Minute {
+		t.Fatalf("clock is %v from the flag", d)
 	}
-	if d := time.Since(start); d > 30*time.Second {
-		t.Fatalf("seed took %s", d)
+	if _, err = newClock("2026-12-14T10:20:00+01:00", false); err == nil {
+		t.Fatal("--clock without --demo must be refused")
 	}
-	for table, min := range map[string]int{"attendance": 10000, "grades": 10000, "students": 250, "courses": 90, "timetable_slots": 250} {
-		var n int
-		if err = store.db.QueryRow(`SELECT count(*) FROM ` + table).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		if n < min {
-			t.Errorf("%s has %d rows, want at least %d", table, n, min)
-		}
+	if _, err = newClock("yesterday", true); err == nil {
+		t.Fatal("a bad value must be refused")
 	}
-	// Seeding twice changes nothing.
-	if err = store.seed(fullSeed()); err != nil {
-		t.Fatal(err)
-	}
-	// No double-booked room, teacher or class.
-	for _, q := range []string{
-		`SELECT count(*) FROM timetable_slots a JOIN timetable_slots b ON a.id<b.id AND a.room=b.room AND a.weekday=b.weekday AND a.start_min<b.end_min AND b.start_min<a.end_min`,
-		`SELECT count(*) FROM timetable_slots a JOIN courses ca ON ca.id=a.course JOIN timetable_slots b ON a.id<b.id AND a.weekday=b.weekday AND a.start_min<b.end_min AND b.start_min<a.end_min JOIN courses cb ON cb.id=b.course AND (cb.teacher=ca.teacher OR cb.class=ca.class)`,
-	} {
-		var n int
-		if err = store.db.QueryRow(q).Scan(&n); err != nil || n != 0 {
-			t.Fatalf("clashes %d (%v) for %s", n, err, q)
-		}
+	if real, err := newClock("", false); err != nil || time.Since(real()) > time.Minute {
+		t.Fatal("no flag means the real clock")
 	}
 }
 
-func TestSignInSessionAndRoles(t *testing.T) {
-	a := newApp(t)
-	body, _ := json.Marshal(map[string]string{"email": "ada@campus.test", "password": "wrong"})
-	r := httptest.NewRequest("POST", "/api/v1/session", bytes.NewReader(body))
-	r.Header.Set(requestHeader, "1")
-	w := httptest.NewRecorder()
-	a.h.ServeHTTP(w, r)
-	if w.Code != 401 {
-		t.Fatalf("wrong password gave %d", w.Code)
+func TestHealth(t *testing.T) {
+	a := newApp(t, false)
+	r := a.get("/api/health", "")
+	m := r.json()
+	if r.status != 200 || m["status"] != "ok" || m["app"] != "campus" || int(m["schema"].(float64)) != len(migrations) {
+		t.Fatalf("%d %s", r.status, r.body)
 	}
-	expect(t, a.get("", "/api/v1/students"), 401)
-	tok := a.admin()
-	s := a.get(tok, "/api/v1/session").obj(t)
-	if s["user"].(map[string]any)["role"] != "admin" {
-		t.Fatalf("session %v", s)
-	}
-	// guardian may not read courses, the audit log or write
-	g := a.guardian()
-	expect(t, a.get(g, "/api/v1/courses"), 403)
-	expect(t, a.get(g, "/api/v1/audit"), 403)
-	expect(t, a.send(g, "POST", "/api/v1/courses", map[string]any{}), 403)
-	// teacher may not create a course or read the audit log
-	tt := a.teacher()
-	expect(t, a.send(tt, "POST", "/api/v1/courses", map[string]any{}), 403)
-	expect(t, a.get(tt, "/api/v1/audit"), 403)
-	expect(t, a.get(tok, "/api/v1/audit"), 200)
-	// writes need the request header
-	r = httptest.NewRequest("POST", "/api/v1/courses", bytes.NewReader([]byte("{}")))
-	r.AddCookie(&http.Cookie{Name: sessionCookie, Value: tok})
-	w = httptest.NewRecorder()
-	a.h.ServeHTTP(w, r)
-	if w.Code != 403 {
-		t.Fatalf("missing header gave %d", w.Code)
-	}
-	// and an Idempotency-Key
-	expect(t, a.sendKey(tok, "POST", "/api/v1/courses", "", map[string]any{}), 400)
 }
 
-func TestStudentListPagingSortFilterAndGuardianScope(t *testing.T) {
-	a := newApp(t)
-	tok := a.teacher()
-	all := a.page(tok, "/api/v1/students?pageSize=5&page=2&sort=name&dir=asc")
-	if all.Total != 24 || len(all.Items) != 5 || all.Page != 2 {
-		t.Fatalf("page %+v", all)
+func TestUnknownApiPathIsJSON404(t *testing.T) {
+	a := newApp(t, false)
+	r := a.get("/api/nothing/here", "")
+	if r.status != 404 || r.json()["code"] != "notFound" || !strings.HasPrefix(r.header.Get("Content-Type"), "application/json") {
+		t.Fatalf("%d %s", r.status, r.body)
 	}
-	desc := a.page(tok, "/api/v1/students?pageSize=100&sort=name&dir=desc")
-	for i := 1; i < len(desc.Items); i++ {
-		if desc.Items[i-1]["name"].(string) < desc.Items[i]["name"].(string) {
-			t.Fatal("not sorted descending")
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	a := newApp(t, false)
+	for _, path := range []string{"/", "/api/health", "/api/nothing"} {
+		h := a.get(path, "").header
+		for _, k := range []string{"X-Content-Type-Options", "Referrer-Policy", "X-Frame-Options", "Cross-Origin-Opener-Policy", "Permissions-Policy", "Content-Security-Policy"} {
+			if h.Get(k) == "" {
+				t.Errorf("%s lacks %s", path, k)
+			}
 		}
 	}
-	class := int64(all.Items[0]["class"].(float64))
-	byClass := a.page(tok, fmt.Sprintf("/api/v1/students?class=%d&pageSize=100", class))
-	if byClass.Total != 6 {
-		t.Fatalf("class filter gave %d", byClass.Total)
+	if a.get("/api/health", "").header.Get("Cache-Control") != "no-store" || a.get("/", "").header.Get("Cache-Control") != "no-cache" {
+		t.Error("cache headers")
 	}
-	q := a.page(tok, "/api/v1/students?q="+byClass.Items[0]["number"].(string))
-	if q.Total != 1 {
-		t.Fatalf("search gave %d", q.Total)
-	}
-	expect(t, a.get(tok, "/api/v1/students?class=abc"), 422)
-	// the guardian sees only the two seeded children
-	g := a.page(a.guardian(), "/api/v1/students")
-	if g.Total != 2 {
-		t.Fatalf("guardian sees %d", g.Total)
-	}
-	other := all.Items[0]["id"].(float64)
-	expect(t, a.get(a.guardian(), fmt.Sprintf("/api/v1/students/%d", int64(other))), 404)
-	expect(t, a.get(a.guardian(), fmt.Sprintf("/api/v1/students/%d", int64(g.Items[0]["id"].(float64)))), 200)
-	if a.page(a.guardian(), "/api/v1/attendance").Total != 20 {
-		t.Fatal("guardian attendance not scoped to two children over ten days")
+	if r := a.get("/some/deep/link", ""); r.status != 200 || !strings.Contains(string(r.body), "<title>Campus") {
+		t.Errorf("deep links serve the page: %d", r.status)
 	}
 }
 
-func TestCourseCreateValidationIdempotencyAndConflict(t *testing.T) {
-	a := newApp(t)
-	tok := a.admin()
-	in := map[string]any{"code": "", "name": "", "subject": 1, "class": 1, "teacher": 3, "term": 1, "capacity": 0}
-	r := a.send(tok, "POST", "/api/v1/courses", in)
-	expect(t, r, 422)
-	f := r.obj(t)["fields"].(map[string]any)
-	if f["code"] == nil || f["name"] == nil || f["capacity"] == nil {
-		t.Fatalf("fields %v", f)
+func TestSignInAndSession(t *testing.T) {
+	a := newApp(t, true)
+	r := a.do("POST", "/api/session", map[string]string{"email": "ASTRID.lund@solbakken.example", "password": demoSecret(roleAdministrator, 1)}, opts{key: "-"})
+	if r.status != 200 {
+		t.Fatalf("%d %s", r.status, r.body)
 	}
-	in = map[string]any{"code": "TST-1", "name": "Test course", "subject": 1, "class": 1, "teacher": 3, "term": 1, "capacity": 20}
-	before := a.count(`SELECT count(*) FROM courses`)
-	first := a.sendKey(tok, "POST", "/api/v1/courses", "same-key", in)
-	expect(t, first, 201)
-	replay := a.sendKey(tok, "POST", "/api/v1/courses", "same-key", in)
-	expect(t, replay, 201)
-	if replay.Header.Get("Idempotent-Replay") != "true" || string(replay.Raw) != string(first.Raw) {
-		t.Fatal("replay differs")
+	c := r.cookies[0]
+	if c.Name != "campus_session" || !c.HttpOnly || c.SameSite != http.SameSiteStrictMode || c.Path != "/" || c.MaxAge != 12*3600 {
+		t.Fatalf("cookie %+v", c)
 	}
-	if a.count(`SELECT count(*) FROM courses`) != before+1 {
-		t.Fatal("replay created a second course")
+	m := a.get("/api/session", c.Value).json()
+	if m["role"] != roleAdministrator || m["demo"] != true {
+		t.Fatalf("%v", m)
 	}
-	in["name"] = "Other"
-	expect(t, a.sendKey(tok, "POST", "/api/v1/courses", "same-key", in), 422)
-	if a.count(`SELECT count(*) FROM audit WHERE entity='course' AND action='create'`) != 1 {
-		t.Fatal("expected one audit row")
+	if got := int64(m["nowMs"].(float64)); got != testNow.UnixMilli() {
+		t.Fatalf("nowMs %d, want %d", got, testNow.UnixMilli())
 	}
-	expect(t, a.send(tok, "POST", "/api/v1/courses", map[string]any{"code": "TST-1", "name": "Dup", "subject": 1, "class": 1, "teacher": 3, "term": 1, "capacity": 20}), 422)
-	c := first.obj(t)
-	id := int64(c["id"].(float64))
-	upd := map[string]any{"code": "TST-1", "name": "Renamed", "subject": 1, "class": 1, "teacher": 3, "term": 1, "capacity": 20, "version": 1}
-	expect(t, a.send(tok, "PUT", fmt.Sprintf("/api/v1/courses/%d", id), upd), 200)
-	r = a.send(tok, "PUT", fmt.Sprintf("/api/v1/courses/%d", id), upd)
-	expect(t, r, 409)
-	if r.obj(t)["current"] == nil {
-		t.Fatal("conflict does not carry the current row")
+	eras := m["zone"].(map[string]any)["eras"].([]any)
+	if m["zone"].(map[string]any)["name"] != "Europe/Oslo" || len(eras) < 4 {
+		t.Fatalf("zone %v", m["zone"])
 	}
-	list := a.page(tok, "/api/v1/courses?q=Renamed&sort=name")
-	if list.Total != 1 {
-		t.Fatalf("course search %d", list.Total)
+	if len(m["permissions"].([]any)) < 30 || m["currentTermId"] == nil || m["enrolmentTermId"] == nil {
+		t.Fatalf("session %v", m)
+	}
+	if a.one(`SELECT count(*) FROM sessions WHERE token_hash=?`, hashToken(c.Value)) != 1 {
+		t.Fatal("the table keeps the hash of the token")
+	}
+	if a.one(`SELECT count(*) FROM sessions WHERE token_hash=?`, c.Value) != 0 {
+		t.Fatal("the token itself must not be stored")
 	}
 }
 
-func TestEnrolmentGoesToWaitlistWhenFull(t *testing.T) {
-	a := newApp(t)
-	tok := a.admin()
-	var course, student int64
-	if err := a.store.db.QueryRow(`SELECT id FROM courses ORDER BY id LIMIT 1`).Scan(&course); err != nil {
-		t.Fatal(err)
+func TestSessionOfTeacherAndGuardian(t *testing.T) {
+	a := newApp(t, true)
+	m := a.get("/api/session", a.ingrid()).json()
+	if m["staffId"] == nil || m["homeroomGroupId"] == nil || m["guardianId"] != nil {
+		t.Fatalf("teacher session %v", m)
 	}
-	if err := a.store.db.QueryRow(`SELECT s.id FROM students s WHERE s.class<>(SELECT class FROM courses WHERE id=?) ORDER BY s.id LIMIT 1`, course).Scan(&student); err != nil {
-		t.Fatal(err)
-	}
-	a.store.db.Exec(`UPDATE courses SET capacity=(SELECT count(*) FROM enrolments WHERE course=? AND status='enrolled') WHERE id=?`, course, course)
-	r := a.send(tok, "POST", "/api/v1/enrolments", map[string]any{"student": student, "course": course})
-	expect(t, r, 201)
-	if r.obj(t)["status"] != "waitlist" {
-		t.Fatalf("got %v", r.obj(t))
-	}
-	expect(t, a.send(tok, "POST", "/api/v1/enrolments", map[string]any{"student": student, "course": course}), 422)
-	id := int64(r.obj(t)["id"].(float64))
-	expect(t, a.send(tok, "PUT", fmt.Sprintf("/api/v1/enrolments/%d", id), map[string]any{"status": "bogus"}), 422)
-	expect(t, a.send(tok, "PUT", fmt.Sprintf("/api/v1/enrolments/%d", id), map[string]any{"status": "withdrawn"}), 200)
-	if a.page(tok, fmt.Sprintf("/api/v1/enrolments?course=%d&status=waitlist", course)).Total != 0 {
-		t.Fatal("waitlist should be empty")
+	g := a.get("/api/session", a.kari()).json()
+	if g["guardianId"] == nil || g["staffId"] != nil || len(g["permissions"].([]any)) != 2 {
+		t.Fatalf("guardian session %v", g)
 	}
 }
 
-func TestTimetableClashesAreRejected(t *testing.T) {
-	a := newApp(t)
-	tok := a.admin()
-	slots := a.get(tok, "/api/v1/timetable").obj(t)["items"].([]any)
-	if len(slots) == 0 {
-		t.Fatal("no lessons")
+func TestBadCredentialsAndThrottle(t *testing.T) {
+	a := newApp(t, true)
+	bad := map[string]string{"email": demoEmail("Astrid Lund"), "password": "wrong"}
+	for i := 0; i < 5; i++ {
+		r := a.do("POST", "/api/session", bad, opts{key: "-"})
+		if r.status != 401 || r.json()["code"] != "badCredentials" {
+			t.Fatalf("attempt %d: %d %s", i, r.status, r.body)
+		}
 	}
-	first := slots[0].(map[string]any)
-	// the same room at an overlapping time
-	in := map[string]any{"course": first["course"], "room": first["room"], "weekday": first["weekday"], "startMin": first["startMin"].(float64) + 10, "endMin": first["endMin"].(float64) + 10}
-	r := a.send(tok, "POST", "/api/v1/timetable/slots", in)
-	expect(t, r, 409)
-	if r.obj(t)["code"] != "slot_clash" {
-		t.Fatalf("got %s", r.Raw)
+	if r := a.do("POST", "/api/session", bad, opts{key: "-"}); r.status != 429 || r.json()["code"] != "tooManyAttempts" {
+		t.Fatalf("%d %s", r.status, r.body)
 	}
-	// a free Saturday-less slot late in the day works, and can be moved and removed
-	in = map[string]any{"course": first["course"], "room": first["room"], "weekday": 5, "startMin": 17 * 60, "endMin": 17*60 + 50}
-	r = a.send(tok, "POST", "/api/v1/timetable/slots", in)
-	expect(t, r, 201)
-	id := int64(r.obj(t)["id"].(float64))
-	in["startMin"], in["endMin"] = 17*60+60, 17*60+110
-	expect(t, a.send(tok, "PUT", fmt.Sprintf("/api/v1/timetable/slots/%d", id), in), 200)
-	expect(t, a.send(tok, "DELETE", fmt.Sprintf("/api/v1/timetable/slots/%d", id), nil), 204)
-	expect(t, a.send(tok, "DELETE", fmt.Sprintf("/api/v1/timetable/slots/%d", id), nil), 404)
-	in["weekday"] = 7
-	expect(t, a.send(tok, "POST", "/api/v1/timetable/slots", in), 422)
-	expect(t, a.send(a.teacher(), "POST", "/api/v1/timetable/slots", in), 403)
-	byRoom := a.get(tok, fmt.Sprintf("/api/v1/timetable?room=%d", int64(first["room"].(float64)))).obj(t)["items"].([]any)
-	for _, s := range byRoom {
-		if s.(map[string]any)["room"] != first["room"] {
-			t.Fatal("room filter leaked")
+	if r := a.do("POST", "/api/session", map[string]string{"email": "nobody@x.example", "password": "x"}, opts{key: "-"}); r.status != 401 {
+		t.Fatalf("unknown address: %d", r.status)
+	}
+	if r := a.do("POST", "/api/session", map[string]string{"email": "", "password": ""}, opts{key: "-"}); r.status != 422 || len(r.json()["fields"].(map[string]any)) != 2 {
+		t.Fatalf("both fields at once: %s", r.body)
+	}
+}
+
+func TestSignOutEndsSession(t *testing.T) {
+	a := newApp(t, true)
+	c := a.admin()
+	if r := a.do("DELETE", "/api/session", nil, opts{cookie: c}); r.status != 204 {
+		t.Fatalf("%d", r.status)
+	}
+	if r := a.get("/api/session", c); r.status != 401 || r.json()["code"] != "unauthenticated" {
+		t.Fatalf("%d %s", r.status, r.body)
+	}
+}
+
+func TestDeactivatedUserCannotSignInAndSessionsStop(t *testing.T) {
+	a := newApp(t, true)
+	if r := a.do("POST", "/api/session", map[string]string{"email": demoEmail("Signe Vik"), "password": demoSecret(roleTeacher, 3)}, opts{key: "-"}); r.status != 401 {
+		t.Fatalf("deactivated user signed in: %d", r.status)
+	}
+	c := a.ingrid()
+	a.store.db.Exec(`UPDATE users SET active=0 WHERE email=?`, demoEmail("Ingrid Solberg"))
+	if r := a.get("/api/session", c); r.status != 401 {
+		t.Fatalf("a deactivated user's session still works: %d", r.status)
+	}
+}
+
+func TestSessionExpires(t *testing.T) {
+	a := newApp(t, true)
+	c := a.admin()
+	a.srv.now = func() time.Time { return testNow.Add(13 * time.Hour) }
+	if r := a.get("/api/session", c); r.status != 401 {
+		t.Fatalf("expired session: %d", r.status)
+	}
+	a.admin() // signing in deletes expired rows
+	if n := a.one(`SELECT count(*) FROM sessions WHERE expires_at < ?`, formatMoment(a.srv.now())); n != 0 {
+		t.Fatalf("%d expired sessions remain", n)
+	}
+}
+
+func TestDemoUsersAndSwitch(t *testing.T) {
+	a := newApp(t, true)
+	c := a.admin()
+	users := a.do("GET", "/api/demo-users", nil, opts{}).json()
+	_ = users
+	r := a.do("GET", "/api/demo-users", nil, opts{})
+	if r.status != 200 || strings.Contains(string(r.body), "campus-") || strings.Contains(string(r.body), "pbkdf2") || !strings.Contains(string(r.body), "Kari Haugen") || strings.Contains(string(r.body), "Signe") {
+		t.Fatalf("demo users: %s", r.body)
+	}
+	if r := a.do("POST", "/api/demo-session", map[string]string{"email": "system@solbakken.example"}, opts{cookie: c, key: "-"}); r.status != 404 {
+		t.Fatalf("an address that is not a demo user: %d", r.status)
+	}
+	if a.get("/api/session", c).status != 200 {
+		t.Fatal("the old session must stay after a refused switch")
+	}
+	sw := a.do("POST", "/api/demo-session", map[string]string{"email": demoEmail("Kari Haugen")}, opts{cookie: c, key: "-"})
+	if sw.status != 200 || sw.json()["role"] != roleGuardian || len(sw.cookies) == 0 {
+		t.Fatalf("%d %s", sw.status, sw.body)
+	}
+	if a.get("/api/session", c).status != 401 {
+		t.Fatal("the old cookie must stop working")
+	}
+	if a.get("/api/session", sw.cookies[0].Value).json()["role"] != roleGuardian {
+		t.Fatal("the new cookie is the guardian's")
+	}
+	if a.one(`SELECT count(*) FROM audit_log WHERE action='auth.switch'`) != 1 {
+		t.Fatal("auth.switch is audited")
+	}
+	if r := a.do("POST", "/api/demo-session", map[string]string{"email": demoEmail("Kari Haugen")}, opts{key: "-"}); r.status != 401 {
+		t.Fatalf("a switch needs a session: %d", r.status)
+	}
+}
+
+func TestDemoRoutesAbsentWithoutDemo(t *testing.T) {
+	a := newApp(t, false)
+	if r := a.get("/api/demo-users", ""); r.status != 404 {
+		t.Fatalf("demo-users: %d", r.status)
+	}
+	if r := a.do("POST", "/api/demo-session", map[string]string{"email": "x"}, opts{key: "-"}); r.status != 404 {
+		t.Fatalf("demo-session: %d", r.status)
+	}
+	if a.get("/api/session", a.admin()).json()["demo"] != false {
+		t.Fatal("demo is false without --demo")
+	}
+}
+
+func TestIdempotencyReplayReuseAndMissing(t *testing.T) {
+	a := newApp(t, true)
+	c := a.admin()
+	body := map[string]string{"locale": "nb", "mode": "dark", "density": "compact"}
+	r1 := a.do("PUT", "/api/preferences", body, opts{cookie: c, key: "same"})
+	r2 := a.do("PUT", "/api/preferences", body, opts{cookie: c, key: "same"})
+	if r1.status != 200 || r2.status != 200 || string(r1.body) != string(r2.body) || r2.header.Get("Idempotent-Replay") != "true" || r1.header.Get("Idempotent-Replay") != "" {
+		t.Fatalf("replay: %d %d %s", r1.status, r2.status, r2.header)
+	}
+	if n := a.one(`SELECT count(*) FROM audit_log WHERE action='preferences.update'`); n != 1 {
+		t.Fatalf("a replay writes nothing: %d audit rows", n)
+	}
+	other := map[string]string{"locale": "en", "mode": "dark", "density": "compact"}
+	if r := a.do("PUT", "/api/preferences", other, opts{cookie: c, key: "same"}); r.status != 422 || r.json()["code"] != "idempotencyKeyReused" {
+		t.Fatalf("reuse: %d %s", r.status, r.body)
+	}
+	if r := a.do("PUT", "/api/preferences", body, opts{cookie: c, key: "-"}); r.status != 400 || r.json()["code"] != "idempotencyKeyRequired" {
+		t.Fatalf("missing: %d %s", r.status, r.body)
+	}
+	if r := a.do("PUT", "/api/preferences", body, opts{cookie: c, key: strings.Repeat("k", 121)}); r.status != 400 {
+		t.Fatalf("a key of 121 characters: %d", r.status)
+	}
+}
+
+func TestFailedWriteStoresNothingAndKeyCanBeReused(t *testing.T) {
+	a := newApp(t, true)
+	c := a.admin()
+	before := a.count("idempotency")
+	r := a.do("PUT", "/api/preferences", map[string]string{"locale": "xx", "mode": "dark", "density": "compact"}, opts{cookie: c, key: "retry"})
+	if r.status != 422 || r.json()["fields"].(map[string]any)["locale"] == nil {
+		t.Fatalf("%d %s", r.status, r.body)
+	}
+	if a.count("idempotency") != before {
+		t.Fatal("a failed request must store nothing")
+	}
+	if r = a.do("PUT", "/api/preferences", map[string]string{"locale": "nb", "mode": "dark", "density": "compact"}, opts{cookie: c, key: "retry"}); r.status != 200 {
+		t.Fatalf("the corrected request with the same key: %d %s", r.status, r.body)
+	}
+}
+
+func TestWriteNeedsJSONAndKnownFields(t *testing.T) {
+	a := newApp(t, true)
+	c := a.admin()
+	if r := a.do("PUT", "/api/preferences", "x", opts{cookie: c, ctype: "text/plain"}); r.status != 415 || r.json()["code"] != "unsupportedMedia" {
+		t.Fatalf("%d %s", r.status, r.body)
+	}
+	if r := a.do("PUT", "/api/preferences", `{"locale":"nb","mode":"dark","density":"compact","extra":1}`, opts{cookie: c}); r.status != 400 || r.json()["code"] != "badRequest" {
+		t.Fatalf("unknown field: %d %s", r.status, r.body)
+	}
+	if r := a.do("PUT", "/api/preferences", `{not json`, opts{cookie: c}); r.status != 400 {
+		t.Fatalf("unreadable JSON: %d", r.status)
+	}
+	big := `{"locale":"` + strings.Repeat("x", maxBody) + `"}`
+	if r := a.do("PUT", "/api/preferences", big, opts{cookie: c}); r.status != 413 {
+		t.Fatalf("a body over 1 MiB: %d", r.status)
+	}
+}
+
+func TestCrossOriginWriteRefused(t *testing.T) {
+	a := newApp(t, true)
+	c := a.admin()
+	body := map[string]string{"locale": "nb", "mode": "dark", "density": "compact"}
+	if r := a.do("PUT", "/api/preferences", body, opts{cookie: c, origin: "http://evil.example"}); r.status != 403 {
+		t.Fatalf("%d", r.status)
+	}
+	if r := a.do("PUT", "/api/preferences", body, opts{cookie: c, origin: "http://example.com"}); r.status != 200 {
+		t.Fatalf("same origin: %d", r.status)
+	}
+}
+
+func TestPreferencesRoundTrip(t *testing.T) {
+	a := newApp(t, true)
+	c := a.admin()
+	if a.get("/api/session", c).json()["preferences"] != nil {
+		t.Fatal("no preferences yet")
+	}
+	a.do("PUT", "/api/preferences", map[string]string{"locale": "nb", "mode": "system", "density": "comfortable"}, opts{cookie: c})
+	p := a.get("/api/session", c).json()["preferences"].(map[string]any)
+	if p["locale"] != "nb" || p["mode"] != "system" || p["density"] != "comfortable" {
+		t.Fatalf("%v", p)
+	}
+}
+
+func TestEveryRouteNeedsItsPermission(t *testing.T) {
+	a := newApp(t, true)
+	cookies := map[string]string{roleAdministrator: a.admin(), roleRegistrar: a.registrar(), roleTeacher: a.ingrid(), roleGuardian: a.kari()}
+	for _, r := range a.srv.routes {
+		path := strings.NewReplacer("{id}", "1", "{tile}", "students").Replace(r.pattern)
+		if r.permission == permPublic {
+			continue
+		}
+		if got := a.do(r.method, path, `{}`, opts{}).status; got != 401 {
+			t.Errorf("%s %s without a session: %d", r.method, r.pattern, got)
+		}
+		if r.permission == permSession {
+			continue
+		}
+		for role, cookie := range cookies {
+			if (&User{Role: role}).can(r.permission) {
+				continue
+			}
+			before := a.count("audit_log")
+			if got := a.do(r.method, path, `{}`, opts{cookie: cookie}); got.status != 403 || got.json()["code"] != "forbidden" {
+				t.Errorf("%s %s as %s: %d", r.method, r.pattern, role, got.status)
+			}
+			if a.count("audit_log") != before {
+				t.Errorf("%s %s as %s wrote an audit row", r.method, r.pattern, role)
+			}
 		}
 	}
 }
 
-func TestGradebookAndGrading(t *testing.T) {
-	a := newApp(t)
-	var own, other int64
-	a.store.db.QueryRow(`SELECT id FROM courses WHERE teacher=(SELECT id FROM users WHERE email='tove@campus.test') ORDER BY id LIMIT 1`).Scan(&own)
-	a.store.db.QueryRow(`SELECT id FROM courses WHERE teacher<>(SELECT id FROM users WHERE email='tove@campus.test') ORDER BY id LIMIT 1`).Scan(&other)
-	tok := a.teacher()
-	gb := a.get(tok, fmt.Sprintf("/api/v1/courses/%d/gradebook", own)).obj(t)
-	rows := gb["rows"].([]any)
-	assessments := gb["assessments"].([]any)
-	if len(rows) == 0 || len(assessments) != 3 {
-		t.Fatalf("gradebook %d rows %d assessments", len(rows), len(assessments))
-	}
-	student := int64(rows[0].(map[string]any)["student"].(float64))
-	aid := int64(assessments[0].(map[string]any)["id"].(float64))
-	r := a.send(tok, "PUT", "/api/v1/grades", map[string]any{"assessment": aid, "student": student, "score": 77.5, "note": "ok"})
-	expect(t, r, 200)
-	expect(t, a.send(tok, "PUT", "/api/v1/grades", map[string]any{"assessment": aid, "student": student, "score": 500}), 422)
-	if a.count(`SELECT count(*) FROM grades WHERE assessment=? AND student=? AND score=77.5`, aid, student) != 1 {
-		t.Fatal("grade not stored")
-	}
-	// another teacher's course is closed to Tove, but Tor may grade it
-	var oa int64
-	a.store.db.QueryRow(`SELECT id FROM assessments WHERE course=? LIMIT 1`, other).Scan(&oa)
-	expect(t, a.send(tok, "PUT", "/api/v1/grades", map[string]any{"assessment": oa, "student": 1, "score": 1}), 403)
-	// new assessment creates empty cells for the roster
-	r = a.send(tok, "POST", "/api/v1/assessments", map[string]any{"course": own, "title": "Quiz", "kind": "test", "weight": 1, "maxScore": 10, "heldOn": "2026-12-01"})
-	expect(t, r, 201)
-	expect(t, a.send(tok, "POST", "/api/v1/assessments", map[string]any{"course": own, "title": "", "kind": "x", "weight": 0, "maxScore": 0, "heldOn": "x"}), 422)
-	flat := a.page(tok, fmt.Sprintf("/api/v1/grades?course=%d&graded=false&sort=score&pageSize=50", own))
-	if flat.Total == 0 {
-		t.Fatal("flat grade list is empty")
-	}
-	if a.count(`SELECT count(*) FROM audit WHERE action='grade'`) != 1 {
-		t.Fatal("grading was not audited")
-	}
-}
-
-func TestAttendanceRegister(t *testing.T) {
-	a := newApp(t)
-	tok := a.teacher()
-	var sid int64
-	a.store.db.QueryRow(`SELECT id FROM students ORDER BY id LIMIT 1`).Scan(&sid)
-	day := "2026-12-11"
-	r := a.send(tok, "PUT", "/api/v1/attendance", map[string]any{"day": day, "entries": []map[string]any{{"student": sid, "status": "absent", "note": "flu"}}})
-	expect(t, r, 200)
-	p := a.page(tok, fmt.Sprintf("/api/v1/attendance?student=%d&day=%s", sid, day))
-	if p.Total != 1 || p.Items[0]["status"] != "absent" || p.Items[0]["note"] != "flu" {
-		t.Fatalf("got %+v", p)
-	}
-	expect(t, a.send(tok, "PUT", "/api/v1/attendance", map[string]any{"day": "2026-12-13", "entries": []map[string]any{{"student": sid, "status": "present"}}}), 422) // a Sunday
-	r = a.send(tok, "PUT", "/api/v1/attendance", map[string]any{"day": day, "entries": []map[string]any{{"student": sid, "status": "gone"}, {"student": 99999, "status": "present"}}})
-	expect(t, r, 422)
-	if len(r.obj(t)["failures"].([]any)) != 2 {
-		t.Fatalf("failures %s", r.Raw)
-	}
-	expect(t, a.send(a.guardian(), "PUT", "/api/v1/attendance", map[string]any{"day": day, "entries": []any{}}), 403)
-	sum := a.get(tok, "/api/v1/attendance/summary?day="+day).obj(t)
-	if sum["absent"].(float64) < 1 {
-		t.Fatalf("summary %v", sum)
-	}
-	if a.page(tok, "/api/v1/attendance?status=absent,late&sort=day&dir=asc&pageSize=3").Total == 0 {
-		t.Fatal("status filter found nothing")
-	}
-}
-
-func TestReportCardsPublishAndGuardianView(t *testing.T) {
-	a := newApp(t)
-	g := a.guardian()
-	for _, it := range a.page(g, "/api/v1/report-cards").Items {
-		if it["status"] != "published" {
-			t.Fatal("guardian sees a draft")
+func TestQueryRoutesWriteNothing(t *testing.T) {
+	a := newApp(t, true)
+	c := a.admin()
+	for _, r := range a.srv.routes {
+		if r.kind != "query" {
+			continue
+		}
+		before := map[string]int{}
+		for _, tb := range tables(a) {
+			before[tb] = a.count(tb)
+		}
+		if got := a.do(r.method, r.pattern, `{}`, opts{cookie: c, key: "-"}); got.status >= 500 {
+			t.Errorf("%s: %d", r.pattern, got.status)
+		}
+		for tb, n := range before {
+			if a.count(tb) != n {
+				t.Errorf("%s changed %s", r.pattern, tb)
+			}
 		}
 	}
-	var draft, version int64
-	a.store.db.QueryRow(`SELECT id,version FROM report_cards WHERE status='draft' ORDER BY id LIMIT 1`).Scan(&draft, &version)
-	path := fmt.Sprintf("/api/v1/report-cards/%d", draft)
-	expect(t, a.get(g, path), 404)
-	detail := a.get(a.teacher(), path).obj(t)
-	if len(detail["lines"].([]any)) != 8 {
-		t.Fatalf("lines %v", detail["lines"])
-	}
-	body := map[string]any{"comment": "Good term.", "conduct": "good", "status": "published", "version": version}
-	expect(t, a.send(a.teacher(), "PUT", path, body), 403)
-	body["comment"] = ""
-	expect(t, a.send(a.admin(), "PUT", path, body), 422)
-	body["comment"] = "Good term."
-	expect(t, a.send(a.admin(), "PUT", path, body), 200)
-	expect(t, a.send(a.admin(), "PUT", path, body), 409)
 }
 
-func TestAuditListAndGuardianListAreAdminOrTeacherOnly(t *testing.T) {
-	a := newApp(t)
-	a.send(a.admin(), "POST", "/api/v1/students", map[string]any{"name": "New Pupil", "class": 1, "bornOn": "2012-03-04"})
-	p := a.page(a.admin(), "/api/v1/audit?entity=student&sort=at&dir=desc")
-	if p.Total != 1 || p.Items[0]["action"] != "create" {
-		t.Fatalf("audit %+v", p)
+func TestRouteTableKindsAreKnown(t *testing.T) {
+	a := newApp(t, true)
+	if len(a.srv.routes) < 15 {
+		t.Fatalf("only %d routes", len(a.srv.routes))
 	}
-	expect(t, a.get(a.guardian(), "/api/v1/guardians"), 403)
-	if a.page(a.teacher(), "/api/v1/guardians?pageSize=3").Total < 20 {
-		t.Fatal("guardian list too short")
+	for _, r := range a.srv.routes {
+		if r.permission == "" {
+			t.Errorf("%s %s has no permission", r.method, r.pattern)
+		}
+		if r.permission != permPublic && r.permission != permSession && len(permissions[r.permission]) == 0 {
+			t.Errorf("%s %s names unknown permission %s", r.method, r.pattern, r.permission)
+		}
+		if r.method != "GET" && r.kind == "read" {
+			t.Errorf("%s %s is a read", r.method, r.pattern)
+		}
 	}
-	expect(t, a.get(a.teacher2(), "/api/v1/overview"), 200)
+}
+
+func TestServerMessagesAreNorwegian(t *testing.T) {
+	a := newApp(t, true)
+	en := a.do("POST", "/api/session", map[string]string{"email": "", "password": ""}, opts{key: "-"})
+	nb := a.do("POST", "/api/session", map[string]string{"email": "", "password": ""}, opts{key: "-", lang: "nb"})
+	if en.json()["message"] == nb.json()["message"] || en.json()["fields"].(map[string]any)["email"] == nb.json()["fields"].(map[string]any)["email"] {
+		t.Fatalf("en %s / nb %s", en.body, nb.body)
+	}
+	if g := a.do("GET", "/api/students", nil, opts{cookie: a.kari(), lang: "nb"}); !strings.Contains(g.json()["message"].(string), "Rollen") {
+		t.Fatalf("forbidden in Norwegian: %s", g.body)
+	}
+}
+
+func TestAuditRowsForSessionEvents(t *testing.T) {
+	a := newApp(t, true)
+	a.do("POST", "/api/session", map[string]string{"email": demoEmail("Astrid Lund"), "password": "wrong"}, opts{key: "-"})
+	c := a.admin()
+	a.do("DELETE", "/api/session", nil, opts{cookie: c})
+	for _, action := range []string{"auth.failed", "auth.login", "auth.logout"} {
+		if a.one(`SELECT count(*) FROM audit_log WHERE action=? AND at>=?`, action, formatMoment(testNow)) < 1 {
+			t.Errorf("no audit row %s", action)
+		}
+	}
+}
+
+func TestChangesFeed(t *testing.T) {
+	a := newApp(t, true)
+	c := a.admin()
+	first := a.get("/api/changes?since=0", c).json()
+	latest := first["latest"].(float64)
+	if latest < 1 {
+		t.Fatalf("%v", first)
+	}
+	a.do("PUT", "/api/preferences", map[string]string{"locale": "nb", "mode": "dark", "density": "compact"}, opts{cookie: c})
+	next := a.get(fmt.Sprintf("/api/changes?since=%d", int64(latest)), c).json()
+	if next["latest"].(float64) <= latest || len(next["entities"].([]any)) != 1 {
+		t.Fatalf("%v", next)
+	}
+	if r := a.get("/api/changes?since=abc", c); r.status != 422 {
+		t.Fatalf("%d", r.status)
+	}
+}
+
+func TestMomentsAreMillis(t *testing.T) {
+	a := newApp(t, true)
+	c := a.admin()
+	if _, ok := a.get("/api/session", c).json()["nowMs"].(float64); !ok {
+		t.Fatal("nowMs is a number")
+	}
+	id := a.studentID("S-20001")
+	trail := a.get(fmt.Sprintf("/api/students/%d", id), c).json()["trail"].([]any)
+	for _, row := range trail {
+		if _, ok := row.(map[string]any)["at"].(float64); !ok {
+			t.Fatalf("audit at is not a number: %v", row)
+		}
+	}
 }

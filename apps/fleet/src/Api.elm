@@ -98,28 +98,34 @@ type alias DemoUser =
 
 
 type alias Paged a =
-    { items : List a, total : Int, page : Int, pageSize : Int }
+    { items : List a
+    , total : Int
+    , page : Int
+    , pageSize : Int
+    , windowDays : Int
+    , windowFrom : Maybe String
+    }
 
 
 type alias Order =
     { id : Int
     , number : String
     , customer : String
-    , address : String
     , city : String
+    , postalCode : String
     , depotId : Int
     , depotName : String
+    , service : String
     , status : String
-    , windowStart : String
-    , windowEnd : String
-    , weightKg : Int
+    , dueOn : String
+    , windowFromMin : Int
+    , windowToMin : Int
     , priority : String
+    , weightG : Int
+    , parcels : Int
     , version : Int
-    , createdAt : String
-    , updatedAt : String
     , routeId : Maybe Int
     , routeCode : Maybe String
-    , stopId : Maybe Int
     }
 
 
@@ -204,10 +210,11 @@ type alias Vehicle =
     , depotId : Int
     , depotName : String
     , kind : String
-    , capacityKg : Int
+    , model : String
+    , capacityG : Int
     , status : String
     , odometerKm : Int
-    , nextServiceOn : String
+    , nextDueOn : Maybe String
     , version : Int
     }
 
@@ -361,7 +368,13 @@ itemsDecoder item =
 
 pagedDecoder : Decoder a -> Decoder (Paged a)
 pagedDecoder item =
-    D.map4 Paged (D.field "items" (D.list item)) (D.field "total" D.int) (D.field "page" D.int) (D.field "pageSize" D.int)
+    D.succeed Paged
+        |> required "items" (D.list item)
+        |> required "total" D.int
+        |> required "page" D.int
+        |> required "pageSize" D.int
+        |> required "windowDays" D.int
+        |> required "windowFrom" (D.maybe D.string)
 
 
 orderDecoder : Decoder Order
@@ -370,21 +383,21 @@ orderDecoder =
         |> required "id" D.int
         |> required "number" D.string
         |> required "customer" D.string
-        |> required "address" D.string
         |> required "city" D.string
+        |> required "postalCode" D.string
         |> required "depotId" D.int
         |> required "depotName" D.string
+        |> required "service" D.string
         |> required "status" D.string
-        |> required "windowStart" D.string
-        |> required "windowEnd" D.string
-        |> required "weightKg" D.int
+        |> required "dueOn" D.string
+        |> required "windowFromMin" D.int
+        |> required "windowToMin" D.int
         |> required "priority" D.string
+        |> required "weightG" D.int
+        |> required "parcels" D.int
         |> required "version" D.int
-        |> required "createdAt" D.string
-        |> required "updatedAt" D.string
         |> required "routeId" (D.nullable D.int)
         |> required "routeCode" (D.nullable D.string)
-        |> required "stopId" (D.nullable D.int)
 
 
 stopInfoDecoder : Decoder StopInfo
@@ -476,10 +489,11 @@ vehicleDecoder =
         |> required "depotId" D.int
         |> required "depotName" D.string
         |> required "kind" D.string
-        |> required "capacityKg" D.int
+        |> required "model" D.string
+        |> required "capacityG" D.int
         |> required "status" D.string
         |> required "odometerKm" D.int
-        |> required "nextServiceOn" D.string
+        |> required "nextDueOn" (D.nullable D.string)
         |> required "version" D.int
 
 

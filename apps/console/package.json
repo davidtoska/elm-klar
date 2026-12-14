@@ -2,7 +2,10 @@
   "name": "console",
   "private": true,
   "scripts": {
+    "build": "elm make src/Main.elm --optimize --output=public/main.js",
+    "start": "npm run build && node scripts/run.mjs",
     "test": "node scripts/run.mjs --test",
-    "verify": "node scripts/run.mjs --test"
+    "test:browser": "node --test --test-concurrency=1 scripts/browser.test.mjs",
+    "verify": "npm run build && npm test && npm run test:browser"
   }
 }

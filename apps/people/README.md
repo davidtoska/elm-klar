@@ -4,7 +4,7 @@ An HR application for a company of about 3,000 employees, built with Elm, Klar,
 Go and SQLite. See [SPEC.md](SPEC.md) for users, screens, data model and journeys
 and [FINDINGS.md](FINDINGS.md) for the friction met while consuming Klar.
 
-Status: slice S4. The Go server (schema migrations, deterministic seed,
+Status: slice S3b (roles, migration 4, seed signature) on top of S4. The Go server (schema migrations, deterministic seed,
 sessions, roles, audit log, idempotent writes, server paging/sorting/filtering,
 handler tests) is complete for employees, departments, leave, reviews,
 onboarding, audit, dashboard and search. The Elm client has the shell, sign-in,
@@ -36,22 +36,34 @@ Open **http://127.0.0.1:8804**. Flags of the Go server (`go run ./server`):
 | `--host` | `127.0.0.1` | Must be a loopback address |
 | `--db` | `data/people.sqlite` | SQLite file; never reset by startup |
 | `--public` | `public` | Compiled Elm files |
-| `--demo` | off | Seed the synthetic company when the database is empty |
+| `--demo` | off | Seed the synthetic company when the database is empty; enables the demo flags |
+| `--seed-size` | `full` | `small` (60 employees) or `full` (3 000) |
+| `--simulate` | off | Accepted; the ticker comes later |
+| `--clock` | real clock | RFC 3339 moment or `YYYY-MM-DD`; only with `--demo`, else the server exits naming `--demo`. Use a fresh `--db` with it |
 
-The seed is deterministic (3,000 employees, about 13,500 history entries, 5,400
-leave requests and 22,700 leave days) and takes a few seconds on first start.
+The seed is deterministic (`seedDemo(db, today, size)`, `rand.NewPCG(20260101, 7)`,
+relative to the server's day): 3,000 employees, about 13,500 history entries, 5,400
+leave requests and 22,700 leave days for `full`; 60 employees for `small`. Employee
+numbers are `10000 + id`. Seed text is English. If `data/people.sqlite` was seeded by an
+older version, the start says so and changes nothing: delete the file for the new company.
 
 ## Demo users
 
 All data is fictional. Passwords are stored as salted PBKDF2-SHA256 hashes.
 
-| Role | Email | Password |
-| --- | --- | --- |
-| Employee | `employee@people.example` | `employee-demo-2026` |
-| Manager (of the employee) | `manager@people.example` | `manager-demo-2026` |
-| HR admin | `hr@people.example` | `hr-demo-2026` |
+| Role | Email (`@people.example`) | Password | Person (employee number) |
+| --- | --- | --- | --- |
+| employee | `employee` | `people-employee-1` | Maja Lunde (10020) |
+| manager | `manager` | `people-manager-1` | Henrik Solberg (10021), 8 reports, one is Maja |
+| manager | `director` | `people-director-1` | Astrid Haugen (10022), Henrik's manager |
+| hr | `hr` | `people-hr-1` | Kari Moen (10023) |
+| payroll | `payroll` | `people-payroll-1` | Erik Lindqvist (10024) |
+| auditor | `auditor` | `people-auditor-1` | Priya Shah (10025) |
+| admin | `admin` | `people-admin-1` | Tor Halvorsen (10026) |
+| employee | `newhire` | `people-newhire-1` | Sofie Dahl (10027), starts in 9 days |
+| employee | `deactivated` | `people-deactivated-1` | Olav Strand (10028), inactive: cannot sign in |
 
-The sign-in page has buttons that fill in these credentials.
+The sign-in page lists the users of `GET /api/demo-users` (only with `--demo`) as buttons that fill in these credentials.
 
 ## Test and verify
 
@@ -66,18 +78,18 @@ the later slices.
 
 ## API in short
 
-JSON under `/api`, session in an HttpOnly cookie (`Authorization: Bearer` also works).
+JSON under `/api`, session in the `people_session` cookie (HttpOnly, SameSite=Strict; no bearer header). `GET /api/health` needs no session. Moments in JSON are Unix milliseconds; five wrong passwords for one address in a minute give 429.
 Lists answer `{items,total,page,pageSize}` and take `page`, `pageSize` (1 to 200),
 `sort`, `dir`, `q` and filters (`status`, `department`, ...). Errors are
 `{code,message,fields}`. Every POST, PUT and DELETE except sign-in needs an
-`Idempotency-Key`; see SPEC.md. The permission table is `server/permissions.go`.
+`Idempotency-Key`; see SPEC.md. Six roles and 32 permissions are in `server/roles.go`; an administrator edits the grants with `PUT /api/roles/grants`.
 
 ## Layout
 
 - `server/`: `main.go` (flags), `store.go` (migrations), `seed.go`, `http.go`
-  (routing, sessions, transactions, idempotency, paging), `permissions.go`,
+  (errors, JSON, headers, static files), `routes.go` (route table, wrappers, idempotency), `list.go` (list builder), `auth.go`, `audit.go`, `messages.go` (`say`, Norwegian texts), `permissions.go` (passwords), `roles.go` (roles, grant cache, `/api/roles`), `migration4.go`,
   `employees.go`, `departments.go`, `leave.go`, `reviews.go`, `lookups.go` (pick lists for forms),
-  `overview.go` (onboarding, audit, dashboard, search), `server_test.go`.
+  `overview.go` (onboarding, audit, dashboard, search), tests per area (`harness_test.go`, `auth_test.go`, `routes_test.go`, ...).
 - `src/`: `Main.elm` (shell, sign-in, directory, dashboard, settings, routing to the pages),
   `Api.elm` (HTTP boundary), `Route.elm`, `Copy.elm` (English and Norwegian),
   `Shared.elm` (context of a page, failure mapping, Idempotency-Key discipline),

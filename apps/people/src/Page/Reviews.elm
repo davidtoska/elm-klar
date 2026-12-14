@@ -124,7 +124,7 @@ init ctx =
 
 canWrite : Context -> Bool
 canWrite ctx =
-    Shared.can ctx "reviews.write"
+    Shared.can ctx "reviews.manage" || Shared.can ctx "leave.viewTeam"
 
 
 fetchReviews : Model -> Cmd Msg

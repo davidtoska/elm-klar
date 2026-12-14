@@ -1,82 +1,129 @@
 # Pulse
 
-Operations monitoring for a fictional platform team, built with Elm, Klar, Go and SQLite:
-metric dashboards (time series), a log explorer over 1 000 000 rows, alert rules stored as
-`Klar.Rule` JSON, incidents with a timeline, an on-call schedule and a status page editor.
+The operations console of Brygga Commerce AS, a fictional Nordic payments platform: metrics,
+logs, alert rules, incidents, on-call and a status page. Elm with Klar, a Go `net/http`
+server and SQLite (`modernc.org/sqlite`). English and Norwegian. All data is synthetic.
 
-This is a work in progress, built in slices. See [SPEC.md](SPEC.md) for the target and
-[FINDINGS.md](FINDINGS.md) for the friction met while using Klar.
+See [SPEC.md](SPEC.md) for the target and [FINDINGS.md](FINDINGS.md) for the friction met
+while using Klar. The build plan is `.autobuild/apps/pulse.md` in the autobuild checkout.
 
-## What exists now (slice S1)
+## Status (slice S3, 14 Dec 2026)
 
-- **Go server** (`server/`): sessions with PBKDF2, three roles (viewer, responder, admin),
-  8 migrations, a deterministic seed (1 000 000 log lines, 40 metric series of 2 016
-  samples, 8 services, 8 alert rules, 24 incidents with timelines, 6 weeks of shifts, status
-  page), JSON API with server-side paging, sorting and filtering, an `Idempotency-Key` on every
-  write, an audit row for every write, Go handler tests.
-- Log explorer API: `offset` and `limit` (what `Klar.ServerList.initScrolling` asks for), a
-  `cursor` for keyset paging in time order, `q` (search), `sort` and `dir`, `service` and
-  `level` lists, `from` and `to`, and `rule` (a `Klar.Rule.encode` JSON, translated to SQL
-  and checked against the fields `service`, `level`, `host`, `message`, `trace_id`, `status`,
-  `duration`, `time`).
-- Alert rules use the same JSON and are evaluated on the server against the latest samples
-  (`GET /api/v1/alert-rules/{id}/evaluate`).
+S3 added the catalogue on the server: services, tags, dependencies (no cycles), hosts and
+deploys, the list contract with `rule=` that every later list copies, the CSV export and the
+impact and dependency routes. Details of S2 follow.
 
-The Elm client is a minimal shell (sign-in and the log explorer list) in this slice.
-
-## What exists now (slice S2)
-
-The client is a `Browser.application` with `Klar.AppShell`, a `SideNav` and path routes
-(`/`, `/metrics`, `/logs`, `/incidents`, `/incidents/{id}`, `/settings`), split into `Main`,
-`Route`, `Api`, `Session` and `Page/*`. Every screen is in English and Norwegian.
-
-| Screen | Path | What it does |
-| --- | --- | --- |
-| 1 Sign in | any, signed out | Email and password with field errors, demo-user buttons |
-| 2 Overview | `/` | Health tile per service (error rate, open incidents), firing rules, open incidents, error-rate chart (24 h) |
-| 3 Metrics | `/metrics` | Line chart per service; metric, range (1h, 6h, 24h, 7d) and service filter |
-| 5 Log explorer | `/logs` | Scrolling `ServerList` over 1 000 000 rows; search, rule filter (sent as `rule`), sort on time, service or level |
-| 6 Log line | `/logs` (drawer) | Fields, the lines before and after it in the same service, lines in the same trace |
-| 9 Incidents | `/incidents` | Server-paged table; search, status and severity filters, sort |
-| 10 Incident | `/incidents/{id}` | Summary and the timeline of events with who and when |
-| 14 Settings | `/settings` | Language, light or dark, density; kept on the server (`PUT /preferences`) |
-
-Server changes in S2: `GET /metrics/series` takes `range=1h|6h|24h|7d`; the log list sorts
-only by the indexed columns (`time`, `service`, `level`; other sorts are a 422 on `sort`);
-`PUT /preferences` reads the body of `Settings.encodePreferences` (`locale`, `mode`,
-`density` with `normal`); the seed runs with `synchronous=OFF`, batches of 500 log rows and
-builds the log indexes after the bulk load.
-
-Next slice: alert rules (7, 8), open incident form and incident updates (11), on-call (12),
-status page (13), audit (14), service detail (4) and saved log views.
+S2 reconciled the foundation. The server follows COMMON 1.2-1.16: one route table under
+`/api` (no `/api/v1`), five roles and 36 named permissions, the per-team rule `ownsTeam`,
+one migration `foundation`, a seed in areas, an audit log, saved views, a profile, the demo
+switch and the security headers. B3's domain files (logs, metrics, incidents, alerts,
+on-call, status) are removed; later slices write them again on the new schema (the
+"Reconciliation" table in SPEC.md says which). The client is only sign-in (demo users) and
+a signed-in placeholder with name, role and Sign out; S4 builds the shell and the screens.
 
 ## Run
 
 From `apps/pulse`, with the repository's tools installed:
 
 ```sh
-npm start        # builds the Elm client and starts the server with demo data
+npm start        # builds the Elm client, then: go run ./server --demo --simulate --public public
 ```
 
-Open **http://127.0.0.1:8813**. The database is `data/pulse.sqlite`; it is created and seeded
-on first start (about a minute is never needed: see FINDINGS for the measured time) and is
-never reset afterwards.
+Open **http://127.0.0.1:8806**. The database is `data/pulse.sqlite`, seeded when empty and
+never reset. The last start line is `Pulse ready at http://127.0.0.1:<port>`.
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--port` | `8813` | Port; `0` picks a free port and prints it |
-| `--host` | `127.0.0.1` | Loopback address only |
+| `--port` | `8806` | `0` picks a free port and prints it |
+| `--host` | `127.0.0.1` | loopback only |
 | `--db` | `data/pulse.sqlite` | SQLite file |
-| `--demo` | off (`npm start` turns it on) | Seed an empty database and list the demo users |
+| `--demo` | off | seed an empty database, list the demo users, allow the demo switch |
+| `--seed-size` | `full` | `small` (16 users) or `full` (64 users) |
+| `--clock` | none | freeze the server clock at an RFC 3339 moment (needs `--demo`) |
+| `--public` | embedded files | directory of the compiled client |
+| `--simulate`, `--simulate-interval` | off, 8 s | the simulated platform (from S7) |
 
-Tests: `npm test` (Go handler tests with a 5 000 line seed).
+## Test
+
+```sh
+npm test                                   # go test ./server -short -count=1
+npm run build                              # elm make --optimize
+```
+
+The Go tests seed one small database per test process (`harness_test.go`) and copy it per
+test. elm-test and the browser file arrive with S4 and S22.
 
 ## Demo users
 
-| User | Email | Password | Role |
-| --- | --- | --- | --- |
-| Ada Admin | ada@northwind.test | admin-demo-pass | admin |
-| Ivar Admin | ivar@northwind.test | admin-demo-pass | admin |
-| Rita Responder | rita@northwind.test | responder-demo-pass | responder |
-| Ola Responder | ola@northwind.test | responder-demo-pass | responder |
-| Vera Viewer | vera@northwind.test | viewer-demo-pass | viewer |
+All on the sign-in page with `--demo`. Synthetic people; the passwords are demo values.
+
+| Person | Email | Password | Role | Team |
+| --- | --- | --- | --- | --- |
+| Ingrid Solberg | ingrid.solberg@brygga.example | pulse-admin-1 | admin | Platform (lead) |
+| Marcus Lindqvist | marcus.lindqvist@brygga.example | pulse-lead-1 | lead | Payments (lead) |
+| Aisha Rahman | aisha.rahman@brygga.example | pulse-engineer-1 | engineer | Payments |
+| Jonas Økland | jonas.okland@brygga.example | pulse-engineer-1 | engineer | Payments, Platform |
+| Emma Nygård | emma.nygard@brygga.example | pulse-comms-1 | comms | Support |
+| Thomas Berg | thomas.berg@brygga.example | pulse-viewer-1 | viewer | Finance |
+
+## Seed (area `foundation`)
+
+| | Small | Full |
+| --- | --- | --- |
+| Users (the six demo users among them; `System` and Henrik Dahl deactivated) | 16 | 64 |
+| Teams | 6 | 6 |
+| Shared locked saved views | 2 per list (`incidents`, `logs`, `deploys`) | same |
+
+## Seed (area `catalogue`)
+
+| | Small | Full |
+| --- | --- | --- |
+| Services (kinds service, datastore, queue, external; tiers 1-3) | 15 | 32 |
+| Hosts, named `<service>-<n>` (`payments-1` exists in both) | 58 | 140 |
+| Deploys (working hours, fewer on Fridays; about 3 % rolled back; four scripted in the last 6 hours) | 80 over 30 days | 9 000 over 24 months |
+| Statuses | placeholders: two each of degraded, outage, maintenance until the evaluator (S11) derives them | same |
+
+Edge case: `legacy-batch` has every optional field empty. Edges that name a service the small
+seed leaves out are left out too.
+
+## API (S2, S3)
+
+| Route | Needs |
+| --- | --- |
+| `GET /api/health` | nothing: `{"status":"ok","app":"pulse","schema":1}` |
+| `POST /api/session`; `GET`, `DELETE /api/session` | nothing; signed in |
+| `PUT /api/preferences`, `PUT /api/profile` | signed in (writes need `Idempotency-Key`) |
+| `GET /api/demo-users`, `POST /api/demo-session` | `--demo` only |
+| `GET`, `PUT /api/saved-views/{list}` | signed in |
+| `GET /api/users`, `GET /api/teams` | `service.read` (`/users` without `active=1`: `user.admin`) |
+| `GET /api/audit` | `audit.read` |
+| `GET /api/services`, `/services/export.csv`, `/services/{key}` | `service.read` |
+| `POST /api/services`, `PUT /api/services/{key}` | `service.edit` and the person's team (`notYourTeam`) |
+| `DELETE /api/services/{key}` (archive; 409 `hasOpenIncident`) | `service.archive` |
+| `GET /api/services/{key}/dependencies?direction=down\|up&depth=1-5`, `/impact`, `/deploys` | `service.read` |
+
+A services list also takes `rule=<Rule.encode JSON>` over the fields `service`, `team`, `tier`,
+`kind`, `status` and `tag` (deviation D4: no named filter parameters); a field or operator
+outside that list, a value of the wrong kind or groups nested more than 3 deep is 422 on `rule`.
+Errors are `{"code","message","fields","current"}`; lists take `page`, `pageSize`, `sort`,
+`dir`, `q`, `from`, `to` and answer `{"items","total","page","pageSize"}`; an unknown sort
+key or value is 422.
+
+## Against the bar (COMMON 2.2), after S2
+
+| | Bar | Now |
+| --- | --- | --- |
+| Routed screens | 24+ | 1 (sign-in) and a placeholder |
+| Elm + Go code with tests | 18 000+ | 3 463: Elm 248, Go 2 362, Go tests 853 |
+| Largest table, full seed | 50 000+ | 64 (users); telemetry from S6 |
+| Full seed time | 15 s | not measured (foundation only) |
+| Small seed, largest table | 600 or fewer, under 1 s | 16 users |
+| Roles, permissions, per-record rule | 4+, 12+, 1 | 5, 36, `ownsTeam` |
+| Demo users | 6+ | 6 |
+| Go test functions | 60+ | 23; every route of the table hit; coverage not measured by the lane |
+| `go test ./server -short` | 20 s | 14.9 s (test binary run, compile excluded) |
+| elm-test cases | 15+ | 0 (S4) |
+| Browser cases | 22+ | 0 (S22) |
+| klar-lint | 0 and 0 | ok |
+| Largest Elm module / Go file | 800 / 600 | `Main.elm` 248 / `auth.go` 459 |
+| `main.js` | 3.5 MB | 0.25 MB |

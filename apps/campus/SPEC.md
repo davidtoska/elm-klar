@@ -1,61 +1,86 @@
 # Campus: specification
 
-Campus runs the administration of a fictional school ("Fjordvik International School", years
-8 to 10 in the demo seed): courses and classes, enrolment, a room timetable, a gradebook,
-attendance registers, report cards and guardians. Elm client on public Klar, Go `net/http`
-server, SQLite (`modernc.org/sqlite`). English and Norwegian; light and dark. This file is
-the S1 spec; the larger plan lives in `.autobuild/apps/campus.md` (see README, "Differs").
+Campus is the school office system of one independent secondary school: student and guardian
+records, the course catalogue and class sections, enrolment, the timetable, attendance
+registers, a weighted gradebook, term grades with approval, report cards and a portal for
+guardians. The seed holds the fictional **Solbakken International School** in Bergen. Go
+`net/http` server, SQLite (`modernc.org/sqlite`), an Elm client on public Klar (from slice
+S2). English and Norwegian. The full plan is `.autobuild/apps/campus.md`; this file says
+what is built.
 
-## Users and roles
+All demo data is synthetic; no name, number or address belongs to a real person.
 
-| Role       | Can do |
-|------------|--------|
-| `guardian` | Read their own children (students, attendance, grades, published report cards, enrolments); preferences. |
-| `teacher`  | Read all students, courses, rooms, timetable, guardians, gradebooks; mark attendance; grade and add assessments in their own courses; edit report card comments (not publish). |
-| `admin`    | Teacher plus courses, students, enrolments, timetable lessons (with clash checks), grading in any course, publishing report cards, the audit log. |
+## State (14 Dec 2026, after S1)
 
-Demo users: Ada Admin, Ivar Admin (admin); Tove Teacher, Tor Teacher (teacher); Gro Guardian
-(guardian, two children). Other seeded teachers and guardians cannot sign in.
+The server foundation is built (S1): clock, zone, migrations 1-2, auth, audit, idempotency,
+permissions, the seed of people and the academic structure, and the routes below. There is
+no Elm client yet (S2).
 
-## Screens (target: 14)
+## Roles and permissions
 
-1. Sign in  2. Overview  3. Students (server-paged list)  4. Student detail (guardians,
-enrolments, grades, attendance)  5. Student form  6. Classes  7. Courses (list)  8. Course
-detail with enrolment (waitlist)  9. Timetable (TimeGrid by room, clash errors on the form)
-10. Gradebook (DataGrid per course)  11. Grades (flat DataGrid, 14 000 rows)  12. Attendance
-register (per class and day) and history  13. Report cards (list, editor, publish)
-14. Guardians, Settings and audit log.
+Four roles: `administrator`, `registrar`, `teacher`, `guardian` (the bursar comes with S30).
+32 named permissions in `server/access.go` (`permissions`); the table in plan section 2 is
+the source. Record rules (`server/access.go`):
 
-## Data
+- `studentView`: administrators and registrars see every student in full; a teacher sees in
+  full the students of the groups they teach this term or are homeroom teacher of, and a
+  limited row (number, name, year, group, status; no contact data, guardians, notes) for
+  the rest. `medicalNote` needs `student.medical` and the full view.
+- `teachesSection`, `homeroomOf`, `guardianOf` (a `student_guardians` row with portal access).
+- A teacher reads only the guardians of full-view students (403 otherwise).
+- A guardian holds no staff permission: every staff route answers 403.
 
-`users`, `sessions`, `preferences`, `terms`, `subjects`, `rooms`, `classes`, `courses`,
-`timetable_slots`, `students`, `guardian_links`, `enrolments`, `assessments`, `grades`
-(14 000 rows in the demo), `attendance` (20 000 rows), `report_cards`, `audit`,
-`idempotency`, `schema_migrations`. Times are RFC 3339 UTC, dates `YYYY-MM-DD`, lesson times
-minutes since midnight.
+Demo users (with `--demo`; password `campus-<role>-<n>`): Astrid Lund (administrator), Marte
+Nygård (registrar), Ingrid Solberg and Jonas Berg (teachers), Kari Haugen and Omar Farah
+(guardians), Signe Vik (teacher, deactivated: cannot sign in).
 
-## Main journeys
+## Screens
 
-1. Admin registers a student, enrolls them (waitlist when the course is full), schedules a
-   lesson; a room, teacher or class clash is refused with a message on the form.
-2. Teacher opens the gradebook of their course, enters scores, adds an assessment.
-3. Teacher marks the morning register for a class; absences show in the overview.
-4. Teacher drafts report card comments; admin publishes; the guardian reads the card.
+| # | Screen | State |
+|---|---|---|
+| 1-30 | Sign in, Start, Students, Student, Student form, Guardians, Staff, Course catalogue, Rooms, Sections, Roster editor, Timetable, Clash report, Registers of the day, Register, Absence notices, Absence log, Attendance report, Gradebooks, Categories and assessments, Gradebook, Approvals, Close term, Report cards, Printed report card, Grades report, Guardian portal, Users and roles, Audit log, School settings | planned (S2 onward) |
+| 31-39 | Extensions: messages, follow-up, cover, admissions board and ranking, invoices, billing run, term calendar, import applicants | planned |
 
-## HTTP API (`/api/v1`)
+## Data model (migrations 1 and 2)
 
-Writes need the role, `X-Campus-Request: 1` and an `Idempotency-Key`, run in one transaction
-with audit rows, and replay the stored answer for the same key. Errors are
-`{code,message,fields}`; 409 `version_conflict` carries `current`; bulk errors `failures`.
-Lists take `page,pageSize` (or `offset,limit`), `sort,dir`, `q` and filters, and answer
-`{items,total,page,pageSize}`.
+- People and access: `users`, `sessions`, `preferences`, `idempotency`, `audit_log`,
+  `counters`, `departments`, `staff`, `rooms`, `groups`, `students`, `guardians`,
+  `student_guardians`, `school_settings`, `saved_views`.
+- Academic structure: `academic_years`, `terms` (planned, open, grading, closed),
+  `periods` (the bell schedule, 7 periods), `courses`, `course_prerequisites`, `sections`
+  (block A-G, group on core sections, capacity, counters), `section_teachers`.
 
-- `POST/DELETE/GET /session`, `PUT /preferences`, `GET /demo-users` (demo), `GET /health`
-- `GET /terms|subjects|classes|rooms|teachers|overview`
-- `GET|POST /courses`, `GET|PUT /courses/{id}`, `GET /courses/{id}/gradebook`
-- `GET|POST /students`, `GET|PUT /students/{id}`, `GET /guardians`
-- `GET|POST /enrolments`, `PUT /enrolments/{id}`
-- `GET /timetable?room|teacher|class|course`, `POST /timetable/slots`, `PUT|DELETE /timetable/slots/{id}`
-- `GET /grades`, `PUT /grades`, `POST /assessments`
-- `GET /attendance`, `GET /attendance/summary`, `PUT /attendance` (a whole register)
-- `GET /report-cards`, `GET|PUT /report-cards/{id}`, `GET /audit` (admin)
+Editable tables carry `version` (409 `conflict` with `current`). Moments are RFC 3339 UTC in
+the database and Unix milliseconds in JSON; dates are `YYYY-MM-DD`; the school zone is
+`Europe/Oslo`. Student sort order is `sort_name` (lower-case "last first").
+
+## HTTP API (`/api`)
+
+Errors are `{code, message, fields, current?}` in the request's language (`Accept-Language`
+nb gives Norwegian). Writes need JSON, the same origin and an `Idempotency-Key`; they run in
+one transaction with an audit row and replay the stored answer for the same key. Lists take
+`page`, `pageSize` (1-200), `sort`, `dir`, `q` and filters, answer
+`{items, total, page, pageSize}`, and refuse an unknown sort or filter value with 422.
+
+| Method | Path | Permission |
+|---|---|---|
+| POST, GET, DELETE | `/api/session` (GET adds `zone`, `nowMs`, `school`, `staffId`, `guardianId`, `homeroomGroupId`, `currentTermId`, `enrolmentTermId`) | - / signed in |
+| PUT | `/api/preferences` | signed in |
+| GET | `/api/health`, `/api/demo-users` (demo), `/api/changes?since` | - / demo / signed in |
+| POST | `/api/demo-session` (demo switch) | signed in, demo |
+| GET | `/api/dashboard/{students,sections,sectionsFull}` | per tile |
+| GET | `/api/students` (sort name, number, yearLevel, group, status; filters yearLevel, group, status, from, to, q), `/api/students/{id}` | student.read |
+| POST, PUT | `/api/students`, `/api/students/{id}` (guardian rows, unique number, age 11-21 on the enrolment date, one primary and one billing guardian, `version`) | student.write |
+| GET | `/api/guardians` (sort name, children), `/api/guardians/{id}` | guardian.read |
+| GET | `/api/staff` (filters kind, department, active), `/api/staff/{id}` | staff.read |
+| GET | `/api/courses` (filters department, yearLevel, kind, active), `/api/courses/{id}`, `/api/rooms` | course.read |
+| GET | `/api/sections` (term defaults to the current term; filters department, yearLevel, teacher, full, gradeStatus; sort name, course, block, fill, waitlist, gradeStatus), `/api/sections/{id}` | section.read |
+| GET | `/api/terms`, `/api/groups`, `/api/departments`, `/api/periods` | section.read |
+
+## Decisions
+
+- 14 Dec 2026 (S1): student and guardian names may be up to 120 characters (the edge-case
+  student `S-20001` has a 120-character name).
+- 14 Dec 2026 (S1): until S2 adds `src/Main.elm`, `npm run build` is `go vet` and `go build`
+  of the server (`scripts/run.mjs --build`); `verify` has no `test:elm` or `test:browser`
+  step yet (COMMON 1.20).

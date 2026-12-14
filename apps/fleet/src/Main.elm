@@ -872,10 +872,11 @@ ordersView model =
             [ Select.label (t model StatusFilter)
             , Select.placeholder (t model AllStatuses)
             , Select.clearable
-            , Select.options (statusOptions locale [ "new", "planned", "dispatched", "delivered", "failed" ])
+            , Select.options (statusOptions locale [ "new", "planned", "dispatched", "out", "delivered", "failed", "returned", "on_hold", "cancelled" ])
             , Select.settings model.settings
             ]
             model.orders.status
+        , windowLine model
         , Table.view OrdersTable
             [ Table.rowId Ids.int .id
             , Table.rowLabel .number
@@ -886,8 +887,8 @@ ordersView model =
                 , Table.text (Table.columnId "customer") (t model Customer) .customer [ Table.minWidth 180 ]
                 , Table.text (Table.columnId "city") (t model City) .city []
                 , Table.text (Table.columnId "depot") (t model Depot) .depotName []
-                , Table.text (Table.columnId "window") (t model Window) (\o -> Ui.windowText model.settings o.windowStart o.windowEnd) [ Table.minWidth 190 ]
-                , Table.int (Table.columnId "weight") (t model Weight) .weightKg [ Table.alignRight ]
+                , Table.text (Table.columnId "window") (t model Window) (\o -> Ui.dateText model.settings o.dueOn ++ " " ++ Ui.windowMinutes o.windowFromMin o.windowToMin) [ Table.minWidth 190 ]
+                , Table.int (Table.columnId "weight") (t model Weight) (\o -> o.weightG // 1000) [ Table.alignRight ]
                 , Table.badge (Table.columnId "priority") (t model Priority) (\o -> ( Ui.priorityTone o.priority, Copy.priority locale o.priority )) []
                 , Table.status (Table.columnId "status") (t model Status) (\o -> ( Ui.orderTone o.status, Copy.status locale o.status )) []
                 ]
@@ -902,6 +903,24 @@ ordersView model =
             ]
             model.orders.table
         ]
+
+
+{-| The orders list says how it was cut (plan 6.2): F5 turns this into `Ui.windowLine` with
+the "All dates" link.
+-}
+windowLine : Model -> Html Msg
+windowLine model =
+    case Remote.toMaybe model.orders.data of
+        Just { windowDays, windowFrom } ->
+            case windowFrom of
+                Just from ->
+                    Text.caption (t model (WindowLine windowDays (Ui.dateText model.settings from)))
+
+                Nothing ->
+                    Layout.stack [] []
+
+        Nothing ->
+            Layout.stack [] []
 
 
 
@@ -924,7 +943,7 @@ vehiclesView model =
             [ Select.label (t model StatusFilter)
             , Select.placeholder (t model AllStatuses)
             , Select.clearable
-            , Select.options (statusOptions locale [ "available", "maintenance", "retired" ])
+            , Select.options (statusOptions locale [ "in_service", "workshop", "retired" ])
             , Select.settings model.settings
             ]
             model.vehicles.status
@@ -937,9 +956,9 @@ vehiclesView model =
                 [ Table.text (Table.columnId "plate") (t model Plate) .plate [ Table.minWidth 120 ]
                 , Table.text (Table.columnId "depot") (t model Depot) .depotName []
                 , Table.text (Table.columnId "kind") (t model Kind) (\v -> Copy.status locale v.kind) []
-                , Table.int (Table.columnId "capacity") (t model Capacity) .capacityKg [ Table.alignRight ]
+                , Table.int (Table.columnId "capacity") (t model Capacity) (\v -> v.capacityG // 1000) [ Table.alignRight ]
                 , Table.int (Table.columnId "odometer") (t model Odometer) .odometerKm [ Table.alignRight ]
-                , Table.text (Table.columnId "service") (t model NextService) .nextServiceOn []
+                , Table.text (Table.columnId "service") (t model NextService) (\v -> v.nextDueOn |> Maybe.map (Ui.dateText model.settings) |> Maybe.withDefault "") []
                 , Table.status (Table.columnId "status") (t model Status) (\v -> ( Ui.vehicleTone v.status, Copy.status locale v.status )) []
                 ]
             , Table.searchable

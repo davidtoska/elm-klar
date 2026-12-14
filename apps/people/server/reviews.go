@@ -20,7 +20,7 @@ type review struct {
 	Rating       int    `json:"rating"`
 	Status       string `json:"status"`
 	Summary      string `json:"summary"`
-	UpdatedAt    string `json:"updatedAt"`
+	UpdatedAt    Moment `json:"updatedAt"`
 	CanEdit      bool   `json:"canEdit"`
 }
 
@@ -30,7 +30,7 @@ const reviewSelect = `SELECT v.id,v.employee_id,e.first_name||' '||e.last_name,v
 func scanReview(rows interface{ Scan(...any) error }, u *User) (review, error) {
 	var v review
 	err := rows.Scan(&v.ID, &v.EmployeeID, &v.EmployeeName, &v.ReviewerID, &v.ReviewerName, &v.Period, &v.Rating, &v.Status, &v.Summary, &v.UpdatedAt)
-	v.CanEdit = v.Status == "draft" && (v.ReviewerID == u.EmployeeID || u.Role == roleHR)
+	v.CanEdit = v.Status == "draft" && (v.ReviewerID == u.EmployeeID || u.can("reviews.manage"))
 	return v, err
 }
 
@@ -47,7 +47,7 @@ func loadReview(db DB, id int64, u *User) (*review, error) {
 
 // visibleReview: the subject sees a review only once it is submitted.
 func visibleReview(u *User, v *review) bool {
-	if u.Role == roleHR || v.ReviewerID == u.EmployeeID {
+	if u.can("reviews.manage") || v.ReviewerID == u.EmployeeID {
 		return true
 	}
 	return v.EmployeeID == u.EmployeeID && v.Status == "submitted"
@@ -67,12 +67,12 @@ func (s *Server) listReviews(q *req, db DB) (any, error) {
 	case "", "mine":
 		f.add(`v.employee_id=? AND v.status='submitted'`, q.user.EmployeeID)
 	case "team":
-		if q.user.Role == roleEmployee {
+		if !q.user.can("leave.viewTeam") && !q.user.can("reviews.manage") {
 			return nil, forbidden()
 		}
 		f.add(`v.reviewer_id=?`, q.user.EmployeeID)
 	case "all":
-		if q.user.Role != roleHR {
+		if !q.user.can("reviews.manage") {
 			return nil, forbidden()
 		}
 	default:
@@ -86,6 +86,9 @@ func (s *Server) listReviews(q *req, db DB) (any, error) {
 	}
 	if v := q.param("period"); v != "" {
 		f.add(`v.period=?`, v)
+	}
+	if t := q.param("q"); t != "" {
+		f.add(`lower(e.first_name||' '||e.last_name) LIKE ? ESCAPE '\'`, likePattern(t))
 	}
 	order, pageNo, size, offset, err := q.paging(reviewSorts)
 	if err != nil {
@@ -125,6 +128,9 @@ func validateReviewBody(rating int, summary string, f map[string]string) {
 }
 
 func (s *Server) createReview(q *req, db DB) (any, error) {
+	if !q.user.can("reviews.manage") && !q.user.can("leave.viewTeam") {
+		return nil, forbidden() // only people who lead a team, and reviews managers, write reviews
+	}
 	var in reviewInput
 	if err := q.decode(&in); err != nil {
 		return nil, err
@@ -136,7 +142,7 @@ func (s *Server) createReview(q *req, db DB) (any, error) {
 		f["employeeId"] = "Choose the employee to review."
 	} else if in.EmployeeID == q.user.EmployeeID {
 		f["employeeId"] = "You cannot review yourself."
-	} else if q.user.Role != roleHR && manager.Int64 != q.user.EmployeeID {
+	} else if !q.user.can("reviews.manage") && manager.Int64 != q.user.EmployeeID {
 		f["employeeId"] = "You can review your direct reports."
 	}
 	if !periodPattern.MatchString(in.Period) {
@@ -179,7 +185,7 @@ func (s *Server) updateReview(q *req, db DB) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !visibleReview(q.user, v) || (v.ReviewerID != q.user.EmployeeID && q.user.Role != roleHR) {
+	if !visibleReview(q.user, v) || (v.ReviewerID != q.user.EmployeeID && !q.user.can("reviews.manage")) {
 		return nil, forbidden()
 	}
 	if v.Status != "draft" {
@@ -209,7 +215,7 @@ func (s *Server) submitReview(q *req, db DB) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if v.ReviewerID != q.user.EmployeeID && q.user.Role != roleHR {
+	if v.ReviewerID != q.user.EmployeeID && !q.user.can("reviews.manage") {
 		return nil, forbidden()
 	}
 	if v.Status != "draft" {

@@ -1,27 +1,78 @@
 # Campus
 
-School administration demo (Fjordvik International School): see `SPEC.md`.
+The school office system of the fictional Solbakken International School: students and
+guardians, staff, courses, sections, and later the timetable, attendance, the gradebook,
+report cards and a guardian portal. See `SPEC.md` for what is built and
+`.autobuild/apps/campus.md` for the plan. All demo data is synthetic.
 
-Status: slice S1 only. The Go server, migrations, seed and tests are done; the Elm client
-(`src/`) is not started, so `npm run build` and `npm start` do not work yet.
+## Status
 
-## Run the server
+Slice S1 (server foundation) is built: clock (`--clock`), the school zone, migrations 1-2
+(people and access, academic structure), sessions, audit, idempotency, optimistic
+concurrency, the 32 permissions with the record rules, the seed of people and the academic
+structure with its fixtures and edge cases, and the S1 routes of plan 6.1. There is no Elm
+client yet: it starts with S2, which also brings the browser files and `apps/apps.json`.
 
-    go run ./server --demo          # http://127.0.0.1:8807, database in data/campus.sqlite
-    go test ./server
+## Run
 
-Demo sign-in (with `--demo`): ada@campus.test / ivar@campus.test (`admin-demo-pass`),
-tove@campus.test / tor@campus.test (`teacher-demo-pass`), gro@campus.test (`guardian-demo-pass`).
-The seed (288 students, 96 courses, 20 160 attendance rows, 13 824 grades) is deterministic
-and runs once on an empty database.
+    npm start                                  # go run ./server --demo (full seed) on http://127.0.0.1:8807
+    node scripts/run.mjs --seed-size small --clock 2026-12-14T10:20:00+01:00
 
-## Differs from .autobuild/apps/campus.md
+The server prints `Campus ready at http://127.0.0.1:8807`. Flags: `--port` (0 picks a free
+port), `--db` (default `data/campus.sqlite`, never reset by startup), `--demo` (seed an empty
+database and show the demo users), `--seed-size small|full`, `--clock <RFC 3339>` (the server
+clock starts there and runs on; needs `--demo`).
 
-- Roles: guardian, teacher, admin (the plan has administrator, registrar, teacher, guardian,
-  bursar). Teachers and admins are rows of `users`; no `staff`, `guardians`, `groups`,
-  `sections`, `departments` tables (here `classes`, `courses`, `guardian_links`).
-- API prefix `/api/v1` and header `X-Campus-Request` (pulse conventions), not `/api`.
-- Table names `audit` (plan: `audit_log`), no `counters`, `saved_views`, `school_settings`.
-- Student numbers `S1001` (plan `S-20417`); demo users and passwords differ from the plan;
-  no `--clock`, no `zone.go`, no terms close/approval flow, no bell schedule table.
-- Port 8807 and cookie `campus_session` match the plan; theme `Theme.sand` is planned for the client.
+## Test
+
+    npm run build      # until S2: go vet ./server and go build (no Elm client yet)
+    npm test           # go test ./server (the full seed included)
+    go test ./server -short -timeout 600s
+
+The tests run on the small seed with the clock fixed at Monday 14 December 2026 10:20
+(Europe/Oslo), period 3.
+
+## Demo users (`--demo`)
+
+Password `campus-<role>-<n>`, email `first.last@solbakken.example`:
+
+| User | Role | Why |
+|---|---|---|
+| Astrid Lund | administrator | everything |
+| Marte Nygård | registrar | students, enrolment, timetable, approvals |
+| Ingrid Solberg | teacher | homeroom teacher of 10B, five sections, one co-taught |
+| Jonas Berg | teacher | co-teacher of Science 9-2 |
+| Kari Haugen | guardian | Emma (10A) and Magnus (12A) |
+| Omar Farah | guardian | Yusuf (11B, `S-20006`) |
+| Signe Vik | teacher, deactivated | cannot sign in |
+
+## Seed
+
+Deterministic, relative to the clock's date, and only on an empty database.
+
+- Small (tests): 48 students in Years 9-12, 2 groups a year, 12 teachers, 4 office staff,
+  7 periods, three terms (closed, grading, open), no table over 600 rows.
+- Full (default): 1 080 active students in Years 8-13 (six groups of 30), 180 graduated,
+  25 withdrawn, 56 teachers, 14 office staff, 84 courses, sections for every term, 6 000
+  audit rows.
+
+Edge cases: `S-20001` has a 120-character name; `S-20002` Bjørn Ærøy-Sæther; `S-20003` Aoife
+O'Connor; `S-20004` has every optional field empty and no guardian; `S-20005` has a note that
+starts with `=SUM(`; a student on leave; the deactivated teacher Signe Vik.
+
+## API shape
+
+JSON under `/api`; errors `{code, message, fields, current?}` in English or Norwegian;
+writes need `Idempotency-Key`; lists answer `{items, total, page, pageSize}`. The routes are
+in `SPEC.md` and `server/routes.go`.
+
+## Against the bar (COMMON 2.2)
+
+| Measure | Now |
+|---|---|
+| Screens | 0 of 24 (server only) |
+| Go test functions | 53 (52 in `-short`; `TestFullSeed` runs without it) |
+| Browser cases | 0 (S2) |
+| elm-test cases | 0 (S3) |
+| Lines | Go 4 778 (largest file `server_test.go` 440), Elm 0 |
+| Full seed (S1 tables) | 1 285 students, 70 staff, 84 courses, 58 rooms, 240 sections this term; ready in 0.6 s (B8, binary run with `--seed-size full`) |

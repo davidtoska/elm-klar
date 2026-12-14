@@ -26,6 +26,9 @@ type Page struct {
 	Total    int `json:"total"`
 	Page     int `json:"page"`
 	PageSize int `json:"pageSize"`
+	// WindowDays and WindowFrom say how a date-windowed list was cut (plan 6.2); 0 means not cut.
+	WindowDays int    `json:"windowDays"`
+	WindowFrom string `json:"windowFrom,omitempty"`
 }
 
 func (l *listSpec) and(cond string, args ...any) {

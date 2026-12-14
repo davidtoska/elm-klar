@@ -246,16 +246,16 @@ func TestUnknownSortIs422(t *testing.T) {
 func TestListShapeAndPaging(t *testing.T) {
 	app := newServer(t)
 	c := app.dispatcher()
-	r := c.get("/api/vehicles?pageSize=10&page=2&sort=plate&dir=desc")
+	r := c.get("/api/vehicles?pageSize=4&page=2&sort=plate&dir=desc")
 	expect(t, r, 200)
-	if num(r.body["page"]) != 2 || num(r.body["pageSize"]) != 10 || len(r.body["items"].([]any)) != 10 {
+	if num(r.body["page"]) != 2 || num(r.body["pageSize"]) != 4 || len(r.body["items"].([]any)) != 4 {
 		t.Fatalf("bad shape: %s", r.raw)
 	}
 	if _, old := r.body["size"]; old {
 		t.Fatal("the list still answers size")
 	}
 	// Two pages next to each other share no row.
-	first := c.get("/api/vehicles?pageSize=10&page=1&sort=plate&dir=desc").body["items"].([]any)
+	first := c.get("/api/vehicles?pageSize=4&page=1&sort=plate&dir=desc").body["items"].([]any)
 	seen := map[int64]bool{}
 	for _, item := range first {
 		seen[num(item.(map[string]any)["id"])] = true
@@ -377,6 +377,7 @@ func TestDepotScopeRefusesOtherDepot(t *testing.T) {
 	if err := app.store.db.QueryRow("SELECT id FROM users WHERE email='dana@fleet.test'").Scan(&userID); err != nil {
 		t.Fatal(err)
 	}
+	addKristiansand(t, app)
 	var osl, krs, bgo int64
 	for code, dst := range map[string]*int64{"OSL": &osl, "KRS": &krs, "BGO": &bgo} {
 		if err := app.store.db.QueryRow("SELECT id FROM depots WHERE code=?", code).Scan(dst); err != nil {
@@ -458,7 +459,7 @@ func TestSessionAndDashboardStillWork(t *testing.T) {
 func TestSeedHashedAndDeterministicEnough(t *testing.T) {
 	t.Parallel()
 	app := newServer(t)
-	if app.count("orders") < 10000 || app.count("vehicles") != 72 || app.count("drivers") != 96 {
+	if app.count("orders") < 450 || app.count("vehicles") != 10 || app.count("drivers") != 12 {
 		t.Fatalf("seed numbers: %d orders, %d vehicles, %d drivers", app.count("orders"), app.count("vehicles"), app.count("drivers"))
 	}
 	var hash string

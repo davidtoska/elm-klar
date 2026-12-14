@@ -106,7 +106,7 @@ func TestSignInThrottle(t *testing.T) {
 	expect(t, c.send("POST", "/api/session", map[string]string{"email": "mona@fleet.test", "password": "fleet-mechanic-1"}, ""), 429)
 	expect(t, c.send("POST", "/api/session", map[string]string{"email": "viewer@fleet.test", "password": "fleet-viewer-1"}, ""), 200)
 	// A minute later the lock is gone.
-	app.srv.now = func() time.Time { return anchor.Add(10*time.Hour + 61*time.Second) }
+	app.srv.now = func() time.Time { return testNow.Add(61 * time.Second) }
 	expect(t, c.send("POST", "/api/session", map[string]string{"email": "mona@fleet.test", "password": "fleet-mechanic-1"}, ""), 200)
 }
 
@@ -136,8 +136,8 @@ func TestSessionIsHashedStrictAndCarriesWhatTheClientNeeds(t *testing.T) {
 	if len(perms) == 0 || s.body["role"] != "dispatcher" || s.body["demo"] != true {
 		t.Fatalf("session: %s", s.raw)
 	}
-	if ids, _ := s.body["depotIds"].([]any); len(ids) != 2 {
-		t.Fatalf("Dana dispatches for two depots: %s", s.raw)
+	if ids, _ := s.body["depotIds"].([]any); len(ids) != 1 {
+		t.Fatalf("Dana dispatches for Oslo only in the small seed (KRS is not seeded): %s", s.raw)
 	}
 	zone, _ := s.body["zone"].(map[string]any)
 	eras, _ := zone["eras"].([]any)
@@ -149,7 +149,7 @@ func TestSessionIsHashedStrictAndCarriesWhatTheClientNeeds(t *testing.T) {
 	if num(first["start"]) <= num(second["start"]) {
 		t.Fatal("eras must be latest first")
 	}
-	if num(s.body["now"]) != anchor.Add(10*time.Hour).UnixMilli() {
+	if num(s.body["now"]) != testNow.UnixMilli() {
 		t.Fatalf("now %v", s.body["now"])
 	}
 	if s.body["preferences"] == nil {
@@ -384,6 +384,7 @@ func TestMessagesInNorwegian(t *testing.T) {
 func TestDepotMessageInNorwegian(t *testing.T) {
 	app := newServer(t)
 	registerTestRoutes(app.srv)
+	addKristiansand(t, app)
 	var bgo int64
 	_ = app.store.db.QueryRow("SELECT id FROM depots WHERE code='BGO'").Scan(&bgo)
 	r := app.dispatcher().send("POST", "/api/_test/depot", map[string]any{"depotId": bgo}, "d-nb", "Accept-Language", "nb")
@@ -547,7 +548,7 @@ func TestCSVWriterGuardsAndMarks(t *testing.T) {
 	if ct := rec.Header().Get("Content-Type"); ct != "text/csv; charset=utf-8" {
 		t.Fatalf("content type %q", ct)
 	}
-	if cd := rec.Header().Get("Content-Disposition"); !strings.HasPrefix(cd, `attachment; filename="fleet-orders-2026-12-10`) {
+	if cd := rec.Header().Get("Content-Disposition"); !strings.HasPrefix(cd, `attachment; filename="fleet-orders-2026-12-13`) {
 		t.Fatalf("disposition %q", cd)
 	}
 	reader := csv.NewReader(strings.NewReader(strings.TrimPrefix(body, "\xEF\xBB\xBF")))

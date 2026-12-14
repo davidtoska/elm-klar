@@ -75,16 +75,15 @@ Writes need an `Idempotency-Key` (sign-in is exempt), run in one transaction and
 
 ## Screens
 
-State per screen: `built`, `partial: what is missing`, `planned`. S1 builds the server only; no
-screen is built yet.
+State per screen: `built`, `partial: what is missing`, `planned`. S1 built the server; S2 (15 Dec 2026) built the client shell, Sign in and the Tenants list.
 
 | # | Route | Screen | Slice | State |
 |---|---|---|---|---|
-| 1 | `/sign-in` | Sign in | S2 | planned (server side built in S1) |
+| 1 | `/sign-in` | Sign in | S2 | built (demo users by scope; a 401 elsewhere returns here with a message and comes back to the same address) |
 | 2 | `/invite/{token}` | Accept invitation | S6 | planned |
 | 3 | `/` (staff) | Dashboard | S3, S22 | planned |
 | 4 | `/` (member) | Organisation home | S22 | planned |
-| 5 | `/tenants` | Tenants | S2, S4 | planned (list API built in S1) |
+| 5 | `/tenants` | Tenants | S2, S4 | partial: search, sort, paging, filters status, plan, country, region, tag, created, MRR in the address; missing: quick pills, saved views, bulk, export, row menu (S4) |
 | 6 | `/tenants/new` | New tenant | S5 | planned |
 | 7 | `/tenants/{id}` | Tenant overview | S3, S4 | planned (read API built in S1) |
 | 8 | `/tenants/{id}/edit` | Edit tenant | S4 | planned |
@@ -117,7 +116,7 @@ screen is built yet.
 | 35 | `/invoices/{id}` | Invoice | S19, S21 | planned |
 | 36 | `/print/tenants/{id}/invoices/{iid}` | Print invoice | S19 | planned |
 | 37 | `/tenants/{id}/billing` | Billing | S19, S20 | planned |
-| 38 | any | Not found, No access, Organisation closed | S2, S20 | planned |
+| 38 | any | Not found, No access, Organisation closed | S2, S20 | partial: Not found and No access built (S2); Organisation closed in S20 |
 | 39 | `/reports/revenue` | Revenue report | E1 | planned |
 | 40 | `/reports/usage` | Usage report | E1 | planned |
 | 41-47 | security, outbox, administration, rollouts, plan editor, event log, single sign-on | | E2-E7 | planned, optional |
@@ -146,3 +145,12 @@ Decisions taken in S1 (14 Dec 2026):
 - Preferences hold five keys (`locale`, `mode`, `density`, `theme`, `zone`); `PUT /api/preferences`
   accepts any subset and answers 422 on an unknown key or value.
 - Sign-in is throttled per address: five wrong passwords inside a minute give 429.
+
+Decisions taken in S2 (15 Dec 2026):
+
+- Client routes are paths. `/` and `/sign-in` while signed in replace the address with `/tenants` for staff
+  with `tenant.read`; for a member they show Not found until S3 gives members a start page.
+- The sign-in page fills the password of a demo user as `console-<role>-1` (the server's demo-users answer
+  deliberately carries no password, TestDemoUsersOnlyWithDemo).
+- `--public <dir>` serves the client from disk; without it the embedded `public/` files are served. Any path
+  that is no file, outside `/api/` and `/v1/`, answers `index.html`.

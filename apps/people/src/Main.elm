@@ -89,6 +89,7 @@ type alias Model =
     , email : String
     , password : PasswordInput.State
     , signingIn : Bool
+    , demoUsers : List Api.DemoUser
     , signInFailure : Maybe Failure
 
     -- directory
@@ -125,6 +126,7 @@ type Msg
     | EmailChanged String
     | PasswordMsg PasswordInput.Msg
     | UseDemoUser String String
+    | GotDemoUsers (Result Failure (List Api.DemoUser))
     | SubmitSignIn
     | SignedIn (Result Failure ())
     | UseLocale String
@@ -192,6 +194,7 @@ init nonce url key =
       , email = ""
       , password = PasswordInput.init "sign-in-password"
       , signingIn = False
+      , demoUsers = []
       , signInFailure = Nothing
       , table = Table.init "employees" |> Table.setPageSize 25
       , employees = Remote.NotAsked
@@ -206,7 +209,7 @@ init nonce url key =
       , themeSelect = Select.init "settings-theme"
       , densitySelect = Select.init "settings-density"
       }
-    , Api.get "/api/me" Api.meDecoder GotSession
+    , Cmd.batch [ Api.get "/api/me" Api.meDecoder GotSession, Api.get "/api/demo-users" Api.demoUsersDecoder GotDemoUsers ]
     )
 
 
@@ -358,6 +361,14 @@ can model permission =
     Remote.toMaybe model.session |> Maybe.map (.permissions >> List.member permission) |> Maybe.withDefault False
 
 
+{-| The dashboard shows company figures to those who may see reports and team
+figures to those who lead a team.
+-}
+canDashboard : Model -> Bool
+canDashboard model =
+    can model "reports.view" || can model "leave.viewTeam"
+
+
 enter : Route -> Model -> ( Model, Cmd Msg )
 enter route model =
     let
@@ -366,7 +377,7 @@ enter route model =
     in
     case route of
         Route.Dashboard ->
-            if can model "dashboard.view" then
+            if canDashboard model then
                 ( { base | dashboard = Remote.refresh base.dashboard |> startIfEmpty }, Api.get "/api/dashboard" Api.dashboardDecoder GotDashboard )
 
             else
@@ -617,6 +628,12 @@ update msg model =
                     PasswordInput.update inner model.password
             in
             ( { model | password = password }, Cmd.map PasswordMsg cmd )
+
+        GotDemoUsers (Ok users) ->
+            ( { model | demoUsers = users }, Cmd.none )
+
+        GotDemoUsers (Err _) ->
+            ( model, Cmd.none )
 
         UseDemoUser email password ->
             ( { model | email = email, password = PasswordInput.setValue password model.password }, Cmd.none )
@@ -976,12 +993,11 @@ centered model content =
     Settings.scope model.settings [ Layout.container [ Layout.maxWidth 520, Layout.padding 12 ] content ]
 
 
-demoUsers : List ( String, String, String )
-demoUsers =
-    [ ( "employee", "employee@people.example", "employee-demo-2026" )
-    , ( "manager", "manager@people.example", "manager-demo-2026" )
-    , ( "HR", "hr@people.example", "hr-demo-2026" )
-    ]
+{-| The demo password follows the name before the @ (see the README).
+-}
+demoPassword : String -> String
+demoPassword email =
+    "people-" ++ (String.split "@" email |> List.head |> Maybe.withDefault "") ++ "-1"
 
 
 signInView : Model -> Html Msg
@@ -1038,7 +1054,7 @@ signInView model =
                 ]
             , Card.view [ Card.title (t model DemoUsers), Card.subtitle (t model DemoHint) ]
                 [ Layout.row [ Layout.gap 2, Layout.wrap ]
-                    (List.map (\( role, email, password ) -> Button.view [ Button.secondary, Button.small, Button.settings model.settings, Button.onClick (UseDemoUser email password) ] (Copy.text (locale model) (UseUser role))) demoUsers)
+                    (List.map (\user -> Button.view [ Button.secondary, Button.small, Button.settings model.settings, Button.onClick (UseDemoUser user.email (demoPassword user.email)) ] (Copy.text (locale model) (UseUser (user.name ++ " (" ++ user.role ++ ")")))) model.demoUsers)
                 ]
             , Layout.row [ Layout.gap 2 ]
                 [ Button.view [ Button.ghost, Button.small, Button.settings model.settings, Button.onClick (UseLocale "en") ] "English"
@@ -1265,7 +1281,7 @@ paletteView model me =
             ]
                 ++ permitted "leave.approve" [ go (pick "Godkjenninger" "Leave approvals") Icon.check Route.Approvals |> CommandPalette.withKeywords [ "approve", "godkjenn" ] ]
                 ++ permitted "audit.view" [ go (pick "Revisjonslogg" "Audit log") Icon.list Route.Audit |> CommandPalette.withKeywords [ "audit", "log" ] ]
-                ++ permitted "employees.create" [ go (t model NewEmployee) Icon.plus Route.EmployeeNew |> CommandPalette.withKeywords [ "create", "hire", "ny" ] ]
+                ++ permitted "employee.create" [ go (t model NewEmployee) Icon.plus Route.EmployeeNew |> CommandPalette.withKeywords [ "create", "hire", "ny" ] ]
 
         employeeItems hits =
             List.map
@@ -1330,7 +1346,7 @@ dashboardView model me =
             , PageHeader.subtitle (t model (SignedInAs me.user.name))
             , PageHeader.actions [ Button.view [ Button.secondary, Button.settings model.settings, Button.icon Icon.refresh, Button.onClick RefreshDashboard ] (t model Retry) ]
             ]
-        , if can model "dashboard.view" then
+        , if canDashboard model then
             Layout.stack [ Layout.gap 4 ]
                 (RemoteView.view [ RemoteView.id "dashboard", RemoteView.onRetry RefreshDashboard, RemoteView.settings model.settings ]
                     model.dashboard
@@ -1448,7 +1464,7 @@ directoryView model =
             [ PageHeader.title (t model NavDirectory)
             , PageHeader.subtitle (Remote.toMaybe model.employees |> Maybe.map (\p -> String.fromInt p.total) |> Maybe.withDefault "")
             , PageHeader.actions
-                (if can model "employees.create" then
+                (if can model "employee.create" then
                     [ Button.view [ Button.primary, Button.icon Icon.plus, Button.id "new-employee", Button.settings model.settings, Button.href (Link.internal (Route.toPath Route.EmployeeNew)) ] (t model NewEmployee) ]
 
                  else

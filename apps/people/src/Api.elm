@@ -1,6 +1,7 @@
 module Api exposing
     ( Balance
     , Dashboard
+    , DemoUser
     , Department
     , DepartmentDetail
     , DepartmentInfo
@@ -19,6 +20,7 @@ module Api exposing
     , User
     , balanceDecoder
     , dashboardDecoder
+    , demoUsersDecoder
     , departmentDetailDecoder
     , departmentsDecoder
     , detailDecoder
@@ -30,6 +32,7 @@ module Api exposing
     , leaveDecoder
     , leavePageDecoder
     , meDecoder
+    , moment
     , onboardingDecoder
     , onboardingTaskDecoder
     , reviewDecoder
@@ -49,10 +52,31 @@ import Http
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Remote as Remote
+import Time
+
+
+{-| A moment in JSON is Unix milliseconds, in a field named `at` or ending in `At`.
+This is the one decoder for it; text is never turned into a moment.
+-}
+moment : Decoder Time.Posix
+moment =
+    D.map Time.millisToPosix D.int
 
 
 type alias User =
     { id : Int, employeeId : Int, email : String, name : String, role : String }
+
+
+{-| A demo user listed by the server (only when it runs with --demo). The demo
+password is `people-<name before the @>-1`, written in the README.
+-}
+type alias DemoUser =
+    { name : String, email : String, role : String }
+
+
+demoUsersDecoder : Decoder (List DemoUser)
+demoUsersDecoder =
+    D.list (D.map3 DemoUser (D.field "name" D.string) (D.field "email" D.string) (D.field "role" D.string))
 
 
 type alias Me =
@@ -89,7 +113,7 @@ type alias Detail =
     , currency : Maybe String
     , bonusPercent : Maybe Int
     , version : Int
-    , updatedAt : String
+    , updatedAt : Time.Posix
     , seesPersonal : Bool
     , seesCompensation : Bool
     , canEdit : Bool
@@ -101,7 +125,7 @@ type alias Page a =
 
 
 type alias HistoryEntry =
-    { id : Int, at : String, actor : String, field : String, old : String, new : String }
+    { id : Int, at : Time.Posix, actor : String, field : String, old : String, new : String }
 
 
 type alias Department =
@@ -126,7 +150,7 @@ type alias Dashboard =
 
 
 type alias OnboardingTask =
-    { id : Int, title : String, dueDate : String, done : Bool, doneAt : String }
+    { id : Int, title : String, dueDate : String, done : Bool, doneAt : Maybe Time.Posix }
 
 
 type alias DepartmentInfo =
@@ -237,7 +261,7 @@ detailDecoder =
         |> andMap (optional "currency" D.string)
         |> andMap (optional "bonusPercent" D.int)
         |> andMap (D.field "version" D.int)
-        |> andMap (D.field "updatedAt" D.string)
+        |> andMap (D.field "updatedAt" moment)
         |> andMap (D.at [ "access", "seesPersonal" ] D.bool)
         |> andMap (D.at [ "access", "seesCompensation" ] D.bool)
         |> andMap (D.at [ "access", "canEdit" ] D.bool)
@@ -256,7 +280,7 @@ employeePageDecoder =
 historyPageDecoder : Decoder (Page HistoryEntry)
 historyPageDecoder =
     pageDecoder
-        (D.map6 HistoryEntry (D.field "id" D.int) (D.field "at" D.string) (D.field "actor" D.string) (D.field "field" D.string) (D.field "old" D.string) (D.field "new" D.string))
+        (D.map6 HistoryEntry (D.field "id" D.int) (D.field "at" moment) (D.field "actor" D.string) (D.field "field" D.string) (D.field "old" D.string) (D.field "new" D.string))
 
 
 departmentDecoder : Decoder Department
@@ -310,7 +334,7 @@ onboardingTaskDecoder =
         (D.field "title" D.string)
         (D.oneOf [ D.field "dueDate" D.string, D.succeed "" ])
         (D.field "done" D.bool)
-        (D.field "doneAt" D.string)
+        (D.field "doneAt" (D.nullable moment))
 
 
 onboardingDecoder : Decoder (List OnboardingTask)

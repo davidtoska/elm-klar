@@ -45,43 +45,39 @@ func (s *Server) dashboard(q *Ctx) (any, error) {
 		}
 		days = n
 	}
-	today := s.now().UTC()
-	from := today.AddDate(0, 0, -(days - 1)).Format("2006-01-02")
-	out := map[string]any{"days": days, "from": from, "to": today.Format("2006-01-02")}
+	today := s.today()
+	from := addDays(today, -(days - 1))
+	out := map[string]any{"days": days, "from": from, "to": today}
 	var err error
-	if out["ordersByStatus"], err = q.counts("SELECT status,COUNT(*) FROM orders GROUP BY status ORDER BY status"); err != nil {
+	if out["ordersByStatus"], err = q.counts("SELECT status,COUNT(*) FROM orders WHERE due_on>=? GROUP BY status ORDER BY status", addDays(today, -windowDays)); err != nil {
 		return nil, err
 	}
-	if out["openExceptionsByKind"], err = q.counts("SELECT kind,COUNT(*) FROM exceptions WHERE status='open' GROUP BY kind ORDER BY kind"); err != nil {
+	if out["openExceptionsByKind"], err = q.counts("SELECT kind,COUNT(*) FROM exceptions WHERE status<>'resolved' GROUP BY kind ORDER BY kind"); err != nil {
 		return nil, err
 	}
 	if out["vehiclesByStatus"], err = q.counts("SELECT status,COUNT(*) FROM vehicles GROUP BY status ORDER BY status"); err != nil {
 		return nil, err
 	}
-	if out["routesByStatusToday"], err = q.counts("SELECT status,COUNT(*) FROM routes WHERE planned_on=? GROUP BY status ORDER BY status", s.today()); err != nil {
+	if out["routesByStatusToday"], err = q.counts("SELECT status,COUNT(*) FROM routes WHERE planned_on=? GROUP BY status ORDER BY status", today); err != nil {
 		return nil, err
 	}
-	rows, err := q.db.Query(`SELECT substr(completed_at,1,10) d,
-		SUM(CASE WHEN status='delivered' THEN 1 ELSE 0 END),
-		SUM(CASE WHEN on_time=1 THEN 1 ELSE 0 END),
-		SUM(CASE WHEN on_time=0 THEN 1 ELSE 0 END),
-		SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END)
-		FROM stops WHERE completed_at>=? GROUP BY d ORDER BY d`, from)
+	rows, err := q.db.Query(`SELECT day,SUM(delivered),SUM(on_time),SUM(windowed)-SUM(on_time),SUM(failed)
+		FROM daily_stats WHERE day>=? AND day<=? GROUP BY day ORDER BY day`, from, today)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	perf := []dayPerformance{}
-	var delivered, onTime int
+	var windowed, onTime int
 	for rows.Next() {
 		var d dayPerformance
 		if err := rows.Scan(&d.Date, &d.Delivered, &d.OnTime, &d.Late, &d.Failed); err != nil {
 			return nil, err
 		}
-		if d.Delivered > 0 {
-			d.Rate = float64(d.OnTime) / float64(d.Delivered)
+		if w := d.OnTime + d.Late; w > 0 {
+			d.Rate = float64(d.OnTime) / float64(w)
 		}
-		delivered += d.Delivered
+		windowed += d.OnTime + d.Late
 		onTime += d.OnTime
 		perf = append(perf, d)
 	}
@@ -90,20 +86,21 @@ func (s *Server) dashboard(q *Ctx) (any, error) {
 	}
 	out["performance"] = perf
 	rate := 0.0
-	if delivered > 0 {
-		rate = float64(onTime) / float64(delivered)
+	if windowed > 0 {
+		rate = float64(onTime) / float64(windowed)
 	}
 	var open, exceptions, todayRoutes, available, maintenance, dueSoon int
-	_ = q.db.QueryRow("SELECT COUNT(*) FROM orders WHERE status IN ('new','planned','dispatched')").Scan(&open)
-	_ = q.db.QueryRow("SELECT COUNT(*) FROM exceptions WHERE status='open'").Scan(&exceptions)
-	_ = q.db.QueryRow("SELECT COUNT(*) FROM routes WHERE planned_on=?", s.today()).Scan(&todayRoutes)
-	_ = q.db.QueryRow("SELECT COUNT(*) FROM vehicles WHERE status='available'").Scan(&available)
-	_ = q.db.QueryRow("SELECT COUNT(*) FROM vehicles WHERE status='maintenance'").Scan(&maintenance)
-	_ = q.db.QueryRow("SELECT COUNT(*) FROM vehicles WHERE status<>'retired' AND next_service_on<=?", today.AddDate(0, 0, 14).Format("2006-01-02")).Scan(&dueSoon)
+	_ = q.db.QueryRow("SELECT COUNT(*) FROM orders WHERE status IN ('new','planned','dispatched','out')").Scan(&open)
+	_ = q.db.QueryRow("SELECT COUNT(*) FROM exceptions WHERE status<>'resolved'").Scan(&exceptions)
+	_ = q.db.QueryRow("SELECT COUNT(*) FROM routes WHERE planned_on=? AND status<>'cancelled'", today).Scan(&todayRoutes)
+	_ = q.db.QueryRow("SELECT COUNT(*) FROM vehicles WHERE status='in_service'").Scan(&available)
+	_ = q.db.QueryRow("SELECT COUNT(*) FROM vehicles WHERE status='workshop'").Scan(&maintenance)
+	_ = q.db.QueryRow(`SELECT COUNT(DISTINCT p.vehicle_id) FROM maintenance_plans p JOIN vehicles v ON v.id=p.vehicle_id
+		WHERE p.active=1 AND v.status<>'retired' AND p.next_due_on<=?`, addDays(today, 14)).Scan(&dueSoon)
 	out["tiles"] = map[string]any{
 		"openOrders": open, "openExceptions": exceptions, "todayRoutes": todayRoutes,
 		"vehiclesAvailable": available, "vehiclesInMaintenance": maintenance, "serviceDueSoon": dueSoon,
-		"onTimeRate": rate, "delivered": delivered,
+		"onTimeRate": rate, "delivered": onTime,
 	}
 	return out, nil
 }
@@ -141,13 +138,16 @@ func (s *Server) search(q *Ctx) (any, error) {
 		}
 		return rows.Err()
 	}
-	if err := add("order", `SELECT id,number,customer||' - '||city FROM orders WHERE number LIKE ? ESCAPE '\' OR customer LIKE ? ESCAPE '\' ORDER BY number LIMIT 6`, l, l); err != nil {
+	if err := add("order", `SELECT id,number,customer_name||' - '||city FROM orders WHERE number LIKE ? ESCAPE '\' OR customer_name LIKE ? ESCAPE '\' ORDER BY number LIMIT 6`, l, l); err != nil {
 		return nil, err
 	}
-	if err := add("vehicle", `SELECT id,plate,kind||' - '||status FROM vehicles WHERE plate LIKE ? ESCAPE '\' ORDER BY plate LIMIT 4`, l); err != nil {
+	if err := add("vehicle", `SELECT id,plate,kind||' - '||status FROM vehicles WHERE plate LIKE ? ESCAPE '\' OR model LIKE ? ESCAPE '\' ORDER BY plate LIMIT 4`, l, l); err != nil {
 		return nil, err
 	}
-	if err := add("driver", `SELECT id,name,licence FROM drivers WHERE name LIKE ? ESCAPE '\' ORDER BY name LIMIT 4`, l); err != nil {
+	if err := add("customer", `SELECT id,name,number FROM customers WHERE name LIKE ? ESCAPE '\' OR number LIKE ? ESCAPE '\' ORDER BY name LIMIT 4`, l, l); err != nil {
+		return nil, err
+	}
+	if err := add("driver", `SELECT id,name,licence FROM drivers WHERE name LIKE ? ESCAPE '\' OR employee_no LIKE ? ESCAPE '\' ORDER BY name LIMIT 4`, l, l); err != nil {
 		return nil, err
 	}
 	if err := add("route", `SELECT id,code,planned_on||' - '||status FROM routes WHERE code LIKE ? ESCAPE '\' ORDER BY planned_on DESC LIMIT 4`, l); err != nil {
