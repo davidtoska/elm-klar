@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { api, byRole, checkPage, click, fill, frames, problems, see, sessionCookie, signIn, startApp } from './server.mjs';
+import { api, byRole, checkPage, fill, frames, problems, see, sessionCookie, signIn, startApp } from './server.mjs';
 
 const ASTRID = { email: 'astrid@fjordbase.example', password: 'console-admin-1' };
 const KARI = { email: 'kari@nordlys.example', password: 'console-owner-1' };
@@ -33,21 +33,44 @@ async function settled(heading) {
   await frames(page);
 }
 
+// page.navigate waits for the exact address, but the app rewrites it (`/` to `/tenants`, a
+// list adds its query), so load the page and wait for the new document instead (COMMON 4).
+async function open(path) {
+  await page.evaluate('window.__old = true').catch(() => {});
+  await page.send('Page.navigate', { url: app.url + path });
+  await page.wait(`!window.__old && document.readyState === 'complete'`, `the page at ${path} to load`);
+}
+
+// The search box of the table (Klar.Table gives it the id <list>-search).
+const SEARCH = `document.querySelector('input[type=search], input[id$="-search"]')`;
+
+// Clicks the visible button whose text contains `text` (a demo user row starts with the
+// initials of its avatar, a column header carries its sort mark).
+async function press(text) {
+  const target = `Array.from(document.querySelectorAll('button')).find(e => e.getBoundingClientRect().width > 0 && e.textContent.includes(${JSON.stringify(text)}))`;
+  await page.wait(`!!${target}`, `button with ${text}`);
+  const position = await page.evaluate(`(() => { const e = ${target}; e.scrollIntoView({block: 'center'});
+    const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...position, button: 'left', clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...position, button: 'left', clickCount: 1 });
+  await frames(page);
+}
+
 async function visit(path) {
-  await page.navigate(app.url + path);
+  await open(path);
   await page.wait(`document.querySelector('h1')`, `a heading at ${path}`);
 }
 
 async function signedInAs(who, name) {
   await page.send('Network.clearBrowserCookies');
-  await page.navigate(app.url + '/');
+  await open('/');
   await page.wait(`!!document.querySelector('#sign-in')`, 'the sign-in card');
   await signIn(page, app.url, who);
   await page.wait(`document.body.innerText.includes(${JSON.stringify(name)}) && !document.querySelector('#sign-in')`, 'the shell with the name');
 }
 
 test('C1 sign in: a wrong password stays on the form, the right one opens the app', { timeout: 120000 }, async () => {
-  await page.navigate(app.url + '/');
+  await open('/');
   await page.wait(`!!document.querySelector('#sign-in')`, 'the sign-in card');
   assert.deepEqual(await checkPage(page), [], 'the sign-in page passes the page checks');
   await fill(page, 'Email', ASTRID.email);
@@ -67,11 +90,11 @@ test('C1 sign in: a wrong password stays on the form, the right one opens the ap
 
 test('a demo user row fills the sign-in form', { timeout: 120000 }, async () => {
   await page.send('Network.clearBrowserCookies');
-  await page.navigate(app.url + '/');
+  await open('/');
   await page.wait(`!!document.querySelector('#sign-in')`, 'the sign-in card');
   await see(page, 'Customer: Nordlys Energi AS');
   await see(page, 'Fjordbase staff');
-  await click(page, 'button', 'Kari Nordmann');
+  await press('Kari Nordmann');
   assert.equal(await page.evaluate(`document.querySelector('input[type=email]').value`), KARI.email);
   await page.key('Enter');
   await page.wait(`document.body.innerText.includes('Kari Nordmann') && !document.querySelector('#sign-in')`, 'signed in as Kari');
@@ -106,11 +129,11 @@ test('C3 route sweep: every route draws its data and passes the page checks', { 
     for (const problem of await checkPage(page)) bad.push(`${path}: ${problem}`);
   }
   assert.deepEqual(bad, []);
-  await visit('/tenants');
+  await visit('/tenants?search=nordlys');
   const total = (await api(app.url, cookie, 'GET', '/api/tenants?pageSize=1')).body.total;
   assert.ok(total >= 80, 'the small seed has its tenants');
   await see(page, 'Nordlys Energi AS');
-  assert.ok(await page.evaluate(`!!${byRole('navigation', /./)}`), 'the shell (navigation) is drawn');
+  assert.ok(await page.evaluate(`!!${byRole('navigation', '')}`), 'the shell (navigation) is drawn');
   assert.deepEqual(problems(page, /401|Failed to load resource/), []);
 });
 
@@ -118,18 +141,22 @@ test('the Tenants list keeps search and sort in the address, and a reload keeps 
   await signedInAs(ASTRID, 'Astrid Lund');
   await visit('/tenants');
   await settled('Tenants');
-  await page.evaluate(`document.querySelector('input[type=search]').focus()`);
+  await page.wait(`!!${SEARCH}`, 'the search box');
+  await page.evaluate(`${SEARCH}.focus()`);
   await page.send('Input.insertText', { text: 'nordlys' });
   await page.wait(`location.search.includes('search=nordlys')`, 'the search in the address');
   await see(page, 'Nordlys Energi AS');
   // Sort by MRR: the column header is a button; the address carries the sort.
-  await click(page, 'button', 'MRR');
+  await press('MRR');
   await page.wait(`location.search.includes('sort=')`, 'the sort in the address');
   const before = await page.evaluate('location.search');
+  await page.evaluate('window.__old = true');
   await page.send('Page.reload');
+  await page.wait(`!window.__old && document.readyState === 'complete'`, 'the reloaded page');
+  await settled('Tenants');
   await see(page, 'Nordlys Energi AS');
   assert.equal(await page.evaluate('location.search'), before, 'a reload keeps the query');
-  assert.equal(await page.evaluate(`document.querySelector('input[type=search]').value`), 'nordlys', 'the search box shows it');
+  assert.equal(await page.evaluate(`${SEARCH}.value`), 'nordlys', 'the search box shows it');
   assert.deepEqual(problems(page, /401|Failed to load resource/), []);
 });
 
@@ -151,7 +178,8 @@ test('a 401 on a list shows sign-in and returns to the same address after sign-i
   await visit('/tenants');
   await settled('Tenants');
   await page.send('Network.clearBrowserCookies');
-  await page.evaluate(`document.querySelector('input[type=search]').focus()`);
+  await page.wait(`!!${SEARCH}`, 'the search box');
+  await page.evaluate(`${SEARCH}.focus()`);
   await page.send('Input.insertText', { text: 'vestkyst' });
   await page.wait(`!!document.querySelector('#sign-in')`, 'the sign-in card');
   await see(page, 'Your session has ended');
