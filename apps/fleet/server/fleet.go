@@ -5,42 +5,61 @@ import (
 	"strings"
 )
 
-var vehicleKinds = []string{"van", "truck", "refrigerated", "cargo-bike"}
-var vehicleStatuses = []string{"available", "maintenance", "retired"}
-var maintenanceKinds = []string{"service", "inspection", "repair", "tires"}
+var vehicleKinds = []string{"cargo_bike", "van", "electric_van", "box_truck", "truck", "reefer_van", "reefer_truck"}
+var vehicleStatuses = []string{"in_service", "workshop", "retired"}
 
 type vehicle struct {
-	ID            int64  `json:"id"`
-	Plate         string `json:"plate"`
-	DepotID       int64  `json:"depotId"`
-	DepotName     string `json:"depotName"`
-	Kind          string `json:"kind"`
-	CapacityKg    int    `json:"capacityKg"`
-	Status        string `json:"status"`
-	OdometerKm    int    `json:"odometerKm"`
-	NextServiceOn string `json:"nextServiceOn"`
-	Version       int    `json:"version"`
-	UpdatedAt     string `json:"updatedAt"`
+	ID         int64   `json:"id"`
+	Plate      string  `json:"plate"`
+	DepotID    int64   `json:"depotId"`
+	DepotName  string  `json:"depotName"`
+	Kind       string  `json:"kind"`
+	Model      string  `json:"model"`
+	CapacityG  int     `json:"capacityG"`
+	CapacityL  int     `json:"capacityL"`
+	MinLicence string  `json:"minLicence"`
+	Cooled     bool    `json:"cooled"`
+	Regulated  bool    `json:"regulated"`
+	RangeKm    *int    `json:"rangeKm"`
+	TailLift   bool    `json:"tailLift"`
+	Status     string  `json:"status"`
+	OdometerKm int     `json:"odometerKm"`
+	NextDueOn  *string `json:"nextDueOn"`
+	Version    int     `json:"version"`
+	UpdatedAt  int64   `json:"updatedAt"`
 }
 
-const vehicleColumns = `v.id,v.plate,v.depot_id,d.name,v.kind,v.capacity_kg,v.status,v.odometer_km,v.next_service_on,v.version,v.updated_at`
+const vehicleColumns = `v.id,v.plate,v.depot_id,d.name,v.kind,v.model,v.capacity_g,v.capacity_l,v.min_licence,v.cooled,v.regulated,v.range_km,v.tail_lift,
+	v.status,v.odometer_km,(SELECT MIN(p.next_due_on) FROM maintenance_plans p WHERE p.vehicle_id=v.id AND p.active=1),v.version,v.updated_at`
 const vehicleFrom = `vehicles v JOIN depots d ON d.id=v.depot_id`
 
 var vehicleSorts = map[string]string{
-	"plate": "v.plate", "depot": "d.name", "kind": "v.kind", "capacity": "v.capacity_kg", "status": "v.status",
-	"odometer": "v.odometer_km", "service": "v.next_service_on", "id": "v.id",
+	"plate": "v.plate", "depot": "d.name", "kind": "v.kind", "capacity": "v.capacity_g", "status": "v.status",
+	"odometer": "v.odometer_km", "id": "v.id",
 }
 
 func scanVehicle(row scanner) (vehicle, error) {
 	var v vehicle
-	err := row.Scan(&v.ID, &v.Plate, &v.DepotID, &v.DepotName, &v.Kind, &v.CapacityKg, &v.Status, &v.OdometerKm, &v.NextServiceOn, &v.Version, &v.UpdatedAt)
+	var rng sql.NullInt64
+	var due sql.NullString
+	var updated string
+	err := row.Scan(&v.ID, &v.Plate, &v.DepotID, &v.DepotName, &v.Kind, &v.Model, &v.CapacityG, &v.CapacityL, &v.MinLicence, &v.Cooled, &v.Regulated,
+		&rng, &v.TailLift, &v.Status, &v.OdometerKm, &due, &v.Version, &updated)
+	if rng.Valid {
+		n := int(rng.Int64)
+		v.RangeKm = &n
+	}
+	if due.Valid {
+		v.NextDueOn = &due.String
+	}
+	v.UpdatedAt = millis(updated)
 	return v, err
 }
 
 func (s *Server) vehicleList(c *Ctx) (any, error) {
 	l := &listSpec{columns: vehicleColumns, from: vehicleFrom, pk: "v.id", sorts: vehicleSorts, defaultSort: "plate", defaultDir: "asc"}
 	v := c.r.URL.Query()
-	l.like(strings.TrimSpace(v.Get("q")), "v.plate")
+	l.like(strings.TrimSpace(v.Get("q")), "v.plate", "v.model")
 	if err := c.enumFilter(l, "status", "v.status", vehicleStatuses); err != nil {
 		return nil, err
 	}
@@ -51,7 +70,7 @@ func (s *Server) vehicleList(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if v.Get("serviceDue") == "1" {
-		l.and("v.status<>'retired' AND v.next_service_on<=?", s.now().UTC().AddDate(0, 0, 14).Format("2006-01-02"))
+		l.and(`v.status<>'retired' AND EXISTS(SELECT 1 FROM maintenance_plans p WHERE p.vehicle_id=v.id AND p.active=1 AND p.next_due_on<=?)`, addDays(s.today(), 14))
 	}
 	return c.paged(l, func(rows *sql.Rows) (any, error) { return scanVehicle(rows) })
 }

@@ -101,3 +101,11 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 29. **An app-owned permission `session` (any signed-in user).** The permission map has 27 named permissions
     and no way to say "every signed-in user" (preferences, planning rules). Fleet adds the constant
     `anySignedIn` that the route table accepts and `TestEveryWriteNeedsItsPermission` skips; the 27 stay 27.
+30. **No library friction in F3.** The two lists, the stat tiles and the window line built on the same Klar
+    parts as before (`Table.server`, `Select`, `Text.caption`); the new JSON only changed the decoders.
+    Not a library matter, but recorded for F5: `Table.int` has no way to format grams as kilograms, so the
+    weight and capacity columns divide by 1 000 in the column function and show whole kilograms.
+31. **Plan and harness details F3 settled.** The small seed has no KRS or SVG depot, so Dana dispatches for
+    Oslo only there (`ensureUsers` skips depot codes that do not exist); tests that need her second depot
+    call `addKristiansand`. The plan's "SELECT total in the window" is the count with the window condition,
+    not a separate query. `dispatched` orders (route in `loading`) appear with F4's staging, not in F3's seed.

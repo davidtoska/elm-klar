@@ -80,8 +80,12 @@ func main() {
 	store.expireIdempotency(now())
 	if o.demo {
 		// The seed is built around the local date of the server clock (Europe/Oslo).
-		if err := store.seed(now().In(osloZone())); err != nil {
+		began := time.Now()
+		if err := seedDemo(store, now().In(osloZone()), o.seedSize); err != nil {
 			log.Fatal(err)
+		}
+		if store.count("orders") > 0 {
+			fmt.Printf("Seeded %d orders, %d stops (%s) in %s\n", store.count("orders"), store.count("stops"), o.seedSize, time.Since(began).Round(time.Millisecond))
 		}
 	}
 	listener, err := net.Listen("tcp", net.JoinHostPort(o.host, fmt.Sprint(o.port)))

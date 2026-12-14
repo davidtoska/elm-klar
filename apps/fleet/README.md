@@ -6,7 +6,7 @@ delivery exceptions and on-time performance. Elm client (public Klar modules onl
 Go `net/http` server, SQLite (`modernc.org/sqlite`). All data is synthetic.
 [SPEC.md](SPEC.md) describes the target; [FINDINGS.md](FINDINGS.md) lists Klar friction.
 
-Status: slice F2 (sessions, preferences, languages, flags, clock) on top of F1 (server frame) of
+Status: slice F3 (domain schema and core seed, 14 Dec 2026) on top of F2 (sessions, preferences, languages, flags, clock) on top of F1 (server frame) of
 the plan `.autobuild/apps/fleet.md`. The server has the request frame of COMMON 1.6-1.12 (flat
 error body, the four route wrappers from one table, 27 named permissions over six roles,
 idempotency per user with a body hash, one audit writer, one list builder) and, from F2: users
@@ -18,6 +18,15 @@ headers and the Origin check, the flags of COMMON 1.2, the demo clock and a CSV 
 uses it yet). Only the handlers the client uses are on the frame: session, orders list and
 detail, vehicles list, dashboard, search and the audit list. The other handlers return in the
 slices that own them.
+
+F3 added migration 5 `domain` (the tables of plan section 3), `geometry.go` (`leg`,
+`placeAddress`, `localInstant`), the seed in both sizes (`seedDemo(store, today, size)`; files
+`seed*.go`), `daily_stats` (`stats.go`), the orders list with every sort and filter and the default
+90-day window, order detail (`codeRequired` for all, `deliveryCode` only with `order.write`), the
+vehicles list, the dashboard tiles and search on the new tables. The seed has orders, routes, stops,
+shifts, customers, addresses and `daily_stats`; order events, messages, exceptions, maintenance,
+audit rows, proof files and the fixtures follow in F4 (until then a screen reads empty tables for
+those, and the exception and service tiles show 0).
 
 Screens now built: sign-in, dashboard (stat tiles), orders list, vehicles list and
 settings. The order detail and form, route detail and board, vehicle detail and form,
@@ -35,7 +44,7 @@ orders and vehicles lists have no row links until then.
 Flags of the server (`go run ./server ...`): `--host 127.0.0.1` (a non-loopback address is
 refused), `--port 8803` (0 picks a free port), `--db data/fleet.sqlite` (never reset by startup),
 `--public public` (compiled client), `--demo` (seed an empty database, list and switch demo
-users), `--seed-size small|full` (accepted; the seed has one size until F3), `--simulate` and
+users), `--seed-size small|full` (small: 2 depots, 12 drivers, 10 vehicles, about 550 orders, 21 days back and 7 ahead, under 0.2 s; full: 6 depots, 84 drivers, 64 vehicles, 24 months), `--simulate` and
 `--simulate-interval 8s` (accepted; the ticker arrives in F19), `--clock <RFC 3339>` (needs
 `--demo`; without `--demo`, or with a bad value, the server prints one line and exits with 2).
 The server prints `Fleet ready at http://127.0.0.1:PORT`.
@@ -69,15 +78,34 @@ ones when started with `--demo`; their old emails (`dispatch@`, `driver@`, `driv
 
 ## Seed
 
-`--demo` seeds an empty database once, deterministically for a given day: 6 depots, 72
-vehicles, 96 drivers, about 1 100 routes and shifts, about 12 500 orders and 12 200 stops
-(45 days back, 6 days ahead), exceptions and maintenance. Drivers 1 and 2 have a route
-every day, in progress today.
+`--demo` seeds an empty database once, deterministically for a given day (generator
+`PCG(20260101, 7)`); delete `data/fleet.sqlite*` to seed again. Migration 5 empties the users,
+sessions and everything on them and drops the domain tables of migration 1 (the data is synthetic),
+so an older database is seeded afresh on the next `--demo` start. What F3 writes, small seed
+(measured, `TestSeedSmallIsDeterministic` prints the time):
+
+| Table | small | full (plan, not measured yet) |
+| --- | --- | --- |
+| depots / areas | 2 (OSL, BGO) / 7 (6 urban, 1 regional) | 6 / 39 |
+| drivers / vehicles | 12 / 10 | 84 / 64 |
+| customers / addresses | 40 / about 130 | 2 400 / about 19 800 |
+| routes / stops | about 80 / about 410 (at most 95 / 600) | about 8 600 / 105 000 |
+| orders | about 560 | about 101 000 |
+| shifts, daily_stats | about 85, one row per day and depot | about 11 000, about 4 300 |
+
+Days run from 21 (small) or 730 (full) days before today to 7 or 14 after. Routes exist for the
+days up to tomorrow; days after tomorrow have unplanned orders only. Today's routes are `out`
+(stops due before 10:30 recorded) and one `published`; tomorrow's are `published` and `draft`.
+The days from today - 2 to tomorrow are working days whatever the weekday, so a Sunday demo has
+routes. Drivers 1 and 2 (Ola, Kari) have a route every day that has routes. Times are written
+arithmetically (`schedule` in `seed_history.go`), F6 will compute the recent days.
 
 ## API (summary)
 
 All under `/api`. Lists: `?page&pageSize&sort&dir&q` plus filters (`from`, `to` as dates);
-answer `{items,total,page,pageSize}`. An unknown sort key, filter value or date is 422 with
+answer `{items,total,page,pageSize,windowDays}`; the orders list is cut to the last 90 days
+by due date unless `from`, `to`, `window=all` or an order-number search is given, and then says
+`windowDays: 90` and `windowFrom`. An unknown sort key, filter value or date is 422 with
 the parameter in `fields`. Writes need `Content-Type: application/json` and an
 `Idempotency-Key` header of 1 to 120 characters; the same key with the same body replays
 the stored answer (`Idempotent-Replay: true`), the same key with another request is 422
@@ -93,7 +121,7 @@ the stored answer (`Idempotent-Replay: true`), the same key with another request
   user, with a key; the password change ends the user's other sessions), `GET /api/rules`
 - Messages follow `Accept-Language` (`nb`, `no`, `nn` give Norwegian, anything else English); the
   answer carries `Content-Language`. Codes are never translated.
-- `GET /api/orders` and `GET /api/orders/{id}` (`order.read`; a driver sees only own orders)
+- `GET /api/orders` (sorts `number, customer, dueOn, status, id`; filters `status, priority, service` as lists, `depot, customer, import` as ids, `planned, cooled, code` as yes/no, `from, to, window=all, q`; `q` of the form `NF-1042` is a number prefix) and `GET /api/orders/{id}` (`order.read`; a driver sees only own orders)
 - `GET /api/vehicles` (`vehicle.read`)
 - `GET /api/dashboard`, `GET /api/search?q=` (`report.read`)
 - `GET /api/audit` (`audit.read`: admin and manager)
@@ -106,9 +134,9 @@ Permissions and roles are in `server/perms.go`.
 1 `core`, 2 `route version`, 3 `infra` (F1: `idempotency` and `audit_log` made again in
 their final shape, `user_depots`, `preferences`, `saved_views`, `notifications`,
 `planning_rules`), 4 `auth` (F2: `users` with `password`, `active`, `version`; `sessions` by
-`token_hash`, so every session ends once). Migrations are never edited once committed.
+`token_hash`, so every session ends once), 5 `domain` (F3: the domain tables of plan section 3). Migrations are never edited once committed.
 
-## Against the bar (COMMON 2.2), after F2
+## Against the bar (COMMON 2.2), after F3
 
 | Measure | Now |
 | --- | --- |

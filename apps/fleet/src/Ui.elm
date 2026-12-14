@@ -17,6 +17,7 @@ module Ui exposing
     , staff
     , t
     , vehicleTone
+    , windowMinutes
     , windowText
     )
 
@@ -148,6 +149,18 @@ windowText settings start end =
             start ++ " – " ++ end
 
 
+{-| A window given as minutes of the local day, as 07:30 - 09:30.
+-}
+windowMinutes : Int -> Int -> String
+windowMinutes from to =
+    clock from ++ " – " ++ clock to
+
+
+clock : Int -> String
+clock minutes =
+    String.padLeft 2 '0' (String.fromInt (minutes // 60)) ++ ":" ++ String.padLeft 2 '0' (String.fromInt (modBy 60 minutes))
+
+
 link : Settings.Settings -> String -> String -> Html msg
 link settings path label =
     Link.view [ Link.settings settings ] (Link.internal path) label
@@ -174,6 +187,12 @@ orderTone status =
         "dispatched" ->
             Theme.Info
 
+        "out" ->
+            Theme.Info
+
+        "on_hold" ->
+            Theme.Warning
+
         "planned" ->
             Theme.Primary
 
@@ -184,10 +203,10 @@ orderTone status =
 priorityTone : String -> Theme.Tone
 priorityTone priority =
     case priority of
-        "urgent" ->
+        "critical" ->
             Theme.Danger
 
-        "high" ->
+        "express" ->
             Theme.Warning
 
         _ ->
@@ -197,10 +216,10 @@ priorityTone priority =
 vehicleTone : String -> Theme.Tone
 vehicleTone status =
     case status of
-        "available" ->
+        "in_service" ->
             Theme.Success
 
-        "maintenance" ->
+        "workshop" ->
             Theme.Warning
 
         _ ->

@@ -2,56 +2,72 @@ package main
 
 import (
 	"database/sql"
+	"regexp"
+	"strings"
 )
 
-var orderStatuses = []string{"new", "planned", "dispatched", "delivered", "failed"}
-var priorities = []string{"low", "normal", "high", "urgent"}
+var orderStatuses = []string{"new", "planned", "dispatched", "out", "delivered", "failed", "returned", "on_hold", "cancelled"}
+var orderPriorities = []string{"normal", "express", "critical"}
+var orderServices = []string{"delivery", "pickup"}
+
+// windowDays is the default window of the orders and routes lists (plan section 6.2).
+const windowDays = 90
 
 type order struct {
-	ID          int64   `json:"id"`
-	Number      string  `json:"number"`
-	Customer    string  `json:"customer"`
-	Address     string  `json:"address"`
-	City        string  `json:"city"`
-	DepotID     int64   `json:"depotId"`
-	DepotName   string  `json:"depotName"`
-	Status      string  `json:"status"`
-	WindowStart string  `json:"windowStart"`
-	WindowEnd   string  `json:"windowEnd"`
-	WeightKg    int     `json:"weightKg"`
-	Priority    string  `json:"priority"`
-	Version     int     `json:"version"`
-	CreatedAt   string  `json:"createdAt"`
-	UpdatedAt   string  `json:"updatedAt"`
-	RouteID     *int64  `json:"routeId"`
-	RouteCode   *string `json:"routeCode"`
-	StopID      *int64  `json:"stopId"`
+	ID            int64   `json:"id"`
+	Number        string  `json:"number"`
+	CustomerID    int64   `json:"customerId"`
+	Customer      string  `json:"customer"`
+	City          string  `json:"city"`
+	PostalCode    string  `json:"postalCode"`
+	DepotID       int64   `json:"depotId"`
+	DepotName     string  `json:"depotName"`
+	Service       string  `json:"service"`
+	Status        string  `json:"status"`
+	DueOn         string  `json:"dueOn"`
+	WindowFromMin int     `json:"windowFromMin"`
+	WindowToMin   int     `json:"windowToMin"`
+	Priority      string  `json:"priority"`
+	WeightG       int     `json:"weightG"`
+	VolumeL       int     `json:"volumeL"`
+	Parcels       int     `json:"parcels"`
+	Cooled        bool    `json:"cooled"`
+	NeedsTailLift bool    `json:"needsTailLift"`
+	PodRequired   bool    `json:"podRequired"`
+	CodeRequired  bool    `json:"codeRequired"`
+	CodMinor      int     `json:"codMinor"`
+	Attempts      int     `json:"attempts"`
+	RouteID       *int64  `json:"routeId"`
+	RouteCode     *string `json:"routeCode"`
+	Version       int     `json:"version"`
+	UpdatedAt     int64   `json:"updatedAt"`
 }
 
-const orderColumns = `o.id,o.number,o.customer,o.address,o.city,o.depot_id,d.name,o.status,o.window_start,o.window_end,
-	o.weight_kg,o.priority,o.version,o.created_at,o.updated_at,s.route_id,r.code,s.id`
+const orderColumns = `o.id,o.number,o.customer_id,o.customer_name,o.city,o.postal_code,o.depot_id,d.name,o.service,o.status,o.due_on,
+	o.window_from_min,o.window_to_min,o.priority,o.weight_g,o.volume_l,o.parcels,o.cooled,o.needs_tail_lift,o.pod_required,
+	o.delivery_code IS NOT NULL,o.cod_minor,o.attempts,o.route_id,r.code,o.version,o.updated_at`
 
-const orderFrom = `orders o JOIN depots d ON d.id=o.depot_id LEFT JOIN stops s ON s.order_id=o.id LEFT JOIN routes r ON r.id=s.route_id`
+const orderFrom = `orders o JOIN depots d ON d.id=o.depot_id LEFT JOIN routes r ON r.id=o.route_id`
 
 type scanner interface{ Scan(...any) error }
 
 func scanOrder(row scanner) (order, error) {
 	var o order
-	var route, stop sql.NullInt64
+	var route sql.NullInt64
 	var code sql.NullString
-	err := row.Scan(&o.ID, &o.Number, &o.Customer, &o.Address, &o.City, &o.DepotID, &o.DepotName, &o.Status, &o.WindowStart, &o.WindowEnd,
-		&o.WeightKg, &o.Priority, &o.Version, &o.CreatedAt, &o.UpdatedAt, &route, &code, &stop)
+	var updated string
+	err := row.Scan(&o.ID, &o.Number, &o.CustomerID, &o.Customer, &o.City, &o.PostalCode, &o.DepotID, &o.DepotName, &o.Service, &o.Status,
+		&o.DueOn, &o.WindowFromMin, &o.WindowToMin, &o.Priority, &o.WeightG, &o.VolumeL, &o.Parcels, &o.Cooled, &o.NeedsTailLift, &o.PodRequired,
+		&o.CodeRequired, &o.CodMinor, &o.Attempts, &route, &code, &o.Version, &updated)
 	if route.Valid {
-		o.RouteID, o.StopID = &route.Int64, &stop.Int64
-		o.RouteCode = &code.String
+		o.RouteID, o.RouteCode = &route.Int64, &code.String
 	}
+	o.UpdatedAt = millis(updated)
 	return o, err
 }
 
 var orderSorts = map[string]string{
-	"number": "o.number", "customer": "o.customer", "city": "o.city", "status": "o.status", "window": "o.window_start",
-	"weight": "o.weight_kg", "priority": "(CASE o.priority WHEN 'urgent' THEN 4 WHEN 'high' THEN 3 WHEN 'normal' THEN 2 ELSE 1 END)",
-	"depot": "d.name", "updated": "o.updated_at", "id": "o.id",
+	"number": "o.number", "customer": "o.customer_name", "dueOn": "o.due_on", "status": "o.status", "id": "o.id",
 }
 
 // driverScope limits a driver to the orders on their own routes.
@@ -66,30 +82,77 @@ func driverScope(c *Ctx, l *listSpec) {
 	l.and("r.driver_id=?", *c.u.DriverID)
 }
 
+var orderNumberQuery = regexp.MustCompile(`^(?i)NF-?(\d+)$`)
+
+// yesNo reads a yes/no filter and adds the condition for each answer.
+func (c *Ctx) yesNo(l *listSpec, param, yes, no string) error {
+	switch v := c.r.URL.Query().Get(param); v {
+	case "":
+	case "yes":
+		l.and(yes)
+	case "no":
+		l.and(no)
+	default:
+		return fieldProblem(param, "Use yes or no.", "Bruk yes eller no.")
+	}
+	return nil
+}
+
 func (s *Server) orderList(c *Ctx) (any, error) {
-	l := &listSpec{columns: orderColumns, from: orderFrom, pk: "o.id", sorts: orderSorts, defaultSort: "window", defaultDir: "asc"}
+	l := &listSpec{columns: orderColumns, from: orderFrom, pk: "o.id", sorts: orderSorts, defaultSort: "dueOn", defaultDir: "desc"}
 	driverScope(c, l)
 	v := c.r.URL.Query()
-	l.like(v.Get("q"), "o.number", "o.customer", "o.city", "o.address")
-	if err := c.enumFilter(l, "status", "o.status", orderStatuses); err != nil {
+	q := strings.TrimSpace(v.Get("q"))
+	numberSearch := false
+	if m := orderNumberQuery.FindStringSubmatch(strings.ReplaceAll(q, " ", "")); m != nil {
+		numberSearch = true
+		l.and(`o.number LIKE ? ESCAPE '\'`, "NF-"+m[1]+"%")
+	} else {
+		l.like(q, "o.customer_name", "o.reference", "o.postal_code")
+	}
+	for _, f := range []struct {
+		param, column string
+		allowed       []string
+	}{{"status", "o.status", orderStatuses}, {"priority", "o.priority", orderPriorities}, {"service", "o.service", orderServices}} {
+		if err := c.enumFilter(l, f.param, f.column, f.allowed); err != nil {
+			return nil, err
+		}
+	}
+	for _, f := range [][2]string{{"depot", "o.depot_id"}, {"customer", "o.customer_id"}, {"import", "o.import_id"}} {
+		if err := c.idFilter(l, f[0], f[1]); err != nil {
+			return nil, err
+		}
+	}
+	if err := c.yesNo(l, "planned", "o.status IN ('planned','dispatched','out')", "o.status NOT IN ('planned','dispatched','out')"); err != nil {
 		return nil, err
 	}
-	if err := c.enumFilter(l, "priority", "o.priority", priorities); err != nil {
+	if err := c.yesNo(l, "cooled", "o.cooled=1", "o.cooled=0"); err != nil {
 		return nil, err
 	}
-	if err := c.idFilter(l, "depot", "o.depot_id"); err != nil {
+	if err := c.yesNo(l, "code", "o.delivery_code IS NOT NULL", "o.delivery_code IS NULL"); err != nil {
 		return nil, err
 	}
-	if err := c.idFilter(l, "route", "s.route_id"); err != nil {
+	if err := c.dateRange(l, "o.due_on"); err != nil {
 		return nil, err
 	}
-	if err := c.dateRange(l, "o.window_start"); err != nil {
+	all := v.Get("window")
+	if all != "" && all != "all" {
+		return nil, fieldProblem("window", "Use window=all.", "Bruk window=all.")
+	}
+	cut := all == "" && v.Get("from") == "" && v.Get("to") == "" && !numberSearch
+	from := ""
+	if cut {
+		from = addDays(s.today(), -windowDays)
+		l.and("o.due_on>=?", from)
+	}
+	out, err := c.paged(l, func(rows *sql.Rows) (any, error) { return scanOrder(rows) })
+	if err != nil {
 		return nil, err
 	}
-	if v.Get("unassigned") == "1" {
-		l.and("s.id IS NULL")
+	if cut {
+		out.WindowDays, out.WindowFrom = windowDays, from
 	}
-	return c.paged(l, func(rows *sql.Rows) (any, error) { return scanOrder(rows) })
+	return out, nil
 }
 
 func (c *Ctx) loadOrder(id int64) (order, error) {
@@ -112,22 +175,49 @@ func (c *Ctx) loadOrder(id int64) (order, error) {
 	return o, nil
 }
 
-type stopInfo struct {
-	ID          int64   `json:"id"`
-	Seq         int     `json:"seq"`
-	Status      string  `json:"status"`
-	CompletedAt *string `json:"completedAt"`
-	OnTime      *bool   `json:"onTime"`
-	Note        string  `json:"note"`
+type orderAddress struct {
+	ID         int64  `json:"id"`
+	Kind       string `json:"kind"`
+	Label      string `json:"label"`
+	Street     string `json:"street"`
+	PostalCode string `json:"postalCode"`
+	City       string `json:"city"`
+	AccessNote string `json:"accessNote"`
+}
+
+type orderStop struct {
+	ID               int64  `json:"id"`
+	RouteID          int64  `json:"routeId"`
+	Attempt          int    `json:"attempt"`
+	Seq              int    `json:"seq"`
+	Status           string `json:"status"`
+	PlannedArrivalAt int64  `json:"plannedArrivalAt"`
+	EtaAt            int64  `json:"etaAt"`
+	ArrivedAt        *int64 `json:"arrivedAt"`
+	CompletedAt      *int64 `json:"completedAt"`
+	OnTime           *bool  `json:"onTime"`
+	LateMin          int    `json:"lateMin"`
+	FailureReason    string `json:"failureReason"`
+	Recipient        string `json:"recipient"`
 }
 
 type orderDetail struct {
 	order
-	Stop *stopInfo `json:"stop"`
+	Address       orderAddress `json:"address"`
+	RecipientName string       `json:"recipientName"`
+	RecipientTel  string       `json:"recipientPhone"`
+	Language      string       `json:"language"`
+	Reference     string       `json:"reference"`
+	Instructions  string       `json:"instructions"`
+	PriceMinor    int          `json:"priceMinor"`
+	DeliveryCode  *string      `json:"deliveryCode,omitempty"`
+	DeliveredAt   *int64       `json:"deliveredAt"`
+	CreatedAt     int64        `json:"createdAt"`
+	Stop          *orderStop   `json:"stop"`
 }
 
-// orderDetail is kept in this small form because F3 rewrites it on the new schema; no
-// screen reads it until F8.
+// orderDetail answers one order with its address, recipient, current stop and attempts. The
+// delivery code is sent only to a user who holds order.write; everyone gets codeRequired.
 func (s *Server) orderDetail(c *Ctx) (any, error) {
 	id, err := c.pathID("id")
 	if err != nil {
@@ -138,21 +228,46 @@ func (s *Server) orderDetail(c *Ctx) (any, error) {
 		return nil, err
 	}
 	d := orderDetail{order: o}
-	if o.StopID != nil {
-		var st stopInfo
-		var done sql.NullString
-		var onTime sql.NullInt64
-		if err := c.db.QueryRow("SELECT id,seq,status,completed_at,on_time,note FROM stops WHERE id=?", *o.StopID).Scan(&st.ID, &st.Seq, &st.Status, &done, &onTime, &st.Note); err != nil {
-			return nil, err
+	var code, delivered sql.NullString
+	var created string
+	if err := c.db.QueryRow(`SELECT o.recipient_name,o.recipient_phone,o.language,o.reference,o.instructions,o.price_minor,o.delivery_code,o.delivered_at,o.created_at,
+		a.id,a.kind,a.label,a.street,a.postal_code,a.city,a.access_note FROM orders o JOIN addresses a ON a.id=o.address_id WHERE o.id=?`, id).
+		Scan(&d.RecipientName, &d.RecipientTel, &d.Language, &d.Reference, &d.Instructions, &d.PriceMinor, &code, &delivered, &created,
+			&d.Address.ID, &d.Address.Kind, &d.Address.Label, &d.Address.Street, &d.Address.PostalCode, &d.Address.City, &d.Address.AccessNote); err != nil {
+		return nil, err
+	}
+	d.CreatedAt = millis(created)
+	if code.Valid && c.u.can("order.write") {
+		d.DeliveryCode = &code.String
+	}
+	if delivered.Valid {
+		m := millis(delivered.String)
+		d.DeliveredAt = &m
+	}
+	var st orderStop
+	var planned, eta string
+	var arrived, completed sql.NullString
+	var onTime sql.NullInt64
+	err = c.db.QueryRow(`SELECT id,route_id,attempt,seq,status,planned_arrival_at,eta_at,arrived_at,completed_at,on_time,late_min,failure_reason,recipient
+		FROM stops WHERE order_id=? ORDER BY attempt DESC LIMIT 1`, id).
+		Scan(&st.ID, &st.RouteID, &st.Attempt, &st.Seq, &st.Status, &planned, &eta, &arrived, &completed, &onTime, &st.LateMin, &st.FailureReason, &st.Recipient)
+	if err == nil {
+		st.PlannedArrivalAt, st.EtaAt = millis(planned), millis(eta)
+		if arrived.Valid {
+			m := millis(arrived.String)
+			st.ArrivedAt = &m
 		}
-		if done.Valid {
-			st.CompletedAt = &done.String
+		if completed.Valid {
+			m := millis(completed.String)
+			st.CompletedAt = &m
 		}
 		if onTime.Valid {
 			b := onTime.Int64 == 1
 			st.OnTime = &b
 		}
 		d.Stop = &st
+	} else if err != sql.ErrNoRows {
+		return nil, err
 	}
 	return d, nil
 }

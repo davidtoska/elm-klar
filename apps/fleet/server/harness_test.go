@@ -16,8 +16,11 @@ import (
 	"time"
 )
 
-// The clock of every test: 2026-12-10 plus ten hours (the seed's anchor is the date).
-var anchor = time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)
+// The clock of every test: Sunday 2026-12-13 10:30 Europe/Oslo (09:30 UTC); the seed's today is the date.
+var (
+	anchor  = time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
+	testNow = time.Date(2026, 12, 13, 9, 30, 0, 0, time.UTC)
+)
 
 var (
 	templateDir  string
@@ -38,7 +41,7 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	if err := store.seed(anchor); err != nil {
+	if err := seedDemo(store, anchor, "small"); err != nil {
 		panic(err)
 	}
 	if _, err := store.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
@@ -66,7 +69,7 @@ type testApp struct {
 func startApp(t *testing.T, store *Store, demo bool) *testApp {
 	t.Helper()
 	srv := buildServer(store, t.TempDir(), t.TempDir(), demo)
-	srv.now = func() time.Time { return anchor.Add(10 * time.Hour) }
+	srv.now = func() time.Time { return testNow }
 	ts := httptest.NewServer(srv)
 	t.Cleanup(func() {
 		ts.Close()
@@ -294,4 +297,18 @@ func registerTestRoutes(s *Server) {
 		c.audit("file.upload", "file", 1, "Uploaded "+c.parts[0].Filename, nil)
 		return map[string]any{"name": c.parts[0].Filename, "size": len(c.parts[0].Data)}, nil
 	})
+}
+
+// addKristiansand adds the depot the small seed does not have and gives Dana her second depot
+// row, for the tests of the depot message (Dana dispatches for Oslo and Kristiansand).
+func addKristiansand(t *testing.T, app *testApp) {
+	t.Helper()
+	res, err := app.store.db.Exec("INSERT INTO depots(code,name,city) VALUES('KRS','Kristiansand South','Kristiansand')")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := res.LastInsertId()
+	if _, err := app.store.db.Exec("INSERT INTO user_depots(user_id,depot_id) SELECT id,? FROM users WHERE email='dana@fleet.test'", id); err != nil {
+		t.Fatal(err)
+	}
 }
