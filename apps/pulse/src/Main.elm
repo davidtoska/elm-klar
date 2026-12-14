@@ -14,6 +14,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.AppShell as AppShell
+import Klar.LeaveGuard as LeaveGuard
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Settings as Settings exposing (Settings)
@@ -23,11 +24,9 @@ import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Page.NoAccess as NoAccess
 import Page.NotFound as NotFound
-import Page.Service as Service
-import Page.ServiceForm as ServiceForm
-import Page.Services as Services
 import Page.Settings as SettingsPage
 import Page.SignIn as SignIn
+import Pages
 import Palette
 import Route exposing (Route)
 import Shell
@@ -50,13 +49,6 @@ type Auth
     | SignedIn Session
 
 
-type Page
-    = NoPage
-    | ServicesPage Services.Model
-    | ServicePage Service.Model
-    | FormPage ServiceForm.Model
-
-
 type alias Model =
     { key : Nav.Key
     , url : Url
@@ -67,7 +59,8 @@ type alias Model =
     , offset : Int
     , shell : AppShell.State String
     , auth : Auth
-    , page : Page
+    , page : Pages.Page
+    , guard : LeaveGuard.Guard () Route
     , palette : Palette.Model
     , help : ShortcutHelp.State
     , toasts : Toast.State Msg
@@ -79,9 +72,9 @@ type Msg
     = ShellMsg AppShell.Msg
     | GotSession (Result Failure Session)
     | SignInMsg SignIn.Msg
-    | ServicesMsg Services.Msg
-    | ServiceMsg Service.Msg
-    | FormMsg ServiceForm.Msg
+    | PageMsg Pages.Msg
+    | LinkClicked Browser.UrlRequest
+    | GuardMsg LeaveGuard.Msg
     | SettingsMsg SettingsPage.Msg
     | SavedPreferences (Result Failure ())
     | RequestSignOut
@@ -104,7 +97,7 @@ main =
         , update = update
         , view = view
         , subscriptions = subscriptions
-        , onUrlRequest = AppShell.onUrlRequest ShellMsg
+        , onUrlRequest = LinkClicked
         , onUrlChange = AppShell.onUrlChange ShellMsg
         }
 
@@ -140,7 +133,8 @@ init flags url key =
       , offset = 0
       , shell = AppShell.init { id = "pulse-shell", key = key, url = url }
       , auth = Checking
-      , page = NoPage
+      , page = Pages.none
+      , guard = LeaveGuard.initAt "leave-guard" key Route.parse url
       , palette = Palette.init
       , help = ShortcutHelp.init "shortcut-help"
       , toasts = Toast.init "toasts"
@@ -175,13 +169,35 @@ update msg model =
                 ( shell, cmd, address ) =
                     AppShell.update inner model.shell
             in
-            case address of
+            -- the guard answers the clicks, the shell reports the address (Klar.LeaveGuard, "With an AppShell")
+            case Maybe.map (\url -> ( url, LeaveGuard.onUrlChange Route.parse url model.guard )) address of
                 Nothing ->
                     ( { model | shell = shell }, Cmd.map ShellMsg cmd )
 
-                Just url ->
-                    routeChanged url { model | shell = shell }
-                        |> Tuple.mapSecond (\more -> Cmd.batch [ Cmd.map ShellMsg cmd, more ])
+                Just ( _, ( guard, guardCmd, LeaveGuard.Unchanged ) ) ->
+                    ( { model | shell = shell, guard = guard }, Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd ] )
+
+                Just ( url, ( guard, guardCmd, _ ) ) ->
+                    routeChanged url { model | shell = shell, guard = guard }
+                        |> Tuple.mapSecond (\more -> Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd, more ])
+
+        LinkClicked (Browser.Internal url) ->
+            case LeaveGuard.request (Route.parse url) model.guard of
+                LeaveGuard.Proceed _ ->
+                    follow (Browser.Internal url) model
+
+                LeaveGuard.Hold guard cmd ->
+                    ( { model | guard = guard }, Cmd.map GuardMsg cmd )
+
+        LinkClicked request ->
+            follow request model
+
+        GuardMsg inner ->
+            let
+                ( guard, cmd, decision ) =
+                    LeaveGuard.update inner model.guard
+            in
+            ( { model | guard = guard }, Cmd.batch [ Cmd.map GuardMsg cmd, Maybe.map (\d -> LeaveGuard.follow Route.href d guard) decision |> Maybe.withDefault Cmd.none ] )
 
         GotSession (Ok session) ->
             enter session model
@@ -209,28 +225,10 @@ update msg model =
                 _ ->
                     ( model, Cmd.none )
 
-        ServicesMsg inner ->
-            case ( model.page, model.auth ) of
-                ( ServicesPage page, SignedIn session ) ->
-                    Services.update (context session model) inner page
-                        |> pageStep ServicesPage ServicesMsg model
-
-                _ ->
-                    ( model, Cmd.none )
-
-        ServiceMsg inner ->
-            case ( model.page, model.auth ) of
-                ( ServicePage page, SignedIn session ) ->
-                    Service.update (context session model) inner page
-                        |> pageStep ServicePage ServiceMsg model
-
-                _ ->
-                    ( model, Cmd.none )
-
-        FormMsg inner ->
-            case ( model.page, model.auth ) of
-                ( FormPage page, SignedIn session ) ->
-                    ServiceForm.update (context session model) inner page |> pageStep FormPage FormMsg model
+        PageMsg inner ->
+            case model.auth of
+                SignedIn session ->
+                    Pages.update (context session model) inner model.page |> pageStep model
 
                 _ ->
                     ( model, Cmd.none )
@@ -249,7 +247,7 @@ update msg model =
         LeftSession _ ->
             let
                 ( next, cmd ) =
-                    signedOut { model | page = NoPage, palette = Palette.init }
+                    signedOut { model | page = Pages.none, palette = Palette.init }
             in
             ( next, Cmd.batch [ cmd, Nav.replaceUrl model.key (Route.href Route.SignIn) ] )
 
@@ -288,7 +286,7 @@ update msg model =
             Toast.update inner model.toasts |> Tuple.mapBoth (\toasts -> { model | toasts = toasts }) (Cmd.map ToastMsg)
 
         GoTo route ->
-            ( model, Nav.pushUrl model.key (Route.href route) )
+            go route ( model, Cmd.none )
 
 
 nextKey : Model -> String
@@ -331,7 +329,7 @@ signedOut model =
         ( state, cmd ) =
             SignIn.init (Settings.locale model.settings)
     in
-    ( { model | auth = SignedOut state, page = NoPage }, Cmd.map SignInMsg cmd )
+    ( { model | auth = SignedOut state, page = Pages.none }, Cmd.map SignInMsg cmd )
 
 
 endSession : Model -> ( Model, Cmd Msg )
@@ -386,20 +384,14 @@ routeChanged url model =
         moved =
             { model | url = url, route = route }
     in
-    case ( model.auth, model.page, route ) of
-        ( SignedIn session, ServicesPage page, Route.Services ) ->
-            Services.urlChanged (context session model) query page
-                |> pageStep ServicesPage ServicesMsg moved
+    case model.auth of
+        SignedIn session ->
+            case Pages.urlChanged (context session model) route query model.page of
+                Just stepped ->
+                    pageStep moved stepped
 
-        ( SignedIn _, ServicePage page, Route.Service key ) ->
-            if key == page.key then
-                ( { moved | page = ServicePage (Service.urlChanged query page) }, Cmd.none )
-
-            else
-                openRoute moved
-
-        ( SignedIn _, _, _ ) ->
-            openRoute moved
+                Nothing ->
+                    openRoute moved
 
         _ ->
             ( moved, Cmd.none )
@@ -420,7 +412,7 @@ openRoute model =
                     AppShell.setPage (Shell.navigation ctx) (Route.key model.route) model.shell
 
                 here =
-                    { model | shell = shell, page = NoPage }
+                    { model | shell = shell, page = Pages.none }
 
                 denied =
                     Route.permission model.route |> Maybe.map (\p -> not (ctx.can p)) |> Maybe.withDefault False
@@ -436,28 +428,35 @@ openRoute model =
                     Route.SignIn ->
                         ( here, Nav.replaceUrl model.key (Route.href Route.Services) )
 
-                    Route.Services ->
-                        Services.init ctx query |> pageStep ServicesPage ServicesMsg here
-
-                    Route.Service key ->
-                        Service.init ctx key query |> pageStep ServicePage ServiceMsg here
-
-                    Route.ServiceNew ->
-                        ServiceForm.init ctx Nothing |> pageStep FormPage FormMsg here
-
-                    Route.ServiceEdit key ->
-                        ServiceForm.init ctx (Just key) |> pageStep FormPage FormMsg here
-
                     _ ->
-                        ( here, Cmd.none )
+                        Pages.open ctx model.route query |> pageStep here
 
         _ ->
             ( model, Cmd.none )
 
 
-pageStep : (a -> Page) -> (b -> Msg) -> Model -> ( a, Cmd b, List Out ) -> ( Model, Cmd Msg )
-pageStep wrap toMsg model ( page, cmd, outs ) =
-    List.foldl carryOut ( { model | page = wrap page }, Cmd.map toMsg cmd ) outs
+{-| A page step; the guard learns whether the page now holds unsaved work before any `Go` is asked.
+-}
+pageStep : Model -> ( Pages.Page, Cmd Pages.Msg, List Out ) -> ( Model, Cmd Msg )
+pageStep model ( page, cmd, outs ) =
+    List.foldl carryOut ( { model | page = page, guard = LeaveGuard.setDirty () (Pages.isDirty page) model.guard }, Cmd.map PageMsg cmd ) outs
+
+
+follow : Browser.UrlRequest -> Model -> ( Model, Cmd Msg )
+follow request model =
+    AppShell.follow request model.shell |> Tuple.mapBoth (\shell -> { model | shell = shell }) (Cmd.map ShellMsg)
+
+
+{-| Goes to a route of the app's own choosing, asking first when the page holds unsaved work.
+-}
+go : Route -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+go route ( model, cmd ) =
+    case LeaveGuard.request route model.guard of
+        LeaveGuard.Proceed _ ->
+            ( model, Cmd.batch [ cmd, Nav.pushUrl model.key (Route.href route) ] )
+
+        LeaveGuard.Hold guard more ->
+            ( { model | guard = guard }, Cmd.batch [ cmd, Cmd.map GuardMsg more ] )
 
 
 carryOut : Out -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
@@ -474,7 +473,7 @@ carryOut out ( model, cmd ) =
             ( model, Cmd.batch [ cmd, Nav.replaceUrl model.key path ] )
 
         Go route ->
-            ( model, Cmd.batch [ cmd, Nav.pushUrl model.key (Route.href route) ] )
+            go route ( model, cmd )
 
         SessionEnded ->
             endSession model |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
@@ -552,18 +551,12 @@ pageParts model ctx =
                             Just p
                     )
     in
-    case ( denied, model.page, model.route ) of
+    case ( denied, Pages.view ctx model.page, model.route ) of
         ( Just permission, _, _ ) ->
             plain (NoAccess.view model.settings permission)
 
-        ( _, ServicesPage page, _ ) ->
-            mapParts ServicesMsg (Services.view ctx page)
-
-        ( _, ServicePage page, _ ) ->
-            mapParts ServiceMsg (Service.view ctx page)
-
-        ( _, FormPage page, _ ) ->
-            mapParts FormMsg (ServiceForm.view ctx page)
+        ( _, Just parts, _ ) ->
+            mapParts PageMsg parts
 
         ( _, _, Route.Settings ) ->
             plain { header = Html.map SettingsMsg (SettingsPage.view model.settings).header, body = Html.map SettingsMsg (SettingsPage.view model.settings).body }
@@ -593,7 +586,7 @@ frame model ctx =
         , help = model.help
         , toasts = model.toasts
         , shortcuts = model.shortcuts
-        , overlays = shown.overlays
+        , overlays = shown.overlays ++ [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard ]
         , header = shown.header
         , body = shown.body
         }

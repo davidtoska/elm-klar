@@ -97,7 +97,7 @@ after now, so the client needs no time zone database) and `teams` (every team wi
 | 3 Services `/services` (ServerList, filter bar, `rule=` in the address, CSV link) | built (S4) |
 | 4 Service `/services/:key` (facts, tabs Dependencies, Deploys, History; the Overview tab comes with S8) | partial: no Overview tab until S8 |
 | 30 Frame: settings, not found, no access (S4); `/` goes to `/services` until S8 builds the overview; `/search`, `/simulator`, print | partial: settings, not found, no access built |
-| 5 Service form `/services/new`, `/services/:key/edit` (Form + Spec, server field problems, version and ConflictResolver on 409, Edit by permission and team) | partial (S5, 15 Dec): no LeaveGuard, depends-on loads all services instead of `serverSearch`, C9/C10/C14 sweeps not written |
+| 5 Service form `/services/new`, `/services/:key/edit` (Form + Spec, server field problems, version and ConflictResolver on 409, Edit by permission and team) | partial (S5, 15 Dec): LeaveGuard built; depends-on loads all services instead of `serverSearch`; C9/C10/C14 sweeps not written |
 | `/audit`, `/admin/users` | planned: the address names its permission (No access) |
 | All other screens of plan section 4 | planned (S5 onwards) |
 

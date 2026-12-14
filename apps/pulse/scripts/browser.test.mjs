@@ -381,3 +381,28 @@ test('C8b ownership: an engineer of another team sees Edit disabled with the own
   assert.equal(answer.body.code, 'notYourTeam');
   assert.deepEqual(problems(/403/), []);
 });
+
+test('C5b leave guard: leaving a dirty service form asks; Stay keeps the work, Leave goes', { timeout: 60000 }, async () => {
+  await signInAs('ingrid');
+  await open('/services/new');
+  await waitHeading('New service');
+  await fillField('Name', 'Unsaved C5b');
+  const servicesLink = `Array.from(document.querySelectorAll('a[href="/services"]')).find(a => a.offsetParent !== null)`;
+  await mark(servicesLink);
+  await page.click('[data-t="1"]');
+  await page.wait('!!document.querySelector("[role=dialog], [role=alertdialog]")', 'the leave question');
+  assert.equal(await where(), '/services/new');
+  await mark(`Array.from(document.querySelectorAll("[role=dialog] button, [role=alertdialog] button")).find(b => /^stay/i.test(b.textContent.trim()))`);
+  await page.click('[data-t="1"]');
+  await page.wait('!document.querySelector("[role=dialog], [role=alertdialog]")', 'the question to close');
+  assert.equal(await where(), '/services/new');
+  assert.equal(await page.evaluate(`${control('Name')}.value`), 'Unsaved C5b');
+  await mark(servicesLink);
+  await page.click('[data-t="1"]');
+  await page.wait('!!document.querySelector("[role=dialog], [role=alertdialog]")', 'the leave question again');
+  await mark(`Array.from(document.querySelectorAll("[role=dialog] button, [role=alertdialog] button")).find(b => /^leave/i.test(b.textContent.trim()))`);
+  await page.click('[data-t="1"]');
+  await waitHeading('Services');
+  assert.ok((await where()).startsWith('/services'));
+  assert.deepEqual(problems(), []);
+});
