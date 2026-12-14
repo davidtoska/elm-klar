@@ -1,0 +1,12 @@
+{
+  "name": "calendar",
+  "private": true,
+  "scripts": {
+    "build": "elm make src/Main.elm --optimize --output=main.js",
+    "start": "npm run build && node scripts/run.mjs",
+    "test": "node scripts/run.mjs --test",
+    "test:elm": "elm-test --offline",
+    "test:browser": "node --test --test-concurrency=1 scripts/browser.test.mjs",
+    "verify": "npm run build && npm test && npm run test:elm && npm run test:browser"
+  }
+}

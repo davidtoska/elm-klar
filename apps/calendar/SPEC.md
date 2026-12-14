@@ -1,0 +1,159 @@
+# Northstar: specification
+
+Northstar is the calendar and scheduling system of one company, **Solvarden Group AS**, a Nordic
+wholesale and distribution group. The build plan is `.autobuild/apps/calendar.md` (sections 1-4
+are condensed here); where this file and the plan disagree the plan wins and this file is
+corrected. Written in slice N0, 14 Dec 2026. Seed text is English; the interface is English and
+Norwegian (Bokmål).
+
+Northstar already exists and has users' databases, so this specification starts from what runs
+today and says what each slice adds. Existing routes, databases, the `/calendar-app/` mount
+prefix and the frozen browser tests do not change behaviour (section 6).
+
+## 1. Product
+
+Personal and shared calendars, meetings with invitations and replies, recurring series with
+exceptions, meeting rooms, a scheduling assistant that finds a time across people, rooms and
+time zones, and a work register whose deadlines land in calendars. Extensions after the core:
+booking pages for outsiders and a room display. Measured against Google Calendar, Outlook,
+Notion Calendar, Calendly and Robin. What Northstar must also do well:
+
+1. Creating and moving is direct: click or drag on the grid, title, Enter; drag to move or resize; undo.
+2. Repeating meetings behave: this event, this and following, all events; a moved occurrence stays
+   moved; 09:00 stays 09:00 across a clock change.
+3. Conflicts are shown before the save: the editor says who is free, busy, out of office or asleep.
+4. Invitations are a life cycle: reply with a note, the organiser sees the tally, a time change asks
+   everyone again, out-of-office declines by itself, a reminder arrives before the meeting.
+5. Finding a time is a tool: every attendee side by side, working hours per zone, ranked suggestions,
+   a room that fits.
+6. A room is never double-booked, has capacity and features, may need approval.
+7. Privacy has levels: full detail, free/busy only, private events inside a shared calendar.
+8. The keyboard is first class: `c` create, `d w m a` views, `t` today, `j k` period, `/` search,
+   Ctrl+K, `y m n` to answer an invitation.
+
+## 2. Roles and permissions
+
+Five organisation roles (`work_employees.role`): administrator, manager, employee, facilities,
+auditor. Seven demo users; the six existing ones keep their addresses and are the only entries of
+`config.json` `demo`: Ada Lovelace (administrator, ada@example.com), Bob Hansen and Dana Solberg
+(managers), Cleo Berg and Frida Nilsen (employees), Evan Lund (auditor). The seventh, Gro Aasen
+(facilities, `employee5000@example.test`), arrives in N7a in a separate field `demoMore`.
+Demo sign-in is one click (`POST auth/demo`); the password comes from `CALENDAR_DEMO_PASSWORD`.
+
+| Permission | admin | manager | employee | facilities | auditor |
+|---|---|---|---|---|---|
+| `calendar.read` | x | x | x | x | x |
+| `calendar.write` | x | x | x | x | |
+| `directory.read` | x | x | x | x | x |
+| `room.read` | x | x | x | x | x |
+| `room.book` | x | x | x | x | |
+| `room.manage` | x | | | x | |
+| `room.decide` | x | | | x | |
+| `booking.manage` (E1) | x | x | x | x | |
+| `booking.manageAny` (E1) | x | | | | |
+| `people.manage` | x | | | | |
+| `org.manage` | x | | | | |
+| `work.assign` | x | x | | | |
+| `work.approve` | x | x | | | |
+| `report.read` | x | x | | x | x |
+| `audit.read` | x | | | | x |
+| `export.csv` | x | x | | x | x |
+| `import.run` | x | x | x | x | |
+
+Per-record rules, checked in the handler: the calendar ACL role (owner, writer, reader,
+freeBusyReader, none); an attendee may read the event and change only the own reply; a private
+event shows time and "Private" below writer; a restricted room is bookable only by its listed
+departments; a person edits only the own working hours; nobody changes their own role or
+deactivates themselves. A calendar without any role is 404, never 403.
+
+Status: the table is the target. Today only the legacy checks exist (`requireRole`, workplace
+roles, calendar ACL). `permissions.go` arrives in N4a.
+
+## 3. Data model
+
+- Times: Unix seconds UTC in indexed integer columns plus the Google JSON in `record`. New routes
+  answer Unix milliseconds (`startMs`, `endMs`) plus `zone`; writes send wall-clock text plus
+  `zone`. All-day events are date ranges with an inclusive `to` on new routes; the legacy API keeps
+  its exclusive end date. Every timed event has an IANA zone; a series repeats on that wall clock.
+- Zones on the client: `GET api/zones` (curated list) and `GET api/zones/<name>` (eras 2015-2040 for
+  `Time.customZone`); N0 delivers both.
+- One event lives once in the organiser's calendar; people and rooms take part through
+  `event_attendees` rows. `occurrences` is the read model for every range question (N6a).
+- Limits: length 5 minutes to 31 days, title 300 characters, 500 attendees, `COUNT` at most 730,
+  start at most 18 months ahead.
+- Migrations: the legacy `CREATE TABLE IF NOT EXISTS` functions are version 1; later migrations
+  append to a Go list (N4a) and are never edited. Tables per slice are in plan section 3.
+- Seed: three sizes (`small`, `standard`, `full`); today the app has the `standard` data
+  (5 006 people, 30 000 tasks, 2 400 department meetings), seeded by `--demo`.
+- Clock: `--clock` (demo only) takes an RFC 3339 instant or a date read as 00:00 Europe/Oslo and
+  starts the server clock there (`resolveClock`, N0). `now()` for new code is `application.clock()`.
+
+## 4. Screens
+
+State: `built` = works today (kept), `planned` = not built. The checklist every screen must
+satisfy before a slice sets it to `built` (plan section 4 adds screen-specific lines):
+
+- C-a: Remote states seen in a browser: loading, empty (with next step), failed (with retry), loaded.
+- C-b: English and Norwegian text through `Copy`, dates and numbers through Klar.
+- C-c: keyboard only; focus visible; dialogs return focus to the opener; the address describes the page.
+- C-d: light and dark, compact and comfortable; 390 px wide without sideways scroll.
+- C-e: actions hidden or disabled by permission; the server decides (403/404).
+- C-f: one `h1`, accessible names, no dangling ARIA ids; a browser case in `scripts/`.
+
+| # | Route | Screen | State | Slice |
+|---|---|---|---|---|
+| 1 | signed out | Sign in (six demo buttons, email and password, register) | built (legacy; rebuilt N2) | N2 |
+| 2 | `#/`, `#/day|week|workweek|month/<date>` | Calendar | built (legacy `Grid.elm`; `TimeGrid` in N1) | N1, N8a |
+| 3 | `#/agenda/<date>` | Agenda | planned (a mode of the calendar today) | N1, N8a |
+| 4 | `#/events` | Events list (ServerList, saved views, CSV, bulk cancel) | planned | N8b |
+| 5 | `#/event/<cal>/<id>` | Event detail | planned | N8c |
+| 6 | `#/event/new`, `.../edit` | Event editor (Form, recurrence, guests, room) | planned (a modal today) | N9, N11a, N14a |
+| 7 | `.../find` | Find a time | planned | N14b |
+| 8 | `#/rooms`, `#/rooms/board/<site>/<date>` | Rooms board | planned | N12 |
+| 9 | `#/room-requests` | Room requests (WorkQueue) | planned | N12 |
+| 10 | `#/invitations` | Invitations and notifications | built (share invitations, inbox); meeting invitations N15a | N15a |
+| 11 | `#/search?q=` | Search results | planned | N19a |
+| 12 | any | Not found; No access | planned | N8c |
+| 13 | `#/dashboard` | Dashboard | planned | N18a |
+| 14 | `#/people` | People directory | planned | N13a |
+| 15 | `#/people/<email>` | Person | planned | N13a, N15b |
+| 16 | `#/audit` | Audit log | planned | N13b |
+| 17 | `#/admin/users` | Users and roles | planned | N13b |
+| 18 | `#/reports/meetings` | Meeting load | planned | N18b |
+| 19 | `#/reports/rooms` | Room utilisation | planned | N18b |
+| 20 | `#/rooms/list` | Rooms | planned | N11b |
+| 21 | `#/rooms/<id>` | Room detail | planned | N11b |
+| 22 | `#/rooms/new`, `#/rooms/<id>/edit` | Room form | planned | N11b |
+| 23 | `#/print/room/<id>?date=` | Door sign (print) | planned | N11b |
+| 24 | `#/settings` | Settings | planned | N19b |
+| 25 | `#/admin/organization` | Organisation | planned | N19b |
+| 26 | `#/calendars`, `#/calendars/<id>` | Calendars and sharing | planned (a modal today) | N19b |
+| 27 | `#/workplace` | Work (tabs Overview, Tasks, Employees, Projects, Audit trail) | built (legacy) | N3, N20 |
+| 28 | `#/import` | Connections and import | built (legacy) | N2, N20 |
+| X1-X7 | booking pages, public booking, manage booking, room display, team day | planned (extensions E1-E4) | E1-E4 |
+
+Per-screen detail beyond the checklist (what each shows, which Klar parts) is in plan section 4;
+the slice that builds a screen copies its lines here when it sets the state.
+
+## 5. Server
+
+Legacy routes (frozen): `GET healthz`, `GET config.json`, `POST auth/{demo,register,login,logout}`,
+`GET auth/me`, `GET api/users`, `POST api/import/google`, `calendar/v3/...` (calendarList, calendars,
+acl, events, import), `api/workplace...`, `api/collaboration...`, `api/connections/google...`.
+They keep the Google-shaped error body and their own idempotency scope.
+
+Added in N0: `GET api/health` -> `{"status":"ok","app":"northstar","schema":1}`; `GET api/zones`
+-> `{items:[{name, city, country, offsetNowMinutes}]}` (about 65 zones); `GET api/zones/<name>`
+-> `{name, default, eras:[{start, offset}]}` in minutes, 2015-2040, newest first. Both answer
+without a session. The new-route layer (Problem JSON, per-user Idempotency-Key, permissions,
+list contract) arrives in N4a.
+
+## 6. The frozen contract
+
+See plan section 0.1; `server/contract_test.go` asserts its HTTP items in seconds
+(`TestFrozenLaunchContract`, `TestLegacyRoutesStillAnswer`). Launch flags `--addr --assets --db
+--prefix --import-json --google-client-id --demo`; stdout `Calendar on http://<addr><prefix>/` then
+`Northstar ready at http://<addr>`; every request URL in Elm is relative; the cookie
+`calendar_session` has `Path=<prefix>/` and `HttpOnly`; `config.json` `demo` has exactly six
+entries; `employee0001@example.test` is a directory row only; `api/workplace` reports 5 006
+employees and 30 000 tasks, 25 per page.

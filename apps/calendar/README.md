@@ -74,6 +74,72 @@ go run ./server --demo
 | `--prefix` | Empty; the showcase uses `/calendar-app` and scoped cookies |
 | `--google-client-id` / `GOOGLE_CLIENT_ID` | Empty; Google OAuth client identifier (private server) |
 | `--import-json` / `CALENDAR_DATA` | Legacy JSON to import into an uninitialized database |
+| `--clock` | Demo and tests only (ignored without `--demo`): start the server clock at an RFC 3339 instant or a date (`2026-12-14` is 00:00 in Europe/Oslo). Use a fresh `--db`: a database seeded under one clock is not adjusted when opened under an earlier one |
+
+Two lines are printed when the server is ready: `Calendar on http://<addr><prefix>/`
+and `Northstar ready at http://<addr>`. `GET api/health` answers `{"status":"ok","app":"northstar","schema":1}`;
+`GET api/zones` and `GET api/zones/<name>` serve the time-zone list and the offset eras
+(2015-2040) the client builds `Time.customZone` from.
+
+## Status (run B5, slice N0)
+
+Northstar is being rebuilt against the plan in `.autobuild/apps/calendar.md` (specification in
+[SPEC.md](SPEC.md)). Slice N0 added the baseline and the harness only; behaviour is unchanged:
+`package.json` with `build`, `start`, `test`, `test:elm`, `test:browser` and `verify` (build
+output `main.js` in the app root), `scripts/run.mjs`, `scripts/server.mjs` (start helper, `drag`,
+`zone`), `scripts/browser.test.mjs` (C1, a sweep of the four pages, J1), the contract tests in
+`server/contract_test.go`, `GET api/health`, `GET api/zones[/<name>]` and `--clock`.
+From `apps/calendar`: `npm run build`, `npm test` (Go, short mode), `npm run test:elm`,
+`npm run test:browser`, `npm start` (demo on port 8080).
+
+### Demo personas
+
+| Persona | Address | Role |
+| --- | --- | --- |
+| Ada Lovelace | ada@example.com | administrator |
+| Bob Hansen | bob@example.com | manager |
+| Dana Solberg | dana@example.com | manager |
+| Cleo Berg | cleo@example.com | employee |
+| Frida Nilsen | frida@example.com | employee |
+| Evan Lund | evan@example.com | auditor |
+| Gro Aasen | employee5000@example.test | facilities (planned, slice N7a; not yet a sign-in) |
+
+### The frozen contract
+
+The three browser files `scripts/calendar-browser.test.mjs`, `workplace-browser.test.mjs` and
+`connections-browser.test.mjs` and `scripts/calendar-integration.test.mjs` (repository root) rely on
+the items below, so no slice changes them; `TestFrozenLaunchContract` and
+`TestLegacyRoutesStillAnswer` assert the HTTP ones in seconds.
+
+- Launch flags `--addr --assets --db --prefix --import-json --google-client-id --demo`; stdout
+  `Calendar on http://<addr><prefix>/`; `index.html` and `main.js` in the `--assets` directory;
+  every request URL in Elm is relative (the app also runs under `/calendar-app/`).
+- A restart on a migrated database keeps sessions valid.
+- Cookie `calendar_session`: `Path=<prefix>/` (standalone `Path=/`), `HttpOnly`; sign-out sends
+  `Path=<prefix>/; Max-Age=0`.
+- `config.json` `demo` has exactly six entries; `employee0001@example.test` cannot sign in or
+  register.
+- Default `--demo` seed: six sign-in buttons `Name (email)`; `api/workplace` gives 5 006 employees,
+  30 000 tasks, 25 per page; "Engineering" has more than 500 employees.
+- Element ids and English texts the browser files click (plan section 0.1), the focus and Escape
+  behaviour of `#create-event`, and no console error except the 401 of `auth/me`.
+
+### Against the bar
+
+Numbers of COMMON 2.2 as they are after N0 (measured 14 Dec 2026):
+
+| | Bar | Now |
+| --- | --- | --- |
+| Routed screens | 24+ | 4 fragment pages |
+| Application code, Elm + Go | 18 000+ | about 12 400 (Go 4 530 + new, Elm 7 751) |
+| Seed | 50 000+ largest table | 30 000 tasks, 5 006 people, 2 400 meetings |
+| Roles / permissions | 4+ / 12+ | 4 organisation roles, legacy checks; 17 permissions planned (N4a) |
+| Demo users | 6+ | 6 |
+| Go tests | 60+ | 27 (21 earlier plus 6 contract tests) |
+| elm-test cases | 15+ | 11 |
+| Browser cases | 22+ | 4 (own file: C1, C3 sweep, J1, endpoints) plus 3 frozen files |
+| Largest Elm module / Go file | 800 / 600 | `Main.elm` 3 401 / `workplace.go` 775 |
+| klar-lint | 0 and 0 | not run in N0 |
 
 ## Existing data
 

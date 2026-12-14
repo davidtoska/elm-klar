@@ -25,7 +25,13 @@ func main() {
 	prefix := flag.String("prefix", "", "HTTP mount prefix, for example /calendar-app")
 	demo := flag.Bool("demo", false, "seed and enable demo identities")
 	google := flag.String("google-client-id", os.Getenv("GOOGLE_CLIENT_ID"), "optional Google import client id")
+	clockFlag := flag.String("clock", "", "demo only: start the server clock at an RFC 3339 instant or a date (00:00 Europe/Oslo)")
 	flag.Parse()
+	now, err := resolveClock(*clockFlag, *demo, time.Now())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "calendar:", err)
+		os.Exit(2)
+	}
 	appDir, err := filepath.Abs(*assets)
 	if err != nil {
 		log.Fatal(err)
@@ -57,7 +63,7 @@ func main() {
 			log.Fatal("This database contains private Google connections; start it without --demo.")
 		}
 	}
-	a := &application{store: s, assets: appDir, prefix: strings.TrimRight(*prefix, "/"), googleClientID: *google, demo: *demo}
+	a := &application{store: s, assets: appDir, prefix: strings.TrimRight(*prefix, "/"), googleClientID: *google, demo: *demo, now: now}
 	a.googleSecret = os.Getenv("GOOGLE_CLIENT_SECRET")
 	a.googleRedirect = os.Getenv("GOOGLE_REDIRECT_URI")
 	a.googleKey = os.Getenv("GOOGLE_TOKEN_KEY")
@@ -82,6 +88,7 @@ func main() {
 		log.Fatal(err)
 	}
 	fmt.Printf("Calendar on http://%s%s/\n", listener.Addr().String(), a.prefix)
+	fmt.Printf("Northstar ready at http://%s\n", listener.Addr().String())
 	server := &http.Server{Handler: a, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	serverDone := make(chan struct{})
 	go func() {

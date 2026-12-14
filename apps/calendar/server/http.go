@@ -38,6 +38,7 @@ type application struct {
 	demo                                    bool
 	googleSecret, googleRedirect, googleKey string
 	googleAPI, googleTokenURL               string
+	now                                     func() time.Time // set by --clock; nil means the real clock
 }
 
 type request struct {
@@ -74,6 +75,9 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Cache-Control", "no-cache")
 		http.ServeFile(w, r, filepath.Join(a.assets, file))
+		return
+	}
+	if a.serveNew(w, r, path) {
 		return
 	}
 	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")

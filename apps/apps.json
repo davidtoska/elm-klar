@@ -26,7 +26,8 @@
       "browserTests": [
         "scripts/calendar-browser.test.mjs",
         "scripts/workplace-browser.test.mjs",
-        "scripts/connections-browser.test.mjs"
+        "scripts/connections-browser.test.mjs",
+        "apps/calendar/scripts/browser.test.mjs"
       ]
     },
     {
