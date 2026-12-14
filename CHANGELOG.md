@@ -138,6 +138,12 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   `Form.autocomplete`, `treeSelect`, `multiTreeSelect` and `transfer` draw choice fields
   with Autocomplete, TreeSelect and Transfer, their state kept in the form; any choice
   control can draw any choice field.
+  `Spec.recurrence` and `Form.recurrencePicker` add a repeat field drawn with
+  RecurrencePicker: its value is a `Recurrence.Rule` (`Nothing` does not repeat), a
+  half-filled rule is a problem in the picker's words, the start date comes from the view
+  and is taken only on a change to the rule, and an end before the start is left to the
+  application's `Spec.checkFields`. `Form.query` also gives the search text of a `transfer`
+  drawn with `Transfer.serverSearch`.
 - Remote and RemoteView: data kept across loading, failure and refresh, with every
   state shown in the gallery.
 

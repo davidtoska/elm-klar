@@ -42,6 +42,8 @@ import Klar.NumberInput as NumberInput
 import Klar.Picking as Picking
 import Klar.QuantityInput as QuantityInput
 import Klar.Radio as Radio
+import Klar.Recurrence as Recurrence
+import Klar.RecurrencePicker as RecurrencePicker
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
 import Klar.RuleBuilder as RuleBuilder
@@ -110,6 +112,8 @@ type Msg
     | AutocompleteMsg String String (Autocomplete.Msg String)
     | TreeMsg String (TreeSelect.Msg String)
     | TransferMsg String (Transfer.Msg String)
+      -- the start date the view gave the field
+    | RecurrenceMsg String Date RecurrencePicker.Msg
     | Picked String String
     | Slid String Float
     | Toggled String Bool
@@ -742,6 +746,31 @@ dateRange label =
         (\raw ->
             case raw of
                 RPeriod value ->
+                    Just value
+
+                RUnreadable ->
+                    Just Nothing
+
+                _ ->
+                    Nothing
+        )
+        (\_ value -> Ok value)
+
+
+{-| A repeat rule, drawn by `recurrencePicker`. `Nothing` is "Does not repeat";
+`required` asks for a rule that repeats. A rule that is half filled in (no
+interval, "after" with no number, no end date, an end before the start) is the
+picker's own problem until it is fixed.
+-}
+recurrence : String -> Spec (Maybe Recurrence.Rule) (Maybe Recurrence.Rule)
+recurrence label =
+    makeRefusing (\locale -> Locale.pick locale { nb = "Ufullstendig gjentakelse", en = "Incomplete repetition" })
+        label
+        Nothing
+        RRecurrence
+        (\raw ->
+            case raw of
+                RRecurrence value ->
                     Just value
 
                 RUnreadable ->
@@ -1573,6 +1602,9 @@ query (Field field) (State data) =
         Just (SAutocomplete held) ->
             Autocomplete.query held.state
 
+        Just (STransfer state) ->
+            Transfer.query state
+
         _ ->
             ""
 
@@ -2000,6 +2032,37 @@ updateReady declared msg ((State data) as current) =
                 Nothing ->
                     ( current, Cmd.none )
 
+        RecurrenceMsg key start inner ->
+            case Dict.get key data.slots of
+                Just ((SRecurrence before) as old) ->
+                    let
+                        ( kept, keptCmd ) =
+                            RecurrencePicker.update inner before
+
+                        -- a message that changes the rule or its problem builds it on the start of
+                        -- the view; a focus or a blur leaves the start alone
+                        ( after, cmd ) =
+                            if sameRule kept before then
+                                ( kept, keptCmd )
+
+                            else
+                                RecurrencePicker.update inner (onStart start before)
+
+                        next =
+                            SRecurrence after
+
+                        -- a chosen frequency or a finished rule is a whole answer; half a
+                        -- rule is how one is typed, and the picker says what is missing itself
+                        wholeAnswer =
+                            stable (rawOf old) /= stable (rawOf next) && rawOf next /= RUnreadable
+                    in
+                    ( moved key old next current |> touchIf wholeAnswer key
+                    , Cmd.map (RecurrenceMsg key start) cmd
+                    )
+
+                _ ->
+                    ( current, Cmd.none )
+
         NumberMsg key inner ->
             case Dict.get key data.slots of
                 Just ((SNumber before) as old) ->
@@ -2252,6 +2315,9 @@ touchedBy slot key touched =
             touched
 
         SAutocomplete _ ->
+            touched
+
+        SRecurrence _ ->
             touched
 
         _ ->
@@ -3697,6 +3763,9 @@ kindWords wanted =
             "a period" ->
                 "en periode"
 
+            "a repeat rule" ->
+                "en gjentakelse"
+
             "a quantity" ->
                 "en mengde"
 
@@ -4405,6 +4474,39 @@ dateRangePicker ((View view) as bound) field attributes =
 
         _ ->
             mismatch bound field "a period"
+
+
+recurrencePicker : View msg -> Field (Maybe Recurrence.Rule) -> Date -> List (RecurrencePicker.Attribute msg) -> Html msg
+recurrencePicker ((View view) as bound) field start attributes =
+    case fieldDef bound field of
+        Just ( def, SRecurrence state ) ->
+            let
+                onView =
+                    onStart start state
+
+                -- the view's start when the rule and its problem are the same on it (the
+                -- sentence and the dates then count from it); else the start the rule was built
+                -- on, so the field never shows another rule or problem than the form has
+                drawn =
+                    if sameRule onView state then
+                        onView
+
+                    else
+                        state
+            in
+            RecurrencePicker.view (\inner -> view.toMsg (RecurrenceMsg def.key start inner))
+                (RecurrencePicker.settings (Settings.withLocale view.locale Settings.default)
+                    :: attributes
+                    ++ declaredAttributes def RecurrencePicker.hint RecurrencePicker.required
+                    ++ locking bound RecurrencePicker.readOnly
+                    ++ [ RecurrencePicker.label def.label
+                       , RecurrencePicker.errorMaybe (problemOf bound def)
+                       ]
+                )
+                drawn
+
+        _ ->
+            mismatch bound field "a repeat rule"
 
 
 {-| An amount field for a `money` field, in the currency of the declaration.

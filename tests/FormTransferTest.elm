@@ -13,6 +13,7 @@ import Klar.Ids as Ids exposing (Ids)
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote
 import Klar.Select as Select
+import Klar.Transfer as Transfer
 import Support.PickingDrive as Drive
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
@@ -180,6 +181,22 @@ suite =
                     |> moveAvailable 0
                     |> Form.get f.products
                     |> Expect.equal [ ProductId "desk" ]
+        , test "the query of a transfer that searches the server is empty before the pause in the typing" <|
+            \_ ->
+                let
+                    searching state =
+                        Form.transfer (Form.bind Locale.en identity form state) f.products (Remote.Loaded products) [ Transfer.serverSearch ]
+
+                    typed =
+                        Form.init form
+                            |> (\state -> run (Drive.fire [ Selector.id (Form.domId f.products) ] (Event.input "desk") (searching state)) state)
+                in
+                Expect.all
+                    [ \s -> Form.query f.products s |> Expect.equal ""
+                    , \s -> Form.isDirty s |> Expect.equal False
+                    , \s -> searching s |> Query.fromHtml |> Query.find [ Selector.id (Form.domId f.products) ] |> Query.has [ Selector.attribute (Attr.value "desk") ]
+                    ]
+                    typed
         , test "focus and the summary go to the filter box of Available" <|
             \_ ->
                 view (Form.init form)

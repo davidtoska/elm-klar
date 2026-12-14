@@ -156,6 +156,7 @@ import Klar.Recurrence as Recurrence exposing (Rule)
 import Klar.Recurrence.RRule as RRule
 import Klar.Recurrence.Spec as Spec
 import Klar.Recurrence.Words as Words
+import Klar.RecurrencePicker.Internal as PickerState exposing (Inner)
 import Klar.RecurrencePicker.Text exposing (Strings, anchorLabel, everyWords, strings)
 import Klar.RecurrencePicker.Types exposing (Anchor(..), By(..), EndKind(..), Frequency(..))
 import Klar.SegmentedControl as SegmentedControl
@@ -173,26 +174,8 @@ import Time
 in its inputs, the days that are ticked, and the start date. Make it with
 `init`, keep it in your model, and read the rule with `value`.
 -}
-type State
-    = State Inner
-
-
-type alias Inner =
-    { id : String
-    , start : Date
-    , frequency : Frequency
-    , interval : NumberInput.State
-    , weekdays : List Int
-    , weekdaysChosen : Bool
-    , refusals : Int
-    , by : By
-    , missing : Spec.Missing
-    , end : EndKind
-    , count : NumberInput.State
-    , endDate : DatePicker.State
-    , endDateVisited : Bool
-    , exceptions : List Date
-    }
+type alias State =
+    PickerState.State
 
 
 intervalLimits : List (NumberInput.Attribute msg)
@@ -216,9 +199,10 @@ series, which the options for a monthly rule follow.
 -}
 init : String -> Date -> State
 init id startDate =
-    State
+    PickerState.State
         { id = id
         , start = startDate
+        , checksStart = True
         , frequency = Once
         , interval = NumberInput.init (id ++ "-interval") |> NumberInput.setValue (Just 1) |> NumberInput.setLimits intervalLimits
         , weekdays = [ Date.weekday startDate ]
@@ -237,7 +221,7 @@ init id startDate =
 {-| The date the series starts on, as given to `init` or `setStart`.
 -}
 start : State -> Date
-start (State s) =
+start (PickerState.State s) =
     s.start
 
 
@@ -246,8 +230,8 @@ so does the weekday of a weekly rule while nobody has chosen weekdays. A choice
 the user made stays, and so does a rule that was put in with `setValue`.
 -}
 setStart : Date -> State -> State
-setStart date (State s) =
-    State
+setStart date (PickerState.State s) =
+    PickerState.State
         { s
             | start = date
             , weekdays =
@@ -316,7 +300,7 @@ endOf s =
         EndOn ->
             case DatePicker.value s.endDate of
                 Just date ->
-                    if Date.compare date s.start == LT then
+                    if s.checksStart && Date.compare date s.start == LT then
                         Err EndBeforeStart
 
                     else
@@ -405,7 +389,7 @@ counted from the start date of the field.
 
 -}
 value : State -> Maybe Rule
-value (State s) =
+value (PickerState.State s) =
     case build s of
         Complete rule ->
             Just rule
@@ -431,7 +415,7 @@ field itself shows the message under its fields, and `problemText` gives it in
 words (for a summary of the form's problems).
 -}
 problem : State -> Maybe Problem
-problem (State s) =
+problem (PickerState.State s) =
     case build s of
         Incomplete found ->
             Just found
@@ -504,18 +488,18 @@ changed.
 
 -}
 setValue : Maybe Rule -> State -> State
-setValue maybeRule (State s) =
+setValue maybeRule (PickerState.State s) =
     case maybeRule of
         Nothing ->
-            State { s | frequency = Once, exceptions = [] }
+            PickerState.State { s | frequency = Once, exceptions = [] }
 
         Just rule ->
             case RRule.fromText (Recurrence.toRRule rule) of
                 Err _ ->
-                    State s
+                    PickerState.State s
 
                 Ok spec ->
-                    State (fill spec (Recurrence.exceptions rule) s)
+                    PickerState.State (fill spec (Recurrence.exceptions rule) s)
 
 
 fill : Spec.Spec -> List Date -> Inner -> Inner
@@ -878,48 +862,48 @@ example). Map the command with the constructor of your own `Msg`.
 
 -}
 update : Msg -> State -> ( State, Cmd Msg )
-update msg (State s) =
+update msg (PickerState.State s) =
     case msg of
         FrequencyChosen frequency ->
-            ( State { s | frequency = frequency, refusals = 0 }, Cmd.none )
+            ( PickerState.State { s | frequency = frequency, refusals = 0 }, Cmd.none )
 
         IntervalMsg inner ->
             let
                 ( interval, cmd ) =
                     NumberInput.update inner s.interval
             in
-            ( State { s | interval = interval }, Cmd.map IntervalMsg cmd )
+            ( PickerState.State { s | interval = interval }, Cmd.map IntervalMsg cmd )
 
         WeekdaysChanged days ->
             if List.isEmpty days then
                 -- the last weekday cannot be turned off: say so, do not just ignore the click
-                ( State { s | refusals = s.refusals + 1 }, Cmd.none )
+                ( PickerState.State { s | refusals = s.refusals + 1 }, Cmd.none )
 
             else
-                ( State { s | weekdays = List.sort days, weekdaysChosen = True, refusals = 0 }, Cmd.none )
+                ( PickerState.State { s | weekdays = List.sort days, weekdaysChosen = True, refusals = 0 }, Cmd.none )
 
         ByChosen by ->
-            ( State { s | by = by }, Cmd.none )
+            ( PickerState.State { s | by = by }, Cmd.none )
 
         MissingChosen missing ->
-            ( State { s | missing = missing }, Cmd.none )
+            ( PickerState.State { s | missing = missing }, Cmd.none )
 
         EndChosen end ->
-            ( State { s | end = end }, Cmd.none )
+            ( PickerState.State { s | end = end }, Cmd.none )
 
         CountMsg inner ->
             let
                 ( count, cmd ) =
                     NumberInput.update inner s.count
             in
-            ( State { s | count = count }, Cmd.map CountMsg cmd )
+            ( PickerState.State { s | count = count }, Cmd.map CountMsg cmd )
 
         EndDateMsg inner ->
             let
                 ( endDate, cmd ) =
                     DatePicker.update inner s.endDate
             in
-            ( State { s | endDate = endDate, endDateVisited = True }, Cmd.map EndDateMsg cmd )
+            ( PickerState.State { s | endDate = endDate, endDateVisited = True }, Cmd.map EndDateMsg cmd )
 
         ExceptionRemoved date ->
             let
@@ -943,15 +927,15 @@ update msg (State s) =
                         [] ->
                             List.head (List.reverse remaining)
             in
-            ( State { s | exceptions = remaining }
+            ( PickerState.State { s | exceptions = remaining }
             , Internal.focus (Maybe.withDefault s.id (Maybe.map (removeId s.id) neighbour)) Ignored
             )
 
         ExceptionsCleared ->
-            ( State { s | exceptions = [] }, Internal.focus s.id Ignored )
+            ( PickerState.State { s | exceptions = [] }, Internal.focus s.id Ignored )
 
         Ignored ->
-            ( State s, Cmd.none )
+            ( PickerState.State s, Cmd.none )
 
 
 
@@ -1169,7 +1153,7 @@ yours.
 
 -}
 view : (Msg -> msg) -> List (Attribute msg) -> State -> Html msg
-view toMsg attributes (State s) =
+view toMsg attributes (PickerState.State s) =
     let
         config =
             configure attributes
