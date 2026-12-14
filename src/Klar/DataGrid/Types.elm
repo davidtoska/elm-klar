@@ -1,4 +1,4 @@
-module Klar.DataGrid.Types exposing (Action(..), Box, Cell, ColumnData, Config, Edited, Editing, Env, Filling, Hop, Kind(..), Pointer, Range, RowSave(..), Said, Saying(..), Scope(..), Start(..), StateData, Step, Target, Total(..), Write(..), Writes)
+module Klar.DataGrid.Types exposing (Action(..), Box, Cell, ColumnData, Config, Edited, Editing, Env, Filling, Hop, Kind(..), Known, Outcome(..), Pointer, Range, RowSave(..), Said, Saying(..), Scope(..), Search, Start(..), StateData, Step, Target, Total(..), Write(..), Writes)
 
 {-| What the parts of the data grid share: what the state keeps, the settings, the messages and the view's environment.
 -}
@@ -58,7 +58,43 @@ type alias StateData =
     -- and the cell's text in the row that was sent (`shownOf`); the problem shows while
     -- the cell holds that value (`serverProblem`)
     , server : Dict String (Dict String { problem : String, shown : String })
+
+    -- the option each `serverChoice` cell was resolved to when it was written (a commit,
+    -- a paste, a fill, `setCells`), by row key, then column id, with the text it was
+    -- resolved for: while the cell holds that text it means that option, whatever the
+    -- server answers later for other cells (`Klar.DataGrid.searching`)
+    , pins : Dict String (Dict String { text : String, key : String, label : String })
+
+    -- the cell whose text the application is to search for (`query`): the cell being
+    -- edited (its text follows the typing after a pause), or a `serverChoice` cell
+    -- committed with a text no option answered, until the next edit starts; `wait`
+    -- counts the pauses, so an old one is dropped
+    , searched : Maybe { row : String, column : String, text : String }
+    , wait : Int
     }
+
+
+{-| A `serverChoice` option a written text was resolved to: the cell, the text and the
+option's key and label.
+-}
+type alias Known =
+    { row : String
+    , column : String
+    , text : String
+    , key : String
+    , label : String
+    }
+
+
+{-| How the searched cell (`searched`) stands when its edit ends or the next edit
+starts, worked out by the view (which has the answer): not a `serverChoice` cell, its
+text resolved to an option (kept as a pin), or no option answered it yet (the search
+goes on, so the text is searched even when the edit ended before the pause).
+-}
+type Outcome
+    = Plain
+    | Picked Known
+    | Unpicked
 
 
 type alias Step =
@@ -116,6 +152,9 @@ it is the row's own text), the first cell of the block, how many cells were writ
 -}
 type alias Writes =
     { cells : List { row : String, column : String, text : Maybe String }
+
+    -- the `serverChoice` cells among them whose text an option answered (kept as pins)
+    , pins : List Known
     , at : Cell
     , done : Int
     , total : Int
@@ -172,7 +211,7 @@ type Action
     | Collapsed
     | Escaped
     | Stretched Cell
-    | Cycled Target
+    | Cycled Target Outcome
     | Pressed { drag : Maybe Cell, tap : Maybe Cell }
     | Released
     | FillPressed Cell
@@ -180,9 +219,16 @@ type Action
     | Filled (Maybe Filling)
     | FilledDown (Maybe Filling)
     | Scrolled Float
-    | Started Start { row : String, column : String, text : String, own : String }
-    | Typed String
-    | Committed (Maybe Target)
+      -- the outcome of the searched cell, settled as the new edit starts
+    | Started Start { row : String, column : String, text : String, own : String } Outcome
+      -- the text of the cell being edited, and whether its column is searched on the
+      -- server (only then does a pause follow)
+    | Typed String Bool
+    | Committed (Maybe Target) Outcome
+      -- a pause in the typing of the cell being edited: the search text follows it (`query`)
+    | Settle Int
+      -- the search of the cell being edited is asked for again (after a failed answer)
+    | Retried
     | Cancelled
     | Cleared { row : String, column : String, own : String }
     | Undid (Maybe Hop)
@@ -238,6 +284,10 @@ type alias Target =
     -- view, worked out from the last scroll event (so the row is drawn at once), and the
     -- rows that stay in view over the scrolled ones (the header, and a footer of totals)
     , top : Maybe { index : Int, offset : Float, pinned : Int }
+
+    -- the id of the pinned first column when the target is another column: the cell
+    -- is scrolled clear of it (`pinned`)
+    , pin : Maybe String
     }
 
 
@@ -275,6 +325,30 @@ type alias ColumnData row =
 
     -- the footer cell of the column (`sum`, `average`, `count`)
     , total : Maybe Total
+
+    -- the column stays in view while the grid scrolls sideways (`pinned`; the first
+    -- column only)
+    , pinned : Bool
+
+    -- a `serverChoice` column: what the server found, the row's own option and how a
+    -- list of options makes the column's kind (`Klar.DataGrid.searching`)
+    , search : Maybe (Search row)
+
+    -- a `computed` column: drawn from the row with its valid typed values written in
+    , live : Bool
+    }
+
+
+{-| The options of a `serverChoice` column, by key and label: the server's answer for
+the searched text, the row's own option, the kind made from a list of them, and (set by
+`Klar.DataGrid.configureFor`) the kind of the cell in the row with this key, which
+reads its pin, or the answer when it is the searched cell.
+-}
+type alias Search row =
+    { options : Remote (List { key : String, label : String })
+    , own : row -> Maybe { key : String, label : String }
+    , build : List { key : String, label : String } -> Kind row
+    , at : String -> Kind row
     }
 
 
@@ -328,6 +402,9 @@ type alias Env msg =
     , keys : Array String
     , columnIds : Array String
 
+    -- the first column is `pinned`
+    , pinsFirst : Bool
+
     -- whether the cell at a row and a column index can be edited (`readOnly`, `readOnlyWhen`)
     , editable : Int -> Int -> Bool
 
@@ -359,6 +436,20 @@ type alias Env msg =
     , footed : Bool
     , pageRows : Int
     , changedText : String
+
+    -- how the searched cell stands (`Outcome`): a commit, a move inside a range and the
+    -- next edit carry it, so the option its text names is kept as a pin
+    , outcome : Outcome
+
+    -- the option a text written into a cell (row key, column id, text) names, for a
+    -- `serverChoice` cell; called only by the decoders of a paste, a cut or a fill
+    , pinOf : String -> String -> String -> Maybe Known
+
+    -- the search of the cell being edited failed: Alt+ArrowDown asks again (`Retried`)
+    , searchFailed : Bool
+
+    -- the answer for the cell being edited is on its way: its text is not called wrong yet
+    , searchWaiting : Bool
     , locale : Locale
     , today : Maybe Date
     }

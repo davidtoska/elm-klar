@@ -26,7 +26,8 @@ module Klar.Select.Option exposing
 `Klar.Select`, `Klar.MultiSelect`, `Klar.Autocomplete`, `Klar.Transfer` and
 `Klar.Rule`. Applications make options with `Klar.Select` (`Select.option`, the
 `with*` functions and the type `Select.Option`), which is the same opaque type: one way
-to make an option. The readers here are not public API.
+to make an option. Of the readers here only `value` and `label` are public, as
+`Select.optionValue` and `Select.optionLabel`.
 -}
 
 import Klar.Color exposing (Color)

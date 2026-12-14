@@ -15,7 +15,7 @@ import Klar.DataGrid.Keys exposing (blurDecoder, cellKeys, dragOver, editKeys, p
 import Klar.DataGrid.Selection exposing (rangeSize)
 import Klar.DataGrid.Texts exposing (cellCount)
 import Klar.DataGrid.Types exposing (Action(..), ColumnData, Env, Kind(..), RowSave(..), Start(..), Write(..))
-import Klar.DataGrid.Values exposing (cellEditable, isNumeric, serverProblem, shownOf, typedFor, verdict)
+import Klar.DataGrid.Values exposing (cellEditable, isNumeric, isSearched, serverProblem, shownOf, typedFor, verdictAt)
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
@@ -29,8 +29,8 @@ anyRowFrom j last ok =
     j <= last && (ok j || anyRowFrom (j + 1) last ok)
 
 
-viewCell : Env msg -> Int -> String -> row -> Maybe RowSave -> Int -> ColumnData row -> Html msg
-viewCell env ri key row shownRowSave ci column =
+viewCell : Env msg -> Int -> String -> row -> row -> Maybe RowSave -> Int -> ColumnData row -> Html msg
+viewCell env ri key row draft shownRowSave ci column =
     let
         -- a cell of a row that `readOnlyWhen` locks is drawn as a cell of a read-only column
         c =
@@ -42,8 +42,13 @@ viewCell env ri key row shownRowSave ci column =
         here =
             env.stop == Just ( key, c.id )
 
+        -- a `computed` column shows the row as it is being edited
         own =
-            shownOf env.locale c row
+            if c.live then
+                shownOf env.locale c draft
+
+            else
+                shownOf env.locale c row
 
         -- none in a cell `readOnlyWhen` locks: it shows the row's own value
         typed =
@@ -89,9 +94,15 @@ viewCell env ri key row shownRowSave ci column =
             case typed of
                 Just value ->
                     if changed then
-                        case verdict env c value of
+                        case verdictAt env key c value of
                             Err text_ ->
-                                Just text_
+                                -- a text being searched for is not called wrong before
+                                -- its answer comes
+                                if isEditing && env.searchWaiting then
+                                    Nothing
+
+                                else
+                                    Just text_
 
                             Ok _ ->
                                 serverProblem env s key row c
@@ -261,6 +272,11 @@ viewCell env ri key row shownRowSave ci column =
 
               else
                 ""
+            , if ci == 0 && c.pinned then
+                "klar-data-grid__cell--pinned"
+
+              else
+                ""
             , edge "top" (Maybe.map .top env.range == Just ri)
             , edge "bottom" (Maybe.map .bottom env.range == Just ri)
             , edge "start" (Maybe.map .start env.range == Just ci)
@@ -281,7 +297,7 @@ viewCell env ri key row shownRowSave ci column =
          -- the Tab stop is the clipboard box inside the focused cell (viewProxy)
          , Attr.tabindex -1
          , Event.on "focus" (Decode.succeed (env.toMsg (Focused key c.id)))
-         , Internal.attrIf (c.editable && not isEditing) (Event.on "dblclick" (Decode.succeed (env.toMsg (Started WithText { row = key, column = c.id, text = shown, own = own }))))
+         , Internal.attrIf (c.editable && not isEditing) (Event.on "dblclick" (Decode.succeed (env.toMsg (Started WithText { row = key, column = c.id, text = shown, own = own } env.outcome))))
          , Internal.attrIf (not isEditing)
             (Event.preventDefaultOn "mousedown"
                 (shiftClick env
@@ -289,7 +305,7 @@ viewCell env ri key row shownRowSave ci column =
                     ci
                     key
                     (if c.editable then
-                        Just (env.toMsg (Started WithText { row = key, column = c.id, text = shown, own = own }))
+                        Just (env.toMsg (Started WithText { row = key, column = c.id, text = shown, own = own } env.outcome))
 
                      else
                         Nothing
@@ -317,7 +333,7 @@ viewCell env ri key row shownRowSave ci column =
                 (Decode.succeed
                     (env.toMsg
                         (if c.editable then
-                            Started WithText { row = key, column = c.id, text = shown, own = own }
+                            Started WithText { row = key, column = c.id, text = shown, own = own } env.outcome
 
                          else
                             Refused c.id
@@ -343,8 +359,8 @@ viewCell env ri key row shownRowSave ci column =
                  , Attr.type_ "text"
                  , Attr.value shown
                  , Attr.attribute "aria-label" c.header
-                 , Event.on "input" (Decode.map (env.toMsg << Typed) (Decode.at [ "target", "value" ] Decode.string))
-                 , Event.on "blur" (blurDecoder (env.toMsg (Committed Nothing)) (inputDomId s.id key c.id))
+                 , Event.on "input" (Decode.map (\value -> env.toMsg (Typed value (isSearched c))) (Decode.at [ "target", "value" ] Decode.string))
+                 , Event.on "blur" (blurDecoder (env.toMsg (Committed Nothing env.outcome)) (inputDomId s.id key c.id))
                  , Event.preventDefaultOn "keydown" (editKeys env ri ci)
                  ]
                     ++ invalidAttributes
@@ -507,7 +523,7 @@ viewProxy env ri ci key c { shown, own, described, invalid } =
 
         startWith text_ =
             if c.editable then
-                env.toMsg (Started WithKey { row = key, column = c.id, text = text_, own = own })
+                env.toMsg (Started WithKey { row = key, column = c.id, text = text_, own = own } env.outcome)
 
             else
                 env.toMsg Restored

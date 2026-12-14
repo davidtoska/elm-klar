@@ -38,6 +38,8 @@ withColor : Color.Color -> Option id -> Option id
 withKeywords : List String -> Option id -> Option id
 disabledOption : Option id -> Option id
 mapOption : (a -> b) -> Option a -> Option b
+optionValue : Option id -> id
+optionLabel : Option id -> String
 filter : String -> List (Option id) -> List (Option id)
 
 -- Attributes
@@ -326,6 +328,7 @@ if the list was open. Map the command like the one from `update`.
 
 Options are plain records, shared with `MultiSelect`, `Autocomplete` and
 `Transfer`: this is the one place to make them, so one import is enough.
+`optionValue` and `optionLabel` read an option back, whichever of them it is for.
 
 ### `Option`
 
@@ -465,6 +468,31 @@ type into options over a text key, or the other way round.
 
     Select.option (CustomerId 7) "Contoso Ltd"
         |> Select.mapOption (\(CustomerId n) -> String.fromInt n)
+
+### `optionValue`
+
+```elm
+optionValue : Option id -> id
+```
+
+The value an option stands for: the first argument of `option`. With it the
+list of options is the one place an application keeps its choices, with no
+list of `( key, name )` pairs on the side. It works on any `Select.Option`, so
+on the options of `MultiSelect`, `Autocomplete` and `Transfer` too.
+
+    statusOptions
+        |> List.filter (\opt -> Select.optionValue opt == Paid)
+        |> List.map Select.optionLabel
+
+### `optionLabel`
+
+```elm
+optionLabel : Option id -> String
+```
+
+The text people see and search: the second argument of `option`. Like
+`optionValue`, it reads any `Select.Option`, also those of `MultiSelect`,
+`Autocomplete` and `Transfer`.
 
 ### `filter`
 

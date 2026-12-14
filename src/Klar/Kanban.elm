@@ -3,7 +3,7 @@ module Klar.Kanban exposing
     , Column, column, remoteColumn, cards, Limit, limit, withLimit
     , State, init, Msg, update, focusCard, collapsedIds, setCollapsedIds
     , Move, move, cardId, source, target, position, applyMove, replaceCard, Problem, problemText
-    , Attribute, onOpen, disabled, headingLevel, onRetry, onRetryColumn, saves, onRetrySave, validateMove, settings
+    , Attribute, onOpen, disabled, headingLevel, onRetry, onRetryColumn, saves, onRetrySave, validateMove, allowOverLimit, settings
     )
 
 {-| A dense board of ordered work columns, with explicit card moves, work-in-progress
@@ -205,7 +205,7 @@ needs wiring for focus. A collapsed failed column shows "Try again" on its strip
 
 # Attributes
 
-@docs Attribute, onOpen, disabled, headingLevel, onRetry, onRetryColumn, saves, onRetrySave, validateMove, settings
+@docs Attribute, onOpen, disabled, headingLevel, onRetry, onRetryColumn, saves, onRetrySave, validateMove, allowOverLimit, settings
 
 -}
 
@@ -246,7 +246,7 @@ type Column columnId card
 -}
 column : columnId -> String -> List card -> Column columnId card
 column columnId_ title items =
-    Column { id = columnId_, title = title, cards = Remote.Loaded items, limit = Nothing }
+    Column { id = columnId_, title = title, cards = Remote.Loaded items, limit = Nothing, soft = False }
 
 
 {-| Creates a stage whose cards load on their own, as `column` with a `Remote` of the
@@ -261,7 +261,7 @@ column without cards is never "full".
 -}
 remoteColumn : columnId -> String -> Remote (List card) -> Column columnId card
 remoteColumn columnId_ title items =
-    Column { id = columnId_, title = title, cards = items, limit = Nothing }
+    Column { id = columnId_, title = title, cards = items, limit = Nothing, soft = False }
 
 
 {-| Records in a stage, in order. The application owns these values. A `remoteColumn`
@@ -476,7 +476,7 @@ applyMove cardIds columnIds toId (Move change) columns =
                 if not (hasData stage.ready) then
                     Err (Problem InvalidMove)
 
-                else if not (fits session stage) then
+                else if not (fits session { stage | soft = (findStage targetKey change.snapshot |> Maybe.map .soft) == Just True }) then
                     Err (Problem ColumnFull)
 
                 else if change.position < 0 || change.position > sizeWithout session stage then
@@ -641,6 +641,33 @@ saves saveOf =
     Attribute (\c -> { c | saves = Just saveOf })
 
 
+{-| A lead may override work-in-progress limits: with this attribute a column that is full
+still accepts cards, and `applyMove` accepts such a move (it reads the choice from the
+`Move`, so the application needs no second flag). Limits stay visible: a column shows
+"WIP limit reached" at its limit and "WIP limit exceeded" with a red count above it; the "Move to…" panel
+lists the full column as "full, over limit if chosen" and the polite status says "Over the
+work-in-progress limit of 3." for the proposed place, in both languages. Without the
+attribute a full column still refuses incoming cards. `applyMove` honours the override
+recorded when the move was made (a move made while the attribute was on is accepted later,
+even if the person has lost the right since), so the server must check the person's role
+itself. Show the attribute only to people allowed to override.
+
+    Kanban.view BoardMsg
+        (if model.isLead then
+            [ Kanban.allowOverLimit ]
+
+         else
+            []
+        )
+        config
+        model.board
+
+-}
+allowOverLimit : Attribute cardId msg
+allowOverLimit =
+    Attribute (\c -> { c | overLimit = True })
+
+
 {-| The message of "Try again" on a card that was not saved (see `saves`), with the
 card's id. Without it a card that was not saved shows its problem and no button.
 -}
@@ -711,7 +738,7 @@ view : (Msg -> msg) -> List (Attribute cardId msg) -> { label : String, columns 
 view toMsg attributes data (State state) =
     let
         c =
-            List.foldl (\(Attribute change) acc -> change acc) { onOpen = Nothing, disabled = False, headingLevel = 3, onRetry = Nothing, onRetryColumn = Nothing, saves = Nothing, onRetrySave = Nothing, validateMove = Nothing, locale = Locale.default, settings = Settings.default } attributes
+            List.foldl (\(Attribute change) acc -> change acc) { onOpen = Nothing, disabled = False, headingLevel = 3, onRetry = Nothing, onRetryColumn = Nothing, saves = Nothing, onRetrySave = Nothing, validateMove = Nothing, overLimit = False, locale = Locale.default, settings = Settings.default } attributes
 
         pick en nb =
             Locale.pick c.locale { en = en, nb = nb }
@@ -764,7 +791,7 @@ view toMsg attributes data (State state) =
                 Just columns ->
                     let
                         current =
-                            Board.snapshot data.cardIds data.columnIds data.cardId (List.map unwrap columns)
+                            Board.snapshot data.cardIds data.columnIds data.cardId (List.map (unwrap >> softened c.overLimit) columns)
                     in
                     if not (valid current) then
                         Say.reasonText c.locale InvalidBoard
@@ -784,7 +811,7 @@ view toMsg attributes data (State state) =
         render columns =
             let
                 rows =
-                    List.map unwrap columns
+                    List.map (unwrap >> softened c.overLimit) columns
 
                 current =
                     Board.snapshot data.cardIds data.columnIds data.cardId rows
@@ -869,6 +896,11 @@ within domId depth =
                     Decode.field "parentElement" (Decode.nullable (Decode.lazy (\_ -> within domId (depth - 1))))
                         |> Decode.map (Maybe.withDefault False)
             )
+
+
+softened : Bool -> ColumnData columnId card -> ColumnData columnId card
+softened over data =
+    { data | soft = over }
 
 
 unwrap : Column columnId card -> ColumnData columnId card

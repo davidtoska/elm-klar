@@ -79,7 +79,10 @@ action for the keys (Ctrl+K, `/`). With [Klar.AppShell](Klar-AppShell), give
 With [Klar.Overlay](Klar-Overlay), put it in the `attributes` of `Overlay.host`,
 which can take focus already. Keep `subscription` in either setup as well:
 `subscription` catches the key presses that happen while nothing has focus, so
-that shortcuts keep working after a dialog has closed.
+that shortcuts keep working after a dialog has closed. A subscription cannot
+prevent the browser's own action, so a key pressed while nothing has focus
+reaches the browser as well (Ctrl+K there also does what the browser does with
+it, such as moving to the address bar).
 
 **When shortcuts fire**: while the user types in a text field, a text area, a
 select or any editable element, a shortcut fires only if it is marked
@@ -493,8 +496,23 @@ init =
 
 {-| A message from `listen` or `subscription`. Wrap it in one of your own
 messages and pass it to `update`.
+
+It carries the key press itself, not a decision taken in the view: `update`
+decides with the state of the model, so the second key of a sequence that comes
+before the page has been drawn again (fast typing, or a page busy drawing a large
+view) still completes the sequence. When any shortcut is a sequence, every key
+press (not a held one) outside a field, a dialog and a popup sends one (a wrong key must end a
+sequence under way);
+`update` then gives back the same state and `Nothing`.
+
 -}
 type Msg
+    = Pressed KeyInfo
+
+
+{-| What a key press means for the state, as `decide` finds it.
+-}
+type Decision
     = Fired Int String
     | Pending (List String) Float
     | Cleared
@@ -514,8 +532,21 @@ keys, the one that fires is the first of the list that may fire where the key
 was pressed (in a field, the first one marked `inInputs`).
 -}
 update : List (Shortcut msg) -> Msg -> State -> ( State, Maybe msg )
-update wrapped msg (State state) =
-    case msg of
+update wrapped (Pressed info) current =
+    -- Decided here, with the state of the model, and not in the view's decoder,
+    -- which holds the state of the last drawn view: two key presses can come
+    -- between two frames.
+    case decide wrapped current info of
+        Just ( decision, _ ) ->
+            apply wrapped decision current
+
+        Nothing ->
+            ( current, Nothing )
+
+
+apply : List (Shortcut msg) -> Decision -> State -> ( State, Maybe msg )
+apply wrapped decision (State state) =
+    case decision of
         Fired index keys ->
             let
                 shortcuts =
@@ -703,6 +734,18 @@ Ctrl+K does not reach the browser, also not while the keys are held down. A key
 that only starts a sequence is not prevented, and a key that an element inside
 has already handled (its default action is prevented) is left alone.
 
+Which shortcut fires is decided in `update`, with the state in the model, so a
+sequence typed before the page is drawn again (`g` and `o` between two frames:
+fast typing, or a page busy drawing a large view) still fires, and a wrong key in
+between (`g q o`) still ends it. Whether the browser's action is prevented must
+be known at once, so it is read from the `State` given here, the one of the last
+drawn view. A letter, digit or symbol that ends a sequence (the `o` of `g o`) is
+always prevented where the sequence could fire (never in a field, where it is
+text): there it has no use but the browser's quick find. Any other key that ends a sequence (Ctrl+S in `mod+k mod+s`, `space`,
+`enter`, `tab`, an arrow) is prevented only while the drawn view has the sequence
+under way: alone it keeps its browser action (Ctrl+S saves, `space` scrolls), and
+so can a second key typed before the page is drawn again.
+
     Html.div
         [ Shortcut.listen ShortcutMsg shortcuts model.shortcuts
         , Attr.tabindex -1
@@ -716,14 +759,110 @@ listen toMsg shortcuts state =
         (keyInfo
             |> Decode.andThen
                 (\info ->
-                    case decide shortcuts state info of
-                        Just ( m, prevent ) ->
-                            Decode.succeed ( toMsg m, prevent )
+                    case hear shortcuts state info of
+                        Just { prevent } ->
+                            Decode.succeed ( toMsg (Pressed info), prevent )
 
                         Nothing ->
                             Decode.fail "no shortcut"
                 )
         )
+
+
+{-| Whether a key press is worth a message, and if so whether the browser's own
+action is prevented, with what the view's state makes of it (`decide`). The
+decoder of a view knows only the state of that view, which can be a key press
+behind (the next frame has not been drawn yet), so the message carries the press
+and `update` decides again with the model. Here:
+
+  - A press is heard when the view's state finds a meaning for it, when it is a
+    later step of a sequence (a newer state may have the sequence under way), and,
+    when any shortcut is a sequence, for every other press where a plain
+    sequence can fire (not in a field, a dialog or a popup): a newer state may
+    have a sequence under way that it ends, and `g q h` must not fire `g h`. A held key is heard only when the view's state finds a
+    meaning for it.
+  - The browser's action is prevented when the view's state says a shortcut fires
+    (or a held key repeats one), and, whatever the state, for a printable
+    character without Ctrl, Alt or Cmd that ends a sequence: outside a field
+    (in a field it is text and never a step) such a key has no use but the
+    browser's quick find (`/`, `'` and letters in Firefox). Every other key that
+    ends a sequence (Ctrl+S, `space`, `enter`, `tab`, an arrow) is prevented only
+    when the view's state has the sequence under way, so a lone Ctrl+S still
+    saves and a lone `space` still scrolls.
+
+-}
+hear : List (Shortcut msg) -> State -> KeyInfo -> Maybe { decision : Maybe Decision, prevent : Bool }
+hear shortcuts state info =
+    if ignored info then
+        Nothing
+
+    else
+        let
+            ctx =
+                context shortcuts info
+
+            later =
+                laterSteps ctx info
+
+            printableLast =
+                not ctx.typing
+                    && (String.length info.key == 1)
+                    && (info.key /= " ")
+                    && List.any (\found -> found.last && not found.press.modified) later
+
+            anySequence =
+                List.any (\( _, candidate ) -> List.length (Notation.steps candidate.keys) > 1) ctx.entries
+
+            -- where a plain sequence can fire: not in a field, a dialog or a popup
+            other =
+                anySequence && not ctx.typing && not info.repeat && not info.inModal && not info.inPopup
+        in
+        case decide shortcuts state info of
+            Just ( decision, prevent ) ->
+                Just { decision = Just decision, prevent = prevent || printableLast }
+
+            Nothing ->
+                if List.isEmpty later && not other then
+                    Nothing
+
+                else
+                    Just { decision = Nothing, prevent = printableLast }
+
+
+{-| The presses (a key may be named two ways, see `presses`) that are a step
+after the first of a sequence that may fire where the key was pressed, and
+whether that step is the last of the sequence. A held key never continues a
+sequence.
+-}
+laterSteps : Context msg -> KeyInfo -> List { press : Press, last : Bool }
+laterSteps ctx info =
+    if info.repeat then
+        []
+
+    else
+        ctx.presses
+            |> List.filterMap
+                (\press ->
+                    let
+                        positions =
+                            ctx.entries
+                                |> List.filter (\( _, candidate ) -> ctx.allowed press candidate)
+                                |> List.concatMap
+                                    (\( _, candidate ) ->
+                                        let
+                                            rest =
+                                                List.drop 1 (Notation.steps candidate.keys)
+                                        in
+                                        List.indexedMap (\i step -> ( step, i == List.length rest - 1 )) rest
+                                    )
+                                |> List.filter (\( step, _ ) -> step == press.step)
+                    in
+                    if List.isEmpty positions then
+                        Nothing
+
+                    else
+                        Just { press = press, last = List.any Tuple.second positions }
+                )
 
 
 {-| Catches the key presses that happen while nothing has focus (the target is
@@ -737,13 +876,14 @@ subscription toMsg shortcuts state =
             |> Decode.andThen
                 (\info ->
                     if info.targetTag == "BODY" || info.targetTag == "HTML" || info.targetTag == "" then
-                        case decide shortcuts state info of
-                            Just ( Held, _ ) ->
-                                -- a subscription cannot stop the browser: no message
-                                Decode.fail "a held key"
+                        case hear shortcuts state info of
+                            Just { decision } ->
+                                if decision == Just Held then
+                                    -- a subscription cannot stop the browser: no message
+                                    Decode.fail "a held key"
 
-                            Just ( m, _ ) ->
-                                Decode.succeed (toMsg m)
+                                else
+                                    Decode.succeed (toMsg (Pressed info))
 
                             Nothing ->
                                 Decode.fail "no shortcut"
@@ -766,58 +906,15 @@ type alias Press =
 {-| What a key press means: the message to send, and whether the browser's
 default action should be prevented.
 -}
-decide : List (Shortcut msg) -> State -> KeyInfo -> Maybe ( Msg, Bool )
+decide : List (Shortcut msg) -> State -> KeyInfo -> Maybe ( Decision, Bool )
 decide wrapped (State state) info =
-    if info.handled || info.composing || isModifierOnly info.key then
+    if ignored info then
         Nothing
 
     else
         let
-            entries =
-                List.indexedMap Tuple.pair (List.map unwrap wrapped)
-
-            -- On an editable cell of a data grid a plain printable key starts
-            -- editing the cell: it is text, as in a field.
-            typing =
-                info.editable
-                    || isFormField info.targetTag
-                    || (info.inGridCell && String.length info.key == 1 && not (info.ctrl || info.meta || info.alt))
-
-            text =
-                Notation.typedAsText info
-
-            -- The press as its key names it, and then, with Ctrl, Alt or Cmd
-            -- held, by the place of the key: Ctrl and the K key is `mod+k` on a
-            -- Russian layout too, Option and A is `alt+a` on a Mac.
-            presses =
-                { step = Notation.canonical typing info, modified = (info.ctrl || info.meta || info.alt) && not text }
-                    :: (case Notation.physical typing info of
-                            Just step ->
-                                [ { step = step, modified = True } ]
-
-                            Nothing ->
-                                []
-                       )
-
-            -- While the user types in a field only the shortcuts marked
-            -- `inInputs` fire (with or without Ctrl, Alt or Cmd), and never for
-            -- a character typed with AltGr: that is text. Plain keys are also
-            -- for the page and not for a dialog or a popup, where `g m` would
-            -- take the user away from it: there only combinations with Ctrl,
-            -- Alt or Cmd get through, and Ctrl+A stays "select all". Escape in
-            -- a popup closes the popup.
-            allowed press candidate =
-                if info.inPopup && press.step == "esc" then
-                    False
-
-                else if typing then
-                    candidate.inInputs && not text
-
-                else if info.inModal || info.inPopup then
-                    candidate.inInputs || (press.modified && press.step /= "mod+a")
-
-                else
-                    True
+            { entries, presses, allowed } =
+                context wrapped info
 
             -- the steps already pressed, unless the sequence has timed out
             earlier =
@@ -914,6 +1011,80 @@ decide wrapped (State state) info =
 
                 else
                     Just ( Cleared, False )
+
+
+{-| A key press that never means a shortcut: one a component has handled, one
+that belongs to the composition of an input method, or a modifier by itself.
+-}
+ignored : KeyInfo -> Bool
+ignored info =
+    info.handled || info.composing || isModifierOnly info.key
+
+
+{-| What a key press is, whatever the state: the shortcuts with their place in
+the list, the names of the press, and which shortcuts may fire where it was made.
+-}
+type alias Context msg =
+    { entries : List ( Int, Entry msg )
+    , presses : List Press
+    , allowed : Press -> Entry msg -> Bool
+
+    -- the press is made in a field, an editable element, or (a plain printable
+    -- key) on an editable cell of a data grid: there it is text
+    , typing : Bool
+    }
+
+
+context : List (Shortcut msg) -> KeyInfo -> Context msg
+context wrapped info =
+    let
+        -- On an editable cell of a data grid a plain printable key starts
+        -- editing the cell: it is text, as in a field.
+        typing =
+            info.editable
+                || isFormField info.targetTag
+                || (info.inGridCell && String.length info.key == 1 && not (info.ctrl || info.meta || info.alt))
+
+        text =
+            Notation.typedAsText info
+
+        -- While the user types in a field only the shortcuts marked
+        -- `inInputs` fire (with or without Ctrl, Alt or Cmd), and never for
+        -- a character typed with AltGr: that is text. Plain keys are also
+        -- for the page and not for a dialog or a popup, where `g m` would
+        -- take the user away from it: there only combinations with Ctrl,
+        -- Alt or Cmd get through, and Ctrl+A stays "select all". Escape in
+        -- a popup closes the popup.
+        allowed press candidate =
+            if info.inPopup && press.step == "esc" then
+                False
+
+            else if typing then
+                candidate.inInputs && not text
+
+            else if info.inModal || info.inPopup then
+                candidate.inInputs || (press.modified && press.step /= "mod+a")
+
+            else
+                True
+    in
+    { entries = List.indexedMap Tuple.pair (List.map unwrap wrapped)
+
+    -- The press as its key names it, and then, with Ctrl, Alt or Cmd
+    -- held, by the place of the key: Ctrl and the K key is `mod+k` on a
+    -- Russian layout too, Option and A is `alt+a` on a Mac.
+    , presses =
+        { step = Notation.canonical typing info, modified = (info.ctrl || info.meta || info.alt) && not text }
+            :: (case Notation.physical typing info of
+                    Just step ->
+                        [ { step = step, modified = True } ]
+
+                    Nothing ->
+                        []
+               )
+    , allowed = allowed
+    , typing = typing
+    }
 
 
 firstJust : (a -> Maybe b) -> List a -> Maybe b

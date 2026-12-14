@@ -37,6 +37,7 @@ type alias Texts =
     , groupEmpty : String
     , noComplete : String
     , ruleOf : Int -> Int -> String
+    , ruleN : Int -> String
     , groupN : Int -> String
     , negateRule : String
     , negateGroup : String
@@ -107,6 +108,9 @@ texts lang =
             , groupEmpty = "Gruppen er tom."
             , noComplete = "Ingen fullstendige regler"
             , ruleOf = \n count -> "Regel " ++ String.fromInt n ++ " av " ++ String.fromInt count
+
+            -- the same word as ruleOf, after the name of a control ("Felt, regel 2")
+            , ruleN = \n -> "regel " ++ String.fromInt n
             , groupN = \n -> "Gruppe " ++ String.fromInt n
             , negateRule = "Ikke: snu hele regelen"
             , negateGroup = "Ikke: snu gruppen"
@@ -178,6 +182,9 @@ texts lang =
             , groupEmpty = "The group is empty."
             , noComplete = "No complete conditions"
             , ruleOf = \n count -> "Condition " ++ String.fromInt n ++ " of " ++ String.fromInt count
+
+            -- the same word as ruleOf, after the name of a control ("Field, condition 2")
+            , ruleN = \n -> "condition " ++ String.fromInt n
             , groupN = \n -> "Group " ++ String.fromInt n
             , negateRule = "Not: negate the whole rule"
             , negateGroup = "Not: negate the group"

@@ -114,7 +114,7 @@ second timer here.
 The application keeps the part that is its own: the request to the server, the
 columns, the fields and where the saved views are stored. The library never knows how
 the request is sent. A full wiring (a Select or Checkbox outside the table feeding the list
-through `setRule` and `Rule.setConditionOn`, the address with its loop guard, sign-in
+through `setRule` and `Rule.setConditionOn`, the address, sign-in
 and 401, saved views, and when plain `Table.server` is enough) is
 [recipe 11](https://github.com/davidtoska/elm-klar/blob/main/website/RECIPES.md).
 
@@ -308,10 +308,12 @@ it carries the first request. A view named before the views came from the backen
 for them: `setViews` applies it then, ahead of the default view.
 
 **A list that may not ask yet** (made before sign-in, or for a page that is not open):
-keep only the state of `init` and drop its requests; it stays loading and asks for
-nothing. Follow `refresh` when the list may ask: that is its first request
-(`fromQueryString`, `applyView` and `setRule` given this state ask too). There is
-no flag to keep: follow `refresh` each time the page opens. The first time it asks for
+keep only the state of `init` (or of a later step, such as `fromQueryString` with the
+first address) and drop its requests; it stays loading and asks for nothing. Follow
+`refresh` when the list may ask: that is its first request. (`applyView` and `setRule`
+given this state ask too, and `fromQueryString` does unless the address is the one it
+was given last; `refresh` always does.) There is no flag to keep: follow `refresh` each
+time the page opens. The first time it asks for
 page 1; after that it asks again for the page on the screen, whose rows stay there
 while it asks.
 To forget the old rows (signing out), put `(ServerList.init "orders" []).state` back.
@@ -524,10 +526,13 @@ Tells a request from the ones before it. You never make one: it is in the
 
 ## Other changes
 
-Each returns a `Step` like `update`. Before the first answer has come, `setRule`,
-`applyView`, `fromQueryString` and `mapTable` always ask (again): so the application can
-make the list with `init`, change it at once (a stored view, the address, a page size)
-and follow only the last step.
+Each returns a `Step` like `update`. Until the list has run a message with `update`
+(normally its first answer), `setRule`, `setParams`, `applyView` and `fromQueryString`
+always ask (again), and `mapTable` asks when it changes the query: so the application
+can make the list with `init`, change it at once (a stored view, the address, a page
+size) and follow only the last step. One exception keeps the address from looping:
+`fromQueryString` given the address that its own last step asked for (the one the
+application wrote after it) asks for nothing; see "The list in the address".
 
 ### `refresh`
 
@@ -615,12 +620,33 @@ and read it when the address changes.
     -- in `follow`, when the step has a request
     Nav.replaceUrl key ("#/orders?" ++ ServerList.toQueryString step.state)
 
-    -- when the address changes (a link, Back): the part after the `?`
+    -- every address that comes (a link, Back, your own replaceUrl): the part after the `?`
     UrlChanged url ->
         follow model (ServerList.fromQueryString (queryOf url) model.orders)
 
-An address that says what the list already shows asks for nothing, so writing the address
-does not ask the server twice.
+There is no guard to write: give `fromQueryString` every address that comes, the ones
+you wrote too (`Browser.application` and `AppShell` report your own `replaceUrl`), and
+write the address only after a step that asks. What an address asks for:
+
+  - once the list has run a message with `update` (normally its first answer): nothing
+    when it says what the list shows;
+  - before that: nothing when it says what the last step of `fromQueryString` asked
+    for, which is the address you wrote after following that step. After a step of any
+    other function (`init`, `setRule`, `applyView`, `mapTable` ...) the address you
+    wrote asks once more, since that step may be one you did not follow; the address
+    written after it asks for nothing.
+
+The comparison is of what the address means, not of its text: the order of the
+parameters, their percent-encoding, a missing parameter against its default (`page=1`,
+the page size the list has), and the node ids of the rule do not count. Before the saved
+views came, a view named to wait for them is written into the address too (`view=Open`),
+and an address that says what the list shows leaves that view, or the default view, to
+be applied when they come; an address that changes the list (a search, a sort, a rule)
+keeps its own filters then, with the view it names marked active.
+
+A state whose requests you dropped (a list that may not ask yet, see `init`) is
+followed with `refresh` when it may ask: an address that says the same as that state
+may ask for nothing once.
 
 ### `toQueryString`
 
@@ -628,7 +654,8 @@ does not ask the server twice.
 toQueryString : State id row -> String
 ```
 
-The list as the query of an address, without the `?`: the active view (`view`),
+The list as the query of an address, without the `?`: the active view (`view`; before
+the saved views came, the view named to wait for them),
 the search, the sort (`sort=-total,customer`, a `-` for descending), the filter bar's
 rule and the column filters (as JSON), the page (when it is not 1), the page size, and
 last the page's own parameters (`setParams`). Every text is percent-encoded, so any name
@@ -650,6 +677,12 @@ none of these parameters is "Reset": the default view, or no filters. A paramete
 cannot be read counts as missing. The names declared with `setParamNames` are the page's
 own parameters (`setParams`): a change of them goes back to page 1 and asks, like a new
 rule. Every other parameter is ignored.
+
+Give it every address that comes, with no comparison of your own: the address that
+`toQueryString` wrote after following a step of `fromQueryString` asks for nothing, also
+while that answer is on its way, and once the list has run a message, any address that
+says what it shows asks for nothing (see "The list in the address"). A step whose
+requests you drop is followed later with `refresh`.
 
     ServerList.fromQueryString "view=Open&page=2" model.orders
 

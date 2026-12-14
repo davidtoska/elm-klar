@@ -36,6 +36,7 @@ css =
 .klar-kanban__hidden { color: var(--klar-text-secondary); font-size: var(--klar-text-xs); font-variant-numeric: tabular-nums; }
 .klar-kanban__count { flex: none; font-family: var(--klar-font-mono); color: var(--klar-text-secondary); font-variant-numeric: tabular-nums; }
 .klar-kanban__count--full { color: var(--klar-amber-700); font-weight: var(--klar-weight-bold); }
+.klar-kanban__count--over { color: var(--klar-red-700); }
 .klar-kanban__limit { margin: 0; padding: var(--klar-space-2) var(--klar-space-3); background: var(--klar-amber-50); color: var(--klar-amber-700); font-size: var(--klar-text-xs); }
 .klar-kanban__cards { display: flex; flex-direction: column; gap: var(--klar-space-2); list-style: none; margin: 0; padding: var(--klar-space-2); }
 .klar-kanban__card { min-inline-size: 0; padding: var(--klar-space-3); border: 1px solid var(--klar-border); border-radius: var(--klar-radius); background: var(--klar-surface); overflow-wrap: anywhere; }

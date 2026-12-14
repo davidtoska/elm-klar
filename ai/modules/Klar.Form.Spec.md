@@ -48,6 +48,7 @@ date : String -> Spec (Maybe Date.Date) (Maybe Date.Date)
 time : String -> Spec (Maybe TimePicker.Time) (Maybe TimePicker.Time)
 dateTime : String -> Spec (Maybe DateTimePicker.DateTime) (Maybe DateTimePicker.DateTime)
 dateRange : String -> Spec (Maybe ( Date.Date, Date.Date )) (Maybe ( Date.Date, Date.Date ))
+recurrence : String -> Spec (Maybe Recurrence.Rule) (Maybe Recurrence.Rule)
 money : Money.Currency -> String -> Spec (Maybe Money.Money) (Maybe Money.Money)
 masked : MaskedInput.Mask -> String -> Spec (Maybe String) (Maybe String)
 quantity :
@@ -223,6 +224,7 @@ that makes it required.
 | `time` | `timePicker` | `Maybe TimePicker.Time` | `Maybe TimePicker.Time` | `TimePicker.Time` |
 | `dateTime` | `dateTimePicker` | `Maybe DateTimePicker.DateTime` | `Maybe DateTimePicker.DateTime` | `DateTimePicker.DateTime` |
 | `dateRange` | `dateRangePicker` | `Maybe ( Date, Date )` | `Maybe ( Date, Date )` | `( Date, Date )` |
+| `recurrence` | `recurrencePicker` | `Maybe Recurrence.Rule` | `Maybe Recurrence.Rule` | `Recurrence.Rule` (it must repeat) |
 | `money currency` | `moneyInput` | `Maybe Money` | `Maybe Money` | `Money` |
 | `masked mask` | `maskedInput` | `Maybe String` | `Maybe String` | `String` |
 | `quantity ids` | `quantityInput` | `Maybe { amount : Float, unit : id }` | the same | `{ amount : Float, unit : id }` |
@@ -604,6 +606,50 @@ date, or a period the picker refuses (an end before the start, longer than
 fixed. The earliest and latest day are attributes of the picker.
 
     Spec.dateRange "Campaign period" |> Spec.required
+
+### `recurrence`
+
+```elm
+recurrence : String -> Spec (Maybe Recurrence.Rule) (Maybe Recurrence.Rule)
+```
+
+A repeat rule ("every second week on Monday, ten times"), drawn by
+`Form.recurrencePicker`. The value is a [`Recurrence.Rule`](Klar.Recurrence.md#rule),
+the same value `RecurrencePicker.value` gives; `Nothing` is "Does not repeat".
+With `required` the user must choose a rule that repeats, and the value is the
+`Rule`. A rule that is half filled in (the interval or the number of times
+empty, "on a date" with no date) is a problem, in the picker's own words, until
+it is fixed; meanwhile `Form.get` gives `Nothing`, as for "Does not repeat", and
+the problem says why. For the backend, write the rule as an iCalendar RRULE with
+`Recurrence.toRRule` and read it back with `Recurrence.fromRRule`.
+
+    Spec.recurrence "Repeat"
+
+    Spec.recurrence "Delivery schedule" |> Spec.required
+
+**An end before the start.** A rule has no start date, and the start of the
+series is the application's (another field, or a date outside the form), so the
+form does not check that the rule ends after it starts. Check it with
+`checkFields` against the field the start comes from; the problem shows on the
+repeat field:
+
+    Spec.define "order" Fields Values
+        |> Spec.with (Spec.date "First delivery" |> Spec.required)
+        |> Spec.with (Spec.recurrence "Repeat")
+        |> Spec.checkFields
+            (\locale f state ->
+                case ( Form.get f.firstDelivery state, Form.get f.repeat state |> Maybe.andThen Recurrence.endsOn ) of
+                    ( Just first, Just end ) ->
+                        if Date.compare end first == LT then
+                            [ Form.problem f.repeat (Locale.pick locale { nb = "Gjentakelsen slutter før første levering", en = "The repetition ends before the first delivery" }) ]
+
+                        else
+                            []
+
+                    _ ->
+                        []
+            )
+        |> Spec.build
 
 ### `money`
 

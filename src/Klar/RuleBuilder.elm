@@ -136,6 +136,46 @@ last change that can be undone). The built-in text (buttons, issue messages,
 the summary sentence) follows the language of `settings`, which is English by default; the labels
 of fields and choices come from the application.
 
+**Ids and names** (for browser tests; `id` is the string given to `init`,
+`<node>` a node's id in the `Rule`, `Rule.idOf`; the root group is 0):
+
+    id                         the builder (role group, named by `label` or `ariaLabel`)
+    id-clear                   the "Reset" button
+    id-undo                    the "Undo" button
+    id-n<node>                 a node (role group): a condition is "Condition 2 of 3",
+                               a nested group "Group 2: all of the following",
+                               the root group (id-n0) "All of the following"
+
+    a condition's controls:
+    id-n<node>-field           the field picker (role combobox)
+    id-n<node>-op              the operator picker (role combobox)
+    id-n<node>-v0              the value control; -v1 is the second value of "between"
+    id-n<node>-up, -down, -dup, -remove    the condition's own buttons
+
+    a group's controls:
+    id-n<node>-toggle          the collapse button
+    id-n<node>-not             the "Not" checkbox
+    id-n<node>-combinator      the "All" / "Any" switch
+    id-n<node>-menu            the actions menu (move, duplicate, remove the group)
+    id-n<node>-add-rule        the "Add condition" button
+    id-n<node>-add-group       the "Add group" button
+
+The field, operator and value controls of a condition are named by their role
+and the condition's place among its group's children (conditions and groups
+counted together, the same number as in "Condition 2 of 3"): "Field, condition
+2", "Operator, condition 2", "Value, condition 2" ("From, ..." and "To, ..."
+for "between", "Values, ..." for "is any of"). In Norwegian Bokmål the words
+are "Felt", "Betingelse", "Verdi" ("Fra", "Til", "Verdier") and "regel":
+"Felt, regel 2".
+
+The names are unique only within one group: every nested group has its own
+"Field, condition 1". A test therefore finds the group first, by its name
+("Group 2: all of the following", or the root's "All of the following"), and
+then the control inside it. A name follows the condition's place, so it
+changes when the condition is moved up or down or a sibling before it is
+removed; the ids do not change (they come from the node id). `focusId` gives
+the id of the control a node needs next.
+
 
 # View
 

@@ -22,6 +22,11 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   `Kanban.validateMove` refuses a place by the application's rule with a reason, also inside
   a stage, `Kanban.replaceCard` puts the server's copy of a card in place, and a card whose
   save is on its way is `aria-busy`). A ConfirmDialog ignores its own cancel while busy.
+  `Kanban.allowOverLimit` lets a lead move a card into a full column: announced, shown over
+  its limit ("2 / 1", "WIP limit exceeded"); the server still checks the role.
+  `Transfer.serverSearch` and `Transfer.query` search the remote source as the user types
+  (after a 300 ms pause, like Autocomplete), announcing the count; `Transfer.setOptions`
+  labels saved values the current hits do not hold.
   `Stepper.withHref` and `withCount` draw a chain of documents (Order, Delivery (2), Invoice):
   real links, a count in the locale outside the cut label, and link steps never marked
   completed. `InlineEdit.number`, `date` and `choice` (with `required`, `min`, `max`) edit a
@@ -35,7 +40,13 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   on into the next or previous period (arrow keys, or a mouse held at the edge); in a
   right-to-left page the arrow keys follow the screen. `TimeGrid.declined` marks an
   invitation the person declined, and `TimeGrid.background` draws a shaded range (out of
-  office, holidays) behind the events that the focused slot names.
+  office, holidays) behind the events that the focused slot names. `TimeGrid.menu` gives
+  each event an actions menu of `Klar.Menu` items (Shift+F10, the context-menu key or a
+  right click; the focus goes back to the event). `TimeGrid.color` fills an event with a
+  `Klar.Color` and black or white text by WCAG contrast; `tone`, `category` and `color`
+  replace each other. In a month, an all-day event can be moved by a day or a week and its
+  last day changed with the keyboard, giving the same `Change` as in the hours; Space on
+  such an event picks it up (Enter still opens it), and `readOnly` applies in a month.
 - Exact money: Money, MoneyInput and Budget.
 - Text and change: Markdown, MarkdownEditor, Diff, Compare, AuditLog,
   ConflictResolver, CodeBlock and CommentThread. MarkdownEditor's toolbar is
@@ -80,6 +91,11 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   refused with its reason (marked cell, a note under the grid, announced).
   `AppShell.searchShortcut` takes `Shortcut.Keys` (was a list of strings), so its caps, title
   and `aria-keyshortcuts` agree, also on a Mac.
+  `Shortcut.listen` completes a sequence whose keys arrive before the page is redrawn
+  (`update` decides with the model's state; a wrong key in between still ends it). A letter,
+  digit or symbol that ends a sequence is always kept from the browser; Ctrl+S, space or
+  Enter only while the drawn view has the sequence under way. `AppShell.shortcuts` says that
+  `Shortcut.subscription` is still needed for keys pressed with focus on the page itself.
 
 ### Tables and data grid
 
@@ -104,6 +120,9 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   rows show in place at the top and otherwise wait behind "Show N new rows" while requests
   skip them; `ServerList.setTotals`/`totals` carry the server's totals over all matching
   rows. Page parameters are no longer counted as filters or cleared by "Reset filters".
+  `ServerList.fromQueryString` asks for nothing for the address its own last step wrote,
+  also before the first answer, and keeps a view that waits for the saved views
+  (`toQueryString` writes its name): give it every address, with no guard of your own.
 - `Klar.DataGrid`: editable cells, range selection by keyboard or mouse drag, Tab and
   Enter inside a range, copy, cut, paste and clear, fill down and right (also by dragging
   the fill handle, which continues series such as 1, 2, 3 and fills down on double click),
@@ -112,7 +131,12 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   shows the problems the server found in cells (`lines.2.debit`) like a rule's problem.
   `DataGrid.setCells` writes the application's values as one undo step, `readOnlyWhen`
   locks cells per row, `footerSum`/`footerAverage`/`footerCount` add a footer of totals in
-  the arrow path, and a choice cell takes a unique label prefix.
+  the arrow path, and a choice cell takes a unique label prefix. `DataGrid.pinned` keeps
+  the first column in view while the grid scrolls sideways (sticky from 480px wide).
+  `DataGrid.serverChoice` and `DataGrid.query` make a choice column searched on the server
+  as the user types (request out, answer in through `options`; each written text keeps the
+  option it named; Alt+Down tries a failed search again). `DataGrid.computed` is a
+  read-only column that follows the row's unsaved cells.
 
 ### Forms
 
@@ -125,6 +149,17 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   `Form.autocomplete`, `treeSelect`, `multiTreeSelect` and `transfer` draw choice fields
   with Autocomplete, TreeSelect and Transfer, their state kept in the form; any choice
   control can draw any choice field.
+  `Spec.recurrence` and `Form.recurrencePicker` add a repeat field drawn with
+  RecurrencePicker: its value is a `Recurrence.Rule` (`Nothing` does not repeat), a
+  half-filled rule is a problem in the picker's words, the start date comes from the view
+  and is taken only on a change to the rule, and an end before the start is left to the
+  application's `Spec.checkFields`. `Form.query` also gives the search text of a `transfer`
+  drawn with `Transfer.serverSearch`.
+- `Select.optionValue` and `Select.optionLabel` read an option back (also the options of
+  MultiSelect, Autocomplete and Transfer). RuleBuilder's field, operator and value
+  controls are named with the condition's place in its group ("Field, condition 2";
+  Bokmål "Felt, regel 2"); `Klar.FilterBar` and `Klar.RuleBuilder` document their DOM ids
+  and accessible names for browser tests, and how a test should scope its lookup.
 - Remote and RemoteView: data kept across loading, failure and refresh, with every
   state shown in the gallery.
 

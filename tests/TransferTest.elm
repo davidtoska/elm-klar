@@ -214,7 +214,7 @@ listsTests =
             \_ ->
                 let
                     rows =
-                        Lists.chosenRows source [ { key = "2", id = 2, label = Nothing }, { key = "99", id = 99, label = Just "Old product" } ] []
+                        Lists.chosenRows False source [ { key = "2", id = 2, label = Nothing }, { key = "99", id = 99, label = Just "Old product" } ] []
                 in
                 Expect.equal [ ( "2", True ), ( "99", False ) ] (rows |> Array.toList |> List.map (\r -> ( r.key, r.known )))
         , test "moving puts items in the order of the source by default" <|
@@ -331,7 +331,7 @@ lazyInvariants =
                         Lists.availableRows s chosenKeys [] |> rowKeys |> Set.fromList
 
                     shownChosen =
-                        Lists.chosenRows s chosen [] |> Array.toList |> List.filter .known |> List.map .key |> Set.fromList
+                        Lists.chosenRows False s chosen [] |> Array.toList |> List.filter .known |> List.map .key |> Set.fromList
                 in
                 Expect.all
                     [ \_ -> Expect.equal Set.empty (Set.intersect available chosenKeys)
@@ -349,7 +349,7 @@ lazyInvariants =
                         { key = "99", id = 99, label = Nothing } :: List.foldl (apply MovedOrder s) [] ops
 
                     rows =
-                        Lists.chosenRows s withStranger []
+                        Lists.chosenRows False s withStranger []
                 in
                 Expect.all
                     [ \_ -> Expect.equal (List.length withStranger) (Array.length rows)

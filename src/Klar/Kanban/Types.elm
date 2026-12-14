@@ -14,7 +14,7 @@ import Set
 
 
 type alias ColumnData columnId card =
-    { id : columnId, title : String, cards : Remote (List card), limit : Maybe Int }
+    { id : columnId, title : String, cards : Remote (List card), limit : Maybe Int, soft : Bool }
 
 
 {-| Whether a stage can take part in a move now: `Ready` is loaded and fresh. The others
@@ -29,7 +29,7 @@ type Readiness
 
 
 type alias Stage =
-    { key : String, cards : List String, limit : Maybe Int, ready : Readiness }
+    { key : String, cards : List String, limit : Maybe Int, soft : Bool, ready : Readiness }
 
 
 type alias Snapshot =
@@ -47,7 +47,7 @@ sees (the dnd-kit announcement model: picked up, over, dropped, cancelled).
 type Note
     = Quiet
     | Picked Session
-    | Placed { target : String, at : Int, total : Int, skipped : List String, unready : List String }
+    | Placed { target : String, at : Int, total : Int, skipped : List String, unready : List String, over : Maybe Int }
     | Submitted String String Int
     | Returned String
     | Cancelled Session
@@ -109,7 +109,7 @@ type Reason
 
 
 type alias Config cardId msg =
-    { onOpen : Maybe (cardId -> msg), disabled : Bool, headingLevel : Int, onRetry : Maybe msg, onRetryColumn : Maybe (String -> Maybe msg), saves : Maybe (cardId -> Remote ()), onRetrySave : Maybe (cardId -> msg), validateMove : Maybe (cardId -> Session -> Maybe String), locale : Locale, settings : Settings }
+    { onOpen : Maybe (cardId -> msg), disabled : Bool, headingLevel : Int, onRetry : Maybe msg, onRetryColumn : Maybe (String -> Maybe msg), saves : Maybe (cardId -> Remote ()), onRetrySave : Maybe (cardId -> msg), validateMove : Maybe (cardId -> Session -> Maybe String), overLimit : Bool, locale : Locale, settings : Settings }
 
 
 {-| Where a card's save stands, read from its `Remote ()` (see `saves`).

@@ -17,7 +17,19 @@ update msg state =
             ( updated, Cmd.none )
 
         placed skipped unready next stage =
-            Placed { target = next.target, at = next.position + 1, total = sizeWithout next stage + 1, skipped = skipped, unready = unready }
+            Placed { target = next.target, at = next.position + 1, total = sizeWithout next stage + 1, skipped = skipped, unready = unready, over = overBy next stage }
+
+        overBy next stage =
+            case stage.limit of
+                Just cap ->
+                    if stage.soft && next.target /= next.source && List.length stage.cards >= cap then
+                        Just cap
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
 
         refused stage =
             if stage.ready == Ready then

@@ -8,6 +8,9 @@
 // The fill handle is dragged with a mouse and with a finger (touch emulation), and Escape
 // cancels its drag. Mod+A, Shift+Space and Mod+Space select with the focus kept, Enter
 // moves inside a range, and a range drag near the bottom of the long grid scrolls it.
+// The journal: its pinned first column stays in view while the grid scrolls sideways
+// (moving in it keeps the scroll, a focused pinned cell is on top), and a serverChoice
+// code committed with a fast Enter settles when the pretend server answers.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -475,7 +478,8 @@ test('the data grid in a real browser', { timeout: 240000 }, async t => {
     await open(b, base);
     const shift = 8;
     const selected = () => b.evaluate(`document.querySelectorAll('#price-list-grid [role=gridcell][aria-selected=true]').length`);
-    const cells = await b.evaluate(`document.querySelectorAll('#price-list-grid [role=gridcell]').length`);
+    // the body's cells: Mod+A selects them, not the footer totals
+    const cells = await b.evaluate(`document.querySelectorAll('#price-list-grid .klar-data-grid__body [role=gridcell]').length`);
     const rows = await b.evaluate(`document.querySelectorAll('#price-list-grid .klar-data-grid__body [role=row]').length`);
     const columns = await b.evaluate(`document.querySelectorAll('#price-list-grid [role=columnheader]').length`);
     await b.evaluate(`${cell('price-list-grid', 2, 2)}.scrollIntoView({ block: 'center' })`);
@@ -536,6 +540,92 @@ test('the data grid in a real browser', { timeout: 240000 }, async t => {
     assert.ok(state.scrollTop > 100, `the grid scrolled: ${JSON.stringify(state)}`);
     assert.ok(state.last > 15, `the range grew past the rows first in view: ${JSON.stringify(state)}`);
     await press(b, 'Escape');
+  });
+
+  // The journal: its first column (Line) is pinned, Account is a serverChoice column.
+  const journal = `document.getElementById('journal-grid-grid')`;
+  async function openJournal() {
+    await open(b, base);
+    await b.wait('!!document.querySelector("#journal-grid [role=gridcell]")', 'the journal');
+    await b.evaluate(`document.getElementById('journal-grid').scrollIntoView({ block: 'center' })`);
+    // narrow enough to scroll sideways, wider than the 480px below which nothing is
+    // pinned (the gallery's stage, beside the playground panel, can be narrower)
+    await b.evaluate(`document.getElementById('journal-grid').style.width = '560px'`);
+    await frames(b);
+  }
+  const box = (row, column) => b.evaluate(`(() => { const r = ${cell('journal-grid', row, column)}.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; })()`);
+
+  await t.test('q: the pinned first column stays in view while the grid scrolls sideways, and moving in it keeps the scroll', async () => {
+    await openJournal();
+    assert.ok(await b.evaluate(`${journal}.scrollWidth - ${journal}.clientWidth > 100`), 'the journal scrolls sideways');
+    assert.equal(await b.evaluate(`${cell('journal-grid', 1, 1)}.classList.contains('klar-data-grid__cell--pinned')`), true, 'Line is pinned');
+    await focusCell(b, 'journal-grid', 1, 1);
+    await b.evaluate(`${journal}.scrollLeft = ${journal}.scrollWidth`);
+    await frames(b);
+    const scrolled = await b.evaluate(`${journal}.scrollLeft`);
+    assert.ok(scrolled > 100, `scrolled to the right: ${scrolled}`);
+    const left = await b.evaluate(`${journal}.getBoundingClientRect().left`);
+    const pin = await box(1, 1);
+    assert.ok(Math.abs(pin.left - left) <= 2, `the pinned cell stays at the left edge: ${JSON.stringify({ pin, left })}`);
+
+    await press(b, 'ArrowDown');
+    await press(b, 'ArrowDown');
+    const now = await focused(b);
+    assert.deepEqual([now.row, now.column], ['4', '1'], `the focus moved down the pinned column: ${JSON.stringify(now)}`);
+    assert.ok(Math.abs(await b.evaluate(`${journal}.scrollLeft`) - scrolled) <= 1, 'moving in the pinned column keeps the sideways scroll');
+    const below = await box(3, 1);
+    assert.ok(Math.abs(below.left - left) <= 2, `the focused pinned cell is at the left edge: ${JSON.stringify(below)}`);
+
+    // ArrowRight goes to Account, which scrolls into view beside the pin, not under it
+    await press(b, 'ArrowRight');
+    const account = await box(3, 2);
+    const pinNow = await box(3, 1);
+    assert.equal((await focused(b)).column, '2');
+    assert.ok(account.left >= pinNow.right - 1, `Account is beside the pin: ${JSON.stringify({ account, pinNow })}`);
+  });
+
+  await t.test('r: a focused pinned cell is drawn above the cells around it', async () => {
+    await openJournal();
+    await focusCell(b, 'journal-grid', 2, 1);
+    await b.evaluate(`${journal}.scrollLeft = ${journal}.scrollWidth`);
+    await frames(b);
+    const state = await b.evaluate(`(() => {
+      const focusedCell = ${cell('journal-grid', 2, 1)};
+      const other = ${cell('journal-grid', 3, 1)};
+      const scrolledCell = ${cell('journal-grid', 2, 4)};
+      const r = focusedCell.getBoundingClientRect();
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return {
+        top: top && top.closest('[role=gridcell]') === focusedCell,
+        focused: Number(getComputedStyle(focusedCell).zIndex),
+        other: Number(getComputedStyle(other).zIndex),
+        scrolled: getComputedStyle(scrolledCell).zIndex,
+        within: focusedCell.matches(':focus-within')
+      };
+    })()`);
+    assert.equal(state.within, true, JSON.stringify(state));
+    assert.equal(state.top, true, `the focused pinned cell is on top at its middle: ${JSON.stringify(state)}`);
+    assert.ok(state.focused > state.other, `above the other pinned cells: ${JSON.stringify(state)}`);
+  });
+
+  await t.test('s: a serverChoice code typed and committed with a fast Enter settles when the answer comes', async () => {
+    await openJournal();
+    await b.evaluate(`${journal}.scrollLeft = 0`);
+    await focusCell(b, 'journal-grid', 1, 2);
+    await press(b, 'Enter');
+    assert.equal(await b.evaluate('document.activeElement.tagName'), 'INPUT', 'Enter opens a text box');
+    // typed and committed well inside the 300 ms pause: the grid searches the committed text
+    await b.key('a', ctrl);
+    await b.send('Input.insertText', { text: '1920' });
+    await press(b, 'Enter');
+    const after = await focused(b);
+    assert.deepEqual([after.row, after.column], ['3', '2'], `Enter moved down: ${JSON.stringify(after)}`);
+    // the pretend server answers after 400 ms
+    await b.wait(`(() => { const c = ${cell('journal-grid', 1, 2)}; return c.getAttribute('aria-invalid') !== 'true' && !document.querySelector('#journal-grid .klar-data-grid__search-note')?.textContent; })()`, 'the committed code to settle on its answer');
+    const settled = await b.evaluate(`(() => { const c = ${cell('journal-grid', 1, 2)}; return { text: c.textContent.trim(), changed: c.classList.contains('klar-data-grid__cell--changed'), invalid: c.getAttribute('aria-invalid') }; })()`);
+    assert.equal(settled.changed, true, JSON.stringify(settled));
+    assert.match(settled.text, /1920/, JSON.stringify(settled));
+    assert.doesNotMatch(await b.evaluate(status('journal-grid')), /Choose one/, 'no problem in the status line');
   });
 
   await t.test('g: no console errors', async () => {

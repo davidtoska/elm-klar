@@ -26,6 +26,8 @@ import Klar.Money as Money exposing (Money)
 import Klar.MoneyInput as MoneyInput
 import Klar.MultiSelect as MultiSelect
 import Klar.NumberInput as NumberInput
+import Klar.RecurrencePicker as RecurrencePicker
+import Klar.RecurrencePicker.Internal as PickerState
 import Klar.Rule as Rule
 import Klar.RuleBuilder as RuleBuilder
 import Klar.Select as Select
@@ -96,6 +98,50 @@ newSlot def =
 
         RQuantity _ _ ->
             SQuantity { state = Quantity.init def.key, locale = Nothing }
+
+        RRecurrence _ ->
+            SRecurrence (RecurrencePicker.init def.key placeholderStart |> PickerState.withoutStartCheck)
+
+
+
+-- THE START DATE OF A REPEAT FIELD
+-- The picker needs a start date, which only the view has (`Form.recurrencePicker`
+-- gives it, and each message carries it). The slot keeps the start its rule was
+-- last built with; the value and the problems are read from the slot alone, so
+-- `Form.set` then `Form.get` never depends on what was drawn before.
+--
+-- Two invariants hold for every slot:
+--   1. the picker does not check that the end date is after the start
+--      (`withoutStartCheck`): the form does not know where the series starts, and
+--      that check is the application's (`Spec.checkFields`). So no start, the
+--      view's or the placeholder, ever makes a problem;
+--   2. a slot made by `newSlot` or `putRaw` holds a rule that does not depend on
+--      the start (it does not repeat, or `setValue` put every day of it in), so
+--      the view may draw it with any start.
+-- The start is taken from the view only by a message that changes the rule or its
+-- problem (`Core`); a focus or a blur changes nothing.
+
+
+{-| The start of a repeat field that no change has given a start yet. Nothing
+reads it while the field does not repeat or holds a rule from `setValue`.
+-}
+placeholderStart : Date.Date
+placeholderStart =
+    Date.fromEpochDay -719162
+
+
+{-| The picker's state on the view's start.
+-}
+onStart : Date.Date -> RecurrencePicker.State -> RecurrencePicker.State
+onStart =
+    RecurrencePicker.setStart
+
+
+{-| Whether two states of the picker hold the same rule with the same problem.
+-}
+sameRule : RecurrencePicker.State -> RecurrencePicker.State -> Bool
+sameRule a b =
+    RecurrencePicker.value a == RecurrencePicker.value b && RecurrencePicker.problem a == RecurrencePicker.problem b
 
 
 {-| The slots of a list of fields, with the empty rows a group starts with.
@@ -277,6 +323,14 @@ rawOf slot =
 
         STransfer state ->
             RKeys (Transfer.values state)
+
+        SRecurrence state ->
+            -- half a rule (an empty interval, "after" with no number) is no value: it stays, with a problem (rule 7)
+            if RecurrencePicker.isValid state then
+                RRecurrence (RecurrencePicker.value state)
+
+            else
+                RUnreadable
 
 
 
@@ -495,6 +549,10 @@ putRaw raw slot =
         ( RKeys chosen, STransfer state ) ->
             STransfer (Transfer.setValues keyIds chosen state)
 
+        ( RRecurrence value, SRecurrence state ) ->
+            -- the whole rule is in the inputs, whatever the start (invariant 2)
+            SRecurrence (RecurrencePicker.setValue value state)
+
         _ ->
             slot
 
@@ -545,6 +603,9 @@ controlProblem locale slot =
 
         SPeriod state ->
             DateRangePicker.problem [ DateRangePicker.settings (Settings.withLocale locale Settings.default) ] state
+
+        SRecurrence state ->
+            Maybe.map (RecurrencePicker.problemText locale) (RecurrencePicker.problem state)
 
         SMoney state ->
             MoneyInput.problem [ MoneyInput.settings (Settings.default |> Settings.withLocale locale), MoneyInput.allowNegative ] state
@@ -719,3 +780,6 @@ isBlank raw =
 
         RQuantity amount _ ->
             amount == Nothing
+
+        RRecurrence value ->
+            value == Nothing

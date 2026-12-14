@@ -1,7 +1,7 @@
 module Klar.Select exposing
     ( State, init, Msg, update, view
     , value, setValue, setOption, clear, query, isOpen, open, close
-    , Option, option, withDescription, withMeta, withGroup, withIcon, withTone, withColor, withKeywords, disabledOption, mapOption, filter
+    , Option, option, withDescription, withMeta, withGroup, withIcon, withTone, withColor, withKeywords, disabledOption, mapOption, optionValue, optionLabel, filter
     , Attribute, options, remote, serverSearch, onRetry
     , label, labelHidden, hint, error, errorMaybe, required, optionalText
     , placeholder, searchPlaceholder, clearable, creatable, valueText, disabled, readOnly, size, visibleRows, settings
@@ -101,8 +101,9 @@ the application watches `Select.query` and fetches. The built-in texts ("Select
 
 Options are plain records, shared with `MultiSelect`, `Autocomplete` and
 `Transfer`: this is the one place to make them, so one import is enough.
+`optionValue` and `optionLabel` read an option back, whichever of them it is for.
 
-@docs Option, option, withDescription, withMeta, withGroup, withIcon, withTone, withColor, withKeywords, disabledOption, mapOption, filter
+@docs Option, option, withDescription, withMeta, withGroup, withIcon, withTone, withColor, withKeywords, disabledOption, mapOption, optionValue, optionLabel, filter
 
 
 # Attributes
@@ -284,6 +285,30 @@ type into options over a text key, or the other way round.
 mapOption : (a -> b) -> Option a -> Option b
 mapOption =
     Option.mapOption
+
+
+{-| The value an option stands for: the first argument of `option`. With it the
+list of options is the one place an application keeps its choices, with no
+list of `( key, name )` pairs on the side. It works on any `Select.Option`, so
+on the options of `MultiSelect`, `Autocomplete` and `Transfer` too.
+
+    statusOptions
+        |> List.filter (\opt -> Select.optionValue opt == Paid)
+        |> List.map Select.optionLabel
+
+-}
+optionValue : Option id -> id
+optionValue =
+    Option.value
+
+
+{-| The text people see and search: the second argument of `option`. Like
+`optionValue`, it reads any `Select.Option`, also those of `MultiSelect`,
+`Autocomplete` and `Transfer`.
+-}
+optionLabel : Option id -> String
+optionLabel =
+    Option.label
 
 
 {-| The options matching a query, best first, exactly as the select filters

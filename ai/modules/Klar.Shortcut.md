@@ -128,7 +128,10 @@ action for the keys (Ctrl+K, `/`). With [Klar.AppShell](Klar.AppShell.md), give
 With [Klar.Overlay](Klar.Overlay.md), put it in the `attributes` of `Overlay.host`,
 which can take focus already. Keep `subscription` in either setup as well:
 `subscription` catches the key presses that happen while nothing has focus, so
-that shortcuts keep working after a dialog has closed.
+that shortcuts keep working after a dialog has closed. A subscription cannot
+prevent the browser's own action, so a key pressed while nothing has focus
+reaches the browser as well (Ctrl+K there also does what the browser does with
+it, such as moving to the address bar).
 
 **When shortcuts fire**: while the user types in a text field, a text area, a
 select or any editable element, a shortcut fires only if it is marked
@@ -486,6 +489,14 @@ type Msg  -- opaque: no constructors are exposed
 A message from `listen` or `subscription`. Wrap it in one of your own
 messages and pass it to `update`.
 
+It carries the key press itself, not a decision taken in the view: `update`
+decides with the state of the model, so the second key of a sequence that comes
+before the page has been drawn again (fast typing, or a page busy drawing a large
+view) still completes the sequence. When any shortcut is a sequence, every key
+press (not a held one) outside a field, a dialog and a popup sends one (a wrong key must end a
+sequence under way);
+`update` then gives back the same state and `Nothing`.
+
 ### `init`
 
 ```elm
@@ -519,6 +530,18 @@ prevents the browser's own action for the ones that trigger a shortcut, so
 Ctrl+K does not reach the browser, also not while the keys are held down. A key
 that only starts a sequence is not prevented, and a key that an element inside
 has already handled (its default action is prevented) is left alone.
+
+Which shortcut fires is decided in `update`, with the state in the model, so a
+sequence typed before the page is drawn again (`g` and `o` between two frames:
+fast typing, or a page busy drawing a large view) still fires, and a wrong key in
+between (`g q o`) still ends it. Whether the browser's action is prevented must
+be known at once, so it is read from the `State` given here, the one of the last
+drawn view. A letter, digit or symbol that ends a sequence (the `o` of `g o`) is
+always prevented where the sequence could fire (never in a field, where it is
+text): there it has no use but the browser's quick find. Any other key that ends a sequence (Ctrl+S in `mod+k mod+s`, `space`,
+`enter`, `tab`, an arrow) is prevented only while the drawn view has the sequence
+under way: alone it keeps its browser action (Ctrl+S saves, `space` scrolls), and
+so can a second key typed before the page is drawn again.
 
     Html.div
         [ Shortcut.listen ShortcutMsg shortcuts model.shortcuts

@@ -68,11 +68,23 @@ choice :
     -> ColumnId
     -> { header : String, options : List (Select.Option value), get : row -> Maybe value, set : Maybe value -> row -> row }
     -> Column row
+computed : ColumnId -> { header : String, get : row -> String } -> Column row
 readOnly : Column row -> Column row
 readOnlyWhen : (row -> Bool) -> Column row -> Column row
 required : Column row -> Column row
 range : Float -> Float -> Column row -> Column row
 whole : Column row -> Column row
+
+-- Pinned first column
+pinned : Column row -> Column row
+
+-- Searched on the server
+serverChoice :
+    Ids.Ids value
+    -> ColumnId
+    -> { header : String, options : Remote.Remote (List (Select.Option value)), get : row -> Maybe { value : value, label : String }, set : Maybe { value : value, label : String } -> row -> row }
+    -> Column row
+query : ColumnId -> State id -> Maybe String
 
 -- Footer totals
 footerSum : Column row -> Column row
@@ -454,7 +466,8 @@ settings.
 `text`, `number`, `money` (exact, one currency), `date` and `choice` (one of a few
 [Klar.Select](Klar.Select.md) options) read and write a cell as a typed value. The rules
 `required`, `range` and `whole` make a typed text invalid, `readOnly` makes a column
-not editable and `readOnlyWhen` its cells in some rows. Every column is named by a `ColumnId`, made once with `columnId` and kept
+not editable and `readOnlyWhen` its cells in some rows; `computed` is a read-only column
+worked out from the row as it is being edited. Every column is named by a `ColumnId`, made once with `columnId` and kept
 as a value, as in [Klar.Table](Klar.Table.md): the same value names the column in
 `focusedCell`, `changes`, `problems` and `cellId`.
 
@@ -599,6 +612,27 @@ Values are compared by their key in `Ids`, which comes first, as in `Form.Spec.c
         , set = \value product -> { product | status = Maybe.withDefault product.status value }
         }
 
+### `computed`
+
+```elm
+computed : ColumnId -> { header : String, get : row -> String } -> Column row
+```
+
+A read-only column worked out from the row as the user is editing it: a line
+total from the typed quantity and price, a balance, a check that two cells agree. The
+cell shows `get` of the row with the valid typed values of the other cells written in
+(what `changes` would save), so it follows the typing, before anything is saved (while
+"12" is typed it shows the total for "1" first); a text the rules refuse counts with
+the row's own value. It is `readOnly` (`aria-readonly`, a lock on its header) and never
+in `changes`. It is a text column: format the text yourself, in the language of the
+page; it is drawn at the start of the cell and has no footer total (for a sum, give a
+`number` or `money` column `footerSum`).
+
+    Grid.computed lineTotal
+        { header = "Total"
+        , get = \line -> Maybe.map2 (*) line.quantity line.price |> Maybe.map (Format.decimal locale 2) |> Maybe.withDefault ""
+        }
+
 ### `readOnly`
 
 ```elm
@@ -652,6 +686,158 @@ whole : Column row -> Column row
 A whole number: no decimals, as `Form.Spec.whole`. It checks `number` columns and
 `money` columns (whole currency units, no minor units); `text`, `date` and `choice`
 columns ignore it.
+
+### Pinned first column
+
+A grid wider than its box scrolls sideways; `pinned` on the first column keeps it (the
+row's name) in view, with its header and footer cell, as `Klar.Table.pinned` does for a
+table. The focused cell is never hidden under it: the browser scrolls a cell the keys
+move to clear of it.
+
+### `pinned`
+
+```elm
+pinned : Column row -> Column row
+```
+
+Keeps the column in view at the start while the grid scrolls sideways: the name of
+a row (a student, a product, an account) stays beside its cells, as `Klar.Table.pinned`.
+It applies to the first column only (a later column given it scrolls with the rest),
+which keeps its cells, header and footer over the others with a line at its edge; its
+width is fixed (12rem), so name the row briefly. A cell the keys move to is scrolled
+clear of it. In a grid narrower than 480px (a phone, a side panel) it scrolls with the
+rest, or it would cover most of the grid. The grid then measures its own width (a size
+container, as `Klar.Table`): give it a width from its parent, not one that shrinks to
+its content (a flex item with no basis, an `auto` grid track), or it collapses.
+
+    -- the order of the column modifiers does not matter
+    Grid.text name { header = "Student", get = .name, set = \v s -> { s | name = v } }
+        |> Grid.readOnly
+        |> Grid.pinned
+
+### Searched on the server
+
+A `serverChoice` column is a `choice` whose options the server finds as the user types:
+the grid says what to search for (`query`), the application asks its server and gives
+the answer back (`options`), as `Autocomplete.serverSearch` does. The grid sends no request.
+
+### `serverChoice`
+
+```elm
+serverChoice :
+    Ids.Ids value
+    -> ColumnId
+    -> { header : String, options : Remote.Remote (List (Select.Option value)), get : row -> Maybe { value : value, label : String }, set : Maybe { value : value, label : String } -> row -> row }
+    -> Column row
+```
+
+A choice among options the server finds as the user types: an account among
+thousands, a customer, a product. It reads and checks a typed text as `choice` does (a
+whole label, or the start of exactly one: "1920" picks "1920 Operating bank account"),
+but against the server's answer (`options`, the same name as `choice`'s list) instead
+of a fixed list, and it keeps the label with the value, since no list holds every
+option: `get` and `set` carry both. A disabled option is not offered.
+
+While a cell of the column is edited, its text box suggests the labels of `options`,
+and `query` gives the text to search for (see `query`). Search when it changes and give
+the answer to `options`; drop an answer whose text is no longer the current `query`.
+The grid's status line says "Searching…" while `options` is `Loading` or refreshed, "No
+matches" on `Loaded []`, and on `Failed` (or old data whose refresh failed) "The search
+failed. Press Alt+Down to try again.": Alt+ArrowDown in the text box makes `query` go
+away and come back, so the application asks again.
+
+A written text keeps its meaning. When an edit is committed, or a text is pasted,
+filled or written with `setCells`, the cell is tied to the option its text named then
+(in the answer, among the options other cells were tied to, or a row's own option); an
+answer to a later search for another cell does not change it, and Undo and Redo bring
+back the text with its option. A committed text no option named stays searched (see
+`query`) and settles when its answer comes, if no other edit has taken the search
+before it (then it waits for its next edit, see `query`); a text that names nothing
+the grid knows is "Choose one of the options".
+
+    account : Grid.ColumnId
+    account =
+        Grid.columnId "account"
+
+    -- model: { grid : Grid.State String, accounts : Remote (List (Select.Option String)), searchedFor : String }
+    Grid.serverChoice accountIds
+        account
+        { header = "Account"
+        , options = model.accounts
+        , get = \line -> Maybe.map2 (\no name -> { value = no, label = name }) line.account line.accountName
+        , set =
+            \picked line ->
+                { line | account = Maybe.map .value picked, accountName = Maybe.map .label picked }
+        }
+
+    -- update
+    GridMsg inner ->
+        let
+            ( grid, cmd ) =
+                Grid.update inner model.grid
+        in
+        if Grid.query account grid /= Grid.query account model.grid then
+            case Grid.query account grid of
+                Just text ->
+                    ( { model | grid = grid, accounts = Remote.refresh model.accounts, searchedFor = text }
+                    , Cmd.batch [ Cmd.map GridMsg cmd, searchAccounts text ]
+                    )
+
+                Nothing ->
+                    ( { model | grid = grid }, Cmd.map GridMsg cmd )
+
+        else
+            ( { model | grid = grid }, Cmd.map GridMsg cmd )
+
+    AccountsFound text result ->
+        -- an answer to an older text is dropped
+        if text == model.searchedFor then
+            ( { model | accounts = Remote.settle model.accounts result }, Cmd.none )
+
+        else
+            ( model, Cmd.none )
+
+### `query`
+
+```elm
+query : ColumnId -> State id -> Maybe String
+```
+
+The text to search for in this `serverChoice` column (as `Form.query` names its
+field). While a cell of the column is being edited it is the cell's text: at once when
+the edit starts, then after a pause of 300 ms in the typing, so **write no debounce of
+your own**. A cell committed with a text no option of the answer named (Enter pressed
+before the pause, or before the answer came) stays searched: `query` keeps its text
+until the next edit starts, and the cell is read against the answer to it, so it
+settles when the answer comes. `Nothing` otherwise (Escape, and an undo or a paste
+that changes the searched text, end the search too).
+
+One cell is searched at a time. A text committed before its answer that is left at
+once for the next edit (type a code, press Enter, type in the next row before the
+server answers) is read against the known options only, and is "Choose one of the
+options" until it is edited again: the edit searches its text, and Enter settles it.
+The cell is marked, so nothing is saved wrongly.
+
+Search when it changed in `update` (compare before and after), keeping the grid's
+command:
+
+    GridMsg inner ->
+        let
+            ( grid, cmd ) =
+                Grid.update inner model.grid
+        in
+        if Grid.query account grid /= Grid.query account model.grid then
+            case Grid.query account grid of
+                Just text ->
+                    ( { model | grid = grid, accounts = Remote.refresh model.accounts, searchedFor = text }
+                    , Cmd.batch [ Cmd.map GridMsg cmd, searchAccounts text ]
+                    )
+
+                Nothing ->
+                    ( { model | grid = grid }, Cmd.map GridMsg cmd )
+
+        else
+            ( { model | grid = grid }, Cmd.map GridMsg cmd )
 
 ### Footer totals
 

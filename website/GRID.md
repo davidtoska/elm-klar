@@ -354,6 +354,92 @@ included: a disabled option named in full is refused ("This option cannot be cho
 and never falls through to another option that starts the same. The cell keeps the typed text until it is saved and
 `accept`ed (rule 7); the suggestions of the text box show the full labels.
 
+## Pinned first column
+
+`pinned` is a column modifier with `Klar.Table.pinned`'s name, but only the first column
+can be pinned (the row's name: a student, a product, an account); a later column given
+it scrolls. One pinned column covers the apps that asked (campus, harbor, ledger) and
+keeps the arithmetic out of Elm: no offsets per column, no column menu. The header,
+body and footer cells of the column carry `klar-data-grid__cell--pinned` and are
+`position: sticky; inset-inline-start: 0` at `--klar-z-sticky`, with a 1px border at the
+edge (a shape, kept in forced colours). A sticky cell is a stacking context, so the
+focused pinned cell (`:focus-within`: its text box, its problem bubble) goes to +2, over
+the pinned cells of the rows below; the header cell is +1; in a `virtual` grid the
+sticky header and footer rows go to +3, so pinned body cells, the focused one included,
+scroll under them. The problem bubble of a non-pinned invalid cell is also at +2. The
+ground is opaque (`--klar-surface`) in a one-class rule placed before the tints, so
+changed, selected and read-only cells keep theirs; the sticky rules are two classes
+deep, after `--changed` and `--invalid` (both `position: relative`). The column is 12rem
+wide (`--klar-data-grid-pin-w`, `grid-template-columns` of every row). The focus targets
+of the other cells (the cell, its clipboard box, its text box) carry that width as
+`scroll-margin-inline-start`, so the browser scrolls a cell the keys move to clear of
+the pinned column; it is not `scroll-padding` on the box, which would count a pinned
+cell (always at 0 to 12rem) as hidden and throw the sideways scroll back to 0 on a move
+up or down the pinned column. The root is a size container when pinned; under 480px (as
+`Klar.Table`) the column scrolls with the rest. Like `Klar.Table`, a pinned grid in a
+shrink-to-fit parent collapses (the `pinned` doc says so). Not done: pinning at the end,
+more than one pinned column, the edge shadow `Klar.Table` animates with a scroll
+timeline, and a browser check (`scripts/datagrid-browser.test.mjs` is outside lane C).
+
+## Choices searched on the server
+
+`serverChoice` is a `choice` whose options come from the server, in Klar's
+transport-neutral pattern (as `Autocomplete.serverSearch`): the grid says what to search
+for (`query : ColumnId -> State id -> Maybe String`, scoped by the column as
+`Form.query` is by its field), the application asks and gives the answer back as
+`options : Remote (List (Select.Option value))` (the name of `choice`'s list).
+
+The state keeps the searched cell (`searched`: row, column, text). An edit starts it at
+once with the cell's text; a pause of 300 ms in the typing moves its text (a counter
+drops old pauses, `Settle`; only a `serverChoice` text box schedules pauses, `Typed`
+carries the flag). When the edit ends, the view has worked out the cell's `Outcome`
+(the commit messages, a move inside a range and the next `Started` carry it, as moves
+carry their target): `Picked` keeps the option as a pin and ends the search; `Unpicked`
+(no option named the text yet, e.g. Enter before the pause) keeps the cell searched with
+its final text, so `query` changes and the application searches it; Escape ends it.
+`query` names the text only while the cell still holds it (an undo, a paste or a revert
+over it ends the search). One cell is searched at a time: an `Unpicked` cell left for
+the next edit before its answer came is read against the known options and is "Choose
+one of the options" until it is edited again (documented in `query`; a queue of
+searches was weighed and left out, because the answer reaches the grid through
+`options` with no message, so a queued cell has no update to pin it in).
+
+`pins` are pruned when the history is: `accept` keeps only the pins of cells that still
+hold typed text, `revertAll` drops them all. `revertRow` keeps them, since an undo can
+bring the row's text back.
+
+A text means one option per cell. `pins` holds, per row and column, the option a text
+was resolved to when it was written (a commit, a paste, a cut, a fill, `setCells`;
+writes carry their pins, worked out by the view's decoders through `pinOf`) with that
+text. `configureFor` gives each cell its own reading (`Search.at`, used through
+`verdictAt` everywhere a typed text is read): a cell whose text is its pinned text
+means the pinned option; the searched cell reads the answer and the known options;
+any other text reads the known options only (the column's pins and the rows' own),
+never an answer to another cell's search. Undo and redo restore text, and the pin
+still matches it. The known options are worked out only for a column with a typed cell
+or a search going on. Not done (M7): an index by label; a typed cell still scans the
+known options.
+
+`get` and `set` carry `{ value, label }`, since no list holds every option. The text
+box suggests the answer only (`datalist`); the status line says "Searching…" (`Loading`,
+refreshing), "No matches" (`Loaded []`) and "The search failed. Press Alt+Down in the
+cell to try again." (`Failed`, an old answer whose refresh failed). Alt+ArrowDown in the
+text box (`Retried`) clears the search and sets it again on the next update, so `query`
+goes away and comes back with the same text and the application asks again. While the
+answer is on its way the text being edited is not marked invalid. Disabled options are
+dropped from the answer. Not done: a popup list of suggestions of the grid's own (the
+native `datalist` filters by itself and cannot show a loading state).
+
+## Computed columns
+
+`computed : ColumnId -> { header : String, get : row -> String } -> Column row` is a
+read-only text column drawn from the row with the valid typed values of its other cells
+written in (`draftOf`, the same row `changes` would save), so a line total follows the
+quantity as it is typed (each keystroke writes the typed text). The view works the draft
+out only when the grid has such a column; the clipboard copies the drawn text. It is a
+text column (start-aligned, no footer total). It is never in `changes`, and `setCells`,
+a paste and a fill skip it as any read-only column.
+
 ## Read-only columns
 
 The header of a read-only column has a lock on the line of its last word (no hidden
@@ -426,7 +512,8 @@ rule 8 (one way, `label`/`ariaLabel`, `onChange`).
   fill and a double click on the fill handle, Mod+A / Shift+Space / Mod+Space keeping
   the focus, Enter moving inside a range, and drag-to-select scrolling at the edges,
   server problems (`rejected`), values the application writes (`setCells`), footer
-  totals (`footerSum`, `footerAverage`, `footerCount`), per-row read-only (`readOnlyWhen`) and choices by
-  the start of their name.
-- Later: a date picker, pinned columns, auto-scroll for the fill handle, text series ("Item 1",
+  totals (`footerSum`, `footerAverage`, `footerCount`), per-row read-only (`readOnlyWhen`), choices by
+  the start of their name, a pinned first column (`pinned`), choices searched on the
+  server (`serverChoice`, `query`) and computed columns (`computed`).
+- Later: a date picker, more pinned columns, auto-scroll for the fill handle, text series ("Item 1",
   "Item 2"; month names) and trend fill for values that do not step evenly.

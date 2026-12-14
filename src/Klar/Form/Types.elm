@@ -22,6 +22,8 @@ import Klar.Money exposing (Currency, Money)
 import Klar.MoneyInput as MoneyInput
 import Klar.MultiSelect as MultiSelect
 import Klar.NumberInput as NumberInput
+import Klar.Recurrence as Recurrence
+import Klar.RecurrencePicker as RecurrencePicker
 import Klar.Rule as Rule
 import Klar.RuleBuilder as RuleBuilder
 import Klar.Select as Select
@@ -139,6 +141,7 @@ type Raw
     | RMoney (Maybe Money)
     | RMasked (Maybe String)
     | RQuantity (Maybe Float) (Maybe String)
+    | RRecurrence (Maybe Recurrence.Rule)
 
 
 type Slot
@@ -163,6 +166,8 @@ type Slot
     | STree (TreeSelect.State TreeSelect.Single String)
     | STrees (TreeSelect.State TreeSelect.Multiple String)
     | STransfer (Transfer.State String)
+      -- the start date in it is the one the rule was last built with (see `Slots.placeholderStart`)
+    | SRecurrence RecurrencePicker.State
 
 
 {-| A quantity and the language its text was last typed in. `Nothing`: the text

@@ -171,6 +171,13 @@ css =
   outline-offset: -2px;
 }
 
+/* The ground of a pinned cell (DataGrid.pinned): the cells scrolled under it must not
+   show through. One class and before the tints (changed, selected, read-only, the
+   header's ground), so they still win; the sticky rules are at the end. */
+.klar-data-grid__cell--pinned {
+  background: var(--klar-surface);
+}
+
 /* The clipboard box: a text box over the focused cell that holds the focus, so the
    browser's own copy, cut and paste reach the grid (DataGrid.viewProxy). It is not seen
    and takes no clicks; the cell around it shows the focus. Its font is at least 16px,
@@ -375,7 +382,8 @@ css =
 .klar-data-grid__cell--invalid:focus-within .klar-data-grid__problem {
   inset-block-start: 100%;
   inset-inline-start: 0;
-  z-index: var(--klar-z-sticky);
+  /* over the pinned cells of the rows below (DataGrid.pinned) */
+  z-index: calc(var(--klar-z-sticky) + 2);
   width: auto;
   height: auto;
   clip-path: none;
@@ -521,6 +529,82 @@ css =
 
 .klar-data-grid__spacer {
   pointer-events: none;
+}
+
+/* The search of a serverChoice cell being edited ("Searching…", "No matches"), before
+   what the status line says otherwise */
+.klar-data-grid__search-note {
+  margin-inline-end: var(--klar-space-2);
+}
+
+/* A pinned first column (DataGrid.pinned), as Klar.Table's pinned columns: its header,
+   cells and footer cell stay at the start while the grid scrolls sideways, over the
+   other cells, with a line at its edge (a shape, also in forced colours). Its width is
+   fixed, and the focus targets of the other cells (the cell, its clipboard box, its text
+   box) keep that much room at their start (scroll margin), so the browser's scrolling
+   to a focused cell stops clear of the column; the pinned cells have no such margin,
+   so a move up or down the pinned column keeps the sideways scroll. The focus ring,
+   drawn inside the cell, is never under it. The root is a size container: in a narrow
+   grid (under 480px, as Klar.Table: a phone, a side panel) the column scrolls with the
+   rest, or it would cover most of the grid. */
+.klar-data-grid--pinned {
+  container: klar-data-grid / inline-size;
+}
+
+.klar-data-grid__table--pinned {
+  --klar-data-grid-pin-w: 12rem;
+}
+
+.klar-data-grid__table--pinned .klar-data-grid__row {
+  grid-template-columns: var(--klar-data-grid-pin-w);
+}
+
+.klar-data-grid__table--pinned :is(.klar-data-grid__cell, .klar-data-grid__total):not(.klar-data-grid__cell--pinned),
+.klar-data-grid__table--pinned .klar-data-grid__cell:not(.klar-data-grid__cell--pinned) :is(.klar-data-grid__clipboard, .klar-data-grid__input) {
+  scroll-margin-inline-start: var(--klar-data-grid-pin-w);
+}
+
+.klar-data-grid__table--pinned .klar-data-grid__cell--pinned {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: var(--klar-z-sticky);
+  border-inline-end: 1px solid var(--klar-border);
+}
+
+/* a sticky cell is a stacking context: the focused one (its problem bubble, its text
+   box) goes over the pinned cells of the rows below */
+.klar-data-grid__table--pinned .klar-data-grid__cell--pinned:focus-within {
+  z-index: calc(var(--klar-z-sticky) + 2);
+}
+
+/* the header's over the body's, should a header be scrolled over them */
+.klar-data-grid__table--pinned .klar-data-grid__header.klar-data-grid__cell--pinned {
+  z-index: calc(var(--klar-z-sticky) + 1);
+  background: var(--klar-surface-subtle);
+}
+
+/* in a virtual grid the sticky header and footer rows stay over the pinned body cells
+   scrolled under them, the focused one included */
+.klar-data-grid__table--virtual.klar-data-grid__table--pinned .klar-data-grid__head .klar-data-grid__row,
+.klar-data-grid__table--virtual.klar-data-grid__table--pinned .klar-data-grid__row--foot {
+  z-index: calc(var(--klar-z-sticky) + 3);
+}
+
+.klar-data-grid__table--pinned .klar-data-grid__total.klar-data-grid__cell--pinned {
+  background: var(--klar-surface-subtle);
+}
+
+@container klar-data-grid (max-width: 480px) {
+  .klar-data-grid__table--pinned :is(.klar-data-grid__cell, .klar-data-grid__total):not(.klar-data-grid__cell--pinned),
+  .klar-data-grid__table--pinned .klar-data-grid__cell:not(.klar-data-grid__cell--pinned) :is(.klar-data-grid__clipboard, .klar-data-grid__input) {
+    scroll-margin-inline-start: 0px;
+  }
+
+  .klar-data-grid__table--pinned .klar-data-grid__cell--pinned {
+    position: relative;
+    inset-inline-start: auto;
+    z-index: auto;
+  }
 }
 
 @media (forced-colors: active) {

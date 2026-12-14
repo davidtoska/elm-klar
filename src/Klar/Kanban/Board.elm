@@ -97,11 +97,12 @@ sizeWithout session stage =
           )
 
 
-{-| Room for the card: its own stage, or one under its limit. Readiness aside.
+{-| Room for the card: its own stage, one under its limit, or any stage when the board lets
+limits be exceeded (`soft`). Readiness aside.
 -}
 fits : Session -> Stage -> Bool
 fits session stage =
-    stage.key == session.source || (stage.limit |> Maybe.map (\maximum -> List.length stage.cards < maximum) |> Maybe.withDefault True)
+    stage.key == session.source || stage.soft || (stage.limit |> Maybe.map (\maximum -> List.length stage.cards < maximum) |> Maybe.withDefault True)
 
 
 {-| A stage the card may be proposed into now: loaded, fresh and with room.
@@ -247,7 +248,7 @@ snapshot cardIds columnIds toId columns =
 
 stageOf : Ids cardId -> Ids columnId -> (card -> cardId) -> ColumnData columnId card -> Stage
 stageOf cardIds columnIds toId data =
-    { key = Ids.toKey columnIds data.id, cards = List.map (toId >> Ids.toKey cardIds) (cardList data), limit = data.limit, ready = readiness data.cards }
+    { key = Ids.toKey columnIds data.id, cards = List.map (toId >> Ids.toKey cardIds) (cardList data), limit = data.limit, soft = data.soft, ready = readiness data.cards }
 
 
 valid : Snapshot -> Bool

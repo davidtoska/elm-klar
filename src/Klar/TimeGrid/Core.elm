@@ -53,6 +53,7 @@ module Klar.TimeGrid.Core exposing
     , holdsAtEdge
     , init
     , liveText
+    , menuId
     , monthLabel
     , moreKey
     , moreListId
@@ -98,11 +99,14 @@ Invariants:
 -}
 
 import Browser.Dom as Dom
+import Klar.Color exposing (Color)
+import Klar.ContextMenu as ContextMenu
 import Klar.Date as Date exposing (Date)
 import Klar.Format as Format
 import Klar.Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Menu as Menu
 import Klar.Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme exposing (Tone)
@@ -147,6 +151,9 @@ type State
   - `day`: the day of a month that holds the Tab stop of the days.
   - `serial`, `finished`: the last finished gesture (see `finish`).
   - `note`: what the live region says about the last step.
+  - `menu`: the actions menu of an event (`TimeGrid.menu`), a `Klar.ContextMenu`
+    whose target is the event's key; opened under the event, focus goes back to it.
+    `menuOpening`: the key of a menu asked for whose `openFor` has not answered yet.
 
 -}
 type alias Model =
@@ -168,6 +175,8 @@ type alias Model =
     , serial : Int
     , finished : Maybe Finished
     , note : Note
+    , menu : ContextMenu.State String
+    , menuOpening : Maybe String
     }
 
 
@@ -194,6 +203,8 @@ init domId =
         , serial = 0
         , finished = Nothing
         , note = Quiet
+        , menu = ContextMenu.init (menuId domId)
+        , menuOpening = Nothing
         }
 
 
@@ -337,6 +348,8 @@ type Msg
     | DragMsg DragMsg
     | LayoutMsg LayoutMsg
     | MonthMsg MonthMsg
+    | MenuOpen String
+    | MenuMsg (ContextMenu.Msg String)
 
 
 {-| The days of a month (`Klar.TimeGrid.MonthView`). Targets are computed in the view.
@@ -456,6 +469,30 @@ update msg (State model) =
 
                 MonthMsg m ->
                     updateMonth m model
+
+                MenuOpen key ->
+                    -- the context menu key, Shift+F10 or a right click on an event:
+                    -- its menu opens under it, and focus goes back to it on close.
+                    -- Never while an event is held: its keys are the grab's
+                    -- nor during a pointer drag. The keys also send a `contextmenu` event
+                    -- in some browsers: a second open of the same menu, on its way or
+                    -- open already, is dropped
+                    if model.grab /= Nothing || model.drag /= Idle || model.menuOpening == Just key || ContextMenu.target model.menu == Just key then
+                        ( model, Cmd.none )
+
+                    else
+                        let
+                            ( menu, menuCmd ) =
+                                ContextMenu.openFor (eventDomId model.id key) key model.menu
+                        in
+                        ( { model | menu = menu, menuOpening = Just key, event = Just key, surface = Events }, Cmd.map MenuMsg menuCmd )
+
+                MenuMsg m ->
+                    let
+                        ( menu, menuCmd ) =
+                            ContextMenu.update m model.menu
+                    in
+                    ( { model | menu = menu, menuOpening = Nothing }, Cmd.map MenuMsg menuCmd )
     in
     ( State next, cmd )
 
@@ -784,11 +821,21 @@ updateGrab msg model =
         GrabTo place ->
             case model.grab of
                 Just g ->
-                    -- the held event is drawn where it would go: keep it in view, as
-                    -- a week of resources scrolls sideways
-                    ( { model | grab = Just { g | to = place }, note = NoteMoved }
-                    , Task.attempt (\_ -> NoOp) (scrollClear model.id (eventDomId model.id g.key))
-                    )
+                    if Span.isMonth model.span then
+                        -- a bar held in a month that goes to another week is a new
+                        -- element (the weeks are groups of their own): focus it again,
+                        -- and the blur of the old one is not the person leaving
+                        ( { model | grab = Just { g | to = place, settling = True }, note = NoteMoved }
+                        , Dom.focus (eventDomId model.id g.key)
+                            |> Task.attempt (\result -> GrabMsg (GrabSettled (result == Ok ())))
+                        )
+
+                    else
+                        -- the held event is drawn where it would go: keep it in view, as
+                        -- a week of resources scrolls sideways
+                        ( { model | grab = Just { g | to = place }, note = NoteMoved }
+                        , Task.attempt (\_ -> NoOp) (scrollClear model.id (eventDomId model.id g.key))
+                        )
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -869,7 +916,16 @@ updateGrab msg model =
                             )
 
                         Nothing ->
-                            leaveGrab model
+                            if Span.isMonth model.span then
+                                -- a bar held in a month and moved to another week is a
+                                -- new element there; put back in its own week it is a new
+                                -- element again, so the focus follows it
+                                ( Tuple.first (leaveGrab model)
+                                , focusClear model.id [ eventDomId model.id g.key, model.id ]
+                                )
+
+                            else
+                                leaveGrab model
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -1332,6 +1388,7 @@ type alias Extra =
     , detail : Maybe String
     , tone : Maybe Tone
     , category : Maybe Int
+    , color : Maybe Color
     , tentative : Bool
     , cancelled : Bool
     , declined : Bool
@@ -1349,6 +1406,7 @@ defaultExtra =
     , detail = Nothing
     , tone = Nothing
     , category = Nothing
+    , color = Nothing
     , tentative = False
     , cancelled = False
     , declined = False
@@ -1382,6 +1440,7 @@ type alias Config id msg =
     , maxHeight : Maybe Int
     , onOpen : Maybe (id -> msg)
     , onRetry : Maybe msg
+    , menu : Maybe (id -> List (Menu.Item msg))
     , readOnly : Bool
     , ariaLabel : String
     , settings : Settings
@@ -1401,6 +1460,7 @@ defaultConfig =
     , maxHeight = Nothing
     , onOpen = Nothing
     , onRetry = Nothing
+    , menu = Nothing
     , readOnly = False
     , ariaLabel = ""
     , settings = Settings.default
@@ -1913,7 +1973,13 @@ noteText locale settings model =
                         ++ g.title
                         ++ ", "
                         ++ when (grabTarget zone g)
-                        ++ (if g.allDay then
+                        ++ (if Span.isMonth model.span then
+                                Locale.pick locale
+                                    { en = ". Arrow keys move it by a day or a week, Shift+Left and Shift+Right change its last day, Enter drops it, Escape cancels."
+                                    , nb = ". Piltastene flytter den en dag eller en uke, Shift+pil venstre og Shift+pil høyre endrer siste dag, Enter slipper den, Escape avbryter."
+                                    }
+
+                            else if g.allDay then
                                 Locale.pick locale
                                     { en = ". Left and Right move it a day, Enter drops it, Escape cancels."
                                     , nb = ". Pil venstre og høyre flytter den en dag, Enter slipper den, Escape avbryter."
@@ -2301,6 +2367,14 @@ allDayToggleId id =
 moreListId : String -> String
 moreListId id =
     id ++ "-more-list"
+
+
+{-| The actions menu of the events (`TimeGrid.menu`); the ids of its parts start with it.
+Outside the events' `id-event-...` ids, so no event key can give one of them.
+-}
+menuId : String -> String
+menuId id =
+    id ++ "-actions"
 
 
 

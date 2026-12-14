@@ -149,8 +149,8 @@ availableRows source chosenKeys words =
 word of the filter. An id that the source does not have is a row too: its option
 is made up from the remembered label (or an empty one), `known` is `False`.
 -}
-chosenRows : Source id -> List (Chosen id) -> List String -> Array (PaneRow id)
-chosenRows source chosen words =
+chosenRows : Bool -> Source id -> List (Chosen id) -> List String -> Array (PaneRow id)
+chosenRows labelled source chosen words =
     chosen
         |> List.filterMap
             (\c ->
@@ -171,7 +171,7 @@ chosenRows source chosen words =
                             Just
                                 { key = c.key
                                 , option = unknownOption c.id text
-                                , known = False
+                                , known = labelled && c.label /= Nothing
                                 , labelNorm = Search.normalize text
                                 }
 

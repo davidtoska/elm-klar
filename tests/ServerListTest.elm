@@ -236,9 +236,18 @@ pendingTests =
             \_ ->
                 let
                     step =
-                        ServerList.setViews views (ServerList.fromQueryString "size=25" bare).state
+                        ServerList.setViews views (ServerList.fromQueryString "search=fjord&size=25" bare).state
                 in
-                Expect.equal ( Maybe.map .name (ServerList.activeView step.state), ServerList.rule step.state ) ( Nothing, Rule.emptyGroup )
+                Expect.equal
+                    ( Maybe.map .name (ServerList.activeView step.state), ServerList.rule step.state, (ServerList.query step.state).search )
+                    ( Nothing, Rule.emptyGroup, "fjord" )
+        , test "an address that says what a new list shows (its own, read back) leaves the default view to apply" <|
+            \_ ->
+                let
+                    step =
+                        ServerList.setViews views (ServerList.fromQueryString (ServerList.toQueryString bare) bare).state
+                in
+                Expect.equal ( Maybe.map .name (ServerList.activeView step.state), ServerList.rule step.state ) ( Just "Open", open )
         , test "a view named after the views came that is not there asks for nothing once the list runs" <|
             \_ ->
                 Expect.equal (ServerList.applyView "Gone" loaded).requests []

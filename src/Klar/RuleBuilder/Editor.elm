@@ -64,6 +64,7 @@ import Klar.MultiSelect as MultiSelect
 import Klar.Rule as Rule exposing (Condition, Field, FieldKind, Operands(..), Operator(..), Rule(..))
 import Klar.Rule.Vocabulary as Vocabulary exposing (FieldKind(..))
 import Klar.RuleBuilder.Support as Support exposing (Info, findCondition, replaceCondition, stub)
+import Klar.RuleBuilder.Texts as RuleTexts
 import Klar.Select as Select
 import Klar.Settings as AppSettings
 import Klar.TextInput as TextInput
@@ -513,6 +514,11 @@ type Layout
     | Stacked
 
 
+{-| `number` is the condition's place among its siblings (1-based), added to
+the accessible names of the controls ("Field, condition 2") so that each
+name is unique within its group; `Nothing` (the filter bar's single draft)
+leaves the bare names ("Field").
+-}
 type alias Settings row msg =
     { toMsg : Msg -> msg
     , fields : List (Field row)
@@ -522,7 +528,21 @@ type alias Settings row msg =
     , layout : Layout
     , appSettings : AppSettings.Settings
     , onEnter : Maybe msg
+    , number : Maybe Int
     }
+
+
+{-| The accessible name of a control: the role, with the condition's number
+when there is one.
+-}
+named : Settings row msg -> String -> String
+named settings name =
+    case settings.number of
+        Just n ->
+            name ++ ", " ++ (RuleTexts.texts settings.locale).ruleN n
+
+        Nothing ->
+            name
 
 
 prefixOf : Controls -> String
@@ -602,7 +622,7 @@ viewField settings condition =
     in
     Html.div [ Internal.cls [ "klar-rule-editor__field" ] ]
         [ Select.view (\inner -> settings.toMsg (FieldMsg condition.id kinds inner))
-            [ Select.label t.field
+            [ Select.label (named settings t.field)
             , Select.labelHidden
             , Select.options options
             , Select.placeholder t.chooseField
@@ -630,7 +650,7 @@ viewOperator settings condition =
         [ case Rule.fieldById settings.fields condition.field of
             Nothing ->
                 Select.view (\_ -> settings.toMsg Ignored)
-                    [ Select.label t.operator
+                    [ Select.label (named settings t.operator)
                     , Select.labelHidden
                     , Select.placeholder "–"
                     , Select.disabled True
@@ -659,7 +679,7 @@ viewOperator settings condition =
                         operatorState settings.controls condition.id condition.operator
                 in
                 Select.view (\inner -> settings.toMsg (OperatorMsg condition.id kind inner))
-                    [ Select.label t.operator
+                    [ Select.label (named settings t.operator)
                     , Select.labelHidden
                     , Select.options
                         (stray
@@ -717,14 +737,14 @@ viewValues settings condition =
 
                 Single input ->
                     Html.div [ Internal.cls [ "klar-rule-editor__values" ] ]
-                        [ viewInput settings condition 0 t.value input ]
+                        [ viewInput settings condition 0 (named settings t.value) input ]
 
                 Range input ->
                     Html.div [ Internal.cls [ "klar-rule-editor__values", "klar-rule-editor__values--range" ] ]
-                        [ viewInput settings condition 0 t.from input
+                        [ viewInput settings condition 0 (named settings t.from) input
                         , Html.div [ Internal.cls [ "klar-rule-editor__range-end" ] ]
                             [ Html.span [ Internal.cls [ "klar-rule-editor__and" ], Attr.attribute "aria-hidden" "true" ] [ Html.text t.and ]
-                            , viewInput settings condition 1 t.to input
+                            , viewInput settings condition 1 (named settings t.to) input
                             ]
                         ]
 
@@ -873,7 +893,7 @@ viewMany settings condition choices =
     in
     Html.div [ Internal.cls [ "klar-rule-editor__value", "klar-rule-editor__value--many" ] ]
         [ MultiSelect.view (\inner -> settings.toMsg (ManyMsg condition.id inner))
-            [ MultiSelect.label t.values
+            [ MultiSelect.label (named settings t.values)
             , MultiSelect.labelHidden
             , MultiSelect.options (List.map (\choice -> Select.option choice.value choice.label) choices ++ stray)
             , MultiSelect.placeholder t.chooseValues

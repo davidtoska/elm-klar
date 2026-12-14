@@ -40,6 +40,8 @@ type alias Data id =
     , chosen : List (Chosen id)
     , chosenKeys : Set String
     , queries : Both String
+    , searched : String
+    , wait : Int
     , marks : Both (Set String)
     , cursors : Both (Maybe String)
     , anchors : Both (Maybe String)
@@ -55,6 +57,7 @@ type alias Data id =
 type alias Cache id =
     { options : List (Option id)
     , order : Lists.Order
+    , serverSearch : Bool
     , source : Source id
     , rows : Both (Array (PaneRow id))
     , positions : Both (Dict String Int)
@@ -70,6 +73,7 @@ type alias Env id =
     , visibleRows : Int
     , titles : Both String
     , locale : Locale
+    , serverSearch : Bool
     }
 
 
@@ -85,6 +89,7 @@ type Action id
     | Key Side (Env id) Move
     | Typed Side (Env id) String
     | ClearTyped Int
+    | Settle Int
     | FocusList Side
     | FocusFilter Side
     | Rearrange Lists.Placement (Env id)
@@ -123,6 +128,7 @@ type alias Config id msg =
     , visibleRows : Int
     , locale : Locale
     , onRetry : Maybe msg
+    , serverSearch : Bool
     }
 
 

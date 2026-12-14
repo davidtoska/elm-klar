@@ -91,6 +91,30 @@ moving focus out of the editor closes it too.
 with the draft the user is working on. The built-in text follows the language of `settings`, which
 is English by default; field labels and choices come from the application.
 
+**Ids and names** (for browser tests; `id` is the string given to `init`):
+
+    id                         the bar
+    id-add                     the "Add filter" button
+    id-chip-<node>             the main button of a chip, a condition or a group
+                               (<node> is its Rule.idOf)
+    id-chip-<node>-remove      the chip's remove button
+    id-quick-<n>               the n-th preset pill, from 0
+    id-clear                   the "Clear all" button
+    id-undo                    the "Undo" button
+    id-popup                   the editor (role dialog, named "Add filter" or "Edit filter")
+    id-draft-n<node>-field     the field picker (role combobox)
+    id-draft-n<node>-op        the operator picker (role combobox)
+    id-draft-n<node>-v0        the value control; -v1 is the second value of "between"
+
+In the editor, `<node>` is the edited chip's condition id, or the next free id
+(`Rule.nextId`) for a new filter, so a test does better to find the controls
+by role and accessible name inside the dialog: "Field", "Operator", "Value"
+("From" and "To" for "between", "Values" for "is any of"); in Norwegian Bokmål
+"Felt", "Betingelse", "Verdi" ("Fra", "Til", "Verdier"). Only one editor is
+open at a time, so the names carry no number (unlike `Klar.RuleBuilder`); with
+several filter bars on a page, find the dialog first, by its name or by
+`id-popup`, and the control inside it.
+
 
 # View
 
@@ -1225,6 +1249,7 @@ viewPopup ctx editing =
             , layout = Editor.Stacked
             , appSettings = config.settings
             , onEnter = Just applyMsg
+            , number = Nothing
             }
 
         isNew =

@@ -88,7 +88,7 @@ viewPane toMsg config t env data interactive side =
             pick side data.queries
 
         filtering =
-            not (List.isEmpty (Lists.filterWords query))
+            not (List.isEmpty (Lists.filterWords query)) && not (side == Available && env.serverSearch)
 
         source =
             data.cache |> Maybe.map .source |> Maybe.withDefault Lists.emptySource

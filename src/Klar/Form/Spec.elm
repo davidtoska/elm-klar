@@ -1,6 +1,6 @@
 module Klar.Form.Spec exposing
     ( Builder, define, with, step, check, checkFields, shownWhen, requiredWhen, build
-    , Spec, text, number, choice, choices, toggle, date, time, dateTime, dateRange, money, masked, quantity, tags, files, conditions, rows
+    , Spec, text, number, choice, choices, toggle, date, time, dateTime, dateRange, recurrence, money, masked, quantity, tags, files, conditions, rows
     , required, atLeast, atMost, one, rule, rules, range, whole, minDate, maxDate, minMoney, maxMoney, hint, serverKey, withMessage
     , label
     )
@@ -146,6 +146,7 @@ that makes it required.
 | `time` | `timePicker` | `Maybe TimePicker.Time` | `Maybe TimePicker.Time` | `TimePicker.Time` |
 | `dateTime` | `dateTimePicker` | `Maybe DateTimePicker.DateTime` | `Maybe DateTimePicker.DateTime` | `DateTimePicker.DateTime` |
 | `dateRange` | `dateRangePicker` | `Maybe ( Date, Date )` | `Maybe ( Date, Date )` | `( Date, Date )` |
+| `recurrence` | `recurrencePicker` | `Maybe Recurrence.Rule` | `Maybe Recurrence.Rule` | `Recurrence.Rule` (it must repeat) |
 | `money currency` | `moneyInput` | `Maybe Money` | `Maybe Money` | `Money` |
 | `masked mask` | `maskedInput` | `Maybe String` | `Maybe String` | `String` |
 | `quantity ids` | `quantityInput` | `Maybe { amount : Float, unit : id }` | the same | `{ amount : Float, unit : id }` |
@@ -238,7 +239,7 @@ label; it is the label of the control, the line in the summary and the base of
 the DOM id. Strictly it is the field's name: its key always, and its label when the
 field has no `label` (see "A form in two languages").
 
-@docs Spec, text, number, choice, choices, toggle, date, time, dateTime, dateRange, money, masked, quantity, tags, files, conditions, rows
+@docs Spec, text, number, choice, choices, toggle, date, time, dateTime, dateRange, recurrence, money, masked, quantity, tags, files, conditions, rows
 
 
 # Rules
@@ -261,6 +262,7 @@ import Klar.Ids exposing (Ids)
 import Klar.Locale exposing (Locale)
 import Klar.MaskedInput as MaskedInput
 import Klar.Money exposing (Currency, Money)
+import Klar.Recurrence as Recurrence
 import Klar.Rule as Rule
 import Klar.TimePicker as TimePicker
 import Klar.Validate as Validate
@@ -595,6 +597,50 @@ fixed. The earliest and latest day are attributes of the picker.
 dateRange : String -> Spec (Maybe ( Date, Date )) (Maybe ( Date, Date ))
 dateRange =
     Core.dateRange
+
+
+{-| A repeat rule ("every second week on Monday, ten times"), drawn by
+`Form.recurrencePicker`. The value is a [`Recurrence.Rule`](Klar-Recurrence#Rule),
+the same value `RecurrencePicker.value` gives; `Nothing` is "Does not repeat".
+With `required` the user must choose a rule that repeats, and the value is the
+`Rule`. A rule that is half filled in (the interval or the number of times
+empty, "on a date" with no date) is a problem, in the picker's own words, until
+it is fixed; meanwhile `Form.get` gives `Nothing`, as for "Does not repeat", and
+the problem says why. For the backend, write the rule as an iCalendar RRULE with
+`Recurrence.toRRule` and read it back with `Recurrence.fromRRule`.
+
+    Spec.recurrence "Repeat"
+
+    Spec.recurrence "Delivery schedule" |> Spec.required
+
+**An end before the start.** A rule has no start date, and the start of the
+series is the application's (another field, or a date outside the form), so the
+form does not check that the rule ends after it starts. Check it with
+`checkFields` against the field the start comes from; the problem shows on the
+repeat field:
+
+    Spec.define "order" Fields Values
+        |> Spec.with (Spec.date "First delivery" |> Spec.required)
+        |> Spec.with (Spec.recurrence "Repeat")
+        |> Spec.checkFields
+            (\locale f state ->
+                case ( Form.get f.firstDelivery state, Form.get f.repeat state |> Maybe.andThen Recurrence.endsOn ) of
+                    ( Just first, Just end ) ->
+                        if Date.compare end first == LT then
+                            [ Form.problem f.repeat (Locale.pick locale { nb = "Gjentakelsen slutter før første levering", en = "The repetition ends before the first delivery" }) ]
+
+                        else
+                            []
+
+                    _ ->
+                        []
+            )
+        |> Spec.build
+
+-}
+recurrence : String -> Spec (Maybe Recurrence.Rule) (Maybe Recurrence.Rule)
+recurrence =
+    Core.recurrence
 
 
 {-| An amount of money in one currency, drawn by `Form.moneyInput`. The value is
