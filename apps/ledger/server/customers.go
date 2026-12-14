@@ -18,12 +18,12 @@ type Customer struct {
 	VatNo       string `json:"vatNo"`
 	PaymentDays int    `json:"paymentDays"`
 	Active      bool   `json:"active"`
-	Revision    int    `json:"revision"`
+	Revision    int    `json:"version"`
 	Outstanding int64  `json:"outstanding"` // base currency
 	Invoices    int    `json:"invoices"`
 }
 
-const customerColumns = `c.id,c.number,c.name,c.email,c.country,c.currency,c.vat_no,c.payment_days,c.active,c.revision,
+const customerColumns = `c.id,c.number,c.name,c.email,c.country,c.currency,c.vat_no,c.payment_days,c.active,c.version,
  COALESCE((SELECT SUM((i.gross-i.paid_amount)*i.rate_ppm/1000000) FROM invoices i WHERE i.customer_id=c.id AND i.kind='invoice' AND i.status='issued'),0),
  (SELECT COUNT(*) FROM invoices i WHERE i.customer_id=c.id)`
 
@@ -83,7 +83,7 @@ type customerInput struct {
 	VatNo       string `json:"vatNo"`
 	PaymentDays int    `json:"paymentDays"`
 	Active      *bool  `json:"active"`
-	Revision    int    `json:"revision"`
+	Revision    int    `json:"version"`
 }
 
 var (
@@ -131,7 +131,7 @@ func createCustomer(c *Ctx) (any, error) {
 		return nil, err
 	}
 	res, err := c.db.Exec(`INSERT INTO customers(number,name,email,country,currency,vat_no,payment_days,created_at) VALUES(?,?,?,?,?,?,?,?)`,
-		number, in.Name, in.Email, in.Country, in.Currency, in.VatNo, in.PaymentDays, now())
+		number, in.Name, in.Email, in.Country, in.Currency, in.VatNo, in.PaymentDays, c.stamp())
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +168,7 @@ func updateCustomer(c *Ctx) (any, error) {
 	if in.Active != nil {
 		active = *in.Active
 	}
-	if _, err := c.db.Exec(`UPDATE customers SET name=?,email=?,country=?,currency=?,vat_no=?,payment_days=?,active=?,revision=revision+1 WHERE id=?`,
+	if _, err := c.db.Exec(`UPDATE customers SET name=?,email=?,country=?,currency=?,vat_no=?,payment_days=?,active=?,version=version+1 WHERE id=?`,
 		in.Name, in.Email, in.Country, in.Currency, in.VatNo, in.PaymentDays, boolInt(active), id); err != nil {
 		return nil, err
 	}

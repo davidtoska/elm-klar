@@ -18,7 +18,7 @@ func monthStart(t time.Time) time.Time {
 func parseDay(s string) time.Time {
 	t, err := time.Parse("2006-01-02", s)
 	if err != nil {
-		return time.Now().UTC()
+		return time.Unix(0, 0).UTC()
 	}
 	return t
 }

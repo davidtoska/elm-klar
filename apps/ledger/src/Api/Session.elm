@@ -1,6 +1,7 @@
 module Api.Session exposing (Session, User, sessionDecoder, userDecoder)
 
-{-| Who is signed in and what they may do (`GET /api/me`, until S4 moves it to `/api/session`).
+{-| Who is signed in and what they may do (`GET /api/session`). `demo` is true when the server
+runs with `--demo`.
 -}
 
 import Json.Decode as Decode exposing (Decoder)
@@ -11,7 +12,7 @@ type alias User =
 
 
 type alias Session =
-    { user : User, permissions : List String }
+    { user : User, permissions : List String, demo : Bool }
 
 
 userDecoder : Decoder User
@@ -25,6 +26,7 @@ userDecoder =
 
 sessionDecoder : Decoder Session
 sessionDecoder =
-    Decode.map2 Session
+    Decode.map3 Session
         (Decode.field "user" userDecoder)
         (Decode.field "permissions" (Decode.list Decode.string))
+        (Decode.oneOf [ Decode.field "demo" Decode.bool, Decode.succeed False ])

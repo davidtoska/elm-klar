@@ -10,13 +10,19 @@ import (
 // demoUser is a seeded sign-in. The passwords are demo values documented in the README.
 type demoUser struct {
 	Email, Name, Role, Password string
+	Inactive                    bool
 }
 
 var demoUsers = []demoUser{
-	{"anna.accountant@ledger.example", "Anna Berg", "accountant", "ledger-accountant-1"},
-	{"ola.accountant@ledger.example", "Ola Nilsen", "accountant", "ledger-accountant-2"},
-	{"kari.controller@ledger.example", "Kari Hansen", "controller", "ledger-controller-1"},
-	{"vera.viewer@ledger.example", "Vera Lund", "viewer", "ledger-viewer-1"},
+	{"anna.accountant@ledger.example", "Anna Berg", "accountant", "ledger-accountant-1", false},
+	{"ola.accountant@ledger.example", "Ola Nilsen", "accountant", "ledger-accountant-2", false},
+	{"kari.controller@ledger.example", "Kari Hansen", "controller", "ledger-controller-1", false},
+	{"jonas.controller@ledger.example", "Jonas Lie", "controller", "ledger-controller-2", false},
+	{"ingrid.admin@ledger.example", "Ingrid Solheim", "admin", "ledger-admin-1", false},
+	{"henrik.admin@ledger.example", "Henrik Aas", "admin", "ledger-admin-2", false},
+	{"sara.sales@ledger.example", "Sara Dahl", "sales", "ledger-sales-1", false},
+	{"vera.auditor@ledger.example", "Vera Lund", "auditor", "ledger-auditor-1", false},
+	{"rolf.former@ledger.example", "Rolf Moen", "accountant", "ledger-accountant-3", true},
 }
 
 type seedAccount struct {
@@ -127,8 +133,7 @@ func seedAll(db DB, today time.Time, scale int) error {
 
 	// Users.
 	for _, u := range demoUsers {
-		salt := newSalt()
-		_, err := db.Exec(`INSERT INTO users(email,name,role,salt,hash) VALUES(?,?,?,?,?)`, u.Email, u.Name, u.Role, salt, hashPassword(u.Password, salt))
+		_, err := db.Exec(`INSERT INTO users(email,name,role,password,active,created_at) VALUES(?,?,?,?,?,?)`, u.Email, u.Name, u.Role, hashPassword(u.Password), boolInt(!u.Inactive), now())
 		if err != nil {
 			return err
 		}
@@ -311,7 +316,7 @@ VALUES('invoice',?,?,?,?,?,'draft',?,?,?,?,?,?)`, c.id, day(sp.date), day(due), 
 			if err := saveLines(db, id, lines); err != nil {
 				return err
 			}
-			if err := writeAudit(db, &User{ID: actor, Name: nameOf(actor, anna, ola)}, "invoice.draft", "invoice", id, "seed"); err != nil {
+			if err := writeAudit(db, &User{ID: actor, Name: nameOf(actor, anna, ola)}, today, "invoice.draft", "invoice", id, "seed"); err != nil {
 				return err
 			}
 			continue
@@ -341,7 +346,7 @@ VALUES(?,'invoice',?,?,?,?,?,'issued',?,?,?,?,?,?)`, number, c.id, day(sp.date),
 		if _, err := db.Exec(`UPDATE invoices SET entry_id=? WHERE id=?`, entryID, id); err != nil {
 			return err
 		}
-		if err := writeAudit(db, &User{ID: actor, Name: nameOf(actor, anna, ola)}, "invoice.issue", "invoice", id, number); err != nil {
+		if err := writeAudit(db, &User{ID: actor, Name: nameOf(actor, anna, ola)}, today, "invoice.issue", "invoice", id, number); err != nil {
 			return err
 		}
 
@@ -478,7 +483,7 @@ VALUES(?,'credit_note',?,?,?,?,?,'issued',?,?,?,?,?,?,?,?)`, cn, c.id, day(cnDat
 	if _, err := db.Exec(`UPDATE periods SET status='closing',requested_by=?,requested_at=?,note='All bank lines matched.' WHERE label=?`, anna, now(), closing); err != nil {
 		return err
 	}
-	return writeAudit(db, nil, "seed", "system", 0, "Demo data created")
+	return writeAudit(db, nil, today, "seed", "system", 0, "Demo data created")
 }
 
 func nameOf(id, anna, ola int64) string {

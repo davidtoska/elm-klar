@@ -43,7 +43,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	server := &http.Server{Handler: newServer(store, *public), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+	server := &http.Server{Handler: newServer(store, *public, *demo), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	fmt.Printf("Ledger ready at http://%s\n", listener.Addr())
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

@@ -17,12 +17,12 @@ type Account struct {
 	ParentName string `json:"parentName"`
 	Postable   bool   `json:"postable"`
 	Active     bool   `json:"active"`
-	Revision   int    `json:"revision"`
+	Revision   int    `json:"version"`
 	Balance    int64  `json:"balance"` // base currency, debit minus credit
 	Children   int    `json:"children"`
 }
 
-const accountColumns = `a.id,a.code,a.name,a.kind,a.parent_id,COALESCE(p.name,''),a.postable,a.active,a.revision,
+const accountColumns = `a.id,a.code,a.name,a.kind,a.parent_id,COALESCE(p.name,''),a.postable,a.active,a.version,
   COALESCE((SELECT SUM(l.base_debit-l.base_credit) FROM journal_lines l WHERE l.account_id=a.id),0),
   (SELECT COUNT(*) FROM accounts k WHERE k.parent_id=a.id)`
 
@@ -40,7 +40,7 @@ func scanAccount(rows interface{ Scan(...any) error }) (*Account, error) {
 
 func listAccounts(c *Ctx) (any, error) {
 	l := &listSpec{
-		columns:     `a.id,a.code,a.name,a.kind,a.parent_id,COALESCE(p.name,''),a.postable,a.active,a.revision,0,0`,
+		columns:     `a.id,a.code,a.name,a.kind,a.parent_id,COALESCE(p.name,''),a.postable,a.active,a.version,0,0`,
 		from:        accountFrom,
 		sorts:       map[string]string{"code": "a.code", "name": "a.name COLLATE NOCASE", "kind": "a.kind"},
 		defaultSort: "code", defaultDir: "asc",
@@ -105,7 +105,7 @@ type accountInput struct {
 	ParentID *int64 `json:"parentId"`
 	Postable *bool  `json:"postable"`
 	Active   *bool  `json:"active"`
-	Revision int    `json:"revision"`
+	Revision int    `json:"version"`
 }
 
 var codePattern = regexp.MustCompile(`^[0-9]{4,6}$`)
@@ -181,7 +181,7 @@ func createAccount(c *Ctx) (any, error) {
 	}
 	postable := in.Postable == nil || *in.Postable
 	res, err := c.db.Exec(`INSERT INTO accounts(code,name,kind,parent_id,postable,active,created_at) VALUES(?,?,?,?,?,1,?)`,
-		in.Code, in.Name, in.Kind, in.ParentID, boolInt(postable), now())
+		in.Code, in.Name, in.Kind, in.ParentID, boolInt(postable), c.stamp())
 	if err != nil {
 		return nil, err
 	}
@@ -238,7 +238,7 @@ func updateAccount(c *Ctx) (any, error) {
 	if e := v.err(); e != nil {
 		return nil, e
 	}
-	if _, err := c.db.Exec(`UPDATE accounts SET code=?,name=?,kind=?,parent_id=?,postable=?,active=?,revision=revision+1 WHERE id=?`,
+	if _, err := c.db.Exec(`UPDATE accounts SET code=?,name=?,kind=?,parent_id=?,postable=?,active=?,version=version+1 WHERE id=?`,
 		in.Code, in.Name, in.Kind, in.ParentID, boolInt(postable), boolInt(active), id); err != nil {
 		return nil, err
 	}

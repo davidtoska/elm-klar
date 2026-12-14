@@ -249,7 +249,7 @@ view settings permissions model =
             ]
         , case entry of
             Just e ->
-                if Ui.roleOf permissions "approve" && e.status == "posted" && e.reversesId == Nothing && e.source == "manual" then
+                if Ui.roleOf permissions "journal.reverse" && e.status == "posted" && e.reversesId == Nothing && e.source == "manual" then
                     viewReverse settings model
 
                 else

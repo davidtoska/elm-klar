@@ -261,7 +261,7 @@ encode revision values =
         , ( "parentId", Maybe.map Encode.int values.parent |> Maybe.withDefault Encode.null )
         , ( "postable", Encode.bool values.postable )
         , ( "active", Encode.bool values.active )
-        , ( "revision", Encode.int revision )
+        , ( "version", Encode.int revision )
         ]
 
 
@@ -502,7 +502,7 @@ viewDetail settings permissions model =
                 |> Maybe.withDefault (t settings PageAccount)
 
         canPost =
-            Ui.roleOf permissions "post"
+            Ui.roleOf permissions "account.manage"
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader settings

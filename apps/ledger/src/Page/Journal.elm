@@ -110,7 +110,7 @@ view context model =
     ListKit.frame context
         { title = Copy.journal locale
         , intro = Lists.journalIntro locale
-        , actions = ListKit.newButton context Route.JournalNew (Copy.newEntry locale)
+        , actions = ListKit.newButton context "journal.post" Route.JournalNew (Copy.newEntry locale)
         }
         (ServerList.viewTable ListMsg
             [ Table.ariaLabel (Lists.journalLabel locale)

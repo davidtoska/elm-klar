@@ -287,14 +287,14 @@ actions settings permissions me p =
     in
     case p.status of
         "open" ->
-            if Ui.roleOf permissions "post" then
+            if Ui.roleOf permissions "period.requestClose" then
                 button DoRequest (Reports.requestClose (Settings.locale settings)) Button.secondary
 
             else
                 Html.text ""
 
         "closing" ->
-            if Ui.roleOf permissions "approve" then
+            if Ui.roleOf permissions "period.approve" then
                 Layout.row [ Layout.gap 2, Layout.wrap ]
                     [ if p.requestedBy == me then
                         Text.caption (Reports.ownRequestHint (Settings.locale settings))

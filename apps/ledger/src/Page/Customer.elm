@@ -206,7 +206,7 @@ encode revision values =
         , ( "vatNo", Encode.string (Maybe.withDefault "" values.vatNo) )
         , ( "paymentDays", Encode.int (round values.paymentDays) )
         , ( "active", Encode.bool values.active )
-        , ( "revision", Encode.int revision )
+        , ( "version", Encode.int revision )
         ]
 
 
@@ -451,7 +451,7 @@ viewDetail settings permissions model =
             , subtitle = ""
             , back = Just ( Route.href Route.Customers, t settings PageCustomers )
             , actions =
-                case ( model.id, Ui.roleOf permissions "post" ) of
+                case ( model.id, Ui.roleOf permissions "customer.manage" ) of
                     ( Just id, True ) ->
                         [ Button.view
                             [ Button.secondary

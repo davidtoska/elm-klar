@@ -31,10 +31,11 @@ log; (6) read the dashboard, VAT and aged receivables as a viewer who cannot cha
 
 ## 2. Roles and permissions
 
-Today three roles (accountant, controller, viewer) and four permissions (`read`, `post`,
-`approve`, `audit`) in a Go map. The plan (section 2) replaces them in S4 with five roles
-(admin, controller, accountant, sales, auditor), 30 named permissions and nine demo users;
-until then the client hides what the session's permissions do not allow and the server decides.
+Five roles (admin, controller, accountant, sales, auditor) and 30 named permissions in one Go map
+(`server/permissions.go`), as in plan section 2 (built in S4, 14 Dec 2026). A route names the
+permission it needs in the route table (`server/routes.go`); the client hides what the session's
+permissions do not allow and the server decides (403 `forbidden`). Nine demo users, one of them
+deactivated (README). `viewer` became `auditor` in migration 3.
 A route the role may not open shows the No access page and names the permission.
 
 ## 3. Domain model (built)
@@ -43,7 +44,7 @@ A route the role may not open shows the No access page and names the permission.
 (`open`, `closing`, `closed`), `journal_entries` and `journal_lines` (entry currency and
 rate in ppm, base-currency amounts on the lines), `customers`, `invoices` and `invoice_lines`
 (kind, status, VAT per line in basis points), `payments`, `bank_transactions`. The end-state
-tables, migrations and invariants are in plan section 3; `revision` becomes `version` in S4.
+tables, migrations and invariants are in plan section 3; `revision` became `version` in S4 (migration 3).
 
 ## 4. Screens
 
@@ -53,7 +54,7 @@ their own transport types until the slice that replaces them.
 
 | Route | Screen | State |
 |---|---|---|
-| `/sign-in` (any address while signed out) | Sign in | built (demo users per role; S4: nine users) |
+| `/sign-in` (any address while signed out) | Sign in | built (the nine demo users, a button each) |
 | `/` | Dashboard | partial: run B4 tiles and charts; S18 replaces it (the plan redirects `/` to `/journal` until S18, but the page exists) |
 | `/accounts` | Chart of accounts | built (list, query in the address); S9 adds the tree |
 | `/accounts/:id`, `/accounts/new`, `/accounts/:id/edit` | Account detail and form | partial: `Copy.Legacy`; S9 |
@@ -94,5 +95,7 @@ import the types from `Api.<Area>`.
 JSON under `/api`. Lists return `{items, total, page, pageSize}` and accept `page`, `pageSize`
 (max 200), `sort`, `dir`, `q` and per-list filters. Errors return `{code, message, fields}`;
 validation errors are 422 with a message per field name (`lines.1.debit` for a line field).
-Sessions, `/api/me`, the route table and idempotency are as in the code (`server/http.go`); S4
-and S5 bring them in line with COMMON 1.5-1.12.
+Sessions (`GET/POST/DELETE /api/session`, token stored as SHA-256, 12 hours, throttle of five wrong
+passwords a minute), `GET /api/health`, `GET /api/demo-users` and `POST /api/demo-session` (the last
+two only with `--demo`), the route table and the four wrappers are as COMMON 1.5-1.7 (S4).
+Idempotency is as in `server/wrappers.go`; S5 brings the lists and messages in line with 1.8-1.13.

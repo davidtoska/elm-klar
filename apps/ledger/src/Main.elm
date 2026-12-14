@@ -11,6 +11,7 @@ import Browser.Navigation as Nav
 import Context exposing (Context)
 import Copy
 import Copy.Shell as Shell
+import Demo
 import Flags
 import Html exposing (Html)
 import Json.Decode as Decode
@@ -88,6 +89,7 @@ type alias Model =
     , query : String
     , signIn : Page.SignIn.Model
     , userMenu : Menu.State
+    , demoUsers : List Demo.User
     , accounts : Page.Accounts.Model
     , journal : Page.Journal.Model
     , customers : Page.Customers.Model
@@ -100,6 +102,9 @@ type Msg
     = ShellMsg AppShell.Msg
     | UserMenuMsg Menu.Msg
     | GotSession (Result Api.Failure Api.Session.Session)
+    | GotDemoUsers (Result Api.Failure (List Demo.User))
+    | SwitchDemoUser String
+    | GotSwitched (Result Api.Failure Api.Session.Session)
     | SignInMsg Page.SignIn.Msg
     | SignOutClicked
     | GotSignOut (Result Api.Failure ())
@@ -150,6 +155,7 @@ init raw url key =
       , query = Route.queryOf url
       , signIn = Page.SignIn.init
       , userMenu = Menu.init "user-menu"
+      , demoUsers = []
       , accounts = Page.Accounts.init
       , journal = Page.Journal.init
       , customers = Page.Customers.init
@@ -159,7 +165,7 @@ init raw url key =
     , Cmd.batch
         [ Api.request
             { method = "GET"
-            , path = "/api/me"
+            , path = "/api/session"
             , key = ""
             , body = Nothing
             , decoder = Api.Session.sessionDecoder
@@ -232,19 +238,47 @@ update msg model =
             ( { model | settings = model.settings |> Settings.withZone zone |> Settings.withNow now }, Cmd.none )
 
         ( GotSession (Ok session), _ ) ->
-            enter { model | auth = SignedIn session }
+            signedIn session model
+
+        ( GotDemoUsers result, _ ) ->
+            ( { model | demoUsers = Result.withDefault [] result }, Cmd.none )
+
+        ( SwitchDemoUser email, _ ) ->
+            ( model, Demo.switch email GotSwitched )
+
+        ( GotSwitched (Ok session), _ ) ->
+            -- Reset as a sign-in does; the address stays when the new role may open it.
+            let
+                ( next, cmd ) =
+                    signedIn session (signedOut model)
+
+                home =
+                    if List.member "ledger.read" session.permissions then
+                        Route.Dashboard
+
+                    else
+                        Route.Customers
+            in
+            if Navigation.mayOpen session.permissions model.route then
+                ( next, cmd )
+
+            else
+                ( next, Cmd.batch [ cmd, Nav.pushUrl model.navKey (Route.href home) ] )
+
+        ( GotSwitched (Err _), _ ) ->
+            ( model, Cmd.none )
 
         ( GotSession (Err _), _ ) ->
             ( { model | auth = SignedOut }, Cmd.none )
 
         ( SignInMsg inner, _ ) ->
             let
-                ( form, cmd, session ) =
+                ( form, cmd, started ) =
                     Page.SignIn.update model.seed inner model.signIn
             in
-            case session of
-                Just signedIn ->
-                    enter { model | auth = SignedIn signedIn, signIn = form }
+            case started of
+                Just opened ->
+                    signedIn opened { model | signIn = form }
 
                 Nothing ->
                     ( { model | signIn = form }, Cmd.map SignInMsg cmd )
@@ -346,6 +380,18 @@ apply effect ( model, cmd ) =
             ( model, Cmd.batch [ cmd, Nav.replaceUrl model.navKey url ] )
 
 
+{-| A session has started (the page loaded with a cookie, a sign-in, or a demo switch): open the page
+and, in a demo, fetch the demo users for the user menu.
+-}
+signedIn : Api.Session.Session -> Model -> ( Model, Cmd Msg )
+signedIn session model =
+    let
+        ( next, cmd ) =
+            enter { model | auth = SignedIn session }
+    in
+    ( next, Cmd.batch [ cmd, Demo.fetchIf session.demo GotDemoUsers ] )
+
+
 {-| Back to the sign-in screen with nothing of the old session kept. The address stays, so the
 person comes back to the page they were on.
 -}
@@ -362,10 +408,24 @@ signedOut model =
     }
 
 
-{-| Start what the current page needs, when the user is signed in.
+{-| Start what the current page needs, when the user is signed in and may open it.
 -}
 enter : Model -> ( Model, Cmd Msg )
 enter model =
+    case model.auth of
+        SignedIn session ->
+            if Navigation.mayOpen session.permissions model.route then
+                start model
+
+            else
+                ( { model | page = NoPage, shell = AppShell.setPage (Navigation.entries model.settings session.permissions) (Route.section model.route) model.shell }, Cmd.none )
+
+        _ ->
+            ( model, Cmd.none )
+
+
+start : Model -> ( Model, Cmd Msg )
+start model =
     case model.auth of
         SignedIn session ->
             let
@@ -417,11 +477,7 @@ enter model =
                     Page.Dashboard.init |> openWith DashboardPage DashboardMsg open
 
                 Route.Audit ->
-                    if List.member "audit" session.permissions then
-                        Page.Audit.init |> openWith AuditPage AuditMsg open
-
-                    else
-                        ( shelled, Cmd.none )
+                    Page.Audit.init |> openWith AuditPage AuditMsg open
 
                 Route.Accounts ->
                     Page.Accounts.enter model.query model.accounts |> listed (\next -> { shelled | accounts = next }) AccountsMsg
@@ -512,7 +568,7 @@ viewShell model session =
                 [ Menu.kebab (Copy.settings locale)
                 , Menu.alignEnd
                 , Menu.settings model.settings
-                , Menu.items [ Menu.item (Shell.signOut locale) SignOutClicked |> Menu.withIcon Icon.logOut ]
+                , Menu.items (Demo.menuItem locale SwitchDemoUser session.user.email model.demoUsers ++ [ Menu.item (Shell.signOut locale) SignOutClicked |> Menu.withIcon Icon.logOut ])
                 ]
                 model.userMenu
             )
@@ -539,7 +595,27 @@ viewPage model session =
         context : Context
         context =
             Context.fromSession model.settings model.seed session
+    in
+    case Navigation.requires model.route |> Maybe.andThen (\permission -> ifMissing permission session.permissions) of
+        Just needed ->
+            Page.NoAccess.view context needed
 
+        Nothing ->
+            viewOpen model session context
+
+
+ifMissing : String -> List String -> Maybe String
+ifMissing permission held =
+    if List.member permission held then
+        Nothing
+
+    else
+        Just permission
+
+
+viewOpen : Model -> Api.Session.Session -> Context -> Html Msg
+viewOpen model session context =
+    let
         allowed =
             session.permissions
     in
@@ -564,9 +640,6 @@ viewPage model session =
 
         ( Route.Audit, AuditPage page ) ->
             Html.map AuditMsg (Page.Audit.view model.settings page)
-
-        ( Route.Audit, _ ) ->
-            Page.NoAccess.view context "audit"
 
         ( _, AccountPage page ) ->
             Html.map AccountMsg (Page.Account.view model.settings allowed page)

@@ -24,6 +24,7 @@ module Copy.Shell exposing
     , signOut
     , signedInAs
     , signingIn
+    , switchDemoUser
     )
 
 {-| The texts of the frame: sign-in, the user menu, settings and the two status pages.
@@ -40,6 +41,11 @@ signIn locale =
 signingIn : Locale -> String
 signingIn locale =
     Locale.pick locale { nb = "Logger inn", en = "Signing in" }
+
+
+switchDemoUser : Locale -> String
+switchDemoUser locale =
+    Locale.pick locale { nb = "Bytt demobruker", en = "Switch demo user" }
 
 
 signOut : Locale -> String

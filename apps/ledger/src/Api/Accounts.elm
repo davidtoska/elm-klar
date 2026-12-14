@@ -34,6 +34,6 @@ accountDecoder =
         |> req "parentName" Decode.string
         |> req "postable" Decode.bool
         |> req "active" Decode.bool
-        |> req "revision" Decode.int
+        |> req "version" Decode.int
         |> andMap (nokMoney "balance")
         |> req "children" Decode.int

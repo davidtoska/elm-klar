@@ -134,6 +134,28 @@ CREATE INDEX audit_log_entity ON audit_log(entity, entity_id);
 CREATE INDEX invoices_number ON invoices(number);
 CREATE INDEX audit_log_user ON audit_log(user_id);
 `},
+	{3, "roles, users, hashed sessions, version", `
+ALTER TABLE users ADD COLUMN role2 TEXT NOT NULL DEFAULT 'auditor';
+UPDATE users SET role2 = CASE role WHEN 'viewer' THEN 'auditor' ELSE role END;
+ALTER TABLE users DROP COLUMN role;
+ALTER TABLE users RENAME COLUMN role2 TO role;
+ALTER TABLE users ADD COLUMN password TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE users ADD COLUMN created_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN last_login_at TEXT;
+UPDATE users SET password = 'pbkdf2$100000$' || lower(hex(salt)) || '$' || lower(hex(hash)),
+  created_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now');
+ALTER TABLE users DROP COLUMN salt;
+ALTER TABLE users DROP COLUMN hash;
+DROP TABLE sessions;
+CREATE TABLE sessions(
+  token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL, expires_at TEXT NOT NULL);
+CREATE INDEX sessions_user ON sessions(user_id);
+ALTER TABLE accounts RENAME COLUMN revision TO version;
+ALTER TABLE customers RENAME COLUMN revision TO version;
+ALTER TABLE invoices RENAME COLUMN revision TO version;
+`},
 }
 
 func (s *Store) migrate() error {

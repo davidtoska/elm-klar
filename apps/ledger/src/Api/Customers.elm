@@ -36,6 +36,6 @@ customerDecoder =
         |> req "vatNo" Decode.string
         |> req "paymentDays" Decode.int
         |> req "active" Decode.bool
-        |> req "revision" Decode.int
+        |> req "version" Decode.int
         |> andMap (nokMoney "outstanding")
         |> req "invoices" Decode.int

@@ -2,15 +2,13 @@ package main
 
 import (
 	"bytes"
-	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -64,23 +62,6 @@ type User struct {
 	Role  string `json:"role"`
 }
 
-// permissions maps a permission to the roles that hold it.
-var permissions = map[string][]string{
-	"read":    {"accountant", "controller", "viewer"},
-	"post":    {"accountant", "controller"},
-	"approve": {"controller"},
-	"audit":   {"controller"},
-}
-
-func (u *User) can(permission string) bool {
-	for _, r := range permissions[permission] {
-		if r == u.Role {
-			return true
-		}
-	}
-	return false
-}
-
 // Ctx is what a handler sees. db is the pool for reads and the open transaction for writes.
 type Ctx struct {
 	w      http.ResponseWriter
@@ -89,7 +70,14 @@ type Ctx struct {
 	user   *User
 	status int
 	today  string
+	srv    *Server
 }
+
+// now is the server clock (COMMON 1.2): a handler never calls time.Now().
+func (c *Ctx) now() time.Time { return c.srv.now() }
+
+// stamp is now as stored text (UTC RFC 3339).
+func (c *Ctx) stamp() string { return c.srv.now().UTC().Format(time.RFC3339) }
 
 func (c *Ctx) str(name string) string { return strings.TrimSpace(c.r.URL.Query().Get(name)) }
 
@@ -115,93 +103,59 @@ func (c *Ctx) decode(into any) error {
 
 // audit writes one row to the audit log in the same transaction as the change.
 func (c *Ctx) audit(action, entity string, id int64, detail string) error {
-	return writeAudit(c.db, c.user, action, entity, id, detail)
+	return writeAudit(c.db, c.user, c.now(), action, entity, id, detail)
 }
 
-func writeAudit(db DB, u *User, action, entity string, id int64, detail string) error {
+func writeAudit(db DB, u *User, at time.Time, action, entity string, id int64, detail string) error {
 	var uid any
 	name := "system"
 	if u != nil {
 		uid, name = u.ID, u.Name
 	}
 	_, err := db.Exec(`INSERT INTO audit_log(at,user_id,user_name,action,entity,entity_id,detail) VALUES(?,?,?,?,?,?,?)`,
-		time.Now().UTC().Format(time.RFC3339Nano), uid, name, action, entity, id, detail)
+		at.UTC().Format(time.RFC3339Nano), uid, name, action, entity, id, detail)
 	return err
 }
 
 type handler func(c *Ctx) (any, error)
 
-// Server wires the routes.
+// Server wires the routes. now is the one clock (main.go sets it from --clock, tests set it).
 type Server struct {
-	store  *Store
-	public string
-	mux    *http.ServeMux
-	today  func() time.Time
+	store    *Store
+	public   string
+	mux      *http.ServeMux
+	now      func() time.Time
+	demo     bool
+	failures *throttle
 }
 
-func newServer(store *Store, public string) *Server {
-	s := &Server{store: store, public: public, mux: http.NewServeMux(), today: func() time.Time { return time.Now().UTC() }}
+// newServer builds the server; demo registers the two demo-only routes (COMMON 1.5).
+func newServer(store *Store, public string, demo bool) *Server {
+	s := &Server{store: store, public: public, mux: http.NewServeMux(), demo: demo, failures: &throttle{}}
+	s.now = func() time.Time { return time.Now().UTC() }
 	s.routes()
 	return s
 }
 
+// ServeHTTP sets the headers of COMMON 1.16 on every answer and refuses a change that
+// comes from another origin.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Referrer-Policy", "same-origin")
+	h := w.Header()
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "same-origin")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Cross-Origin-Opener-Policy", "same-origin")
+	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		if origin := r.Header.Get("Origin"); origin != "" {
+			if u, err := url.Parse(origin); err != nil || u.Host != r.Host {
+				writeProblem(w, fail(403, "forbidden", "The request comes from another origin."))
+				return
+			}
+		}
+	}
 	s.mux.ServeHTTP(w, r)
-}
-
-func (s *Server) routes() {
-	m := s.mux
-	m.HandleFunc("POST /api/session", s.login)
-	m.HandleFunc("DELETE /api/session", s.write("read", logout))
-	m.HandleFunc("GET /api/me", s.read("read", me))
-	m.HandleFunc("GET /api/meta", s.read("read", meta))
-
-	m.HandleFunc("GET /api/accounts", s.read("read", listAccounts))
-	m.HandleFunc("GET /api/accounts/tree", s.read("read", accountTree))
-	m.HandleFunc("POST /api/accounts", s.write("post", createAccount))
-	m.HandleFunc("GET /api/accounts/{id}", s.read("read", getAccount))
-	m.HandleFunc("PUT /api/accounts/{id}", s.write("post", updateAccount))
-
-	m.HandleFunc("GET /api/journal", s.read("read", listJournal))
-	m.HandleFunc("POST /api/journal", s.write("post", createJournal))
-	m.HandleFunc("GET /api/journal/{id}", s.read("read", getJournal))
-	m.HandleFunc("POST /api/journal/{id}/reverse", s.write("approve", reverseJournal))
-
-	m.HandleFunc("GET /api/customers", s.read("read", listCustomers))
-	m.HandleFunc("POST /api/customers", s.write("post", createCustomer))
-	m.HandleFunc("GET /api/customers/{id}", s.read("read", getCustomer))
-	m.HandleFunc("PUT /api/customers/{id}", s.write("post", updateCustomer))
-
-	m.HandleFunc("GET /api/invoices", s.read("read", listInvoices))
-	m.HandleFunc("POST /api/invoices", s.write("post", createInvoice))
-	m.HandleFunc("GET /api/invoices/{id}", s.read("read", getInvoice))
-	m.HandleFunc("PUT /api/invoices/{id}", s.write("post", updateInvoice))
-	m.HandleFunc("DELETE /api/invoices/{id}", s.write("post", deleteInvoice))
-	m.HandleFunc("POST /api/invoices/{id}/issue", s.write("post", issueInvoice))
-	m.HandleFunc("POST /api/invoices/{id}/credit-note", s.write("post", creditInvoice))
-	m.HandleFunc("POST /api/invoices/{id}/payments", s.write("post", payInvoice))
-
-	m.HandleFunc("GET /api/bank", s.read("read", listBank))
-	m.HandleFunc("POST /api/bank/{id}/reconcile", s.write("post", reconcileBank))
-
-	m.HandleFunc("GET /api/periods", s.read("read", listPeriods))
-	m.HandleFunc("POST /api/periods/{id}/request-close", s.write("post", requestClose))
-	m.HandleFunc("POST /api/periods/{id}/approve-close", s.write("approve", approveClose))
-	m.HandleFunc("POST /api/periods/{id}/reject-close", s.write("approve", rejectClose))
-
-	m.HandleFunc("GET /api/reports/dashboard", s.read("read", dashboard))
-	m.HandleFunc("GET /api/reports/vat", s.read("read", vatReport))
-	m.HandleFunc("GET /api/reports/aged-receivables", s.read("read", agedReceivables))
-	m.HandleFunc("GET /api/reports/trial-balance", s.read("read", trialBalance))
-	m.HandleFunc("GET /api/audit", s.read("audit", listAudit))
-	m.HandleFunc("GET /api/search", s.read("read", search))
-
-	m.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		writeProblem(w, fail(404, "notFound", "No such API route."))
-	})
-	m.HandleFunc("/", s.static)
 }
 
 // static serves the compiled client and falls back to index.html for client routes.
@@ -238,141 +192,6 @@ func writeProblem(w http.ResponseWriter, err error) {
 	writeJSON(w, p.Status, p)
 }
 
-func (s *Server) authenticate(r *http.Request) (*User, error) {
-	token := ""
-	if c, err := r.Cookie(sessionCookie); err == nil {
-		token = c.Value
-	}
-	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
-		token = strings.TrimPrefix(h, "Bearer ")
-	}
-	if token == "" {
-		return nil, fail(401, "unauthenticated", "Sign in to continue.")
-	}
-	var u User
-	var expires string
-	err := s.store.db.QueryRow(`SELECT u.id,u.email,u.name,u.role,s.expires FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND u.active=1`, token).
-		Scan(&u.ID, &u.Email, &u.Name, &u.Role, &expires)
-	if err == sql.ErrNoRows {
-		return nil, fail(401, "unauthenticated", "Your session has ended. Sign in again.")
-	}
-	if err != nil {
-		return nil, err
-	}
-	if t, e := time.Parse(time.RFC3339, expires); e != nil || t.Before(time.Now()) {
-		return nil, fail(401, "unauthenticated", "Your session has ended. Sign in again.")
-	}
-	return &u, nil
-}
-
-// read wraps a GET handler: it needs a session with the permission, and uses the pool.
-func (s *Server) read(permission string, h handler) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		u, err := s.authenticate(r)
-		if err == nil && !u.can(permission) {
-			err = fail(403, "forbidden", "Your role may not do this.")
-		}
-		if err != nil {
-			writeProblem(w, err)
-			return
-		}
-		c := &Ctx{w: w, r: r, db: s.store.db, user: u, status: 200, today: s.today().Format("2006-01-02")}
-		out, err := h(c)
-		if err != nil {
-			writeProblem(w, err)
-			return
-		}
-		writeJSON(w, c.status, out)
-	}
-}
-
-// write wraps a POST, PUT or DELETE handler. It requires JSON and an Idempotency-Key,
-// runs the handler in one transaction, and stores the response under the key in that
-// same transaction: a retry with the same key and body gets the stored response and
-// writes nothing. Failed requests store nothing.
-func (s *Server) write(permission string, h handler) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		u, err := s.authenticate(r)
-		if err == nil && !u.can(permission) {
-			err = fail(403, "forbidden", "Your role may not do this.")
-		}
-		if err == nil {
-			err = requireWriteHeaders(r)
-		}
-		if err != nil {
-			writeProblem(w, err)
-			return
-		}
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-		if err != nil {
-			writeProblem(w, fail(400, "badRequest", "The request body is too large or unreadable."))
-			return
-		}
-		r.Body = io.NopCloser(bytes.NewReader(body))
-		key := r.Header.Get(idempotencyHeader)
-		sum := sha256.Sum256(body)
-		scope := strconv.FormatInt(u.ID, 10) + " " + r.Method + " " + r.URL.Path + " " + hex.EncodeToString(sum[:])
-
-		tx, err := s.store.db.Begin()
-		if err != nil {
-			writeProblem(w, err)
-			return
-		}
-		defer func() { _ = tx.Rollback() }()
-		replayed, err := findReplay(tx, key, scope)
-		if err != nil {
-			writeProblem(w, err)
-			return
-		}
-		if replayed != nil {
-			w.Header().Set("Idempotent-Replay", "true")
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			w.Header().Set("Cache-Control", "no-store")
-			w.WriteHeader(replayed.status)
-			_, _ = w.Write(replayed.body)
-			return
-		}
-		c := &Ctx{w: w, r: r, db: tx, user: u, status: 200, today: s.today().Format("2006-01-02")}
-		out, err := h(c)
-		if err != nil {
-			writeProblem(w, err)
-			return
-		}
-		raw, err := json.Marshal(out)
-		if err != nil {
-			writeProblem(w, err)
-			return
-		}
-		raw = append(raw, '\n')
-		if _, err := tx.Exec(`INSERT INTO idempotency(key,scope,status,body,at) VALUES(?,?,?,?,?)`, key, scope, c.status, string(raw), now()); err != nil {
-			writeProblem(w, err)
-			return
-		}
-		if err := tx.Commit(); err != nil {
-			writeProblem(w, err)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(c.status)
-		_, _ = w.Write(raw)
-	}
-}
-
-func requireWriteHeaders(r *http.Request) error {
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
-		return fail(415, "unsupportedMedia", "Send the request as application/json.")
-	}
-	key := r.Header.Get(idempotencyHeader)
-	if key == "" {
-		return fail(400, "idempotencyKeyRequired", "Send an Idempotency-Key header with every change.")
-	}
-	if len(key) > 120 {
-		return fail(400, "idempotencyKeyInvalid", "The Idempotency-Key is too long.")
-	}
-	return nil
-}
-
 type replay struct {
 	status int
 	body   []byte
@@ -392,12 +211,6 @@ func findReplay(tx *sql.Tx, key, scope string) (*replay, error) {
 		return nil, fail(422, "idempotencyKeyReused", "This Idempotency-Key was already used for a different request.")
 	}
 	return &replay{status, []byte(body)}, nil
-}
-
-func newToken() string {
-	b := make([]byte, 24)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
 }
 
 // Page is the shape of every list reply.

@@ -98,7 +98,7 @@ view context model =
     ListKit.frame context
         { title = Copy.customers locale
         , intro = Lists.customersIntro locale
-        , actions = ListKit.newButton context Route.CustomerNew (Copy.newCustomer locale)
+        , actions = ListKit.newButton context "customer.manage" Route.CustomerNew (Copy.newCustomer locale)
         }
         (ServerList.viewTable ListMsg
             [ Table.ariaLabel (Lists.customersLabel locale)

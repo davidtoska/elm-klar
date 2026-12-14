@@ -108,7 +108,7 @@ type Invoice struct {
 	CreditedBy *int64        `json:"creditedBy"`
 	EntryID    *int64        `json:"entryId"`
 	Note       string        `json:"note"`
-	Revision   int           `json:"revision"`
+	Revision   int           `json:"version"`
 	CreatedBy  string        `json:"createdBy"`
 	CreatedAt  string        `json:"createdAt"`
 	Lines      []InvoiceLine `json:"lines"`
@@ -118,7 +118,7 @@ type Invoice struct {
 
 func loadInvoice(db DB, id int64, today string) (*Invoice, error) {
 	var inv Invoice
-	row := db.QueryRow(`SELECT `+invoiceColumns+`,i.rate_ppm,i.credit_of,(SELECT k.id FROM invoices k WHERE k.credit_of=i.id),i.entry_id,i.note,i.revision,u.name,i.created_at
+	row := db.QueryRow(`SELECT `+invoiceColumns+`,i.rate_ppm,i.credit_of,(SELECT k.id FROM invoices k WHERE k.credit_of=i.id),i.entry_id,i.note,i.version,u.name,i.created_at
 FROM `+invoiceFrom+` JOIN users u ON u.id=i.created_by WHERE i.id=?`, id)
 	x := &inv.InvoiceRow
 	err := row.Scan(&x.ID, &x.Number, &x.Kind, &x.CustomerID, &x.CustomerName, &x.IssueDate, &x.DueDate, &x.Currency, &x.Status, &x.Net, &x.Vat, &x.Gross, &x.Paid,
@@ -188,7 +188,7 @@ type invoiceInput struct {
 	RatePpm    int64              `json:"ratePpm"`
 	Note       string             `json:"note"`
 	Lines      []invoiceLineInput `json:"lines"`
-	Revision   int                `json:"revision"`
+	Revision   int                `json:"version"`
 }
 
 func validVatBp(bp int) bool {
@@ -306,7 +306,7 @@ func createInvoice(c *Ctx) (any, error) {
 	}
 	lines, net, vat := priced(in.Lines)
 	res, err := c.db.Exec(`INSERT INTO invoices(kind,customer_id,issue_date,due_date,currency,rate_ppm,status,net,vat,gross,note,created_by,created_at,updated_at)
-VALUES('invoice',?,?,?,?,?,'draft',?,?,?,?,?,?,?)`, in.CustomerID, in.IssueDate, in.DueDate, in.Currency, in.RatePpm, net, vat, net+vat, in.Note, c.user.ID, now(), now())
+VALUES('invoice',?,?,?,?,?,'draft',?,?,?,?,?,?,?)`, in.CustomerID, in.IssueDate, in.DueDate, in.Currency, in.RatePpm, net, vat, net+vat, in.Note, c.user.ID, c.stamp(), c.stamp())
 	if err != nil {
 		return nil, err
 	}
@@ -350,8 +350,8 @@ func updateInvoice(c *Ctx) (any, error) {
 		return nil, e
 	}
 	lines, net, vat := priced(in.Lines)
-	if _, err := c.db.Exec(`UPDATE invoices SET customer_id=?,issue_date=?,due_date=?,currency=?,rate_ppm=?,net=?,vat=?,gross=?,note=?,revision=revision+1,updated_at=? WHERE id=?`,
-		in.CustomerID, in.IssueDate, in.DueDate, in.Currency, in.RatePpm, net, vat, net+vat, in.Note, now(), id); err != nil {
+	if _, err := c.db.Exec(`UPDATE invoices SET customer_id=?,issue_date=?,due_date=?,currency=?,rate_ppm=?,net=?,vat=?,gross=?,note=?,version=version+1,updated_at=? WHERE id=?`,
+		in.CustomerID, in.IssueDate, in.DueDate, in.Currency, in.RatePpm, net, vat, net+vat, in.Note, c.stamp(), id); err != nil {
 		return nil, err
 	}
 	if err := saveLines(c.db, id, lines); err != nil {
@@ -438,12 +438,12 @@ func issueInvoice(c *Ctx) (any, error) {
 		}
 		lines = append(lines, lineInput{AccountID: vatAcc, Credit: inv.Vat})
 	}
-	entryID, _, err := postEntry(c.db, entryHeader{Date: inv.IssueDate, PeriodID: period, Memo: "Invoice " + number + " " + inv.CustomerName,
+	entryID, _, err := postEntry(c.db, entryHeader{At: c.stamp(), Date: inv.IssueDate, PeriodID: period, Memo: "Invoice " + number + " " + inv.CustomerName,
 		Currency: inv.Currency, RatePpm: inv.RatePpm, Source: "invoice", SourceID: &id, UserID: c.user.ID}, baseLines(lines, inv.RatePpm))
 	if err != nil {
 		return nil, err
 	}
-	if _, err := c.db.Exec(`UPDATE invoices SET number=?,status='issued',entry_id=?,revision=revision+1,updated_at=? WHERE id=?`, number, entryID, now(), id); err != nil {
+	if _, err := c.db.Exec(`UPDATE invoices SET number=?,status='issued',entry_id=?,version=version+1,updated_at=? WHERE id=?`, number, entryID, c.stamp(), id); err != nil {
 		return nil, err
 	}
 	if err := c.audit("invoice.issue", "invoice", id, number); err != nil {
@@ -492,7 +492,7 @@ func creditInvoice(c *Ctx) (any, error) {
 		return nil, err
 	}
 	res, err := c.db.Exec(`INSERT INTO invoices(number,kind,customer_id,issue_date,due_date,currency,rate_ppm,status,net,vat,gross,credit_of,note,created_by,created_at,updated_at)
-VALUES(?,'credit_note',?,?,?,?,?,'issued',?,?,?,?,?,?,?,?)`, number, inv.CustomerID, in.Date, in.Date, inv.Currency, inv.RatePpm, -inv.Net, -inv.Vat, -inv.Gross, id, in.Reason, c.user.ID, now(), now())
+VALUES(?,'credit_note',?,?,?,?,?,'issued',?,?,?,?,?,?,?,?)`, number, inv.CustomerID, in.Date, in.Date, inv.Currency, inv.RatePpm, -inv.Net, -inv.Vat, -inv.Gross, id, in.Reason, c.user.ID, c.stamp(), c.stamp())
 	if err != nil {
 		return nil, err
 	}
@@ -512,7 +512,7 @@ VALUES(?,'credit_note',?,?,?,?,?,'issued',?,?,?,?,?,?,?,?)`, number, inv.Custome
 	for i, l := range orig.Rows {
 		mirror[i] = postLine{Account: l.AccountID, Debit: l.Credit, Credit: l.Debit, BaseDebit: l.BaseCredit, BaseCredit: l.BaseDebit}
 	}
-	entryID, _, err := postEntry(c.db, entryHeader{Date: in.Date, PeriodID: period, Memo: "Credit note " + number + " for " + inv.Number,
+	entryID, _, err := postEntry(c.db, entryHeader{At: c.stamp(), Date: in.Date, PeriodID: period, Memo: "Credit note " + number + " for " + inv.Number,
 		Currency: inv.Currency, RatePpm: inv.RatePpm, Source: "credit_note", SourceID: &cid, UserID: c.user.ID}, mirror)
 	if err != nil {
 		return nil, err
@@ -520,7 +520,7 @@ VALUES(?,'credit_note',?,?,?,?,?,'issued',?,?,?,?,?,?,?,?)`, number, inv.Custome
 	if _, err := c.db.Exec(`UPDATE invoices SET entry_id=? WHERE id=?`, entryID, cid); err != nil {
 		return nil, err
 	}
-	if _, err := c.db.Exec(`UPDATE invoices SET status='credited',revision=revision+1,updated_at=? WHERE id=?`, now(), id); err != nil {
+	if _, err := c.db.Exec(`UPDATE invoices SET status='credited',version=version+1,updated_at=? WHERE id=?`, c.stamp(), id); err != nil {
 		return nil, err
 	}
 	if err := c.audit("invoice.credit", "invoice", id, inv.Number+" credited by "+number+": "+in.Reason); err != nil {
@@ -567,12 +567,12 @@ func registerPayment(c *Ctx, inv *Invoice, date string, amount int64, bankTxn *i
 		return 0, err
 	}
 	res, err := c.db.Exec(`INSERT INTO payments(invoice_id,pay_date,amount,currency,bank_txn_id,created_by,created_at) VALUES(?,?,?,?,?,?,?)`,
-		inv.ID, date, amount, inv.Currency, bankTxn, c.user.ID, now())
+		inv.ID, date, amount, inv.Currency, bankTxn, c.user.ID, c.stamp())
 	if err != nil {
 		return 0, err
 	}
 	pid, _ := res.LastInsertId()
-	entryID, _, err := postEntry(c.db, entryHeader{Date: date, PeriodID: period, Memo: "Payment of " + inv.Number + " " + inv.CustomerName,
+	entryID, _, err := postEntry(c.db, entryHeader{At: c.stamp(), Date: date, PeriodID: period, Memo: "Payment of " + inv.Number + " " + inv.CustomerName,
 		Currency: inv.Currency, RatePpm: inv.RatePpm, Source: "payment", SourceID: &pid, UserID: c.user.ID},
 		baseLines([]lineInput{{AccountID: bank, Debit: amount}, {AccountID: ar, Credit: amount}}, inv.RatePpm))
 	if err != nil {
@@ -585,7 +585,7 @@ func registerPayment(c *Ctx, inv *Invoice, date string, amount int64, bankTxn *i
 	if inv.Paid+amount == inv.Gross {
 		status = "paid"
 	}
-	if _, err := c.db.Exec(`UPDATE invoices SET paid_amount=paid_amount+?,status=?,revision=revision+1,updated_at=? WHERE id=?`, amount, status, now(), inv.ID); err != nil {
+	if _, err := c.db.Exec(`UPDATE invoices SET paid_amount=paid_amount+?,status=?,version=version+1,updated_at=? WHERE id=?`, amount, status, c.stamp(), inv.ID); err != nil {
 		return 0, err
 	}
 	if bankTxn != nil {

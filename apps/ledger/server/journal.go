@@ -49,6 +49,7 @@ type entryHeader struct {
 	SourceID   *int64
 	ReversesID *int64
 	UserID     int64
+	At         string // creation time as stored text; handlers pass c.stamp(), the seed leaves it empty
 }
 
 func toBase(amount, rate int64) int64 { return (amount*rate + ppm/2) / ppm }
@@ -179,13 +180,16 @@ func postEntry(db DB, h entryHeader, lines []postLine) (int64, string, error) {
 	if err != nil {
 		return 0, "", err
 	}
+	if h.At == "" {
+		h.At = now()
+	}
 	var total, baseTotal int64
 	for _, l := range lines {
 		total += l.Debit
 		baseTotal += l.BaseDebit
 	}
 	res, err := db.Exec(`INSERT INTO journal_entries(number,entry_date,period_id,memo,currency,rate_ppm,total,base_total,line_count,source,source_id,reverses_id,created_by,created_at)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, number, h.Date, h.PeriodID, h.Memo, h.Currency, h.RatePpm, total, baseTotal, len(lines), h.Source, h.SourceID, h.ReversesID, h.UserID, now())
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, number, h.Date, h.PeriodID, h.Memo, h.Currency, h.RatePpm, total, baseTotal, len(lines), h.Source, h.SourceID, h.ReversesID, h.UserID, h.At)
 	if err != nil {
 		return 0, "", err
 	}
@@ -211,7 +215,7 @@ func createJournal(c *Ctx) (any, error) {
 	if e := v.err(); e != nil {
 		return nil, e
 	}
-	id, number, err := postEntry(c.db, entryHeader{Date: in.Date, PeriodID: period, Memo: in.Memo, Currency: in.Currency,
+	id, number, err := postEntry(c.db, entryHeader{At: c.stamp(), Date: in.Date, PeriodID: period, Memo: in.Memo, Currency: in.Currency,
 		RatePpm: in.RatePpm, Source: "manual", UserID: c.user.ID}, lines)
 	if err != nil {
 		return nil, err
@@ -377,7 +381,7 @@ func reverseJournal(c *Ctx) (any, error) {
 	for i, l := range orig.Rows {
 		lines[i] = postLine{Account: l.AccountID, Debit: l.Credit, Credit: l.Debit, BaseDebit: l.BaseCredit, BaseCredit: l.BaseDebit, Memo: l.Memo}
 	}
-	rid, number, err := postEntry(c.db, entryHeader{Date: in.Date, PeriodID: period, Memo: "Reversal of " + orig.Number + ": " + in.Reason,
+	rid, number, err := postEntry(c.db, entryHeader{At: c.stamp(), Date: in.Date, PeriodID: period, Memo: "Reversal of " + orig.Number + ": " + in.Reason,
 		Currency: orig.Currency, RatePpm: orig.RatePpm, Source: "manual", ReversesID: &id, UserID: c.user.ID}, lines)
 	if err != nil {
 		return nil, err

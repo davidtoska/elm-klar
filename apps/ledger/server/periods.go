@@ -80,7 +80,7 @@ func requestClose(c *Ctx) (any, error) {
 	if p.Drafts > 0 {
 		return nil, fail(409, "draftsOpen", "Issue or delete the draft invoices dated in this period first.")
 	}
-	if _, err := c.db.Exec(`UPDATE periods SET status='closing',requested_by=?,requested_at=?,note=? WHERE id=?`, c.user.ID, now(), strings.TrimSpace(in.Note), id); err != nil {
+	if _, err := c.db.Exec(`UPDATE periods SET status='closing',requested_by=?,requested_at=?,note=? WHERE id=?`, c.user.ID, c.stamp(), strings.TrimSpace(in.Note), id); err != nil {
 		return nil, err
 	}
 	if err := c.audit("period.request-close", "period", id, p.Label); err != nil {
@@ -108,7 +108,7 @@ func approveClose(c *Ctx) (any, error) {
 	if requester == c.user.ID {
 		return nil, fail(403, "fourEyes", "A close must be approved by someone other than the person who requested it.")
 	}
-	if _, err := c.db.Exec(`UPDATE periods SET status='closed',closed_by=?,closed_at=? WHERE id=?`, c.user.ID, now(), id); err != nil {
+	if _, err := c.db.Exec(`UPDATE periods SET status='closed',closed_by=?,closed_at=? WHERE id=?`, c.user.ID, c.stamp(), id); err != nil {
 		return nil, err
 	}
 	if err := c.audit("period.close", "period", id, p.Label); err != nil {

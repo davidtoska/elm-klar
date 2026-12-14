@@ -54,10 +54,18 @@ no production identity. The passwords below are synthetic.
 
 | Email | Role | Password |
 | --- | --- | --- |
+| ingrid.admin@ledger.example | admin | `ledger-admin-1` |
+| henrik.admin@ledger.example | admin | `ledger-admin-2` |
+| kari.controller@ledger.example | controller | `ledger-controller-1` |
+| jonas.controller@ledger.example | controller | `ledger-controller-2` |
 | anna.accountant@ledger.example | accountant | `ledger-accountant-1` |
 | ola.accountant@ledger.example | accountant | `ledger-accountant-2` |
-| kari.controller@ledger.example | controller | `ledger-controller-1` |
-| vera.viewer@ledger.example | viewer | `ledger-viewer-1` |
+| sara.sales@ledger.example | sales | `ledger-sales-1` |
+| vera.auditor@ledger.example | auditor (read only) | `ledger-auditor-1` |
+| rolf.former@ledger.example | accountant, deactivated (cannot sign in) | `ledger-accountant-3` |
+
+With `--demo` the user menu has "Switch demo user": it signs in as another demo user without a
+password (`POST /api/demo-session`). Without `--demo` that route and `GET /api/demo-users` do not exist.
 
 ## Demo data
 

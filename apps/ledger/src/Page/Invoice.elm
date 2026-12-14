@@ -458,8 +458,14 @@ view settings permissions model =
         invoice =
             Remote.toMaybe model.invoice
 
-        canPost =
-            Ui.roleOf permissions "post"
+        canIssue =
+            Ui.roleOf permissions "invoice.issue"
+
+        canPay =
+            Ui.roleOf permissions "payment.register"
+
+        canCredit =
+            Ui.roleOf permissions "invoice.credit"
 
         titleOf i =
             if String.isEmpty i.row.number then
@@ -476,7 +482,7 @@ view settings permissions model =
             , actions =
                 case invoice of
                     Just i ->
-                        if canPost && i.row.status == "draft" then
+                        if canIssue && i.row.status == "draft" then
                             [ Button.view
                                 [ Button.primary
                                 , Button.icon Icon.send
@@ -534,12 +540,12 @@ view settings permissions model =
         , case invoice of
             Just i ->
                 Layout.stack [ Layout.gap 4 ]
-                    [ if canPost && i.row.kind == "invoice" && i.row.status == "issued" && Money.toMinor i.row.outstanding > 0 then
+                    [ if canPay && i.row.kind == "invoice" && i.row.status == "issued" && Money.toMinor i.row.outstanding > 0 then
                         viewPay settings i model
 
                       else
                         Html.text ""
-                    , if canPost && i.row.kind == "invoice" && i.row.status == "issued" && Money.toMinor i.row.paid == 0 then
+                    , if canCredit && i.row.kind == "invoice" && i.row.status == "issued" && Money.toMinor i.row.paid == 0 then
                         viewCredit settings model
 
                       else

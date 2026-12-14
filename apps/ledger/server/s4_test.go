@@ -10,7 +10,7 @@ func TestS4ScreenContracts(t *testing.T) {
 	h := newHarness(t, 20)
 
 	// Dashboard: every field the client decoder reads, and the aged buckets add up.
-	d := h.get("viewer", "/api/reports/dashboard")
+	d := h.get("auditor", "/api/reports/dashboard")
 	if d.status != 200 {
 		t.Fatalf("dashboard: %d", d.status)
 	}
@@ -39,7 +39,7 @@ func TestS4ScreenContracts(t *testing.T) {
 	}
 
 	// Periods: the status filter the dashboard and the periods screen send.
-	open := h.get("viewer", "/api/periods?status=open&sort=label&dir=asc&pageSize=4")
+	open := h.get("auditor", "/api/periods?status=open&sort=label&dir=asc&pageSize=4")
 	if open.status != 200 || len(open.items()) == 0 || len(open.items()) > 4 {
 		t.Fatalf("open periods: %d %v", open.status, open.body)
 	}
@@ -55,7 +55,7 @@ func TestS4ScreenContracts(t *testing.T) {
 	}
 
 	// Rejecting without a reason is a field error; the same user cannot approve their own request.
-	closing := h.get("viewer", "/api/periods?status=closing").items()
+	closing := h.get("auditor", "/api/periods?status=closing").items()
 	if len(closing) == 0 {
 		t.Fatal("the seed has no period waiting for approval")
 	}
@@ -100,7 +100,7 @@ func TestS4ScreenContracts(t *testing.T) {
 		{"status=paid", "status", "paid"},
 		{"kind=credit_note", "kind", "credit_note"},
 	} {
-		r := h.get("viewer", "/api/invoices?pageSize=100&"+c.query)
+		r := h.get("auditor", "/api/invoices?pageSize=100&"+c.query)
 		if r.status != 200 || (r.num("total") == 0 && c.field != "kind") {
 			t.Fatalf("%s: %d total %v", c.query, r.status, r.num("total"))
 		}
@@ -110,7 +110,7 @@ func TestS4ScreenContracts(t *testing.T) {
 			}
 		}
 	}
-	overdue := h.get("viewer", "/api/invoices?pageSize=200&overdue=true")
+	overdue := h.get("auditor", "/api/invoices?pageSize=200&overdue=true")
 	if overdue.status != 200 || int64(overdue.num("total")) != int64(d.num("overdueCount")) {
 		t.Fatalf("overdue list %v != dashboard %v", overdue.num("total"), d.num("overdueCount"))
 	}
@@ -119,14 +119,14 @@ func TestS4ScreenContracts(t *testing.T) {
 			t.Fatalf("a row that is not overdue: %v", row)
 		}
 	}
-	ranged := h.get("viewer", "/api/invoices?pageSize=200&from=2026-03-01&to=2026-03-31")
+	ranged := h.get("auditor", "/api/invoices?pageSize=200&from=2026-03-01&to=2026-03-31")
 	for _, row := range ranged.items() {
 		if day := row["issueDate"].(string); day < "2026-03-01" || day > "2026-03-31" {
 			t.Fatalf("issue date %s outside the range", day)
 		}
 	}
-	cust := int64(h.get("viewer", "/api/invoices?pageSize=1&status=issued").items()[0]["customerId"].(float64))
-	one := h.get("viewer", fmt.Sprintf("/api/invoices?pageSize=200&customerId=%d&status=issued", cust))
+	cust := int64(h.get("auditor", "/api/invoices?pageSize=1&status=issued").items()[0]["customerId"].(float64))
+	one := h.get("auditor", fmt.Sprintf("/api/invoices?pageSize=200&customerId=%d&status=issued", cust))
 	if one.status != 200 || one.num("total") == 0 {
 		t.Fatalf("customer filter: %v", one.body)
 	}

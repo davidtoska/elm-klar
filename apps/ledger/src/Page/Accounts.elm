@@ -110,7 +110,7 @@ view context model =
     ListKit.frame context
         { title = Copy.accounts locale
         , intro = Lists.accountsIntro locale
-        , actions = ListKit.newButton context Route.AccountNew (Copy.newAccount locale)
+        , actions = ListKit.newButton context "account.manage" Route.AccountNew (Copy.newAccount locale)
         }
         (ServerList.viewTable ListMsg
             [ Table.ariaLabel (Lists.accountsLabel locale)

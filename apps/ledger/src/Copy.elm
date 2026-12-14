@@ -168,11 +168,17 @@ noAccess locale =
     Locale.pick locale { nb = "Ingen tilgang", en = "No access" }
 
 
-{-| The name of a role code (`accountant`, `controller`, anything else is a viewer).
+{-| The name of a role code (`admin`, `controller`, `accountant`, `sales`, anything else is an auditor).
 -}
 roleName : Locale -> String -> String
 roleName locale role =
     case role of
+        "admin" ->
+            Locale.pick locale { nb = "Administrator", en = "Administrator" }
+
+        "sales" ->
+            Locale.pick locale { nb = "Salg", en = "Sales" }
+
         "accountant" ->
             Locale.pick locale { nb = "Regnskapsfører", en = "Accountant" }
 
@@ -180,4 +186,4 @@ roleName locale role =
             Locale.pick locale { nb = "Controller", en = "Controller" }
 
         _ ->
-            Locale.pick locale { nb = "Leser", en = "Viewer" }
+            Locale.pick locale { nb = "Revisor", en = "Auditor" }

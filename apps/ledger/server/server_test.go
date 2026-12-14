@@ -25,6 +25,8 @@ type harness struct {
 	keys   int64
 }
 
+func init() { pbkdf2Rounds = 1000 }
+
 func newHarness(t *testing.T, scale int) *harness {
 	t.Helper()
 	store, err := openStore(filepath.Join(t.TempDir(), "ledger.sqlite"))
@@ -35,8 +37,8 @@ func newHarness(t *testing.T, scale int) *harness {
 	if err := seedDemo(store, testToday, scale); err != nil {
 		t.Fatal(err)
 	}
-	srv := newServer(store, t.TempDir())
-	srv.today = func() time.Time { return testToday }
+	srv := newServer(store, t.TempDir(), true)
+	srv.now = func() time.Time { return testToday }
 	return &harness{t: t, store: store, server: srv, tokens: map[string]string{}}
 }
 
@@ -190,7 +192,7 @@ func TestSeedVolumeAndBalance(t *testing.T) {
 		t.Fatalf("%d invoices whose paid amount differs from the payments", n)
 	}
 	// Reports on the full data.
-	r := h.get("viewer", "/api/reports/trial-balance")
+	r := h.get("auditor", "/api/reports/trial-balance")
 	if r.status != 200 || r.num("debit") != r.num("credit") || r.num("debit") == 0 {
 		t.Fatalf("trial balance: %v", r.body)
 	}
@@ -214,19 +216,22 @@ func TestLoginAndRoles(t *testing.T) {
 	if !strings.Contains(r.header.Get("Set-Cookie"), "HttpOnly") {
 		t.Fatal("the session cookie is not HttpOnly")
 	}
-	var stored []byte
-	if err := h.store.db.QueryRow(`SELECT hash FROM users WHERE role='controller'`).Scan(&stored); err != nil || strings.Contains(string(stored), "ledger-controller") {
+	var stored string
+	if err := h.store.db.QueryRow(`SELECT password FROM users WHERE role='controller'`).Scan(&stored); err != nil || strings.Contains(stored, "ledger-controller") || !strings.HasPrefix(stored, "pbkdf2$") {
 		t.Fatal("password is not stored hashed")
 	}
-	if me := h.get("controller", "/api/me"); me.status != 200 || me.str("user", "name") != "Kari Hansen" {
+	if me := h.get("controller", "/api/session"); me.status != 200 || me.str("user", "name") != "Kari Hansen" {
 		t.Fatalf("me: %v", me.body)
 	}
-	// A viewer reads but cannot write; only a controller sees the audit log.
-	if r := h.send("viewer", "POST", "/api/journal", h.entryBody("2026-12-01", 100)); r.status != 403 {
+	// An auditor reads but cannot write; the auditor and the controller see the audit log, the accountant and sales do not.
+	if r := h.send("auditor", "POST", "/api/journal", h.entryBody("2026-12-01", 100)); r.status != 403 {
 		t.Fatalf("viewer post = %d", r.status)
 	}
-	if r := h.get("viewer", "/api/audit"); r.status != 403 {
-		t.Fatalf("viewer audit = %d", r.status)
+	if r := h.get("sales", "/api/audit"); r.status != 403 {
+		t.Fatalf("sales audit = %d", r.status)
+	}
+	if r := h.get("auditor", "/api/audit"); r.status != 200 {
+		t.Fatalf("auditor audit = %d", r.status)
 	}
 	if r := h.get("accountant", "/api/audit"); r.status != 403 {
 		t.Fatalf("accountant audit = %d", r.status)
@@ -234,10 +239,10 @@ func TestLoginAndRoles(t *testing.T) {
 	if r := h.get("controller", "/api/audit"); r.status != 200 || r.num("total") == 0 {
 		t.Fatalf("controller audit = %d %v", r.status, r.body)
 	}
-	if out := h.send("viewer", "DELETE", "/api/session", nil); out.status != 200 {
+	if out := h.send("auditor", "DELETE", "/api/session", nil); out.status != 200 {
 		t.Fatalf("logout: %d", out.status)
 	}
-	if r := h.call(h.tokens["vera.viewer@ledger.example"], "GET", "/api/me", nil, ""); r.status != 401 {
+	if r := h.call(h.tokens["vera.auditor@ledger.example"], "GET", "/api/session", nil, ""); r.status != 401 {
 		t.Fatalf("session survived logout: %d", r.status)
 	}
 }
@@ -323,7 +328,7 @@ func TestJournalValidationPerField(t *testing.T) {
 
 func TestJournalListPagingSortFilter(t *testing.T) {
 	h := newHarness(t, 10)
-	all := h.get("viewer", "/api/journal?pageSize=10")
+	all := h.get("auditor", "/api/journal?pageSize=10")
 	total := int(all.num("total"))
 	if all.status != 200 || len(all.items()) != 10 || total <= 10 || all.num("pageSize") != 10 {
 		t.Fatalf("first page: %d total=%d items=%d", all.status, total, len(all.items()))
@@ -331,43 +336,43 @@ func TestJournalListPagingSortFilter(t *testing.T) {
 	if total != h.count(`SELECT COUNT(*) FROM journal_entries`) {
 		t.Fatal("total differs from the table")
 	}
-	last := h.get("viewer", fmt.Sprintf("/api/journal?pageSize=10&page=%d", (total+9)/10))
+	last := h.get("auditor", fmt.Sprintf("/api/journal?pageSize=10&page=%d", (total+9)/10))
 	if len(last.items()) != total-((total+9)/10-1)*10 {
 		t.Fatalf("last page has %d items", len(last.items()))
 	}
 	// Sorted by amount, descending, and no overlap with page two.
-	sorted := h.get("viewer", "/api/journal?pageSize=50&sort=total&dir=desc").items()
+	sorted := h.get("auditor", "/api/journal?pageSize=50&sort=total&dir=desc").items()
 	for i := 1; i < len(sorted); i++ {
 		if sorted[i-1]["baseTotal"].(float64) < sorted[i]["baseTotal"].(float64) {
 			t.Fatalf("not sorted descending at %d", i)
 		}
 	}
-	p1 := h.get("viewer", "/api/journal?pageSize=10&page=1&sort=number&dir=asc").items()
-	p2 := h.get("viewer", "/api/journal?pageSize=10&page=2&sort=number&dir=asc").items()
+	p1 := h.get("auditor", "/api/journal?pageSize=10&page=1&sort=number&dir=asc").items()
+	p2 := h.get("auditor", "/api/journal?pageSize=10&page=2&sort=number&dir=asc").items()
 	if p1[9]["number"].(string) >= p2[0]["number"].(string) {
 		t.Fatal("pages overlap or are out of order")
 	}
 	// Filters.
-	ranged := h.get("viewer", "/api/journal?from=2026-11-01&to=2026-11-30&pageSize=200")
+	ranged := h.get("auditor", "/api/journal?from=2026-11-01&to=2026-11-30&pageSize=200")
 	for _, e := range ranged.items() {
 		if d := e["date"].(string); d < "2026-11-01" || d > "2026-11-30" {
 			t.Fatalf("date %s outside the filter", d)
 		}
 	}
-	if h.get("viewer", "/api/journal?q=Payroll").num("total") == 0 {
+	if h.get("auditor", "/api/journal?q=Payroll").num("total") == 0 {
 		t.Fatal("text filter found nothing")
 	}
-	if n := h.get("viewer", "/api/journal?currency=USD").items(); len(n) == 0 {
+	if n := h.get("auditor", "/api/journal?currency=USD").items(); len(n) == 0 {
 		t.Fatal("currency filter found nothing")
 	}
 	// Unknown sort keys fall back to the default instead of reaching SQL.
-	if r := h.get("viewer", "/api/journal?sort=id;DROP+TABLE+accounts"); r.status != 200 {
+	if r := h.get("auditor", "/api/journal?sort=id;DROP+TABLE+accounts"); r.status != 200 {
 		t.Fatalf("unknown sort = %d", r.status)
 	}
 	if h.count(`SELECT COUNT(*) FROM accounts`) == 0 {
 		t.Fatal("accounts table was damaged")
 	}
-	if r := h.get("viewer", "/api/journal?pageSize=9999"); r.num("pageSize") != 200 {
+	if r := h.get("auditor", "/api/journal?pageSize=9999"); r.num("pageSize") != 200 {
 		t.Fatalf("page size cap = %v", r.num("pageSize"))
 	}
 }
@@ -387,7 +392,7 @@ func TestReverseNeedsController(t *testing.T) {
 	if rev.status != 201 || rev.num("reversesId") != float64(id) {
 		t.Fatalf("reverse: %d %v", rev.status, rev.body)
 	}
-	orig := h.get("viewer", fmt.Sprintf("/api/journal/%d", id))
+	orig := h.get("auditor", fmt.Sprintf("/api/journal/%d", id))
 	if orig.str("status") != "reversed" || orig.str("reversedByNumber") != rev.str("number") {
 		t.Fatalf("original not marked: %v", orig.body)
 	}
@@ -402,7 +407,7 @@ func TestReverseNeedsController(t *testing.T) {
 
 func TestAccountsTreeAndConflicts(t *testing.T) {
 	h := newHarness(t, 20)
-	tree := h.get("viewer", "/api/accounts/tree").items()
+	tree := h.get("auditor", "/api/accounts/tree").items()
 	if len(tree) < 40 {
 		t.Fatalf("tree has %d accounts", len(tree))
 	}
@@ -421,25 +426,25 @@ func TestAccountsTreeAndConflicts(t *testing.T) {
 	}
 	id := int64(ok.num("id"))
 	path := fmt.Sprintf("/api/accounts/%d", id)
-	upd := h.send("accountant", "PUT", path, map[string]any{"code": "6950", "name": "Insurance costs", "kind": "expense", "parentId": parent, "revision": 1})
-	if upd.status != 200 || upd.num("revision") != 2 {
+	upd := h.send("accountant", "PUT", path, map[string]any{"code": "6950", "name": "Insurance costs", "kind": "expense", "parentId": parent, "version": 1})
+	if upd.status != 200 || upd.num("version") != 2 {
 		t.Fatalf("update: %d %v", upd.status, upd.body)
 	}
-	stale := h.send("controller", "PUT", path, map[string]any{"code": "6950", "name": "Stale", "kind": "expense", "parentId": parent, "revision": 1})
+	stale := h.send("controller", "PUT", path, map[string]any{"code": "6950", "name": "Stale", "kind": "expense", "parentId": parent, "version": 1})
 	if stale.status != 409 || stale.body["current"] == nil {
 		t.Fatalf("stale: %d %v", stale.status, stale.body)
 	}
-	cyc := h.send("accountant", "PUT", fmt.Sprintf("/api/accounts/%d", parent), map[string]any{"code": "6000", "name": "Operating expenses", "kind": "expense", "parentId": id, "revision": 1, "postable": false})
+	cyc := h.send("accountant", "PUT", fmt.Sprintf("/api/accounts/%d", parent), map[string]any{"code": "6000", "name": "Operating expenses", "kind": "expense", "parentId": id, "version": 1, "postable": false})
 	if cyc.status != 422 || cyc.field("parentId") == "" {
 		t.Fatalf("cycle: %d %v", cyc.status, cyc.body)
 	}
-	list := h.get("viewer", "/api/accounts?kind=revenue&sort=name&dir=desc")
+	list := h.get("auditor", "/api/accounts?kind=revenue&sort=name&dir=desc")
 	for _, a := range list.items() {
 		if a["kind"] != "revenue" {
 			t.Fatal("kind filter leaked")
 		}
 	}
-	if r := h.get("viewer", "/api/accounts?q=bank"); r.num("total") < 2 {
+	if r := h.get("auditor", "/api/accounts?q=bank"); r.num("total") < 2 {
 		t.Fatalf("search total = %v", r.num("total"))
 	}
 }
@@ -465,9 +470,9 @@ func TestInvoiceLifecycle(t *testing.T) {
 		t.Fatalf("bad draft: %d %v", r.status, r.body)
 	}
 	// Edit the draft with the right revision, then with a stale one.
-	draft["revision"] = 1
+	draft["version"] = 1
 	draft["note"] = "Edited"
-	if r := h.send("accountant", "PUT", path, draft); r.status != 200 || r.num("revision") != 2 {
+	if r := h.send("accountant", "PUT", path, draft); r.status != 200 || r.num("version") != 2 {
 		t.Fatalf("edit: %d %v", r.status, r.body)
 	}
 	if r := h.send("accountant", "PUT", path, draft); r.status != 409 {
@@ -484,7 +489,7 @@ func TestInvoiceLifecycle(t *testing.T) {
 		t.Fatalf("edit issued = %d", r.status)
 	}
 	// The entry balances and uses receivables, revenue and VAT.
-	entry := h.get("viewer", fmt.Sprintf("/api/journal/%d", int64(issued.num("entryId"))))
+	entry := h.get("auditor", fmt.Sprintf("/api/journal/%d", int64(issued.num("entryId"))))
 	if entry.num("total") != 1895000 || entry.num("lines") != 3 {
 		t.Fatalf("entry: %v", entry.body)
 	}
@@ -521,7 +526,7 @@ func TestInvoiceLifecycle(t *testing.T) {
 	if cn.status != 201 || cn.str("kind") != "credit_note" || cn.num("gross") != -100000 || !strings.HasPrefix(cn.str("number"), "CN-") {
 		t.Fatalf("credit note: %d %v", cn.status, cn.body)
 	}
-	if got := h.get("viewer", fmt.Sprintf("/api/invoices/%d", id2)); got.str("status") != "credited" || got.num("creditedBy") != cn.num("id") {
+	if got := h.get("auditor", fmt.Sprintf("/api/invoices/%d", id2)); got.str("status") != "credited" || got.num("creditedBy") != cn.num("id") {
 		t.Fatalf("original: %v", got.body)
 	}
 	// Drafts can be deleted; issued ones cannot.
@@ -533,10 +538,10 @@ func TestInvoiceLifecycle(t *testing.T) {
 		t.Fatalf("delete issued = %d", r.status)
 	}
 	// Lists filter by status, kind and text.
-	if r := h.get("viewer", "/api/invoices?kind=credit_note"); r.num("total") < 1 {
+	if r := h.get("auditor", "/api/invoices?kind=credit_note"); r.num("total") < 1 {
 		t.Fatalf("credit note filter: %v", r.body)
 	}
-	if r := h.get("viewer", "/api/invoices?overdue=true&sort=dueDate&dir=asc&pageSize=50"); r.status != 200 {
+	if r := h.get("auditor", "/api/invoices?overdue=true&sort=dueDate&dir=asc&pageSize=50"); r.status != 200 {
 		t.Fatalf("overdue: %d", r.status)
 	} else {
 		for _, x := range r.items() {
@@ -545,7 +550,7 @@ func TestInvoiceLifecycle(t *testing.T) {
 			}
 		}
 	}
-	if r := h.get("viewer", "/api/invoices?q="+issued.str("number")); r.num("total") != 1 {
+	if r := h.get("auditor", "/api/invoices?q="+issued.str("number")); r.num("total") != 1 {
 		t.Fatalf("number search: %v", r.body)
 	}
 }
@@ -583,7 +588,7 @@ func TestBankReconciliation(t *testing.T) {
 
 func TestPeriodCloseWithApproval(t *testing.T) {
 	h := newHarness(t, 20)
-	periods := h.get("viewer", "/api/periods?pageSize=100")
+	periods := h.get("auditor", "/api/periods?pageSize=100")
 	byLabel := map[string]map[string]any{}
 	for _, p := range periods.items() {
 		byLabel[p["label"].(string)] = p
@@ -632,7 +637,7 @@ func TestPeriodCloseWithApproval(t *testing.T) {
 
 func TestReportsAndSearch(t *testing.T) {
 	h := newHarness(t, 10)
-	d := h.get("viewer", "/api/reports/dashboard")
+	d := h.get("auditor", "/api/reports/dashboard")
 	months, _ := d.body["months"].([]any)
 	if d.status != 200 || len(months) != 12 || d.num("receivables") <= 0 {
 		t.Fatalf("dashboard: %d %v", d.status, d.body)
@@ -640,7 +645,7 @@ func TestReportsAndSearch(t *testing.T) {
 	if first := months[0].(map[string]any)["month"]; first != "2026-01" {
 		t.Fatalf("first month %v", first)
 	}
-	aged := h.get("viewer", "/api/reports/aged-receivables")
+	aged := h.get("auditor", "/api/reports/aged-receivables")
 	rows, _ := aged.body["rows"].([]any)
 	if aged.status != 200 || len(rows) == 0 {
 		t.Fatalf("aged: %v", aged.body)
@@ -652,19 +657,19 @@ func TestReportsAndSearch(t *testing.T) {
 	if t0 := aged.body["totals"].(map[string]any)["total"].(float64); t0 != sum {
 		t.Fatalf("aged totals %v != %v", t0, sum)
 	}
-	vat := h.get("viewer", "/api/reports/vat?from=2026-01-01&to=2026-12-31")
+	vat := h.get("auditor", "/api/reports/vat?from=2026-01-01&to=2026-12-31")
 	if vat.status != 200 || vat.num("outputVat") <= 0 || vat.num("payable") != vat.num("outputVat")-vat.num("inputVat") {
 		t.Fatalf("vat: %v", vat.body)
 	}
-	tb := h.get("viewer", "/api/reports/trial-balance")
+	tb := h.get("auditor", "/api/reports/trial-balance")
 	if tb.num("debit") != tb.num("credit") {
 		t.Fatalf("trial balance does not balance: %v / %v", tb.num("debit"), tb.num("credit"))
 	}
-	s := h.get("viewer", "/api/search?q=bank")
+	s := h.get("auditor", "/api/search?q=bank")
 	if s.status != 200 || len(s.items()) == 0 {
 		t.Fatalf("search: %v", s.body)
 	}
-	if short := h.get("viewer", "/api/search?q=b"); len(short.items()) != 0 {
+	if short := h.get("auditor", "/api/search?q=b"); len(short.items()) != 0 {
 		t.Fatal("a one-letter search should return nothing")
 	}
 }
@@ -681,16 +686,16 @@ func TestCustomersAndNotFound(t *testing.T) {
 	if ok.status != 201 || !strings.HasPrefix(ok.str("number"), "C-") {
 		t.Fatalf("create: %d %v", ok.status, ok.body)
 	}
-	if r := h.get("viewer", "/api/customers?q=Test+Customer"); r.num("total") != 1 {
+	if r := h.get("auditor", "/api/customers?q=Test+Customer"); r.num("total") != 1 {
 		t.Fatalf("search: %v", r.body)
 	}
-	if r := h.get("viewer", "/api/customers?sort=outstanding&dir=desc&pageSize=5"); r.status != 200 || len(r.items()) != 5 {
+	if r := h.get("auditor", "/api/customers?sort=outstanding&dir=desc&pageSize=5"); r.status != 200 || len(r.items()) != 5 {
 		t.Fatalf("sort by outstanding: %d", r.status)
 	}
-	if r := h.get("viewer", "/api/customers/999999"); r.status != 404 || r.str("code") != "notFound" {
+	if r := h.get("auditor", "/api/customers/999999"); r.status != 404 || r.str("code") != "notFound" {
 		t.Fatalf("missing: %d", r.status)
 	}
-	if r := h.get("viewer", "/api/nothing"); r.status != 404 {
+	if r := h.get("auditor", "/api/nothing"); r.status != 404 {
 		t.Fatalf("unknown route: %d", r.status)
 	}
 	// Non-JSON writes are refused before they touch anything.

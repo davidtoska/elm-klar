@@ -1,4 +1,4 @@
-module Navigation exposing (entries)
+module Navigation exposing (entries, mayOpen, requires)
 
 {-| The side navigation: only screens that are built, and only those the role may open.
 -}
@@ -11,34 +11,62 @@ import Klar.SideNav as SideNav
 import Route exposing (Route)
 
 
+{-| The permission a screen needs, by the entry of the side navigation it belongs to.
+-}
+requires : Route -> Maybe String
+requires route =
+    case Route.section route of
+        Route.Accounts ->
+            Just "ledger.read"
+
+        Route.Journal ->
+            Just "ledger.read"
+
+        Route.Periods ->
+            Just "ledger.read"
+
+        Route.Dashboard ->
+            Just "ledger.read"
+
+        Route.Customers ->
+            Just "customer.read"
+
+        Route.Invoices ->
+            Just "invoice.read"
+
+        Route.Audit ->
+            Just "audit.read"
+
+        _ ->
+            Nothing
+
+
+mayOpen : List String -> Route -> Bool
+mayOpen permissions route =
+    requires route |> Maybe.map (\permission -> List.member permission permissions) |> Maybe.withDefault True
+
+
 entries : Settings -> List String -> List (SideNav.Entry Route msg)
 entries settings permissions =
     let
         locale =
             Settings.locale settings
 
-        item route icon =
+        item ( route, icon ) =
             SideNav.item Route.ids { key = route, label = Route.title locale route, href = Route.href route }
                 |> SideNav.withIcon icon
 
-        audit =
-            if List.member "audit" permissions then
-                [ item Route.Audit Icon.shield ]
+        section label routes =
+            case List.filter (Tuple.first >> mayOpen permissions) routes of
+                [] ->
+                    []
 
-            else
-                []
+                allowed ->
+                    [ SideNav.section label (List.map item allowed) ]
     in
-    [ SideNav.section (Copy.navOverview locale)
-        [ item Route.Dashboard Icon.barChart ]
-    , SideNav.section (Copy.navAccounting locale)
-        [ item Route.Accounts Icon.listTree
-        , item Route.Journal Icon.fileText
-        , item Route.Periods Icon.calendar
+    List.concat
+        [ section (Copy.navOverview locale) [ ( Route.Dashboard, Icon.barChart ) ]
+        , section (Copy.navAccounting locale) [ ( Route.Accounts, Icon.listTree ), ( Route.Journal, Icon.fileText ), ( Route.Periods, Icon.calendar ) ]
+        , section (Copy.navSales locale) [ ( Route.Customers, Icon.users ), ( Route.Invoices, Icon.receipt ) ]
+        , section (Copy.navSystem locale) [ ( Route.Audit, Icon.shield ), ( Route.Settings, Icon.settings ) ]
         ]
-    , SideNav.section (Copy.navSales locale)
-        [ item Route.Customers Icon.users
-        , item Route.Invoices Icon.receipt
-        ]
-    , SideNav.section (Copy.navSystem locale)
-        (audit ++ [ item Route.Settings Icon.settings ])
-    ]

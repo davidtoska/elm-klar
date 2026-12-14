@@ -133,9 +133,9 @@ link settings route label =
 
 {-| The "New ..." button, when the user may post.
 -}
-newButton : Context -> Route -> String -> List (Html msg)
-newButton context route label =
-    if Context.can context "post" then
+newButton : Context -> String -> Route -> String -> List (Html msg)
+newButton context permission route label =
+    if Context.can context permission then
         [ Button.view
             [ Button.primary
             , Button.icon Icon.plus

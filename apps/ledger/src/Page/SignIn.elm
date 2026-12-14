@@ -101,11 +101,19 @@ update seed msg model =
             ( model, Cmd.none, Nothing )
 
 
-demoUsers : List ( String, String )
+{-| The demo users of the sign-in page: address, name and role (passwords are in the README).
+-}
+demoUsers : List ( String, String, String )
 demoUsers =
-    [ ( "anna.accountant@ledger.example", "accountant" )
-    , ( "kari.controller@ledger.example", "controller" )
-    , ( "vera.viewer@ledger.example", "viewer" )
+    [ ( "ingrid.admin@ledger.example", "Ingrid Solheim", "admin" )
+    , ( "henrik.admin@ledger.example", "Henrik Aas", "admin" )
+    , ( "kari.controller@ledger.example", "Kari Hansen", "controller" )
+    , ( "jonas.controller@ledger.example", "Jonas Lie", "controller" )
+    , ( "anna.accountant@ledger.example", "Anna Berg", "accountant" )
+    , ( "ola.accountant@ledger.example", "Ola Nilsen", "accountant" )
+    , ( "sara.sales@ledger.example", "Sara Dahl", "sales" )
+    , ( "vera.auditor@ledger.example", "Vera Lund", "auditor" )
+    , ( "rolf.former@ledger.example", "Rolf Moen", "accountant" )
     ]
 
 
@@ -182,14 +190,14 @@ view settings model =
                     [ Text.caption (Shell.demoUsersHint locale)
                     , Layout.row [ Layout.gap 2, Layout.wrap ]
                         (List.map
-                            (\( email, role ) ->
+                            (\( email, name, role ) ->
                                 Button.view
                                     [ Button.secondary
                                     , Button.small
                                     , Button.onClick (PickDemoUser email)
                                     , Button.settings settings
                                     ]
-                                    (Copy.roleName locale role)
+                                    (name ++ " (" ++ Copy.roleName locale role ++ ")")
                             )
                             demoUsers
                         )

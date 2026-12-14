@@ -34,7 +34,7 @@ func TestDetailScreenContracts(t *testing.T) {
 		t.Fatalf("post: %d %v", created.status, created.body)
 	}
 	id := int64(created.num("id"))
-	detail := h.get("viewer", fmt.Sprintf("/api/journal/%d", id))
+	detail := h.get("auditor", fmt.Sprintf("/api/journal/%d", id))
 	lines, _ := detail.body["lineItems"].([]any)
 	trail, _ := detail.body["trail"].([]any)
 	if detail.status != 200 || len(lines) != 2 || len(trail) == 0 || detail.body["reversesId"] != nil || detail.body["reversedById"] != nil {
@@ -46,13 +46,13 @@ func TestDetailScreenContracts(t *testing.T) {
 	}
 
 	// The account's own postings, for the account detail.
-	if r := h.get("viewer", fmt.Sprintf("/api/journal?accountId=%d&pageSize=8", cash)); r.status != 200 || r.num("total") < 1 || len(r.items()) > 8 {
+	if r := h.get("auditor", fmt.Sprintf("/api/journal?accountId=%d&pageSize=8", cash)); r.status != 200 || r.num("total") < 1 || len(r.items()) > 8 {
 		t.Fatalf("postings of an account: %d %v", r.status, r.body)
 	}
 
 	// Reversal: a viewer is refused, a controller without a reason gets a field message,
 	// and afterwards the original names its reversal.
-	if r := h.send("viewer", "POST", fmt.Sprintf("/api/journal/%d/reverse", id), map[string]any{"reason": "x"}); r.status != 403 {
+	if r := h.send("auditor", "POST", fmt.Sprintf("/api/journal/%d/reverse", id), map[string]any{"reason": "x"}); r.status != 403 {
 		t.Fatalf("viewer reverse: %d", r.status)
 	}
 	if r := h.send("controller", "POST", fmt.Sprintf("/api/journal/%d/reverse", id), map[string]any{"date": "2026-12-04"}); r.status != 422 || r.field("reason") == "" {
@@ -62,14 +62,14 @@ func TestDetailScreenContracts(t *testing.T) {
 	if rev.status != 201 || int64(rev.num("reversesId")) != id {
 		t.Fatalf("reverse: %d %v", rev.status, rev.body)
 	}
-	if after := h.get("viewer", fmt.Sprintf("/api/journal/%d", id)); after.status != 200 || after.str("status") != "reversed" || int64(after.num("reversedById")) != int64(rev.num("id")) {
+	if after := h.get("auditor", fmt.Sprintf("/api/journal/%d", id)); after.status != 200 || after.str("status") != "reversed" || int64(after.num("reversedById")) != int64(rev.num("id")) {
 		t.Fatalf("original after reversal: %v", after.body)
 	}
 
 	// A customer's invoices for the customer detail, and the invoice detail they link to.
-	cust := h.get("viewer", "/api/customers?pageSize=1&sort=number").items()[0]
+	cust := h.get("auditor", "/api/customers?pageSize=1&sort=number").items()[0]
 	custID := int64(cust["id"].(float64))
-	inv := h.get("viewer", fmt.Sprintf("/api/invoices?customerId=%d&pageSize=50", custID))
+	inv := h.get("auditor", fmt.Sprintf("/api/invoices?customerId=%d&pageSize=50", custID))
 	if inv.status != 200 {
 		t.Fatalf("customer invoices: %d", inv.status)
 	}
@@ -80,8 +80,8 @@ func TestDetailScreenContracts(t *testing.T) {
 	}
 	if len(inv.items()) > 0 {
 		one := int64(inv.items()[0]["id"].(float64))
-		d := h.get("viewer", fmt.Sprintf("/api/invoices/%d", one))
-		for _, k := range []string{"lines", "payments", "trail", "revision", "ratePpm", "outstanding"} {
+		d := h.get("auditor", fmt.Sprintf("/api/invoices/%d", one))
+		for _, k := range []string{"lines", "payments", "trail", "version", "ratePpm", "outstanding"} {
 			if _, ok := d.body[k]; !ok {
 				t.Fatalf("invoice detail lacks %s: %v", k, d.body)
 			}

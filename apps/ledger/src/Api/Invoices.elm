@@ -117,7 +117,7 @@ invoiceDecoder =
                     |> req "creditedBy" (Decode.nullable Decode.int)
                     |> req "entryId" (Decode.nullable Decode.int)
                     |> req "note" Decode.string
-                    |> req "revision" Decode.int
+                    |> req "version" Decode.int
                     |> req "createdBy" Decode.string
                     |> req "lines" (Decode.list lineDecoder)
                     |> req "payments" (Decode.list paymentDecoder)
