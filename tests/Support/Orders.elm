@@ -337,11 +337,73 @@ shownNumbers html =
         |> takeWhile exists
         |> List.map
             (\index ->
-                candidates
-                    |> List.filter (\number -> hasText number (rowQuery index table))
-                    |> List.head
+                shownOf (\text -> hasText text (rowQuery index table)) "" candidates
                     |> Maybe.withDefault "(a row without an order number)"
             )
+
+
+{-| The candidate that `shows` accepts, found one character at a time: every
+query walks the whole table, so asking about each of 128 numbers for every row
+made a table of 40 rows take minutes. Narrowing by prefix asks about a dozen.
+A prefix every remaining candidate shares is not asked about at all.
+-}
+shownOf : (String -> Bool) -> String -> List String -> Maybe String
+shownOf shows prefix candidates =
+    let
+        length =
+            String.length prefix + 1
+
+        nexts =
+            candidates
+                |> List.filter (\candidate -> String.length candidate >= length)
+                |> List.map (String.left length)
+                |> unique []
+
+        whole =
+            List.filter ((==) prefix) candidates |> List.head
+    in
+    case ( nexts, whole ) of
+        ( [], _ ) ->
+            whole
+
+        ( [ only ], Nothing ) ->
+            shownOf shows only (List.filter (String.startsWith only) candidates)
+
+        _ ->
+            case firstShown shows nexts of
+                Just next ->
+                    shownOf shows next (List.filter (String.startsWith next) candidates)
+
+                Nothing ->
+                    whole
+
+
+firstShown : (String -> Bool) -> List String -> Maybe String
+firstShown shows texts =
+    case texts of
+        [] ->
+            Nothing
+
+        text :: rest ->
+            if shows text then
+                Just text
+
+            else
+                firstShown shows rest
+
+
+unique : List String -> List String -> List String
+unique seen texts =
+    case texts of
+        [] ->
+            List.reverse seen
+
+        text :: rest ->
+            if List.member text seen then
+                unique seen rest
+
+            else
+                unique (text :: seen) rest
 
 
 {-| The table draws exactly these rows, in this order. When it does not, the
