@@ -12,6 +12,7 @@ import Klar.Date as Date exposing (Date)
 import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Internal as Internal
+import Klar.Link.Destination as Destination
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money exposing (Money)
 import Klar.Progress as Progress
@@ -55,6 +56,7 @@ baseColumn colId title value =
     , percent = False
     , money = Nothing
     , zoned = Nothing
+    , link = Nothing
     }
 
 
@@ -66,6 +68,19 @@ build base attributes =
 text : ColumnId -> String -> (row -> String) -> List (ColumnAttribute row msg) -> Column row msg
 text (ColumnId colId) title toText attributes =
     build (baseColumn colId title (\_ row -> toText row)) attributes
+
+
+{-| A text column whose cell is a link (`<a href>`) to a `Link.Target`. The text
+is the column's value, so it sorts, searches, filters and exports like `text`;
+`Body.viewCell` draws the anchor (a blank text is a dash with no link).
+-}
+link : ColumnId -> String -> { text : row -> String, target : row -> Destination.Target } -> List (ColumnAttribute row msg) -> Column row msg
+link (ColumnId colId) title toLink attributes =
+    let
+        base =
+            baseColumn colId title (\_ row -> toLink.text row)
+    in
+    build { base | link = Just toLink.target } attributes
 
 
 int : ColumnId -> String -> (row -> Int) -> List (ColumnAttribute row msg) -> Column row msg

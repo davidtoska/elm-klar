@@ -52,7 +52,7 @@ the [HTTP boundary guide](website/HTTP.md) and the [recipes for common screens](
 - Put `Klar.stylesheetFor model.settings` once in the view (`Klar.stylesheet`
   uses the default settings). Use `Klar.Layout`, `Klar.Text` and typed themes;
   do not add CSS, class names, style strings or copied components.
-- Dates are `Klar.Date`, money is `Klar.Money`, presentation is `Klar.Format`.
+- Dates are `Klar.Date`, money `Klar.Money`, presentation `Klar.Format`.
   Read the language, time zone and current time into `Settings`; pass
   `X.settings model.settings` to every component that has built-in text or needs the
   zone or today; no component has a `locale` attribute of its own. A component
@@ -65,9 +65,10 @@ the [HTTP boundary guide](website/HTTP.md) and the [recipes for common screens](
   Start a request with `Remote.refresh`; finish with `Remote.settle old result`
   (or `Remote.refreshWith old result at` when recording the answer's time).
   `Remote.Kept` preserves data during refresh and after a failed refresh.
-  Do not replace retained data with `Remote.fromResult` or separate stale/loading flags.
+  Never replace retained data with `Remote.fromResult` or separate stale/loading flags.
 - Klar sends no requests. Map transport failures to `Remote.Problem` once at the
-  application boundary. Correlate replies with the relevant request and record/session.
+  application boundary (`Remote.problem Remote.network`; a fake `Api.elm` is in recipe 3).
+  Start a list you request in `init` as `Remote.Loading`. Correlate replies with the request.
 - Use `ServerList` for a server table with filters and saved views (it owns queries and
   reply tickets; outside filters go through `setRule`, recipe 11 in `website/RECIPES.md`);
   a server-mode `Table` alone follows its module reference. Add no extra debounce.
@@ -77,7 +78,8 @@ the [HTTP boundary guide](website/HTTP.md) and the [recipes for common screens](
   `Form.submission` and `Klar.Form.Submission`; do not keep a second save status.
   `Spec.serverKey` maps backend field names; unmatched problems remain in the summary.
   For hand-wired forms, use `Klar.Form.Layout` and `Klar.Form.Submission` directly.
-- Give every overlay to one `AppShell.overlays` or `Overlay.host`, even while closed.
+- Give every overlay to one `AppShell.overlays` or `Overlay.host`, even while closed
+  (`Drawer.view`, `Modal.view` return `Overlay.Overlay msg`: `import Klar.Overlay as Overlay`).
   An opener needs an id (`Button.id`) passed to `open` so focus can return.
   Use `setInitialFocus` for a field inside a dialog, drawer or popover.
 - Do not implement popup positioning, click-away layers, focus traps, scrolling,
@@ -91,7 +93,8 @@ the [HTTP boundary guide](website/HTTP.md) and the [recipes for common screens](
 
 - Follow [Kitchen Sink](apps/kitchen-sink/README.md) for `AppShell`: its update returns
   the address, where the application learns route changes. A leave guard adds the
-  wiring documented in `Klar.LeaveGuard`.
+  wiring documented in `Klar.LeaveGuard`. Prefer path routes (recipe 10) over `#/` routes
+  unless the app is served as a static file.
 - `Browser.application` and `Browser.document` mount with `Elm.Main.init()`.
   `Browser.element` and `Browser.sandbox` need a node. The shell needs `elm/url`
   as a direct application dependency.
@@ -135,16 +138,10 @@ local app (use your checkout path in `source-directories`; for `elm/http` see
       "test-dependencies": { "direct": {}, "indirect": {} }
     }
 
-After publication, use `elm install davidtoska/elm-klar` instead.
-
-Compile a program with `elm make src/Main.elm --output=main.js`. For a shell-based
+After publication, use `elm install davidtoska/elm-klar` instead. Compile a program with `elm make src/Main.elm --output=main.js` (not `--output=/dev/null`:
+Git Bash on Windows rewrites it to `nul`; or set `MSYS_NO_PATHCONV=1`). For a shell-based
 `Browser.application`, an HTML page only needs `<script src="main.js"></script>`
 and `<script>Elm.Main.init();</script>`; Klar supplies the page styles.
 The [calendar HTML](apps/calendar/index.html) shows the mounting shape.
-
-Settle responses into `Remote`; never put credentials or provider calls in Klar modules.
 New repository applications belong in `apps/`, with their own Elm client,
-Go HTTP server and SQLite database; the library website is not an application backend.
-
-In the application's own agent instructions, point to this guide and keep only
-application-specific decisions; do not copy the Klar guide.
+Go HTTP server and SQLite database. In the application's own agent instructions, point to this guide; do not copy it.

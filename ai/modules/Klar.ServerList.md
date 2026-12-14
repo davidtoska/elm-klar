@@ -96,8 +96,8 @@ second timer here.
 The application keeps the part that is its own: the request to the server, the
 columns, the fields and where the saved views are stored. The library never knows how
 the request is sent. A full wiring (a Select or Checkbox outside the table feeding the list
-through `setRule`, the address with its loop guard, sign-in and 401, saved views, and when
-plain `Table.server` is enough) is
+through `setRule` and `Rule.setConditionOn`, the address with its loop guard, sign-in
+and 401, saved views, and when plain `Table.server` is enough) is
 [recipe 11](https://github.com/davidtoska/elm-klar/blob/main/website/RECIPES.md).
 
     module Main exposing (main)
@@ -524,6 +524,14 @@ Puts a rule into the filter bar and asks from page 1, for a link from elsewhere
 shows already asks for nothing.
 
     ServerList.setRule (Rule.allOf [ Rule.is "customer" customer.id ]) model.orders
+
+It replaces the whole rule, the user's filter chips too. A control outside the table
+(a status Select) owns one condition beside them: change that one in the rule the list
+has, with `Rule.setConditionOn`, and set the result.
+
+    ServerList.setRule
+        (Rule.setConditionOn "status" (Maybe.map (Rule.is "status") selected) (ServerList.rule model.orders))
+        model.orders
 
 ### `setViews`
 

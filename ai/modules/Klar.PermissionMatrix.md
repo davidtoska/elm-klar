@@ -277,7 +277,8 @@ focus is always drawn, the keys reach every column, and every drawn cell says it
 (`aria-colindex`). Measured (`--optimize`, a laptop under load): 500 roles and 25 permissions
 (12 500 cells) take 0.6 s to draw first and 35 to 70 ms per key or toggle; 500 roles and 100
 permissions (50 000 cells) about 1.7 to 2 s first, 105 to 125 ms per key and 190 to 220 ms per
-toggle, and a sideways scroll that brings new columns in 0.4 s. Above about 10 000 cells add
+toggle; scrolling sideways draws again only once per 16 columns (0.1 s at 25 permissions,
+0.4 s at 100), and costs nothing in between. Above about 10 000 cells add
 `virtual`, which draws only the rows in view too: the same 500 by 100 matrix then takes 0.65 s
 to draw first, 50 to 80 ms per key, 75 to 100 ms per toggle and 0.3 s per screenful of scrolling.
 Header checkboxes act

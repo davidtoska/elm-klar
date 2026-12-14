@@ -499,6 +499,9 @@ css =
 
 .klar-table__empty { color: var(--klar-text-disabled); }
 
+/* The link of a Table.link column: the cell clips overflow, so its focus ring is drawn inside. */
+.klar-table__link:focus-visible { outline: 2px solid var(--klar-focus-color); outline-offset: -2px; border-radius: var(--klar-radius); }
+
 .klar-table__body > tr:last-child > .klar-table__td { border-bottom-color: transparent; }
 
 /* ---- Rows: zebra < hover < selected ------------------------------------ */
@@ -578,6 +581,9 @@ css =
   }
 
   .klar-table__row--selected:focus-visible > .klar-table__td { outline-color: CanvasText; }
+  .klar-table__link:focus-visible { outline-color: Highlight; }
+  .klar-table__row--selected .klar-table__link { color: HighlightText; }
+  .klar-table__row--selected .klar-table__link:focus-visible { outline-color: CanvasText; }
   .klar-table__row--tone > .klar-table__td:first-child { border-inline-start: 3px solid CanvasText; }
 
   /* the current bar (over a tone bar); on a selected row, whose background is

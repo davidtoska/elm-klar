@@ -14,7 +14,7 @@ server.stderr.on('data',chunk=>process.stderr.write(chunk));
 (async()=>{
   try {
     let ready=false;
-    for(let attempt=0;attempt<100;attempt++) {
+    for(let attempt=0;attempt<600;attempt++) {
       if(server.exitCode!==null) throw new Error('Test server exited: '+server.exitCode);
       try {const response=await fetch(url+'/api/health');if(response.ok){ready=true;break}}catch{}
       await new Promise(resolve=>setTimeout(resolve,100));

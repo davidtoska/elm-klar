@@ -61,6 +61,8 @@ fs.mkdirSync(screenshots,{recursive:true});
     await trigger.focus(); await page.keyboard.press('Enter');
     await page.locator('#component-Select').getByRole('option',{name:'Oslo',exact:true}).waitFor();
     await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
+    // Klar returns focus with a command, a moment after the key: wait for it, do not read it at once.
+    await page.waitForFunction(()=>document.activeElement?.id==='select',null,{timeout:10000}).catch(()=>{});
     assert.equal(await page.evaluate(()=>document.activeElement.id),'select');
     assert.equal(await trigger.getAttribute('aria-expanded'),'false');
   });
@@ -152,8 +154,11 @@ fs.mkdirSync(screenshots,{recursive:true});
   await test('workflow run starts',async()=>{
     await go('Processes');
     await page.getByRole('button',{name:'Start run',exact:true}).click();
-    await page.getByRole('button',{name:'Complete current node',exact:true}).waitFor({state:'visible'});
-    assert(!(await page.getByRole('button',{name:'Complete current node',exact:true}).isDisabled()));
+    const complete=page.getByRole('button',{name:'Complete current node',exact:true});
+    await complete.waitFor({state:'visible'});
+    // The run starts through the engine a moment after the click: wait until the button is enabled.
+    for(let tries=0;tries<50 && await complete.isDisabled();tries++) await page.waitForTimeout(200);
+    assert(!(await complete.isDisabled()));
   });
   await test('checkbox, radio, slider and quantity input',async()=>{
     await go('Inputs');

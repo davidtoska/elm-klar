@@ -53,7 +53,9 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   `Table.virtual`, `Table.serverScroll` (millions of server rows) and saved views.
 - ServerList (server paging, filters and saved views, reply tickets), Pagination and
   a virtual Tree. `Rule.valuesOf` gives a choice field's values for servers that take one
-  parameter per field. `Table.progress` (a percentage bar) and `Table.trend` (a sparkline per row).
+  parameter per field. `Table.progress` (a percentage bar) and `Table.trend` (a sparkline per row). `Table.dateTime` shows an instant in the settings' zone and
+  language, sorts by time and exports ISO 8601. `Rule.setConditionOn` lets a control outside
+  the filter bar (a status Select) set its own field's condition and keep the rest.
 - `Klar.DataGrid`: editable cells, range selection by keyboard or mouse drag, Tab and
   Enter inside a range, copy, cut, paste and clear, fill down and right (also by dragging
   the fill handle, which continues series such as 1, 2, 3 and fills down on double click),
@@ -84,7 +86,8 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   series, categories, dates, value format, unit and locale, so a re-render with the
   same data in the model no longer rebuilds and diffs up to a thousand rows.
 - PermissionMatrix walks its cells once per render and, past 48 roles, draws only the
-  role columns in view: first render at 500 x 100 about 4.5-5.3 s -> 1.4-2 s.
+  role columns in view: first render at 500 x 100 about 4.5-5.3 s -> 1.4-2 s. The
+  window moves in chunks of 16 columns, so sideways scrolling redraws a quarter as often.
 
 ### Dependencies and tooling
 

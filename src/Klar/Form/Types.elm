@@ -164,12 +164,16 @@ type alias QuantitySlot =
     { state : Quantity.State, locale : Maybe Locale }
 
 
-{-| What the form knows about one field without knowing its types.
+{-| What the form knows about one field without knowing its types. `label` is
+the text of the kind (`Spec.text "Name"`), from which the key comes; `shown` is
+the label in a language (`Spec.label`, else always `label`). The view and the
+problems put `shown locale` in `label` (`localized`) before they read it.
 -}
 type alias Def =
     { key : String
     , serverKey : String
     , label : String
+    , shown : Locale -> String
     , hint : Maybe String
     , required : Bool
     , initial : Raw

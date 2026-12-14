@@ -15,7 +15,7 @@ remote content; correlate every reply with a ticket, an epoch or a record id.
 
 ## 1. List and detail (Table + Drawer)
 
-Modules: `Table`, `Drawer`, `RemoteView`, `Remote`, `Ids`.
+Modules: `Table`, `Drawer`, `RemoteView`, `Remote`, `Ids`, `Overlay` (`import Klar.Overlay as Overlay`, for the type of `overlays`).
 
 ```elm
 type alias Model =
@@ -56,7 +56,8 @@ view model =                                    -- the page body
         , Table.onRowClick Opened, Table.onRetry ReloadOrders, Table.ariaLabel "Orders"
         , Table.settings model.settings ] model.table
 
-overlays model =                                -- handed to AppShell.overlays
+overlays : Model -> List (Overlay.Overlay Msg)  -- handed to AppShell.overlays
+overlays model =
     [ Drawer.view DrawerMsg [ Drawer.large, Drawer.settings model.settings ] model.drawer "Order"
         (RemoteView.view [ RemoteView.onRetry ReloadOrder, RemoteView.settings model.settings ]
             model.order viewOrder)
@@ -70,6 +71,8 @@ Traps:
   button as opener, give it `Button.id` and pass that id.
 - Do not clear `model.order` on close; the next `Remote.refresh` keeps the old
   data while the new row loads. Drop replies of an older click with the ticket.
+- A status column with a select filter: `Table.status (Table.columnId "status") "Status" (\o -> ( statusTone o.status, statusLabel o.status )) [ Table.filterSelect, Table.filterValue (.status >> statusCode) ]`
+  (`filterValue` is optional: it makes the filter hold codes instead of labels).
 - `Table.currentRow` marks the open row. Keep the drawer body in `RemoteView` so
   loading and failure need no `case` of yours.
 
@@ -203,6 +206,25 @@ view model =
 
 (`ReloadAll` is `Cmd.batch` of the two reloads; build `Chart.Data` with
 `Chart.byCategory [ "Mon", "Tue" ] [ Chart.series "Orders" [ 12, 18 ] ]`.)
+
+A list you request in `init` starts as `Remote.Loading` (not `NotAsked`, which is for
+data nobody has asked for yet). A fake `Api.elm` to start from, which also shows how to
+build a `Remote.Problem`:
+
+```elm
+module Api exposing (fetchOrders)
+
+import Klar.Remote as Remote
+import Process
+import Task
+
+
+fetchOrders : (Result Remote.Problem (List String) -> msg) -> Cmd msg
+fetchOrders toMsg =
+    Process.sleep 400
+        |> Task.map (\_ -> Ok [ "ORD-1001", "ORD-1002" ])   -- or Err (Remote.problem Remote.network)
+        |> Task.perform toMsg
+```
 
 Traps:
 
@@ -1032,3 +1054,200 @@ Traps:
 Real: [kitchen-sink Main.elm](../apps/kitchen-sink/src/Main.elm) wires `ServerList` with a filter bar and
 saved views. Fleet, People and Tracker ([apps](../apps/README.md)) still wire `Table.server` by hand
 and are the before picture of this recipe.
+
+## 12. A detail page whose title is remote data
+
+Modules: `PageHeader`, `RemoteView`, `Remote`, `AppShell`, `Select`.
+
+The `h1` is always there; only the body is remote. While the record loads, or when it failed,
+the title is what the page already knows from its address (the key, "ORD-10482"); once the
+data is there, the title is the record's own name and the key moves to the subtitle. No new
+API: `PageHeader.title` takes a `String`, and the `String` comes from the `Remote`.
+
+```elm
+-- model: key : String (from the route), order : Remote Order,
+--        status : Select.State Status, statuses : Remote (List (Select.Option Status))
+type alias Order = { title : String, status : Status }
+type Msg = GotOrder (Result Remote.Problem Order) | Reload | StatusMsg (Select.Msg Status)
+
+pageTitle model =
+    Remote.toMaybe model.order |> Maybe.map .title |> Maybe.withDefault model.key
+
+orderPage model =
+    PageHeader.view
+        ([ PageHeader.title (pageTitle model), PageHeader.backLink { href = "#/orders", label = "Orders" } ]
+            ++ (if Remote.isLoaded model.order then [ PageHeader.subtitle model.key ] else [])
+        )
+        :: RemoteView.view
+            [ RemoteView.id "order-detail", RemoteView.onRetry Reload, RemoteView.settings model.settings ]
+            model.order
+            (\_ -> [ Select.view StatusMsg [ Select.label "Status", Select.remote model.statuses ] model.status ])
+
+update msg model =
+    case msg of
+        GotOrder (Ok order) ->
+            ( { model | order = Remote.settle model.order (Ok order)
+                      , status = Select.setValue (Just order.status) model.status }, Cmd.none )
+
+        GotOrder (Err problem) ->
+            ( { model | order = Remote.settle model.order (Err problem) }, Cmd.none )
+
+        Reload ->
+            ( { model | order = Remote.refresh model.order }, fetchOrder model.key GotOrder )
+
+        StatusMsg inner ->
+            Select.update inner model.status
+                |> Tuple.mapBoth (\s -> { model | status = s }) (Cmd.map StatusMsg)
+
+-- in the shell: AppShell.pageTitle (pageTitle model), the same text as the h1
+```
+
+Traps:
+
+- Never put the `PageHeader` inside `RemoteView`: loading and failure would leave the page with
+  no `h1`, and Try again would land on a page without a heading.
+- No skeleton in the `h1`: a heading must have text. The key is the honest title while loading
+  and after a failure; `RemoteView` draws the skeleton of the body below it.
+- `Remote.toMaybe` keeps the title through a refresh (`Kept`), so the `h1` does not flicker
+  back to the key on every reload. Pass `AppShell.pageTitle` the same string: the shell
+  announces the new title when the data replaces the key.
+- Set the select only on `Ok`: a failed refresh keeps the old record (`Kept`) and must not
+  undo a status the user has just picked.
+- `Select.setValue` may run before the statuses have loaded (two requests): the field shows
+  "Loading ..." and then the chosen label, never the raw value, with no message in between.
+
+Real: the issue page of [tracker Main.elm](../apps/tracker/src/Main.elm) (`issueView`) keeps
+the key as its `h1` and the issue's title as subtitle, the variant for a key people quote.
+
+## 13. A form select searched on the server (Form.select + serverSearch)
+
+Modules: `Form`, `Form.Spec`, `Select`, `Remote`.
+
+Recipe 6 with a hand-wired `Select`; this is the same inside a `Klar.Form`. The form keeps the
+select's state, so `Form.query` and `Form.setOption` stand in for `Select.query` and `Select.setOption`.
+
+```elm
+-- spec: Spec.with (Spec.choice customerIds "Customer"); f = Form.fields orderForm
+-- model: form : Form.State (), customers : Remote (List (Select.Option CustomerId))
+type Msg = FormMsg Form.Msg | RetryCustomers | GotCustomers String (Result Remote.Problem (List (Select.Option CustomerId)))
+
+load order =   -- the saved customer shows its name before any search
+    Form.init orderForm
+        |> Form.setOption f.customer (Select.option order.customerId order.customerName)
+        |> Form.markClean
+
+update msg model =
+    case msg of
+        FormMsg inner ->
+            let
+                ( state, cmd ) = Form.update orderForm inner model.form
+                text = Form.query f.customer state
+            in
+            if text == Form.query f.customer model.form then ( { model | form = state }, Cmd.map FormMsg cmd )
+            else search text { model | form = state } |> Tuple.mapSecond (\c -> Cmd.batch [ Cmd.map FormMsg cmd, c ])
+
+        RetryCustomers -> search (Form.query f.customer model.form) model
+
+        GotCustomers text result ->
+            if text /= Form.query f.customer model.form then ( model, Cmd.none )   -- late answer to an old text
+            else ( { model | customers = Remote.settle model.customers result }, Cmd.none )
+
+search text model =
+    if String.length text < 2 then ( { model | customers = Remote.NotAsked }, Cmd.none )   -- "Type to search"
+    else ( { model | customers = Remote.refresh model.customers }, searchCustomers text (GotCustomers text) )
+
+customerField model =   -- in the form's view
+    Form.select (Form.bind (Settings.locale model.settings) FormMsg orderForm model.form)
+        f.customer model.customers [ Select.serverSearch, Select.onRetry RetryCustomers ]
+```
+
+Traps:
+
+- The query comparison and the guard are yours, two `if`s: the form never fetches. The query is
+  the request's own tag, so no ticket is needed; an answer whose text is no longer
+  `Form.query` (the user typed on, or closed the list, which makes the query `""`) is dropped.
+- `Form.query` already waits 300 ms after the last key; add no debounce.
+- Load a saved value with `Form.setOption`, never `Form.set`: the hits are only the latest
+  search, so `set` would show "Unknown value". A picked hit keeps its label by itself.
+- `Remote.refresh` keeps the old hits dimmed while the next search runs; `NotAsked` says
+  "Type to search". Cap the number of hits on the server.
+
+Real: the hand-wired variant is recipe 6 (calendar `Workplace.elm`).
+
+## 14. A save answered with 409: keep the edits, show the server's version
+
+Modules: `Form`, `Form.Submission`, `ConflictResolver`, `Remote`, `Ids`.
+
+Recipe 2 is the whole edit form; this is its 409 path alone. The form already keeps the edits:
+`Form.finish` with an error never touches the values. Fetch the server's version and show
+base, yours and theirs side by side in a `ConflictResolver`; the choices go back into the form.
+
+```elm
+-- model: form : Form.State (), base : Customer (what the form was loaded from),
+--        latest : Remote Customer (the server's version), conflict : ConflictResolver.State
+type alias Customer = { id : String, version : Int, name : String, note : String }
+type FieldId = NameField | NoteField
+
+type Msg
+    = FormMsg Form.Msg | Saved Submission.Ticket (Result Remote.Problem Customer)
+    | GotLatest (Result Remote.Problem Customer) | ConflictMsg ConflictResolver.Msg
+    | Merged (List ( FieldId, Maybe String ))
+
+update msg model =
+    case msg of
+        Saved ticket (Err problem) ->
+            let
+                ( form, cmd ) = Form.finish ticket (Err (Submission.Failed problem)) customerForm model.form
+            in
+            if Remote.kind problem == Remote.conflict then
+                ( { model | form = form, latest = Remote.refresh model.latest }
+                , Cmd.batch [ Cmd.map FormMsg cmd, getCustomer model.base.id GotLatest ] )
+            else ( { model | form = form }, Cmd.map FormMsg cmd )
+
+        Saved ticket (Ok saved) ->
+            Form.finish ticket (Ok "Saved.") customerForm model.form
+                |> Tuple.mapBoth (\form -> { model | form = Form.markClean form, base = saved }) (Cmd.map FormMsg)
+
+        FormMsg inner ->
+            Form.update customerForm inner model.form
+                |> Tuple.mapBoth (\form -> { model | form = form }) (Cmd.map FormMsg)
+
+        GotLatest result -> ( { model | latest = Remote.settle model.latest result }, Cmd.none )
+
+        ConflictMsg inner ->
+            ConflictResolver.update inner model.conflict
+                |> Tuple.mapBoth (\c -> { model | conflict = c }) (Cmd.map ConflictMsg)
+
+        Merged choices ->   -- the choices become the draft; the next save sends theirs.version
+            case Remote.toMaybe model.latest of
+                Just theirs ->
+                    ( { model | form = List.foldl applyChoice model.form choices, base = theirs
+                              , latest = Remote.NotAsked, conflict = ConflictResolver.reset model.conflict }, Cmd.none )
+                Nothing -> ( model, Cmd.none )
+
+applyChoice : ( FieldId, Maybe String ) -> Form.State () -> Form.State ()
+applyChoice ( fieldId, chosen ) state =
+    case fieldId of
+        NameField -> Form.set f.name (Maybe.withDefault "" chosen) state
+        NoteField -> Form.set f.note (Maybe.withDefault "" chosen) state
+
+conflictView model =
+    if model.latest == Remote.NotAsked then Html.text "" else   -- shown from the 409 until the merge
+    ConflictResolver.view ConflictMsg [ ConflictResolver.onApply Merged, ConflictResolver.settings model.settings ]
+        { label = "Changed by someone else", ids = Ids.list fieldKey [ NameField, NoteField ]
+        , fields = Remote.map (\theirs ->
+            [ ConflictResolver.field NameField "Name" { base = Just model.base.name, yours = Just (Form.get f.name model.form), theirs = Just theirs.name }
+            , ConflictResolver.field NoteField "Note" { base = Just model.base.note, yours = Just (Form.get f.note model.form), theirs = Just theirs.note } ]) model.latest }
+        model.conflict
+```
+
+Traps:
+
+- Never `Form.revert` or reload the form on a 409: the edits are the user's work.
+- `base` stays what the form was loaded from until the merge: it is the common ancestor, so
+  a field only one side changed resolves by itself. After `Merged` it is the server's version.
+- The merge only edits the draft; the user saves again, with the new version.
+- `ConflictResolver.reset` when another record is opened.
+
+Real: the resolver is wired in [kitchen-sink Main.elm](../apps/kitchen-sink/src/Main.elm)
+(`ConflictResolverMsg`, `ApplyMerge`); 409 to `Remote.conflict` in [calendar Api.elm](../apps/calendar/src/Api.elm).

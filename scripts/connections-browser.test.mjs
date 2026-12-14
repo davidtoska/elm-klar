@@ -10,8 +10,10 @@ test('connections: share consent and sender notification, Google simulator synch
  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'klar-connections-browser-'));
  const server=await startCalendar({db:path.join(directory,'company.sqlite'),prefix:'/calendar-app'});
  let serverLog="";server.child.stderr.on("data",data=>{serverLog+=data;});t.after(()=>{if(serverLog)t.diagnostic(serverLog);});
- const b=await browser();
- t.after(async()=>{await b.close();await server.close();assert.equal(path.dirname(directory),path.resolve(os.tmpdir()));assert.ok(path.basename(directory).startsWith('klar-connections-browser-'));fs.rmSync(directory,{recursive:true,force:true});});
+ // The server is stopped even when the browser does not start (it would keep the test process alive).
+ let b;
+ t.after(async()=>{await b?.close();await server.close();assert.equal(path.dirname(directory),path.resolve(os.tmpdir()));assert.ok(path.basename(directory).startsWith('klar-connections-browser-'));fs.rmSync(directory,{recursive:true,force:true});});
+ b=await browser();
  const base=server.url;
  await b.send('Page.addScriptToEvaluateOnNewDocument', {source: `
   window.__activeRequests=0;window.__networkChange=Date.now();

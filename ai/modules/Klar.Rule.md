@@ -111,6 +111,7 @@ setOperator : Int -> Operator -> Rule -> Rule
 setValue : Int -> Int -> String -> Rule -> Rule
 addValue : Int -> String -> Rule -> Rule
 removeValue : Int -> String -> Rule -> Rule
+setConditionOn : String -> Maybe Rule -> Rule -> Rule
 
 -- Looking at a rule
 idOf : Rule -> Int
@@ -1054,6 +1055,47 @@ removeValue : Int -> String -> Rule -> Rule
 
 Removes the operands of the condition with this id that are equal to the
 text.
+
+A control outside a rule builder (a status Select above a table, an "Only mine"
+checkbox) owns the condition on one field, not a node: it changes it by the field's id
+and keeps everything else in the rule.
+
+### `setConditionOn`
+
+```elm
+setConditionOn : String -> Maybe Rule -> Rule -> Rule
+```
+
+Sets the condition on one field at the top of the rule, keeping the rest. The
+arguments are the field's id, the new condition (`Nothing` takes it away) and the rule.
+
+The control owns the field: every node directly in the top group that is on this field
+is its condition, whatever the operator, a chip the user added on that field too. A node
+is on the field when it is a condition on it, or a group whose conditions are all on it
+(`anyOf [ is "status" "open", is "status" "paid" ]`).
+
+  - Those nodes are taken away, and `Just condition` goes where the first of them was,
+    or at the end when there was none.
+  - The new condition must be on this field (`is`, `isAnyOf`, `when`, or a group of
+    them): a condition on another field is not found again by the next call, so the
+    conditions would pile up.
+  - The control's condition always narrows the rule. A top group that is a plain "all
+    of" (not negated) is changed in place, and a rule that is a single condition is
+    first put in one. Any other rule ("any of", a negated group) is kept whole,
+    untouched, as one part of a new "all of" with the condition beside it; given
+    `Nothing` it is given back as it is. The next call then finds the plain "all of".
+  - Conditions inside nested groups are left as they are, on this field too.
+  - The nodes that stay keep their ids; new nodes (a new top group, the new condition)
+    get ids from `nextId`. A condition the same as the one that is there (ids aside)
+    keeps the one that is there, so setting the same value twice gives the same rule.
+
+For example:
+
+    -- the status Select changed: one status condition, or none, beside the others
+    Rule.setConditionOn "status" (Maybe.map (Rule.is "status") selected) rule
+
+    Rule.setConditionOn "status" Nothing (Rule.allOf [ Rule.is "status" "open", Rule.is "owner" "ada" ])
+    -- "owner is ada" alone, in its "all of" group
 
 ## Looking at a rule
 

@@ -43,8 +43,19 @@ export async function browser({ waitMs = 12000 } = {}) {
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     '--disable-backgrounding-occluded-windows',
     '--no-default-browser-check', '--remote-debugging-address=127.0.0.1',
-    '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'],
-  { stdio: 'ignore', windowsHide: true });
+    '--remote-debugging-port=0', `--user-data-dir=${profile}`,
+    // Ubuntu 24.04 (GitHub's runners) forbids the unprivileged user namespaces that
+    // Chromium's sandbox needs, so there it would exit at once.
+    ...(process.platform === 'linux' && process.env.CI ? ['--no-sandbox'] : []),
+    'about:blank'],
+  { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+  // The last of Chromium's own error output, to explain a browser that does not start.
+  let startupErrors = '';
+  // (Without a session bus Chromium logs dbus failures on Linux: harmless, so left out.)
+  child.stderr.on('data', data => {
+    const lines = String(data).split('\n').filter(line => !line.includes('dbus/'));
+    startupErrors = (startupErrors + lines.join('\n')).slice(-2000);
+  });
   let socket;
   let browserSocketUrl;
   let closing;
@@ -103,8 +114,10 @@ export async function browser({ waitMs = 12000 } = {}) {
   try {
     const activePort = path.join(profile, 'DevToolsActivePort');
     let port;
-    for (let attempt = 0; !port; attempt++) {
-      if (attempt > 200 || child.exitCode !== null) throw new Error('Chromium did not start.');
+    // The first start on a fresh machine (a CI runner) can take well over ten seconds.
+    const startDeadline = Date.now() + 30000;
+    while (!port) {
+      if (Date.now() > startDeadline || child.exitCode !== null) throw new Error('Chromium did not start.' + (startupErrors.trim() ? '\n' + startupErrors.trim() : ''));
       try {
         // On Windows the file may exist before Chromium releases its write lock.
         const lines = fs.readFileSync(activePort, 'utf8').split('\n');

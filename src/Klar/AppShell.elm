@@ -110,6 +110,9 @@ That is the one wiring of the frame, and the only one to write (not a `SideNav.i
     fragment (`#field-id`, `#totals`) is an element of the page: the content scrolls to it,
     it gets focus when it can take focus, and nothing is added to the history. So write
     every hash route as `#/...`: a link to `#orders` never changes the page.
+    Which to prefer: path routes (`/orders`, recipe 10 in `website/RECIPES.md`) for a
+    new application served by a server that falls back to `index.html`; `#/orders`
+    when it is served as a static file. The shell wiring is the same.
   - A new page (another path, or another route before the `?` of a `#/route?query`) closes
     the drawer and scrolls the content to the top. After a link that the shell followed,
     focus goes to the content, because the element that had it went with the old page;
@@ -370,6 +373,8 @@ import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Internal.Escape as Escape
 import Klar.Internal.Event as Event
+import Klar.Internal.Keys as Notation
+import Klar.Kbd.Aria as Aria
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Settings as Settings exposing (Settings)
@@ -440,6 +445,7 @@ type alias Config msg =
     , onStrayDrop : Maybe msg
     , shortcuts : Maybe (Html.Attribute msg)
     , locale : Locale
+    , mac : Bool
     , density : Density
     }
 
@@ -498,6 +504,7 @@ defaults =
     , onStrayDrop = Nothing
     , shortcuts = Nothing
     , locale = Locale.default
+    , mac = False
     , density = Normal
     }
 
@@ -806,6 +813,7 @@ settings value =
             { config
                 | density = Settings.density value
                 , locale = Settings.locale value
+                , mac = Settings.platform value == Settings.mac
             }
         )
 
@@ -945,7 +953,9 @@ init options =
 {-| Tells the shell which page is current: the link of the side menu that is marked
 and gets focus when the drawer opens. It also opens the groups that contain it. Pass
 the same entries you give to `sideNav`. Call it when the application starts and when
-the route changes; this is the one call a route change needs.
+the route changes; this is the one call a route change needs. The entries are used
+only to reveal the page's group; the labels you see come from the entries you give to
+`sideNav`, so a change of language needs no new `setPage`.
 
     AppShell.setPage navigation Orders model.shell
 
@@ -1707,23 +1717,23 @@ viewBar config strings =
 viewSearch : Config msg -> Texts -> msg -> Html msg
 viewSearch config strings msg =
     Html.button
-        [ Internal.cls [ "klar-app-shell__search" ]
-        , Attr.id (searchId config.id)
-        , Attr.type_ "button"
+        ([ Internal.cls [ "klar-app-shell__search" ]
+         , Attr.id (searchId config.id)
+         , Attr.type_ "button"
 
-        -- The name contains the visible text (WCAG "label in name").
-        , Attr.attribute "aria-label" (Maybe.withDefault strings.searchLabel config.searchPlaceholder)
-        , Attr.title
+         -- The name contains the visible text (WCAG "label in name").
+         , Attr.attribute "aria-label" (Maybe.withDefault strings.searchLabel config.searchPlaceholder)
+         , Attr.title
             (if List.isEmpty config.searchShortcut then
                 strings.searchLabel
 
              else
                 strings.searchLabel ++ " (" ++ String.join "+" config.searchShortcut ++ ")"
             )
-        , Internal.attrIf (not (List.isEmpty config.searchShortcut))
-            (Attr.attribute "aria-keyshortcuts" (String.join "+" (List.map ariaKey config.searchShortcut)))
-        , Events.onClick msg
-        ]
+         , Events.onClick msg
+         ]
+            ++ searchAria config
+        )
         [ Icon.view Icon.search
         , Html.span [ Internal.cls [ "klar-app-shell__search-text" ] ]
             [ Html.text (Maybe.withDefault strings.search config.searchPlaceholder) ]
@@ -1732,13 +1742,18 @@ viewSearch config strings msg =
         ]
 
 
-ariaKey : String -> String
-ariaKey cap =
-    if cap == "Ctrl" then
-        "Control"
+searchAria : Config msg -> List (Html.Attribute msg)
+searchAria config =
+    if List.isEmpty config.searchShortcut then
+        []
 
     else
-        cap
+        case Aria.keyShortcuts { mac = config.mac } (Notation.Keys (String.join "+" config.searchShortcut)) of
+            Just value ->
+                [ Attr.attribute "aria-keyshortcuts" value ]
+
+            Nothing ->
+                []
 
 
 viewUser : Config msg -> Html msg

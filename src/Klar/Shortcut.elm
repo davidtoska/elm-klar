@@ -590,7 +590,7 @@ keyInfo =
         -- a component inside (a menu, a dialog, the palette) has handled the key
         |> andMap (optional "defaultPrevented" Decode.bool False)
         |> andMap Internal.composing
-        |> andMap onMac
+        |> andMap Notation.onMac
 
 
 andMap : Decoder a -> Decoder (a -> b) -> Decoder b
@@ -601,20 +601,6 @@ andMap =
 optional : String -> Decoder a -> a -> Decoder a
 optional name decoder fallback =
     Decode.oneOf [ Decode.field name decoder, Decode.succeed fallback ]
-
-
-{-| Is the keyboard a Mac's? Read from the window the event belongs to; an event
-without one (a test) is a PC.
--}
-onMac : Decoder Bool
-onMac =
-    Decode.map2 (++)
-        (Decode.oneOf [ Decode.at [ "view", "navigator", "userAgentData", "platform" ] Decode.string, Decode.succeed "" ])
-        (Decode.oneOf [ Decode.at [ "view", "navigator", "platform" ] Decode.string, Decode.succeed "" ])
-        |> Decode.map
-            (\platform ->
-                List.any (\word -> String.contains word (String.toLower platform)) [ "mac", "iphone", "ipad", "ipod" ]
-            )
 
 
 {-| Is the node inside a modal dialog (`aria-modal="true"`: a `Modal`, a
@@ -754,14 +740,14 @@ decide wrapped (State state) info =
                 info.editable || isFormField info.targetTag
 
             text =
-                typedAsText info
+                Notation.typedAsText info
 
             -- The press as its key names it, and then, with Ctrl, Alt or Cmd
             -- held, by the place of the key: Ctrl and the K key is `mod+k` on a
             -- Russian layout too, Option and A is `alt+a` on a Mac.
             presses =
-                { step = canonical typing info, modified = (info.ctrl || info.meta || info.alt) && not text }
-                    :: (case physical typing info of
+                { step = Notation.canonical typing info, modified = (info.ctrl || info.meta || info.alt) && not text }
+                    :: (case Notation.physical typing info of
                             Just step ->
                                 [ { step = step, modified = True } ]
 
@@ -909,153 +895,3 @@ isFormField tag =
 isModifierOnly : String -> Bool
 isModifierOnly key =
     key == "Control" || key == "Shift" || key == "Alt" || key == "Meta" || key == "AltGraph" || key == "CapsLock" || key == "OS" || key == "Fn"
-
-
-{-| Text typed through the AltGr layer, like `[` on a German keyboard (AltGr and
-the eight key), or through Option on a Mac ("å" for Option and A, a dead key for
-Option and N). Windows reports AltGr as Ctrl and Alt together, and the Mac's
-Option key as Alt; the character that comes out is all the user meant. Alt
-alone with a symbol on a PC types nothing: that is `alt` and the symbol.
--}
-typedAsText : KeyInfo -> Bool
-typedAsText info =
-    info.alt
-        && (info.mac || info.ctrl)
-        && (info.key
-                == "Dead"
-                || (String.length info.key == 1 && not (isAsciiLetterOrDigit info.key) && info.key /= " ")
-           )
-
-
-isAsciiLetterOrDigit : String -> Bool
-isAsciiLetterOrDigit key =
-    case String.toList key of
-        [ c ] ->
-            Char.isAlphaNum c
-
-        _ ->
-            False
-
-
-{-| The canonical name of a key press: `mod+k`, `shift+n`, `esc`, `?`.
--}
-canonical : Bool -> KeyInfo -> String
-canonical typing info =
-    let
-        key =
-            keyName info.key
-
-        isLetter =
-            String.length key == 1 && Char.isAlpha (String.toList key |> List.head |> Maybe.withDefault ' ')
-
-        shiftMatters =
-            info.shift && (isLetter || String.length key > 1)
-
-        altGr =
-            typedAsText info
-    in
-    String.concat
-        [ modifiersOf typing altGr info
-        , if shiftMatters then
-            "shift+"
-
-          else
-            ""
-        , key
-        ]
-
-
-{-| The press named by the place of its key (`KeyK`, `Digit1`), for a letter or a
-digit pressed with Ctrl, Alt or Cmd whose key is not that letter or digit: a key
-of another alphabet, a symbol of an AZERTY digit row, or what Option makes of it
-on a Mac.
--}
-physical : Bool -> KeyInfo -> Maybe String
-physical typing info =
-    if (info.ctrl || info.meta || info.alt) && not (isAsciiLetterOrDigit info.key) then
-        placeOf info.code
-            |> Maybe.map
-                (\key ->
-                    modifiersOf typing False info
-                        ++ (if info.shift then
-                                "shift+"
-
-                            else
-                                ""
-                           )
-                        ++ key
-                )
-
-    else
-        Nothing
-
-
-{-| `"KeyK"` is `k`, `"Digit1"` is `1`.
--}
-placeOf : String -> Maybe String
-placeOf code =
-    if String.length code == 4 && String.startsWith "Key" code then
-        Just (String.toLower (String.dropLeft 3 code))
-
-    else if String.length code == 6 && String.startsWith "Digit" code then
-        Just (String.dropLeft 5 code)
-
-    else
-        Nothing
-
-
-{-| `mod+` and `alt+` for the modifiers held. On a Mac `mod` is Cmd, and Ctrl
-also counts as `mod` except in a field, where Ctrl+A, Ctrl+E and Ctrl+K edit
-the text: there it is a modifier of its own that no shortcut uses.
--}
-modifiersOf : Bool -> Bool -> KeyInfo -> String
-modifiersOf typing altGr info =
-    let
-        ctrl =
-            info.ctrl && not altGr
-
-        ctrlApart =
-            ctrl && info.mac && typing
-    in
-    String.concat
-        [ if ctrlApart then
-            "ctrl+"
-
-          else
-            ""
-        , if (ctrl && not ctrlApart) || info.meta then
-            "mod+"
-
-          else
-            ""
-        , if info.alt && not altGr then
-            "alt+"
-
-          else
-            ""
-        ]
-
-
-keyName : String -> String
-keyName key =
-    case key of
-        "Escape" ->
-            "esc"
-
-        " " ->
-            "space"
-
-        "ArrowUp" ->
-            "up"
-
-        "ArrowDown" ->
-            "down"
-
-        "ArrowLeft" ->
-            "left"
-
-        "ArrowRight" ->
-            "right"
-
-        _ ->
-            String.toLower key

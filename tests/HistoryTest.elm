@@ -1035,6 +1035,13 @@ controlsTests =
                             [ H.inside undoButton [ Selector.attribute (Attr.attribute "data-tip" "Undo: Changed quantity (Ctrl+Z)"), H.attr "aria-keyshortcuts" "Control+Z" ]
                             , H.inside redoButton [ Selector.attribute (Attr.attribute "data-tip" "Redo: Changed note (Ctrl+Shift+Z, Ctrl+Y)"), H.attr "aria-keyshortcuts" "Control+Shift+Z Control+Y" ]
                             ]
+            , test "on a Mac aria-keyshortcuts says Meta, the visible caps stay Ctrl" <|
+                \_ ->
+                    controls [ History.showShortcuts, History.settings (Settings.withPlatform Settings.mac Settings.default) ] (History.undo labelled)
+                        |> Expect.all
+                            [ H.inside undoButton [ Selector.attribute (Attr.attribute "data-tip" "Undo: Changed quantity (Ctrl+Z)"), H.attr "aria-keyshortcuts" "Meta+Z" ]
+                            , H.inside redoButton [ Selector.attribute (Attr.attribute "data-tip" "Redo: Changed note (Ctrl+Shift+Z, Ctrl+Y)"), H.attr "aria-keyshortcuts" "Meta+Shift+Z Meta+Y" ]
+                            ]
             ]
         ]
 

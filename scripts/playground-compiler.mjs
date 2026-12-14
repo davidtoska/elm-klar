@@ -5,11 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { createRequire } from 'node:module';
 import { tokens, edits, signatures, arrows, publicAttributes } from './gallery-source.mjs';
+import { elmBinary } from './lib/elm-compiler.mjs';
 
-const require = createRequire(import.meta.url);
-const compiler = require('../node_modules/elm/binary.js')();
+const compiler = elmBinary();
 const normal = text => text.replaceAll('\r\n', '\n');
 const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]);
 const atomEnd = (ts, start) => {

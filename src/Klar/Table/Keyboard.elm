@@ -75,7 +75,7 @@ rowKeysUnguarded ctx info =
         |> Decode.andThen
             (\event ->
                 if event.targetId /= info.domId then
-                    -- On the row's checkbox or menu button the keys that move to other
+                    -- On the row's checkbox, menu button or link the keys that move to other
                     -- rows still work, unless the control used the key itself (the
                     -- menu button opens its menu with ArrowDown).
                     if
@@ -85,12 +85,21 @@ rowKeysUnguarded ctx info =
                                     || isFirstOrLast event
                                )
                     then
-                        Decode.map2 Tuple.pair
+                        Decode.map3 (\targetType rowControl prevented -> { targetType = targetType, rowControl = rowControl, prevented = prevented })
                             (Decode.oneOf [ Decode.at [ "target", "type" ] Decode.string, Decode.succeed "" ])
+                            isRowControl
                             (Decode.oneOf [ Decode.field "defaultPrevented" Decode.bool, Decode.succeed False ])
                             |> Decode.andThen
-                                (\( targetType, prevented ) ->
-                                    if not prevented && (targetType == "checkbox" || event.targetId == info.menuTrigger) then
+                                (\target ->
+                                    if
+                                        not target.prevented
+                                            && (target.targetType
+                                                    == "checkbox"
+                                                    || event.targetId
+                                                    == info.menuTrigger
+                                                    || target.rowControl
+                                               )
+                                    then
                                         case rowKeyMsg ctx info event.key event.shift of
                                             Just msg ->
                                                 Decode.succeed ( msg, True )
@@ -138,16 +147,34 @@ That event has `button` 0 when it comes from the keyboard (or a long press) and
 -}
 rowContextMenu : RowInfo msg -> Decoder ( msg, Bool )
 rowContextMenu info =
-    Decode.field "button" Decode.int
+    Decode.map2 Tuple.pair (Decode.field "button" Decode.int) isRowControl
         |> Decode.andThen
-            (\button ->
+            (\( button, onLink ) ->
                 case ( button, info.menu ) of
                     ( 0, Just msg ) ->
-                        Decode.succeed ( msg, True )
+                        if onLink then
+                            -- the menu key on the link of a `Table.link` column is the
+                            -- browser's link menu (open in a new tab, copy the address)
+                            Decode.fail "the menu key on a link"
+
+                        else
+                            Decode.succeed ( msg, True )
 
                     _ ->
                         Decode.fail "a right click, or a row without a menu"
             )
+
+
+{-| Is the target of the event a control that a cell draws for the row, marked
+`data-klar-row-control` (the link of a `Table.link` column)? The keys that move
+between rows also work on it, as on the row's checkbox and menu button.
+-}
+isRowControl : Decoder Bool
+isRowControl =
+    Decode.oneOf
+        [ Decode.at [ "target", "dataset", "klarRowControl" ] Decode.string |> Decode.map (\_ -> True)
+        , Decode.succeed False
+        ]
 
 
 {-| Ctrl+Home or Ctrl+End (Cmd on a Mac), with no Alt.

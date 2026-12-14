@@ -91,12 +91,14 @@ css =
 .klar-card-list__fields dd { margin: 0; overflow-wrap: anywhere; }
 .klar-card-list__card > .klar-workbench__actions { margin-block-start: auto; }
 .klar-work-queue__panes { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 2fr); }
-.klar-work-queue__list-pane { min-inline-size: 0; border-inline-end: 1px solid var(--klar-border); }
+.klar-work-queue__list-pane { min-inline-size: 0; border-inline-end: 1px solid var(--klar-border); container-type: inline-size; }
 .klar-work-queue__list { list-style: none; margin: 0; padding: 0; }
 .klar-work-queue__item {
-  display: flex;
-  flex-direction: column;
-  gap: var(--klar-space-1);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  column-gap: var(--klar-space-2);
+  row-gap: var(--klar-space-1);
   inline-size: 100%;
   padding: var(--klar-space-3);
   border: 0;
@@ -113,7 +115,25 @@ css =
   .klar-work-queue__item:hover { background: var(--klar-surface-hover); }
 }
 .klar-work-queue__item--selected { background: var(--klar-primary-subtle); border-inline-start-color: var(--klar-primary); }
-.klar-work-queue__summary { color: var(--klar-text-secondary); }
+.klar-work-queue__item--meta { grid-template-columns: minmax(0, 1fr) fit-content(min(12rem, 40%)); }
+.klar-work-queue__title { grid-column: 1; }
+.klar-work-queue__summary { grid-column: 1; color: var(--klar-text-secondary); }
+.klar-work-queue__meta {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--klar-space-1);
+  min-inline-size: 0;
+  overflow-wrap: break-word;
+}
+.klar-work-queue__fact { color: var(--klar-text-secondary); font-variant-numeric: tabular-nums; }
+@container (max-width: 22rem) {
+  .klar-work-queue__item--meta { grid-template-columns: minmax(0, 1fr); }
+  .klar-work-queue__meta { grid-column: 1; grid-row: auto; justify-content: flex-start; }
+}
 .klar-work-queue__help { margin: 0; padding: var(--klar-space-3); color: var(--klar-text-secondary); font-size: var(--klar-text-xs); }
 .klar-work-queue__detail { min-inline-size: 0; padding: var(--klar-space-4); overflow-wrap: anywhere; }
 .klar-audit-log__list { list-style: none; padding: var(--klar-space-4); margin: 0; }

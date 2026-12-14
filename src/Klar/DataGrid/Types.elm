@@ -53,6 +53,11 @@ type alias StateData =
     -- cut key (or `beforecopy`) and the copy itself; every other message drops it, so the
     -- range is never formatted on an ordinary view (see `viewProxy`)
     , clip : Maybe String
+
+    -- the problems the server found (`rejected`), by row key and column id: the message
+    -- and the cell's text in the row that was sent (`shownOf`); the problem shows while
+    -- the cell holds that value (`serverProblem`)
+    , server : Dict String (Dict String { problem : String, shown : String })
     }
 
 

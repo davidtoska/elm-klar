@@ -186,6 +186,12 @@ maybeDate :
     -> (row -> Maybe Date.Date)
     -> List (ColumnAttribute row msg)
     -> Column row msg
+dateTime :
+    ColumnId
+    -> String
+    -> (row -> Time.Posix)
+    -> List (ColumnAttribute row msg)
+    -> Column row msg
 badge :
     ColumnId
     -> String
@@ -527,7 +533,7 @@ itself; you give it the current value and the message for the retry button
 **Columns** are data: an id (unique in the table), a title and a function that
 reads the cell's value from a row. The value is shown in the default cell and
 used for search, sorting, CSV export and the filters. Helpers set sensible
-defaults for common kinds: `text`, `int`, `float`, `date`, `maybeDate`, `badge`,
+defaults for common kinds: `text`, `int`, `float`, `date`, `maybeDate`, `dateTime`, `badge`,
 `status`, `bool`, `custom` and `actions`. Column attributes such as `width`,
 `pinned` or `filterText` refine them.
 
@@ -1368,7 +1374,7 @@ columns : List (Column row msg) -> Attribute id row msg
 ```
 
 The columns of the table, left to right. Make them with `text`, `int`,
-`float`, `date`, `maybeDate`, `badge`, `status`, `bool`, `custom` and `actions`.
+`float`, `date`, `maybeDate`, `dateTime`, `badge`, `status`, `bool`, `custom` and `actions`.
 Column ids must be unique and stay the same: sort, filters, hidden columns and
 the `Query` refer to them.
 
@@ -1470,8 +1476,8 @@ settings : Settings.Settings -> Attribute id row msg
 The settings of the application (`Klar.Settings`): the language of the built-in text
 and the conventions that go with it (number and date formats, the alphabetical order of
 text columns and the default CSV separator; English by default, see
-[Klar.Locale](Klar.Locale.md)), and the time zone of the time in "Old data from 14:05".
-Without it the time is written in UTC and ends in "UTC".
+[Klar.Locale](Klar.Locale.md)), and the time zone of the time in "Old data from 14:05"
+and of the `dateTime` columns. Without it the time is written in UTC and ends in "UTC".
 
     Table.settings model.settings
 
@@ -1969,6 +1975,9 @@ column is sorted once here, so this takes about as long as sorting by each colum
 would, a few hundred milliseconds for 50 000 rows. A table given the result reads
 a sort by one column from it and does not sort again; a sort by several columns
 (`multiSort`) and a `sortWith` column are still sorted on every message.
+A `dateTime` column is sorted here too, but its text depends on the zone, which a
+locale does not have: the search uses the prepared text of the other columns and
+writes the `dateTime` text of a row only when a word is not found there.
 
 ### `rowsArray`
 
@@ -2190,7 +2199,7 @@ type Column row msg  -- opaque: no constructors are exposed
 ```
 
 One column of the table. Make it with `text`, `int`, `float`, `date`,
-`maybeDate`, `badge`, `status`, `bool`, `custom` or `actions`, and give a list of
+`maybeDate`, `dateTime`, `badge`, `status`, `bool`, `custom` or `actions`, and give a list of
 them to `columns`.
 
 ### `text`
@@ -2331,6 +2340,37 @@ maybeDate :
 
 Like `date`, for a date that may be missing: `Nothing` is shown as a dash
 and sorts last, whichever way the column is sorted.
+
+### `dateTime`
+
+```elm
+dateTime :
+    ColumnId
+    -> String
+    -> (row -> Time.Posix)
+    -> List (ColumnAttribute row msg)
+    -> Column row msg
+```
+
+A moment (a `Time.Posix`), such as when an order was placed, shown with its
+date and time in the language and the time zone of the table's `settings`, as
+`Settings.dateTime` writes it: `2026-10-20 16:05` in English, `20.10.2026 16:05` in
+Norwegian. Until the settings have a zone (`Settings.withZone`) the time is in UTC
+and ends in " UTC", so a missing zone is seen at once.
+
+    Table.dateTime (Table.columnId "placed") "Placed" .placedAt []
+
+It sorts by the moment itself, not by its text, and the CSV export writes it as
+ISO 8601 in UTC to the millisecond (`2026-10-20T14:05:00.000Z`, `Date.posixToIso`),
+which a spreadsheet or `Date.posixFromIso` reads back whatever the zone. The search
+box and `filterText` look in the text shown, so "16:05" or "20.10" finds it. It has
+no number, so `filterRange`, `footerMin` and `footerMax` do nothing on it (as on `date`):
+filter it with `filterText`. The column is 176 pixels wide, with tabular digits.
+
+A timestamp that arrives as text becomes a `Time.Posix` where the row is decoded,
+with `Date.posixFromIso` ([Klar.Date](Klar.Date.md)). For a day without a time, use
+`date`. There is no "5 minutes ago" form: a table of records shows the exact moment,
+which stays the same while the page is open and sorts, searches and exports as it reads.
 
 ### `badge`
 
@@ -2703,7 +2743,7 @@ The search box skips this column.
 includeInSearch : ColumnAttribute row msg
 ```
 
-The search box looks in this column. Text, date, badge, status and yes / no
+The search box looks in this column. Text, date, date and time, badge, status and yes / no
 columns are searched by default; number columns are not (searching "42" rarely
 means an item count). Only visible columns are searched.
 
