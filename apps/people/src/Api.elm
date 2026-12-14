@@ -13,6 +13,7 @@ module Api exposing
     , Writes
     , andMap
     , balanceDecoder
+    , choiceParams
     , dashboardDecoder
     , departmentDecoder
     , departmentDetailDecoder
@@ -22,16 +23,19 @@ module Api exposing
     , keyFor
     , leaveDecoder
     , leavePageDecoder
+    , listUrl
     , moment
     , noWrites
     , onboardingDecoder
     , onboardingTaskDecoder
     , optional
     , pageDecoder
+    , rangeParams
     , retryBody
     , reviewDecoder
     , reviewPageDecoder
     , send
+    , sendIn
     , settleWrite
     , toProblem
     , toSubmission
@@ -48,7 +52,11 @@ import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Form.Submission as Submission
 import Klar.Remote as Remote
+import Klar.Rule as Rule
+import Klar.ServerList as ServerList
+import Klar.Table as Table
 import Time
+import Url.Builder
 
 
 {-| A moment in JSON is Unix milliseconds, in a field named `at` or ending in `At`.
@@ -279,11 +287,24 @@ send method path key body decoder toMsg =
     request method path (Just key) (Just body) decoder toMsg
 
 
+{-| A write that asks for the server's messages in the language of the screen (`en`, `nb`):
+the sign-in, whose answer is shown before any preference is known to the server.
+-}
+sendIn : String -> String -> String -> String -> E.Value -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+sendIn language method path key body decoder toMsg =
+    requestWith [ Http.header "Accept-Language" language ] method path (Just key) (Just body) decoder toMsg
+
+
 request : String -> String -> Maybe String -> Maybe E.Value -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-request method path key body decoder toMsg =
+request =
+    requestWith []
+
+
+requestWith : List Http.Header -> String -> String -> Maybe String -> Maybe E.Value -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+requestWith extra method path key body decoder toMsg =
     Http.request
         { method = method
-        , headers = key |> Maybe.map (\k -> [ Http.header "Idempotency-Key" k ]) |> Maybe.withDefault []
+        , headers = extra ++ (key |> Maybe.map (\k -> [ Http.header "Idempotency-Key" k ]) |> Maybe.withDefault [])
         , url = path
         , body = body |> Maybe.map Http.jsonBody |> Maybe.withDefault Http.emptyBody
         , expect =
@@ -452,3 +473,96 @@ settleWrite result writes =
 retryBody : Writes -> Bool
 retryBody writes =
     writes.pending /= Nothing
+
+
+{-| The address of one page of a server list, from the list's own request: `page` and
+`pageSize` (the list says offset and limit; this is the one place that maps them), the first
+sort column as `sort` and `dir`, the search as `q`, then the filters of the page and the
+list's own parameters. An empty value is left out.
+-}
+listUrl : String -> List ( String, String ) -> ServerList.Request -> String
+listUrl path filters asked =
+    let
+        sort =
+            case asked.query.sort of
+                ( column, direction ) :: _ ->
+                    [ Url.Builder.string "sort" (Table.columnName column)
+                    , Url.Builder.string "dir"
+                        (if direction == Table.Descending then
+                            "desc"
+
+                         else
+                            "asc"
+                        )
+                    ]
+
+                [] ->
+                    []
+
+        search =
+            if String.isEmpty (String.trim asked.query.search) then
+                []
+
+            else
+                [ Url.Builder.string "q" (String.trim asked.query.search) ]
+    in
+    Url.Builder.absolute [ "api", path ]
+        ([ Url.Builder.int "page" (asked.offset // max 1 asked.limit + 1)
+         , Url.Builder.int "pageSize" asked.limit
+         ]
+            ++ sort
+            ++ search
+            ++ List.map (\( name, value ) -> Url.Builder.string name value) (List.filter (\( _, value ) -> value /= "") (filters ++ asked.params))
+        )
+
+
+{-| One comma-separated parameter per choice field of the filter bar, read with `Rule.valuesOf`.
+-}
+choiceParams : List (Rule.Field row) -> List String -> ServerList.Request -> List ( String, String )
+choiceParams fields names asked =
+    List.filterMap
+        (\name ->
+            Rule.valuesOf fields name asked.rule
+                |> Maybe.map (\values -> ( name, String.join "," values ))
+        )
+        names
+
+
+{-| `from` and `to` of a date field limited by "between" in the filter bar. A half-typed
+condition asks for nothing.
+-}
+rangeParams : String -> ServerList.Request -> List ( String, String )
+rangeParams field asked =
+    case conditionOn field asked.rule of
+        Just condition ->
+            case ( condition.operator, condition.values ) of
+                ( Rule.Between, [ from, to ] ) ->
+                    if String.length from == 10 && String.length to == 10 then
+                        [ ( "from", from ), ( "to", to ) ]
+
+                    else
+                        []
+
+                _ ->
+                    []
+
+        Nothing ->
+            []
+
+
+conditionOn : String -> Rule.Rule -> Maybe Rule.Condition
+conditionOn field rule =
+    case rule of
+        Rule.ConditionRule condition ->
+            if condition.field == field then
+                Just condition
+
+            else
+                Nothing
+
+        Rule.GroupRule group ->
+            if group.negated then
+                Nothing
+
+            else
+                List.filterMap (conditionOn field) group.children |> List.head

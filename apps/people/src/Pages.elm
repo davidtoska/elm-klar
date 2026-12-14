@@ -82,15 +82,15 @@ wrap toPage toMsg ( page, cmd ) =
     ( toPage page, Cmd.map toMsg cmd )
 
 
-init : Context -> Route -> ( Page, Cmd Msg )
-init ctx route =
+init : Context -> Route -> String -> ( Page, Cmd Msg )
+init ctx route query =
     if allowed ctx route then
         case route of
             Route.Dashboard ->
                 wrap Home HomeMsg (Page.Home.init ctx)
 
             Route.Directory ->
-                wrap Directory DirectoryMsg (Page.Directory.init ctx)
+                wrap Directory DirectoryMsg (Page.Directory.init ctx query)
 
             Route.Employee id ->
                 wrap Detail DetailMsg (Page.EmployeeDetail.init id)
@@ -136,7 +136,11 @@ update ctx msg page =
             step Home HomeMsg (Page.Home.update ctx inner pm)
 
         ( DirectoryMsg inner, Directory pm ) ->
-            step Directory DirectoryMsg (Page.Directory.update ctx inner pm)
+            let
+                ( next, cmd, outs ) =
+                    Page.Directory.update ctx inner pm
+            in
+            ( Directory next, Cmd.map DirectoryMsg cmd, outs )
 
         ( DetailMsg inner, Detail pm ) ->
             step Detail DetailMsg (Page.EmployeeDetail.update ctx inner pm)

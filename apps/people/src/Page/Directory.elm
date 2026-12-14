@@ -1,166 +1,238 @@
 module Page.Directory exposing (Model, Msg, init, update, view)
 
-{-| The directory: a server table of the employees with search, filters, sort and
-paging. The request is the table's query.
+{-| The directory: a `ServerList` of the employees with search, sort, paging and a filter
+bar (state, department with sub-departments, location, employment type, level, hired
+between). The list is in the address (`/people?search=nygaard&sort=-hireDate&page=2`), so a
+link, Back and a reload bring the same list back. `managerId` is not a field of the filter
+bar (a choice among hundreds of managers): it lives only in the address, as a removable tag.
 -}
 
-import Api exposing (Department, Failure, Page)
+import Api exposing (Department, Failure)
 import Api.Employee exposing (Employee)
 import Browser.Navigation as Nav
-import Context exposing (Context)
+import Context exposing (Context, Out(..))
 import Copy
 import Copy.Labels as Labels
 import Html exposing (Html)
+import Json.Decode as D
 import Klar.EmptyState as EmptyState
+import Klar.FilterBar as FilterBar
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale as Locale exposing (Locale)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
+import Klar.Rule as Rule
+import Klar.ServerList as ServerList
 import Klar.Table as Table
+import Klar.Tag as Tag
 import Route
 import Ui
-import Url.Builder
 
 
 type alias Model =
-    { table : Table.State Int
-    , employees : Remote (Page Employee)
-    , generation : Int
+    { list : ServerList.State Int Employee
     , departments : Remote (List Department)
+    , managerName : Maybe ( String, String )
     }
 
 
 type Msg
-    = TableMsg Table.Msg
-    | Refresh
-    | GotEmployees Int (Result Failure (Page Employee))
+    = ListMsg (ServerList.Msg Employee)
+    | Answered ServerList.Request (Result Failure (ServerList.Answer Employee))
     | GotDepartments (Result Failure (List Department))
+    | GotManager String (Result Failure String)
+    | RemoveManager
     | Open Employee
 
 
-init : Context -> ( Model, Cmd Msg )
-init _ =
-    fetch
-        { table = Table.init "employees" |> Table.setPageSize 25
-        , employees = Remote.NotAsked
-        , generation = 0
-        , departments = Remote.Loading
-        }
-        |> Tuple.mapSecond (\cmd -> Cmd.batch [ cmd, Api.get "/api/departments" Api.departmentsDecoder GotDepartments ])
+{-| The page was opened at an address: the list is put where its query says, and asks.
+-}
+init : Context -> String -> ( Model, Cmd Msg )
+init ctx query =
+    let
+        start =
+            { list = (ServerList.init "directory" []).state |> ServerList.setParamNames [ "managerId" ]
+            , departments = Remote.Loading
+            , managerName = Nothing
+            }
+
+        ( model, cmd, _ ) =
+            follow ctx start (ServerList.fromQueryString query start.list)
+    in
+    ( model, Cmd.batch [ cmd, Api.get "/api/departments" Api.departmentsDecoder GotDepartments ] )
 
 
-update : Context -> Msg -> Model -> ( Model, Cmd Msg, Bool )
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     case msg of
-        TableMsg inner ->
-            let
-                ( table, cmd ) =
-                    Table.update inner model.table
-            in
-            if Table.query table /= Table.query model.table then
-                let
-                    ( next, request ) =
-                        fetch { model | table = table }
-                in
-                ( next, Cmd.batch [ Cmd.map TableMsg cmd, request ], False )
+        ListMsg inner ->
+            follow ctx model (ServerList.update inner model.list)
 
-            else
-                ( { model | table = table }, Cmd.map TableMsg cmd, False )
+        Answered request result ->
+            case result of
+                Err failure ->
+                    if failure.status == 401 then
+                        ( model, Cmd.none, [ SessionEnded ] )
 
-        Refresh ->
-            let
-                ( next, request ) =
-                    fetch model
-            in
-            ( next, request, False )
+                    else
+                        follow ctx model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
 
-        GotEmployees generation result ->
-            if generation /= model.generation then
-                ( model, Cmd.none, False )
-
-            else
-                ( { model | employees = Ui.settle model.employees result }, Cmd.none, Ui.expired result )
+                Ok answer ->
+                    follow ctx model (ServerList.update (ServerList.got request (Ok answer)) model.list)
 
         GotDepartments result ->
-            ( { model | departments = Ui.settle model.departments result }, Cmd.none, Ui.expired result )
+            let
+                next =
+                    { model | departments = Ui.settle model.departments result }
+            in
+            if Ui.expired result then
+                ( next, Cmd.none, [ SessionEnded ] )
+
+            else if departmentFilterOn next then
+                -- The first request went out before the names of the departments were known.
+                follow ctx next (ServerList.refresh next.list)
+
+            else
+                ( next, Cmd.none, [] )
+
+        GotManager id result ->
+            case result of
+                Ok name ->
+                    ( { model | managerName = Just ( id, name ) }, Cmd.none, [] )
+
+                Err failure ->
+                    ( model, Cmd.none, onlyIf (failure.status == 401) SessionEnded )
+
+        RemoveManager ->
+            follow ctx model (ServerList.setParams [] model.list)
 
         Open employee ->
-            ( model, Nav.pushUrl ctx.key (Route.href (Route.Employee employee.id)), False )
+            ( model, Nav.pushUrl ctx.key (Route.href (Route.Employee employee.id)), [] )
 
 
-{-| The server list request is the table's query: search, filters, sort and page.
+onlyIf : Bool -> a -> List a
+onlyIf condition value =
+    if condition then
+        [ value ]
+
+    else
+        []
+
+
+{-| The one place that turns a step of the list into commands: the requests, and the address
+that now describes the list.
 -}
-fetch : Model -> ( Model, Cmd Msg )
-fetch model =
+follow : Context -> Model -> ServerList.Step Int Employee -> ( Model, Cmd Msg, List Out )
+follow ctx model step =
     let
-        query =
-            Table.query model.table
+        next =
+            { model | list = step.state }
 
-        filterValue name =
-            query.filters
-                |> List.filter (\( column, _ ) -> Table.columnName column == name)
-                |> List.head
-                |> Maybe.andThen
-                    (\( _, filter ) ->
-                        case filter of
-                            Table.OneOf (first :: _) ->
-                                Just first
+        manager =
+            managerId step.state
 
-                            _ ->
-                                Nothing
-                    )
+        managerChanged =
+            manager /= managerId model.list || model.managerName == Nothing
 
-        ( sortKey, direction ) =
-            case query.sort of
-                ( column, dir ) :: _ ->
-                    ( Table.columnName column
-                    , if dir == Table.Ascending then
-                        "asc"
+        lookup =
+            case manager of
+                Just "me" ->
+                    Cmd.none
 
-                      else
-                        "desc"
-                    )
+                Just id ->
+                    if managerChanged then
+                        Api.get ("/api/employees/" ++ id) (D.map2 (\first last -> first ++ " " ++ last) (D.field "firstName" D.string) (D.field "lastName" D.string)) (GotManager id)
 
-                [] ->
-                    ( "name", "asc" )
+                    else
+                        Cmd.none
 
-        optional name value =
-            value |> Maybe.map (\v -> [ Url.Builder.string name v ]) |> Maybe.withDefault []
-
-        path =
-            Url.Builder.absolute [ "api", "employees" ]
-                ([ Url.Builder.int "page" query.page
-                 , Url.Builder.int "pageSize" query.pageSize
-                 , Url.Builder.string "sort" sortKey
-                 , Url.Builder.string "dir" direction
-                 ]
-                    ++ (if String.trim query.search == "" then
-                            []
-
-                        else
-                            [ Url.Builder.string "q" (String.trim query.search) ]
-                       )
-                    ++ optional "status" (filterValue "status")
-                    ++ optional "department" (filterValue "department")
-                )
-
-        generation =
-            model.generation + 1
+                Nothing ->
+                    Cmd.none
     in
-    ( { model | employees = startIfEmpty (Remote.refresh model.employees), generation = generation }
-    , Api.get path Api.Employee.employeePageDecoder (GotEmployees generation)
+    ( next
+    , Cmd.batch
+        (Cmd.map ListMsg step.cmd
+            :: lookup
+            :: List.map (fetch next) step.requests
+        )
+    , if List.isEmpty step.requests then
+        []
+
+      else
+        [ ReplaceQuery (ServerList.toQueryString step.state) ]
     )
 
 
-startIfEmpty : Remote a -> Remote a
-startIfEmpty remote =
-    case remote of
-        Remote.NotAsked ->
-            Remote.Loading
+managerId : ServerList.State Int Employee -> Maybe String
+managerId list =
+    ServerList.params list
+        |> List.filter (\( name, _ ) -> name == "managerId")
+        |> List.head
+        |> Maybe.map Tuple.second
 
-        other ->
-            other
+
+departmentFilterOn : Model -> Bool
+departmentFilterOn model =
+    Rule.valuesOf (knownFields model) "department" (ServerList.rule model.list) /= Nothing
+
+
+knownFields : Model -> List (Rule.Field Employee)
+knownFields model =
+    fieldsOf Locale.en (Remote.toMaybe model.departments |> Maybe.withDefault [])
+
+
+fetch : Model -> ServerList.Request -> Cmd Msg
+fetch model request =
+    let
+        known =
+            knownFields model
+    in
+    Api.get
+        (Api.listUrl "employees"
+            (Api.choiceParams known [ "state", "department", "location", "employmentType", "level" ] request
+                ++ Api.rangeParams "hireDate" request
+            )
+            request
+        )
+        answerDecoder
+        (Answered request)
+
+
+answerDecoder : D.Decoder (ServerList.Answer Employee)
+answerDecoder =
+    D.map2 (\rows total -> { rows = rows, total = Just total })
+        (D.field "items" (D.list Api.Employee.employeeDecoder))
+        (D.field "total" D.int)
+
+
+
+-- Filter bar
+
+
+{-| The fields of the filter bar. They only describe what the server can filter by: the
+rows are not in the browser.
+-}
+fieldsOf : Locale -> List Department -> List (Rule.Field Employee)
+fieldsOf lang departments =
+    let
+        pick nb en =
+            Locale.pick lang { nb = nb, en = en }
+
+        choices labelOf values =
+            List.map (\v -> { value = v, label = labelOf v }) values
+
+        only =
+            Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]
+    in
+    [ Rule.bareField "state" (Copy.status lang) (Rule.choiceKind (choices (Labels.statusLabel lang) [ "starting", "active", "on_leave", "leaving", "terminated" ])) |> only
+    , Rule.bareField "department" (Copy.departmentName lang) (Rule.choiceKind (List.map (\d -> { value = String.fromInt d.id, label = String.repeat d.depth "  " ++ d.name }) departments)) |> only
+    , Rule.bareField "location" (Copy.location lang) (Rule.choiceKind (choices identity [ "Oslo", "Bergen", "Trondheim", "Stavanger", "Stockholm", "Copenhagen", "London", "Remote" ])) |> only
+    , Rule.bareField "employmentType" (Copy.employmentType lang) (Rule.choiceKind (choices (Labels.employmentLabel lang) [ "permanent", "fixed_term", "contractor", "intern" ])) |> only
+    , Rule.bareField "level" (pick "Nivå" "Level") (Rule.choiceKind (choices identity [ "1", "2", "3", "4", "5", "6", "7" ])) |> only
+    , Rule.bareField "hireDate" (Copy.hired lang) Rule.dateKind |> Rule.withOperators [ Rule.Between ]
+    ]
 
 
 view : Context -> Model -> Html Msg
@@ -171,37 +243,36 @@ view ctx model =
 
         lang =
             Ui.lang ctx
-
-        statusOptions =
-            List.map (\s -> { value = s, label = Labels.statusLabel lang s }) [ "active", "on_leave", "terminated" ]
-
-        departmentOptions =
-            Remote.toMaybe model.departments
-                |> Maybe.withDefault []
-                |> List.map (\d -> { value = String.fromInt d.id, label = String.repeat d.depth "  " ++ d.name })
     in
     Layout.stack [ Layout.gap 6 ]
         [ PageHeader.view
             [ PageHeader.title (t Copy.navDirectory)
-            , PageHeader.subtitle (Remote.toMaybe model.employees |> Maybe.map (\p -> String.fromInt p.total) |> Maybe.withDefault "")
+            , PageHeader.subtitle (ServerList.total model.list |> Maybe.map String.fromInt |> Maybe.withDefault "")
             ]
-        , Table.view TableMsg
+        , managerTag ctx model
+        , ServerList.viewFilterBar ListMsg
+            [ FilterBar.fields (fieldsOf lang (Remote.toMaybe model.departments |> Maybe.withDefault []))
+            , FilterBar.settings ctx.settings
+            , FilterBar.ariaLabel (t Copy.navDirectory)
+            ]
+            model.list
+        , ServerList.viewTable ListMsg
             [ Table.rowId Ids.int .id
             , Table.rowLabel (\e -> e.firstName ++ " " ++ e.lastName)
-            , Table.remote (Remote.map .items model.employees)
-            , Table.server { total = Remote.toMaybe model.employees |> Maybe.map .total }
             , Table.columns
                 [ Table.text (Table.columnId "name")
                     (t Copy.name)
                     (\e -> e.firstName ++ " " ++ e.lastName)
                     [ Table.cell (\e -> Link.view [ Link.settings ctx.settings ] (Link.internal (Route.href (Route.Employee e.id))) (e.firstName ++ " " ++ e.lastName)), Table.minWidth 200 ]
+                , Table.text (Table.columnId "number") (t Copy.number) .number [ Table.width 110 ]
                 , Table.text (Table.columnId "title") (t Copy.jobTitle) .title [ Table.minWidth 180 ]
-                , Table.text (Table.columnId "department") (t Copy.departmentName) .departmentName [ Table.filterSelect, Table.filterOptions departmentOptions, Table.minWidth 160 ]
+                , Table.text (Table.columnId "department") (t Copy.departmentName) .departmentName [ Table.minWidth 160 ]
                 , Table.text (Table.columnId "location") (t Copy.location) .location []
-                , Table.status (Table.columnId "status")
+                , Table.text (Table.columnId "manager") (t Copy.manager) .managerName [ Table.unsortable ]
+                , Table.status (Table.columnId "state")
                     (t Copy.status)
-                    (\e -> ( Ui.statusTone e.status, Labels.statusLabel lang e.status ))
-                    [ Table.filterSelect, Table.filterOptions statusOptions ]
+                    (\e -> ( Ui.statusTone e.state, Labels.statusLabel lang e.state ))
+                    [ Table.unsortable ]
                 , Table.text (Table.columnId "hireDate") (t Copy.hired) .hireDate []
                 , Table.text (Table.columnId "email") (t Copy.email) .email [ Table.unsortable, Table.hiddenByDefault ]
                 ]
@@ -211,10 +282,43 @@ view ctx model =
             , Table.pageSizes [ 25, 50, 100 ]
             , Table.columnChooser
             , Table.settings ctx.settings
-            , Table.onRetry Refresh
-            , Table.onRefresh Refresh
             , Table.ariaLabel (t Copy.navDirectory)
             , Table.emptyState [ EmptyState.title (t Copy.noEmployees), EmptyState.description (t Copy.noEmployeesHint) ]
             ]
-            model.table
+            model.list
         ]
+
+
+{-| `?managerId=` as a removable tag above the list: "Reports to Henrik Solberg".
+-}
+managerTag : Context -> Model -> Html Msg
+managerTag ctx model =
+    case managerId model.list of
+        Nothing ->
+            Html.text ""
+
+        Just id ->
+            let
+                name =
+                    if id == "me" then
+                        ctx.user.name
+
+                    else
+                        case model.managerName of
+                            Just ( known, found ) ->
+                                if known == id then
+                                    found
+
+                                else
+                                    "#" ++ id
+
+                            Nothing ->
+                                "#" ++ id
+            in
+            Tag.view
+                [ Tag.onRemove RemoveManager
+                , Tag.removeId "remove-manager-filter"
+                , Tag.removeLabel (Ui.pick ctx "Fjern filteret" "Remove the filter")
+                , Tag.settings ctx.settings
+                ]
+                (Ui.pick ctx "Rapporterer til " "Reports to " ++ name)

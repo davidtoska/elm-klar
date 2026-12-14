@@ -1,4 +1,4 @@
-module Route exposing (Route(..), declared, href, parse, title, toPath)
+module Route exposing (Route(..), declared, href, parse, queryOf, title, toPath, withQuery)
 
 {-| The addresses of the application. They are real paths: the Go server answers
 every path that is not `/api/...` with the application page.
@@ -98,6 +98,24 @@ href route =
 
         NotFound ->
             "/not-found"
+
+
+{-| What follows the `?` of an address, without it.
+-}
+queryOf : Url -> String
+queryOf url =
+    Maybe.withDefault "" url.query
+
+
+{-| A query as the end of an address: empty stays empty.
+-}
+withQuery : String -> String
+withQuery query =
+    if String.isEmpty query then
+        ""
+
+    else
+        "?" ++ query
 
 
 toPath : Route -> String

@@ -1,7 +1,8 @@
-module Main exposing (main)
+port module Main exposing (main)
 
 {-| The shell: flags, the session, the navigation, the route dispatch, the command
-palette and the notice. Every screen is a module of `Page/`.
+palette and the notice. Every screen is a module of `Page/`. The one port stores the
+preferences in the browser, so the sign-in page already has the person's language and mode.
 -}
 
 import Api exposing (Failure)
@@ -45,6 +46,7 @@ type alias Model =
     , keySeed : String
     , writes : Int
     , route : Route
+    , query : String
     , shell : AppShell.State Navigation.NavPage
     , settings : Settings.Settings
     , session : Remote Me
@@ -75,7 +77,10 @@ type Msg
     | DismissNotice
 
 
-main : Program String Model Msg
+port savePreferences : String -> Cmd msg
+
+
+main : Program D.Value Model Msg
 main =
     Browser.application
         { init = init
@@ -87,11 +92,34 @@ main =
         }
 
 
-init : String -> Url -> Nav.Key -> ( Model, Cmd Msg )
-init seed url key =
+{-| What `boot.js` hands over: a seed for the Idempotency-Keys, the browser's language and
+the stored preferences. A missing or malformed part falls back to the defaults.
+-}
+startSettings : D.Value -> ( String, Settings.Settings )
+startSettings raw =
+    let
+        field name decoder otherwise =
+            D.decodeValue (D.field name decoder) raw |> Result.withDefault otherwise
+
+        fallback =
+            Settings.default
+                |> Settings.withTheme Theme.violet
+                |> Settings.withLocale (Locale.fromCode (field "language" D.string "en") |> Maybe.withDefault Locale.en)
+    in
+    ( field "seed" D.string "seed"
+    , D.decodeValue (Settings.preferencesDecoder fallback) (field "preferences" D.value (E.object []))
+        |> Result.withDefault fallback
+    )
+
+
+init : D.Value -> Url -> Nav.Key -> ( Model, Cmd Msg )
+init flags url key =
     let
         route =
             Route.parse url
+
+        ( seed, settings ) =
+            startSettings flags
 
         ( signIn, signInCmd ) =
             Page.SignIn.init
@@ -100,8 +128,9 @@ init seed url key =
       , keySeed = seed
       , writes = 0
       , route = route
-      , shell = AppShell.init { id = "people", key = key, url = url } |> AppShell.setPage (Navigation.entries Locale.en []) (Navigation.pageOf route)
-      , settings = Settings.default |> Settings.withTheme Theme.violet
+      , query = Route.queryOf url
+      , shell = AppShell.init { id = "people", key = key, url = url } |> AppShell.setPage (Navigation.entries (Settings.locale settings) []) (Navigation.pageOf route)
+      , settings = settings
       , session = Remote.Loading
       , notice = Nothing
       , signIn = signIn
@@ -154,7 +183,7 @@ enter route model =
             ( { base | page = Pages.empty }, Cmd.none )
 
         Just ctx ->
-            Pages.init ctx route |> Tuple.mapBoth (\page -> { base | page = page }) (Cmd.map PageMsg)
+            Pages.init ctx route model.query |> Tuple.mapBoth (\page -> { base | page = page }) (Cmd.map PageMsg)
 
 
 endSession : Bool -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
@@ -185,7 +214,7 @@ update msg model =
                 Just url ->
                     let
                         ( next, load ) =
-                            enter (Route.parse url) { model | shell = shell }
+                            enter (Route.parse url) { model | shell = shell, query = Route.queryOf url }
                     in
                     ( next, Cmd.batch [ Cmd.map ShellMsg cmd, load ] )
 
@@ -202,14 +231,18 @@ update msg model =
                 route =
                     Route.parse url
             in
-            if route == model.route then
+            if route == model.route && Route.queryOf url == model.query then
                 ( model, Cmd.none )
 
             else
-                enter route model
+                enter route { model | query = Route.queryOf url }
 
         GotSession (Ok me) ->
-            enter model.route (applyPreferences me.preferences { model | session = Remote.Loaded me })
+            let
+                ( next, cmd ) =
+                    enter model.route (applyPreferences me.preferences { model | session = Remote.Loaded me })
+            in
+            ( next, Cmd.batch [ cmd, store next.settings ] )
 
         GotSession (Err failure) ->
             ( { model | session = Remote.Failed (Api.toProblem failure) }, Cmd.none )
@@ -217,7 +250,7 @@ update msg model =
         SignInMsg inner ->
             let
                 ( signIn, cmd, outs ) =
-                    Page.SignIn.update inner model.signIn
+                    Page.SignIn.update (locale model) inner model.signIn
             in
             runOuts outs ( { model | signIn = signIn }, Cmd.map SignInMsg cmd )
 
@@ -320,10 +353,23 @@ runOut out ( model, cmd ) =
             endSession True ( model, cmd )
 
         SettingsChanged settings ->
-            ( applySettings settings model, cmd )
+            ( applySettings settings model, Cmd.batch [ cmd, store settings ] )
 
         ChooseLocale code ->
-            ( applySettings (Settings.withLocale (Locale.fromCode code |> Maybe.withDefault Locale.en) model.settings) model, cmd )
+            let
+                settings =
+                    Settings.withLocale (Locale.fromCode code |> Maybe.withDefault Locale.en) model.settings
+            in
+            ( applySettings settings model, Cmd.batch [ cmd, store settings ] )
+
+        ReplaceQuery query ->
+            if query == model.query then
+                ( model, cmd )
+
+            else
+                ( { model | query = query }
+                , Cmd.batch [ cmd, Nav.replaceUrl model.key (Route.href model.route ++ Route.withQuery query) ]
+                )
 
         SignedIn ->
             ( { model | session = Remote.Loading }, Cmd.batch [ cmd, Api.get "/api/me" Session.meDecoder GotSession ] )
@@ -343,6 +389,13 @@ applySettings settings model =
         | settings = settings
         , shell = AppShell.setPage (Navigation.entries (Settings.locale settings) (permissionsOf model)) (Navigation.pageOf model.route) model.shell
     }
+
+
+{-| The preferences in the browser, for the next visit and the sign-in page.
+-}
+store : Settings.Settings -> Cmd Msg
+store settings =
+    savePreferences (E.encode 0 (Settings.encodePreferences settings))
 
 
 searchHits : String -> Cmd Msg

@@ -24,6 +24,8 @@ type alias Employee =
     , location : String
     , employmentType : String
     , hireDate : String
+    , state : String
+    , level : Int
     }
 
 
@@ -71,6 +73,8 @@ employeeDecoder =
         |> andMap (D.field "location" D.string)
         |> andMap (D.field "employmentType" D.string)
         |> andMap (D.field "hireDate" D.string)
+        |> andMap (D.oneOf [ D.field "state" D.string, D.succeed "" ])
+        |> andMap (D.oneOf [ D.field "level" D.int, D.succeed 0 ])
 
 
 detailDecoder : Decoder Detail

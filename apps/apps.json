@@ -104,7 +104,10 @@
       "lint": [
         "src"
       ],
-      "verify": "verify"
+      "verify": "verify",
+      "browserTests": [
+        "apps/people/scripts/browser.test.mjs"
+      ]
     },
     {
       "name": "tracker",

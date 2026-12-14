@@ -1,2 +1,24 @@
-// Mounting only. Business state, transport and interaction are Elm and Go.
-Elm.Main.init({ flags: crypto.randomUUID() });
+// Mounting and one small browser fact: the saved preferences (written by Elm with
+// Settings.encodePreferences), so the sign-in page already has the person's language
+// and mode. Business state, transport and interaction are Elm and Go.
+const readPreferences = () => {
+  try {
+    return JSON.parse(localStorage.getItem('people.preferences') || '{}');
+  } catch (e) {
+    return {};
+  }
+};
+const app = Elm.Main.init({
+  flags: {
+    seed: crypto.randomUUID(),
+    language: navigator.language || 'en',
+    preferences: readPreferences(),
+  },
+});
+app.ports.savePreferences.subscribe((text) => {
+  try {
+    localStorage.setItem('people.preferences', text);
+  } catch (e) {
+    // Private mode: the choice lasts until the page closes.
+  }
+});

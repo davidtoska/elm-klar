@@ -22,7 +22,7 @@ type alias Context =
 
 
 {-| What a page asks of `Main`: a message in the toast area, a new address, the end of
-the session, a changed language, mode or density, or a finished sign-in.
+the session, a changed language, mode or density, a finished sign-in, or the query a list now shows (written to the address without a history entry).
 -}
 type Out
     = Notify Theme.Tone String
@@ -31,6 +31,7 @@ type Out
     | SettingsChanged Settings
     | ChooseLocale String
     | SignedIn
+    | ReplaceQuery String
 
 
 lang : Context -> Locale

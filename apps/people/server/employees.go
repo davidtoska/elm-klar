@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -116,28 +117,86 @@ var employeeSorts = listSpec{
 		"title":      "e.title COLLATE NOCASE",
 		"department": "d.name COLLATE NOCASE",
 		"hireDate":   "e.hire_date",
+		"number":     "e.number",
 		"status":     "e.status",
 		"location":   "e.location",
 	},
 	defaultSort: "name", defaultDir: "asc",
 }
 
+// directoryRow is a row of the Directory: the public fields and the derived state.
+type directoryRow struct {
+	listedEmployee
+	State string `json:"state"`
+	Level int    `json:"level"`
+}
+
+// derivedState is the SQL form of employeeRecord.state; both placeholders are today.
+const derivedState = `CASE WHEN e.hire_date > ? THEN 'starting'
+	WHEN e.status != 'terminated' AND e.termination_date != '' AND e.termination_date >= ? THEN 'leaving'
+	WHEN e.status = 'terminated' THEN 'terminated'
+	WHEN e.status = 'on_leave' THEN 'on_leave' ELSE 'active' END`
+
+var directoryStates = []string{"starting", "active", "on_leave", "leaving", "terminated"}
+
+// listParam reads a comma-separated parameter into its values.
+func (q *req) listParam(name string) []string {
+	var out []string
+	for _, v := range strings.Split(q.param(name), ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// idList reads a comma-separated parameter of ids; a text that is not an id is 422 on the name.
+func (q *req) idList(name string) ([]int64, error) {
+	var ids []int64
+	for _, v := range q.listParam(name) {
+		var id int64
+		if _, err := fmt.Sscan(v, &id); err != nil || fmt.Sprint(id) != v {
+			return nil, fieldErrors(map[string]string{name: q.say(name+" must be ids", name+" må være id-er")})
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
 func (s *Server) listEmployees(q *req, db DB) (any, error) {
 	var f filter
+	today := q.today()
 	if t := q.param("q"); t != "" {
 		p := likePattern(t)
 		f.add(`(lower(e.first_name||' '||e.last_name) LIKE ? ESCAPE '\' OR lower(e.email) LIKE ? ESCAPE '\' OR lower(e.number) LIKE ? ESCAPE '\' OR lower(e.title) LIKE ? ESCAPE '\')`, p, p, p, p)
 	}
-	if v := q.param("department"); v != "" {
-		var id int64
-		if _, err := fmt.Sscan(v, &id); err != nil {
-			return nil, fieldErrors(map[string]string{"department": "department must be a department id"})
+	if ids, err := q.idList("department"); err != nil {
+		return nil, err
+	} else if len(ids) > 0 {
+		marks := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+		args := make([]any, len(ids))
+		for i, id := range ids {
+			args[i] = id
 		}
-		if q.param("direct") == "1" {
-			f.add(`e.department_id=?`, id)
+		if q.param("direct") == "1" || q.param("subtree") == "0" {
+			f.add(`e.department_id IN (`+marks+`)`, args...)
 		} else {
-			f.add(`e.department_id IN (WITH RECURSIVE t(id) AS (SELECT ? UNION ALL SELECT d2.id FROM departments d2 JOIN t ON d2.parent_id=t.id) SELECT id FROM t)`, id)
+			f.add(`e.department_id IN (WITH RECURSIVE t(id) AS (SELECT id FROM departments WHERE id IN (`+marks+`) UNION ALL SELECT d2.id FROM departments d2 JOIN t ON d2.parent_id=t.id) SELECT id FROM t)`, args...)
 		}
+	}
+	// state is the derived state of plan 3.2; status stays as the stored value.
+	if values := q.listParam("state"); len(values) > 0 {
+		for _, v := range values {
+			if !oneOf(v, directoryStates) {
+				return nil, fieldErrors(map[string]string{"state": q.say("Unknown state "+v, "Ukjent tilstand "+v)})
+			}
+		}
+		marks := strings.TrimSuffix(strings.Repeat("?,", len(values)), ",")
+		args := []any{today, today}
+		for _, v := range values {
+			args = append(args, v)
+		}
+		f.add(`(`+derivedState+`) IN (`+marks+`)`, args...)
 	}
 	if v := q.param("status"); v != "" {
 		if !oneOf(v, statuses) {
@@ -145,16 +204,49 @@ func (s *Server) listEmployees(q *req, db DB) (any, error) {
 		}
 		f.add(`e.status=?`, v)
 	}
-	if v := q.param("location"); v != "" {
-		if count(db, `SELECT COUNT(*) FROM employees WHERE location=?`, v) == 0 {
-			return nil, fieldErrors(map[string]string{"location": q.say("Unknown location "+v, "Ukjent sted "+v)})
+	if values := q.listParam("location"); len(values) > 0 {
+		for _, v := range values {
+			if !oneOf(v, locations) {
+				return nil, fieldErrors(map[string]string{"location": q.say("Unknown location "+v, "Ukjent sted "+v)})
+			}
 		}
-		f.add(`e.location=?`, v)
+		f.in(`e.location`, values)
 	}
-	if v := q.param("manager"); v != "" {
-		var id int64
-		if _, err := fmt.Sscan(v, &id); err != nil {
-			return nil, fieldErrors(map[string]string{"manager": "manager must be an employee id"})
+	if values := q.listParam("employmentType"); len(values) > 0 {
+		for _, v := range values {
+			if !oneOf(v, employmentTypes) {
+				return nil, fieldErrors(map[string]string{"employmentType": q.say("Unknown employment type "+v, "Ukjent ansettelsestype "+v)})
+			}
+		}
+		f.in(`e.employment_type`, values)
+	}
+	if values := q.listParam("level"); len(values) > 0 {
+		for _, v := range values {
+			if n, err := strconv.Atoi(v); err != nil || n < 1 || n > 20 {
+				return nil, fieldErrors(map[string]string{"level": q.say("level must be a number from 1 to 20", "level må være et tall fra 1 til 20")})
+			}
+		}
+		f.in(`e.level`, values)
+	}
+	for _, bound := range []struct{ name, op string }{{"from", ">="}, {"to", "<="}} {
+		v, err := q.dateParam(bound.name)
+		if err != nil {
+			return nil, err
+		}
+		if v != "" {
+			f.add(`e.hire_date `+bound.op+` ?`, v)
+		}
+	}
+	managerParam := "managerId"
+	if q.param(managerParam) == "" {
+		managerParam = "manager"
+	}
+	if v := q.param(managerParam); v != "" {
+		id := q.user.EmployeeID
+		if v != "me" {
+			if _, err := fmt.Sscan(v, &id); err != nil {
+				return nil, fieldErrors(map[string]string{managerParam: q.say("managerId must be an employee id or me", "managerId må være en ansatt-id eller me")})
+			}
 		}
 		f.add(`e.manager_id=?`, id)
 	}
@@ -169,13 +261,13 @@ func (s *Server) listEmployees(q *req, db DB) (any, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []listedEmployee{}
+	items := []directoryRow{}
 	for rows.Next() {
 		var e employeeRecord
 		if err := e.scan(rows); err != nil {
 			return nil, err
 		}
-		items = append(items, e.listed())
+		items = append(items, directoryRow{e.listed(), e.state(today), e.Level})
 	}
 	return page{items, total, pageNo, size}, rows.Err()
 }

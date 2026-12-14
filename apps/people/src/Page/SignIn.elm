@@ -55,8 +55,8 @@ init =
     )
 
 
-update : Msg -> Model -> ( Model, Cmd Msg, List Context.Out )
-update msg model =
+update : Locale.Locale -> Msg -> Model -> ( Model, Cmd Msg, List Context.Out )
+update locale msg model =
     case msg of
         EmailChanged value ->
             ( { model | email = value }, Cmd.none, [] )
@@ -83,7 +83,7 @@ update msg model =
 
             else
                 ( { model | signingIn = True, failure = Nothing }
-                , Api.send "POST" "/api/session" "" (Session.sessionBody model.email (PasswordInput.value model.password)) (D.succeed ()) Replied
+                , Api.sendIn (Locale.toCode locale) "POST" "/api/session" "" (Session.sessionBody model.email (PasswordInput.value model.password)) (D.succeed ()) Replied
                 , []
                 )
 

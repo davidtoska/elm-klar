@@ -20,6 +20,8 @@ dashboard charts (headcount by department, hires per month, leave days by kind),
 The team calendar, onboarding and the PermissionMatrix are a later slice.
 
 Client layout (S4a): `Main.elm` holds the session, the shell, the palette and the notice;
+Directory (S4b): `Page/Directory.elm` on `ServerList`, `Api.listUrl` maps the list request to the server's parameters, `public/boot.js` has the one port (`savePreferences`), `public/print.css` is the print frame.
+
 `Pages.elm` dispatches to the screens in `src/Page/` (`SignIn`, `Home`, `Directory`,
 `Settings`, `NotFound`, `NoAccess` and the older ones). Beside them: `Context`, `Ui`, `Route`,
 `Navigation`, `Palette`, `Api` (transport, `Failure`, `toProblem`, `toSubmission`, `keyFor`,

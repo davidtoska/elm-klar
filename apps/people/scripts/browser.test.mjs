@@ -13,6 +13,9 @@ const signedOut = /status of 401/;
 before(async () => {
   server = await startApp();
   page = await browser({ waitMs: 20000 });
+  // The app starts in the browser's language (flags from boot.js); the cases read English.
+  await page.navigate(server.url + '/');
+  await page.evaluate(`localStorage.setItem('people.preferences', JSON.stringify({ locale: 'en' }))`);
 });
 
 after(async () => {
@@ -66,5 +69,78 @@ test('C3 Route sweep: every navigation entry has its heading, its data and a cle
     await see(page, 'Page not found');
     assert.ok(await page.evaluate('!!document.querySelector("nav")'), `${path} is inside the shell`);
   }
+  assert.deepEqual(problems(page, signedOut), []);
+});
+
+test('C2 Deep link and sign out: a filtered address survives sign-in, an expired session and sign-out', { timeout: 90000 }, async () => {
+  await signIn(page, server.url, hr, 'Dashboard');
+  await page.click('#sign-out');
+  await page.wait('document.querySelector("#sign-in")', 'the sign-in page after sign-out');
+  const address = '/people?sort=-hireDate&page=2&size=25';
+  await page.navigate(server.url + address);
+  await page.wait('document.querySelector("#sign-in")', 'the sign-in page for a deep link');
+  await fill(page, 'Email', hr.email);
+  await fill(page, 'Password', hr.password);
+  await page.click('#sign-in');
+  await page.wait('location.pathname === "/people" && document.querySelectorAll("tbody tr").length > 1', 'the directory after sign-in');
+  assert.ok((await page.evaluate('location.search')).includes('sort=-hireDate'), 'the sort is still in the address');
+  assert.ok((await page.evaluate('location.search')).includes('page=2'), 'the page is still in the address');
+
+  // The session ends under the open page: the next request returns to sign-in, then to the same address.
+  await page.evaluate(`fetch('/api/session', { method: 'DELETE', headers: { 'Idempotency-Key': 'c2-expire' } }).then(() => true)`);
+  await page.click('#sign-out'); // a sign-out of a dead session still lands on the form
+  await page.wait('document.querySelector("#sign-in")', 'the sign-in page');
+  await page.navigate(server.url + address);
+  await page.wait('document.querySelector("#sign-in")', 'the sign-in page for the address');
+  await fill(page, 'Email', hr.email);
+  await fill(page, 'Password', hr.password);
+  await page.click('#sign-in');
+  await page.wait('location.pathname === "/people" && location.search.includes("sort=-hireDate") && document.querySelectorAll("tbody tr").length > 1', 'the same filtered address');
+
+  // After sign-out, Back shows no data.
+  await page.click('#sign-out');
+  await page.wait('document.querySelector("#sign-in")', 'the sign-in page');
+  await page.evaluate('history.back()');
+  await page.wait('document.querySelector("#sign-in")', 'the sign-in page after Back');
+  assert.ok(await page.evaluate('document.querySelectorAll("tbody tr").length === 0'), 'no data after Back');
+  assert.deepEqual(problems(page, signedOut), []);
+});
+
+test('C4 List: search, sort and page are in the address, survive a reload, and the count is the API total', { timeout: 90000 }, async () => {
+  const cookie = await sessionCookie(server.url, hr.email, hr.password);
+  const everyone = (await api(server.url, cookie, 'GET', '/api/employees?pageSize=1')).body.total;
+  const lastName = (await api(server.url, cookie, 'GET', '/api/employees?pageSize=1&sort=hireDate&dir=desc')).body.items[0].lastName;
+  const matching = (await api(server.url, cookie, 'GET', '/api/employees?pageSize=1&q=' + encodeURIComponent(lastName))).body.total;
+  await signIn(page, server.url, hr, 'Dashboard');
+  await page.navigate(server.url + '/people');
+  await page.wait('document.querySelectorAll("tbody tr").length > 1', 'directory rows');
+  await page.wait(`new RegExp('\\\\b${everyone}\\\\b').test(document.body.innerText)`, `the total ${everyone}`);
+
+  // Search through the box: the address carries it and the count follows.
+  await page.evaluate(`(() => { const box = Array.from(document.querySelectorAll('input')).find(i => (i.placeholder || '').startsWith('Search')); box.focus(); box.select && box.select(); })()`);
+  await page.send('Input.insertText', { text: lastName });
+  await page.wait('location.search.includes("search=")', 'the search in the address');
+  await page.wait(`new RegExp('\\\\b${matching}\\\\b').test(document.body.innerText)`, `the count ${matching} of the search`);
+
+  // Sort and page through the address; a reload shows the same rows.
+  const address = '/people?sort=-hireDate&page=2&size=25';
+  const second = (await api(server.url, cookie, 'GET', '/api/employees?sort=hireDate&dir=desc&page=2&pageSize=25')).body.items.map(e => e.number);
+  await page.navigate(server.url + address);
+  await page.wait('document.querySelectorAll("tbody tr").length > 1', 'page 2 rows');
+  const shown = () => page.evaluate('document.querySelector("tbody").innerText');
+  for (const number of second.slice(0, 3)) assert.ok((await shown()).includes(number), `page 2 shows ${number}`);
+  await page.navigate(server.url + address);
+  await page.wait('document.querySelectorAll("tbody tr").length > 1', 'page 2 rows after reload');
+  for (const number of second.slice(0, 3)) assert.ok((await shown()).includes(number), `after a reload page 2 shows ${number}`);
+  assert.ok((await page.evaluate('location.search')).includes('page=2'), 'the page is kept by a reload');
+
+  // managerId: a removable tag; removing it clears the parameter and the filter.
+  await page.navigate(server.url + '/people?managerId=me');
+  await page.wait('document.querySelector("#remove-manager-filter")', 'the manager tag');
+  await see(page, 'Reports to Kari Moen');
+  await page.click('#remove-manager-filter');
+  await page.wait('!location.search.includes("managerId")', 'the parameter to go');
+  await page.wait(`new RegExp('\\\\b${everyone}\\\\b').test(document.body.innerText)`, `the total ${everyone} again`);
+  assert.deepEqual(await checkPage(page), []);
   assert.deepEqual(problems(page, signedOut), []);
 });

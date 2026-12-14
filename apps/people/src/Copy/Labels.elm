@@ -87,6 +87,12 @@ statusLabel locale value =
         "terminated" ->
             Locale.pick locale { nb = "Sluttet", en = "Terminated" }
 
+        "starting" ->
+            Locale.pick locale { nb = "Skal begynne", en = "Starting" }
+
+        "leaving" ->
+            Locale.pick locale { nb = "Slutter snart", en = "Leaving" }
+
         other ->
             other
 

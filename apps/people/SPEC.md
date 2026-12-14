@@ -75,7 +75,7 @@ equality statement.
 | --- | --- |
 | Sign in | built (S4a: own page module, demo users as a list, language control) |
 | Dashboard (old shape, `/api/dashboard`) | built, replaced by Home in S13a |
-| Directory | built (hand-wired table until S4b) |
+| Directory | built (S4b: `ServerList` with the filter bar - state, department with sub-departments, location, employment type, level, hired between - the query in the address, `?managerId=` as a removable tag) |
 | Employee detail | built (moved as it is in S4a; Page/Employee.elm in S6) |
 | Edit personal details (/people/:id/edit) | built (S4a: personal and emergency fields only; job and pay edits return in S7) |
 | New employee (/people/new) | planned (S18a); the address is Not found until then |
@@ -84,7 +84,7 @@ equality statement.
 | My leave, Leave approvals | built (replaced in S9a, S10, S11a) |
 | Reviews | built (replaced in S19) |
 | Audit log | built |
-| Settings | built |
+| Settings | built (S4b: language, mode, density saved to the server and to `localStorage` through the `savePreferences` port; `boot.js` hands them to the sign-in page) |
 | Roles and permissions | partial: server `GET /api/roles`, `PUT /api/roles/grants` built; screen planned (S14a) |
 | All others | planned |
 
@@ -189,3 +189,14 @@ seed from an older version is left alone and the start says so: delete
 - `access_log`: one row per viewer, employee, group and day, written by `GET /employees/{id}` (pay shown for another
   person) and `GET /employees/{id}/records` only.
 - Decision (15 Dec): a termination does not restore records it cancelled when it is undone.
+
+## Directory list (S4b, 15 Dec 2026)
+
+`GET /api/employees` takes `page`, `pageSize`, `sort` (`name`, `number`, `title`, `department`, `location`,
+`hireDate`, `status`, `lastName`, `firstName`, `id`), `dir`, `q` and the filters, each a comma-separated list:
+`state` (`starting`, `active`, `on_leave`, `leaving`, `terminated`, derived as in `employeeRecord.state`),
+`department` (ids, with sub-departments unless `direct=1` or `subtree=0`), `location`, `employmentType`, `level`;
+`from`/`to` on the hire date; `managerId` (an id or `me`; `manager` is the old name). Any value that is not known is
+422 on the parameter. A row carries `state` and `level` besides the public fields. The client writes the list into the
+address (`/people?sort=-hireDate&page=2`), `Main` keeps the query beside the route, and a page asks for a change of it
+with `Out.ReplaceQuery`. The preferences also live in `localStorage` (`people.preferences`).

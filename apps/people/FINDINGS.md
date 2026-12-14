@@ -101,3 +101,15 @@ S4a (client structure, first browser cases):
 28. **The update route still asks for the job and pay fields** (S3b server validates title, department, status and the
     rest), so the personal-only form sends the loaded values back unchanged (`Api.Employee.unchangedJobFields`). S5
     refuses those fields; the helper goes then. Fixed in S5: the helper is removed and the form sends personal fields only.
+
+S4b (Directory on ServerList):
+
+29. **A `ServerList` id must differ from the shell's id**: the list `"people"` made a second DOM id `people` next to
+    `AppShell.init { id = "people" }` and `checkPage` reported it. The list is called `"directory"`.
+30. **`ServerList.Request` cannot be built in a test** (its `Ticket` is opaque): the `listUrl` cases take the request
+    from the `requests` of `init`, `fromQueryString` or `setRule`. Worked, but a `Request` constructor for tests would
+    be simpler.
+31. **`fromQueryString` takes the page's own parameters from the address only**: an address without `managerId` clears it,
+    so a test must put the parameter in the query, not in `setParams`. Documented, but easy to trip on.
+32. **Adding a port made the browser cases depend on the browser's language** (flags `language`); the cases set
+    `people.preferences` to English first.
