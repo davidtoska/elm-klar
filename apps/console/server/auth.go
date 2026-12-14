@@ -351,7 +351,7 @@ func signIn(c *Ctx) (any, error) {
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	http.SetCookie(c.w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Expires: expires})
+	http.SetCookie(c.w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionLifetime / time.Second)}) // relative: Expires from a --clock in the past makes the browser drop the cookie
 	if u.Kind == "staff" {
 		u.perms = setOf(staffPlatform[u.StaffRole])
 	} else if u.perms, err = memberPerms(c.db, u.RoleID); err != nil {

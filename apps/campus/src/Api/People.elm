@@ -1,0 +1,217 @@
+module Api.People exposing
+    ( Child
+    , Detail
+    , Group
+    , GuardianRef
+    , SectionRow
+    , Student
+    , StudentRow
+    , childrenDecoder
+    , groupsDecoder
+    , sectionRowDecoder
+    , studentDecoder
+    , studentRowDecoder
+    , tileDecoder
+    )
+
+{-| The types and decoders of students, guardians' children, groups and the teacher's sections.
+-}
+
+import Api.Json exposing (maybeString, req)
+import Json.Decode as Decode exposing (Decoder)
+
+
+{-| One row of the students list. `full` is false for a limited row (a teacher who does not
+teach the student): then there is no email.
+-}
+type alias StudentRow =
+    { id : Int
+    , number : String
+    , firstName : String
+    , lastName : String
+    , yearLevel : Int
+    , group : String
+    , status : String
+    , full : Bool
+    , email : Maybe String
+    }
+
+
+type alias GuardianRef =
+    { id : Int
+    , name : String
+    , relation : String
+    , isPrimary : Bool
+    , isBilling : Bool
+    , email : String
+    , phone : String
+    }
+
+
+{-| What only a full view carries.
+-}
+type alias Detail =
+    { email : String
+    , phone : String
+    , dateOfBirth : String
+    , enrolledOn : String
+    , leftOn : Maybe String
+    , address : String
+    , postalCode : String
+    , city : String
+    , notes : String
+    , medicalNote : Maybe String
+    , guardians : List GuardianRef
+    }
+
+
+type alias Student =
+    { id : Int
+    , number : String
+    , firstName : String
+    , lastName : String
+    , yearLevel : Int
+    , group : String
+    , status : String
+    , version : Int
+    , detail : Maybe Detail
+    }
+
+
+type alias Group =
+    { id : Int, name : String, yearLevel : Int }
+
+
+type alias Child =
+    { id : Int
+    , number : String
+    , firstName : String
+    , lastName : String
+    , yearLevel : Int
+    , group : String
+    }
+
+
+type alias SectionRow =
+    { id : Int
+    , name : String
+    , block : String
+    , courseTitle : String
+    , room : String
+    , enrolled : Int
+    , capacity : Int
+    }
+
+
+studentRowDecoder : Decoder StudentRow
+studentRowDecoder =
+    Decode.succeed StudentRow
+        |> req "id" Decode.int
+        |> req "number" Decode.string
+        |> req "firstName" Decode.string
+        |> req "lastName" Decode.string
+        |> req "yearLevel" Decode.int
+        |> req "group" Decode.string
+        |> req "status" Decode.string
+        |> req "view" (Decode.map (\view -> view == "full") Decode.string)
+        |> Decode.andThen (\build -> Decode.map build (maybeString "email"))
+
+
+studentDecoder : Decoder Student
+studentDecoder =
+    Decode.succeed Student
+        |> req "id" Decode.int
+        |> req "number" Decode.string
+        |> req "firstName" Decode.string
+        |> req "lastName" Decode.string
+        |> req "yearLevel" Decode.int
+        |> req "group" Decode.string
+        |> req "status" Decode.string
+        |> req "version" Decode.int
+        |> Decode.andThen
+            (\build ->
+                Decode.field "view" Decode.string
+                    |> Decode.andThen
+                        (\view ->
+                            if view == "full" then
+                                Decode.map (\detail -> build (Just detail)) detailDecoder
+
+                            else
+                                Decode.succeed (build Nothing)
+                        )
+            )
+
+
+detailDecoder : Decoder Detail
+detailDecoder =
+    Decode.succeed Detail
+        |> req "email" Decode.string
+        |> req "phone" Decode.string
+        |> req "dateOfBirth" Decode.string
+        |> req "enrolledOn" Decode.string
+        |> Decode.andThen (\build -> Decode.map build (maybeString "leftOn"))
+        |> req "address" Decode.string
+        |> req "postalCode" Decode.string
+        |> req "city" Decode.string
+        |> req "notes" Decode.string
+        |> Decode.andThen (\build -> Decode.map build (maybeString "medicalNote"))
+        |> req "guardians" (Decode.list guardianDecoder)
+
+
+guardianDecoder : Decoder GuardianRef
+guardianDecoder =
+    Decode.succeed GuardianRef
+        |> req "id" Decode.int
+        |> Decode.andThen
+            (\build ->
+                Decode.map2 (\first last -> build (first ++ " " ++ last))
+                    (Decode.field "firstName" Decode.string)
+                    (Decode.field "lastName" Decode.string)
+            )
+        |> req "relation" Decode.string
+        |> req "isPrimary" Decode.bool
+        |> req "isBilling" Decode.bool
+        |> req "email" Decode.string
+        |> req "phone" Decode.string
+
+
+groupsDecoder : Decoder (List Group)
+groupsDecoder =
+    Decode.list
+        (Decode.map3 Group
+            (Decode.field "id" Decode.int)
+            (Decode.field "name" Decode.string)
+            (Decode.field "yearLevel" Decode.int)
+        )
+
+
+childrenDecoder : Decoder (List Child)
+childrenDecoder =
+    Api.Json.listDecoder
+        (Decode.succeed Child
+            |> req "id" Decode.int
+            |> req "number" Decode.string
+            |> req "firstName" Decode.string
+            |> req "lastName" Decode.string
+            |> req "yearLevel" Decode.int
+            |> req "group" Decode.string
+        )
+
+
+sectionRowDecoder : Decoder SectionRow
+sectionRowDecoder =
+    Decode.succeed SectionRow
+        |> req "id" Decode.int
+        |> req "name" Decode.string
+        |> req "block" Decode.string
+        |> req "courseTitle" Decode.string
+        |> req "room" Decode.string
+        |> req "enrolled" Decode.int
+        |> req "capacity" Decode.int
+
+
+{-| `GET /api/dashboard/{tile}` answers `{ tile, value }`.
+-}
+tileDecoder : Decoder Int
+tileDecoder =
+    Decode.field "value" Decode.int

@@ -73,7 +73,7 @@ func TestSignInAndThrottle(t *testing.T) {
 			cookie = ck
 		}
 	}
-	if cookie == nil || !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.Path != "/" || cookie.Expires.Sub(testNow) != 12*time.Hour {
+	if cookie == nil || !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.Path != "/" || cookie.MaxAge != int((12*time.Hour)/time.Second) {
 		t.Fatalf("cookie: %+v", cookie)
 	}
 	if n := ts.one(`SELECT COUNT(*) FROM sessions WHERE token_hash=?`, tokenHash(cookie.Value)); n != 1 {

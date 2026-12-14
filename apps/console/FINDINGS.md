@@ -1,6 +1,6 @@
 # Console: findings
 
-S1 used no Klar module. S2 (Klar shell, ServerList, FilterBar, Table, PasswordInput, StatusPage, Toast) found no library gap; the notes below are about the plan and the machine.
+S1 used no Klar module. S2 (Klar shell, ServerList, FilterBar, Table, PasswordInput, StatusPage, Toast) found no library defect (one documentation trap, note 6); the notes below are about the plan and the machine.
 
 Plan notes (S1, 14 Dec):
 
@@ -23,3 +23,23 @@ S2 notes (15 Dec):
 6. The browser file could not be run to green in this session: the machine was saturated (about a dozen
    `python` processes at 30-75 000 s of CPU, started by other lanes) and every CDP call timed out at 15 s,
    a `go build` took over 3 minutes. See the lane report.
+   Run B9 (14 Dec, quiet machine) found that the load was not the whole story: right after
+   sign-in the page stopped answering every CDP `Runtime.evaluate` (probe: no answer for 27 s
+   after Enter). Cause, in the app: `Page.Tenants.follow` writes the list's query into the
+   address with `replaceUrl`; `AppShell.update` reports that address back (as its docs say),
+   `Main.enter` gave it to `ServerList.fromQueryString`, which before the first answer always
+   asks again (as its docs say), so `follow` replaced the address again: a synchronous loop
+   that never yielded, and each new request made the pending answer old. Fixed in
+   `Page.Tenants.enter`: an address whose query is what the list already wrote (`shown`) is
+   left alone. Library request (docs): both behaviours are documented, but separately;
+   ServerList's "the list in the address" section should show the echo guard, or
+   `fromQueryString` should ask nothing when the query equals `toQueryString` of the state
+   even before the first answer.
+7. The second reason the browser file was red (B9): the session cookie carried
+   `Expires = clock + 12 h`. The browser tests run with `--clock 2026-12-13T09:00:00Z`, so on any
+   real day after 13 Dec 21:00 UTC the cookie was already expired and the browser dropped it;
+   Node's `fetch` (the Go tests and `sessionCookie`) ignores that, so only the browser saw it:
+   the sign-in answer drew the name, the first list request got 401 and the page went back to
+   "Your session has ended". The cookie now has `MaxAge` (relative, 12 h); the server still
+   ends the session at `expires_at` on its own clock. Every app with a fixed test clock and an
+   `Expires` cookie has the same trap (COMMON 5 candidate).

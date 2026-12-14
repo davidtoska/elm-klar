@@ -100,6 +100,53 @@ The days from today - 2 to tomorrow are working days whatever the weekday, so a 
 routes. Drivers 1 and 2 (Ola, Kari) have a route every day that has routes. Times are written
 arithmetically (`schedule` in `seed_history.go`), F6 will compute the recent days.
 
+### Seed, F4: the rest, fixtures and edge cases
+
+Files: `seed_events.go` (tracking entries of the last 90 days, 7 in the small seed; messages to
+recipients of the last 30 days, 8 small; the eight 320 x 240 PNG pictures; a `pod_files` row for
+every delivered order that needs proof, one in ten also with a signature document),
+`seed_exceptions.go` (one exception for every failed or partly delivered stop, resolved except
+the last three days'; the late stop; breakdown, absent driver, unavailable vehicle, missing proof),
+`seed_maintenance.go` (absences, interval and calendar plans with the literal rule texts
+`FREQ=YEARLY` and `FREQ=YEARLY;INTERVAL=2`, plan dates by month arithmetic, work orders and
+lines), `seed_audit.go` (audit rows made from the records, notifications of Dana and Bjørn, three
+saved views for Dana: orders, routes, exceptions) and `seed_fixtures.go` (below). The small seed
+has 2+ rows of every status and kind of the tables the screens filter on
+(`TestSeedEveryStatusAndKind`), apart from vehicle status (every small vehicle has a route today).
+
+Fixtures (routes are rebuilt for OSL today, OSL tomorrow and BGO today; staged as at 10:30; codes
+`OSL-<yymmdd>-NN`). `TestSeedFixtures` and `TestDemoPreconditions` (seven consecutive days) find them:
+
+| Identity | Full seed | Small seed |
+| --- | --- | --- |
+| OSL today -01 | out, Ola, cooled van, 9 stops, 3 delivered; stop 4 pending with proof, cash on delivery 1 250,00 and code 4821; stop 5 plain | same |
+| OSL today -02 | out, Jonas; stop 2 partial, 3 skipped, 4 failed (NF-100003); stop 6 estimated 25 min past its window, open lateRisk | same |
+| OSL today -03, -04 / -05 | out / completed | not seeded |
+| OSL today -06, -07 | loading (orders dispatched) | same |
+| OSL today -08 (Kari), -09, -10 | published, shifts confirmed | -08 only |
+| OSL today -11 | published, driver's shift planned | same |
+| OSL today -12 | draft, no driver | draft, no driver and no vehicle |
+| BGO today | 2 out, 1 published, 1 completed, 1 loading | no loading route: BGO has 4 vehicles for 4 routes |
+| OSL tomorrow -01, -02 | published (Ola, Kari) | same |
+| OSL tomorrow -03 | draft, two stops with windows closing 09:00 placed last | no driver and no vehicle (none free) |
+| OSL tomorrow -04 | draft truck, 9 h 40 min of driving, planned break, one hard violation | same, urban stops (no regional area in OSL small) |
+| OSL tomorrow -05, -06 | cancelled, no stops | same |
+| OSL tomorrow -09 | draft, TR 20001, 38 stops in order-number order | no driver (no second C driver) |
+| OSL tomorrow unplanned | 45+ orders incl. NF-100004 (900 kg, tail lift) and NF-100005 (cooled, 40 kg) | same |
+| EL 10002 / EL 10001 | electric van 800 kg, range 200 km / interval service plan overdue by 12 days; neither has a route tomorrow | same |
+| Driver 9001 Fredrik Ledig | the last OSL driver, licence C, cold chain, no shift or route from today | same |
+| Jonas (3), driver 4 | Jonas: confirmed shift today to 22:00, none tomorrow; driver 4: planned 06:00-14:00 tomorrow | same |
+| NF-100003 / -006 / -007 | failed today, overdue failedDelivery / failed three times, three failed stops / delivered on the oldest day with proof, recipient and 4+ tracking entries | same |
+
+The small seed has 6 OSL vehicles, 7 OSL drivers and 3 EL/TR vehicles excluded from tomorrow, so
+OSL today -03, -04, -05, -09, -10 are not seeded and some drafts have no driver or vehicle.
+
+Edge cases: C-00001 has a 120-character name; C-00002 "Åse's Blomster & Hagesenter"; C-00003 has
+every optional field empty; C-00004 has 12 addresses and 220 orders (orders of its depot are moved to
+it, the rest are added as delivered orders on completed routes); NF-100001 price 0; NF-100002
+reference `=SUM(A1:A9)`; driver 9's licence expires in 5 days; `former@fleet.test` is deactivated.
+Orders and stops of C-00004 add to the small seed (about 650 orders, 510 stops).
+
 ## API (summary)
 
 All under `/api`. Lists: `?page&pageSize&sort&dir&q` plus filters (`from`, `to` as dates);

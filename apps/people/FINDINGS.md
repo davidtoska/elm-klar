@@ -88,3 +88,16 @@ S4 (approvals, org chart, charts, audit log, command palette):
     way to link a bar to the department page except `onSelect` with an index; not used.
 24. **Table filter state as the request** (`Table.query .filters`) is copied again for approvals and audit; the
     repeated `fetch` + generation counter in three pages suggests `Klar.ServerList` should have been tried (see 3).
+
+S4a (client structure, first browser cases):
+
+25. **`Overlay.host` and `AppShell.overlays` are exclusive**, so the sign-in page uses the host and the shell uses
+    `AppShell.overlays`; a page with a dialog still hands it to `Pages.overlays` by hand (see 20).
+26. **`Card.settings` does not exist**: a Card follows the settings scope of the page, so only the sign-in page, which
+    sits outside the shell, needs `Ui.centered` (`Settings.scope`).
+27. **Elm forbids shadowing**, so a function per text cannot take a parameter named like another text (`name`, `status`);
+    the generated `Copy` takes `a b c` and the locale last. The function per text reads better (`t Copy.save`) than
+    the `Key` union, and a missing translation still cannot compile.
+28. **The update route still asks for the job and pay fields** (S3b server validates title, department, status and the
+    rest), so the personal-only form sends the loaded values back unchanged (`Api.Employee.unchangedJobFields`). S5
+    refuses those fields; the helper goes then.

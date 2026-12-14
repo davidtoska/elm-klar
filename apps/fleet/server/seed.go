@@ -85,6 +85,11 @@ func seedDemo(s *Store, today time.Time, size string) (result error) {
 	sd.seedCustomers()
 	sd.seedHistory()
 	sd.seedLoose()
+	sd.seedFixtures()
+	sd.seedEvents()
+	sd.seedExceptions()
+	sd.seedMaintenance()
+	sd.seedAudit()
 	sd.seedStats()
 	for k, v := range map[string]string{"seed_version": "1", "seed_today": sd.today, "rolled_to": sd.today, "demo": "1"} {
 		sd.exec("INSERT INTO meta(key,value) VALUES(?,?)", k, v)
@@ -113,6 +118,12 @@ type seeder struct {
 	queue     map[int][]*sOrder // reattempts waiting, by depot index
 	insOrder  *sql.Stmt
 	insStop   *sql.Stmt
+	fx        *fixInfo
+
+	// Overrides read by seedRoute only when set; the fixtures use them (seed_fixtures.go).
+	stopsWant int  // number of stops instead of a draw
+	departAt  int  // departure in minutes instead of the default
+	keepOrder bool // keep the stops in the order they were drawn (not nearest-first)
 }
 
 func (sd *seeder) exec(query string, args ...any) int64 {

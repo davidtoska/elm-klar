@@ -12,7 +12,7 @@ Slice S1 (server foundation) and S2 (client shell) are built. The server has the
 authorisation, tenants, members, plans, sessions, preferences, audit, idempotency, the seed and the Go
 tests. The client has the shell (side navigation by permission, user menu, toasts), Sign in with the
 demo users, the Tenants list (search, sort, paging and filters in the address) and the Not found and
-No access pages. Elm: 17 modules; the browser file has seven cases (C1, C3 and the S2 cases; written, not yet seen green: see FINDINGS 6). All data
+No access pages. Elm: 17 modules; the browser file has seven cases (C1, C3 and the S2 cases; FINDINGS 6 has the sign-in loop that kept it red until run B9). All data
 is synthetic and the seed text is English.
 
 ## Run and test
@@ -125,4 +125,4 @@ Numbers as they are after S1, measured at 14 Dec 2026 on a loaded machine.
 
 ## Deploy
 
-Not yet: the embedded client files arrive in S2 (`go build -o <dir>/console ./server`, a database beside it).
+`npm run build`, then `go build -o <dir>/console ./server`: the client files are embedded (`public/embed.go`); a database is created beside it. `--public public` serves the files from disk instead.

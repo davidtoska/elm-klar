@@ -1,56 +1,52 @@
 module Api exposing
     ( Balance
     , Dashboard
-    , DemoUser
     , Department
     , DepartmentDetail
     , DepartmentInfo
-    , Detail
-    , Employee
-    , EmployeeOption
     , Failure
-    , HistoryEntry
     , Labelled
     , Leave
-    , Me
     , OnboardingTask
     , Page
     , Review
-    , SearchResult
-    , User
+    , Writes
+    , andMap
     , balanceDecoder
     , dashboardDecoder
-    , demoUsersDecoder
+    , departmentDecoder
     , departmentDetailDecoder
     , departmentsDecoder
-    , detailDecoder
-    , employeeOptionsDecoder
-    , employeePageDecoder
-    , failureProblem
+    , download
     , get
-    , historyPageDecoder
+    , keyFor
     , leaveDecoder
     , leavePageDecoder
-    , meDecoder
     , moment
+    , noWrites
     , onboardingDecoder
     , onboardingTaskDecoder
+    , optional
+    , pageDecoder
+    , retryBody
     , reviewDecoder
     , reviewPageDecoder
-    , searchDecoder
     , send
-    , sessionBody
-    , userDecoder
+    , settleWrite
+    , toProblem
+    , toSubmission
     )
 
 {-| The HTTP boundary: paths, JSON, and the mapping of failures to Klar problems.
 The session is an HttpOnly cookie, so no token is handled here.
 -}
 
+import Browser.Navigation as Nav
 import Dict exposing (Dict)
 import Http
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Klar.Form.Submission as Submission
 import Klar.Remote as Remote
 import Time
 
@@ -63,69 +59,8 @@ moment =
     D.map Time.millisToPosix D.int
 
 
-type alias User =
-    { id : Int, employeeId : Int, email : String, name : String, role : String }
-
-
-{-| A demo user listed by the server (only when it runs with --demo). The demo
-password is `people-<name before the @>-1`, written in the README.
--}
-type alias DemoUser =
-    { name : String, email : String, role : String }
-
-
-demoUsersDecoder : Decoder (List DemoUser)
-demoUsersDecoder =
-    D.list (D.map3 DemoUser (D.field "name" D.string) (D.field "email" D.string) (D.field "role" D.string))
-
-
-type alias Me =
-    { user : User, preferences : D.Value, permissions : List String }
-
-
-type alias Employee =
-    { id : Int
-    , number : String
-    , firstName : String
-    , lastName : String
-    , email : String
-    , phone : String
-    , title : String
-    , departmentId : Int
-    , departmentName : String
-    , managerId : Int
-    , managerName : String
-    , status : String
-    , location : String
-    , employmentType : String
-    , hireDate : String
-    }
-
-
-type alias Detail =
-    { employee : Employee
-    , birthDate : Maybe String
-    , address : Maybe String
-    , emergencyName : Maybe String
-    , emergencyPhone : Maybe String
-    , emergencyRelation : Maybe String
-    , salary : Maybe Int
-    , currency : Maybe String
-    , bonusPercent : Maybe Int
-    , version : Int
-    , updatedAt : Time.Posix
-    , seesPersonal : Bool
-    , seesCompensation : Bool
-    , canEdit : Bool
-    }
-
-
 type alias Page a =
     { items : List a, total : Int, page : Int, pageSize : Int }
-
-
-type alias HistoryEntry =
-    { id : Int, at : Time.Posix, actor : String, field : String, old : String, new : String }
 
 
 type alias Department =
@@ -192,50 +127,12 @@ type alias Review =
     }
 
 
-type alias SearchResult =
-    { employees : List Employee, departments : List Department }
-
-
-type alias EmployeeOption =
-    { id : Int, name : String, number : String, title : String }
-
-
 type alias Failure =
     { status : Int, code : String, message : String, fields : Dict String String }
 
 
 
 -- Decoders
-
-
-userDecoder : Decoder User
-userDecoder =
-    D.map5 User (D.field "id" D.int) (D.field "employeeId" D.int) (D.field "email" D.string) (D.field "name" D.string) (D.field "role" D.string)
-
-
-meDecoder : Decoder Me
-meDecoder =
-    D.map3 Me (D.field "user" userDecoder) (D.field "preferences" D.value) (D.field "permissions" (D.list D.string))
-
-
-employeeDecoder : Decoder Employee
-employeeDecoder =
-    D.succeed Employee
-        |> andMap (D.field "id" D.int)
-        |> andMap (D.field "number" D.string)
-        |> andMap (D.field "firstName" D.string)
-        |> andMap (D.field "lastName" D.string)
-        |> andMap (D.field "email" D.string)
-        |> andMap (D.field "phone" D.string)
-        |> andMap (D.field "title" D.string)
-        |> andMap (D.field "departmentId" D.int)
-        |> andMap (D.field "departmentName" D.string)
-        |> andMap (D.field "managerId" D.int)
-        |> andMap (D.field "managerName" D.string)
-        |> andMap (D.field "status" D.string)
-        |> andMap (D.field "location" D.string)
-        |> andMap (D.field "employmentType" D.string)
-        |> andMap (D.field "hireDate" D.string)
 
 
 andMap : Decoder a -> Decoder (a -> b) -> Decoder b
@@ -248,39 +145,9 @@ optional name decoder =
     D.maybe (D.field name decoder)
 
 
-detailDecoder : Decoder Detail
-detailDecoder =
-    D.succeed Detail
-        |> andMap employeeDecoder
-        |> andMap (optional "birthDate" D.string)
-        |> andMap (optional "address" D.string)
-        |> andMap (optional "emergencyName" D.string)
-        |> andMap (optional "emergencyPhone" D.string)
-        |> andMap (optional "emergencyRelation" D.string)
-        |> andMap (optional "salary" D.int)
-        |> andMap (optional "currency" D.string)
-        |> andMap (optional "bonusPercent" D.int)
-        |> andMap (D.field "version" D.int)
-        |> andMap (D.field "updatedAt" moment)
-        |> andMap (D.at [ "access", "seesPersonal" ] D.bool)
-        |> andMap (D.at [ "access", "seesCompensation" ] D.bool)
-        |> andMap (D.at [ "access", "canEdit" ] D.bool)
-
-
 pageDecoder : Decoder a -> Decoder (Page a)
 pageDecoder item =
     D.map4 Page (D.field "items" (D.list item)) (D.field "total" D.int) (D.field "page" D.int) (D.field "pageSize" D.int)
-
-
-employeePageDecoder : Decoder (Page Employee)
-employeePageDecoder =
-    pageDecoder employeeDecoder
-
-
-historyPageDecoder : Decoder (Page HistoryEntry)
-historyPageDecoder =
-    pageDecoder
-        (D.map6 HistoryEntry (D.field "id" D.int) (D.field "at" moment) (D.field "actor" D.string) (D.field "field" D.string) (D.field "old" D.string) (D.field "new" D.string))
 
 
 departmentDecoder : Decoder Department
@@ -297,15 +164,6 @@ departmentDecoder =
 departmentsDecoder : Decoder (List Department)
 departmentsDecoder =
     D.field "items" (D.list departmentDecoder)
-
-
-{-| The answer of the search used by the command palette.
--}
-searchDecoder : Decoder SearchResult
-searchDecoder =
-    D.map2 SearchResult
-        (D.field "employees" (D.list employeeDecoder))
-        (D.field "departments" (D.list departmentDecoder))
 
 
 labelledDecoder : Decoder (List Labelled)
@@ -403,21 +261,8 @@ reviewPageDecoder =
     pageDecoder reviewDecoder
 
 
-employeeOptionsDecoder : Decoder (List EmployeeOption)
-employeeOptionsDecoder =
-    D.field "items" (D.list (D.map4 EmployeeOption (D.field "id" D.int) (D.field "name" D.string) (D.field "number" D.string) (D.field "title" D.string)))
-
-
 
 -- Request bodies
-
-
-sessionBody : String -> String -> E.Value
-sessionBody email password =
-    E.object [ ( "email", E.string email ), ( "password", E.string password ) ]
-
-
-
 -- Requests
 
 
@@ -482,8 +327,8 @@ unreadable =
     Failure 0 "decode" "The server reply could not be read." Dict.empty
 
 
-failureProblem : Failure -> Remote.Problem
-failureProblem failure =
+toProblem : Failure -> Remote.Problem
+toProblem failure =
     Remote.problem
         (case failure.status of
             401 ->
@@ -516,3 +361,94 @@ failureProblem failure =
         )
         |> Remote.withCode failure.code
         |> Remote.withDetail failure.message
+
+
+{-| The server answer as the form's submission outcome: per-field messages (422), a
+message without fields as one problem on the form, anything else as a status problem.
+-}
+toSubmission : Failure -> Submission.Error
+toSubmission failure =
+    if failure.status == 422 || failure.status == 400 then
+        if Dict.isEmpty failure.fields then
+            Submission.Rejected [ { field = "", message = failure.message } ]
+
+        else
+            Submission.Rejected (Dict.toList failure.fields |> List.map (\( field, message ) -> { field = field, message = message }))
+
+    else
+        Submission.Failed (toProblem failure)
+
+
+{-| A file the server sends with `Content-Disposition: attachment`: the page stays.
+-}
+download : String -> Cmd msg
+download =
+    Nav.load
+
+
+
+-- Idempotency keys
+
+
+{-| The writes of one page: a counter for new keys, and the key of a request that
+failed in transit, so that the retry of the same body is the same write.
+-}
+type alias Writes =
+    { counter : Int, pending : Maybe ( String, String ) }
+
+
+noWrites : Writes
+noWrites =
+    { counter = 0, pending = Nothing }
+
+
+{-| The key for a write with this body. A request that failed with no answer
+(network, timeout, 5xx) keeps its key, so the server can recognise the repeat.
+The seed is the one the page got at start (`Context.keySeed`).
+-}
+keyFor : String -> String -> E.Value -> Writes -> ( String, Writes )
+keyFor seed scope body writes =
+    let
+        encoded =
+            E.encode 0 body
+
+        fresh =
+            let
+                key =
+                    seed ++ "-" ++ scope ++ "-" ++ String.fromInt writes.counter
+            in
+            ( key, { counter = writes.counter + 1, pending = Just ( key, encoded ) } )
+    in
+    case writes.pending of
+        Just ( key, previous ) ->
+            if previous == encoded then
+                ( key, writes )
+
+            else
+                fresh
+
+        Nothing ->
+            fresh
+
+
+{-| After a reply: an answer from the server settles the key; no answer keeps it.
+-}
+settleWrite : Result Failure a -> Writes -> Writes
+settleWrite result writes =
+    case result of
+        Ok _ ->
+            { writes | pending = Nothing }
+
+        Err failure ->
+            if failure.status == 0 || failure.status >= 500 then
+                writes
+
+            else
+                { writes | pending = Nothing }
+
+
+{-| True when the failure left the key of the request in place.
+-}
+retryBody : Writes -> Bool
+retryBody writes =
+    writes.pending /= Nothing

@@ -224,6 +224,9 @@ func TestEveryReadRouteAnswers(t *testing.T) {
 			continue
 		}
 		path := strings.NewReplacer("{id}", "1", "{tile}", "students").Replace(r.pattern)
+		if strings.HasPrefix(r.permission, "portal.") {
+			continue // a guardian's route: TestPortalChildren walks it
+		}
 		if got := a.get(path, c); got.status != 200 {
 			t.Errorf("%s: %d %s", path, got.status, got.body)
 		}

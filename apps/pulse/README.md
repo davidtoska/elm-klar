@@ -7,7 +7,11 @@ server and SQLite (`modernc.org/sqlite`). English and Norwegian. All data is syn
 See [SPEC.md](SPEC.md) for the target and [FINDINGS.md](FINDINGS.md) for the friction met
 while using Klar. The build plan is `.autobuild/apps/pulse.md` in the autobuild checkout.
 
-## Status (slice S3, 14 Dec 2026)
+## Status (slice S4, 14 Dec 2026)
+
+S4 built the client shell: `Browser.application` with path routes, a session model `Checking | SignedOut | SignedIn`, the server-offset clock (`Clock.elm`, the settings's now is the server's), preferences kept on the server and in `localStorage`, a command palette (Ctrl+K, finds services), the shortcut sheet (`?`), toasts, sign-in with the demo users, Services (list with `rule=` in the address and a CSV link), Service (facts, Dependencies, Deploys, History), Settings, Not found and No access. Tests: `npm run test:elm` (31 cases) and `npm run test:browser`.
+
+Slice S3 text follows.
 
 S3 added the catalogue on the server: services, tags, dependencies (no cycles), hosts and
 deploys, the list contract with `rule=` that every later list copies, the CSV export and the
@@ -109,11 +113,11 @@ Errors are `{"code","message","fields","current"}`; lists take `page`, `pageSize
 `dir`, `q`, `from`, `to` and answer `{"items","total","page","pageSize"}`; an unknown sort
 key or value is 422.
 
-## Against the bar (COMMON 2.2), after S2
+## Against the bar (COMMON 2.2), after S4 (Elm figures: see the lane report)
 
 | | Bar | Now |
 | --- | --- | --- |
-| Routed screens | 24+ | 1 (sign-in) and a placeholder |
+| Routed screens | 24+ | 5 (sign-in, services, service, settings, and the not found / no access frame) |
 | Elm + Go code with tests | 18 000+ | 3 463: Elm 248, Go 2 362, Go tests 853 |
 | Largest table, full seed | 50 000+ | 64 (users); telemetry from S6 |
 | Full seed time | 15 s | not measured (foundation only) |
@@ -122,8 +126,8 @@ key or value is 422.
 | Demo users | 6+ | 6 |
 | Go test functions | 60+ | 23; every route of the table hit; coverage not measured by the lane |
 | `go test ./server -short` | 20 s | 14.9 s (test binary run, compile excluded) |
-| elm-test cases | 15+ | 0 (S4) |
-| Browser cases | 22+ | 0 (S22) |
+| elm-test cases | 15+ | 31 |
+| Browser cases | 22+ | 7 (C1, C2, C3, C4, C8, C15 CSV, palette) |
 | klar-lint | 0 and 0 | ok |
 | Largest Elm module / Go file | 800 / 600 | `Main.elm` 248 / `auth.go` 459 |
 | `main.js` | 3.5 MB | 0.25 MB |

@@ -136,6 +136,8 @@ export async function checkPage(page) {
     for (const e of document.querySelectorAll('button,a[href],input:not([type=hidden]),select,textarea')) {
       const r = e.getBoundingClientRect();
       if (r.width === 0 || r.height === 0) continue;
+      // Out of the accessibility tree: Klar's Form draws a hidden submit button (FINDINGS 13).
+      if (e.closest('[aria-hidden="true"]')) continue;
       if (!named(e)) out.push('no name: ' + e.outerHTML.slice(0, 160));
     }
     for (const e of document.querySelectorAll('[aria-labelledby],[aria-describedby]'))

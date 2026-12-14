@@ -260,6 +260,9 @@ func (sd *seeder) seedRoute(offset int, day string, di, r int, v *sVehicle, x *s
 		lo, hi = sd.spec.regStops[0], sd.spec.regStops[1]
 	}
 	want := sd.rng.between(lo, hi)
+	if sd.stopsWant > 0 {
+		want = sd.stopsWant
+	}
 	var stops []*sStop
 	load, loadL := 0, 0
 	fits := func(o *sOrder) bool {
@@ -286,7 +289,11 @@ func (sd *seeder) seedRoute(offset int, day string, di, r int, v *sVehicle, x *s
 		a1, a2 := urban[sd.rng.IntN(len(urban))], urban[sd.rng.IntN(len(urban))]
 		areas = append(areas, areaIndex(d, a1), areaIndex(d, a2))
 	}
-	for tries := 0; len(stops) < want && tries < want*8; tries++ {
+	maxTries := want * 8
+	if sd.stopsWant > 0 {
+		maxTries = want * 80
+	}
+	for tries := 0; len(stops) < want && tries < maxTries; tries++ {
 		dk := sd.deck[[2]int{di, areas[sd.rng.IntN(len(areas))]}]
 		if dk == nil {
 			dk = sd.depotDeck[di]
@@ -305,10 +312,15 @@ func (sd *seeder) seedRoute(offset int, day string, di, r int, v *sVehicle, x *s
 	if len(stops) == 0 {
 		return
 	}
-	nearest(stops)
+	if !sd.keepOrder {
+		nearest(stops)
+	}
 	depart := 390 + 15*(r%4)
 	if offset == 0 {
 		depart = 540 + 15*(r%4) // today is staged as at 10:30: later stops are still ahead
+	}
+	if sd.departAt > 0 {
+		depart = sd.departAt
 	}
 	back := sd.schedule(stops, depart)
 	nowMin := 630 // the demo clock starts at 10:30

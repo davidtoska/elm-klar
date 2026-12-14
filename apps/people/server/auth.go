@@ -137,7 +137,7 @@ func (q *req) startSession(db DB, u *User) error {
 	}
 	u.grants = q.s.grantsOf(u.Role)
 	q.user = u
-	http.SetCookie(q.w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Expires: expires})
+	http.SetCookie(q.w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: sessionHours * 3600}) // relative: Expires from a fixed --clock in the past makes the browser drop the cookie
 	return nil
 }
 

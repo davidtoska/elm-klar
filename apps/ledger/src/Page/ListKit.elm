@@ -1,4 +1,4 @@
-module Page.ListKit exposing (answered, follow, frame, link, newButton)
+module Page.ListKit exposing (answered, follow, frame, link, newButton, written)
 
 {-| What the four list screens share: asking the server for a page and writing the list's
 query into the address (`/journal?sort=-date&page=2`), and the page frame.
@@ -13,6 +13,7 @@ import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Remote as Remote
 import Klar.ServerList as ServerList
 import Klar.Settings exposing (Settings)
 import Route exposing (Route)
@@ -55,6 +56,35 @@ follow config step =
       else
         ReplaceUrl (Route.href config.route ++ queryOf config.params (ServerList.toQueryString step.state))
     )
+
+
+
+-- KLAR GAP: fromQueryString asks again for the query toQueryString wrote (FINDINGS 14).
+
+
+{-| The address says what the list already shows or asks for: it is the address `follow`
+wrote. Entering it again must change nothing, or `fromQueryString` asks again, `follow`
+writes the address again, and the page loops (COMMON 5: compare before `fromQueryString`).
+-}
+written : List ( String, String ) -> String -> ServerList.State Int row -> Bool
+written params query state =
+    let
+        asked =
+            case ServerList.rows state of
+                Remote.NotAsked ->
+                    False
+
+                _ ->
+                    True
+
+        given =
+            if String.isEmpty query then
+                ""
+
+            else
+                "?" ++ query
+    in
+    asked && queryOf params (ServerList.toQueryString state) == given
 
 
 queryOf : List ( String, String ) -> String -> String

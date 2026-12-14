@@ -87,7 +87,10 @@ enter query model =
         step =
             ServerList.fromQueryString query model.list
     in
-    if List.isEmpty step.requests && wanted /= model.filters then
+    if wanted == model.filters && ListKit.written (params wanted) query model.list then
+        ( model, Cmd.none, NoEffect )
+
+    else if List.isEmpty step.requests && wanted /= model.filters then
         follow synced (ServerList.refresh model.list)
 
     else

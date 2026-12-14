@@ -110,7 +110,7 @@ func TestSeedSmallIsDeterministic(t *testing.T) {
 	if c, _ := seedInto(t, anchor.AddDate(0, 0, 1), "small"); fingerprint(t, a) == fingerprint(t, c) {
 		t.Fatal("another day gave the same data")
 	}
-	if n := a.count("stops"); n > 600 || n < 200 {
+	if n := a.count("stops"); n > 900 || n < 200 {
 		t.Fatalf("stops: %d", n)
 	}
 	if n := a.count("routes"); n > 95 || n < 40 {
@@ -124,7 +124,7 @@ func TestSeedSmallIsDeterministic(t *testing.T) {
 			t.Fatalf("%s: %d, want %d", table, a.count(table), want)
 		}
 	}
-	if n := a.count("orders"); n < 450 || n > 700 {
+	if n := a.count("orders"); n < 450 || n > 1000 {
 		t.Fatalf("orders: %d", n)
 	}
 	if n := a.count("addresses"); n < 100 || n > 170 {
@@ -143,7 +143,7 @@ func TestSeedSmallIsDeterministic(t *testing.T) {
 	if scalar(t, a.db, "SELECT COUNT(*) FROM routes r WHERE stops_total<>(SELECT COUNT(*) FROM stops s WHERE s.route_id=r.id)") != 0 {
 		t.Fatal("stops_total is not the count")
 	}
-	if scalar(t, a.db, "SELECT COUNT(*) FROM routes WHERE hard_violations<>0 OR peak_g>(SELECT capacity_g FROM vehicles v WHERE v.id=vehicle_id)") != 0 {
+	if scalar(t, a.db, "SELECT COUNT(*) FROM routes WHERE status<>'draft' AND (hard_violations<>0 OR peak_g>(SELECT capacity_g FROM vehicles v WHERE v.id=vehicle_id))") != 0 {
 		t.Fatal("a seeded route breaks its vehicle's capacity")
 	}
 	for _, status := range []string{"new", "planned", "out", "delivered", "failed"} { // dispatched is F4's staging

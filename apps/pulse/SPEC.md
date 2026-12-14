@@ -93,8 +93,12 @@ after now, so the client needs no time zone database) and `teams` (every team wi
 
 | Screen | State |
 |---|---|
-| Sign-in (demo users) and a signed-in placeholder | partial: placeholder, S4 replaces `Main` |
-| All 25 screens of plan section 4 | planned (S4 onwards); the Services and Service API exists (S3) |
+| 1 Sign in `/sign-in` (demo users) | built (S4) |
+| 3 Services `/services` (ServerList, filter bar, `rule=` in the address, CSV link) | built (S4) |
+| 4 Service `/services/:key` (facts, tabs Dependencies, Deploys, History; the Overview tab comes with S8) | partial: no Overview tab until S8 |
+| 30 Frame: settings, not found, no access (S4); `/` goes to `/services` until S8 builds the overview; `/search`, `/simulator`, print | partial: settings, not found, no access built |
+| `/audit`, `/admin/users`, `/services/new`, `/services/:key/edit` | planned: the address names its permission (No access) or shows Not found |
+| All other screens of plan section 4 | planned (S5 onwards) |
 
 ## Reconciliation of `03a010b` (S1) and `cede4bf` (S1b)
 

@@ -36,6 +36,7 @@ func routeTable(s *Server) []route {
 		{kind: "read", method: "GET", pattern: "/api/groups", permission: "section.read", handler: s.groupsList},
 		{kind: "read", method: "GET", pattern: "/api/departments", permission: "section.read", handler: s.departmentsList},
 		{kind: "read", method: "GET", pattern: "/api/periods", permission: "section.read", handler: s.periodsList},
+		{kind: "read", method: "GET", pattern: "/api/portal/children", permission: "portal.read", handler: s.portalChildren},
 		{kind: "read", method: "GET", pattern: "/api/demo-users", permission: permPublic, handler: s.listDemoUsers, demoOnly: true},
 		{kind: "auth", method: "POST", pattern: "/api/demo-session", permission: permSession, handler: s.demoSession, demoOnly: true},
 	}

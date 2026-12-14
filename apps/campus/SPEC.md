@@ -10,11 +10,9 @@ what is built.
 
 All demo data is synthetic; no name, number or address belongs to a real person.
 
-## State (14 Dec 2026, after S1)
+## State (14 Dec 2026, after S2, all parts)
 
-The server foundation is built (S1): clock, zone, migrations 1-2, auth, audit, idempotency,
-permissions, the seed of people and the academic structure, and the routes below. There is
-no Elm client yet (S2).
+The server foundation is built (S1): clock, zone, migrations 1-2, auth, audit, idempotency, permissions, the seed of people and the academic structure, and the routes below. The client shell is built (S2): sign-in with demo users, the side navigation by permission, the user menu, the school zone and clock from the session, the start page, the students list, the student page (Overview), settings with preferences on the server and in localStorage, and the guardian portal home. The frame also has the command palette (Ctrl+K, navigation entries), the shortcut sheet (`?`), the global shortcuts `g h`, `g s`, `g i` and toasts (settings saved or not): `src/Chrome.elm`, `src/Copy/Chrome.elm`.
 
 ## Roles and permissions
 
@@ -38,7 +36,13 @@ Nygård (registrar), Ingrid Solberg and Jonas Berg (teachers), Kari Haugen and O
 
 | # | Screen | State |
 |---|---|---|
-| 1-30 | Sign in, Start, Students, Student, Student form, Guardians, Staff, Course catalogue, Rooms, Sections, Roster editor, Timetable, Clash report, Registers of the day, Register, Absence notices, Absence log, Attendance report, Gradebooks, Categories and assessments, Gradebook, Approvals, Close term, Report cards, Printed report card, Grades report, Guardian portal, Users and roles, Audit log, School settings | planned (S2 onward) |
+| 1 | Sign in (`/sign-in` is the shell state, not a route) | built |
+| 2 | Start (`/`): three tiles, and for a teacher their sections | built (S2); the final form comes with S12 and S21 |
+| 3 | Students (`/students`): year, group, status filters and search in the address | built (S2); bulk, saved views, exports come with S4 |
+| 4 | Student (`/students/:id`): Overview, guardians, medical marker | partial: no tabs beyond Overview, no actions |
+| 27 | Guardian portal home (`/portal`): a card per child | partial (S2 landing; S20 builds the rest) |
+| + | Settings (`/settings`), Not found, No access | built |
+| 5-26, 28-30 | Student form, Guardians, Staff, Catalogue, Rooms, Sections, Roster editor, Timetable, Clash report, Registers, Register, Absence notices, Absence log, Attendance report, Gradebooks, Categories, Gradebook, Approvals, Close term, Report cards, Printed report card, Grades report, Users and roles, Audit log, School settings | planned |
 | 31-39 | Extensions: messages, follow-up, cover, admissions board and ranking, invoices, billing run, term calendar, import applicants | planned |
 
 ## Data model (migrations 1 and 2)
@@ -69,6 +73,7 @@ one transaction with an audit row and replay the stored answer for the same key.
 | GET | `/api/health`, `/api/demo-users` (demo), `/api/changes?since` | - / demo / signed in |
 | POST | `/api/demo-session` (demo switch) | signed in, demo |
 | GET | `/api/dashboard/{students,sections,sectionsFull}` | per tile |
+| GET | `/api/portal/children` (the guardian's own children with portal access) | portal.read |
 | GET | `/api/students` (sort name, number, yearLevel, group, status; filters yearLevel, group, status, from, to, q), `/api/students/{id}` | student.read |
 | POST, PUT | `/api/students`, `/api/students/{id}` (guardian rows, unique number, age 11-21 on the enrolment date, one primary and one billing guardian, `version`) | student.write |
 | GET | `/api/guardians` (sort name, children), `/api/guardians/{id}` | guardian.read |
@@ -84,3 +89,6 @@ one transaction with an audit row and replay the stored answer for the same key.
 - 14 Dec 2026 (S1): until S2 adds `src/Main.elm`, `npm run build` is `go vet` and `go build`
   of the server (`scripts/run.mjs --build`); `verify` has no `test:elm` or `test:browser`
   step yet (COMMON 1.20).
+
+- 14 Dec 2026 (S2): `GET /api/portal/children` (portal.read) was added to S1's routes so that the guardian's landing is real; S20 widens the portal. The three browser files of the plan start as one file, `scripts/browser.test.mjs`; `browser-office` and `browser-teaching` are made by the first slice that has a case for them.
+- 14 Dec 2026 (S2): `npm run build` is the Elm build again (COMMON 1.20); the server build (go vet and go build) is `npm run build:server` and part of `verify`.

@@ -1,0 +1,49 @@
+module RouteTest exposing (suite)
+
+import Expect
+import Klar.Locale as Locale
+import Route exposing (Route(..))
+import Test exposing (Test, describe, test)
+import Url
+
+
+parse : String -> Route
+parse address =
+    case Url.fromString ("http://pulse.test" ++ address) of
+        Just url ->
+            Route.parse url
+
+        Nothing ->
+            NotFound
+
+
+suite : Test
+suite =
+    describe "Route"
+        [ describe "parse (href r) == r"
+            (List.map (\route -> test (Route.href route) (\_ -> Expect.equal route (parse (Route.href route))))
+                [ Home
+                , SignIn
+                , Services
+                , Service "payments"
+                , Settings
+                , Planned { path = "/audit", permission = "audit.read" }
+                , Planned { path = "/services/new", permission = "service.edit" }
+                , Planned { path = "/services/payments/edit", permission = "service.edit" }
+                ]
+            )
+        , test "a query does not change the route" <|
+            \_ -> Expect.equal Services (parse "/services?page=2&rule=%7B%7D")
+        , test "an unknown address is not found" <|
+            \_ -> Expect.equal NotFound (parse "/nothing/here")
+        , test "a service needs service.read" <|
+            \_ -> Expect.equal (Just "service.read") (Route.permission (Service "orders"))
+        , test "the audit address names audit.read" <|
+            \_ -> Expect.equal (Just "audit.read") (Route.permission (parse "/audit"))
+        , test "settings need no permission" <|
+            \_ -> Expect.equal Nothing (Route.permission Settings)
+        , test "a service belongs to the Services entry" <|
+            \_ -> Expect.equal "services" (Route.key (Service "orders"))
+        , test "titles exist in both languages" <|
+            \_ -> Expect.notEqual (Route.title Locale.en Services) (Route.title Locale.nb Services)
+        ]

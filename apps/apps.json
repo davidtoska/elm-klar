@@ -141,7 +141,10 @@
       "lint": [
         "src"
       ],
-      "verify": "verify"
+      "verify": "verify",
+      "browserTests": [
+        "apps/helpdesk/scripts/browser.test.mjs"
+      ]
     },
     {
       "name": "pulse",

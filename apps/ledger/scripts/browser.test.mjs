@@ -35,8 +35,12 @@ async function settled(heading) {
   await frames(page);
 }
 
+// `page.navigate` waits for the exact address, but a list writes its query back
+// (`/journal` becomes `/journal?size=25`), so the case waits for the path instead.
 async function visit(path) {
-  await page.navigate(app.url + route(path));
+  const pathname = new URL(app.url + path).pathname;
+  await page.send('Page.navigate', { url: app.url + route(path) });
+  await page.wait(`location.pathname === ${JSON.stringify(HASH ? '/' : pathname)} && document.readyState === 'complete'`, `the address ${path}`);
   await page.wait(`document.querySelector('h1')`, `a heading at ${path}`);
 }
 
@@ -90,7 +94,7 @@ test('C3 route sweep: every screen draws its data and passes the page checks', {
 test('an address that is no screen shows Not found inside the shell', { timeout: 120000 }, async () => {
   await visit('/no-such-page');
   await see(page, 'Not found');
-  assert.ok(await page.evaluate(`!!${byRole('navigation', /./)}`), 'the shell (navigation) is still drawn');
+  assert.ok(await page.evaluate(`!!${byRole('navigation', '')}`), 'the shell (navigation) is still drawn');
   assert.ok(await page.evaluate(`document.body.innerText.includes('Kari Hansen')`), 'the user is still shown');
   assert.deepEqual(await page.evaluate(`document.title.includes('Not found')`), true, 'the document title names the page');
 });
