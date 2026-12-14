@@ -438,15 +438,18 @@ func (s *Server) signOut(q *req, db DB) (any, error) {
 
 // ---- preferences ----
 
+// preferences are the person's choices as Klar's Settings.encodePreferences
+// writes them: locale, mode (light, dark, system) and density. The table column
+// for the mode is still called theme.
 type preferences struct {
 	Locale  string `json:"locale"`
-	Theme   string `json:"theme"`
+	Mode    string `json:"mode"`
 	Density string `json:"density"`
 }
 
 func (s *Server) me(q *req, db DB) (any, error) {
-	p := preferences{"en", "system", "comfortable"}
-	err := db.QueryRow(`SELECT locale,theme,density FROM preferences WHERE user_id=?`, q.user.ID).Scan(&p.Locale, &p.Theme, &p.Density)
+	p := preferences{"en", "system", "normal"}
+	err := db.QueryRow(`SELECT locale,theme,density FROM preferences WHERE user_id=?`, q.user.ID).Scan(&p.Locale, &p.Mode, &p.Density)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
@@ -462,17 +465,17 @@ func (s *Server) savePreferences(q *req, db DB) (any, error) {
 	if p.Locale != "en" && p.Locale != "nb" {
 		fields["locale"] = "Choose English (en) or Norwegian (nb)."
 	}
-	if p.Theme != "light" && p.Theme != "dark" && p.Theme != "system" {
-		fields["theme"] = "Choose light, dark or system."
+	if p.Mode != "light" && p.Mode != "dark" && p.Mode != "system" {
+		fields["mode"] = "Choose light, dark or system."
 	}
-	if p.Density != "comfortable" && p.Density != "compact" {
-		fields["density"] = "Choose comfortable or compact."
+	if p.Density != "comfortable" && p.Density != "normal" && p.Density != "compact" {
+		fields["density"] = "Choose compact, normal or comfortable."
 	}
 	if len(fields) > 0 {
 		return nil, fieldErrors(fields)
 	}
 	if _, err := db.Exec(`INSERT INTO preferences(user_id,locale,theme,density) VALUES(?,?,?,?)
-		ON CONFLICT(user_id) DO UPDATE SET locale=excluded.locale, theme=excluded.theme, density=excluded.density`, q.user.ID, p.Locale, p.Theme, p.Density); err != nil {
+		ON CONFLICT(user_id) DO UPDATE SET locale=excluded.locale, theme=excluded.theme, density=excluded.density`, q.user.ID, p.Locale, p.Mode, p.Density); err != nil {
 		return nil, err
 	}
 	if err := q.audit(db, "update", "preferences", q.user.ID, "Changed preferences"); err != nil {

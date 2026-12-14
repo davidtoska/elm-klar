@@ -13,7 +13,7 @@ import (
 
 // ---- passwords: PBKDF2-HMAC-SHA256 from the standard library ----
 
-const pbkdf2Iterations = 120000
+var pbkdf2Iterations = 120000
 
 func hashPassword(password string) string {
 	salt := make([]byte, 16)

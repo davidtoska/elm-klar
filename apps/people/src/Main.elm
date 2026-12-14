@@ -1,6 +1,6 @@
 module Main exposing (main)
 
-import Api exposing (Dashboard, Department, Detail, Employee, Failure, HistoryEntry, Me, Page, Preferences)
+import Api exposing (Dashboard, Department, Employee, Failure, Me, Page)
 import Browser
 import Browser.Navigation as Nav
 import Copy exposing (Key(..))
@@ -11,10 +11,8 @@ import Json.Encode as E
 import Klar
 import Klar.Alert as Alert
 import Klar.AppShell as AppShell
-import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
-import Klar.DescriptionList as DescriptionList
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
 import Klar.Ids as Ids
@@ -33,7 +31,13 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.Department
+import Page.EmployeeDetail
+import Page.EmployeeForm
+import Page.Leave
+import Page.Reviews
 import Route exposing (Route)
+import Shared
 import Url exposing (Url)
 import Url.Builder
 
@@ -41,7 +45,21 @@ import Url.Builder
 type NavPage
     = NavDashboard_
     | NavDirectory_
+    | NavLeave_
+    | NavReviews_
     | NavSettings_
+
+
+{-| The page that is open besides the directory, the dashboard and the settings.
+Each page module keeps its own model and messages.
+-}
+type OpenPage
+    = NoPage
+    | DetailPage Page.EmployeeDetail.Model
+    | FormPage Page.EmployeeForm.Model
+    | DepartmentPage Page.Department.Model
+    | LeavePage Page.Leave.Model
+    | ReviewsPage Page.Reviews.Model
 
 
 type alias Model =
@@ -66,10 +84,8 @@ type alias Model =
     , listGeneration : Int
     , departments : Remote (List Department)
 
-    -- employee detail
-    , detail : Remote Detail
-    , history : Remote (Page HistoryEntry)
-    , historyTable : Table.State Int
+    -- the other pages
+    , page : OpenPage
 
     -- dashboard
     , dashboard : Remote Dashboard
@@ -102,11 +118,12 @@ type Msg
     | GotEmployees Int (Result Failure (Page Employee))
     | GotDepartments (Result Failure (List Department))
     | OpenEmployee Employee
-      -- detail
-    | GotDetail Int (Result Failure Detail)
-    | GotHistory Int (Result Failure (Page HistoryEntry))
-    | HistoryTableMsg Table.Msg
-    | RefreshDetail
+      -- pages
+    | DetailMsg Page.EmployeeDetail.Msg
+    | FormMsg Page.EmployeeForm.Msg
+    | DepartmentMsg Page.Department.Msg
+    | LeaveMsg Page.Leave.Msg
+    | ReviewsMsg Page.Reviews.Msg
       -- dashboard
     | GotDashboard (Result Failure Dashboard)
     | RefreshDashboard
@@ -114,7 +131,7 @@ type Msg
     | LanguageMsg (Select.Msg String)
     | ThemeMsg (Select.Msg String)
     | DensityMsg (Select.Msg String)
-    | PreferencesSaved (Result Failure Preferences)
+    | PreferencesSaved (Result Failure D.Value)
     | DismissNotice
 
 
@@ -152,9 +169,7 @@ init nonce url key =
       , employees = Remote.NotAsked
       , listGeneration = 0
       , departments = Remote.NotAsked
-      , detail = Remote.NotAsked
-      , history = Remote.NotAsked
-      , historyTable = Table.init "history"
+      , page = NoPage
       , dashboard = Remote.NotAsked
       , languageSelect = Select.init "settings-language"
       , themeSelect = Select.init "settings-theme"
@@ -192,6 +207,12 @@ navPage route =
         Route.Settings ->
             NavSettings_
 
+        Route.Leave ->
+            NavLeave_
+
+        Route.Reviews ->
+            NavReviews_
+
         _ ->
             NavDirectory_
 
@@ -208,6 +229,12 @@ navIds =
                     NavDirectory_ ->
                         "directory"
 
+                    NavLeave_ ->
+                        "leave"
+
+                    NavReviews_ ->
+                        "reviews"
+
                     NavSettings_ ->
                         "settings"
         , fromKey =
@@ -218,6 +245,12 @@ navIds =
 
                     "directory" ->
                         Just NavDirectory_
+
+                    "leave" ->
+                        Just NavLeave_
+
+                    "reviews" ->
+                        Just NavReviews_
 
                     "settings" ->
                         Just NavSettings_
@@ -235,6 +268,8 @@ navigation lang =
     in
     [ SideNav.item navIds { key = NavDashboard_, label = label NavDashboard, href = Route.toPath Route.Dashboard } |> SideNav.withIcon Icon.home
     , SideNav.item navIds { key = NavDirectory_, label = label NavDirectory, href = Route.toPath Route.Directory } |> SideNav.withIcon Icon.users
+    , SideNav.item navIds { key = NavLeave_, label = label NavLeave, href = Route.toPath Route.Leave } |> SideNav.withIcon Icon.calendar
+    , SideNav.item navIds { key = NavReviews_, label = label NavReviews, href = Route.toPath Route.Reviews } |> SideNav.withIcon Icon.layers
     , SideNav.item navIds { key = NavSettings_, label = label NavSettings, href = Route.toPath Route.Settings } |> SideNav.withIcon Icon.settings
     ]
 
@@ -275,15 +310,80 @@ enter route model =
             )
 
         Route.Employee id ->
-            ( { base | detail = Remote.Loading, history = Remote.Loading, historyTable = Table.init "history" }
-            , Cmd.batch
-                [ Api.get (employeePath id) Api.detailDecoder (GotDetail id)
-                , Api.get (employeePath id ++ "/history?pageSize=100") Api.historyPageDecoder (GotHistory id)
-                ]
-            )
+            Page.EmployeeDetail.init id |> openPage base DetailPage DetailMsg
+
+        Route.EmployeeNew ->
+            withContext base (\ctx -> Page.EmployeeForm.init ctx Nothing |> openPage base FormPage FormMsg)
+
+        Route.EmployeeEdit id ->
+            withContext base (\ctx -> Page.EmployeeForm.init ctx (Just id) |> openPage base FormPage FormMsg)
+
+        Route.Department id ->
+            Page.Department.init id |> openPage base DepartmentPage DepartmentMsg
+
+        Route.Leave ->
+            withContext base (\ctx -> Page.Leave.init ctx |> openPage base LeavePage LeaveMsg)
+
+        Route.Reviews ->
+            withContext base (\ctx -> Page.Reviews.init ctx |> openPage base ReviewsPage ReviewsMsg)
 
         _ ->
             ( base, Cmd.none )
+
+
+openPage : Model -> (a -> OpenPage) -> (b -> Msg) -> ( a, Cmd b ) -> ( Model, Cmd Msg )
+openPage model wrap toMsg ( page, cmd ) =
+    ( { model | page = wrap page }, Cmd.map toMsg cmd )
+
+
+withContext : Model -> (Shared.Context -> ( Model, Cmd Msg )) -> ( Model, Cmd Msg )
+withContext model build =
+    case context model of
+        Just ctx ->
+            build ctx
+
+        Nothing ->
+            ( model, Cmd.none )
+
+
+context : Model -> Maybe Shared.Context
+context model =
+    Remote.toMaybe model.session
+        |> Maybe.map (\me -> { key = model.key, settings = model.settings, me = me, nonce = model.nonce })
+
+
+{-| Run an update of a page module: it answers the new page model, its command and
+whether the server said the session ended (401).
+-}
+pageUpdate :
+    Model
+    -> (Shared.Context -> msg -> pm -> ( pm, Cmd msg, Bool ))
+    -> (pm -> OpenPage)
+    -> (msg -> Msg)
+    -> msg
+    -> pm
+    -> ( Model, Cmd Msg )
+pageUpdate model step wrap toMsg msg pm =
+    case context model of
+        Nothing ->
+            ( model, Cmd.none )
+
+        Just ctx ->
+            let
+                ( next, cmd, ended ) =
+                    step ctx msg pm
+            in
+            ( { model
+                | page = wrap next
+                , session =
+                    if ended then
+                        Remote.Failed (Api.failureProblem { status = 401, code = "unauthenticated", message = "", fields = Dict.empty })
+
+                    else
+                        model.session
+              }
+            , Cmd.map toMsg cmd
+            )
 
 
 startIfEmpty : Remote a -> Remote a
@@ -294,11 +394,6 @@ startIfEmpty remote =
 
         other ->
             other
-
-
-employeePath : Int -> String
-employeePath id =
-    "/api/employees/" ++ String.fromInt id
 
 
 {-| The server list request is the table's query: search, filters, sort and page.
@@ -465,8 +560,7 @@ update msg model =
             ( { model
                 | session = Remote.NotAsked
                 , employees = Remote.NotAsked
-                , detail = Remote.NotAsked
-                , history = Remote.NotAsked
+                , page = NoPage
                 , dashboard = Remote.NotAsked
                 , departments = Remote.NotAsked
                 , signInFailure = Nothing
@@ -505,29 +599,45 @@ update msg model =
         OpenEmployee employee ->
             ( model, Nav.pushUrl model.key (Route.toPath (Route.Employee employee.id)) )
 
-        GotDetail id result ->
-            if model.route == Route.Employee id then
-                ( { model | detail = settle model.detail result }, Cmd.none ) |> sessionGuard result
+        DetailMsg inner ->
+            case model.page of
+                DetailPage pm ->
+                    pageUpdate model Page.EmployeeDetail.update DetailPage DetailMsg inner pm
 
-            else
-                ( model, Cmd.none )
+                _ ->
+                    ( model, Cmd.none )
 
-        GotHistory id result ->
-            if model.route == Route.Employee id then
-                ( { model | history = settle model.history result }, Cmd.none ) |> sessionGuard result
+        FormMsg inner ->
+            case model.page of
+                FormPage pm ->
+                    pageUpdate model Page.EmployeeForm.update FormPage FormMsg inner pm
 
-            else
-                ( model, Cmd.none )
+                _ ->
+                    ( model, Cmd.none )
 
-        HistoryTableMsg inner ->
-            let
-                ( table, cmd ) =
-                    Table.update inner model.historyTable
-            in
-            ( { model | historyTable = table }, Cmd.map HistoryTableMsg cmd )
+        DepartmentMsg inner ->
+            case model.page of
+                DepartmentPage pm ->
+                    pageUpdate model Page.Department.update DepartmentPage DepartmentMsg inner pm
 
-        RefreshDetail ->
-            enter model.route model
+                _ ->
+                    ( model, Cmd.none )
+
+        LeaveMsg inner ->
+            case model.page of
+                LeavePage pm ->
+                    pageUpdate model Page.Leave.update LeavePage LeaveMsg inner pm
+
+                _ ->
+                    ( model, Cmd.none )
+
+        ReviewsMsg inner ->
+            case model.page of
+                ReviewsPage pm ->
+                    pageUpdate model Page.Reviews.update ReviewsPage ReviewsMsg inner pm
+
+                _ ->
+                    ( model, Cmd.none )
 
         GotDashboard result ->
             ( { model | dashboard = settle model.dashboard result }, Cmd.none ) |> sessionGuard result
@@ -587,40 +697,63 @@ sessionGuard result ( model, cmd ) =
             ( model, cmd )
 
 
-applyPreferences : Preferences -> Model -> Model
-applyPreferences p model =
+{-| The stored choices come back as Klar's own preferences object; the settings read
+it themselves and keep whatever it does not say.
+-}
+applyPreferences : D.Value -> Model -> Model
+applyPreferences stored model =
     let
-        lang =
-            Locale.fromCode p.locale |> Maybe.withDefault Locale.en
-
-        mode =
-            Theme.modeFromKey p.theme |> Maybe.withDefault Theme.System
-
-        density =
-            if p.density == "compact" then
-                Theme.Compact
-
-            else
-                Theme.Comfortable
-
         settings =
-            model.settings |> Settings.withLocale lang |> Settings.withMode mode |> Settings.withDensity density
+            D.decodeValue (Settings.preferencesDecoder model.settings) stored |> Result.withDefault model.settings
     in
+    applySettings settings model
+
+
+applySettings : Settings.Settings -> Model -> Model
+applySettings settings model =
     { model
         | settings = settings
-        , languageSelect = Select.setValue (Just p.locale) model.languageSelect
-        , themeSelect = Select.setValue (Just p.theme) model.themeSelect
-        , densitySelect = Select.setValue (Just p.density) model.densitySelect
-        , shell = AppShell.setPage (navigation lang) (navPage model.route) model.shell
+        , languageSelect = Select.setValue (Just (Locale.toCode (Settings.locale settings))) model.languageSelect
+        , themeSelect = Select.setValue (Just (Theme.modeKey (Settings.mode settings))) model.themeSelect
+        , densitySelect = Select.setValue (Just (densityKey (Settings.density settings))) model.densitySelect
+        , shell = AppShell.setPage (navigation (Settings.locale settings)) (navPage model.route) model.shell
     }
 
 
-currentPreferences : Model -> Preferences
-currentPreferences model =
-    { locale = Select.value model.languageSelect |> Maybe.withDefault "en"
-    , theme = Select.value model.themeSelect |> Maybe.withDefault "system"
-    , density = Select.value model.densitySelect |> Maybe.withDefault "comfortable"
-    }
+densityKey : Theme.Density -> String
+densityKey density =
+    case density of
+        Theme.Compact ->
+            "compact"
+
+        Theme.Normal ->
+            "normal"
+
+        Theme.Comfortable ->
+            "comfortable"
+
+
+densityFromKey : String -> Theme.Density
+densityFromKey key =
+    case key of
+        "compact" ->
+            Theme.Compact
+
+        "comfortable" ->
+            Theme.Comfortable
+
+        _ ->
+            Theme.Normal
+
+
+{-| The settings as the three selects say them.
+-}
+chosenSettings : Model -> Settings.Settings
+chosenSettings model =
+    model.settings
+        |> Settings.withLocale (Select.value model.languageSelect |> Maybe.andThen Locale.fromCode |> Maybe.withDefault (locale model))
+        |> Settings.withMode (Select.value model.themeSelect |> Maybe.andThen Theme.modeFromKey |> Maybe.withDefault (Settings.mode model.settings))
+        |> Settings.withDensity (Select.value model.densitySelect |> Maybe.map densityFromKey |> Maybe.withDefault (Settings.density model.settings))
 
 
 {-| After a change in one of the settings selects: apply it at once and store it on the server.
@@ -628,33 +761,20 @@ currentPreferences model =
 savePreferences : Model -> Cmd Msg -> ( Model, Cmd Msg )
 savePreferences model cmd =
     let
-        preferences =
-            currentPreferences model
+        chosen =
+            chosenSettings model
     in
-    if preferences == preferencesOf model then
+    if E.encode 0 (Settings.encodePreferences chosen) == E.encode 0 (Settings.encodePreferences model.settings) then
         ( model, cmd )
 
     else
         let
             ( key, next ) =
-                nextKey (applyPreferences preferences model)
+                nextKey (applySettings chosen model)
         in
         ( next
-        , Cmd.batch [ cmd, Api.send "PUT" "/api/me/preferences" key (Api.preferencesBody preferences) (D.map3 Preferences (D.field "locale" D.string) (D.field "theme" D.string) (D.field "density" D.string)) PreferencesSaved ]
+        , Cmd.batch [ cmd, Api.send "PUT" "/api/me/preferences" key (Settings.encodePreferences chosen) D.value PreferencesSaved ]
         )
-
-
-preferencesOf : Model -> Preferences
-preferencesOf model =
-    { locale = Locale.toCode (locale model)
-    , theme = Theme.modeKey (Settings.mode model.settings)
-    , density =
-        if Settings.density model.settings == Theme.Compact then
-            "compact"
-
-        else
-            "comfortable"
-    }
 
 
 
@@ -741,16 +861,16 @@ signInView model =
 
                         Nothing ->
                             Html.text ""
-                    , Button.view [ Button.primary, Button.id "sign-in", Button.loading model.signingIn, Button.onClick SubmitSignIn ] (t model SignInLabel)
+                    , Button.view [ Button.primary, Button.settings model.settings, Button.id "sign-in", Button.loading model.signingIn, Button.onClick SubmitSignIn ] (t model SignInLabel)
                     ]
                 ]
             , Card.view [ Card.title (t model DemoUsers), Card.subtitle (t model DemoHint) ]
                 [ Layout.row [ Layout.gap 2, Layout.wrap ]
-                    (List.map (\( role, email, password ) -> Button.view [ Button.secondary, Button.small, Button.onClick (UseDemoUser email password) ] (Copy.text (locale model) (UseUser role))) demoUsers)
+                    (List.map (\( role, email, password ) -> Button.view [ Button.secondary, Button.small, Button.settings model.settings, Button.onClick (UseDemoUser email password) ] (Copy.text (locale model) (UseUser role))) demoUsers)
                 ]
             , Layout.row [ Layout.gap 2 ]
-                [ Button.view [ Button.ghost, Button.small, Button.onClick (UseLocale "en") ] "English"
-                , Button.view [ Button.ghost, Button.small, Button.onClick (UseLocale "nb") ] "Norsk"
+                [ Button.view [ Button.ghost, Button.small, Button.settings model.settings, Button.onClick (UseLocale "en") ] "English"
+                , Button.view [ Button.ghost, Button.small, Button.settings model.settings, Button.onClick (UseLocale "nb") ] "Norsk"
                 ]
             ]
         ]
@@ -772,7 +892,7 @@ shellView model me =
         , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation (locale model)), SideNav.current (navPage model.route), SideNav.settings model.settings ] model.shell)
         , AppShell.pageTitle "People"
         , AppShell.contentMaxWidth 1500
-        , AppShell.actions [ Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick SignOut ] (t model SignOutLabel) ]
+        , AppShell.actions [ Button.view [ Button.ghost, Button.small, Button.settings model.settings, Button.icon Icon.logOut, Button.onClick SignOut ] (t model SignOutLabel) ]
         ]
         [ Layout.stack [ Layout.gap 6 ]
             [ noticeView model
@@ -814,7 +934,54 @@ routeView model me =
             directoryView model
 
         Route.Employee _ ->
-            employeeView model
+            pageView model
+                (\ctx pm ->
+                    case pm of
+                        DetailPage m ->
+                            Just (Html.map DetailMsg (Page.EmployeeDetail.view ctx m))
+
+                        _ ->
+                            Nothing
+                )
+
+        Route.EmployeeNew ->
+            formPage model
+
+        Route.EmployeeEdit _ ->
+            formPage model
+
+        Route.Department _ ->
+            pageView model
+                (\ctx pm ->
+                    case pm of
+                        DepartmentPage m ->
+                            Just (Html.map DepartmentMsg (Page.Department.view ctx m))
+
+                        _ ->
+                            Nothing
+                )
+
+        Route.Leave ->
+            pageView model
+                (\ctx pm ->
+                    case pm of
+                        LeavePage m ->
+                            Just (Html.map LeaveMsg (Page.Leave.view ctx m))
+
+                        _ ->
+                            Nothing
+                )
+
+        Route.Reviews ->
+            pageView model
+                (\ctx pm ->
+                    case pm of
+                        ReviewsPage m ->
+                            Just (Html.map ReviewsMsg (Page.Reviews.view ctx m))
+
+                        _ ->
+                            Nothing
+                )
 
         Route.Settings ->
             settingsView model
@@ -827,6 +994,30 @@ routeView model me =
 
 
 
+-- Pages
+
+
+pageView : Model -> (Shared.Context -> OpenPage -> Maybe (Html Msg)) -> Html Msg
+pageView model draw =
+    context model
+        |> Maybe.andThen (\ctx -> draw ctx model.page)
+        |> Maybe.withDefault (Text.muted (t model Loading))
+
+
+formPage : Model -> Html Msg
+formPage model =
+    pageView model
+        (\ctx pm ->
+            case pm of
+                FormPage m ->
+                    Just (Html.map FormMsg (Page.EmployeeForm.view ctx m))
+
+                _ ->
+                    Nothing
+        )
+
+
+
 -- Dashboard
 
 
@@ -836,7 +1027,7 @@ dashboardView model me =
         [ PageHeader.view
             [ PageHeader.title (t model NavDashboard)
             , PageHeader.subtitle (t model (SignedInAs me.user.name))
-            , PageHeader.actions [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick RefreshDashboard ] (t model Retry) ]
+            , PageHeader.actions [ Button.view [ Button.secondary, Button.settings model.settings, Button.icon Icon.refresh, Button.onClick RefreshDashboard ] (t model Retry) ]
             ]
         , if can model "dashboard.view" then
             Layout.stack [ Layout.gap 4 ]
@@ -867,7 +1058,7 @@ dashboardView model me =
             EmptyState.view
                 [ EmptyState.icon Icon.home
                 , EmptyState.title (t model (SignedInAs me.user.name))
-                , EmptyState.actions [ Button.view [ Button.primary, Button.href (Link.internal (Route.toPath Route.Directory)) ] (t model NavDirectory) ]
+                , EmptyState.actions [ Button.view [ Button.primary, Button.settings model.settings, Button.href (Link.internal (Route.toPath Route.Directory)) ] (t model NavDirectory) ]
                 , EmptyState.settings model.settings
                 ]
         ]
@@ -900,6 +1091,13 @@ directoryView model =
         [ PageHeader.view
             [ PageHeader.title (t model NavDirectory)
             , PageHeader.subtitle (Remote.toMaybe model.employees |> Maybe.map (\p -> String.fromInt p.total) |> Maybe.withDefault "")
+            , PageHeader.actions
+                (if can model "employees.create" then
+                    [ Button.view [ Button.primary, Button.icon Icon.plus, Button.id "new-employee", Button.settings model.settings, Button.href (Link.internal (Route.toPath Route.EmployeeNew)) ] (t model NewEmployee) ]
+
+                 else
+                    []
+                )
             ]
         , Table.view TableMsg
             [ Table.rowId Ids.int .id
@@ -910,7 +1108,7 @@ directoryView model =
                 [ Table.text (Table.columnId "name")
                     (t model Name)
                     (\e -> e.firstName ++ " " ++ e.lastName)
-                    [ Table.cell (\e -> Link.view [] (Link.internal (Route.toPath (Route.Employee e.id))) (e.firstName ++ " " ++ e.lastName)), Table.minWidth 200 ]
+                    [ Table.cell (\e -> Link.view [ Link.settings model.settings ] (Link.internal (Route.toPath (Route.Employee e.id))) (e.firstName ++ " " ++ e.lastName)), Table.minWidth 200 ]
                 , Table.text (Table.columnId "title") (t model JobTitle) .title [ Table.minWidth 180 ]
                 , Table.text (Table.columnId "department") (t model DepartmentName) .departmentName [ Table.filterSelect, Table.filterOptions departmentOptions, Table.minWidth 160 ]
                 , Table.text (Table.columnId "location") (t model Location) .location []
@@ -950,161 +1148,6 @@ statusTone status =
 
 
 
--- Employee detail
-
-
-employeeView : Model -> Html Msg
-employeeView model =
-    Layout.stack [ Layout.gap 6 ]
-        (RemoteView.view [ RemoteView.id "employee", RemoteView.onRetry RefreshDetail, RemoteView.settings model.settings ]
-            model.detail
-            (\detail -> detailBody model detail)
-        )
-
-
-detailBody : Model -> Detail -> List (Html Msg)
-detailBody model detail =
-    let
-        lang =
-            locale model
-
-        e =
-            detail.employee
-
-        hidden =
-            Alert.view [ Alert.tone Theme.Info, Alert.compact, Alert.settings model.settings ] (t model HiddenReason)
-
-        maybeText label value =
-            DescriptionList.maybe label value
-    in
-    [ PageHeader.view
-        [ PageHeader.title (e.firstName ++ " " ++ e.lastName)
-        , PageHeader.subtitle (e.title ++ " · " ++ e.departmentName)
-        , PageHeader.backLink { href = Route.toPath Route.Directory, label = t model NavDirectory }
-        , PageHeader.badges [ Badge.status (statusTone e.status) (Copy.statusLabel lang e.status) ]
-        , PageHeader.meta [ PageHeader.metaItem (t model Number) e.number ]
-        ]
-    , Layout.grid [ Layout.minColumn 380, Layout.gap 6 ]
-        [ Card.view [ Card.title (t model SectionPersonal) ]
-            [ if detail.seesPersonal then
-                DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings model.settings ]
-                    [ DescriptionList.text (t model Email) e.email
-                    , DescriptionList.text (t model Phone) e.phone
-                    , maybeText (t model BirthDate) detail.birthDate
-                    , maybeText (t model Address) detail.address
-                    ]
-
-              else
-                DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings model.settings ]
-                    [ DescriptionList.text (t model Email) e.email
-                    , DescriptionList.text (t model Phone) e.phone
-                    ]
-            ]
-        , Card.view [ Card.title (t model SectionJob) ]
-            [ DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings model.settings ]
-                [ DescriptionList.text (t model JobTitle) e.title
-                , DescriptionList.html (t model DepartmentName) (Link.view [] (Link.internal (Route.toPath Route.Directory)) e.departmentName)
-                , DescriptionList.text (t model Manager)
-                    (if e.managerId == 0 then
-                        "-"
-
-                     else
-                        e.managerName
-                    )
-                , DescriptionList.text (t model Location) e.location
-                , DescriptionList.text (t model EmploymentType) (Copy.employmentLabel lang e.employmentType)
-                , DescriptionList.text (t model Hired) e.hireDate
-                ]
-            ]
-        , Card.view [ Card.title (t model SectionCompensation) ]
-            [ if detail.seesCompensation then
-                DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings model.settings ]
-                    [ DescriptionList.text (t model Salary)
-                        (Maybe.map2 (\amount currency -> formatAmount lang amount ++ " " ++ currency) detail.salary detail.currency |> Maybe.withDefault "-")
-                    , DescriptionList.text (t model Bonus) (detail.bonusPercent |> Maybe.map (\p -> String.fromInt p ++ " %") |> Maybe.withDefault "-")
-                    ]
-
-              else
-                hidden
-            ]
-        , Card.view [ Card.title (t model SectionEmergency) ]
-            [ if detail.seesPersonal then
-                DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings model.settings ]
-                    [ maybeText (t model EmergencyName) (detail.emergencyName |> nonEmpty)
-                    , maybeText (t model EmergencyPhone) (detail.emergencyPhone |> nonEmpty)
-                    , maybeText (t model EmergencyRelation) (detail.emergencyRelation |> nonEmpty)
-                    ]
-
-              else
-                hidden
-            ]
-        ]
-    , Card.view [ Card.title (t model SectionHistory) ]
-        (if detail.seesPersonal then
-            [ Table.view HistoryTableMsg
-                [ Table.rowId Ids.int .id
-                , Table.rowLabel .field
-                , Table.remote (Remote.map .items model.history)
-                , Table.columns
-                    [ Table.text (Table.columnId "at") (t model HistoryWhen) (.at >> String.left 10) [ Table.width 120 ]
-                    , Table.text (Table.columnId "field") (t model HistoryField) (.field >> Copy.field lang) []
-                    , Table.text (Table.columnId "old") (t model HistoryOld) .old [ Table.wrap ]
-                    , Table.text (Table.columnId "new") (t model HistoryNew) .new [ Table.wrap ]
-                    , Table.text (Table.columnId "actor") (t model HistoryBy) .actor []
-                    ]
-                , Table.pageSizes [ 10, 25, 50 ]
-                , Table.settings model.settings
-                , Table.onRetry RefreshDetail
-                , Table.ariaLabel (t model SectionHistory)
-                , Table.emptyState [ EmptyState.title (t model NoHistory) ]
-                ]
-                model.historyTable
-            ]
-
-         else
-            [ hidden ]
-        )
-    ]
-
-
-nonEmpty : Maybe String -> Maybe String
-nonEmpty value =
-    value
-        |> Maybe.andThen
-            (\v ->
-                if v == "" then
-                    Nothing
-
-                else
-                    Just v
-            )
-
-
-formatAmount : Locale -> Int -> String
-formatAmount lang amount =
-    let
-        separator =
-            Locale.thousandSeparator lang
-
-        digits =
-            String.fromInt amount |> String.toList |> List.reverse
-
-        grouped =
-            digits
-                |> List.indexedMap
-                    (\i c ->
-                        if i > 0 && modBy 3 i == 0 then
-                            [ c ] ++ String.toList separator
-
-                        else
-                            [ c ]
-                    )
-                |> List.concat
-    in
-    grouped |> List.reverse |> String.fromList
-
-
-
 -- Settings
 
 
@@ -1136,7 +1179,7 @@ settingsView model =
                     model.themeSelect
                 , Select.view DensityMsg
                     [ Select.label (t model SettingsDensity)
-                    , Select.options [ Select.option "comfortable" (t model DensityComfortable), Select.option "compact" (t model DensityCompact) ]
+                    , Select.options [ Select.option "compact" (t model DensityCompact), Select.option "normal" (t model DensityNormal), Select.option "comfortable" (t model DensityComfortable) ]
                     , Select.settings model.settings
                     ]
                     model.densitySelect

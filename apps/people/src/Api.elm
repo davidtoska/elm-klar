@@ -1,24 +1,38 @@
 module Api exposing
-    ( Dashboard
+    ( Balance
+    , Dashboard
     , Department
+    , DepartmentDetail
+    , DepartmentInfo
     , Detail
     , Employee
+    , EmployeeOption
     , Failure
     , HistoryEntry
     , Labelled
+    , Leave
     , Me
+    , OnboardingTask
     , Page
-    , Preferences
+    , Review
     , User
+    , balanceDecoder
     , dashboardDecoder
+    , departmentDetailDecoder
     , departmentsDecoder
     , detailDecoder
+    , employeeOptionsDecoder
     , employeePageDecoder
     , failureProblem
     , get
     , historyPageDecoder
+    , leaveDecoder
+    , leavePageDecoder
     , meDecoder
-    , preferencesBody
+    , onboardingDecoder
+    , onboardingTaskDecoder
+    , reviewDecoder
+    , reviewPageDecoder
     , send
     , sessionBody
     , userDecoder
@@ -39,12 +53,8 @@ type alias User =
     { id : Int, employeeId : Int, email : String, name : String, role : String }
 
 
-type alias Preferences =
-    { locale : String, theme : String, density : String }
-
-
 type alias Me =
-    { user : User, preferences : Preferences, permissions : List String }
+    { user : User, preferences : D.Value, permissions : List String }
 
 
 type alias Employee =
@@ -113,6 +123,53 @@ type alias Dashboard =
     }
 
 
+type alias OnboardingTask =
+    { id : Int, title : String, dueDate : String, done : Bool, doneAt : String }
+
+
+type alias DepartmentInfo =
+    { id : Int, name : String, parentId : Int, headId : Int, headName : String, costCenter : String, employeeCount : Int }
+
+
+type alias DepartmentDetail =
+    { department : DepartmentInfo, children : List DepartmentInfo }
+
+
+type alias Balance =
+    { year : Int, entitlement : Int, used : Int, pending : Int, remaining : Int }
+
+
+type alias Leave =
+    { id : Int
+    , kind : String
+    , startDate : String
+    , endDate : String
+    , days : Int
+    , status : String
+    , reason : String
+    , decidedByName : String
+    , decisionComment : String
+    , canCancel : Bool
+    }
+
+
+type alias Review =
+    { id : Int
+    , employeeId : Int
+    , employeeName : String
+    , reviewerName : String
+    , period : String
+    , rating : Int
+    , status : String
+    , summary : String
+    , canEdit : Bool
+    }
+
+
+type alias EmployeeOption =
+    { id : Int, name : String, number : String, title : String }
+
+
 type alias Failure =
     { status : Int, code : String, message : String, fields : Dict String String }
 
@@ -126,14 +183,9 @@ userDecoder =
     D.map5 User (D.field "id" D.int) (D.field "employeeId" D.int) (D.field "email" D.string) (D.field "name" D.string) (D.field "role" D.string)
 
 
-preferencesDecoder : Decoder Preferences
-preferencesDecoder =
-    D.map3 Preferences (D.field "locale" D.string) (D.field "theme" D.string) (D.field "density" D.string)
-
-
 meDecoder : Decoder Me
 meDecoder =
-    D.map3 Me (D.field "user" userDecoder) (D.field "preferences" preferencesDecoder) (D.field "permissions" (D.list D.string))
+    D.map3 Me (D.field "user" userDecoder) (D.field "preferences" D.value) (D.field "permissions" (D.list D.string))
 
 
 employeeDecoder : Decoder Employee
@@ -235,6 +287,87 @@ dashboardDecoder =
         |> andMap (D.field "leaveDaysByKind" labelledDecoder)
 
 
+onboardingTaskDecoder : Decoder OnboardingTask
+onboardingTaskDecoder =
+    D.map5 OnboardingTask
+        (D.field "id" D.int)
+        (D.field "title" D.string)
+        (D.oneOf [ D.field "dueDate" D.string, D.succeed "" ])
+        (D.field "done" D.bool)
+        (D.field "doneAt" D.string)
+
+
+onboardingDecoder : Decoder (List OnboardingTask)
+onboardingDecoder =
+    D.field "items" (D.list onboardingTaskDecoder)
+
+
+departmentInfoDecoder : Decoder DepartmentInfo
+departmentInfoDecoder =
+    D.map7 DepartmentInfo
+        (D.field "id" D.int)
+        (D.field "name" D.string)
+        (D.field "parentId" D.int)
+        (D.field "headId" D.int)
+        (D.field "headName" D.string)
+        (D.field "costCenter" D.string)
+        (D.field "employeeCount" D.int)
+
+
+departmentDetailDecoder : Decoder DepartmentDetail
+departmentDetailDecoder =
+    D.map2 DepartmentDetail (D.field "department" departmentInfoDecoder) (D.field "children" (D.list departmentInfoDecoder))
+
+
+balanceDecoder : Decoder Balance
+balanceDecoder =
+    D.map5 Balance (D.field "year" D.int) (D.field "entitlement" D.int) (D.field "used" D.int) (D.field "pending" D.int) (D.field "remaining" D.int)
+
+
+leaveDecoder : Decoder Leave
+leaveDecoder =
+    D.succeed Leave
+        |> andMap (D.field "id" D.int)
+        |> andMap (D.field "kind" D.string)
+        |> andMap (D.field "startDate" D.string)
+        |> andMap (D.field "endDate" D.string)
+        |> andMap (D.field "days" D.int)
+        |> andMap (D.field "status" D.string)
+        |> andMap (D.field "reason" D.string)
+        |> andMap (D.field "decidedByName" D.string)
+        |> andMap (D.field "decisionComment" D.string)
+        |> andMap (D.field "canCancel" D.bool)
+
+
+leavePageDecoder : Decoder (Page Leave)
+leavePageDecoder =
+    pageDecoder leaveDecoder
+
+
+reviewDecoder : Decoder Review
+reviewDecoder =
+    D.succeed Review
+        |> andMap (D.field "id" D.int)
+        |> andMap (D.field "employeeId" D.int)
+        |> andMap (D.field "employeeName" D.string)
+        |> andMap (D.field "reviewerName" D.string)
+        |> andMap (D.field "period" D.string)
+        |> andMap (D.field "rating" D.int)
+        |> andMap (D.field "status" D.string)
+        |> andMap (D.field "summary" D.string)
+        |> andMap (D.field "canEdit" D.bool)
+
+
+reviewPageDecoder : Decoder (Page Review)
+reviewPageDecoder =
+    pageDecoder reviewDecoder
+
+
+employeeOptionsDecoder : Decoder (List EmployeeOption)
+employeeOptionsDecoder =
+    D.field "items" (D.list (D.map4 EmployeeOption (D.field "id" D.int) (D.field "name" D.string) (D.field "number" D.string) (D.field "title" D.string)))
+
+
 
 -- Request bodies
 
@@ -242,11 +375,6 @@ dashboardDecoder =
 sessionBody : String -> String -> E.Value
 sessionBody email password =
     E.object [ ( "email", E.string email ), ( "password", E.string password ) ]
-
-
-preferencesBody : Preferences -> E.Value
-preferencesBody p =
-    E.object [ ( "locale", E.string p.locale ), ( "theme", E.string p.theme ), ( "density", E.string p.density ) ]
 
 
 
