@@ -43,8 +43,15 @@ export async function browser({ waitMs = 12000 } = {}) {
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     '--disable-backgrounding-occluded-windows',
     '--no-default-browser-check', '--remote-debugging-address=127.0.0.1',
-    '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'],
-  { stdio: 'ignore', windowsHide: true });
+    '--remote-debugging-port=0', `--user-data-dir=${profile}`,
+    // Ubuntu 24.04 (GitHub's runners) forbids the unprivileged user namespaces that
+    // Chromium's sandbox needs, so there it would exit at once.
+    ...(process.platform === 'linux' && process.env.CI ? ['--no-sandbox'] : []),
+    'about:blank'],
+  { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+  // The last of Chromium's own error output, to explain a browser that does not start.
+  let startupErrors = '';
+  child.stderr.on('data', data => { startupErrors = (startupErrors + data).slice(-2000); });
   let socket;
   let browserSocketUrl;
   let closing;
@@ -104,7 +111,7 @@ export async function browser({ waitMs = 12000 } = {}) {
     const activePort = path.join(profile, 'DevToolsActivePort');
     let port;
     for (let attempt = 0; !port; attempt++) {
-      if (attempt > 200 || child.exitCode !== null) throw new Error('Chromium did not start.');
+      if (attempt > 200 || child.exitCode !== null) throw new Error('Chromium did not start.' + (startupErrors.trim() ? '\n' + startupErrors.trim() : ''));
       try {
         // On Windows the file may exist before Chromium releases its write lock.
         const lines = fs.readFileSync(activePort, 'utf8').split('\n');
