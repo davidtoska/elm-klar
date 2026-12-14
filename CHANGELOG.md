@@ -80,6 +80,11 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   refused with its reason (marked cell, a note under the grid, announced).
   `AppShell.searchShortcut` takes `Shortcut.Keys` (was a list of strings), so its caps, title
   and `aria-keyshortcuts` agree, also on a Mac.
+  `Shortcut.listen` completes a sequence whose keys arrive before the page is redrawn
+  (`update` decides with the model's state; a wrong key in between still ends it). A letter,
+  digit or symbol that ends a sequence is always kept from the browser; Ctrl+S, space or
+  Enter only while the drawn view has the sequence under way. `AppShell.shortcuts` says that
+  `Shortcut.subscription` is still needed for keys pressed with focus on the page itself.
 
 ### Tables and data grid
 
