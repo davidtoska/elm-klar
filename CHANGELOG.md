@@ -40,7 +40,13 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   on into the next or previous period (arrow keys, or a mouse held at the edge); in a
   right-to-left page the arrow keys follow the screen. `TimeGrid.declined` marks an
   invitation the person declined, and `TimeGrid.background` draws a shaded range (out of
-  office, holidays) behind the events that the focused slot names.
+  office, holidays) behind the events that the focused slot names. `TimeGrid.menu` gives
+  each event an actions menu of `Klar.Menu` items (Shift+F10, the context-menu key or a
+  right click; the focus goes back to the event). `TimeGrid.color` fills an event with a
+  `Klar.Color` and black or white text by WCAG contrast; `tone`, `category` and `color`
+  replace each other. In a month, an all-day event can be moved by a day or a week and its
+  last day changed with the keyboard, giving the same `Change` as in the hours; Space on
+  such an event picks it up (Enter still opens it), and `readOnly` applies in a month.
 - Exact money: Money, MoneyInput and Budget.
 - Text and change: Markdown, MarkdownEditor, Diff, Compare, AuditLog,
   ConflictResolver, CodeBlock and CommentThread. MarkdownEditor's toolbar is

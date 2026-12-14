@@ -1,8 +1,11 @@
 module Klar.TimeGrid.View exposing
     ( Prepared
     , Texts
+    , carriedCopy
     , flag
     , focusLeft
+    , menuHelp
+    , menuOpeners
     , onVisualKeys
     , openMsg
     , prepare
@@ -10,6 +13,7 @@ module Klar.TimeGrid.View exposing
     , texts
     , uniqueEvents
     , view
+    , viewMenu
     )
 
 {-| The markup of `Klar.TimeGrid`. Not exposed. A month span is drawn by
@@ -69,11 +73,12 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.TimeGrid.Core as Core exposing (Config, Event(..), Msg(..), Placement(..), State(..))
 import Klar.TimeGrid.Layout as Layout
 import Klar.TimeGrid.Span as Span
-import Klar.TimeGrid.View.Data as Data exposing (Frame, Off(..), carriedCopy, columnsOf, moreSpots, mostColumns, orderSpots, placeBackdrops, placeBars, placeTimed, resourceHoursMistakes, spotsOf, unplacedCount, validWorking)
+import Klar.TimeGrid.View.Data as Data exposing (Frame, Off(..), columnsOf, moreSpots, mostColumns, orderSpots, placeBackdrops, placeBars, placeTimed, resourceHoursMistakes, spotsOf, unplacedCount, validWorking)
 import Klar.TimeGrid.View.Events as Events exposing (allDayLanes, viewEvents, viewLayer)
 import Klar.TimeGrid.View.Grid exposing (viewGrid)
 import Klar.TimeGrid.View.Pointer as Pointer exposing (Hit(..), dragging, pointerHooks)
 import Klar.TimeGrid.Wall as Wall
+import Time
 
 
 type alias Prepared id =
@@ -122,6 +127,21 @@ focusLeft =
 onVisualKeys : List ( String, msg ) -> Html.Attribute msg
 onVisualKeys =
     Pointer.onVisualKeys
+
+
+carriedCopy : Time.Zone -> Core.Model -> Maybe (Prepared id)
+carriedCopy =
+    Data.carriedCopy
+
+
+menuOpeners : (Msg -> msg) -> Config id msg -> Core.Model -> Prepared id -> { keys : List ( String, msg ), attrs : List (Html.Attribute msg) }
+menuOpeners =
+    Events.menuOpeners
+
+
+viewMenu : (Msg -> msg) -> Config id msg -> Core.Model -> Texts -> Dict String (Prepared id) -> Html msg
+viewMenu =
+    Events.viewMenu
 
 
 {-| The whole grid.
@@ -353,11 +373,13 @@ view toMsg config (State model) =
         (spokenText frame stated)
         (Html.p [ Attr.id (Core.helpId model.id), Internal.cls [ "klar-time-grid__help" ] ]
             [ Html.text
-                (if config.readOnly then
+                ((if config.readOnly then
                     frame.t.helpReadOnly
 
-                 else
+                  else
                     frame.t.help
+                 )
+                    ++ menuHelp config frame.t
                 )
             ]
             :: List.map (\w -> Html.p [ Internal.cls [ "klar-time-grid__warning" ] ] [ Html.text w ])
@@ -382,8 +404,23 @@ view toMsg config (State model) =
                         , viewLayer frame
                         ]
                     ]
+
+               -- outside the body, so a press in the menu is never a press on the grid
+               , Events.viewMenu toMsg config model frame.t events
                ]
         )
+
+
+{-| The help line's sentence on the actions menu, when there is a `TimeGrid.menu`.
+-}
+menuHelp : Config id msg -> Texts -> String
+menuHelp config t =
+    case config.menu of
+        Just _ ->
+            " " ++ t.menuHelp
+
+        Nothing ->
+            ""
 
 
 {-| Configuration that is wrong is shown, never guessed silently.

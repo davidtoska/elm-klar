@@ -9,15 +9,19 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Html.Keyed as Keyed
 import Json.Decode as Decode
+import Klar.ContextMenu as ContextMenu
 import Klar.Date as Date exposing (Date)
+import Klar.Ids as Ids
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
+import Klar.Menu as Menu
 import Klar.Overlay.Focus as Focus
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.TimeGrid.Core as Core exposing (Event(..), Msg(..), Placement(..), State(..))
 import Klar.TimeGrid.Drag as Drag
+import Klar.TimeGrid.Ink as Ink
 import Klar.TimeGrid.Layout as Layout
 import Klar.TimeGrid.View.Data exposing (..)
 import Klar.TimeGrid.View.Pointer exposing (..)
@@ -167,11 +171,14 @@ viewBackdrop frame b =
 
                 Nothing ->
                     ""
+            , flag (b.extra.color /= Nothing) "klar-time-grid__background--color"
             ]
         , Internal.styleVars
-            [ ( "--klar-time-grid-top", slots frame (b.from - frame.hours.from) )
-            , ( "--klar-time-grid-size", slots frame (b.to - b.from) )
-            ]
+            ([ ( "--klar-time-grid-top", slots frame (b.from - frame.hours.from) )
+             , ( "--klar-time-grid-size", slots frame (b.to - b.from) )
+             ]
+                ++ Ink.backgroundVars b.extra.color
+            )
         , Attr.attribute "aria-hidden" "true"
         , Attr.attribute "data-background" b.key
         ]
@@ -434,24 +441,26 @@ viewPiece frame pl =
                         pl.piece
 
                     position =
-                        case grabbedAt frame p.key piece.first of
-                            Just ( to, column ) ->
-                                -- held by the keyboard: drawn where it would land, the
-                                -- same element in its own column, so it keeps the focus
-                                Internal.styleVars
+                        Internal.styleVars
+                            ((case grabbedAt frame p.key piece.first of
+                                Just ( to, column ) ->
+                                    -- held by the keyboard: drawn where it would land, the
+                                    -- same element in its own column, so it keeps the focus
                                     [ ( "--klar-time-grid-top", slots frame (clamp frame.hours.from frame.hours.to (Wall.minuteOfDay to.start) - frame.hours.from) )
                                     , ( "--klar-time-grid-size", slots frame (max frame.slot (to.end - to.start)) )
                                     , ( "--klar-time-grid-x", String.fromInt (column - piece.day) )
                                     , ( "--klar-time-grid-w", "1" )
                                     ]
 
-                            Nothing ->
-                                Internal.styleVars
+                                Nothing ->
                                     [ ( "--klar-time-grid-top", slots frame (piece.top - frame.hours.from) )
                                     , ( "--klar-time-grid-size", slots frame (piece.bottom - piece.top) )
                                     , ( "--klar-time-grid-x", fraction pl.column pl.columns )
                                     , ( "--klar-time-grid-w", fraction pl.span pl.columns )
                                     ]
+                             )
+                                ++ Ink.eventVars p.extra.color
+                            )
 
                     classes =
                         eventClasses frame p
@@ -547,13 +556,15 @@ viewSegment frame segment =
 
                     position =
                         Internal.styleVars
-                            [ ( "grid-column"
-                              , String.fromInt (clamp 0 lastColumn (segment.first + shift) + 1)
+                            ([ ( "grid-column"
+                               , String.fromInt (clamp 0 lastColumn (segment.first + shift) + 1)
                                     ++ " / "
                                     ++ String.fromInt (clamp 0 lastColumn (segment.last + shift) + 2)
-                              )
-                            , ( "grid-row", String.fromInt (segment.lane + 1) )
-                            ]
+                               )
+                             , ( "grid-row", String.fromInt (segment.lane + 1) )
+                             ]
+                                ++ Ink.eventVars p.extra.color
+                            )
 
                     classes =
                         eventClasses frame p
@@ -616,29 +627,124 @@ eventButton frame p classes position continues endShown shownTime =
 
                 _ ->
                     []
+
+        menu =
+            menuOpeners frame.toMsg frame.config model p
     in
     Html.button
-        [ Attr.type_ "button"
-        , Attr.id (Core.eventDomId model.id p.key)
-        , Internal.cls classes
-        , position
-        , Attr.tabindex
+        ([ Attr.type_ "button"
+         , Attr.id (Core.eventDomId model.id p.key)
+         , Internal.cls classes
+         , position
+         , Attr.tabindex
             (if frame.eventStop == Just p.key then
                 0
 
              else
                 -1
             )
-        , Attr.attribute "aria-label" (eventLabel frame p continues)
-        , Attr.attribute "aria-describedby" (Core.helpId model.id)
-        , Attr.attribute "data-key" p.key
-        , Events.onFocus (frame.toMsg (GrabMsg (Core.EventFocus p.key)))
-        , -- Tab, or a click elsewhere, puts a held event back
-          Internal.attrIf (Maybe.map .key model.grab == Just p.key) (Events.onBlur (frame.toMsg (GrabMsg Core.GrabLeave)))
-        , Internal.attrMaybe Events.onClick (openMsg frame.config p)
-        , onVisualKeys (internalKeys ++ openKeys)
-        ]
+         , Attr.attribute "aria-label" (eventLabel frame p continues)
+         , Attr.attribute "aria-describedby" (Core.helpId model.id)
+         , Attr.attribute "data-key" p.key
+         , Events.onFocus (frame.toMsg (GrabMsg (Core.EventFocus p.key)))
+         , -- Tab, or a click elsewhere, puts a held event back
+           Internal.attrIf (Maybe.map .key model.grab == Just p.key) (Events.onBlur (frame.toMsg (GrabMsg Core.GrabLeave)))
+         , Internal.attrMaybe Events.onClick (openMsg frame.config p)
+         , onVisualKeys (internalKeys ++ openKeys ++ menu.keys)
+         ]
+            ++ menu.attrs
+        )
         (eventContent frame p shownTime ++ handle)
+
+
+{-| The items of an event's actions menu (`TimeGrid.menu`): none for an event without
+an id of the application (a grab's carried copy) or without a menu.
+-}
+menuItems : Core.Config id msg -> Prepared id -> List (Menu.Item msg)
+menuItems config p =
+    case ( config.menu, p.id ) of
+        ( Just itemsOf, Just id ) ->
+            itemsOf id
+
+        _ ->
+            []
+
+
+{-| What opens the actions menu of an event that has items, unless an event is held
+or dragged: Shift+F10 (`keys`, bound with the event's other keys), and a
+`contextmenu` event (`attrs`): a right click, the context menu key, and Shift+F10
+where the browser sends that too (the second open is dropped, `Core.MenuOpen`). Not a finger: a long press on an event picks it up
+(`Klar.TimeGrid.Drag`), and the body keeps the browser's menu from it; not a right
+click with Shift held, which keeps the browser's menu (as `Klar.ContextMenu`).
+-}
+menuOpeners : (Msg -> msg) -> Core.Config id msg -> Core.Model -> Prepared id -> { keys : List ( String, msg ), attrs : List (Html.Attribute msg) }
+menuOpeners toMsg config model p =
+    if model.grab == Nothing && model.drag == Core.Idle && not (List.isEmpty (menuItems config p)) then
+        let
+            open =
+                toMsg (Core.MenuOpen p.key)
+        in
+        { -- the context menu key is not bound: the browser sends its `contextmenu`
+          -- event when the key comes up, by which time a menu opened on keydown has
+          -- the focus, and that event would close it (`ContextMenu.view`)
+          keys = [ ( "Shift+F10", open ) ]
+        , attrs =
+            [ Event.custom "contextmenu"
+                (Decode.map3
+                    (\pointer shift button ->
+                        { touch = pointer == "touch", browserMenu = shift && button == 2 }
+                    )
+                    (Decode.oneOf [ Decode.field "pointerType" Decode.string, Decode.succeed "" ])
+                    (Decode.oneOf [ Decode.field "shiftKey" Decode.bool, Decode.succeed False ])
+                    (Decode.oneOf [ Decode.field "button" Decode.int, Decode.succeed 0 ])
+                    |> Decode.andThen
+                        (\e ->
+                            if e.touch || e.browserMenu then
+                                Decode.fail "a finger, or the browser's own menu"
+
+                            else
+                                Decode.succeed { message = open, stopPropagation = True, preventDefault = True }
+                        )
+                )
+            , Attr.attribute "aria-keyshortcuts" "Shift+F10"
+            ]
+        }
+
+    else
+        { keys = [], attrs = [] }
+
+
+{-| The actions menu of the events, drawn once (nothing while it is closed), named
+after the event it was opened for. Its items are made from the event's id (read back
+from its key with the `Ids` of `remote`) when it is drawn, so a refresh that takes the
+event away while its menu is open leaves the menu as it is, with the focus in it,
+until it is closed (the application's items then act on an id it no longer shows).
+The view cannot close a menu, and it never takes the focus from under the person.
+-}
+viewMenu : (Msg -> msg) -> Core.Config id msg -> Core.Model -> Texts -> Dict String (Prepared id) -> Html msg
+viewMenu toMsg config model t events =
+    case ( ContextMenu.target model.menu, config.menu, config.events ) of
+        ( Just key, Just itemsOf, Just given ) ->
+            case Ids.fromKey given.ids key of
+                Just id ->
+                    ContextMenu.view (toMsg << Core.MenuMsg)
+                        (ContextMenu.settings config.settings
+                            :: (case Dict.get key events of
+                                    Just p ->
+                                        [ ContextMenu.ariaLabel (t.eventActions p.title) ]
+
+                                    Nothing ->
+                                        []
+                               )
+                        )
+                        (\_ -> itemsOf id)
+                        model.menu
+
+                Nothing ->
+                    Html.text ""
+
+        _ ->
+            Html.text ""
 
 
 {-| Where the keyboard holds an event (its first piece only): its place and the index
@@ -701,6 +807,7 @@ eventClasses frame p =
 
         Nothing ->
             ""
+    , flag (p.extra.color /= Nothing) "klar-time-grid__event--color"
     , flag p.extra.tentative "klar-time-grid__event--tentative"
     , flag p.extra.declined "klar-time-grid__event--declined"
     , flag p.extra.cancelled "klar-time-grid__event--cancelled"
@@ -708,6 +815,7 @@ eventClasses frame p =
     , flag (p.extra.locked || frame.config.readOnly) "klar-time-grid__event--locked"
     , flag (Maybe.map .key frame.model.grab == Just p.key) "klar-time-grid__event--grabbed"
     , flag (draggedKey frame.model == Just p.key) "klar-time-grid__event--dragged"
+    , flag (ContextMenu.target frame.model.menu == Just p.key) "klar-time-grid__event--menu-open"
     ]
 
 

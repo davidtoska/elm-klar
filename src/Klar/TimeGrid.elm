@@ -4,8 +4,8 @@ module Klar.TimeGrid exposing
     , Span, day, days, workWeek, week, month, showDate, showNext, showPrevious, setSpan, visibleRange
     , focus, reveal, focusEvent
     , Event, event
-    , EventAttribute, resource, detail, tone, category, tentative, declined, cancelled, pending, locked, background
-    , Attribute, remote, resources, hours, workingHours, resourceWorkingHours, slotMinutes, maxHeight, onOpen, onRetry, readOnly, ariaLabel, settings
+    , EventAttribute, resource, detail, tone, category, color, tentative, declined, cancelled, pending, locked, background
+    , Attribute, remote, resources, hours, workingHours, resourceWorkingHours, slotMinutes, maxHeight, onOpen, menu, onRetry, readOnly, ariaLabel, settings
     , Change, change, changeEvent, changeWhen, changeResource, When(..)
     )
 
@@ -122,7 +122,8 @@ The keyboard has two Tab stops, the events and the slots, each roving:
     and Down move it by a slot, Left and Right by a column (day or resource), and
     Shift+Up and Shift+Down change its end by a slot; a held all-day bar moves only by
     a day, with Left and Right. Enter or Space drops it (a `Change`), Escape puts it
-    back, and so does Tab.
+    back, and so does Tab. With `menu`, the context menu key or Shift+F10 opens the
+    event's actions.
   - **Slots**: the arrows move by a slot and a column, Home and End go to the first
     and last slot of the column, Ctrl+Home and Ctrl+End (Cmd on a Mac) to the first
     and last cell, PageUp and PageDown to the period before and after, `t` to today
@@ -185,12 +186,12 @@ changes would be drawn with one offset.
 # Events
 
 @docs Event, event
-@docs EventAttribute, resource, detail, tone, category, tentative, declined, cancelled, pending, locked, background
+@docs EventAttribute, resource, detail, tone, category, color, tentative, declined, cancelled, pending, locked, background
 
 
 # Attributes
 
-@docs Attribute, remote, resources, hours, workingHours, resourceWorkingHours, slotMinutes, maxHeight, onOpen, onRetry, readOnly, ariaLabel, settings
+@docs Attribute, remote, resources, hours, workingHours, resourceWorkingHours, slotMinutes, maxHeight, onOpen, menu, onRetry, readOnly, ariaLabel, settings
 
 
 # Reading a finished gesture
@@ -200,8 +201,10 @@ changes would be drawn with one offset.
 -}
 
 import Html exposing (Html)
+import Klar.Color exposing (Color)
 import Klar.Date exposing (Date)
 import Klar.Ids as Ids exposing (Ids)
+import Klar.Menu as Menu
 import Klar.Remote exposing (Remote)
 import Klar.Settings exposing (Settings)
 import Klar.Theme exposing (Tone)
@@ -318,10 +321,17 @@ do not change height when the data does, for a "+n more" button on a day with mo
 it lists every event of the day, as Enter on the day does. Days outside the month are
 muted and today is marked.
 
-People open events here (`onOpen`); nothing is created, moved or resized in a month,
-so `change` gives `Nothing`. A month shows the events of every resource together:
-`resources`, `resource`, `hours`, `slotMinutes` and `readOnly` are not used, and an
-event with an unknown resource is drawn, not warned about. PageUp and PageDown,
+People open events here (`onOpen`), and move an all-day event with the keyboard:
+Space picks it up, Left and Right move it by a day, Up and Down by a week, Shift+Left
+and Shift+Right move its last day (one day is the least), Enter or Space drops it and
+Escape puts it back; a move out of the shown weeks shows the month it lands in, as a
+move past the edge of the hours does. The drop is the same `Change` as a move of that
+event in the hours: `AllDay` with its new dates, and its own resource. A `locked`
+event, a `readOnly` grid and an event at a time are not moved (Space opens them), and
+nothing is created or moved with the pointer in a month. A month shows the events of
+every resource together: `resources`, `resource` (other than in the `Change`),
+`hours` and `slotMinutes` are not used, and an event with an unknown resource is
+drawn, not warned about. PageUp and PageDown,
 `showNext` and `showPrevious` go by a month (Shift+PageUp and Shift+PageDown by a
 year); `visibleRange` is the whole weeks shown, so fetch that range. `focusEvent` on
 an event hidden behind "+n more" focuses the days instead.
@@ -461,16 +471,16 @@ detail text =
 
 
 {-| The color of the event, as a tone. The default is the primary look. An event has
-one color: the last of `tone` and `category` wins.
+one color: the last of `tone`, `category` and `color` wins.
 -}
 tone : Tone -> EventAttribute
 tone value =
-    Core.EventAttribute (\e -> { e | tone = Just value, category = Nothing })
+    Core.EventAttribute (\e -> { e | tone = Just value, category = Nothing, color = Nothing })
 
 
 {-| The color of the event, as one of the eight categorical colors of the charts
 (0 to 7; a number outside is held to it), the same slots as the series of
-`Klar.Chart`. The last of `tone` and `category` wins.
+`Klar.Chart`. The last of `tone`, `category` and `color` wins.
 
 This is the color of a calendar (or a project, a team) the application chooses: keep
 a slot per calendar and give it to every event of that calendar. The colors are
@@ -479,12 +489,39 @@ readable (a light tint of the color behind the theme's text, the full color on t
 event's leading edge); in forced colors every event has the same system colors. A
 color is never the only sign: say the calendar in the `detail` line or the title
 where it matters. Eight slots, not any color: a ninth calendar shares a slot
-(`modBy 8`).
+(`modBy 8`); a calendar whose color the person chose is `color`.
 
 -}
 category : Int -> EventAttribute
 category n =
-    Core.EventAttribute (\e -> { e | category = Just (clamp 0 7 n), tone = Nothing })
+    Core.EventAttribute (\e -> { e | category = Just (clamp 0 7 n), tone = Nothing, color = Nothing })
+
+
+{-| The color of the event as a [Klar.Color](Klar-Color) of your data: the color a
+person chose for a calendar (of 24, or any), kept with the calendar and given to
+each of its events. The last of `tone`, `category` and `color` wins.
+
+    case Color.hex calendar.color of
+        Just c ->
+            TimeGrid.color c
+
+        Nothing ->
+            TimeGrid.category (modBy 8 calendar.slot)
+
+The event is filled with the color as it is, the same in light and dark mode (it is
+data, not the theme), and its text is black or white, whichever has the higher
+contrast on it (WCAG 2): every color reads at 4.5:1 or more. Its edge is the same
+color, a little darker. In a `month` it fills the bars and marks the chips; a
+`background` range takes it as its tint. `tentative` and `declined` keep their own
+look (outlined, no fill) with the color as the outline; `cancelled` and `pending`
+are drawn over it. In forced colors every event has the same system colors. A color
+is never the only sign: say the calendar in the `detail` line or the title where it
+matters.
+
+-}
+color : Color -> EventAttribute
+color value =
+    Core.EventAttribute (\e -> { e | color = Just value, tone = Nothing, category = Nothing })
 
 
 {-| Not confirmed yet: drawn outlined with a pattern, and said ("tentative").
@@ -541,7 +578,7 @@ and focus show through it), with its title written small at its top. Ranges over
 other add their tints; ranges that start within a slot of each other in a column write
 their titles once, joined ("Holiday, Out of office"). Its id shares the events' ids: a
 background and an event with the same id are two events with one id (the first is
-drawn, with a warning). Its `resource`, `tone` and `category` are used
+drawn, with a warning). Its `resource`, `tone`, `category` and `color` are used
 as for an event; the other event attributes are not. It is not an event: it takes
 no focus, opens nothing, is never moved, is not counted, and does not take room
 from the events beside it; the slots under it stay usable (an event may be created
@@ -675,6 +712,48 @@ so move the focus to what you open: a [Klar.Modal](Klar-Modal) or a
 onOpen : (id -> msg) -> Attribute id msg
 onOpen toMsg =
     Attribute (\c -> { c | onOpen = Just toMsg })
+
+
+{-| An actions menu on each event, keyed by your own id: a
+[Klar.Menu](Klar-Menu) of your items, such as Duplicate, Change calendar and Delete
+(the same idea as `Table.rowActions` and `CommentThread.menu`). No menu by default.
+
+    TimeGrid.menu
+        (\id ->
+            [ Menu.item "Duplicate" (Duplicate id) |> Menu.withIcon Icon.copy
+            , Menu.separator
+            , Menu.item "Delete" (AskDelete id) |> Menu.danger |> Menu.withIcon Icon.trash
+            ]
+        )
+
+It opens under the event with the context menu key or Shift+F10 on a focused event
+(said in the help line and `aria-keyshortcuts`), and with a right click (a right
+click with Shift held keeps the browser's menu). Its keyboard is the menu's own:
+arrows, Enter or Space to pick, Escape or Tab to close, and the focus goes back to
+the event. Its name is "Actions for" and the event's title. The grid keeps the
+menu's state (one open at a time), so it needs no wiring beyond `update`.
+
+An event whose list is empty has no menu, and nor has an event while one is held
+(a keyboard move or a drag). A refresh that takes away an event whose menu is open
+leaves the menu open, with its items, until it is closed. A finger has no way to it: a long press picks an event
+up. So a menu is never the only way to an action: put the same actions where
+`onOpen` leads (the event's dialog or panel). Works the same in a `month`. An item
+that opens a dialog opens it without an opener (`""`, as a `Klar.Modal` or
+`Klar.ConfirmDialog` takes it), and when the dialog closes the application puts the
+focus back on the event with `focusEvent`:
+
+    DeleteCancelled ->
+        ( { model | deleting = Nothing }
+        , Cmd.map GridMsg (TimeGrid.focusEvent bookingIds booking.id model.grid)
+        )
+
+If the event has gone (it was deleted), `focusEvent` lands on the grid instead (in a
+`month`, on the days).
+
+-}
+menu : (id -> List (Menu.Item msg)) -> Attribute id msg
+menu itemsOf =
+    Attribute (\c -> { c | menu = Just itemsOf })
 
 
 {-| Fetches the events again after a failure.

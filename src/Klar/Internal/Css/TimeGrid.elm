@@ -338,6 +338,25 @@ css =
 .klar-time-grid__event--category-5 { border-color: color-mix(in srgb, var(--klar-chart-6) 40%, var(--klar-surface)); border-inline-start-color: var(--klar-chart-6); background: color-mix(in srgb, var(--klar-chart-6) 14%, var(--klar-surface)); }
 .klar-time-grid__event--category-6 { border-color: color-mix(in srgb, var(--klar-chart-7) 40%, var(--klar-surface)); border-inline-start-color: var(--klar-chart-7); background: color-mix(in srgb, var(--klar-chart-7) 14%, var(--klar-surface)); }
 .klar-time-grid__event--category-7 { border-color: color-mix(in srgb, var(--klar-chart-8) 40%, var(--klar-surface)); border-inline-start-color: var(--klar-chart-8); background: color-mix(in srgb, var(--klar-chart-8) 14%, var(--klar-surface)); }
+/* TimeGrid.color: the application's color as the fill, the same in every theme, with
+   the ink (black or white) chosen for contrast in Klar.TimeGrid.Ink; both are set on
+   the element. The edge leans towards the ink. */
+.klar-time-grid__event--color {
+  /* a little of the theme's text in the edge, so a pale fill on white or a dark one in
+     dark mode still has a visible edge */
+  border-color: color-mix(in srgb, var(--klar-time-grid-event-color) 75%, var(--klar-text));
+  border-inline-start-color: color-mix(in srgb, var(--klar-time-grid-event-color) 70%, var(--klar-time-grid-event-ink));
+  background: var(--klar-time-grid-event-color);
+  color: var(--klar-time-grid-event-ink);
+}
+/* the focus ring (and the mark of an open menu) on a fill of any color: the ring in the
+   focus color with a second ring in the ink inside it, so one of them always shows */
+.klar-time-grid__event--color:focus-visible,
+.klar-time-grid__event--color.klar-time-grid__event--menu-open {
+  box-shadow: inset 0 0 0 2px var(--klar-focus-color), inset 0 0 0 4px var(--klar-time-grid-event-ink);
+}
+.klar-time-grid__event--color:not(.klar-time-grid__event--chip):not(.klar-time-grid__event--tentative):not(.klar-time-grid__event--declined) .klar-time-grid__event-time,
+.klar-time-grid__event--color:not(.klar-time-grid__event--chip):not(.klar-time-grid__event--tentative):not(.klar-time-grid__event--declined) .klar-time-grid__event-detail { color: inherit; }
 .klar-time-grid__event--tentative {
   background-color: var(--klar-surface);
   background-image: repeating-linear-gradient(135deg, transparent 0 6px, var(--klar-tint-hover) 6px 8px);
@@ -348,6 +367,11 @@ css =
 .klar-time-grid__event--cancelled { color: var(--klar-text-secondary); }
 .klar-time-grid__event--cancelled .klar-time-grid__event-title { text-decoration: line-through; }
 .klar-time-grid__event--pending { border-style: dashed; }
+/* a colored event that is tentative or declined has no fill: the theme's text on the
+   surface, the color as its outline; cancelled keeps the fill and its ink */
+.klar-time-grid__event--color.klar-time-grid__event--tentative { color: var(--klar-text); }
+.klar-time-grid__event--color.klar-time-grid__event--declined { color: var(--klar-text-secondary); }
+.klar-time-grid__event--color.klar-time-grid__event--cancelled:not(.klar-time-grid__event--tentative):not(.klar-time-grid__event--declined) { color: var(--klar-time-grid-event-ink); }
 /* TimeGrid.background: a hatched tint over its minutes, behind the events and over the
    slots (light enough that the selection and the focus ring show through), taking no
    pointer (the events layer takes none). Ranges over each other add their tints. The
@@ -401,8 +425,12 @@ css =
 .klar-time-grid__background--category-5 { --klar-time-grid-background-color: var(--klar-chart-6); }
 .klar-time-grid__background--category-6 { --klar-time-grid-background-color: var(--klar-chart-7); }
 .klar-time-grid__background--category-7 { --klar-time-grid-background-color: var(--klar-chart-8); }
+/* TimeGrid.color: the color itself is set on the element */
+.klar-time-grid__background--color { --klar-time-grid-background-edge: var(--klar-time-grid-background-color); }
 .klar-time-grid__event--locked { touch-action: auto; }
 .klar-time-grid__event--grabbed { outline: 2px solid var(--klar-primary); outline-offset: 1px; box-shadow: var(--klar-shadow-md); }
+/* the event whose actions menu (TimeGrid.menu) is open, as a context area's */
+.klar-time-grid__event--menu-open { outline: 2px solid var(--klar-focus-color); outline-offset: -2px; }
 .klar-time-grid__event--continues-before { border-start-start-radius: 0; border-start-end-radius: 0; border-block-start-style: dashed; }
 .klar-time-grid__event--continues-after { border-end-start-radius: 0; border-end-end-radius: 0; border-block-end-style: dashed; }
 .klar-time-grid__event--bar.klar-time-grid__event--continues-before { border-start-end-radius: var(--klar-radius-sm); border-end-start-radius: 0; border-block-start-style: solid; }
@@ -595,6 +623,18 @@ css =
   background: transparent;
 }
 .klar-time-grid__event--chip:hover { background: var(--klar-tint-hover); }
+/* a colored chip keeps the chip's look: the color on its leading edge only */
+.klar-time-grid__event--chip.klar-time-grid__event--color {
+  border-block-color: transparent;
+  border-inline-end-color: transparent;
+  border-inline-start-color: var(--klar-time-grid-event-color);
+  background: transparent;
+  color: var(--klar-text);
+}
+.klar-time-grid__event--chip.klar-time-grid__event--color:hover { background: var(--klar-tint-hover); }
+.klar-time-grid__event--chip.klar-time-grid__event--color.klar-time-grid__event--tentative {
+  background-image: repeating-linear-gradient(135deg, transparent 0 6px, var(--klar-tint-hover) 6px 8px);
+}
 .klar-time-grid__event--chip.klar-time-grid__event--tentative {
   background-image: repeating-linear-gradient(135deg, transparent 0 6px, var(--klar-tint-hover) 6px 8px);
 }
@@ -639,6 +679,8 @@ css =
   .klar-time-grid__more-button:focus-visible, .klar-time-grid__more-item:focus-visible, .klar-time-grid__all-day-toggle:focus-visible { outline: 2px solid Highlight; }
   .klar-time-grid__event:focus-visible, .klar-time-grid__cell:focus-visible { outline: 2px solid Highlight; }
   .klar-time-grid__event--grabbed { outline: 2px dashed Highlight; }
+  .klar-time-grid__event--menu-open { outline: 2px solid Highlight; }
+  .klar-time-grid__event--color:focus-visible, .klar-time-grid__event--color.klar-time-grid__event--menu-open { box-shadow: none; }
   /* the sticky header, corner and hours stay opaque, so the slots and events that
      scroll under them do not show through */
   .klar-time-grid__head, .klar-time-grid__corner, .klar-time-grid__time { background-color: Canvas; }

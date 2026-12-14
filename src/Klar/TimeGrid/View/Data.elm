@@ -899,6 +899,9 @@ type alias Texts =
     , monthHelp : String
     , monthEmpty : String
     , dayEvents : Int -> String
+    , menuHelp : String
+    , monthHelpMove : String
+    , eventActions : String -> String
     }
 
 
@@ -984,4 +987,9 @@ texts locale =
 
             else
                 pick (String.fromInt n ++ " events") (String.fromInt n ++ " hendelser")
+    , menuHelp = pick "Shift+F10 or the context menu key opens the actions of an event." "Shift+F10 eller menytasten åpner handlingene for en hendelse."
+    , monthHelpMove =
+        pick "Space picks up an all-day event: the arrow keys move it by a day or a week, Shift+Left and Shift+Right change its last day, Enter drops it."
+            "Mellomrom plukker opp en heldagshendelse: piltastene flytter den en dag eller en uke, Shift+pil venstre og Shift+pil høyre endrer siste dag, Enter slipper den."
+    , eventActions = \title -> pick ("Actions for " ++ title) ("Handlinger for " ++ title)
     }

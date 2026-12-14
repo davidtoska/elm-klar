@@ -1,6 +1,7 @@
 module Klar.TimeGrid.Month exposing
     ( Item, Piece, More, Layout
-    , layout, weeks, byDay
+    , layout, layoutHolding, weeks, byDay
+    , lastDay, moveBy, resizeBy
     )
 
 {-| The layout of a month of a time grid (`TimeGrid.month`): which weeks are shown,
@@ -22,7 +23,8 @@ The rules, the usual ones of a calendar's month view:
     keyboard reaches and a screen reader hears, with the event's whole range.
 
 @docs Item, Piece, More, Layout
-@docs layout, weeks, byDay
+@docs layout, layoutHolding, weeks, byDay
+@docs lastDay, moveBy, resizeBy
 
 -}
 
@@ -80,13 +82,30 @@ weeks range =
 {-| Lays out the events in the weeks of a range, showing `lanes` lanes per week.
 -}
 layout : Int -> { from : Date, to : Date } -> List Item -> Layout
-layout lanes range items =
+layout =
+    layoutHolding Nothing
+
+
+{-| `layout` with one event held by the keyboard (its key): in each week it is placed
+before the others, in the first lane, so it is always drawn (never behind "+n more")
+and keeps the focus while it moves. The others keep their order after it.
+-}
+layoutHolding : Maybe String -> Int -> { from : Date, to : Date } -> List Item -> Layout
+layoutHolding held lanes range items =
     let
         starts =
             weeks range
 
         ranked =
             rank items
+                |> List.map
+                    (\( r, item ) ->
+                        if Just item.key == held then
+                            ( -1, item )
+
+                        else
+                            ( r, item )
+                    )
 
         all =
             List.indexedMap (\w start -> placeWeek lanes w start ranked) starts
@@ -173,6 +192,42 @@ rank items =
         |> List.indexedMap (\r ( _, item ) -> ( r, item ))
 
 
+{-| The last date of an all-day event (`{ from, to }`): a `to` before the `from`
+covers the `from` only.
+-}
+lastDay : { from : Date, to : Date } -> Date
+lastDay d =
+    if Date.compare d.to d.from == LT then
+        d.from
+
+    else
+        d.to
+
+
+{-| A held all-day event (wall minutes of whole days, `end` exclusive) moved by a
+number of days, keeping its length.
+-}
+moveBy : Int -> { a | start : Int, end : Int } -> { a | start : Int, end : Int }
+moveBy days place =
+    { place | start = place.start + days * 1440, end = place.end + days * 1440 }
+
+
+{-| A held all-day event with its last day moved by a number of days; `Nothing` when
+it would end before it starts (one day is the least).
+-}
+resizeBy : Int -> { a | start : Int, end : Int } -> Maybe { a | start : Int, end : Int }
+resizeBy days place =
+    let
+        end =
+            place.end + days * 1440
+    in
+    if end - place.start < 1440 then
+        Nothing
+
+    else
+        Just { place | end = end }
+
+
 {-| The last date of an item: a `to` before the `from` covers the `from` only.
 -}
 lastOf : Item -> Date
@@ -228,7 +283,15 @@ placeWeek lanes w start ranked =
                 ( ends, { piece | lane = lanes } :: placed )
     in
     List.filterMap clip ranked
-        |> List.sortBy (\( r, piece ) -> ( piece.first, r ))
+        -- a held event (rank -1, `layoutHolding`) goes first, into lane 0
+        |> List.sortBy
+            (\( r, piece ) ->
+                if r < 0 then
+                    ( -1, -1 )
+
+                else
+                    ( piece.first, r )
+            )
         |> List.foldl step ( Dict.empty, [] )
         |> Tuple.second
         |> List.reverse

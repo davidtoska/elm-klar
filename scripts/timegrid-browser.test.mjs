@@ -7,7 +7,10 @@
 // and header stay put while it scrolls both ways (also right to left), working hours to the minute and
 // per resource, a held event carried into the next week with the keyboard and a mouse drag held
 // past the first day (its note drawn and said, then the previous week shown), arrows that
-// follow the screen in a right-to-left page, and the states
+// follow the screen in a right-to-left page, the actions menu of an event (Shift+F10, the
+// context menu key, a right click; the focus back on the event after Escape and a pick), an
+// all-day event moved in a month with the keyboard (the focus kept across weeks and after
+// Escape; Space opens an event at a time), and the states
 // of the events (loading busy, failed with Try again, Norwegian text).
 //
 // The page is the gallery page `website/src/Page/Gallery/TimeGrid.elm`, compiled here on its
@@ -95,7 +98,7 @@ async function settle(b) {
 }
 
 const shift = 8;
-const codes = { ' ': 32, Enter: 13, Tab: 9, Escape: 27, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, PageDown: 34, PageUp: 33 };
+const codes = { ' ': 32, Enter: 13, Tab: 9, Escape: 27, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, PageDown: 34, PageUp: 33, F10: 121, ContextMenu: 93 };
 async function press(b, key, modifiers = 0) {
   const text = key === 'Enter' ? '\r' : key === ' ' ? ' ' : undefined;
   await b.send('Input.dispatchKeyEvent', { type: 'keyDown', key, modifiers, windowsVirtualKeyCode: codes[key] || 0, ...(text ? { text, unmodifiedText: text } : {}) });
@@ -229,6 +232,42 @@ test('the time grid with the keyboard, the mouse and the screen reader', { timeo
     const now = await active(b);
     assert.equal(now.id, 'timegrid-week-event-b5');
     assert.doesNotMatch(now.cls, /--grabbed/);
+  });
+
+  await t.test('the actions menu of an event (TimeGrid.menu): opened, closed and picked, the focus back on the event', async () => {
+    const inMenu = () => b.evaluate('(() => { const e = document.activeElement; return { menu: !!e.closest(".klar-context"), role: e.getAttribute("role") }; })()');
+    await focus(b, '#timegrid-week-event-b1');
+    assert.equal(await b.evaluate('document.getElementById("timegrid-week-event-b1").getAttribute("aria-keyshortcuts")'), 'Shift+F10');
+    await press(b, 'F10', shift);
+    await settle(b);
+    assert.equal(await count(b, '#timegrid-week .klar-context'), 1, 'Shift+F10 opens one menu');
+    const where = await inMenu();
+    assert.ok(where.menu && ['menu', 'menuitem'].includes(where.role), 'the focus is in the menu: ' + JSON.stringify(where));
+    assert.match(await b.evaluate('document.querySelector("#timegrid-week .klar-context").textContent'), /Actions for Delivery, Nordic Supply/, 'the menu is named after the event');
+    assert.match(await b.evaluate('document.getElementById("timegrid-week-event-b1").className'), /--menu-open/, 'the event is marked');
+    await press(b, 'Escape');
+    await settle(b);
+    assert.equal(await count(b, '#timegrid-week .klar-context'), 0, 'Escape closes it');
+    assert.equal((await active(b)).id, 'timegrid-week-event-b1', 'and the focus is back on the event');
+
+    await press(b, 'ContextMenu');
+    await settle(b);
+    assert.equal(await count(b, '#timegrid-week .klar-context'), 1, 'the context menu key opens it');
+    await press(b, 'Enter');
+    await settle(b);
+    assert.equal(await read(b), 'menu: Duplicate b1', 'Enter picks the first item');
+    assert.equal(await count(b, '#timegrid-week .klar-context'), 0, 'and closes the menu');
+    assert.equal((await active(b)).id, 'timegrid-week-event-b1', 'the focus is back on the event after a pick');
+
+    const at = await center(b, '#timegrid-week-event-b1');
+    await b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y, button: 'none', buttons: 0 });
+    await b.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'right', buttons: 2, clickCount: 1 });
+    await b.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'right', buttons: 0, clickCount: 1 });
+    await settle(b);
+    assert.equal(await count(b, '#timegrid-week .klar-context'), 1, 'a right click opens it');
+    await press(b, 'Escape');
+    await settle(b);
+    assert.equal((await active(b)).id, 'timegrid-week-event-b1', 'Escape gives the focus back to the event');
   });
 
   await t.test('a mouse click on an empty slot makes an event of one slot', async () => {
@@ -629,6 +668,41 @@ test('the time grid with the keyboard, the mouse and the screen reader', { timeo
     assert.match(await b.evaluate('document.activeElement.getAttribute("aria-label")'), / November, /, 'the focus is on the same day of November');
     await press(b, 'PageUp');
     assert.equal(await b.evaluate('document.activeElement.getAttribute("aria-label")'), next, 'PageUp comes back');
+  });
+
+  await t.test('a month: an all-day event moved with the keyboard, the focus kept across weeks', async () => {
+    const monthRead = () => b.evaluate('document.getElementById("timegrid-month-read").textContent');
+    const supplier = '#timegrid-month-event-m9';
+    // Space on an event at a time presses the button: it opens
+    await focus(b, '#timegrid-month-event-m2');
+    await press(b, ' ');
+    assert.equal(await monthRead(), 'onOpen m2', 'Space opens an event at a time');
+
+    await focus(b, supplier);
+    await press(b, ' ');
+    assert.match((await active(b)).cls, /--grabbed/, 'Space picks up an all-day event');
+    await press(b, 'ArrowDown');
+    await settle(b);
+    let now = await active(b);
+    assert.equal(now.id, 'timegrid-month-event-m9', 'moved to the next week, it keeps the focus');
+    assert.match(now.cls, /--grabbed/, 'and is still held');
+    assert.match(await b.evaluate(`document.querySelector("${supplier}").getAttribute("aria-label")`), /Wednesday 21 October/);
+    await press(b, 'Escape');
+    await settle(b);
+    now = await active(b);
+    assert.equal(now.id, 'timegrid-month-event-m9', 'Escape puts it back in its own week with the focus');
+    assert.doesNotMatch(now.cls, /--grabbed/);
+    assert.equal(await monthRead(), 'onOpen m2', 'and changes nothing');
+
+    await press(b, ' ');
+    await press(b, 'ArrowRight');
+    await press(b, 'ArrowRight', shift);
+    await press(b, 'Enter');
+    await settle(b);
+    assert.equal(await monthRead(), 'change: m9 moved to 2026-10-15 to 2026-10-16, all day', 'Enter drops it: a Change of whole days');
+    now = await active(b);
+    assert.equal(now.id, 'timegrid-month-event-m9', 'the dropped event keeps the focus');
+    assert.doesNotMatch(now.cls, /--grabbed/);
   });
 
   await t.test('the states of a month', async () => {

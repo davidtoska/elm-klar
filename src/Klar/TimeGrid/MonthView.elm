@@ -23,7 +23,12 @@ it and the focus goes back where it came from; Tab closes it and goes on; a pick
 the event (`onOpen`).
 
 Both layers use the same row heights from tokens, so a lane of a week lines up with
-the day cells under it. Nothing is created, moved or resized in a month.
+the day cells under it. Nothing is created or moved with the pointer in a month; an
+all-day event is moved and resized with the keyboard (`moveKeys`), with the grab of
+the hours (`Core.Grab`, whole days of wall minutes, `allDay`), so its drop is the
+same `Change`. The held event is drawn over its target dates and laid out first
+(`Month.layoutHolding`); a move to another week makes it a new element, which
+`Core.GrabTo` focuses again.
 
 -}
 
@@ -34,6 +39,7 @@ import Html.Events as Events
 import Html.Keyed as Keyed
 import Json.Decode as Decode
 import Klar.Button as Button
+import Klar.ContextMenu as ContextMenu
 import Klar.Date as Date exposing (Date)
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
@@ -43,6 +49,7 @@ import Klar.Overlay.Focus as Focus
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.TimeGrid.Core as Core exposing (Config, Event(..), Model, MonthMsg(..), Msg(..), Placement(..), State(..))
+import Klar.TimeGrid.Ink as Ink
 import Klar.TimeGrid.Month as Month
 import Klar.TimeGrid.Span as Span
 import Klar.TimeGrid.View as View exposing (Prepared, Texts)
@@ -102,7 +109,7 @@ view toMsg config (State model) =
                 |> Remote.map (List.filter (\(Event e) -> not e.extra.background))
                 |> Freshness.settle
 
-        prepared =
+        loaded =
             case settled of
                 Remote.Loaded list ->
                     View.prepare config list
@@ -110,14 +117,40 @@ view toMsg config (State model) =
                 _ ->
                     []
 
+        -- a held all-day event is drawn over the days it would land on; one carried
+        -- into another month is drawn from the grab, as in the hours
+        prepared =
+            (case View.carriedCopy zone model of
+                Just copy ->
+                    List.filter (\p -> p.key /= copy.key) loaded ++ [ copy ]
+
+                Nothing ->
+                    loaded
+            )
+                |> List.map
+                    (\p ->
+                        case model.grab of
+                            Just g ->
+                                if g.key == p.key then
+                                    { p | when = Core.grabTarget zone g }
+
+                                else
+                                    p
+
+                            Nothing ->
+                                p
+                    )
+
         ( events, unique ) =
             View.uniqueEvents prepared
 
         items =
             List.map (itemOf zone) unique
 
+        -- the held event is laid out first, so it is never behind "+n more" and keeps
+        -- the focus
         layout =
-            Month.layout lanes range items
+            Month.layoutHolding (Maybe.map .key model.grab) lanes range items
 
         order =
             (List.filter .head layout.pieces
@@ -174,7 +207,19 @@ view toMsg config (State model) =
             )
         ]
         (Core.liveText locale settings model (remoteText frame settled))
-        (Html.p [ Attr.id (Core.helpId model.id), Internal.cls [ "klar-time-grid__help" ] ] [ Html.text frame.t.monthHelp ]
+        (Html.p [ Attr.id (Core.helpId model.id), Internal.cls [ "klar-time-grid__help" ] ]
+            [ Html.text
+                (frame.t.monthHelp
+                    -- said only when an event of the month can be moved
+                    ++ (if List.any (movable config) unique then
+                            " " ++ frame.t.monthHelpMove
+
+                        else
+                            ""
+                       )
+                    ++ View.menuHelp config frame.t
+                )
+            ]
             :: (if List.length prepared /= Dict.size events then
                     [ Html.p [ Internal.cls [ "klar-time-grid__warning" ] ] [ Html.text frame.t.duplicates ] ]
 
@@ -193,6 +238,7 @@ view toMsg config (State model) =
                             ]
                         ]
                     ]
+               , View.viewMenu toMsg config model frame.t events
                ]
         )
 
@@ -382,32 +428,42 @@ viewPiece frame piece =
 
                     position =
                         Internal.styleVars
-                            [ ( "grid-column", String.fromInt (piece.first + 1) ++ " / span " ++ String.fromInt (piece.last - piece.first + 1) )
-                            , ( "grid-row", String.fromInt (piece.lane + 1) )
-                            ]
+                            ([ ( "grid-column", String.fromInt (piece.first + 1) ++ " / span " ++ String.fromInt (piece.last - piece.first + 1) )
+                             , ( "grid-row", String.fromInt (piece.lane + 1) )
+                             ]
+                                ++ Ink.eventVars p.extra.color
+                            )
 
                     open =
                         Internal.attrMaybe Events.onClick (View.openMsg frame.config p)
                 in
                 if piece.head then
+                    let
+                        menu =
+                            View.menuOpeners frame.toMsg frame.config model p
+                    in
                     Html.button
-                        [ Attr.type_ "button"
-                        , Attr.id (Core.eventDomId model.id p.key)
-                        , Internal.cls classes
-                        , position
-                        , Attr.tabindex
+                        ([ Attr.type_ "button"
+                         , Attr.id (Core.eventDomId model.id p.key)
+                         , Internal.cls classes
+                         , position
+                         , Attr.tabindex
                             (if frame.eventStop == Just p.key then
                                 0
 
                              else
                                 -1
                             )
-                        , Attr.attribute "aria-label" (eventLabel frame p)
-                        , Attr.attribute "aria-describedby" (Core.helpId model.id)
-                        , Events.onFocus (frame.toMsg (GrabMsg (Core.EventFocus p.key)))
-                        , open
-                        , View.onVisualKeys (eventKeys frame p.key)
-                        ]
+                         , Attr.attribute "aria-label" (eventLabel frame p)
+                         , Attr.attribute "aria-describedby" (Core.helpId model.id)
+                         , Events.onFocus (frame.toMsg (GrabMsg (Core.EventFocus p.key)))
+                         , -- Tab, or a click elsewhere, puts a held event back
+                           Internal.attrIf (Maybe.map .key model.grab == Just p.key) (Events.onBlur (frame.toMsg (GrabMsg Core.GrabLeave)))
+                         , open
+                         , View.onVisualKeys (moveKeys frame p ++ menu.keys)
+                         ]
+                            ++ menu.attrs
+                        )
                         (chipContent frame p bar)
 
                 else
@@ -426,6 +482,104 @@ viewPiece frame piece =
 isBar : Frame id msg -> Prepared id -> Bool
 isBar frame p =
     (itemOf frame.zone p).bar
+
+
+{-| Can the keyboard move this event in a month: all day, not `locked`, the grid not
+`readOnly`, an id of the application (not a grab's carried copy)?
+-}
+movable : Config id msg -> Prepared id -> Bool
+movable config p =
+    case p.when of
+        AllDayOn _ ->
+            not p.extra.locked && not config.readOnly && p.id /= Nothing
+
+        TimedAt _ ->
+            False
+
+
+{-| The keys of a focused event. An all-day event that may be moved (not `locked`,
+the grid not `readOnly`, an id of the application) is picked up with Space; while
+it is held, Left and Right move it by a day, Up and Down by a week, Shift+Left and
+Shift+Right move its last day (never before its first), Enter or Space drops it (a
+`Change` with its new dates and its own resource, as a move in the hours gives),
+Escape puts it back. A move out of the shown weeks shows the month it lands in
+(`GrabCarry`), as a keyboard move past the edge of the hours does. Any other event
+has the keys of `eventKeys`, and Space presses the button (opens it).
+-}
+moveKeys : Frame id msg -> Prepared id -> List ( String, msg )
+moveKeys frame p =
+    let
+        model =
+            frame.model
+    in
+    case ( model.grab, p.when ) of
+        ( Just g, _ ) ->
+            if g.key == p.key then
+                let
+                    to target =
+                        let
+                            day =
+                                Wall.dayOf target.start
+                        in
+                        if Date.compare day frame.range.from == LT || Date.compare day frame.range.to == GT then
+                            frame.toMsg (GrabMsg (Core.GrabCarry { shown = day, place = target, extra = p.extra }))
+
+                        else
+                            frame.toMsg (GrabMsg (Core.GrabTo target))
+
+                    move days =
+                        to (Month.moveBy days g.to)
+
+                    resize days =
+                        case Month.resizeBy days g.to of
+                            Just target ->
+                                frame.toMsg (GrabMsg (Core.GrabTo target))
+
+                            Nothing ->
+                                frame.toMsg NoOp
+
+                    drop =
+                        frame.toMsg (GrabMsg (Core.GrabDrop (Core.grabTarget frame.zone g)))
+                in
+                [ ( "ArrowLeft", move -1 )
+                , ( "ArrowRight", move 1 )
+                , ( "ArrowUp", move -7 )
+                , ( "ArrowDown", move 7 )
+                , ( "Shift+ArrowLeft", resize -1 )
+                , ( "Shift+ArrowRight", resize 1 )
+                , ( "Enter", drop )
+                , ( " ", drop )
+                , ( "Escape", frame.toMsg (GrabMsg Core.GrabCancel) )
+                , ( "Home", frame.toMsg NoOp )
+                , ( "End", frame.toMsg NoOp )
+                ]
+
+            else
+                []
+
+        ( Nothing, AllDayOn d ) ->
+            if movable frame.config p then
+                eventKeys frame p.key
+                    ++ [ ( " "
+                         , frame.toMsg
+                            (GrabMsg
+                                (Core.GrabStart
+                                    { key = p.key
+                                    , title = p.title
+                                    , place = { resource = p.extra.resource, start = Wall.dayStart d.from, end = Wall.dayStart (Date.addDays 1 (Month.lastDay d)) }
+                                    , length = 0
+                                    , allDay = True
+                                    }
+                                )
+                            )
+                         )
+                       ]
+
+            else
+                eventKeys frame p.key
+
+        ( Nothing, _ ) ->
+            eventKeys frame p.key
 
 
 {-| The keys of a focused event or "+n": the arrows go to the one before and after
@@ -483,7 +637,7 @@ chipContent frame p bar =
 
 
 eventClasses : Frame id msg -> Prepared id -> Bool -> Month.Piece -> List String
-eventClasses _ p bar piece =
+eventClasses frame p bar piece =
     [ "klar-time-grid__event"
     , if bar then
         "klar-time-grid__event--bar"
@@ -502,12 +656,15 @@ eventClasses _ p bar piece =
 
         Nothing ->
             ""
+    , View.flag (p.extra.color /= Nothing) "klar-time-grid__event--color"
     , View.flag p.extra.tentative "klar-time-grid__event--tentative"
     , View.flag p.extra.declined "klar-time-grid__event--declined"
     , View.flag p.extra.cancelled "klar-time-grid__event--cancelled"
     , View.flag p.extra.pending "klar-time-grid__event--pending"
     , View.flag piece.continuesBefore "klar-time-grid__event--continues-before"
     , View.flag piece.continuesAfter "klar-time-grid__event--continues-after"
+    , View.flag (ContextMenu.target frame.model.menu == Just p.key) "klar-time-grid__event--menu-open"
+    , View.flag (Maybe.map .key frame.model.grab == Just p.key) "klar-time-grid__event--grabbed"
     ]
 
 
