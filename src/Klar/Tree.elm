@@ -1,6 +1,6 @@
 module Klar.Tree exposing
     ( view, viewRemote
-    , Node, leaf, branch, lazy, unloaded, fromFlat, withIcon, withCount, withBadge, withDescription, withKeywords, disabled
+    , Node, leaf, branch, lazy, unloaded, fromFlat, withIcon, withCount, withBadge, withAmount, withDescription, withKeywords, disabled
     , State, Msg, init, update
     , expandedIds, isExpanded, setExpandedIds, expand, collapse, toggle, expandAll, collapseAll, newlyExpanded
     , selectedIds, selectedId, select, setSelectedIds, checkedIds, setCheckedIds, clearChecked
@@ -214,7 +214,7 @@ English unless the language of `settings` says otherwise. Labels, descriptions, 
 
 # Nodes
 
-@docs Node, leaf, branch, lazy, unloaded, fromFlat, withIcon, withCount, withBadge, withDescription, withKeywords, disabled
+@docs Node, leaf, branch, lazy, unloaded, fromFlat, withIcon, withCount, withBadge, withAmount, withDescription, withKeywords, disabled
 
 
 # State and messages
@@ -495,6 +495,21 @@ withCount n (Node (Core.Node data)) =
 withBadge : Tone -> String -> Node id -> Node id
 withBadge tone text (Node (Core.Node data)) =
     wrap { data | badge = Just ( tone, text ) }
+
+
+{-| An amount at the end of the row, right-aligned in tabular numerals: the balance
+of an account in a chart of accounts, a stock level. Write it yourself (with
+`Klar.Format`, so the number follows the language), the tree draws the text as it
+is. It is the last thing on the row, after the count and the badge, it is part of
+the node's accessible name after the label (separated by a comma), and on a narrow tree the label is cut
+before it. It is not searched; use `withKeywords` for that.
+
+    Tree.leaf Ids.string "1920" "Bank account" |> Tree.withAmount "12 450,00"
+
+-}
+withAmount : String -> Node id -> Node id
+withAmount text (Node (Core.Node data)) =
+    wrap { data | amount = Just text }
 
 
 {-| A short secondary text, shown dimmed after the label and searched too: a code,

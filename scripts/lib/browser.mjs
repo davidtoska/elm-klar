@@ -208,6 +208,52 @@ export async function browser({ waitMs = 12000 } = {}) {
         await key('a', process.platform === 'darwin' ? 4 : 2);
         await send('Input.insertText', { text: value });
       },
+      /**
+       * Gives files to the first element matching `selector` (an `<input type="file">`), as if
+       * the user had chosen them in the picker; the page gets `input` and `change` events.
+       * `files` are absolute paths on the machine that runs the browser.
+       */
+      async setFileInputFiles(selector, files) {
+        await wait(`!!document.querySelector(${JSON.stringify(selector)})`, selector);
+        const { root } = await send('DOM.getDocument', { depth: 0 });
+        const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector });
+        if (!nodeId) throw new Error(`No element matches ${selector}`);
+        await send('DOM.setFileInputFiles', { files: files.map(file => path.resolve(file)), nodeId });
+        await nextFrames();
+      },
+      /**
+       * Goes offline (`offline = true`) or back online: the page's requests then fail like
+       * a lost connection, and `navigator.onLine` and the `offline`/`online` events follow.
+       */
+      async setOffline(offline = true) {
+        await send('Network.enable');
+        await send('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+        await nextFrames();
+      },
+      /**
+       * Emulates a CSS media type (`'print'`, or `''` for the normal screen) so
+       * `@media print` rules apply and can be measured without a print dialog.
+       */
+      async emulateMedia(media = 'print') {
+        await send('Emulation.setEmulatedMedia', { media });
+        await nextFrames();
+      },
+      /**
+       * Pastes `text` into the focused element: a cancelable `paste` event with the text as
+       * `clipboardData` first (so a page that handles paste sees it), and the text is
+       * inserted as typed input only when the page did not cancel the event.
+       */
+      async paste(text) {
+        const handled = await evaluate(`(() => {
+          const data = new DataTransfer();
+          data.setData('text/plain', ${JSON.stringify(text)});
+          const event = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
+          (document.activeElement || document.body).dispatchEvent(event);
+          return event.defaultPrevented;
+        })()`);
+        if (!handled) await send('Input.insertText', { text });
+        await nextFrames();
+      },
       async navigate(url) {
         await send('Page.navigate', { url });
         await send('Page.bringToFront');

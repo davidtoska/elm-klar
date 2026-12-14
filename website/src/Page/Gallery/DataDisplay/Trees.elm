@@ -9,6 +9,7 @@ import Html exposing (Html)
 import Html.Lazy
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
+import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Layout as Layout
@@ -584,7 +585,7 @@ companyNodes locale branches =
     [ Tree.branch Ids.string
         "acme"
         "Acme Trading"
-        (warehouses
+        (warehouses locale
             ++ [ lazyBranch "suppliers" "Suppliers" Icon.globe
                , lazyBranch "catalog" "Product catalog" Icon.layers
                ]
@@ -593,16 +594,16 @@ companyNodes locale branches =
     ]
 
 
-warehouses : List (Tree.Node String)
-warehouses =
+warehouses : Locale -> List (Tree.Node String)
+warehouses locale =
     [ Tree.branch Ids.string
         "rtm"
         "Rotterdam Hub"
         [ Tree.branch Ids.string
             "rtm-a"
             "Hall A, inbound"
-            [ Tree.leaf Ids.string "rtm-a1" "Bay A1, pallets" |> Tree.withCount 28
-            , Tree.leaf Ids.string "rtm-a2" "Bay A2, parcels" |> Tree.withCount 24
+            [ Tree.leaf Ids.string "rtm-a1" "Bay A1, pallets" |> Tree.withCount 28 |> Tree.withAmount (Format.decimal locale 2 12450)
+            , Tree.leaf Ids.string "rtm-a2" "Bay A2, parcels" |> Tree.withCount 24 |> Tree.withAmount (Format.decimal locale 2 980.75)
             , Tree.leaf Ids.string "rtm-a3" "Bay A3, cold chain" |> Tree.withCount 19 |> Tree.withBadge Warning "Nearly full"
             ]
             |> Tree.withIcon Icon.folder
@@ -634,6 +635,7 @@ warehouses =
             "Special handling area for oversized, hazardous and temperature-controlled goods, including quarantine and returns inspection, north wing"
             |> Tree.withCount 14
             |> Tree.withBadge Success "Open"
+            |> Tree.withAmount (Format.decimal locale 2 -1204.5)
         ]
         |> Tree.withIcon Icon.building
     ]

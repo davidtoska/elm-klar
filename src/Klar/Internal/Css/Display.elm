@@ -2340,6 +2340,16 @@ css =
 
 .klar-tree__badge { display: inline-flex; flex: none; }
 
+/* The trailing amount (a balance): last on the row, never cut before the label is
+   (the label shrinks first; it takes the free space, so the amount is at the end). */
+.klar-tree__amount {
+  flex: none;
+  padding-inline-start: var(--klar-space-2);
+  text-align: end;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 .klar-tree__status {
   position: relative;
   display: flex;

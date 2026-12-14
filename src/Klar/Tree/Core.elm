@@ -25,6 +25,7 @@ type alias NodeData id =
     , keywords : List String
     , count : Maybe Int
     , badge : Maybe ( Tone, String )
+    , amount : Maybe String
     , disabled : Bool
     , children : Children id
 
@@ -58,6 +59,7 @@ make ids id label children =
         , keywords = []
         , count = Nothing
         , badge = Nothing
+        , amount = Nothing
         , disabled = False
         , children = children
         , haystack = Search.normalize label

@@ -788,6 +788,16 @@ viewNode env depth parent place flatHeight ((Node n) as node) =
                 (\( tone, text ) -> Html.span [ Internal.cls [ "klar-tree__badge" ] ] [ Badge.view [ Badge.tone tone, Badge.size Small ] text ])
                 n.badge
             ]
+                ++ (case n.amount of
+                        Just text ->
+                            -- A hidden ", " keeps the label and the amount apart in the name.
+                            [ Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text ", " ]
+                            , Html.span [ Internal.cls [ "klar-tree__amount", "klar-tabular" ] ] [ Html.text text ]
+                            ]
+
+                        Nothing ->
+                            []
+                   )
 
         rowEl =
             Html.div
@@ -841,7 +851,7 @@ viewNode env depth parent place flatHeight ((Node n) as node) =
          , Attr.id itemDomId
          , Attr.attribute "role" "treeitem"
 
-         -- The name of a node is its own row (label, count, badge), not the
+         -- The name of a node is its own row (label, count, badge, amount), not the
          -- text of everything below it.
          , Attr.attribute "aria-labelledby" labelDomId
          , Attr.tabindex
