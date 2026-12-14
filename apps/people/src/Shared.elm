@@ -7,6 +7,7 @@ module Shared exposing
     , keyFor
     , lang
     , noWrites
+    , pick
     , retryBody
     , settle
     , settleWrite
@@ -47,6 +48,13 @@ lang ctx =
 t : Context -> Copy.Key -> String
 t ctx =
     Copy.text (lang ctx)
+
+
+{-| A text of the newer screens, written beside its use: Norwegian first, then English.
+-}
+pick : Context -> String -> String -> String
+pick ctx nb en =
+    Locale.pick (lang ctx) { nb = nb, en = en }
 
 
 can : Context -> String -> Bool
