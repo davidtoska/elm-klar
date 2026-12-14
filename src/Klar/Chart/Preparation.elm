@@ -10,8 +10,11 @@ import Klar.Chart.Numbers exposing (compact, dropTrailingZeros, firstJust, forma
 import Klar.Chart.Texts exposing (summaryLine, texts, trendSentence, valueIn)
 import Klar.Chart.TimeAxis as TimeAxis
 import Klar.Chart.Types exposing (Attribute(..), Axis, Config, Data(..), LegendItem, PSeries, Piece, Prepared, Segment(..), Series(..), Slice, State(..), Texts)
+import Klar.Date as Date
 import Klar.Format as Format
+import Klar.Settings as Settings
 import Set exposing (Set)
+import Time
 
 
 prepare : Config msg -> List Series -> Prepared
@@ -24,17 +27,23 @@ prepare config list =
                 |> Maybe.withDefault 0
 
         n =
-            max (max (List.length config.categories) (List.length config.dates)) longest
+            List.foldl max longest [ List.length config.categories, List.length config.dates, List.length config.times ]
 
         catArray =
-            if List.isEmpty config.dates then
+            if not (List.isEmpty config.times) then
+                Array.fromList (List.map (fullTime config) config.times)
+
+            else if List.isEmpty config.dates then
                 Array.fromList config.categories
 
             else
                 Array.fromList (List.map (Format.date config.locale) config.dates)
 
         shortArray =
-            if List.isEmpty config.dates then
+            if not (List.isEmpty config.times) then
+                Array.fromList (shortTimes config)
+
+            else if List.isEmpty config.dates then
                 catArray
 
             else
@@ -59,6 +68,43 @@ prepare config list =
     , short = Array.fromList (List.map (labelAtIn shortArray) (List.range 0 (n - 1)))
     , series = List.indexedMap build list
     }
+
+
+{-| A moment of `times` written whole, for the tooltip, the keyboard, the trend note and
+the data table: the date and the time in the language and the zone of the settings, with
+" UTC" while the zone is not known (`Settings.dateTime`).
+-}
+fullTime : Config msg -> Time.Posix -> String
+fullTime config moment =
+    Settings.dateTime (Settings.withLocale config.locale config.settings) moment
+
+
+{-| The moments of `times` written short, for an axis label by index (a combo chart, a
+line of a single moment): the time (`14:05`) when every moment is on one day of the
+zone, the short date and the time (`15 Dec 14:05`) when they cover several days, so no
+two rows read the same.
+-}
+shortTimes : Config msg -> List String
+shortTimes config =
+    let
+        zone =
+            Settings.zone config.settings
+
+        days =
+            List.map (Date.fromPosix zone >> Date.toEpochDay) config.times
+
+        oneDay =
+            List.minimum days == List.maximum days
+    in
+    List.map
+        (\moment ->
+            if oneDay then
+                Format.time zone moment
+
+            else
+                Format.dateShort config.locale (Date.fromPosix zone moment) ++ " " ++ Format.time zone moment
+        )
+        config.times
 
 
 valueAt : Int -> PSeries -> Maybe Float
@@ -274,16 +320,23 @@ barTip config prepared i =
 
 {-| Where the categories of a chart with `dates` sit on the horizontal axis when the dates are
 not evenly spaced. Evenly spaced dates give no placement: the chart keeps its slots by index.
+A chart with `times` is always placed, in seconds, with slots as wide as its typical step.
 
   - `xs`: for each input index, its x position in percent of the plot width.
   - `places`: for each input index, its place in the sorted dates.
   - `order`: the input indices from the earliest date to the latest.
-  - `width`: the width in percent of one smallest step (the room of a slot).
+  - `width`: the width in percent of one smallest step: the room of a bar, which never
+    overlaps its neighbours.
+  - `spans`: for each input index, the left and right edge in percent of its slot on a line
+    chart (the pointer's and the keyboard's target). For dates it is the slot of `width`
+    around the point; for times it reaches halfway to each neighbour in time (and to the
+    edge of the plot at the ends), so slots never overlap and never leave a hole.
   - `gaps`: pairs of input indices, neighbours in time, with a hole between them.
   - `ticks`: the ticks of the axis: x position, full date, short label, major.
 
-The plot is as long as the span of the dates plus one smallest step, so that a point sits half
-a step from the edge, exactly as a slot does when the dates are evenly spaced.
+The plot is as long as the span of the dates plus one step (the smallest for dates, the
+median for times), so that a point sits half a step from the edge, exactly as a slot does
+when the dates are evenly spaced.
 
 -}
 type alias Placement =
@@ -291,6 +344,7 @@ type alias Placement =
     , places : Array Int
     , order : List Int
     , width : Float
+    , spans : Array ( Float, Float )
     , gaps : List ( Int, Int )
     , ticks : List PlacedTick
     }
@@ -306,7 +360,44 @@ type alias PlacedTick =
 
 placement : Config msg -> Prepared -> Maybe Placement
 placement config prepared =
-    if List.isEmpty config.dates || List.length config.dates /= prepared.n then
+    let
+        wanted =
+            Maybe.withDefault 12 config.maxLabels
+    in
+    if not (List.isEmpty config.times) then
+        -- Moments are always placed (also when evenly spaced), so that the ticks fall on
+        -- the clock (14:00, 14:15 ...) rather than on every few samples. The plot's margin
+        -- is the typical (median) step, so samples a second or two apart do not squeeze
+        -- the plot; bars are as wide as the smallest step, so they never overlap, and the
+        -- slots of a line reach halfway to their neighbours.
+        if List.length config.times /= prepared.n then
+            Nothing
+
+        else
+            let
+                layout =
+                    TimeAxis.layoutOf (List.map TimeAxis.secondsOf config.times)
+
+                steps =
+                    List.map2 (-) (List.drop 1 layout.days) layout.days
+                        |> List.filter (\d -> d > 0)
+
+                typical =
+                    round (TimeAxis.median steps)
+            in
+            if typical <= 0 then
+                Nothing
+
+            else
+                Just
+                    (placeOn layout
+                        { margin = typical, bar = min typical (List.minimum steps |> Maybe.withDefault typical), midpoints = True }
+                        (TimeAxis.timeTicks config.locale (Settings.zone config.settings) wanted config.times
+                            |> List.map (\tick -> { at = tick.second, full = fullTime config tick.posix, label = tick.label, major = tick.major })
+                        )
+                    )
+
+    else if List.isEmpty config.dates || List.length config.dates /= prepared.n then
         Nothing
 
     else
@@ -314,70 +405,116 @@ placement config prepared =
             layout =
                 TimeAxis.layout config.dates
 
-            days =
-                layout.days
-
-            first =
-                List.head days |> Maybe.withDefault 0
-
-            last =
-                List.reverse days |> List.head |> Maybe.withDefault 0
-
             smallest =
-                List.map2 (-) (List.drop 1 days) days
+                List.map2 (-) (List.drop 1 layout.days) layout.days
                     |> List.filter (\d -> d > 0)
                     |> List.minimum
         in
         case ( layout.even, smallest ) of
             ( False, Just step ) ->
-                let
-                    total =
-                        toFloat (last - first + step)
-
-                    xOf day =
-                        (toFloat (day - first) + toFloat step / 2) / total * 100
-
-                    dayArray =
-                        Array.fromList days
-
-                    orderArray =
-                        Array.fromList layout.order
-
-                    xs =
-                        layout.rank
-                            |> List.map (\place -> Array.get place dayArray |> Maybe.withDefault first |> xOf)
-
-                    inputAt place =
-                        Array.get place orderArray |> Maybe.withDefault 0
-
-                    wanted =
-                        Maybe.withDefault 12 config.maxLabels
-                in
                 Just
-                    { xs = Array.fromList xs
-                    , places = Array.fromList layout.rank
-                    , order = layout.order
-                    , width = toFloat step / total * 100
-                    , gaps = List.map (\( a, b ) -> ( inputAt a, inputAt b )) layout.gaps
-                    , ticks =
-                        TimeAxis.ticks config.locale wanted config.dates
-                            |> List.map
-                                (\tick ->
-                                    { x = xOf tick.day
-                                    , full = Format.date config.locale tick.date
-                                    , label = tick.label
-                                    , major = tick.major
-                                    }
-                                )
-                    }
+                    (placeOn layout
+                        { margin = step, bar = step, midpoints = False }
+                        (TimeAxis.ticks config.locale wanted config.dates
+                            |> List.map (\tick -> { at = tick.day, full = Format.date config.locale tick.date, label = tick.label, major = tick.major })
+                        )
+                    )
 
             _ ->
                 Nothing
 
 
+{-| The placement of a layout (epoch days or seconds), with ticks at values on the same
+scale. `margin` is the step added to the span (half of it at each end), `bar` the width
+of a bar, and `midpoints` says whether the slots of a line reach halfway to their
+neighbours (times) or are `bar` wide around their point (dates).
+-}
+placeOn : TimeAxis.Layout -> { margin : Int, bar : Int, midpoints : Bool } -> List { at : Int, full : String, label : String, major : Bool } -> Placement
+placeOn layout steps ticks =
+    let
+        days =
+            layout.days
+
+        first =
+            List.head days |> Maybe.withDefault 0
+
+        last =
+            List.reverse days |> List.head |> Maybe.withDefault 0
+
+        total =
+            toFloat (last - first + steps.margin)
+
+        xOf day =
+            (toFloat (day - first) + toFloat steps.margin / 2) / total * 100
+
+        width =
+            toFloat steps.bar / total * 100
+
+        sortedXs =
+            Array.fromList (List.map xOf days)
+
+        count =
+            Array.length sortedXs
+
+        spanAt place =
+            let
+                x =
+                    Array.get place sortedXs |> Maybe.withDefault 50
+
+                halfway other =
+                    Array.get other sortedXs |> Maybe.map (\o -> (o + x) / 2)
+            in
+            if steps.midpoints then
+                ( if place == 0 then
+                    0
+
+                  else
+                    halfway (place - 1) |> Maybe.withDefault 0
+                , if place == count - 1 then
+                    100
+
+                  else
+                    halfway (place + 1) |> Maybe.withDefault 100
+                )
+
+            else
+                ( x - width / 2, x + width / 2 )
+
+        orderArray =
+            Array.fromList layout.order
+
+        inputAt place =
+            Array.get place orderArray |> Maybe.withDefault 0
+    in
+    { xs = Array.fromList (List.map (\place -> Array.get place sortedXs |> Maybe.withDefault 50) layout.rank)
+    , places = Array.fromList layout.rank
+    , order = layout.order
+    , width = width
+    , spans = Array.fromList (List.map spanAt layout.rank)
+    , gaps = List.map (\( a, b ) -> ( inputAt a, inputAt b )) layout.gaps
+    , ticks =
+        List.map
+            (\tick ->
+                { x = xOf tick.at
+                , full = tick.full
+                , label = tick.label
+                , major = tick.major
+                }
+            )
+            ticks
+    }
+
+
 xAtIndex : Placement -> Int -> Float
 xAtIndex placed i =
     Array.get i placed.xs |> Maybe.withDefault 0
+
+
+{-| The left and right edge (percent) of the line-chart slot of an input index.
+-}
+spanAtIndex : Placement -> Int -> ( Float, Float )
+spanAtIndex placed i =
+    Array.get i placed.spans |> Maybe.withDefault ( 0, 0 )
 
 
 {-| The room each tick label may use: the distance to the nearest neighbouring tick.
@@ -456,15 +593,39 @@ seriesTrends config withEnds prepared =
     List.filterMap (trendOf config withEnds (formatValue config) prepared) (List.take 8 prepared.series)
 
 
+{-| The indexes of the categories in the order they are read: by time for `times` and
+`dates` given in another order (equal moments keep the order given), and as given for
+`categories`.
+-}
+timeOrder : Config msg -> Prepared -> List Int
+timeOrder config prepared =
+    let
+        indexes =
+            List.range 0 (prepared.n - 1)
+    in
+    if not (List.isEmpty config.times) && List.length config.times == prepared.n then
+        List.map2 Tuple.pair (List.map Time.posixToMillis config.times) indexes
+            |> List.sortBy Tuple.first
+            |> List.map Tuple.second
+
+    else if not (List.isEmpty config.dates) && List.length config.dates == prepared.n then
+        List.map2 Tuple.pair (List.map Date.toEpochDay config.dates) indexes
+            |> List.sortBy Tuple.first
+            |> List.map Tuple.second
+
+    else
+        indexes
+
+
 {-| The trend note's sentence for one series: its lowest and its highest value with
-their categories, and with `withEnds` its first and its last value. The first of
-equal values wins. Nothing for a series with no values.
+their categories, and with `withEnds` its first and its last value, in time order (see
+`timeOrder`). The first of equal values wins. Nothing for a series with no values.
 -}
 trendOf : Config msg -> Bool -> (Float -> String) -> Prepared -> PSeries -> Maybe String
 trendOf config withEnds format prepared s =
     let
         known =
-            List.range 0 (prepared.n - 1)
+            timeOrder config prepared
                 |> List.filterMap (\i -> Maybe.map (\v -> ( i, v )) (valueAt i s))
 
         extreme better =

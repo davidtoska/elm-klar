@@ -74,13 +74,13 @@ barRemote =
     remoteWith (withData bar) noData
 
 
-{-| Draws a line or bar chart from a `Data`: its categories (or days) come last, so
+{-| Draws a line or bar chart from a `Data`: its categories (or days, or times) come last, so
 they replace any given in the attributes.
 -}
 withData : (List (Attribute msg) -> List Series -> Html msg) -> List (Attribute msg) -> Data -> Html msg
 withData draw attributes (Data value) =
     draw
-        (attributes ++ [ Attribute (\config -> { config | categories = value.categories, dates = value.dates }) ])
+        (attributes ++ [ Attribute (\config -> { config | categories = value.categories, dates = value.dates, times = value.times }) ])
         value.series
 
 

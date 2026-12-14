@@ -18,6 +18,8 @@ import Klar.Chart.Types exposing (Attribute(..), Axis, Config, Data(..), LegendI
 import Klar.Date exposing (Date)
 import Klar.Internal as Internal
 import Klar.Locale exposing (Locale)
+import Klar.Settings exposing (Settings)
+import Time
 
 
 bar : List (Attribute msg) -> List Series -> Html msg
@@ -167,7 +169,7 @@ barBody config seriesList prepared =
                 )
 
         trends =
-            seriesTrends config (not (List.isEmpty config.dates)) prepared ++ referenceTrend config (formatValue config)
+            seriesTrends config (not (List.isEmpty config.dates && List.isEmpty config.times)) prepared ++ referenceTrend config (formatValue config)
     in
     shell config
         "bar"
@@ -184,15 +186,27 @@ barBody config seriesList prepared =
             xLabels
         , legendIfWanted config "bar" prepared
         , trendNote config keys trends
-        , Lazy.lazy8 barTable
-            seriesList
-            config.categories
-            config.dates
-            config.valueFormat
-            config.unit
-            config.locale
-            config.stacked
-            (Maybe.withDefault "" (firstJust [ config.ariaLabel, config.title ]))
+        , if List.isEmpty config.times then
+            Lazy.lazy8 barTable
+                seriesList
+                config.categories
+                config.dates
+                config.valueFormat
+                config.unit
+                config.locale
+                config.stacked
+                (Maybe.withDefault "" (firstJust [ config.ariaLabel, config.title ]))
+
+          else
+            Lazy.lazy8 barTimeTable
+                seriesList
+                config.times
+                config.settings
+                config.valueFormat
+                config.unit
+                config.locale
+                config.stacked
+                (Maybe.withDefault "" (firstJust [ config.ariaLabel, config.title ]))
         ]
 
 
@@ -218,9 +232,42 @@ barTable seriesList cats dateList format unitText localeValue isStacked name =
 
         prepared =
             prepare config seriesList
+    in
+    barTableOf config prepared
+
+
+{-| The hidden data table of a bar chart with `times`, drawn through `Html.Lazy` like
+`barTable`: the moments and the settings (their zone) take the place of the categories
+and the dates.
+-}
+barTimeTable : List Series -> List Time.Posix -> Settings -> Maybe (Float -> String) -> String -> Locale -> Bool -> String -> Html msg
+barTimeTable seriesList moments settingsValue format unitText localeValue isStacked name =
+    let
+        base =
+            configure []
+
+        config =
+            { base
+                | times = moments
+                , settings = settingsValue
+                , valueFormat = format
+                , unit = unitText
+                , locale = localeValue
+                , stacked = isStacked
+                , ariaLabel = Just name
+            }
+    in
+    barTableOf config (prepare config seriesList)
+
+
+barTableOf : Config msg -> Prepared -> Html msg
+barTableOf config prepared =
+    let
+        isStacked =
+            config.stacked
 
         t =
-            texts localeValue
+            texts config.locale
     in
     dataTable config
         (t.category

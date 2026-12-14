@@ -1,10 +1,10 @@
 module Klar.Chart exposing
     ( line, bar, donut, gauge, meter, sparkline
-    , lineRemote, barRemote, Data, byCategory, byDate, donutRemote, gaugeRemote, meterRemote, sparklineRemote
+    , lineRemote, barRemote, Data, byCategory, byDate, byTime, donutRemote, gaugeRemote, meterRemote, sparklineRemote
     , Series, series, seriesMaybe, withSlot, withTone, dashed
     , Segment, segment, segmentSlot, segmentTone
     , Attribute, title, description, ariaLabel, id, width, height, tone, settings, unit, valueFormat
-    , categories, dates, area, pointsOnHover, stacked, horizontal, valueLabels, legend, hideLegend, yMin, yMax, includeZero, referenceLine, maxLabels
+    , categories, dates, times, area, pointsOnHover, stacked, horizontal, valueLabels, legend, hideLegend, yMin, yMax, includeZero, referenceLine, maxLabels
     , combo, comboRemote, asBars, asLine, secondaryAxis
     , secondaryUnit, secondaryValueFormat, secondaryYMin, secondaryYMax
     , scatter, scatterRemote
@@ -19,9 +19,9 @@ module Klar.Chart exposing
 {-| Line, bar, combo, scatter, heat map, donut, gauge, meter and sparkline charts, drawn without any chart
 or SVG package.
 
-Use when: numbers are shown as a trend, a comparison of categories, parts of a whole or one value against a scale.
+Use when: numbers are shown as a trend (over categories, days with `dates`, or moments such as 5-minute samples with `times`), a comparison of categories, parts of a whole or one value against a scale.
 Do not use when: the progress of a task is shown, use `Klar.Progress`; or the reader must look up exact values row by row, use `Klar.Table`.
-Quick path: `line` or `bar` with `categories` and a list of `series`; data from the backend goes to `lineRemote` (and its sisters) with `onRetry`, its categories and series together in `byCategory` or `byDate`.
+Quick path: `line` or `bar` with `categories` and a list of `series`; for a time axis to scale use `dates` (a value per day) or `times` (moments: a sample every 5 minutes, a count per hour); data from the backend goes to `lineRemote` (and its sisters) with `onRetry`, its categories and series together in `byCategory`, `byDate` or `byTime`.
 
     import Klar.Chart as Chart
     import Klar.Theme exposing (Tone(..))
@@ -53,6 +53,10 @@ Quick path: `line` or `bar` with `categories` and a list of `series`; data from 
         )
 
 Here `months` and `warehouses` are lists of strings with one name per value.
+
+    -- a sample every 5 minutes: model.samples is a List { at : Time.Posix, count : Float }
+    Chart.line [ Chart.times (List.map .at model.samples), Chart.settings model.settings ]
+        [ Chart.series "Requests" (List.map .count model.samples) ]
 
 Use `line` for a trend over categories, usually time, `bar` to compare categories
 (side by side, or `stacked` to show a total), `combo` for bars and lines in one
@@ -140,7 +144,7 @@ Data from the backend goes to the sister of the chart that takes a `Remote`
 `meterRemote`): it draws the skeleton, the failure with "Try again" (`onRetry`),
 the empty state, the data, a refresh (dimmed) and old data ("Old data from 14:05").
 Shape the data with `Remote.map`. A line or bar chart from a `Remote` takes its
-categories in the same value as its series (`byCategory`, `byDate`), so the names
+categories in the same value as its series (`byCategory`, `byDate`, `byTime`), so the names
 under the axis always belong to the values above them. The built-in text ("No data to show", the names
 of the chart kinds and so on) is English unless the `settings` give a language. Numbers on the
 axes and in the tooltips follow the language too, or your own `valueFormat`.
@@ -153,7 +157,7 @@ axes and in the tooltips follow the language too, or your own `valueFormat`.
 
 # Charts from a Remote
 
-@docs lineRemote, barRemote, Data, byCategory, byDate, donutRemote, gaugeRemote, meterRemote, sparklineRemote
+@docs lineRemote, barRemote, Data, byCategory, byDate, byTime, donutRemote, gaugeRemote, meterRemote, sparklineRemote
 
 
 # Series
@@ -173,7 +177,7 @@ axes and in the tooltips follow the language too, or your own `valueFormat`.
 
 # Line and bar charts
 
-@docs categories, dates, area, pointsOnHover, stacked, horizontal, valueLabels, legend, hideLegend, yMin, yMax, includeZero, referenceLine, maxLabels
+@docs categories, dates, times, area, pointsOnHover, stacked, horizontal, valueLabels, legend, hideLegend, yMin, yMax, includeZero, referenceLine, maxLabels
 
 
 # Combo charts
@@ -238,6 +242,7 @@ import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Skeleton as Skeleton
 import Klar.Theme as Theme exposing (Tone(..))
+import Time
 
 
 {-| A named row of values, one per category: the data of a line or bar chart.
@@ -406,6 +411,17 @@ beyond the longest series add empty categories.
 
     Chart.categories [ "Jan", "Feb", "Mar", "Apr" ]
 
+Periods that the server counts by (a month "2026-11", an ISO week "2026-W48", a quarter)
+are categories too: one value per period, evenly spaced, named as the reader says them.
+Use the server's key (or a name made from it) as the category; do not turn a month into
+its first day for `dates`:
+
+    Chart.bar [ Chart.categories (List.map .month model.revenue) ]
+        [ Chart.series "Revenue" (List.map .amount model.revenue) ]
+
+A period with no data is left out of the axis; send it from the server with a zero (or
+`seriesMaybe` with `Nothing`) when the gap must show.
+
 -}
 categories : List String -> Attribute msg
 categories arg1 =
@@ -416,7 +432,7 @@ categories arg1 =
 the order of the values. The axis writes them as short as a label can be (`21 Sep`
 in English, `21. sep.` in Norwegian, see `Format.dateShort`), so that eight of them
 fit under a half page chart, and the tooltip and the text alternative write the
-whole date. `categories` and `dates` replace each other.
+whole date. `categories`, `dates` and `times` replace each other.
 
 A line or vertical bar chart puts dates that are not evenly spaced at their place
 in time, with ticks by day, week, month, quarter or year, and a dashed line over
@@ -425,10 +441,57 @@ value, in the order given.
 
     Chart.line [ Chart.dates (List.map .day model.sales) ]
 
+For moments within a day (samples every 5 minutes, counts per hour) use `times`, not one
+date per value.
+
 -}
 dates : List Date -> Attribute msg
 dates arg1 =
     fromCoreAttribute (Config.dates arg1)
+
+
+{-| The categories of a line or bar chart when they are moments, one per value, in the
+order of the values: a sample every 5 minutes, a count per hour, the last few days by the
+hour. It is the time axis of `dates` for anything finer than a day.
+
+    Chart.line
+        [ Chart.title "Requests per 5 minutes"
+        , Chart.times (List.map .at model.samples)
+        , Chart.settings model.settings
+        ]
+        [ Chart.series "Requests" (List.map .count model.samples) ]
+
+Each value sits at its moment, so the axis is to scale: a missing sample leaves a hole
+of its true width, bridged by a dashed line (a step longer than 1.5 times the typical
+step), and moments in the wrong order are drawn in time order. The ticks fall on the
+clock, at the smallest step of 1, 5, 15 or 30 minutes or 1, 2, 3, 6 or 12 hours that
+keeps them within `maxLabels` (12 by default): `14:00`, `14:15`, `14:30`. A tick at
+midnight is written as its date (`15 Dec`), so a series over several days shows where
+each day starts; a span too long for 12-hour steps gets the ticks of `dates` (days,
+weeks, months ...). Vertical bars are placed the same way, each as wide as the smallest
+step, so bars never overlap; on a line the pointer's target of a moment reaches halfway
+to its neighbours. A horizontal bar chart keeps a row per moment, named by its whole
+date and time. A `combo` chart is not placed in time: it keeps a slot per moment, labelled
+`14:05`, or `15 Dec 14:05` when the moments cover several days.
+
+The tooltip, the keyboard (the arrow keys walk the moments in time order), the trend note
+(its "from ... to ..." in time order too) and the hidden data table write each moment
+whole, to the minute: `2026-12-14 14:05` in English, `14.12.2026 14:05` in Norwegian.
+The table lists every value in the order given. The finest resolution is a minute, and
+each moment should be given once: samples less than a minute apart, or the same moment
+twice, share a name and a place on the axis, so add them up (or average them) to one
+value per minute first.
+The times are on the wall clock of the zone of `settings` (`Settings.withZone`); without
+a zone they are in UTC and the whole times end in "UTC", so a missing zone shows at once.
+`categories`, `dates` and `times` replace each other. A timestamp from the server (RFC
+3339, `2026-12-14T14:05:00Z`) is read with `Klar.Date.posixFromIso`; a value per day is
+a `dates` chart, and a bucket the server names ("2026-11", an ISO week "2026-W48") is a
+category (see `categories`).
+
+-}
+times : List Time.Posix -> Attribute msg
+times arg1 =
+    fromCoreAttribute (Config.times arg1)
 
 
 {-| The height of the plot in pixels, kept between 16 and 1200. The defaults are
@@ -643,7 +706,7 @@ onRetry arg1 =
 
 {-| Makes every category of a line or bar chart, and every slice of a donut, a
 button that sends this message with its position in the lists you gave, counted
-from 0: the category of `categories` (or `dates`), or the segment of the list given
+from 0: the category of `categories` (or `dates`, or `times`), or the segment of the list given
 to `donut`. Use it to drill down: "click the bar of warehouse B to see its late
 orders".
 
@@ -856,9 +919,9 @@ sparkline arg1 arg2 =
 "Try again" (`onRetry`) when it failed, the empty state, the chart, and the
 chart dimmed while it is refreshed or with "Old data from 14:05" when the last
 refresh failed. Shape the data with `Remote.map` into a `Data`: the categories
-(`byCategory`) or days (`byDate`) and the series together, so they come from the
-same response. `categories` and `dates` in the attributes are replaced by those of
-the `Data`.
+(`byCategory`), days (`byDate`) or moments (`byTime`) and the series together, so they
+come from the same response. `categories`, `dates` and `times` in the attributes are
+replaced by those of the `Data`.
 
     Chart.lineRemote
         [ Chart.title "Orders per day"
@@ -899,7 +962,7 @@ its categories and its series in one value, made in the `Remote.map` that shapes
 the response, so the labels can never come from another request than the values.
 -}
 type Data
-    = Data { categories : List String, dates : List Date, series : List Types.Series }
+    = Data { categories : List String, dates : List Date, times : List Time.Posix, series : List Types.Series }
 
 
 {-| Categories named by text, one per value, and the series: what `categories` and
@@ -927,6 +990,21 @@ tooltips write them whole.
 byDate : List Date -> List Series -> Data
 byDate arg1 arg2 =
     fromCoreData (Data.byDate arg1 (List.map unwrapSeries arg2))
+
+
+{-| Categories that are moments, one per value, and the series: what `times` and the
+list of series are to `line` and `bar`, for samples finer than a day. The axis is to
+scale with ticks on the clock, and the tooltips and the table write each moment whole in
+the zone of `settings`.
+
+    Remote.map
+        (\samples -> Chart.byTime (List.map .at samples) [ Chart.series "Requests" (List.map .count samples) ])
+        model.samples
+
+-}
+byTime : List Time.Posix -> List Series -> Data
+byTime arg1 arg2 =
+    fromCoreData (Data.byTime arg1 (List.map unwrapSeries arg2))
 
 
 {-| A donut from a `Remote`, with every state of `lineRemote`.

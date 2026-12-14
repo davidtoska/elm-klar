@@ -1,16 +1,22 @@
 module Klar.Chart.TimeAxis exposing
     ( Layout
     , Tick
+    , TimeTick
     , Unit(..)
+    , clockStep
     , layout
+    , layoutOf
+    , median
+    , secondsOf
     , ticks
+    , timeTicks
     , unitOf
     )
 
-{-| A real time axis for charts that are given `dates`: pure, with no HTML.
+{-| A real time axis for charts that are given `dates` or `times`: pure, with no HTML.
 
 A chart that spaces its points by index hides missing days. This module turns a list of
-dates into what a chart needs to space them by time:
+dates (or of moments, see `timeTicks`) into what a chart needs to space them by time:
 
   - `layout` sorts the dates (the input may be unsorted), says where each one sits between
     the first and the last (0 to 1), whether the dates are evenly spaced (then the caller
@@ -22,11 +28,16 @@ dates into what a chart needs to space them by time:
 
 Positions are fractions: multiply by 100 for a percentage. A single date sits at 0.5.
 
+Moments (`times`) are laid out in whole seconds since the epoch (`secondsOf`, `layoutOf`):
+about 1.8e9, past the 32 bits of `//`, so this module never divides them with `//`, only
+adds, subtracts and divides as floats.
+
 -}
 
 import Klar.Date as Date exposing (Date)
 import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
+import Time
 
 
 {-| The order and the spacing of a list of dates.
@@ -35,7 +46,7 @@ import Klar.Locale as Locale exposing (Locale)
     (`order = [ 2, 0, 1 ]` means the third input date comes first). Equal dates keep their
     input order.
   - `rank`: the inverse, for each input index its place in the sorted dates.
-  - `days`: the sorted epoch days.
+  - `days`: the sorted values: epoch days for dates, seconds for moments (`layoutOf`).
   - `positions`: the position (0 to 1) of each sorted date between the first and the last.
   - `even`: every step between neighbours is the same, and not zero (a single date or two
     dates count as even).
@@ -79,10 +90,17 @@ type Unit
 -}
 layout : List Date -> Layout
 layout dates =
+    layoutOf (List.map Date.toEpochDay dates)
+
+
+{-| Sort, position and inspect a list of whole numbers on one scale: the epoch days of
+`layout`, or the seconds of moments (`secondsOf`).
+-}
+layoutOf : List Int -> Layout
+layoutOf values =
     let
         sorted =
-            dates
-                |> List.map Date.toEpochDay
+            values
                 |> List.indexedMap (\i d -> ( d, i ))
                 |> List.sortBy Tuple.first
 
@@ -148,6 +166,8 @@ layout dates =
     }
 
 
+{-| The median of some whole numbers, 0 for none.
+-}
 median : List Int -> Float
 median values =
     let
@@ -380,3 +400,252 @@ makeTick locale unit first last day =
 
         Year ->
             { date = date, day = day, position = position, label = String.fromInt (Date.year date), major = True }
+
+
+
+-- MOMENTS
+
+
+{-| One tick on an axis of moments: the moment (in seconds, see `secondsOf`, and as a
+`Time.Posix`), its label (`14:30`, or the short date at midnight) and whether it deserves
+more weight (midnight; for ticks of whole days or longer, what `ticks` calls major).
+-}
+type alias TimeTick =
+    { second : Int
+    , posix : Time.Posix
+    , label : String
+    , major : Bool
+    }
+
+
+{-| The whole seconds since the epoch of a moment, rounded down.
+-}
+secondsOf : Time.Posix -> Int
+secondsOf posix =
+    floor (toFloat (Time.posixToMillis posix) / 1000)
+
+
+{-| The steps of clock ticks, in minutes: 1, 5, 15, 30 minutes and 1, 2, 3, 6, 12 hours.
+Each divides a day, so a step aligned to the epoch of the wall clock is aligned to midnight.
+-}
+clockSteps : List Int
+clockSteps =
+    [ 1, 5, 15, 30, 60, 120, 180, 360, 720 ]
+
+
+{-| Ticks for the span of some moments, at most `wanted` (at least 1 is assumed), on the
+wall clock of `zone`. The step is the smallest of 1, 5, 15 and 30 minutes and 1, 2, 3, 6
+and 12 hours that fits in `wanted` ticks, aligned to the clock (a 15-minute step ticks at :00,
+:15, :30 and :45, a 3-hour step at 00:00, 03:00 ...). When none fits, the ticks are those
+of `ticks` for the days the moments cover (day, week, month, quarter, year), at local
+midnight. A clock tick at midnight is labelled with its date (`15 Dec`) and is major; the
+others are labelled with their time (`14:30`). Ticks lie inside the span. One moment (or
+all equal) gives one tick.
+-}
+timeTicks : Locale -> Time.Zone -> Int -> List Time.Posix -> List TimeTick
+timeTicks locale zone wanted moments =
+    case List.map secondsOf moments of
+        [] ->
+            []
+
+        seconds ->
+            let
+                first =
+                    List.minimum seconds |> Maybe.withDefault 0
+
+                last =
+                    List.maximum seconds |> Maybe.withDefault 0
+
+                limit =
+                    max 1 wanted
+            in
+            if last <= first then
+                [ clockTick locale zone first ]
+
+            else
+                case pickClock limit zone first last of
+                    Just ( _, found ) ->
+                        List.map (clockTick locale zone) found
+
+                    Nothing ->
+                        case dayTicks locale zone limit first last of
+                            [] ->
+                                [ clockTick locale zone first ]
+
+                            found ->
+                                found
+
+
+{-| The clock step in minutes that `timeTicks` would use for these moments, or `Nothing`
+when its ticks are whole days or longer (or there is one moment).
+-}
+clockStep : Time.Zone -> Int -> List Time.Posix -> Maybe Int
+clockStep zone wanted moments =
+    let
+        seconds =
+            List.map secondsOf moments
+
+        first =
+            List.minimum seconds |> Maybe.withDefault 0
+
+        last =
+            List.maximum seconds |> Maybe.withDefault 0
+    in
+    if last <= first then
+        Nothing
+
+    else
+        pickClock (max 1 wanted) zone first last |> Maybe.map Tuple.first
+
+
+pickClock : Int -> Time.Zone -> Int -> Int -> Maybe ( Int, List Int )
+pickClock limit zone first last =
+    clockSteps
+        |> List.filterMap
+            (\step ->
+                let
+                    found =
+                        clockTicks limit zone step first last
+                in
+                if not (List.isEmpty found) && List.length found <= limit then
+                    Just ( step, found )
+
+                else
+                    Nothing
+            )
+        |> List.head
+
+
+{-| The moments (in seconds) between `first` and `last` where the wall clock of `zone`
+shows a multiple of `step` minutes. A span with far more steps than `limit` gives none,
+so a 1-minute step is never counted out over a week. Each wall time is turned back into
+a moment with the offset at that moment, so ticks stay on the clock when the clock jumps
+forward (the hour that does not exist has no ticks). When the clock falls back, a wall
+time in the repeated hour maps to its first occurrence only: the ticks of the second pass
+through that hour are missing (a hole of up to two ticks at hourly steps). Every tick that
+is drawn is at its true moment and labelled with its true wall time. `Time.here` has no
+rules of summer time, so this only matters for a zone built with `Time.customZone` eras.
+-}
+clockTicks : Int -> Time.Zone -> Int -> Int -> Int -> List Int
+clockTicks limit zone step first last =
+    let
+        stepSeconds =
+            step * 60
+
+        steps =
+            toFloat (last - first) / toFloat stepSeconds
+    in
+    if steps > toFloat limit + 1 then
+        []
+
+    else
+        let
+            offset =
+                offsetAt zone first
+
+            localFirst =
+                first + offset
+
+            rest =
+                modBy stepSeconds localFirst
+
+            start =
+                if rest == 0 then
+                    localFirst
+
+                else
+                    localFirst - rest + stepSeconds
+
+            -- one hour more, for a clock that falls back inside the span
+            count =
+                floor steps + 2 + ceiling (3600 / toFloat stepSeconds)
+        in
+        List.range 0 count
+            |> List.map
+                (\i ->
+                    let
+                        wall =
+                            start + i * stepSeconds
+                    in
+                    wall - offsetAt zone (wall - offset)
+                )
+            |> List.filter (\s -> s >= first && s <= last)
+            |> unique
+
+
+unique : List Int -> List Int
+unique values =
+    List.foldr
+        (\v kept ->
+            case kept of
+                k :: _ ->
+                    if k == v then
+                        kept
+
+                    else
+                        v :: kept
+
+                [] ->
+                    [ v ]
+        )
+        []
+        (List.sort values)
+
+
+{-| How many seconds the wall clock of `zone` is ahead of UTC at a moment.
+-}
+offsetAt : Time.Zone -> Int -> Int
+offsetAt zone second =
+    let
+        posix =
+            Time.millisToPosix (second * 1000)
+
+        wall =
+            Date.toEpochDay (Date.fromPosix zone posix)
+                * 86400
+                + Time.toHour zone posix
+                * 3600
+                + Time.toMinute zone posix
+                * 60
+                + Time.toSecond zone posix
+    in
+    wall - second
+
+
+clockTick : Locale -> Time.Zone -> Int -> TimeTick
+clockTick locale zone second =
+    let
+        posix =
+            Time.millisToPosix (second * 1000)
+
+        midnight =
+            Time.toHour zone posix == 0 && Time.toMinute zone posix == 0
+    in
+    { second = second
+    , posix = posix
+    , label =
+        if midnight then
+            Format.dateShort locale (Date.fromPosix zone posix)
+
+        else
+            Format.time zone posix
+    , major = midnight
+    }
+
+
+dayTicks : Locale -> Time.Zone -> Int -> Int -> Int -> List TimeTick
+dayTicks locale zone limit first last =
+    let
+        dateOf second =
+            Date.fromPosix zone (Time.millisToPosix (second * 1000))
+    in
+    ticks locale limit [ dateOf first, dateOf last ]
+        |> List.map
+            (\tick ->
+                let
+                    posix =
+                        Date.toPosix zone tick.date
+                in
+                { second = secondsOf posix, posix = posix, label = tick.label, major = tick.major }
+            )
+        |> List.filter (\tick -> tick.second >= first && tick.second <= last)

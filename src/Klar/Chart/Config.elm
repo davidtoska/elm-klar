@@ -10,6 +10,7 @@ import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme exposing (Tone(..))
+import Time
 
 
 configure : List (Attribute msg) -> Config msg
@@ -20,6 +21,7 @@ configure attributes =
         , ariaLabel = Nothing
         , categories = []
         , dates = []
+        , times = []
         , height = Nothing
         , width = Nothing
         , area = False
@@ -87,12 +89,17 @@ ariaLabel text =
 
 categories : List String -> Attribute msg
 categories labels =
-    Attribute (\config -> { config | categories = labels, dates = [] })
+    Attribute (\config -> { config | categories = labels, dates = [], times = [] })
 
 
 dates : List Date -> Attribute msg
 dates days =
-    Attribute (\config -> { config | dates = days, categories = [] })
+    Attribute (\config -> { config | dates = days, categories = [], times = [] })
+
+
+times : List Time.Posix -> Attribute msg
+times moments =
+    Attribute (\config -> { config | times = moments, categories = [], dates = [] })
 
 
 height : Int -> Attribute msg

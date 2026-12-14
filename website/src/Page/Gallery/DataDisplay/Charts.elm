@@ -7,6 +7,7 @@ and their loading, failed and empty states.
 import Html exposing (Html)
 import Klar
 import Klar.Chart as Chart
+import Klar.Date as Date
 import Klar.Format as Format
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
@@ -21,6 +22,7 @@ import Showcase.Doc as Doc
 import Showcase.Fixture.Types as Types exposing (OrderStatus(..))
 import Showcase.Options as Options
 import Showcase.Sample as Sample
+import Time
 
 
 
@@ -250,6 +252,30 @@ lineExamples playground locale model =
         )
     , Doc.configuredExample playground
         [ "Chart" ]
+        { title = "Samples every 5 minutes"
+        , description = Just "times puts each value at its moment: the axis is to scale, with ticks on the clock (every 30 minutes here, the step grows with the span: 1, 5, 15, 30 minutes, 1, 2, 3, 6, 12 hours, then days) in the zone of the settings. The samples between 10:40 and 11:05 are missing, so the line has a hole of its true width, bridged by a dashed line. The tooltip, the arrow keys and the hidden table name each sample by its whole date and time. Timestamps from a server are read with Date.posixFromIso."
+        , code = Just """Chart.line
+    [ Chart.title "Requests per 5 minutes"
+    , Chart.times (List.map .at samples)
+    , Chart.settings model.settings
+    ]
+    [ Chart.series "Requests" (List.map .count samples) ]"""
+        }
+        (Chart.line
+            (Options.klarChart playground
+                (List.concat
+                    [ Config.keep playground "Chart" "title" (Chart.title "Requests per 5 minutes")
+                    , Config.keep playground "Chart" "description" (Chart.description "API gateway, 14 December, UTC")
+                    , Config.keep playground "Chart" "times" (Chart.times (List.map .at fiveMinuteSamples))
+                    , Config.keep playground "Chart" "height" (Chart.height 200)
+                    , Config.keep playground "Chart" "settings" (Chart.settings (Settings.withZone Time.utc (Settings.withLocale locale Settings.default)))
+                    ]
+                )
+            )
+            [ Chart.series "Requests" (List.map .count fiveMinuteSamples) ]
+        )
+    , Doc.configuredExample playground
+        [ "Chart" ]
         { title = "10 000 points"
         , description = Just "Above 1 000 categories a line is drawn from 500 buckets: each bucket keeps its lowest and highest point, so the peak at reading 6 201 and the dip at reading 2 501 are still there. There are 500 slots for the pointer and the arrow keys instead of 10 000; each stands for one real reading (the first, the last, or the bucket's peak or dip), and its tooltip and onSelect name that reading. The value axis, the trend note and the data table use every value."
         , code = Just "Chart.line [ Chart.title \"Sensor readings\", Chart.onSelect PickedReading ] [ Chart.series \"Temperature\" readings ]"
@@ -297,6 +323,28 @@ lineExamples playground locale model =
             ]
         )
     ]
+
+
+{-| Four hours of samples every 5 minutes from 08:00 UTC on 14 December 2026, with the
+samples from 10:40 to 11:05 missing (an outage).
+-}
+fiveMinuteSamples : List { at : Time.Posix, count : Float }
+fiveMinuteSamples =
+    let
+        start =
+            Date.fromParts 2026 12 14
+                |> Maybe.map (Date.toPosix Time.utc)
+                |> Maybe.withDefault (Time.millisToPosix 0)
+                |> Time.posixToMillis
+    in
+    List.range 0 48
+        |> List.filter (\i -> i < 32 || i > 37)
+        |> List.map
+            (\i ->
+                { at = Time.millisToPosix (start + (8 * 60 + i * 5) * 60000)
+                , count = toFloat (round (420 + 160 * sin (toFloat i / 8) + 35 * sin (toFloat i * 1.3)))
+                }
+            )
 
 
 
