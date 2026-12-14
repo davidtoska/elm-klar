@@ -145,7 +145,7 @@ func bandInserts() string {
 // backfillSQL is idempotent: it fills locations and gives each employee that has
 // none one open job record and one open pay record from the snapshot columns. The
 // seed runs it too, after it has written the employees.
-const backfillSQL = `
+const backfillLocationsSQL = `
 INSERT INTO locations(name, country, currency)
 	SELECT DISTINCT e.location,
 		CASE e.location WHEN 'Stockholm' THEN 'SE' WHEN 'Copenhagen' THEN 'DK' WHEN 'London' THEN 'GB' ELSE 'NO' END,
@@ -155,6 +155,9 @@ UPDATE employees SET location_id=(SELECT l.id FROM locations l WHERE l.name=empl
 	country=COALESCE((SELECT l.country FROM locations l WHERE l.name=employees.location),'NO'),
 	salary_minor=salary*100
 	WHERE location_id IS NULL;
+`
+
+const backfillRecordsSQL = `
 INSERT INTO employment_records(employee_id,effective_from,effective_to,department_id,title,job_family,level,manager_id,location_id,employment_type,fte_percent,work_days,reason,created_at)
 	SELECT e.id,e.hire_date,NULL,e.department_id,e.title,e.job_family,e.level,e.manager_id,e.location_id,e.employment_type,e.fte_percent,e.work_days,'hire',e.updated_at
 	FROM employees e WHERE NOT EXISTS (SELECT 1 FROM employment_records r WHERE r.employee_id=e.id);
@@ -165,3 +168,5 @@ INSERT INTO emergency_contacts(employee_id,position,name,relation,phone)
 	SELECT e.id,1,e.emergency_name,e.emergency_relation,e.emergency_phone
 	FROM employees e WHERE e.emergency_name<>'' AND NOT EXISTS (SELECT 1 FROM emergency_contacts c WHERE c.employee_id=e.id);
 `
+
+const backfillSQL = backfillLocationsSQL + backfillRecordsSQL

@@ -23,6 +23,7 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Money as Money
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -276,7 +277,11 @@ content ctx model detail =
             [ if detail.seesCompensation then
                 list
                     [ DescriptionList.text (t Copy.salary)
-                        (Maybe.map2 (\amount currency -> Ui.formatAmount lang (amount // 100) ++ " " ++ currency) detail.salaryMinor detail.currency |> Maybe.withDefault "-")
+                        (Maybe.map2 Tuple.pair detail.salaryMinor detail.currency
+                            |> Maybe.andThen (\( minor, code ) -> Money.currency code |> Maybe.andThen (\c -> Money.fromMinor c minor))
+                            |> Maybe.map (Money.toString lang)
+                            |> Maybe.withDefault "-"
+                        )
                     , DescriptionList.text (t Copy.bonus) (detail.bonusPercent |> Maybe.map (\p -> String.fromInt p ++ " %") |> Maybe.withDefault "-")
                     ]
 

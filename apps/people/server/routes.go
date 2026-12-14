@@ -57,8 +57,16 @@ func (s *Server) routeTable() []routeDef {
 		r("/api/employees/{id}", "directory.view", s.getEmployee),
 		r("/api/employees/{id}/history", "directory.view", s.employeeHistory),
 		r("/api/employees/{id}/onboarding", "checklists.work", s.employeeOnboarding),
-		w("POST", "/api/employees", "employee.create", s.createEmployee),
 		w("PUT", "/api/employees/{id}", "profile.editOwn", s.updateEmployee),
+		r("/api/employees/{id}/records", "directory.view", s.employeeRecords),
+		r("/api/employees/{id}/reports", "directory.view", s.employeeReports),
+		r("/api/employees/{id}/change-preview", "directory.view", s.changePreview),
+		r("/api/employees/{id}/trail", "directory.view", s.employeeTrail),
+		r("/api/employees/{id}/access-log", "directory.view", s.employeeAccessLog),
+		w("POST", "/api/employees/{id}/changes", "directory.view", s.createChange),
+		w("DELETE", "/api/employees/{id}/changes/{recordId}", "directory.view", s.cancelScheduled),
+		w("POST", "/api/employees/{id}/termination", "employment.change", s.terminate),
+		w("DELETE", "/api/employees/{id}/termination", "employment.change", s.undoTermination),
 
 		r("/api/departments", "directory.view", s.listDepartments),
 		r("/api/departments/{id}", "directory.view", s.getDepartment),
@@ -113,6 +121,7 @@ func (s *Server) register() {
 func (s *Server) wrap(rt routeDef) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := &req{w: w, r: r, s: s}
+		s.ensureRolled()
 		if rt.perm != publicRoute {
 			q.user = s.authenticate(r)
 			if q.user == nil {
@@ -268,6 +277,7 @@ func newServer(db *sql.DB, public string, now func() time.Time, demo bool) *Serv
 	}
 	// Idempotency rows live for 24 hours (COMMON 1.8).
 	_, _ = db.Exec(`DELETE FROM idempotency WHERE at<?`, now().UTC().Add(-24*time.Hour).Format(time.RFC3339))
+	s.ensureRolled()
 	s.register()
 	return s
 }

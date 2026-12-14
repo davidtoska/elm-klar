@@ -102,3 +102,74 @@ func TestFullSeedSizeAndDeterminism(t *testing.T) {
 		t.Fatalf("unexpected sizes employees=%d history=%d leave_days=%d requests=%d", a[0], a[1], a[2], a[3])
 	}
 }
+
+func TestSmallSeedHasEveryStatusAndEdgeCase(t *testing.T) {
+	s, _ := newTestServer(t, smallSeed.employees)
+	today := s.today()
+	states := map[string]int{}
+	rows, err := s.db.Query(employeeSelect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var e employeeRecord
+		if err := e.scan(rows); err != nil {
+			t.Fatal(err)
+		}
+		states[e.state(today)]++
+	}
+	rows.Close()
+	for _, st := range []string{"active", "starting", "leaving", "terminated", "on_leave"} {
+		if states[st] == 0 {
+			t.Errorf("no employee is %s: %v", st, states)
+		}
+	}
+	checks := map[string]string{
+		"a name of 120 characters":        `SELECT COUNT(*) FROM employees WHERE id=1 AND length(first_name)+1+length(last_name)=120`,
+		"Siân O'Brien-Åsheim":             `SELECT COUNT(*) FROM employees WHERE id=2 AND first_name='Siân' AND last_name='O''Brien-Åsheim'`,
+		"every optional field empty":      `SELECT COUNT(*) FROM employees WHERE id=3 AND phone='' AND address='' AND birth_date='' AND private_phone='' AND gender='' AND national_id='' AND bank_account='' AND (SELECT COUNT(*) FROM emergency_contacts WHERE employee_id=3)=0`,
+		"unpaid observer, salary 0":       `SELECT COUNT(*) FROM employees WHERE id=4 AND salary_minor=0`,
+		"210 history rows, 9 job records": `SELECT COUNT(*) FROM employees WHERE id=5 AND (SELECT COUNT(*) FROM history WHERE employee_id=5)=210 AND (SELECT COUNT(*) FROM employment_records WHERE employee_id=5)=9`,
+		"aged 61":                         `SELECT COUNT(*) FROM employees WHERE id=6 AND birth_date<=date('2026-12-01','-61 years') AND birth_date>date('2026-12-01','-62 years')`,
+		"works Monday to Wednesday":       `SELECT COUNT(*) FROM employees WHERE id=7 AND work_days='123'`,
+		"London employee":                 `SELECT COUNT(*) FROM employees WHERE id=8 AND location='London' AND currency='GBP' AND country='GB'`,
+		"a promotion scheduled":           `SELECT COUNT(*) FROM employment_records WHERE employee_id=10 AND effective_from='2027-01-01' AND reason='promotion'`,
+		"4 % under the band maximum":      `SELECT COUNT(*) FROM employees e JOIN salary_bands b ON b.job_family=e.job_family AND b.level=e.level AND b.currency=e.currency WHERE e.id=11 AND e.level=3 AND e.salary_minor=b.max_minor*96/100`,
+		"a deputy-free hr partner":        `SELECT COUNT(*) FROM departments WHERE hr_partner_id=23 AND name='Platform'`,
+		"settings":                        `SELECT COUNT(*) FROM settings WHERE (key='hr_fallback_id' AND value='23') OR (key='payroll_contact_id' AND value='24')`,
+		"an access-log row":               `SELECT COUNT(*) FROM access_log`,
+		"newhire starts in 9 days":        `SELECT COUNT(*) FROM employees WHERE id=27 AND hire_date=date(?, '+9 days')`,
+		"holidays of three countries":     `SELECT COUNT(DISTINCT country) FROM holidays`,
+		"six or more locations":           `SELECT COUNT(*) FROM locations`,
+	}
+	for name, q := range checks {
+		args := []any{}
+		if name == "newhire starts in 9 days" {
+			args = append(args, today)
+		}
+		n := count(s.db, q, args...)
+		want := 1
+		switch name {
+		case "an access-log row":
+			if n < 1 {
+				t.Errorf("%s: %d", name, n)
+			}
+			continue
+		case "settings":
+			want = 2
+		case "holidays of three countries":
+			want = 3
+		case "six or more locations":
+			if n < 6 {
+				t.Errorf("%s: %d", name, n)
+			}
+			continue
+		}
+		if n != want {
+			t.Errorf("%s: %d, want %d", name, n, want)
+		}
+	}
+	if n := count(s.db, `SELECT COUNT(*) FROM emergency_contacts`); n < 30 || n > 120 {
+		t.Errorf("emergency contacts: %d", n)
+	}
+}

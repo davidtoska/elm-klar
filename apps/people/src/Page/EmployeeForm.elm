@@ -147,8 +147,8 @@ fill d fields state =
         |> Form.markClean
 
 
-{-| The personal fields as typed; the job and pay fields the server still asks for
-travel unchanged from the record that was loaded (`Api.Employee.unchangedJobFields`).
+{-| The personal fields as typed. Job and pay fields are never sent: the server
+refuses them in a save of personal details (they change through records).
 -}
 body : Detail -> Values -> E.Value
 body base v =
@@ -157,19 +157,17 @@ body base v =
             E.string (Maybe.withDefault "" value)
     in
     E.object
-        ([ ( "firstName", E.string v.firstName )
-         , ( "lastName", E.string v.lastName )
-         , ( "email", E.string v.email )
-         , ( "phone", text v.phone )
-         , ( "birthDate", E.string (v.birthDate |> Maybe.map Date.toIso |> Maybe.withDefault "") )
-         , ( "address", text v.address )
-         , ( "emergencyName", text v.emergencyName )
-         , ( "emergencyPhone", text v.emergencyPhone )
-         , ( "emergencyRelation", text v.emergencyRelation )
-         , ( "version", E.int base.version )
-         ]
-            ++ Api.Employee.unchangedJobFields base
-        )
+        [ ( "firstName", E.string v.firstName )
+        , ( "lastName", E.string v.lastName )
+        , ( "email", E.string v.email )
+        , ( "phone", text v.phone )
+        , ( "birthDate", E.string (v.birthDate |> Maybe.map Date.toIso |> Maybe.withDefault "") )
+        , ( "address", text v.address )
+        , ( "emergencyName", text v.emergencyName )
+        , ( "emergencyPhone", text v.emergencyPhone )
+        , ( "emergencyRelation", text v.emergencyRelation )
+        , ( "version", E.int base.version )
+        ]
 
 
 

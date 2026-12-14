@@ -27,7 +27,7 @@ func (s *Server) employeeOnboarding(q *req, db DB) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !accessFor(q.user, e).SeesPersonal {
+	if s.groupsFor(db, q.user, e).Personal == accNone {
 		return nil, forbidden()
 	}
 	rows, err := db.Query(`SELECT id,title,due_date,done,done_at FROM onboarding_tasks WHERE employee_id=? ORDER BY id`, id)

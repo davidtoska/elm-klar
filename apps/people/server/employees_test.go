@@ -63,129 +63,65 @@ func TestEmployeeListPagingSortingFiltering(t *testing.T) {
 	}
 }
 
-func TestEmployeeCreateValidationAndEffects(t *testing.T) {
-	s, r := setup(t)
-	if got := r.employee.write("POST", "/api/employees", validEmployee("x@y.example")); got.status != 403 {
-		t.Fatalf("employee created an employee: %d", got.status)
-	}
-	empty := r.hr.write("POST", "/api/employees", map[string]any{})
-	if empty.status != 422 {
-		t.Fatalf("empty create: %d", empty.status)
-	}
-	for _, f := range []string{"firstName", "lastName", "email", "title", "departmentId", "status", "location", "employmentType", "hireDate", "currency"} {
-		if fieldOf(empty, f) == "" {
-			t.Errorf("no field error for %s", f)
-		}
-	}
-	dup := validEmployee("hr@northwind.example")
-	existing := items(r.hr.get("/api/employees?pageSize=1"))[0]["email"].(string)
-	dup["email"] = strings.ToUpper(existing)
-	if got := r.hr.write("POST", "/api/employees", dup); got.status != 422 || fieldOf(got, "email") == "" {
-		t.Fatalf("duplicate email: %d %v", got.status, got.body)
-	}
-	loop := validEmployee("loop@northwind.example")
-	loop["emergencyPhone"] = ""
-	if got := r.hr.write("POST", "/api/employees", loop); got.status != 422 || fieldOf(got, "emergencyPhone") == "" {
-		t.Fatalf("emergency contact needs a phone: %v", got.body)
-	}
-	good := r.hr.write("POST", "/api/employees", validEmployee("new.hire@northwind.example"))
-	if good.status != 201 {
-		t.Fatalf("create: %d %v", good.status, good.body)
-	}
-	id := int64(good.body["id"].(float64))
-	if count(s.db, `SELECT COUNT(*) FROM onboarding_tasks WHERE employee_id=?`, id) != len(defaultOnboarding) {
-		t.Fatal("no onboarding checklist for the new employee")
-	}
-	if count(s.db, `SELECT COUNT(*) FROM history WHERE employee_id=?`, id) != 1 {
-		t.Fatal("no history entry for the new employee")
-	}
-	if count(s.db, `SELECT COUNT(*) FROM audit_log WHERE entity='employee' AND entity_id=? AND action='create'`, id) != 1 {
-		t.Fatal("no audit row for the new employee")
-	}
-}
-
 func TestEmployeeVisibilityAndSelfService(t *testing.T) {
 	_, r := setup(t)
 	selfID, managerID := myEmployeeID(t, r.employee), myEmployeeID(t, r.manager)
 	own := r.employee.get(fmt.Sprintf("/api/employees/%d", selfID))
-	if own.status != 200 || own.body["salaryMinor"] == nil || own.body["emergencyName"] == nil {
+	if own.status != 200 || own.body["salaryMinor"] == nil || own.body["emergencyName"] == nil || own.body["contacts"] == nil {
 		t.Fatalf("own record misses sections: %v", own.body)
 	}
 	boss := r.employee.get(fmt.Sprintf("/api/employees/%d", managerID))
 	if boss.status != 200 || boss.body["salaryMinor"] != nil || boss.body["address"] != nil || boss.body["birthDate"] != nil {
 		t.Fatalf("a colleague's private sections leaked: %v", boss.body)
 	}
-	if h := r.employee.get(fmt.Sprintf("/api/employees/%d/history", managerID)); h.status != 403 {
+	h := r.employee.get(fmt.Sprintf("/api/employees/%d/history", managerID))
+	if h.status != 200 {
 		t.Fatalf("history of another: %d", h.status)
 	}
-	team := r.manager.get(fmt.Sprintf("/api/employees/%d", selfID))
-	if team.body["address"] == nil || team.body["salaryMinor"] != nil {
-		t.Fatalf("a manager sees personal details but not compensation: %v", team.body)
+	for _, e := range items(h) {
+		if fieldGroup(e["field"].(string)) != "public" {
+			t.Fatalf("a private history field leaked: %v", e)
+		}
 	}
-	if got := r.hr.get(fmt.Sprintf("/api/employees/%d", selfID)); got.body["salaryMinor"] == nil {
-		t.Fatal("HR must see compensation")
+	team := r.manager.get(fmt.Sprintf("/api/employees/%d", selfID))
+	if team.body["privatePhone"] == nil || team.body["address"] != nil || team.body["salaryMinor"] != nil {
+		t.Fatalf("a manager sees the limited personal group but not address or pay: %v", team.body)
+	}
+	if got := r.hr.get(fmt.Sprintf("/api/employees/%d", selfID)); got.body["salaryMinor"] == nil || got.body["address"] == nil {
+		t.Fatal("HR must see compensation and personal data")
 	}
 	if got := r.hr.get("/api/employees/999999"); got.status != 404 {
 		t.Fatalf("missing employee: %d", got.status)
 	}
-
-	// Self-service: phone and emergency contact only.
-	edit := map[string]any{}
-	for k, v := range validEmployee("") {
-		edit[k] = v
-	}
-	copyFrom := func(src reply) map[string]any {
-		in := validEmployee("")
-		for _, k := range []string{"firstName", "lastName", "email", "phone", "title", "status", "location", "employmentType", "hireDate", "birthDate", "address", "currency", "emergencyName", "emergencyPhone", "emergencyRelation"} {
-			if v, ok := src.body[k]; ok {
-				in[k] = v
-			}
-		}
-		for _, k := range []string{"departmentId", "managerId", "bonusPercent", "version"} {
-			if v, ok := src.body[k]; ok {
-				in[k] = v
-			}
-		}
-		return in
-	}
-	in := copyFrom(own)
-	in["phone"] = "+47 999 99 999"
-	in["emergencyName"] = "Ola Nordmann"
-	in["emergencyPhone"] = "+47 888 88 888"
+	// Self-service: phone, address and emergency contacts.
+	in := map[string]any{"phone": "+47 999 99 999", "contacts.1.name": "Ola Nordmann", "contacts.1.phone": "+47 888 88 888", "version": own.body["version"]}
 	saved := r.employee.write("PUT", fmt.Sprintf("/api/employees/%d", selfID), in)
-	if saved.status != 200 || saved.body["phone"] != "+47 999 99 999" || int(saved.body["version"].(float64)) != int(own.body["version"].(float64))+1 {
+	if saved.status != 200 || saved.body["phone"] != "+47 999 99 999" || int(saved.body["version"].(float64)) != int(own.body["version"].(float64))+1 || saved.body["emergencyName"] != "Ola Nordmann" {
 		t.Fatalf("self edit: %d %v", saved.status, saved.body)
 	}
-	hist := r.hr.get(fmt.Sprintf("/api/employees/%d/history?pageSize=3", selfID))
-	if first := items(hist)[0]; first["actor"] == "" || first["new"] == "" {
-		t.Fatalf("history missing the change: %v", hist.body)
+	if first := items(r.hr.get(fmt.Sprintf("/api/employees/%d/history?pageSize=3", selfID)))[0]; first["actor"] == "" || first["new"] == "" {
+		t.Fatalf("history missing the change: %v", first)
 	}
-	// A stale version is a conflict that carries the current record.
-	stale := r.employee.write("PUT", fmt.Sprintf("/api/employees/%d", selfID), in)
-	if stale.status != 409 || stale.body["current"] == nil {
+	if stale := r.employee.write("PUT", fmt.Sprintf("/api/employees/%d", selfID), in); stale.status != 409 || stale.body["current"] == nil {
 		t.Fatalf("stale save: %d %v", stale.status, stale.body)
 	}
-	// Restricted fields are refused per field.
-	fresh := copyFrom(r.employee.get(fmt.Sprintf("/api/employees/%d", selfID)))
-	fresh["title"] = "Chief Everything"
-	denied := r.employee.write("PUT", fmt.Sprintf("/api/employees/%d", selfID), fresh)
-	if denied.status != 422 || fieldOf(denied, "title") == "" {
-		t.Fatalf("restricted fields: %d %v", denied.status, denied.body)
+	cur := r.employee.get(fmt.Sprintf("/api/employees/%d", selfID)).body["version"]
+	// Fields of groups one may not edit are refused with 403, never ignored.
+	for _, bad := range []map[string]any{{"title": "Chief Everything"}, {"salaryMinor": 1}, {"salary": 5}, {"lastName": "Other"}, {"birthDate": "1980-01-01"}} {
+		bad["version"] = cur
+		if got := r.employee.write("PUT", fmt.Sprintf("/api/employees/%d", selfID), bad); got.status != 403 {
+			t.Fatalf("%v: %d, want 403", bad, got.status)
+		}
 	}
-	if other := r.employee.write("PUT", fmt.Sprintf("/api/employees/%d", managerID), in); other.status != 403 {
+	if other := r.employee.write("PUT", fmt.Sprintf("/api/employees/%d", managerID), map[string]any{"phone": "+47 999 99 998", "version": 1}); other.status != 403 {
 		t.Fatalf("editing another employee: %d", other.status)
 	}
-	// HR changes everything.
-	hrIn := copyFrom(r.hr.get(fmt.Sprintf("/api/employees/%d", selfID)))
-	hrIn["title"] = "Principal Engineer"
-	if got := r.hr.write("PUT", fmt.Sprintf("/api/employees/%d", selfID), hrIn); got.status != 200 || got.body["title"] != "Principal Engineer" {
+	hrCur := r.hr.get(fmt.Sprintf("/api/employees/%d", selfID)).body["version"]
+	if got := r.hr.write("PUT", fmt.Sprintf("/api/employees/%d", selfID), map[string]any{"lastName": "Lunde-Berg", "version": hrCur}); got.status != 200 || got.body["lastName"] != "Lunde-Berg" {
 		t.Fatalf("HR edit: %d %v", got.status, got.body)
 	}
-	// A manager loop is rejected.
-	loop := copyFrom(r.hr.get(fmt.Sprintf("/api/employees/%d", managerID)))
-	loop["managerId"] = selfID
-	if got := r.hr.write("PUT", fmt.Sprintf("/api/employees/%d", managerID), loop); got.status != 422 || fieldOf(got, "managerId") == "" {
-		t.Fatalf("reporting loop: %d %v", got.status, got.body)
+	if got := r.hr.write("PUT", fmt.Sprintf("/api/employees/%d", selfID), map[string]any{"email": "not an email", "version": hrCur.(float64) + 1}); got.status != 422 || fieldOf(got, "email") == "" {
+		t.Fatalf("bad email: %d %v", got.status, got.body)
 	}
 }
 
@@ -222,13 +158,7 @@ func TestFormSupportEndpoints(t *testing.T) {
 	}
 	// Version conflict on edit answers 409 with the current record.
 	e := r.hr.get("/api/employees/5")
-	body := map[string]any{}
-	for _, k := range []string{"firstName", "lastName", "email", "phone", "title", "departmentId", "managerId", "status", "location", "employmentType", "hireDate"} {
-		body[k] = e.body[k]
-	}
-	body["birthDate"], body["address"] = e.body["birthDate"], e.body["address"]
-	body["currency"], body["bonusPercent"] = e.body["currency"], e.body["bonusPercent"]
-	body["version"] = 99
+	body := map[string]any{"firstName": e.body["firstName"], "version": 99}
 	if got := r.hr.write("PUT", "/api/employees/5", body); got.status != 409 || got.body["current"] == nil {
 		t.Fatalf("stale version: %d %v", got.status, got.body)
 	}

@@ -273,7 +273,7 @@ func TestPasswordHashing(t *testing.T) {
 
 func TestWritesNeedIdempotencyKey(t *testing.T) {
 	_, r := setup(t)
-	if got := r.hr.send("POST", "/api/employees", validEmployee("a@b.example"), ""); got.status != 400 || got.body["code"] != "idempotencyKeyRequired" {
+	if got := r.hr.send("POST", "/api/departments", validDept("Alpha"), ""); got.status != 400 || got.body["code"] != "idempotencyKeyRequired" {
 		t.Fatalf("POST without key: %d %v", got.status, got.body)
 	}
 	if got := r.hr.send("PUT", "/api/me/preferences", preferences{"en", "dark", "compact"}, ""); got.status != 400 {
@@ -286,50 +286,50 @@ func TestWritesNeedIdempotencyKey(t *testing.T) {
 
 func TestIdempotentReplay(t *testing.T) {
 	s, r := setup(t)
-	before := count(s.db, `SELECT COUNT(*) FROM employees`)
-	body := validEmployee("replay@northwind.example")
-	first := r.hr.send("POST", "/api/employees", body, "same-key")
-	second := r.hr.send("POST", "/api/employees", body, "same-key")
+	before := count(s.db, `SELECT COUNT(*) FROM departments`)
+	body := validDept("Replay")
+	first := r.hr.send("POST", "/api/departments", body, "same-key")
+	second := r.hr.send("POST", "/api/departments", body, "same-key")
 	if first.status != 201 || second.status != 201 {
 		t.Fatalf("statuses %d %d %v", first.status, second.status, second.body)
 	}
 	if first.body["id"] != second.body["id"] || second.header.Get("Idempotent-Replay") != "true" || first.header.Get("Idempotent-Replay") != "" {
 		t.Fatalf("replay did not return the first answer: %v %v", first.body["id"], second.body["id"])
 	}
-	if got := count(s.db, `SELECT COUNT(*) FROM employees`); got != before+1 {
-		t.Fatalf("employees %d, want %d", got, before+1)
+	if got := count(s.db, `SELECT COUNT(*) FROM departments`); got != before+1 {
+		t.Fatalf("departments %d, want %d", got, before+1)
 	}
-	if got := count(s.db, `SELECT COUNT(*) FROM audit_log WHERE action='create' AND entity='employee'`); got != 1 {
+	if got := count(s.db, `SELECT COUNT(*) FROM audit_log WHERE action='create' AND entity='department'`); got != 1 {
 		t.Fatalf("audit rows for the replayed create: %d", got)
 	}
 }
 
 func TestIdempotencyKeyReuse(t *testing.T) {
 	_, r := setup(t)
-	if got := r.hr.send("POST", "/api/employees", validEmployee("one@northwind.example"), "reuse-key"); got.status != 201 {
+	if got := r.hr.send("POST", "/api/departments", validDept("One"), "reuse-key"); got.status != 201 {
 		t.Fatalf("first create: %d", got.status)
 	}
-	if got := r.hr.send("POST", "/api/employees", validEmployee("other@northwind.example"), "reuse-key"); got.status != 422 || got.body["code"] != "idempotencyKeyReused" {
+	if got := r.hr.send("POST", "/api/departments", validDept("Other"), "reuse-key"); got.status != 422 || got.body["code"] != "idempotencyKeyReused" {
 		t.Fatalf("same key, other body: %d %v", got.status, got.body)
 	}
 	if got := r.manager.send("POST", "/api/leave-requests", map[string]any{}, "reuse-key"); got.status == 200 || got.status == 201 {
 		t.Fatalf("same key, other user must not replay: %d", got.status)
 	}
 	long := strings.Repeat("k", 121)
-	if got := r.hr.send("POST", "/api/employees", validEmployee("long@northwind.example"), long); got.status != 400 {
+	if got := r.hr.send("POST", "/api/departments", validDept("Long"), long); got.status != 400 {
 		t.Fatalf("a key of 121 characters: %d", got.status)
 	}
 }
 
 func TestIdempotencyFailedStoresNothing(t *testing.T) {
 	s, r := setup(t)
-	if got := r.hr.send("POST", "/api/employees", validEmployee("not an email"), "retry-key"); got.status != 422 {
+	if got := r.hr.send("POST", "/api/departments", validDept(""), "retry-key"); got.status != 422 {
 		t.Fatalf("invalid create: %d", got.status)
 	}
 	if got := count(s.db, `SELECT COUNT(*) FROM idempotency WHERE key='retry-key'`); got != 0 {
 		t.Fatalf("a failed request stored %d idempotency rows", got)
 	}
-	if got := r.hr.send("POST", "/api/employees", validEmployee("fixed@northwind.example"), "retry-key"); got.status != 201 {
+	if got := r.hr.send("POST", "/api/departments", validDept("Fixed"), "retry-key"); got.status != 201 {
 		t.Fatalf("corrected create: %d %v", got.status, got.body)
 	}
 }
@@ -362,7 +362,7 @@ func TestMessagesInNorwegian(t *testing.T) {
 		{"leave", r.employee.sendWith("GET", "/api/leave-requests?scope=all", nil, "", nb)},
 		{"reviews", r.employee.sendWith("GET", "/api/reviews?scope=all", nil, "", nb)},
 		{"departments", r.hr.sendWith("GET", "/api/departments/99999", nil, "", nb)},
-		{"employee form", r.hr.sendWith("POST", "/api/employees", validEmployee("not an email"), "nb-1", nb)},
+		{"employee form", r.hr.sendWith("POST", "/api/departments", validDept(""), "nb-1", nb)},
 		{"roles", r.hr.sendWith("PUT", "/api/roles/grants", map[string]any{"changes": []any{}}, "nb-2", nb)},
 		{"session", (&client{t: t, base: r.hr.base}).sendWith("GET", "/api/session", nil, "", nb)},
 	}

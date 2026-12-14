@@ -100,4 +100,4 @@ S4a (client structure, first browser cases):
     the `Key` union, and a missing translation still cannot compile.
 28. **The update route still asks for the job and pay fields** (S3b server validates title, department, status and the
     rest), so the personal-only form sends the loaded values back unchanged (`Api.Employee.unchangedJobFields`). S5
-    refuses those fields; the helper goes then.
+    refuses those fields; the helper goes then. Fixed in S5: the helper is removed and the form sends personal fields only.

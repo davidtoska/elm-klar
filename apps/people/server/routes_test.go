@@ -191,10 +191,10 @@ func TestUnknownRoutesAndMethods(t *testing.T) {
 	if got := (&client{t: t, base: r.hr.base}).get("/api/employees"); got.status != 401 {
 		t.Fatalf("anonymous list: %d", got.status)
 	}
-	if got := r.hr.send("POST", "/api/employees", nil, "k-nil-body"); got.status != 400 {
+	if got := r.hr.send("POST", "/api/departments", nil, "k-nil-body"); got.status != 400 {
 		t.Fatalf("empty body: %d", got.status)
 	}
-	raw, _ := http.NewRequest("POST", r.hr.base+"/api/employees", strings.NewReader(`{"firstName":"A","nope":1}`))
+	raw, _ := http.NewRequest("POST", r.hr.base+"/api/departments", strings.NewReader(`{"name":"A","nope":1}`))
 	raw.AddCookie(r.hr.cookie)
 	raw.Header.Set("Content-Type", "application/json")
 	raw.Header.Set(idempotencyHeader, "k-unknown-field")

@@ -33,6 +33,9 @@ type Server struct {
 	grantsMu sync.RWMutex
 	grants   map[string]map[string]bool // role -> permission, from role_permissions
 
+	rollMu   sync.Mutex
+	rolledTo string // the day roll-forward has reached
+
 	mu       sync.Mutex
 	failures map[string][]time.Time // failed sign-ins per address, for the throttle
 }

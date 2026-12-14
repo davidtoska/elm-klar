@@ -167,3 +167,25 @@ seed from an older version is left alone and the start says so: delete
 - `Page.Reviews`: `GET /api/reviews?scope=...`, `GET /api/employee-options?q=&reports=1`,
   `POST /api/reviews`, `POST /api/reviews/{id}/submit`.
 - `Page.Audit`: `GET /api/audit?...`.
+
+## S5: effective-dated records and field access (server, 15 Dec 2026)
+
+- Migration 5: `locations`, `holidays`, `salary_bands` (168), `fx_rates`, `access_log`, `settings`, `emergency_contacts`,
+  `employment_records`, `compensation_records`, new employee columns; the backfill gives every employee one open job
+  record and one open pay record, so an older database meets the invariants. `employees.salary_minor` holds the pay in
+  minor units; the old `salary` column is no longer read.
+- Records: non-cancelled records do not overlap and have no gap, exactly one is open (a scheduled record is the open one).
+  A change on a later day closes the open record the day before; the same day needs reason `correction` and updates in
+  place (history rows per field); an earlier day is 422 `effectiveBeforeLatest`; a second scheduled change is 422
+  `changeAlreadyScheduled`. A change that has started updates the snapshot at once, a later one on the day (roll-forward).
+- Field access: `groupsFor` gives `public`, `personal`, `employment`, `compensation`, `documents` as `none`, `limited`,
+  `view` or `edit`; `GET /employees/{id}` omits the keys of a group the user cannot see and carries `access`. A manager
+  sees `limited` personal data of reports (private phone, emergency contacts) and no pay. National ids are masked.
+- `PUT /employees/{id}` writes personal fields only (`contacts.<n>.<field>` for emergency contacts); job and pay fields
+  and fields of a group the user cannot edit are 403, not ignored.
+- Termination: last day, successor required when there are direct reports (422 `successorRequired`), records after the
+  last day are cancelled, the open job record is closed on the last day and a `termination` record stays open, reports
+  get a `reorganisation` record under the successor from the next day; `DELETE` undoes it while the last day has not passed.
+- `access_log`: one row per viewer, employee, group and day, written by `GET /employees/{id}` (pay shown for another
+  person) and `GET /employees/{id}/records` only.
+- Decision (15 Dec): a termination does not restore records it cancelled when it is undone.

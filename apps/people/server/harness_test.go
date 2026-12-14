@@ -174,11 +174,12 @@ func myEmployeeID(t *testing.T, c *client) int64 {
 	return int64(r.body["user"].(map[string]any)["employeeId"].(float64))
 }
 
-func validEmployee(email string) map[string]any {
-	return map[string]any{
-		"firstName": "Test", "lastName": "Person", "email": email, "phone": "+47 400 00 000", "title": "Engineer", "departmentId": 5,
-		"managerId": 0, "status": "active", "location": "Oslo", "employmentType": "permanent", "hireDate": "2026-12-01", "birthDate": "1990-05-04",
-		"address": "Storgata 1", "salary": 700000, "currency": "NOK", "bonusPercent": 5, "emergencyName": "Kari Person", "emergencyPhone": "+47 900 00 000",
-		"emergencyRelation": "Spouse", "version": 0,
-	}
+func validDept(name string) map[string]any {
+	return map[string]any{"name": name, "costCenter": "CC900"}
+}
+
+// atDate moves the server's clock to 10:00 UTC on a day, without a restart.
+func atDate(s *Server, day string) {
+	t, _ := time.Parse("2006-01-02", day)
+	s.now = func() time.Time { return t.Add(10 * time.Hour) }
 }

@@ -11,7 +11,7 @@ import (
 
 // seedVersion rises when the shape of the demo company changes. A database
 // seeded with another version is left alone and the start says so.
-const seedVersion = "1"
+const seedVersion = "2"
 
 // seedSize is the number of rows a seed makes. smallSeed is for tests and browser
 // files; fullSeed is the demo company.
@@ -19,7 +19,7 @@ type seedSize struct{ employees int }
 
 var (
 	smallSeed = seedSize{employees: 60}
-	fullSeed  = seedSize{employees: 3000}
+	fullSeed  = seedSize{employees: 3650}
 )
 
 // demoAccount is a named person of the seed with a sign-in (plan 2 and 3.4).
@@ -191,8 +191,8 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 
 	streets := []string{"Storgata", "Kirkeveien", "Parkveien", "Havnegata", "Skolegata", "Bryggen", "Fjordveien", "Sjøgata"}
 	relations := []string{"Spouse", "Parent", "Sibling", "Partner", "Friend"}
-	cities := map[string]string{"Oslo": "0150", "Bergen": "5003", "Trondheim": "7011", "Stavanger": "4006", "Stockholm": "111 29", "Copenhagen": "1050", "Remote": "9990"}
-	currencyOf := map[string]string{"Stockholm": "SEK", "Copenhagen": "DKK"}
+	cities := map[string]string{"Oslo": "0150", "Bergen": "5003", "Trondheim": "7011", "Stavanger": "4006", "Stockholm": "111 29", "Copenhagen": "1050", "London": "SW1A", "Remote": "9990"}
+	currencyOf := map[string]string{"Stockholm": "SEK", "Copenhagen": "DKK", "London": "GBP"}
 
 	for di, d := range deptDefs {
 		var lead int64
@@ -268,17 +268,27 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 			if isNamed && named.key == "newhire" {
 				hire = today.AddDate(0, 0, 9) // starts in 9 days, onboarding open
 			}
+			starting := !isNamed && i > 2 && i%12 != 1 && id%90 == 45 // about 40 people start within 8 weeks
+			if starting {
+				hire = today.AddDate(0, 0, 1+int(id)%56)
+			}
 			status := "active"
 			switch roll := r.intn(100); {
 			case roll < 3:
 				status = "on_leave"
-			case roll < 6:
+			case roll < 20:
 				status = "terminated"
 			}
-			if isNamed || i < 3 || i%12 == 1 || id == platformLead || id == platformMember || id == hrMember {
+			if isNamed || starting || i < 3 || i%12 == 1 || id == platformLead || id == platformMember || id == hrMember {
 				status = "active"
 			}
 			location := r.pick(locations)
+			if id == 8 || (isNamed && named.key == "auditor") {
+				location = "London"
+			}
+			if id == 11 {
+				location = "Oslo"
+			}
 			currency := "NOK"
 			if c, ok := currencyOf[location]; ok {
 				currency = c
@@ -546,6 +556,12 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 		}
 	}
 
+	if err := seedOrg(tx, today, n); err != nil {
+		return err
+	}
+	if err := seedRecords(tx, today, n); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`INSERT INTO audit_log(at,user_id,user_name,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?,?)`,
 		seedToday+"T07:00:00Z", 0, "System", "seed", "company", 0, fmt.Sprintf("Seeded %d employees", len(people))); err != nil {
 		return err
