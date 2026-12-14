@@ -105,6 +105,10 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if path.Ext(name) == ".html" {
+		// The page itself is never kept by the back/forward cache: after sign-out, Back must not show data.
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	if t := mime.TypeByExtension(path.Ext(name)); t != "" {
 		w.Header().Set("Content-Type", t)
 	}

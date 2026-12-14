@@ -1,0 +1,45 @@
+module Navigation exposing (entries)
+
+{-| The side navigation: only screens that are built, and only those the role may open. A
+guardian gets the portal navigation (Home, Settings).
+-}
+
+import Copy.Shell as Shell
+import Klar.Icon as Icon
+import Klar.Settings as Settings exposing (Settings)
+import Klar.SideNav as SideNav
+import Route exposing (Route)
+
+
+entries : Settings -> List String -> List (SideNav.Entry Route msg)
+entries settings permissions =
+    let
+        locale =
+            Settings.locale settings
+
+        item route icon =
+            SideNav.item Route.ids { key = route, label = Route.title locale route, href = Route.href route }
+                |> SideNav.withIcon icon
+
+        staff =
+            List.member "student.read" permissions
+
+        portal =
+            List.member "portal.read" permissions
+    in
+    [ SideNav.section (Shell.navigation locale)
+        ((if portal then
+            [ item Route.Portal Icon.home ]
+
+          else
+            [ item Route.Start Icon.home ]
+         )
+            ++ (if staff then
+                    [ item Route.Students Icon.users ]
+
+                else
+                    []
+               )
+            ++ [ item Route.Settings Icon.settings ]
+        )
+    ]

@@ -1,0 +1,198 @@
+module Api exposing
+    ( Failure
+    , fieldMessage
+    , get
+    , listUrlWith
+    , request
+    , toProblem
+    )
+
+{-| The HTTP boundary: one place that sends requests, with an Idempotency-Key on every
+change, and maps every transport failure to a `Failure` once. The types and decoders of each
+area live in `Api.<Area>`.
+-}
+
+import Dict exposing (Dict)
+import Http
+import Json.Decode as Decode exposing (Decoder)
+import Json.Encode as Encode
+import Klar.Remote as Remote
+import Klar.ServerList as ServerList
+import Klar.Table as Table
+import Url.Builder
+
+
+{-| What went wrong: the server's own error body when there is one. Status 0 is a lost
+connection and -1 a timeout.
+-}
+type alias Failure =
+    { status : Int
+    , code : String
+    , message : String
+    , fields : Dict String String
+    }
+
+
+fieldMessage : String -> Failure -> Maybe String
+fieldMessage name failure =
+    Dict.get name failure.fields
+
+
+
+-- LISTS
+
+
+{-| The address of one page of a server list: the list's own request and the page's own
+filters (name and value; an empty value is left out). Column ids are the server's sort keys.
+-}
+listUrlWith : String -> List ( String, String ) -> ServerList.Request -> String
+listUrlWith path filters r =
+    let
+        sort =
+            case r.query.sort of
+                ( column, direction ) :: _ ->
+                    [ Url.Builder.string "sort" (Table.columnName column)
+                    , Url.Builder.string "dir"
+                        (if direction == Table.Descending then
+                            "desc"
+
+                         else
+                            "asc"
+                        )
+                    ]
+
+                [] ->
+                    []
+
+        search =
+            if String.isEmpty (String.trim r.query.search) then
+                []
+
+            else
+                [ Url.Builder.string "q" (String.trim r.query.search) ]
+    in
+    Url.Builder.absolute [ "api", path ]
+        ([ Url.Builder.int "page" r.query.page, Url.Builder.int "pageSize" r.query.pageSize ]
+            ++ sort
+            ++ search
+            ++ (filters |> List.filter (\( _, value ) -> value /= "") |> List.map (\( name, value ) -> Url.Builder.string name value))
+        )
+
+
+
+-- TRANSPORT
+
+
+get : String -> String -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+get language path decoder toMsg =
+    request { language = language, method = "GET", path = path, key = "", body = Nothing, decoder = decoder, toMsg = toMsg }
+
+
+{-| One request. A change (anything but GET) carries the Idempotency-Key the caller made.
+The locale code in `language` is sent as `Accept-Language`, so the server answers in it.
+-}
+request :
+    { language : String
+    , method : String
+    , path : String
+    , key : String
+    , body : Maybe Encode.Value
+    , decoder : Decoder a
+    , toMsg : Result Failure a -> msg
+    }
+    -> Cmd msg
+request config =
+    Http.request
+        { method = config.method
+        , headers =
+            Http.header "Accept-Language" config.language
+                :: (if config.method == "GET" then
+                        []
+
+                    else
+                        [ Http.header "Idempotency-Key" config.key ]
+                   )
+        , url = config.path
+        , body = config.body |> Maybe.map Http.jsonBody |> Maybe.withDefault Http.emptyBody
+        , expect = Http.expectStringResponse config.toMsg (resolve config.decoder)
+        , timeout = Just 20000
+        , tracker = Nothing
+        }
+
+
+resolve : Decoder a -> Http.Response String -> Result Failure a
+resolve decoder response =
+    case response of
+        Http.BadUrl_ url ->
+            Err { status = 0, code = "badUrl", message = url, fields = Dict.empty }
+
+        Http.Timeout_ ->
+            Err { status = -1, code = "timeout", message = "", fields = Dict.empty }
+
+        Http.NetworkError_ ->
+            Err { status = 0, code = "network", message = "", fields = Dict.empty }
+
+        Http.BadStatus_ metadata body ->
+            Err (failureFrom metadata.statusCode body)
+
+        Http.GoodStatus_ _ body ->
+            Decode.decodeString decoder body
+                |> Result.mapError (\e -> { status = 200, code = "decode", message = Decode.errorToString e, fields = Dict.empty })
+
+
+failureFrom : Int -> String -> Failure
+failureFrom status body =
+    Decode.decodeString
+        (Decode.map3 (\code message fields -> { status = status, code = code, message = message, fields = fields })
+            (Decode.field "code" Decode.string)
+            (Decode.field "message" Decode.string)
+            (Decode.oneOf [ Decode.field "fields" (Decode.dict Decode.string), Decode.succeed Dict.empty ])
+        )
+        body
+        |> Result.withDefault { status = status, code = "http", message = "", fields = Dict.empty }
+
+
+{-| The Klar problem for a failure, once, at the boundary.
+-}
+toProblem : Failure -> Remote.Problem
+toProblem failure =
+    let
+        kind =
+            if failure.status == 0 then
+                Remote.network
+
+            else if failure.status == -1 then
+                Remote.timeout
+
+            else if failure.status == 401 then
+                Remote.unauthorized
+
+            else if failure.status == 403 then
+                Remote.forbidden
+
+            else if failure.status == 404 then
+                Remote.notFound
+
+            else if failure.status == 409 then
+                Remote.conflict
+
+            else if failure.status == 422 then
+                Remote.validation
+
+            else if failure.status == 429 then
+                Remote.tooManyRequests
+
+            else if failure.status >= 500 then
+                Remote.server
+
+            else
+                Remote.unknown
+
+        problem =
+            Remote.problem kind |> Remote.withCode failure.code
+    in
+    if String.isEmpty failure.message then
+        problem
+
+    else
+        Remote.withDetail failure.message problem

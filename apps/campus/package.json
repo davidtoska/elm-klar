@@ -2,9 +2,12 @@
   "name": "campus",
   "private": true,
   "scripts": {
-    "build": "node scripts/run.mjs --build",
-    "start": "node scripts/run.mjs",
+    "build": "elm make src/Main.elm --optimize --output=public/main.js",
+    "build:server": "node scripts/run.mjs --build",
+    "start": "npm run build && node scripts/run.mjs",
     "test": "node scripts/run.mjs --test",
-    "verify": "npm run build && npm test"
+    "test:elm": "elm-test --offline",
+    "test:browser": "node --test --test-concurrency=1 scripts/browser.test.mjs",
+    "verify": "npm run build && npm run build:server && npm test && npm run test:browser"
   }
 }

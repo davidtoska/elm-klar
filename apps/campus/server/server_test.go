@@ -76,8 +76,11 @@ func TestSecurityHeaders(t *testing.T) {
 			}
 		}
 	}
-	if a.get("/api/health", "").header.Get("Cache-Control") != "no-store" || a.get("/", "").header.Get("Cache-Control") != "no-cache" {
-		t.Error("cache headers")
+	if a.get("/api/health", "").header.Get("Cache-Control") != "no-store" || a.get("/", "").header.Get("Cache-Control") != "no-store" {
+		t.Error("cache headers: the API and the page are no-store")
+	}
+	if a.get("/boot.js", "").header.Get("Cache-Control") != "no-cache" {
+		t.Error("cache headers: scripts are no-cache")
 	}
 	if r := a.get("/some/deep/link", ""); r.status != 200 || !strings.Contains(string(r.body), "<title>Campus") {
 		t.Errorf("deep links serve the page: %d", r.status)

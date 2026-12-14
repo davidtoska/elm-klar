@@ -19,3 +19,23 @@
 - Go 1.22+ query parsing drops a parameter that contains a raw `;`, so
   `sort=id;DROP TABLE users` reaches the handler as no sort at all (200). The injection
   test now sends the semicolon encoded (`%3B`), which does reach the sort check (422).
+
+## S2 (client shell, run B8)
+
+- Back after sign-out showed the old page: Chromium restores the previous document from the
+  back/forward cache with its data, and `Cache-Control: no-cache` on `index.html` does not stop
+  that. The server now sends `no-store` on HTML documents (scripts and styles stay `no-cache`):
+  a small deviation from COMMON 1.16, kept because browser case C2 needs it. Not a Klar issue.
+- A write needs a JSON body and a JSON `Content-Type` (415 otherwise). `Http.emptyBody` on the
+  sign-out `DELETE` therefore failed on the server while the client already showed sign-in, so the
+  session stayed alive; found because C3 started signed in as the wrong person. `Main` now sends
+  `{}`. A helper in `Api.request` that always sends a JSON body for a non-GET would remove the trap
+  for every page (not done: Campus has two writes so far).
+- `ServerList` with the page's own filters kept in the address (ledger's pattern, copied): the
+  filters are `SegmentedControl`s and one `Select` outside the table; `Select.setValue` must be
+  called when the address changes, and the group options arrive after the list. It works, but it is
+  about 150 lines of glue per list (address to filters, filters to address, loop guard). A
+  `ServerList` that owned simple choice filters would remove most of it (KLAR GAP request, no
+  workaround marker needed: nothing is missing, it is only long).
+- No Klar component was missing for S2. `Stat.remote` with its own retry, `StatusPage`, `CardList`
+  and `Popover` did what their docs say.
