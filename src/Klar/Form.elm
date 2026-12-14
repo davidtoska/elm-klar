@@ -446,7 +446,8 @@ submit =
 {-| Settles the matching save. `Ok` carries the success text; a
 `Submission.Rejected` carries server field keys and messages, and
 `Submission.Failed` a transport problem. Field keys use `Spec.serverKey` (by
-default the label's local key); a handle's `domId` also addresses that field.
+default the label's local key); a handle's `domId` also addresses that field,
+and `group.position.field` (`lines.2.debit`, from 0) a field in a row.
 Unrecognized keys stay visible in the summary without a broken focus link.
 Success marks only the submitted values clean. Older or duplicate replies are
 ignored within this state; the application still correlates record/editor sessions.
@@ -757,6 +758,12 @@ since.
 
 Hand the list to `rejected` (`List.filterMap` drops the `Nothing`s).
 
+When the server already names the field by its key, with the row in a path
+(`lines.2.debit`), there is nothing to map: give that key as the problem's
+`field` to `rejected` (or in `Submission.Rejected` to `finish`), which finds the
+field in that row. Use `problemInRow` when the server's names are a type of
+your own.
+
 -}
 problemInRow : Field (Rows rowFields) -> Int -> (rowFields -> Field c) -> String -> State step -> Maybe (Problem step)
 problemInRow =
@@ -771,6 +778,21 @@ one on screen), and the focus goes to the summary. On the review step (the last
 step, when it has no fields) the form stays: its summary lists every problem of
 every step, each with a button that goes there. A problem for a field the form
 does not have is ignored.
+
+A problem's `field` is a handle's `domId` (what `problem` and `problemInRow`
+give) or the server's key for the field, as `finish` reads it: a
+`Spec.serverKey` (by default the label's local key, `Email` is `email`) that
+only one field of the form's own level has, or a path into a group of rows,
+`group.position.field`, counted from 0 (the order in which they are tried is
+under `Spec.serverKey`). So a 422 that says `lines.2.debit` goes to the debit of
+the third row, as the rows are now:
+
+    Form.rejected
+        [ { field = "lines.2.debit", label = "", message = "Must be positive", step = Nothing } ]
+        form
+        model.form
+
+The label and the step are taken from the declaration.
 
 The problems are stored whether or not the form is on screen. The `Cmd` focuses
 the summary of this form; when the summary is not on screen (the form is on

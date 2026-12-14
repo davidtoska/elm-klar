@@ -147,6 +147,7 @@ type Spec control output
 
 type alias SpecData control output =
     { label : String
+    , shown : Maybe (Locale -> String)
     , serverKey : Maybe String
     , hint : Maybe String
     , required : Bool
@@ -263,6 +264,7 @@ with (Spec spec) (Builder b) =
             { key = keyAt prefix
             , serverKey = Maybe.withDefault local spec.serverKey
             , label = spec.label
+            , shown = Maybe.withDefault (\_ -> spec.label) spec.shown
             , hint = spec.hint
             , required = spec.required
             , initial = spec.toRaw spec.empty
@@ -872,6 +874,7 @@ conditions : String -> List (Rule.Field ()) -> Spec Rule.Rule (Maybe Rule.Rule)
 conditions label ruleFields =
     Spec
         { label = label
+        , shown = Nothing
         , serverKey = Nothing
         , hint = Nothing
         , required = False
@@ -941,6 +944,7 @@ rows : { label : String, item : String } -> Form () rowFields rowValues -> Spec 
 rows names (Form sub) =
     Spec
         { label = names.label
+        , shown = Nothing
         , serverKey = Nothing
         , hint = Nothing
         , required = False
@@ -1015,6 +1019,7 @@ makeRefusing : (Locale -> String) -> String -> control -> (control -> Raw) -> (R
 makeRefusing refusal label empty toRaw fromRaw finish =
     Spec
         { label = label
+        , shown = Nothing
         , serverKey = Nothing
         , hint = Nothing
         , required = False
@@ -1068,6 +1073,7 @@ requiredWith : (Locale -> String) -> Spec c (Maybe a) -> Spec c a
 requiredWith message (Spec spec) =
     Spec
         { label = spec.label
+        , shown = spec.shown
         , serverKey = spec.serverKey
         , hint = spec.hint
         , required = True
@@ -1171,6 +1177,7 @@ oneWith : (Locale -> String) -> Spec c (List a) -> Spec c (Maybe a)
 oneWith message (Spec spec) =
     Spec
         { label = spec.label
+        , shown = spec.shown
         , serverKey = spec.serverKey
         , hint = spec.hint
         , required = spec.required
@@ -1414,6 +1421,18 @@ hint help =
 serverKey : String -> Spec c o -> Spec c o
 serverKey key =
     keeping (\data -> { data | serverKey = Just key })
+
+
+labelIn : (Locale -> String) -> Spec c o -> Spec c o
+labelIn text_ =
+    keeping (\data -> { data | shown = Just text_ })
+
+
+{-| The field's label in the language of the view (`Spec.label`).
+-}
+localized : Locale -> Def -> Def
+localized locale def =
+    { def | label = def.shown locale }
 
 
 {-| Changes what the declaration says about the field, in a way that a later
@@ -1690,8 +1709,11 @@ toValues locale ((Form form) as declared) (State data) =
                 let
                     stepOf key =
                         findDef key defs |> Maybe.andThen (\def -> stepAt declared def.step)
+
+                    labelOf f =
+                        findDef f.field defs |> Maybe.map (\def -> def.shown locale) |> Maybe.withDefault f.label
                 in
-                Err (List.map (\f -> { field = f.target, label = f.label, message = f.message, step = stepOf f.field }) found)
+                Err (List.map (\f -> { field = f.target, label = labelOf f, message = f.message, step = stepOf f.field }) found)
 
     else
         Err (List.map (asProblem declared) standing_)
@@ -2351,7 +2373,14 @@ expandOne data def =
                         |> List.indexedMap
                             (\position id ->
                                 plan.defsAt (rowPrefix def.key id)
-                                    |> List.map (\sub -> { sub | step = def.step, label = rowLabel plan.item position sub.label })
+                                    |> List.map
+                                        (\sub ->
+                                            { sub
+                                                | step = def.step
+                                                , label = rowLabel plan.item position sub.label
+                                                , shown = \locale -> rowLabel plan.item position (sub.shown locale)
+                                            }
+                                        )
                                     |> expand data
                             )
                         |> List.concat
@@ -2359,8 +2388,11 @@ expandOne data def =
 
 
 diagnose : Locale -> Form step fields values -> Data -> List Def -> List Diagnosis
-diagnose locale ((Form form) as declared) data defs =
+diagnose locale ((Form form) as declared) data declaredDefs =
     let
+        defs =
+            List.map (localized locale) declaredDefs
+
         byKey =
             Dict.fromList (List.map (\def -> ( def.key, def )) defs)
 
@@ -2448,7 +2480,15 @@ diagnose locale ((Form form) as declared) data defs =
             data.outside
                 |> List.map
                     (\o ->
-                        { field = o.field, target = o.field, label = o.label, message = o.message, step = Maybe.withDefault 0 o.step, origin = FromOutside }
+                        { field = o.field
+                        , target = o.field
+                        , label =
+                            -- a field of the form is named by its own label, in the view's language
+                            Dict.get o.field byKey |> Maybe.map .label |> Maybe.withDefault o.label
+                        , message = o.message
+                        , step = Maybe.withDefault 0 o.step
+                        , origin = FromOutside
+                        }
                     )
     in
     client
@@ -2888,12 +2928,9 @@ rejected found ((Form form) as declared) (State data) =
         defs =
             expandedDefs declared data
 
-        known =
-            List.map .key defs
-
         server =
             found
-                |> List.filter (\p -> List.member p.field known)
+                |> List.filterMap (\p -> fieldOfServer declared data p.field |> Maybe.map (\key -> { p | field = key }))
                 |> List.foldl (\p all -> Dict.update p.field (\old -> Just (Maybe.withDefault p.message old)) all) Dict.empty
 
         withServer =
@@ -3336,7 +3373,8 @@ bind locale toMsg ((Form form) as declared) (State data) =
                 |> List.map
                     (\def ->
                         { def
-                            | required = def.required || Set.member def.key wanted
+                            | label = def.shown locale
+                            , required = def.required || Set.member def.key wanted
                             , hint =
                                 case liveAsked def.key data of
                                     Just (Awaiting _) ->
@@ -3368,7 +3406,7 @@ bind locale toMsg ((Form form) as declared) (State data) =
                 |> List.filterMap
                     (\def ->
                         Dict.get def.key winners
-                            |> Maybe.map (\d -> { field = d.target, label = def.label, message = d.message, step = def.step })
+                            |> Maybe.map (\d -> { field = d.target, label = def.shown locale, message = d.message, step = def.step })
                     )
 
         ofOutside =
@@ -4408,7 +4446,7 @@ finishSubmission ticket result declared ((State data) as current) =
                 (\error ->
                     case error of
                         Submission.Rejected found ->
-                            Submission.Rejected (List.map (normalizeProblem (expandedDefs declared data)) found)
+                            Submission.Rejected (List.map (normalizeProblem declared data) found)
 
                         other ->
                             other
@@ -4454,16 +4492,80 @@ submission (State data) =
     data.submission
 
 
-normalizeProblem : List Def -> Submission.Problem -> Submission.Problem
-normalizeProblem defs p =
-    case findDef p.field defs of
-        Just _ ->
-            p
+normalizeProblem : Form step fields values -> Data -> Submission.Problem -> Submission.Problem
+normalizeProblem declared data p =
+    case fieldOfServer declared data p.field of
+        Just key ->
+            { p | field = key }
 
         Nothing ->
-            case List.filter (\def -> def.serverKey == p.field) defs of
+            p
+
+
+{-| The key of the field a server names, tried in this order: a key of the form
+(a handle's `domId`, also of a field in a row); a `Spec.serverKey` that only one
+field of the form's own level has (a field in a row is never reached by its bare
+key); the path to a field in a row, `group.position.field` with the position
+counted from 0 (`lines.2.debit`, and `lines.2.splits.0.amount` in a group inside
+a row). At every level a server key with dots is tried whole before it is read
+as a path.
+-}
+fieldOfServer : Form step fields values -> Data -> String -> Maybe String
+fieldOfServer ((Form form) as declared) data name =
+    case findDef name (expandedDefs declared data) of
+        Just def ->
+            Just def.key
+
+        Nothing ->
+            fieldOnPath data (form.defsAt form.prefix) (String.split "." name)
+
+
+{-| The field on a path among the fields of one level (the form's own, or one
+row's, without the rows of their groups).
+-}
+fieldOnPath : Data -> List Def -> List String -> Maybe String
+fieldOnPath data defs path =
+    let
+        named key =
+            case List.filter (\def -> def.serverKey == key) defs of
                 [ def ] ->
-                    { p | field = def.key }
+                    Just def
 
                 _ ->
-                    p
+                    Nothing
+    in
+    case named (String.join "." path) of
+        Just def ->
+            Just def.key
+
+        Nothing ->
+            case path of
+                group :: position :: ((_ :: _) as rest) ->
+                    case ( named group |> Maybe.map (\def -> ( def, def.rows )), rowPosition position ) of
+                        ( Just ( def, Just (RowsPlan plan) ), Just index ) ->
+                            rowIds def.key data
+                                |> List.drop index
+                                |> List.head
+                                |> Maybe.andThen (\id -> fieldOnPath data (plan.defsAt (rowPrefix def.key id)) rest)
+
+                        _ ->
+                            Nothing
+
+                _ ->
+                    Nothing
+
+
+{-| A row's position in a server path: digits only, counted from 0 (`"2"`, not
+`"+2"`, `"02"` or `"-1"`).
+-}
+rowPosition : String -> Maybe Int
+rowPosition text_ =
+    String.toInt text_
+        |> Maybe.andThen
+            (\n ->
+                if n >= 0 && String.fromInt n == text_ then
+                    Just n
+
+                else
+                    Nothing
+            )

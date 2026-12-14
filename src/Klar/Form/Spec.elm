@@ -2,6 +2,7 @@ module Klar.Form.Spec exposing
     ( Builder, define, with, step, check, checkFields, shownWhen, requiredWhen, build
     , Spec, text, number, choice, choices, toggle, date, time, dateTime, dateRange, money, masked, quantity, tags, files, conditions, rows
     , required, atLeast, atMost, one, rule, rules, range, whole, minDate, maxDate, minMoney, maxMoney, hint, serverKey, withMessage
+    , label
     )
 
 {-| The declaration of a form: its fields in order, each with a label and its
@@ -12,6 +13,7 @@ declared here is used through [`Klar.Form`](Klar-Form).
 Use when: you declare the fields, labels, rules and steps of a form once, at the top of the file that owns it.
 Do not use when: you keep or change form state at run time (use `Klar.Form`).
 Quick path: `define`, `with`, `build`
+Two languages: give each field a `label` (see "A form in two languages"); never declare a `Locale -> Form`.
 
     import Klar.Form as Form
     import Klar.Form.Spec as Spec
@@ -127,6 +129,103 @@ goes to. When the thing you draw is a list of rules, prefer `rows` with
 `conditions`: the form then owns the list as well.
 
 
+# Kinds, controls and types
+
+What each kind is drawn with, the type of its handle in `Fields` (the value
+while it is edited) and the type it puts in `Values`, before and after the rule
+that makes it required.
+
+| Kind | Drawn with (`Form.`) | Handle (`Form.Field ...`) | In `Values` | After `required` (or `atLeast`) |
+|---|---|---|---|---|
+| `text` | `textInput`, `textArea`, `markdownEditor` | `String` | `Maybe String` | `String` |
+| `number` | `numberInput`, `slider` | `Maybe Float` | `Maybe Float` | `Float` |
+| `choice ids` | `select`, `radio`, `segmented` | `Maybe id` | `Maybe id` | `id` |
+| `choices ids` | `multiSelect` | `List id` | `List id` | `List id` (`atLeast`); `one` gives `Maybe id` |
+| `toggle` | `switch`, `checkbox` | `Bool` | `Bool` | no `required` (`rule` for "must be on") |
+| `date` | `datePicker` | `Maybe Date` | `Maybe Date` | `Date` |
+| `time` | `timePicker` | `Maybe TimePicker.Time` | `Maybe TimePicker.Time` | `TimePicker.Time` |
+| `dateTime` | `dateTimePicker` | `Maybe DateTimePicker.DateTime` | `Maybe DateTimePicker.DateTime` | `DateTimePicker.DateTime` |
+| `dateRange` | `dateRangePicker` | `Maybe ( Date, Date )` | `Maybe ( Date, Date )` | `( Date, Date )` |
+| `money currency` | `moneyInput` | `Maybe Money` | `Maybe Money` | `Money` |
+| `masked mask` | `maskedInput` | `Maybe String` | `Maybe String` | `String` |
+| `quantity ids` | `quantityInput` | `Maybe { amount : Float, unit : id }` | the same | `{ amount : Float, unit : id }` |
+| `tags` | `tagInput` | `List String` | `List String` | `List String` (`atLeast`) |
+| `files` | `fileDrop` | `List FileDrop.FileInfo` | `List FileDrop.FileInfo` | `List FileDrop.FileInfo` (`atLeast`) |
+| `conditions` | `ruleBuilder` | `Rule.Rule` | `Maybe Rule.Rule` | `Rule.Rule` |
+| `rows` | `addRow`, `removeRow`, `moveRowUp`, `moveRowDown` | `Form.Rows rowFields` | `List rowValues` | `List rowValues` (`atLeast`) |
+
+The fields of each row are drawn with their own controls, from the handles
+`Form.rowFields` gives for the group. A handle given to a control of another
+kind is usually a compile error; where the types happen to match (a `number`
+handle, `Maybe Float`, in a `select` of `Float` ids; a `masked` or `date` handle
+in a `select` of `String` or `Date` ids) the control is not drawn and an error
+naming the field shows in its place.
+
+
+# A form in two languages
+
+The text given to a kind is the field's name: its key (its DOM id, its server
+key, the key of its value in the state) and its label when it has no `label`.
+`label` gives the text people see in each language, so one declaration serves
+both, and the language can change while the form is open: the values, the
+problems and the focus stay, only the texts change. The language is the one
+given to `Form.bind` (and `Form.problems`, `Form.toValues`), so it comes from
+`Settings` like every other text.
+
+What follows the language:
+
+  - the field labels given with `label`: on the control, in its accessible
+    name, in the summary, in `Form.problems` and in "Checking ..." notes; a
+    field in a row is "Line 2, Debet" with the row's field label in the
+    language (`label` on a `rows` field gives the group's own label);
+  - every text of the library itself ("Required", "Add at least 1", the row
+    buttons' words);
+  - the messages given as `Locale -> String` (`rule`, `withMessage`) and those
+    of `checkFields`, which gets the locale.
+
+What does not, because it is a plain `String` in the declaration:
+
+  - `hint`: give a hint in two languages in the view instead, as the
+    control's own attribute (`TextInput.hint (Locale.pick locale { ... })`),
+    and leave `hint` out of the declaration;
+
+  - the step labels of `step` (the stepper and the "(step)" on the review
+    page);
+
+  - the `item` of `rows` ("Line" in "Line 2, Debet", "Remove line 2", "Line 2
+    added.");
+
+  - the messages of `check`, written in your own code.
+
+    form : Form.Form () Fields Values
+    form =
+    Spec.define "customer" Fields Values
+    |> Spec.with
+    (Spec.text "Name"
+    |> Spec.label (\\locale -> Locale.pick locale { en = "Name", nb = "Navn" })
+    |> Spec.required
+    )
+    |> Spec.with
+    (Spec.text "Email"
+    |> Spec.label (\\locale -> Locale.pick locale { en = "Email", nb = "E-post" })
+    )
+    |> Spec.build
+
+    view : Settings -> Form.State () -> Html Msg
+    view settings state =
+    let
+    v =
+    Form.bind (Settings.locale settings) FormMsg form state
+    in
+    Html.div [][ Form.summary v
+    , Form.textInput v (Form.fields form).name []
+    , Form.textInput v (Form.fields form).email []
+    ]
+
+Never declare the form as `Locale -> Form`: a new declaration is a new form, and
+its state would not match the one the user is filling in.
+
+
 # Declaring a form
 
 @docs Builder, define, with, step, check, checkFields, shownWhen, requiredWhen, build
@@ -136,7 +235,8 @@ goes to. When the thing you draw is a list of rules, prefer `rows` with
 
 A kind says what the field holds and what the form produces. Every kind takes a
 label; it is the label of the control, the line in the summary and the base of
-the DOM id.
+the DOM id. Strictly it is the field's name: its key always, and its label when the
+field has no `label` (see "A form in two languages").
 
 @docs Spec, text, number, choice, choices, toggle, date, time, dateTime, dateRange, money, masked, quantity, tags, files, conditions, rows
 
@@ -144,6 +244,11 @@ the DOM id.
 # Rules
 
 @docs required, atLeast, atMost, one, rule, rules, range, whole, minDate, maxDate, minMoney, maxMoney, hint, serverKey, withMessage
+
+
+# Labels in each language
+
+@docs label
 
 -}
 
@@ -168,8 +273,19 @@ import Klar.Validate as Validate
 {-| The server's field key for save rejections. Defaults to the label's local
 key, without the form prefix (`Email` becomes `email`). It changes no DOM id.
 Use it when the backend calls a field something else, such as `email_address`.
-`Form.finish` matches only an unambiguous key; unknown or ambiguous keys remain
-in the summary. Repeated rows can be addressed by their handles' `Form.domId`.
+`Form.finish` and `Form.rejected` match only an unambiguous key; unknown or
+ambiguous keys remain in the summary (`finish`) or are dropped (`rejected`).
+
+A name from the server is tried in this order: a handle's `Form.domId`; a server
+key that only one field of the form's own level has (a key with dots, such as
+`address.city`, is tried whole first); then a path into a group of rows,
+`group.position.field`, with the server keys of the group and the field and the
+row counted from 0 (`lines.2.debit`; `lines.2.splits.0.amount` in a group inside
+a row). A field in a row is never reached by its bare key, so `debit` alone
+names no row's debit. Give a server key that is no other field's DOM id. The
+position is the row's place now, so do not move or remove rows while a save is
+on its way (the form's own row buttons are disabled then).
+
 -}
 serverKey : String -> Spec c o -> Spec c o
 serverKey =
@@ -739,6 +855,24 @@ maxMoney =
 hint : String -> Spec c o -> Spec c o
 hint =
     Core.hint
+
+
+{-| The label people see, in the language of the view: a function from the
+locale to the text, like `withMessage`. The text given to the kind stays the
+field's key (its DOM id, its server key) and is the label when there is no
+`label`, so the form keeps its values, its problems and its focus when the
+language changes while it is open. The label is read from the locale given to
+`Form.bind`, `Form.problems` and `Form.toValues`: on the control, in the
+summary and in every problem. A later `withMessage` keeps it.
+
+    Spec.text "Name"
+        |> Spec.label (\locale -> Locale.pick locale { en = "Name", nb = "Navn" })
+        |> Spec.required
+
+-}
+label : (Locale -> String) -> Spec c o -> Spec c o
+label =
+    Core.labelIn
 
 
 {-| Replaces the message of the rule that was added last, in every language: a
