@@ -156,6 +156,43 @@ type Key
     | Phone
     | NoDrivers
     | SearchDrivers
+    | RouteBoardTitle
+    | BoardHint
+    | DayLabel
+    | ChooseDay
+    | NoRoutesForDay
+    | MoveFailed
+    | MoveConflictHint
+    | ReloadBoard
+    | ExceptionsQueue
+    | ResolveAction
+    | ResolveTitle
+    | ResolutionLabel
+    | ResolutionHint
+    | ExceptionResolved
+    | KindFilter
+    | AllKinds
+    | SearchExceptions
+    | NoExceptionsFound
+    | ReportedBy
+    | ResolutionColumn
+    | AuditTitle
+    | When
+    | UserLabel
+    | ActionLabel
+    | EntityLabel
+    | DetailLabel
+    | SearchAudit
+    | NoAudit
+    | AllEntities
+    | PaletteLabel
+    | PalettePlaceholder
+    | PaletteGoTo
+    | PaletteRecords
+    | PaletteOpen
+    | PaletteGroup
+    | PaletteNothing
+    | RouteHitKind
 
 
 text : Locale -> Key -> String
@@ -613,6 +650,117 @@ text locale key =
 
             SearchDrivers ->
                 { nb = "Søk etter navn", en = "Search by name" }
+
+            RouteBoardTitle ->
+                { nb = "Rutetavle", en = "Route board" }
+
+            BoardHint ->
+                { nb = "Flytt et kort med «Flytt til …»-knappen. Serveren endrer rutens status og sjekker versjonen.", en = "Move a card with its “Move to …” button. The server changes the route status and checks the version." }
+
+            DayLabel ->
+                { nb = "Dag", en = "Day" }
+
+            ChooseDay ->
+                { nb = "Velg en dag for å se tavlen.", en = "Choose a day to see the board." }
+
+            NoRoutesForDay ->
+                { nb = "Ingen ruter denne dagen og i dette depotet.", en = "No routes on this day at this depot." }
+
+            MoveFailed ->
+                { nb = "Flyttingen ble ikke lagret", en = "The move was not saved" }
+
+            MoveConflictHint ->
+                { nb = "Ruten er endret av andre eller flyttingen er ikke tillatt. Last tavlen på nytt.", en = "The route was changed by someone else or the move is not allowed. Reload the board." }
+
+            ReloadBoard ->
+                { nb = "Last tavlen på nytt", en = "Reload the board" }
+
+            ExceptionsQueue ->
+                { nb = "Avvik", en = "Exceptions" }
+
+            ResolveAction ->
+                { nb = "Løs avvik", en = "Resolve" }
+
+            ResolveTitle ->
+                { nb = "Løs avvik", en = "Resolve exception" }
+
+            ResolutionLabel ->
+                { nb = "Hvordan ble det løst?", en = "How was it resolved?" }
+
+            ResolutionHint ->
+                { nb = "Maks 500 tegn. Teksten lagres i revisjonsloggen.", en = "At most 500 characters. The text is kept in the audit log." }
+
+            ExceptionResolved ->
+                { nb = "Avviket er løst.", en = "The exception is resolved." }
+
+            KindFilter ->
+                { nb = "Type avvik", en = "Kind of exception" }
+
+            AllKinds ->
+                { nb = "Alle typer", en = "All kinds" }
+
+            SearchExceptions ->
+                { nb = "Søk etter ordrenummer eller kunde", en = "Search by order number or customer" }
+
+            NoExceptionsFound ->
+                { nb = "Ingen avvik funnet", en = "No exceptions found" }
+
+            ReportedBy ->
+                { nb = "Meldt av", en = "Reported by" }
+
+            ResolutionColumn ->
+                { nb = "Løsning", en = "Resolution" }
+
+            AuditTitle ->
+                { nb = "Revisjonslogg", en = "Audit log" }
+
+            When ->
+                { nb = "Tidspunkt", en = "When" }
+
+            UserLabel ->
+                { nb = "Bruker", en = "User" }
+
+            ActionLabel ->
+                { nb = "Handling", en = "Action" }
+
+            EntityLabel ->
+                { nb = "Objekt", en = "Entity" }
+
+            DetailLabel ->
+                { nb = "Detaljer", en = "Detail" }
+
+            SearchAudit ->
+                { nb = "Søk etter bruker eller detalj", en = "Search by user or detail" }
+
+            NoAudit ->
+                { nb = "Ingen oppføringer funnet", en = "No entries found" }
+
+            AllEntities ->
+                { nb = "Alle objekter", en = "All entities" }
+
+            PaletteLabel ->
+                { nb = "Kommandopalett", en = "Command palette" }
+
+            PalettePlaceholder ->
+                { nb = "Søk etter ordre, kjøretøy, sjåfører eller sider …", en = "Search orders, vehicles, drivers or pages …" }
+
+            PaletteGoTo ->
+                { nb = "Gå til", en = "Go to" }
+
+            PaletteRecords ->
+                { nb = "Treff i data", en = "Records" }
+
+            PaletteOpen ->
+                { nb = "Åpne kommandopaletten", en = "Open the command palette" }
+
+            PaletteGroup ->
+                { nb = "Navigasjon", en = "Navigation" }
+
+            PaletteNothing ->
+                { nb = "Ingen treff", en = "No results" }
+
+            RouteHitKind ->
+                { nb = "Rute", en = "Route" }
 
 
 {-| The words of the server's fixed vocabulary: order and vehicle statuses.

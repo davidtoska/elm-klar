@@ -19,7 +19,7 @@ Stack: Elm client (public Klar modules only), Go `net/http` server, SQLite throu
 Demo users are documented in README.md. Passwords are stored as salted PBKDF2-SHA256.
 A session is an HttpOnly cookie; a driver user is tied to one driver record.
 
-## Screens (target 12+; built: 1, 2, 3, 4, 5, 7, 8, 9, 10; marked [built])
+## Screens (target 12+; built: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 16; marked [built])
 
 1. [built] Sign-in (demo users listed, never their passwords).
 2. [built] Dashboard: stat tiles, on-time rate per day (line), orders by status (bar),
@@ -27,16 +27,17 @@ A session is an HttpOnly cookie; a driver user is tied to one driver record.
 3. [built] Orders list: server paging, sort, filter (status, depot, priority, date, text).
 4. [built] Order detail with stop, exceptions, proof of delivery.
 5. [built] Order create/edit form with per-field server errors and version conflicts.
-6. Route board (Kanban by route status) for one day and depot.
+6. [built] Route board (Klar.Kanban by route status) for one day and depot; a move is
+   `PUT /api/routes/{id}/status` with the route `version` (409 when stale or not allowed).
 7. [built] Route detail: stops in sequence, load against vehicle capacity, status actions.
 8. [built] Vehicles list; 9. [built] vehicle detail with maintenance history and create/edit.
 10. [built] Drivers list and detail.
 11. Shifts: time grid with drivers as resources.
-12. Exceptions queue with resolve action.
+12. [built] Exceptions queue with resolve dialog (server error on the field).
 13. Driver mobile view: today's route and stop recording with proof upload.
-14. Audit log (manager).
+14. [built] Audit log (manager): server table, entity filter, search.
 15. [built] Settings: language (English, Norwegian), theme (light, dark), density.
-16. Search and command palette across orders, vehicles, drivers.
+16. [built] Command palette (Ctrl K) across pages, orders, vehicles, drivers and routes.
 
 ## Data model
 
@@ -46,7 +47,7 @@ A session is an HttpOnly cookie; a driver user is tied to one driver record.
   `maintenance` (vehicle, kind, due_on, done_on, note).
 - `drivers` (depot, licence class, active). `shifts` (driver, vehicle, route, start, end).
 - `routes` (code, depot, driver, vehicle, planned_on, status draft -> planned ->
-  dispatched -> in_progress -> completed).
+  dispatched -> in_progress -> completed, version; migration 2 added `version`).
 - `orders` (number, customer, address, depot, status new/planned/dispatched/
   delivered/failed, time window, weight_kg, priority, version) and `stops`
   (order, route, seq, status pending/delivered/failed, completed_at, on_time).

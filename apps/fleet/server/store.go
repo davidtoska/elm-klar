@@ -99,6 +99,7 @@ CREATE TABLE idempotency(
   key TEXT PRIMARY KEY, scope TEXT NOT NULL, status INTEGER NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL);
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `},
+	{2, "route version", `ALTER TABLE routes ADD COLUMN version INTEGER NOT NULL DEFAULT 1;`},
 }
 
 func openStore(path string) (*Store, error) {

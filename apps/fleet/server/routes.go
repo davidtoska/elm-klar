@@ -37,19 +37,20 @@ type routeSummary struct {
 	Stops      int    `json:"stops"`
 	DoneStops  int    `json:"doneStops"`
 	LoadKg     int    `json:"loadKg"`
+	Version    int    `json:"version"`
 }
 
 const routeSelect = `SELECT r.id,r.code,r.depot_id,d.name,r.driver_id,x.name,r.vehicle_id,v.plate,r.planned_on,r.status,v.capacity_kg,
 	(SELECT COUNT(*) FROM stops s WHERE s.route_id=r.id),
 	(SELECT COUNT(*) FROM stops s WHERE s.route_id=r.id AND s.status<>'pending'),
-	(SELECT COALESCE(SUM(o.weight_kg),0) FROM stops s JOIN orders o ON o.id=s.order_id WHERE s.route_id=r.id)
+	(SELECT COALESCE(SUM(o.weight_kg),0) FROM stops s JOIN orders o ON o.id=s.order_id WHERE s.route_id=r.id),r.version
 	FROM routes r JOIN depots d ON d.id=r.depot_id JOIN drivers x ON x.id=r.driver_id JOIN vehicles v ON v.id=r.vehicle_id`
 
 const routeCount = `SELECT COUNT(*) FROM routes r`
 
 func scanRoute(row scanner) (routeSummary, error) {
 	var r routeSummary
-	err := row.Scan(&r.ID, &r.Code, &r.DepotID, &r.DepotName, &r.DriverID, &r.DriverName, &r.VehicleID, &r.Plate, &r.PlannedOn, &r.Status, &r.CapacityKg, &r.Stops, &r.DoneStops, &r.LoadKg)
+	err := row.Scan(&r.ID, &r.Code, &r.DepotID, &r.DepotName, &r.DriverID, &r.DriverName, &r.VehicleID, &r.Plate, &r.PlannedOn, &r.Status, &r.CapacityKg, &r.Stops, &r.DoneStops, &r.LoadKg, &r.Version)
 	return r, err
 }
 
@@ -263,7 +264,8 @@ func (s *Server) routeStatus(q *request) (any, error) {
 		return nil, err
 	}
 	var in struct {
-		Status string `json:"status"`
+		Status  string `json:"status"`
+		Version *int   `json:"version"`
 	}
 	if err := q.decode(&in); err != nil {
 		return nil, err
@@ -271,6 +273,9 @@ func (s *Server) routeStatus(q *request) (any, error) {
 	r, err := q.loadRoute(id)
 	if err != nil {
 		return nil, err
+	}
+	if in.Version != nil && *in.Version != r.Version {
+		return nil, conflict(fmt.Sprintf("This route was changed by someone else (version %d, yours %d). Reload the board.", r.Version, *in.Version))
 	}
 	driverMay, allowed := routeFlow[r.Status][in.Status]
 	if !allowed {
@@ -292,7 +297,7 @@ func (s *Server) routeStatus(q *request) (any, error) {
 			return nil, conflict("Record every stop before completing the route.")
 		}
 	}
-	if _, err := q.db.Exec("UPDATE routes SET status=? WHERE id=?", in.Status, id); err != nil {
+	if _, err := q.db.Exec("UPDATE routes SET status=?,version=version+1 WHERE id=?", in.Status, id); err != nil {
 		return nil, err
 	}
 	q.audit("status", "route", id, r.Code+": "+r.Status+" to "+in.Status)
@@ -473,7 +478,7 @@ func (s *Server) stopResult(q *request) (any, error) {
 	now := s.now().UTC()
 	stamp := now.Format(time.RFC3339)
 	if c.routeStatus == "dispatched" {
-		if _, err := q.db.Exec("UPDATE routes SET status='in_progress' WHERE id=?", c.routeID); err != nil {
+		if _, err := q.db.Exec("UPDATE routes SET status='in_progress',version=version+1 WHERE id=?", c.routeID); err != nil {
 			return nil, err
 		}
 	}

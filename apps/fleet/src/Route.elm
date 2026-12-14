@@ -14,7 +14,10 @@ type Route
     | OrderNew
     | OrderShow Int
     | OrderEdit Int
+    | RouteBoard
     | RouteShow Int
+    | Exceptions
+    | Audit
     | Vehicles
     | VehicleNew
     | VehicleShow Int
@@ -38,7 +41,10 @@ parser =
         , Parser.map OrderNew (Parser.s "orders" </> Parser.s "new")
         , Parser.map OrderEdit (Parser.s "orders" </> Parser.int </> Parser.s "edit")
         , Parser.map OrderShow (Parser.s "orders" </> Parser.int)
+        , Parser.map RouteBoard (Parser.s "routes")
         , Parser.map RouteShow (Parser.s "routes" </> Parser.int)
+        , Parser.map Exceptions (Parser.s "exceptions")
+        , Parser.map Audit (Parser.s "audit")
         , Parser.map Vehicles (Parser.s "vehicles")
         , Parser.map VehicleNew (Parser.s "vehicles" </> Parser.s "new")
         , Parser.map VehicleEdit (Parser.s "vehicles" </> Parser.int </> Parser.s "edit")
@@ -67,8 +73,17 @@ toPath route =
         OrderEdit id ->
             "/orders/" ++ String.fromInt id ++ "/edit"
 
+        RouteBoard ->
+            "/routes"
+
         RouteShow id ->
             "/routes/" ++ String.fromInt id
+
+        Exceptions ->
+            "/exceptions"
+
+        Audit ->
+            "/audit"
 
         Vehicles ->
             "/vehicles"
@@ -115,8 +130,17 @@ key route =
         OrderEdit _ ->
             "orders"
 
+        RouteBoard ->
+            "routes"
+
         RouteShow _ ->
             "orders"
+
+        Exceptions ->
+            "exceptions"
+
+        Audit ->
+            "audit"
 
         Vehicles ->
             "vehicles"

@@ -50,3 +50,24 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 14. **Spec text without `required` yields `Maybe String` in `Values` while the field is `String`.**
     Easy to miss; compiler messages are clear though.
 15. **Browser check not done in slice 3**: compile, lint and Go tests only.
+
+## Slice 4 (route board, exception queue, audit log, command palette)
+
+16. **Kanban has no server-confirmed move helper.** `Kanban.move` reports a request and `applyMove`
+    changes columns locally; for a server-owned status Fleet does not call `applyMove` at all: it sends the
+    request, keeps the board as it is and re-derives the columns from the reply (`Kanban.saves` shows
+    saving, saved, not saved; `onRetrySave` retries). The in-column position of `Move` is unused, because the
+    server sorts by route code. The docs describe this only for the optimistic case.
+17. **Kanban cannot refuse a move by rule.** Only WIP limits and `disabled` exist, so moves the status flow
+    forbids (draft to completed) are accepted by the board and refused by the server with 409, which Fleet
+    shows in an alert under the toolbar. A `Kanban.allowed : column -> column -> Bool` would let the
+    "Move to ..." panel disable those destinations.
+18. **Modal opened from a table row.** `Table.actions` with a `Button.id` opener works with `Modal.open openerId`,
+    but the modal is an `Overlay` that must reach `AppShell.overlays`; a page module therefore exports
+    `overlays : Ctx -> Model -> List (Overlay Msg)` and Main maps it with `Overlay.map`. About 10 lines of glue
+    per page with a dialog.
+19. **CommandPalette needs the model in three places** (shortcut list for `listen` and `subscription`, the
+    remote section, a stale-answer check against `CommandPalette.query`). Worked as documented; the answer for
+    a text that is gone is dropped by comparing the asked text.
+20. **`elm make --output=/dev/null` fails in Git Bash on Windows** ("nul" is rejected); use a real file path.
+21. Not verified in a browser in this slice (compile, klar-lint, elm-format and Go tests only).

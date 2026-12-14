@@ -6,14 +6,16 @@ delivery exceptions and on-time performance. Elm client (public Klar modules onl
 Go `net/http` server, SQLite (`modernc.org/sqlite`). All data is synthetic.
 [SPEC.md](SPEC.md) describes the target; [FINDINGS.md](FINDINGS.md) lists Klar friction.
 
-Status: slices S1 to S3. The Go server is complete for orders, routes, stops, proof of
+Status: slices S1 to S4. The Go server is complete for orders, routes, stops, proof of
 delivery, exceptions, vehicles, maintenance, drivers, shifts, dashboard, search and audit.
 The Elm client has sign-in, the shell, the dashboard tiles, orders and vehicles lists, order
 detail and create/edit (422 per field, 409 field-by-field resolver), route detail (stops,
 load against capacity, status actions), vehicle detail (maintenance history, schedule and
 complete) and create/edit, drivers list and detail, and settings (language, colour mode,
 density, kept with `Settings.encodePreferences`). Screens live in `src/Page/*.elm`; the
-route board, shifts, exception queue, driver view, audit log and search are still to build.
+route board (Klar.Kanban, `/routes`), exception queue with resolve dialog (`/exceptions`),
+audit log for managers (`/audit`) and the Ctrl K command palette are built in S4; the shifts time grid and the
+driver mobile view with UploadQueue are the next slice.
 
 ## Run
 
@@ -55,7 +57,8 @@ All under `/api`. Lists: `?page&size&sort&dir&q` plus filters; answer
 - `POST/GET/DELETE /api/session`, `GET /api/demo-users`
 - `GET /api/orders`, `GET|PUT|DELETE /api/orders/{id}`, `POST /api/orders`,
   `POST|DELETE /api/orders/{id}/assign`
-- `GET /api/routes`, `GET /api/routes/{id}`, `POST /api/routes`, `PUT /api/routes/{id}/status`
+- `GET /api/routes` (`day`, `depot`, `status`), `GET /api/routes/{id}`, `POST /api/routes`,
+  `PUT /api/routes/{id}/status` (body `{status, version?}`; a stale `version` answers 409)
 - `POST /api/stops/{id}/result`, `POST /api/stops/{id}/files?filename=`, `GET /api/files/{id}`
 - `GET /api/exceptions`, `POST /api/exceptions/{id}/resolve`
 - `GET|POST /api/vehicles`, `GET|PUT|DELETE /api/vehicles/{id}`,
