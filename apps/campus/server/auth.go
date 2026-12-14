@@ -7,249 +7,320 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
-	"errors"
-	"io"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
-var pbkdf2Rounds = 20000
+var pbkdf2Rounds = 100_000
 
-// hashPassword returns "rounds$hex", so the cost can change without breaking stored hashes.
-func hashPassword(password, salt string) string {
+func hashPassword(password string) string {
+	salt := make([]byte, 16)
+	_, _ = rand.Read(salt)
 	return hashWith(password, salt, pbkdf2Rounds)
 }
 
-func hashWith(password, salt string, rounds int) string {
-	key, err := pbkdf2.Key(sha256.New, password, []byte(salt), rounds, 32)
+func hashWith(password string, salt []byte, rounds int) string {
+	key, err := pbkdf2.Key(sha256.New, password, salt, rounds, 32)
 	if err != nil {
 		panic(err)
 	}
-	return strconv.Itoa(rounds) + "$" + hex.EncodeToString(key)
+	return fmt.Sprintf("pbkdf2$%d$%s$%s", rounds, hex.EncodeToString(salt), hex.EncodeToString(key))
 }
 
-// checkPassword compares in constant time, using the rounds recorded in the stored hash.
-func checkPassword(password, salt, stored string) bool {
-	rounds := pbkdf2Rounds
-	if i := strings.Index(stored, "$"); i > 0 {
-		if n, err := strconv.Atoi(stored[:i]); err == nil && n > 0 {
-			rounds = n
+// checkPassword compares in constant time; an empty or unreadable hash never matches.
+func checkPassword(password, stored string) bool {
+	parts := strings.Split(stored, "$")
+	if len(parts) != 4 || parts[0] != "pbkdf2" {
+		return false
+	}
+	rounds, err := strconv.Atoi(parts[1])
+	if err != nil || rounds < 1 {
+		return false
+	}
+	salt, err := hex.DecodeString(parts[2])
+	if err != nil {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(hashWith(password, salt, rounds)), []byte(stored)) == 1
+}
+
+// dummyHash is checked for an unknown address, so timing does not show whether it exists.
+var dummyHash = hashWith("x", []byte("campus-dummy-salt"), 1000)
+
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+func newToken() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func (s *Server) tooManyFailures(email string, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	recent := s.failures[email][:0]
+	for _, t := range s.failures[email] {
+		if now.Sub(t) < time.Minute {
+			recent = append(recent, t)
 		}
 	}
-	return stored != "" && subtle.ConstantTimeCompare([]byte(hashWith(password, salt, rounds)), []byte(stored)) == 1
+	s.failures[email] = recent
+	return len(recent) >= 5
 }
 
-func newSalt() string {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		panic(err)
+func (s *Server) recordFailure(email string, now time.Time) {
+	s.mu.Lock()
+	s.failures[email] = append(s.failures[email], now)
+	s.mu.Unlock()
+}
+
+// startSession ends nothing: it deletes expired rows, makes a session and sets the cookie.
+func (s *Server) startSession(w http.ResponseWriter, db DB, userID int64) error {
+	now := s.now()
+	if _, err := db.Exec(`DELETE FROM sessions WHERE expires_at<?`, formatMoment(now)); err != nil {
+		return err
 	}
-	return hex.EncodeToString(b[:])
+	token := newToken()
+	if _, err := db.Exec(`INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES(?,?,?,?)`,
+		hashToken(token), userID, formatMoment(now), formatMoment(now.Add(sessionLifetime))); err != nil {
+		return err
+	}
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true,
+		SameSite: http.SameSiteStrictMode, MaxAge: int(sessionLifetime.Seconds())})
+	return nil
 }
 
-// failures slows down password guessing: five misses for one address in a minute lock it.
-var failures = struct {
-	sync.Mutex
-	at map[string][]time.Time
-}{at: map[string][]time.Time{}}
+type credentials struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
 
-func tooManyFailures(email string) bool {
-	failures.Lock()
-	defer failures.Unlock()
-	cut := time.Now().Add(-time.Minute)
-	kept := failures.at[email][:0]
-	for _, t := range failures.at[email] {
-		if t.After(cut) {
-			kept = append(kept, t)
+// signIn is POST /api/session: no Idempotency-Key (COMMON 1.8).
+func (s *Server) signIn(c *Ctx) (any, error) {
+	var in credentials
+	if err := c.decode(&in); err != nil {
+		return nil, err
+	}
+	email := strings.ToLower(strings.TrimSpace(in.Email))
+	v := c.validator()
+	if email == "" {
+		v.add("email", c.say("Enter an email address.", "Skriv inn en e-postadresse."))
+	}
+	if in.Password == "" {
+		v.add("password", c.say("Enter a password.", "Skriv inn et passord."))
+	}
+	if err := v.err(); err != nil {
+		return nil, err
+	}
+	now := c.now()
+	if s.tooManyFailures(email, now) {
+		return nil, problem(429, "tooManyAttempts", c.say("Too many attempts. Wait a minute and try again.", "For mange forsøk. Vent ett minutt og prøv igjen."))
+	}
+	var id int64
+	var hash string
+	var active int
+	err := c.db.QueryRow(`SELECT id,password_hash,active FROM users WHERE email=?`, email).Scan(&id, &hash, &active)
+	known := err == nil
+	if !known {
+		hash = dummyHash
+	}
+	ok := checkPassword(in.Password, hash)
+	if !known || !ok || active != 1 {
+		s.recordFailure(email, now)
+		_ = writeAudit(c.db, formatMoment(now), nil, "", "auth.failed", "user", 0, "Failed sign-in for "+email, nil, "")
+		return nil, problem(401, "badCredentials", c.say("The email or password is wrong.", "E-posten eller passordet er feil."))
+	}
+	if err := s.startSession(c.w, c.db, id); err != nil {
+		return nil, err
+	}
+	u, err := loadUserByID(c.db, id)
+	if err != nil {
+		return nil, err
+	}
+	c.user = u
+	_ = c.audit("auth.login", "user", id, u.Name+" signed in", nil)
+	return s.sessionBody(c)
+}
+
+func loadUserByID(db DB, id int64) (*User, error) {
+	var u User
+	var staff, guardian sql.NullInt64
+	err := db.QueryRow(`SELECT id,name,email,role,staff_id,guardian_id FROM users WHERE id=?`, id).Scan(&u.ID, &u.Name, &u.Email, &u.Role, &staff, &guardian)
+	u.StaffID, u.GuardianID = staff.Int64, guardian.Int64
+	return &u, err
+}
+
+// signOut is DELETE /api/session.
+func (s *Server) signOut(c *Ctx) (any, error) {
+	if cookie, err := c.r.Cookie(sessionCookie); err == nil {
+		if _, err = c.db.Exec(`DELETE FROM sessions WHERE token_hash=?`, hashToken(cookie.Value)); err != nil {
+			return nil, err
 		}
 	}
-	failures.at[email] = kept
-	return len(kept) >= 5
+	http.SetCookie(c.w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	if err := c.audit("auth.logout", "user", c.user.ID, c.user.Name+" signed out", nil); err != nil {
+		return nil, err
+	}
+	c.status = http.StatusNoContent
+	return nil, nil
 }
 
-func recordFailure(email string) {
-	failures.Lock()
-	failures.at[email] = append(failures.at[email], time.Now())
-	failures.Unlock()
+func (s *Server) getSession(c *Ctx) (any, error) { return s.sessionBody(c) }
+
+type schoolInfo struct {
+	Name                      string `json:"name"`
+	RegisterLockDays          int    `json:"registerLockDays"`
+	AbsenceLimitBp            int    `json:"absenceLimitBp"`
+	AbsenceWarnBp             int    `json:"absenceWarnBp"`
+	AbsenceLimitFromYear      int    `json:"absenceLimitFromYear"`
+	PortalShowsRunningAverage bool   `json:"portalShowsRunningAverage"`
 }
 
-// Preferences are written in the shape of Klar's Settings.encodePreferences: locale, mode and
-// density. Theme is the same value as mode, kept for older clients.
-type Preferences struct {
+func (s *Server) sessionBody(c *Ctx) (any, error) {
+	u := c.user
+	now := c.now()
+	today := schoolDate(now)
+	var prefs json.RawMessage
+	var raw string
+	if err := c.db.QueryRow(`SELECT json FROM preferences WHERE user_id=?`, u.ID).Scan(&raw); err == nil {
+		prefs = json.RawMessage(raw)
+	}
+	var homeroom sql.NullInt64
+	if u.StaffID != 0 {
+		_ = c.db.QueryRow(`SELECT id FROM groups WHERE homeroom_teacher_id=? ORDER BY id LIMIT 1`, u.StaffID).Scan(&homeroom)
+	}
+	var sc schoolInfo
+	var portal int
+	_ = c.db.QueryRow(`SELECT name,register_lock_days,absence_limit_bp,absence_warn_bp,absence_limit_from_year,portal_shows_running_average FROM school_settings WHERE id=1`).
+		Scan(&sc.Name, &sc.RegisterLockDays, &sc.AbsenceLimitBp, &sc.AbsenceWarnBp, &sc.AbsenceLimitFromYear, &portal)
+	sc.PortalShowsRunningAverage = portal == 1
+	body := map[string]any{
+		"user":            map[string]any{"id": u.ID, "name": u.Name, "email": u.Email, "role": u.Role},
+		"role":            u.Role,
+		"permissions":     permissionsOf(u.Role),
+		"preferences":     prefs,
+		"demo":            s.demo,
+		"nowMs":           now.UnixMilli(),
+		"zone":            zoneEras(now),
+		"school":          sc,
+		"staffId":         nilIfZero(u.StaffID),
+		"guardianId":      nilIfZero(u.GuardianID),
+		"homeroomGroupId": nullInt(homeroom),
+		"currentTermId":   nilIfZero(currentTermID(c.db, today)),
+		"enrolmentTermId": nilIfZero(enrolmentTermID(c.db, today)),
+	}
+	return body, nil
+}
+
+func nilIfZero(n int64) any {
+	if n == 0 {
+		return nil
+	}
+	return n
+}
+
+type preferencesIn struct {
 	Locale  string `json:"locale"`
 	Mode    string `json:"mode"`
-	Theme   string `json:"theme"`
 	Density string `json:"density"`
 }
 
-type sessionBody struct {
-	User        *Actor      `json:"user"`
-	Preferences Preferences `json:"preferences"`
-}
-
-func (s *Server) sessionBody(db DB, a *Actor) (sessionBody, error) {
-	p := Preferences{Locale: "en", Theme: "light", Density: "comfortable"}
-	err := db.QueryRow(`SELECT locale,theme,density FROM preferences WHERE user=?`, a.ID).Scan(&p.Locale, &p.Theme, &p.Density)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return sessionBody{}, err
-	}
-	p.Mode = p.Theme
-	return sessionBody{User: a, Preferences: p}, nil
-}
-
-func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
-	if err := checkWriteHeaders(r); err != nil {
-		respondError(w, err)
-		return
-	}
-	c := &Ctx{w: w, r: r, s: s}
-	var in struct {
-		Email    string `json:"email"`
-		Password string `json:"password"`
-	}
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
-	if err != nil {
-		respondError(w, fail(413, "too_large", "The request body is too large."))
-		return
-	}
-	c.body = raw
+// putPreferences takes the object Settings.encodePreferences writes: nine tokens in all.
+func (s *Server) putPreferences(c *Ctx) (any, error) {
+	var in preferencesIn
 	if err := c.decode(&in); err != nil {
-		respondError(w, err)
-		return
+		return nil, err
 	}
-	email := strings.ToLower(strings.TrimSpace(in.Email))
-	fields := map[string]string{}
-	if email == "" {
-		fields["email"] = "Enter your email address."
+	v := c.validator()
+	if in.Locale != "en" && in.Locale != "nb" {
+		v.add("locale", c.say("Choose en or nb.", "Velg en eller nb."))
 	}
-	if in.Password == "" {
-		fields["password"] = "Enter your password."
+	if in.Mode != "light" && in.Mode != "dark" && in.Mode != "system" {
+		v.add("mode", c.say("Choose light, dark or system.", "Velg light, dark eller system."))
 	}
-	if len(fields) > 0 {
-		respondError(w, invalid(fields))
-		return
+	if in.Density != "compact" && in.Density != "normal" && in.Density != "comfortable" {
+		v.add("density", c.say("Choose compact, normal or comfortable.", "Velg compact, normal eller comfortable."))
 	}
-	if tooManyFailures(email) {
-		respondError(w, fail(429, "too_many_attempts", "Too many failed attempts. Wait a minute and try again."))
-		return
+	if err := v.err(); err != nil {
+		return nil, err
 	}
-	var a Actor
-	var salt, stored string
-	err = s.store.db.QueryRow(`SELECT id,name,email,role,team,salt,password_hash FROM users WHERE email=? AND active=1`, email).Scan(&a.ID, &a.Name, &a.Email, &a.Role, &a.Team, &salt, &stored)
-	ok := checkPassword(in.Password, salt, stored) // always computed, so timing does not show whether the user exists
-	if err != nil || !ok {
-		recordFailure(email)
-		respondError(w, fail(401, "invalid_credentials", "The email or password is not right."))
-		return
+	b, _ := json.Marshal(in)
+	if _, err := c.db.Exec(`INSERT INTO preferences(user_id,json) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET json=excluded.json`, c.user.ID, string(b)); err != nil {
+		return nil, err
 	}
-	token := randomToken()
-	stamp := now()
-	tx, err := s.store.db.Begin()
-	if err != nil {
-		respondError(w, err)
-		return
+	if err := c.audit("preferences.update", "user", c.user.ID, "Preferences changed", nil); err != nil {
+		return nil, err
 	}
-	defer tx.Rollback()
-	_, err = tx.Exec(`INSERT INTO sessions(token_hash,user,created_at,expires_at) VALUES(?,?,?,?)`, hashToken(token), a.ID, stamp, time.Now().Add(sessionLifetime).UTC().Format(time.RFC3339))
-	if err == nil {
-		_, err = tx.Exec(`INSERT INTO audit(at,user,method,path,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?,?,?)`, stamp, a.ID, "POST", "/api/v1/session", "sign_in", "user", a.ID, a.Name+" signed in")
-	}
-	if err == nil {
-		err = tx.Commit()
-	}
-	if err != nil {
-		respondError(w, err)
-		return
-	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: int(sessionLifetime.Seconds())})
-	body, err := s.sessionBody(s.store.db, &a)
-	if err != nil {
-		respondError(w, err)
-		return
-	}
-	respond(w, 200, body)
+	return json.RawMessage(b), nil
 }
 
-func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
-	if err := checkWriteHeaders(r); err != nil {
-		respondError(w, err)
-		return
-	}
-	if cookie, err := r.Cookie(sessionCookie); err == nil {
-		a, _ := s.authenticate(r)
-		_, _ = s.store.db.Exec(`DELETE FROM sessions WHERE token_hash=?`, hashToken(cookie.Value))
-		if a != nil {
-			_, _ = s.store.db.Exec(`INSERT INTO audit(at,user,method,path,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?,?,?)`, now(), a.ID, "DELETE", "/api/v1/session", "sign_out", "user", a.ID, a.Name+" signed out")
-		}
-	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, MaxAge: -1})
-	w.WriteHeader(http.StatusNoContent)
+type demoUser struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
+	Role  string `json:"role"`
 }
 
-func (s *Server) getSession(c *Ctx) (any, error) { return s.sessionBody(c.db, c.actor) }
-
-func (s *Server) putPreferences(c *Ctx) (int, any, error) {
-	var in struct {
-		Locale  *string `json:"locale"`
-		Mode    *string `json:"mode"`
-		Theme   *string `json:"theme"`
-		Density *string `json:"density"`
-	}
-	if err := c.decode(&in); err != nil {
-		return 0, nil, err
-	}
-	cur, err := s.sessionBody(c.db, c.actor)
+func demoUsers(db DB) ([]demoUser, error) {
+	rows, err := db.Query(`SELECT name,email,role FROM users WHERE password_hash<>'' AND active=1 ORDER BY id`)
 	if err != nil {
-		return 0, nil, err
-	}
-	p := cur.Preferences
-	fields := map[string]string{}
-	pick := func(field string, value *string, target *string, allowed ...string) {
-		if value == nil {
-			return
-		}
-		for _, a := range allowed {
-			if *value == a {
-				*target = *value
-				return
-			}
-		}
-		fields[field] = "Must be one of: " + strings.Join(allowed, ", ") + "."
-	}
-	pick("locale", in.Locale, &p.Locale, "en", "nb")
-	pick("theme", in.Theme, &p.Theme, "light", "dark", "system")
-	pick("mode", in.Mode, &p.Theme, "light", "dark", "system")
-	pick("density", in.Density, &p.Density, "comfortable", "normal", "compact")
-	p.Mode = p.Theme
-	if len(fields) > 0 {
-		return 0, nil, invalid(fields)
-	}
-	if _, err = c.db.Exec(`INSERT INTO preferences(user,locale,theme,density) VALUES(?,?,?,?) ON CONFLICT(user) DO UPDATE SET locale=excluded.locale,theme=excluded.theme,density=excluded.density`, c.actor.ID, p.Locale, p.Theme, p.Density); err != nil {
-		return 0, nil, err
-	}
-	c.note("update", "preferences", c.actor.ID, "Changed preferences")
-	return 200, p, nil
-}
-
-// demoUsers lists the sign-in personas. It is only registered with --demo.
-func (s *Server) demoUsers(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.store.db.Query(`SELECT name,email,role FROM users WHERE password_hash<>'' ORDER BY id`)
-	if err != nil {
-		respondError(w, err)
-		return
+		return nil, err
 	}
 	defer rows.Close()
-	out := []map[string]string{}
+	out := []demoUser{}
 	for rows.Next() {
-		var name, email, role string
-		if err = rows.Scan(&name, &email, &role); err != nil {
-			respondError(w, err)
-			return
+		var d demoUser
+		if err = rows.Scan(&d.Name, &d.Email, &d.Role); err != nil {
+			return nil, err
 		}
-		out = append(out, map[string]string{"name": name, "email": email, "role": role})
+		out = append(out, d)
 	}
-	respond(w, 200, map[string]any{"items": out})
+	return out, rows.Err()
+}
+
+func (s *Server) listDemoUsers(c *Ctx) (any, error) { return demoUsers(c.db) }
+
+// demoSession is POST /api/demo-session (COMMON 1.5): only with --demo, only a demo user.
+func (s *Server) demoSession(c *Ctx) (any, error) {
+	var in struct {
+		Email string `json:"email"`
+	}
+	if err := c.decode(&in); err != nil {
+		return nil, err
+	}
+	var id int64
+	err := c.db.QueryRow(`SELECT id FROM users WHERE email=? AND password_hash<>'' AND active=1`, strings.ToLower(strings.TrimSpace(in.Email))).Scan(&id)
+	if err != nil {
+		return nil, c.notFound()
+	}
+	if cookie, e := c.r.Cookie(sessionCookie); e == nil {
+		if _, err = c.db.Exec(`DELETE FROM sessions WHERE token_hash=?`, hashToken(cookie.Value)); err != nil {
+			return nil, err
+		}
+	}
+	if err = s.startSession(c.w, c.db, id); err != nil {
+		return nil, err
+	}
+	old := c.user.Name
+	if c.user, err = loadUserByID(c.db, id); err != nil {
+		return nil, err
+	}
+	if err = c.audit("auth.switch", "user", id, old+" switched to "+c.user.Name, nil); err != nil {
+		return nil, err
+	}
+	return s.sessionBody(c)
+}
+
+func (s *Server) health(c *Ctx) (any, error) {
+	var one int
+	if err := c.db.QueryRow(`SELECT 1`).Scan(&one); err != nil {
+		return nil, err
+	}
+	return map[string]any{"status": "ok", "app": "campus", "schema": s.store.schemaVersion()}, nil
 }

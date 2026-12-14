@@ -1,0 +1,257 @@
+package main
+
+import (
+	"database/sql"
+	"errors"
+	"strconv"
+)
+
+var studentStatuses = []string{"active", "leave", "graduated", "withdrawn"}
+
+type studentRow struct {
+	ID        int64   `json:"id"`
+	Number    string  `json:"number"`
+	FirstName string  `json:"firstName"`
+	LastName  string  `json:"lastName"`
+	YearLevel int     `json:"yearLevel"`
+	GroupID   *int64  `json:"groupId"`
+	Group     string  `json:"group"`
+	Status    string  `json:"status"`
+	Version   int     `json:"version"`
+	View      string  `json:"view"`
+	Email     *string `json:"email,omitempty"`
+	Phone     *string `json:"phone,omitempty"`
+}
+
+func (s *Server) studentsList(c *Ctx) (any, error) {
+	l := &listSpec{
+		columns: `s.id,s.number,s.first_name,s.last_name,s.year_level,s.group_id,COALESCE(g.name,''),s.status,s.version,s.email,s.phone`,
+		from:    `students s LEFT JOIN groups g ON g.id=s.group_id`,
+		sorts: map[string]string{"name": "s.sort_name", "number": "s.number", "yearLevel": "s.year_level",
+			"group": "COALESCE(g.name,'')", "status": "s.status"},
+		defaultSort: "name", defaultDir: "ASC", pk: "s.id",
+	}
+	years, err := c.intsParam("yearLevel")
+	if err != nil {
+		return nil, err
+	}
+	if len(years) > 0 {
+		l.inInts("s.year_level", years)
+	}
+	groups, err := c.intsParam("group")
+	if err != nil {
+		return nil, err
+	}
+	if len(groups) > 0 {
+		l.inInts("s.group_id", groups)
+	}
+	statuses, err := c.oneOf("status", studentStatuses...)
+	if err != nil {
+		return nil, err
+	}
+	l.in("s.status", statuses)
+	from, err := c.dateParam("from")
+	if err != nil {
+		return nil, err
+	}
+	to, err := c.dateParam("to")
+	if err != nil {
+		return nil, err
+	}
+	if from != "" {
+		l.and("s.enrolled_on >= ?", from)
+	}
+	if to != "" {
+		l.and("s.enrolled_on <= ?", to)
+	}
+	l.like(c.q("q"), "s.sort_name", "s.number")
+	groupsFull := c.fullGroups()
+	return c.paged(l, func(rows *sql.Rows) (any, error) {
+		var r studentRow
+		var group sql.NullInt64
+		var email, phone string
+		if err := rows.Scan(&r.ID, &r.Number, &r.FirstName, &r.LastName, &r.YearLevel, &group, &r.Group, &r.Status, &r.Version, &email, &phone); err != nil {
+			return nil, err
+		}
+		if group.Valid {
+			r.GroupID = &group.Int64
+		}
+		r.View = "limited"
+		if c.studentFull(group, groupsFull) {
+			r.View = "full"
+			r.Email, r.Phone = &email, &phone
+		}
+		return r, nil
+	})
+}
+
+type guardianRef struct {
+	ID               int64  `json:"id"`
+	FirstName        string `json:"firstName"`
+	LastName         string `json:"lastName"`
+	Relation         string `json:"relation"`
+	IsPrimary        bool   `json:"isPrimary"`
+	IsBilling        bool   `json:"isBilling"`
+	ReceivesMessages bool   `json:"receivesMessages"`
+	PortalAccess     bool   `json:"portalAccess"`
+	Email            string `json:"email"`
+	Phone            string `json:"phone"`
+}
+
+type auditRow struct {
+	ID      int64  `json:"id"`
+	At      int64  `json:"at"`
+	User    string `json:"user"`
+	Action  string `json:"action"`
+	Summary string `json:"summary"`
+	Detail  string `json:"detail"`
+}
+
+// trailOf is the record's audit trail, at most 100 rows, newest first.
+func trailOf(db DB, entity string, id int64) ([]auditRow, error) {
+	rows, err := db.Query(`SELECT id,at,user_name,action,summary,detail FROM audit_log WHERE entity=? AND entity_id=? ORDER BY at DESC, id DESC LIMIT 100`, entity, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []auditRow{}
+	for rows.Next() {
+		var a auditRow
+		var at string
+		if err = rows.Scan(&a.ID, &at, &a.User, &a.Action, &a.Summary, &a.Detail); err != nil {
+			return nil, err
+		}
+		a.At = millis(at)
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func (s *Server) studentGet(c *Ctx) (any, error) {
+	id, err := c.pathID("id")
+	if err != nil {
+		return nil, err
+	}
+	var r studentRow
+	var group sql.NullInt64
+	var dob, enrolledOn, address, postal, city, notes, medical, currency, email, phone string
+	var leftOn sql.NullString
+	err = c.db.QueryRow(`SELECT s.id,s.number,s.first_name,s.last_name,s.year_level,s.group_id,COALESCE(g.name,''),s.status,s.version,
+		s.date_of_birth,s.enrolled_on,s.left_on,s.email,s.phone,s.address,s.postal_code,s.city,s.notes,s.medical_note,s.billing_currency
+		FROM students s LEFT JOIN groups g ON g.id=s.group_id WHERE s.id=?`, id).
+		Scan(&r.ID, &r.Number, &r.FirstName, &r.LastName, &r.YearLevel, &group, &r.Group, &r.Status, &r.Version,
+			&dob, &enrolledOn, &leftOn, &email, &phone, &address, &postal, &city, &notes, &medical, &currency)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, c.notFound()
+	}
+	if err != nil {
+		return nil, err
+	}
+	if group.Valid {
+		r.GroupID = &group.Int64
+	}
+	r.View = "limited"
+	if !c.studentFull(group, c.fullGroups()) {
+		return r, nil
+	}
+	r.View = "full"
+	out := map[string]any{
+		"id": r.ID, "number": r.Number, "firstName": r.FirstName, "lastName": r.LastName, "yearLevel": r.YearLevel,
+		"groupId": r.GroupID, "group": r.Group, "status": r.Status, "version": r.Version, "view": r.View,
+		"email": email, "phone": phone, "dateOfBirth": dob, "enrolledOn": enrolledOn, "leftOn": nullString(leftOn),
+		"address": address, "postalCode": postal, "city": city, "notes": notes, "billingCurrency": currency,
+	}
+	if c.user.can("student.medical") {
+		out["medicalNote"] = medical
+	}
+	guardians := []guardianRef{}
+	if c.user.can("guardian.read") {
+		rows, err := c.db.Query(`SELECT g.id,g.first_name,g.last_name,sg.relation,sg.is_primary,sg.is_billing,sg.receives_messages,sg.portal_access,g.email,g.phone
+			FROM student_guardians sg JOIN guardians g ON g.id=sg.guardian_id WHERE sg.student_id=? ORDER BY sg.is_primary DESC, g.sort_name, g.id`, id)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var g guardianRef
+			if err = rows.Scan(&g.ID, &g.FirstName, &g.LastName, &g.Relation, &g.IsPrimary, &g.IsBilling, &g.ReceivesMessages, &g.PortalAccess, &g.Email, &g.Phone); err != nil {
+				return nil, err
+			}
+			guardians = append(guardians, g)
+		}
+		if err = rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	out["guardians"] = guardians
+	trail, err := trailOf(c.db, "student", id)
+	if err != nil {
+		return nil, err
+	}
+	out["trail"] = trail
+	return out, nil
+}
+
+func nullString(v sql.NullString) any {
+	if v.Valid {
+		return v.String
+	}
+	return nil
+}
+
+// dashboardTile answers one number per tile so each tile fails alone.
+func (s *Server) dashboardTile(c *Ctx) (any, error) {
+	tile := c.r.PathValue("tile")
+	today := schoolDate(c.now())
+	var n int
+	var err error
+	switch tile {
+	case "students":
+		if err = c.require("student.read"); err != nil {
+			return nil, err
+		}
+		err = c.db.QueryRow(`SELECT count(*) FROM students WHERE status='active'`).Scan(&n)
+	case "sections":
+		if err = c.require("section.read"); err != nil {
+			return nil, err
+		}
+		err = c.db.QueryRow(`SELECT count(*) FROM sections WHERE term_id=? AND status<>'cancelled'`, currentTermID(c.db, today)).Scan(&n)
+	case "sectionsFull":
+		if err = c.require("section.read"); err != nil {
+			return nil, err
+		}
+		err = c.db.QueryRow(`SELECT count(*) FROM sections WHERE term_id=? AND status<>'cancelled' AND enrolled_count>=capacity`, currentTermID(c.db, today)).Scan(&n)
+	default:
+		return nil, c.notFound()
+	}
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"tile": tile, "value": n}, nil
+}
+
+// changes is the cheap poll of COMMON 1.17: the latest audit id and the entities after `since`.
+func (s *Server) changes(c *Ctx) (any, error) {
+	since := int64(0)
+	if v := c.q("since"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			return nil, c.invalidParam("since", "Must be a whole number.", "Må være et heltall.")
+		}
+		since = n
+	}
+	rows, err := c.db.Query(`SELECT DISTINCT entity FROM audit_log WHERE id>? AND entity<>'' ORDER BY entity`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	entities := []string{}
+	for rows.Next() {
+		var e string
+		if err = rows.Scan(&e); err != nil {
+			return nil, err
+		}
+		entities = append(entities, e)
+	}
+	return map[string]any{"latest": lastAuditID(c.db), "entities": entities}, rows.Err()
+}
