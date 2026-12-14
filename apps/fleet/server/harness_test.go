@@ -260,7 +260,7 @@ func registerTestRoutes(s *Server) {
 		if err := c.decode(&in); err != nil {
 			return nil, err
 		}
-		if _, err := c.db.Exec("INSERT INTO meta(key,value) VALUES(?,?)", fmt.Sprintf("note-%d", time.Now().UnixNano()), in.Text); err != nil {
+		if _, err := c.db.Exec("INSERT INTO meta(key,value) VALUES(?,?)", fmt.Sprintf("note-%d", metaKeys.Add(1)), in.Text); err != nil {
 			return nil, err
 		}
 		if in.Fail {
@@ -291,7 +291,7 @@ func registerTestRoutes(s *Server) {
 		if len(c.parts) != 1 {
 			return nil, fieldProblem("file", "Send one file.", "Send én fil.")
 		}
-		if _, err := c.db.Exec("INSERT INTO meta(key,value) VALUES(?,?)", fmt.Sprintf("file-%d", time.Now().UnixNano()), c.parts[0].Filename); err != nil {
+		if _, err := c.db.Exec("INSERT INTO meta(key,value) VALUES(?,?)", fmt.Sprintf("file-%d", metaKeys.Add(1)), c.parts[0].Filename); err != nil {
 			return nil, err
 		}
 		c.audit("file.upload", "file", 1, "Uploaded "+c.parts[0].Filename, nil)
@@ -312,3 +312,6 @@ func addKristiansand(t *testing.T, app *testApp) {
 		t.Fatal(err)
 	}
 }
+
+// metaKeys numbers the meta rows the test handlers write: time.Now() can repeat on Windows.
+var metaKeys atomic.Int64
