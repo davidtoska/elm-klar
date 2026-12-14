@@ -34,7 +34,7 @@ second timer here.
 The application keeps the part that is its own: the request to the server, the
 columns, the fields and where the saved views are stored. The library never knows how
 the request is sent. A full wiring (a Select or Checkbox outside the table feeding the list
-through `setRule` and `Rule.setConditionOn`, the address with its loop guard, sign-in
+through `setRule` and `Rule.setConditionOn`, the address, sign-in
 and 401, saved views, and when plain `Table.server` is enough) is
 [recipe 11](https://github.com/davidtoska/elm-klar/blob/main/website/RECIPES.md).
 
@@ -243,10 +243,13 @@ the match count, the saved views' current rule and query.
 
 # Other changes
 
-Each returns a `Step` like `update`. Before the first answer has come, `setRule`,
-`applyView`, `fromQueryString` and `mapTable` always ask (again): so the application can
-make the list with `init`, change it at once (a stored view, the address, a page size)
-and follow only the last step.
+Each returns a `Step` like `update`. Until the list has run a message with `update`
+(normally its first answer), `setRule`, `setParams`, `applyView` and `fromQueryString`
+always ask (again), and `mapTable` asks when it changes the query: so the application
+can make the list with `init`, change it at once (a stored view, the address, a page
+size) and follow only the last step. One exception keeps the address from looping:
+`fromQueryString` given the address that its own last step asked for (the one the
+application wrote after it) asks for nothing; see "The list in the address".
 
 @docs refresh, clearFilters, setRule, setViews, applyView, startSaveView
 
@@ -260,12 +263,33 @@ and read it when the address changes.
     -- in `follow`, when the step has a request
     Nav.replaceUrl key ("#/orders?" ++ ServerList.toQueryString step.state)
 
-    -- when the address changes (a link, Back): the part after the `?`
+    -- every address that comes (a link, Back, your own replaceUrl): the part after the `?`
     UrlChanged url ->
         follow model (ServerList.fromQueryString (queryOf url) model.orders)
 
-An address that says what the list already shows asks for nothing, so writing the address
-does not ask the server twice.
+There is no guard to write: give `fromQueryString` every address that comes, the ones
+you wrote too (`Browser.application` and `AppShell` report your own `replaceUrl`), and
+write the address only after a step that asks. What an address asks for:
+
+  - once the list has run a message with `update` (normally its first answer): nothing
+    when it says what the list shows;
+  - before that: nothing when it says what the last step of `fromQueryString` asked
+    for, which is the address you wrote after following that step. After a step of any
+    other function (`init`, `setRule`, `applyView`, `mapTable` ...) the address you
+    wrote asks once more, since that step may be one you did not follow; the address
+    written after it asks for nothing.
+
+The comparison is of what the address means, not of its text: the order of the
+parameters, their percent-encoding, a missing parameter against its default (`page=1`,
+the page size the list has), and the node ids of the rule do not count. Before the saved
+views came, a view named to wait for them is written into the address too (`view=Open`),
+and an address that says what the list shows leaves that view, or the default view, to
+be applied when they come; an address that changes the list (a search, a sort, a rule)
+keeps its own filters then, with the view it names marked active.
+
+A state whose requests you dropped (a list that may not ask yet, see `init`) is
+followed with `refresh` when it may ask: an address that says the same as that state
+may ask for nothing once.
 
 @docs toQueryString, fromQueryString
 
@@ -460,6 +484,11 @@ type alias Inner id row =
     , pending : Pending
     , fresh : Bool
 
+    -- what the last step of `fromQueryString` asked for, while no other step has asked
+    -- since: the same address again (the application wrote it after that step) asks for
+    -- nothing, also before the first answer (see `whileWaitingAt`)
+    , addressAsked : Maybe Asked
+
     -- A list that scrolls (`initScrolling`) keeps its rows in `scroll`, the table's
     -- blocks. There `ticket` is the highest block ticket made for an older query (the
     -- blocks' tickets keep counting across a reset, so an answer with a higher ticket
@@ -495,6 +524,47 @@ type alias Inner id row =
     }
 
 
+{-| What a request asks the server, without the rows wanted (the rule is compared
+without its node ids, in `addressAlreadyAsked`).
+-}
+type alias Asked =
+    { query : Table.Query
+    , rule : Rule
+    , params : List ( String, String )
+    }
+
+
+askedOf : Inner id row -> Asked
+askedOf inner =
+    { query = Table.query inner.table, rule = FilterBar.rule inner.filterBar, params = inner.params }
+
+
+{-| Whether the list still shows what the last step of `fromQueryString` asked for.
+-}
+addressAlreadyAsked : Inner id row -> Bool
+addressAlreadyAsked inner =
+    case inner.addressAsked of
+        Just asked ->
+            let
+                now =
+                    askedOf inner
+            in
+            (asked.query == now.query)
+                && sameRule asked.rule now.rule
+                && (asked.params == now.params)
+
+        Nothing ->
+            False
+
+
+{-| Two rules that filter the same way as an address says them: without node ids, and
+every empty rule as one (`toQueryString` writes none of them).
+-}
+sameRule : Rule -> Rule -> Bool
+sameRule a b =
+    (Rule.isEmpty a && Rule.isEmpty b) || Support.same a b
+
+
 {-| The rows in a block of a list that scrolls.
 -}
 blockSize : Int
@@ -511,6 +581,19 @@ type Pending
     = NoPending
     | Apply String
     | Mark (Maybe String)
+
+
+pendingName : Pending -> Maybe String
+pendingName pending =
+    case pending of
+        NoPending ->
+            Nothing
+
+        Apply name ->
+            Just name
+
+        Mark name ->
+            name
 
 
 {-| The messages of the three parts and of the answer. Wrap it in a constructor of your
@@ -604,10 +687,12 @@ it carries the first request. A view named before the views came from the backen
 for them: `setViews` applies it then, ahead of the default view.
 
 **A list that may not ask yet** (made before sign-in, or for a page that is not open):
-keep only the state of `init` and drop its requests; it stays loading and asks for
-nothing. Follow `refresh` when the list may ask: that is its first request
-(`fromQueryString`, `applyView` and `setRule` given this state ask too). There is
-no flag to keep: follow `refresh` each time the page opens. The first time it asks for
+keep only the state of `init` (or of a later step, such as `fromQueryString` with the
+first address) and drop its requests; it stays loading and asks for nothing. Follow
+`refresh` when the list may ask: that is its first request. (`applyView` and `setRule`
+given this state ask too, and `fromQueryString` does unless the address is the one it
+was given last; `refresh` always does.) There is no flag to keep: follow `refresh` each
+time the page opens. The first time it asks for
 page 1; after that it asks again for the page on the screen, whose rows stay there
 while it asks.
 To forget the old rows (signing out), put `(ServerList.init "orders" []).state` back.
@@ -661,6 +746,7 @@ start id views scroll =
                     , viewsArrived = False
                     , pending = NoPending
                     , fresh = False
+                    , addressAsked = Nothing
                     , scroll = scroll
                     , issued = 0
                     , added = 0
@@ -1180,7 +1266,13 @@ ones, not those where scrolling rested for the query before (a sort or search of
 the table's own is at the top already; a rule or an `applyView` is not).
 -}
 ask : Inner id row -> Cmd (Msg row) -> Step id row
-ask inner cmd =
+ask given cmd =
+    let
+        -- a step other than `fromQueryString` asked: the address it wrote is new
+        -- (`fromQueryString` marks its own request after this)
+        inner =
+            { given | addressAsked = Nothing }
+    in
     case inner.scroll of
         Just blocks ->
             moreBlocks
@@ -1286,8 +1378,9 @@ forceRequest step =
             step
 
 
-{-| Given the state of `init` (before `update` ran), `applyView`, `fromQueryString` and
-`setRule` always ask: their step may be followed instead of the one of `init`.
+{-| Given the state of `init` (before `update` ran), `applyView`, `setParams` and
+`setRule` always ask: their step may be followed instead of the one of `init`
+(`fromQueryString` goes through `whileWaitingAt`).
 -}
 whileWaiting : Inner id row -> Step id row -> Step id row
 whileWaiting before step =
@@ -1296,6 +1389,38 @@ whileWaiting before step =
 
     else
         step
+
+
+{-| `whileWaiting` for `fromQueryString`: an address that says what the list shows asks
+again until `update` has run a message (the step of `init` may not have been followed),
+except when the last step of `fromQueryString` asked for exactly that already. That
+address is the one the application wrote after following that step, which an `AppShell`
+reports back: asking again would write it again, without end. The exception holds once:
+a step that was not followed (its requests dropped) strands the list for one address at
+most, and `refresh` asks in any case.
+-}
+whileWaitingAt : Inner id row -> Step id row -> Step id row
+whileWaitingAt before step =
+    let
+        (State after) =
+            step.state
+    in
+    if List.isEmpty step.requests && addressAlreadyAsked after then
+        { step | state = State { after | addressAsked = Nothing } }
+
+    else
+        whileWaiting before step
+
+
+{-| Marks the request of a step of `fromQueryString` as asked for by an address.
+-}
+rememberAddress : Step id row -> Step id row
+rememberAddress step =
+    if List.isEmpty step.requests then
+        step
+
+    else
+        { step | state = mapInner (\inner -> { inner | addressAsked = Just (askedOf inner) }) step.state }
 
 
 {-| The user applied a view (or "Reset", or a link named one): its rule goes into the
@@ -1901,14 +2026,15 @@ came from the backend the name waits for them, and `setViews` applies it when th
 -}
 applyView : String -> State id row -> Step id row
 applyView name (State before) =
-    applyViewFrom before before name
+    applyViewFrom (whileWaiting before) before before name
 
 
 {-| `applyView` on `base`, a change of `before` (the page's parameters of an address),
-compared with `before` to decide whether to ask.
+compared with `before` to decide whether to ask; `waiting` decides whether a step that
+asks for nothing asks before the first answer.
 -}
-applyViewFrom : Inner id row -> Inner id row -> String -> Step id row
-applyViewFrom before base name =
+applyViewFrom : (Step id row -> Step id row) -> Inner id row -> Inner id row -> String -> Step id row
+applyViewFrom waiting before base name =
     let
         picked =
             { base | views = SavedViews.apply name base.views }
@@ -1916,7 +2042,7 @@ applyViewFrom before base name =
         found =
             SavedViews.revision picked.views /= SavedViews.revision base.views
     in
-    whileWaiting before
+    waiting
         (settle before
             (if found then
                 loadActiveView { picked | pending = NoPending }
@@ -1947,7 +2073,8 @@ startSaveView (State before) =
 -- THE ADDRESS
 
 
-{-| The list as the query of an address, without the `?`: the active view (`view`),
+{-| The list as the query of an address, without the `?`: the active view (`view`; before
+the saved views came, the view named to wait for them),
 the search, the sort (`sort=-total,customer`, a `-` for descending), the filter bar's
 rule and the column filters (as JSON), the page (when it is not 1), the page size, and
 last the page's own parameters (`setParams`). Every text is percent-encoded, so any name
@@ -1970,7 +2097,14 @@ toQueryString (State inner) =
     in
     String.join "&"
         (List.concat
-            [ SavedViews.active inner.views |> Maybe.map (\saved -> [ param "view" saved.name ]) |> Maybe.withDefault []
+            [ case SavedViews.active inner.views of
+                Just saved ->
+                    [ param "view" saved.name ]
+
+                Nothing ->
+                    -- a view named before the views came waits in `pending`: the
+                    -- address keeps its name, so reading it back does not forget it
+                    pendingName inner.pending |> Maybe.map (\name -> [ param "view" name ]) |> Maybe.withDefault []
             , if String.isEmpty q.search then
                 []
 
@@ -2011,12 +2145,26 @@ cannot be read counts as missing. The names declared with `setParamNames` are th
 own parameters (`setParams`): a change of them goes back to page 1 and asks, like a new
 rule. Every other parameter is ignored.
 
+Give it every address that comes, with no comparison of your own: the address that
+`toQueryString` wrote after following a step of `fromQueryString` asks for nothing, also
+while that answer is on its way, and once the list has run a message, any address that
+says what it shows asks for nothing (see "The list in the address"). A step whose
+requests you drop is followed later with `refresh`.
+
     ServerList.fromQueryString "view=Open&page=2" model.orders
 
 -}
 fromQueryString : String -> State id row -> Step id row
 fromQueryString text (State before) =
+    rememberAddress (fromAddress text before)
+
+
+fromAddress : String -> Inner id row -> Step id row
+fromAddress text before =
     let
+        waiting =
+            whileWaitingAt before
+
         pairs =
             parseParams text
 
@@ -2069,7 +2217,7 @@ fromQueryString text (State before) =
 
             -- node ids do not count: the rule of an address is the rule on the screen
             ruleChanged =
-                not (Support.same newRule (FilterBar.rule before.filterBar))
+                not (sameRule newRule (FilterBar.rule before.filterBar))
                     || (newParams /= before.params)
 
             -- the address gives the page, also when the rule changed; "all matching"
@@ -2078,15 +2226,21 @@ fromQueryString text (State before) =
                 { before
                     | views = SavedViews.setActive viewName before.views
 
-                    -- a view named before the views came is marked active when they come
+                    -- a view named before the views came is marked active when they come;
+                    -- the address of the list as it is (as `toQueryString` writes it, with
+                    -- the name of a view that waits) leaves the view, or the default
+                    -- view, waiting as it was
                     , pending =
                         if before.viewsArrived then
                             NoPending
 
+                        else if viewName == pendingName before.pending && not ruleChanged && wanted == q then
+                            before.pending
+
                         else
                             Mark viewName
                     , filterBar =
-                        if Support.same newRule (FilterBar.rule before.filterBar) then
+                        if sameRule newRule (FilterBar.rule before.filterBar) then
                             before.filterBar
 
                         else
@@ -2107,7 +2261,7 @@ fromQueryString text (State before) =
                                )
                 }
         in
-        whileWaiting before
+        waiting
             (if ruleChanged || Table.query after.table /= q then
                 ask after Cmd.none
 
@@ -2123,13 +2277,13 @@ fromQueryString text (State before) =
         in
         case ( viewName, SavedViews.defaultView before.views ) of
             ( Just name, _ ) ->
-                applyViewFrom before base name
+                applyViewFrom waiting before base name
 
             ( Nothing, Just defaultView ) ->
-                applyViewFrom before base defaultView.name
+                applyViewFrom waiting before base defaultView.name
 
             ( Nothing, Nothing ) ->
-                whileWaiting before
+                waiting
                     (settle before
                         (loadActiveView { base | views = SavedViews.setActive Nothing base.views, pending = NoPending })
                         Cmd.none

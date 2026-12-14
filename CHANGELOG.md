@@ -109,6 +109,9 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   rows show in place at the top and otherwise wait behind "Show N new rows" while requests
   skip them; `ServerList.setTotals`/`totals` carry the server's totals over all matching
   rows. Page parameters are no longer counted as filters or cleared by "Reset filters".
+  `ServerList.fromQueryString` asks for nothing for the address its own last step wrote,
+  also before the first answer, and keeps a view that waits for the saved views
+  (`toQueryString` writes its name): give it every address, with no guard of your own.
 - `Klar.DataGrid`: editable cells, range selection by keyboard or mouse drag, Tab and
   Enter inside a range, copy, cut, paste and clear, fill down and right (also by dragging
   the fill handle, which continues series such as 1, 2, 3 and fills down on double click),

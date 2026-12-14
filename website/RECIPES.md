@@ -697,7 +697,8 @@ Modules: `ServerList`, `Table`, `FilterBar`, `Rule`, `SavedViews`, `Select`, `Ch
 Fleet, People and Tracker each wired a plain `Table.server` by hand: a ticket counter, a
 comparison of `Table.query` before and after `update`, `Table.setPage 1` whenever a filter outside the table
 changed, the query written into the address, and a guard against `Nav.replaceUrl` calling
-`UrlChanged` again. `ServerList` does every one of those steps. Pick by what the screen has:
+`UrlChanged` again. `ServerList` does every one of those steps, the guard too. Pick by what
+the screen has:
 
 | The screen has | Use |
 | --- | --- |
@@ -912,26 +913,18 @@ field". A backend that reads the whole rule instead takes `Rule.encode request.r
 rule (as JSON), so a pasted link restores the controls too. Two things make it work:
 
 - `Nav.replaceUrl` in `follow` (above) runs only when the step asked for rows.
-- `Browser.application` calls `onUrlChange` for your own `replaceUrl` too. Compare the address
-  with `toQueryString` and do nothing when they are the same, or the list answers its own
-  address. (`fromQueryString` also asks for nothing when the address says what is shown, but the
-  guard saves the control sync below.)
+- Give every address to `fromQueryString`, with no comparison of your own.
+  `Browser.application` (and `AppShell`) report your own `replaceUrl` too, and the list
+  asks for nothing for the address it wrote, also before its first answer, so the
+  address does not loop.
 
-After a real address change (Back, a link) the controls must show what the list now has:
+After an address change (Back, a link) the controls must show what the list now has:
 read it from `ServerList.rule`, not from your old model.
 
 ```elm
 UrlChanged url ->
-    if Maybe.withDefault "" url.query == ServerList.toQueryString model.orders then
-        ( model, Cmd.none )
-
-    else
-        let
-            step =
-                ServerList.fromQueryString (Maybe.withDefault "" url.query) model.orders
-        in
-        follow model step
-            |> Tuple.mapFirst controlsShowing
+    follow model (ServerList.fromQueryString (Maybe.withDefault "" url.query) model.orders)
+        |> Tuple.mapFirst controlsShowing
 
 -- the Select and the checkbox show what the list's rule says
 controlsShowing : Model -> Model
@@ -1048,7 +1041,7 @@ Traps:
 - Give the columns no filter of their own (`Table.filterText`...): the backend reads `request.rule`
   for filters and `request.query` for search, sort and page only.
 - Write the address only from steps that asked for rows (`List.isEmpty step.requests`), and
-  guard `UrlChanged` as above.
+  give every `UrlChanged` to `fromQueryString` (no guard: the list ignores its own address).
 - A refresh after you changed a row on the server is `ServerList.refresh`; a change on the screen is `ServerList.mapRows`.
 
 Real: [kitchen-sink Main.elm](../apps/kitchen-sink/src/Main.elm) wires `ServerList` with a filter bar and
@@ -1502,11 +1495,7 @@ FiltersChanged filters ->
     follow model (ServerList.setParams (toParams filters) model.invoices)
 
 UrlChanged url ->
-    if Maybe.withDefault "" url.query == ServerList.toQueryString model.invoices then
-        ( model, Cmd.none )
-
-    else
-        follow model (ServerList.fromQueryString (Maybe.withDefault "" url.query) model.invoices)
+    follow model (ServerList.fromQueryString (Maybe.withDefault "" url.query) model.invoices)
 ```
 
 The view:
