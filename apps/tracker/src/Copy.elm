@@ -1,5 +1,6 @@
 module Copy exposing
-    ( active
+    ( accountMenu
+    , active
     , activityLine
     , addToSprint
     , appName
@@ -128,6 +129,7 @@ module Copy exposing
     , startSprintMessage
     , status
     , statusChanged
+    , switchDemoUser
     , system
     , theme
     , title
@@ -177,6 +179,16 @@ demoHint l =
 attemptsFailed : Locale -> String
 attemptsFailed l =
     pick l "The email or password is not right." "E-posten eller passordet stemmer ikke."
+
+
+accountMenu : Locale -> String
+accountMenu l =
+    pick l "Account menu" "Kontomeny"
+
+
+switchDemoUser : Locale -> String
+switchDemoUser l =
+    pick l "Switch demo user" "Bytt demobruker"
 
 
 signOut : Locale -> String

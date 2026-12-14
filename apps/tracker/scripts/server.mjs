@@ -42,10 +42,13 @@ function removeTemporary(dir) {
 }
 
 // Starts the server on port 0 with the small seed and a database in the temporary directory.
-export async function startApp({ args = [] } = {}) {
+// The clock starts at a fixed Wednesday (COMMON 4.1) unless a case asks for another moment.
+export const defaultClock = '2026-12-16T10:00:00+01:00';
+
+export async function startApp({ args = [], clock = defaultClock } = {}) {
   const { binary } = await build();
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'klar-tracker-'));
-  const child = spawn(binary, ['--demo', '--port', '0', '--seed-size', 'small', '--db', path.join(work, 'tracker.sqlite'), '--public', path.join(appDir, 'public'), ...args],
+  const child = spawn(binary, ['--demo', '--port', '0', '--seed-size', 'small', '--clock', clock, '--db', path.join(work, 'tracker.sqlite'), '--public', path.join(appDir, 'public'), ...args],
     { cwd: appDir, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let output = '';
   child.stderr.on('data', chunk => { output += chunk; });

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
@@ -31,36 +32,36 @@ type listRule struct {
 }
 
 // validateList answers 422 with the name of every parameter that is unknown or has a bad value.
-func validateList(query url.Values, rule *listRule) error {
+func validateList(r *http.Request, query url.Values, rule *listRule) error {
 	bad := map[string]string{}
 	for name, values := range query {
 		v := strings.TrimSpace(values[0])
 		switch name {
 		case "page":
 			if n, err := strconv.Atoi(v); err != nil || n < 1 {
-				bad[name] = "Must be a whole number from 1."
+				bad[name] = sayFor(r, "Must be a whole number from 1.", "Må være et helt tall fra 1.")
 			}
 		case "pageSize":
 			if n, err := strconv.Atoi(v); err != nil || n < 1 || n > 200 {
-				bad[name] = "Must be a whole number from 1 to 200."
+				bad[name] = sayFor(r, "Must be a whole number from 1 to 200.", "Må være et helt tall fra 1 til 200.")
 			}
 		case "sort":
 			if _, ok := rule.sorts[v]; !ok {
-				bad[name] = "Unknown sort key. Use one of: " + strings.Join(sortedKeys(rule.sorts), ", ") + "."
+				bad[name] = sayFor(r, "Unknown sort key. Use one of: ", "Ukjent sorteringsnøkkel. Bruk en av: ") + strings.Join(sortedKeys(rule.sorts), ", ") + "."
 			}
 		case "dir":
 			if v != "asc" && v != "desc" {
-				bad[name] = "Must be asc or desc."
+				bad[name] = sayFor(r, "Must be asc or desc.", "Må være asc eller desc.")
 			}
 		case "from", "to":
 			if _, ok := parseDate(v); !ok {
-				bad[name] = "Must be a date as YYYY-MM-DD."
+				bad[name] = sayFor(r, "Must be a date as YYYY-MM-DD.", "Må være en dato som ÅÅÅÅ-MM-DD.")
 			}
 		case "q":
 		default:
 			allowed, known := rule.filters[name]
 			if !known {
-				bad[name] = "Unknown parameter."
+				bad[name] = sayFor(r, "Unknown parameter.", "Ukjent parameter.")
 				continue
 			}
 			if allowed == nil {
@@ -68,14 +69,14 @@ func validateList(query url.Values, rule *listRule) error {
 			}
 			for _, part := range strings.Split(v, ",") {
 				if part = strings.TrimSpace(part); part != "" && !contains(allowed, part) {
-					bad[name] = "Unknown value " + part + ". Use one of: " + strings.Join(allowed, ", ") + "."
+					bad[name] = sayFor(r, "Unknown value ", "Ukjent verdi ") + part + sayFor(r, ". Use one of: ", ". Bruk en av: ") + strings.Join(allowed, ", ") + "."
 					break
 				}
 			}
 		}
 	}
 	if len(bad) > 0 {
-		return invalid(bad)
+		return (&Ctx{r: r}).invalid(bad)
 	}
 	return nil
 }

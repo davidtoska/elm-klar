@@ -24,6 +24,7 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Markdown as Markdown
+import Klar.Menu as Menu
 import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
 import Klar.PasswordInput as PasswordInput
@@ -230,6 +231,7 @@ type alias Model =
     , password : PasswordInput.State
     , loginProblem : Maybe String
     , demoUsers : List DemoUser
+    , userMenu : Menu.State
     , sequence : Int
     , generation : Int
     , table : Table.State Int
@@ -296,6 +298,9 @@ type Msg
     | OpenBulk
     | DismissNotice
     | SetLocale Locale
+    | UserMenuMsg Menu.Msg
+    | SwitchDemoUser String
+    | SwitchedUser (Result Failure Session)
     | SetMode Theme.Mode
     | SetDensity Theme.Density
     | PreferencesSaved (Result Failure D.Value)
@@ -332,6 +337,7 @@ init seed url key =
       , password = PasswordInput.init "login-password"
       , loginProblem = Nothing
       , demoUsers = []
+      , userMenu = Menu.init "user-menu"
       , sequence = 0
       , generation = 0
       , table = Table.init "issues" |> Table.setSort [ ( Table.columnId "updated", Table.Descending ) ]
@@ -359,13 +365,39 @@ init seed url key =
       , bulk = BulkEdit.init (seed ++ "-bulk-")
       , notice = Nothing
       }
-    , Cmd.batch [ Api.get "session" Api.sessionDecoder SessionReply, Api.get "demo-users" Api.demoUsersDecoder DemoUsersReply, Task.perform GotZone Time.here ]
+    , Cmd.batch [ Api.getIn (languageOf Settings.default) "session" Api.sessionDecoder SessionReply, Api.get "demo-users" Api.demoUsersDecoder DemoUsersReply, Task.perform GotZone Time.here ]
     )
 
 
 localeOf : Model -> Locale
 localeOf model =
     Settings.locale model.settings
+
+
+{-| The Accept-Language of the settings: "en" or "nb".
+-}
+languageOf : Settings -> String
+languageOf settings =
+    Locale.toCode (Settings.locale settings)
+
+
+{-| Whether a person with these permissions may open the route. The server decides; this only
+decides where to land after a switch of demo user.
+-}
+routeAllowed : Session -> Route -> Bool
+routeAllowed session route =
+    case route of
+        AuditRoute ->
+            Api.can "audit.read" session
+
+        ActivityRoute ->
+            Api.can "report.read" session
+
+        NewIssueRoute ->
+            Api.can "issue.create" session
+
+        _ ->
+            True
 
 
 problem : Result Failure a -> Result Remote.Problem a
@@ -652,7 +684,7 @@ update msg model =
 
         SubmitLogin ->
             ( { model | loginProblem = Nothing, session = Remote.Loading }
-            , Api.send
+            , Api.sendIn (languageOf model.settings)
                 { method = "POST"
                 , path = "session"
                 , body = Just (E.object [ ( "email", E.string model.email ), ( "password", E.string (PasswordInput.value model.password) ) ])
@@ -682,8 +714,59 @@ update msg model =
 
         SignOut ->
             ( model
-            , Api.send { method = "DELETE", path = "session", body = Nothing, key = Nothing } (D.succeed ()) SignedOut
+            , Api.sendIn (languageOf model.settings) { method = "DELETE", path = "session", body = Nothing, key = Nothing } (D.succeed ()) SignedOut
             )
+
+        UserMenuMsg inner ->
+            let
+                ( menu, cmd ) =
+                    Menu.update inner model.userMenu
+            in
+            ( { model | userMenu = menu }, Cmd.map UserMenuMsg cmd )
+
+        SwitchDemoUser email ->
+            let
+                ( closed, closeCmd ) =
+                    Menu.close model.userMenu
+            in
+            ( { model | userMenu = closed }
+            , Cmd.batch
+                [ Cmd.map UserMenuMsg closeCmd
+                , Api.sendIn (languageOf model.settings)
+                    { method = "POST", path = "demo-session", body = Just (E.object [ ( "email", E.string email ) ]), key = Nothing }
+                    Api.sessionDecoder
+                    SwitchedUser
+                ]
+            )
+
+        SwitchedUser (Ok session) ->
+            let
+                cleared =
+                    { model
+                        | issues = Remote.NotAsked
+                        , detail = Remote.NotAsked
+                        , projects = Remote.NotAsked
+                        , issueForm = Nothing
+                        , projectsPage = Nothing
+                        , sprintsPage = Nothing
+                        , boardPage = Nothing
+                        , dashboardPage = Nothing
+                        , logsPage = Nothing
+                        , notice = Nothing
+                    }
+            in
+            if routeAllowed session model.route then
+                signedIn session cleared
+
+            else
+                let
+                    ( next, cmd ) =
+                        signedIn session { cleared | route = DashboardRoute }
+                in
+                ( next, Cmd.batch [ cmd, Nav.replaceUrl model.key "/dashboard" ] )
+
+        SwitchedUser (Err failure) ->
+            ( { model | notice = Just failure.message }, Cmd.none )
 
         SignedOut _ ->
             ( { model
@@ -1210,6 +1293,7 @@ appView model session =
                 )
             , Button.view [ Button.ghost, Button.small, Button.onClick SignOut, Button.settings model.settings ] (Copy.signOut l)
             ]
+        , AppShell.userMenu (userMenuView model session)
         ]
         [ case model.notice of
             Just text ->
@@ -1388,6 +1472,42 @@ loginView model =
                 ]
             ]
         ]
+
+
+{-| The account menu. With --demo it lists the demo users: choosing one switches the session
+without typing a password.
+-}
+userMenuView : Model -> Session -> Html Msg
+userMenuView model session =
+    let
+        l =
+            localeOf model
+    in
+    Menu.view UserMenuMsg
+        [ Menu.kebab (Copy.accountMenu l)
+        , Menu.alignEnd
+        , Menu.settings model.settings
+        , Menu.items
+            (if session.demo && not (List.isEmpty model.demoUsers) then
+                Menu.heading (Copy.switchDemoUser l)
+                    :: List.map
+                        (\user ->
+                            Menu.item (user.name ++ " (" ++ user.role ++ ")") (SwitchDemoUser user.email)
+                                |> (if user.email == session.user.email then
+                                        Menu.disabledItem
+
+                                    else
+                                        identity
+                                   )
+                        )
+                        model.demoUsers
+                    ++ [ Menu.separator, Menu.item (Copy.signOut l) SignOut ]
+
+             else
+                [ Menu.item (Copy.signOut l) SignOut ]
+            )
+        ]
+        model.userMenu
 
 
 categoryTone : String -> Theme.Tone

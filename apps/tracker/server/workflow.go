@@ -74,23 +74,23 @@ func (s *Server) putWorkflow(c *Ctx) (int, any, error) {
 		field := fmt.Sprintf("statuses.%d", i)
 		switch {
 		case !statusKeyPattern.MatchString(st.Key):
-			bad[field+".key"] = "Use lower-case letters, digits and underscores."
+			bad[field+".key"] = c.say("Use lower-case letters, digits and underscores.", "Bruk små bokstaver, sifre og understrek.")
 		case keys[st.Key]:
-			bad[field+".key"] = "Each key can appear once."
+			bad[field+".key"] = c.say("Each key can appear once.", "Hver nøkkel kan bare brukes én gang.")
 		}
 		if strings.TrimSpace(st.Name) == "" || utf8.RuneCountInString(st.Name) > 40 {
-			bad[field+".name"] = "Enter a name of 1 to 40 characters."
+			bad[field+".name"] = c.say("Enter a name of 1 to 40 characters.", "Skriv inn et navn på 1 til 40 tegn.")
 		}
 		if st.Category != "todo" && st.Category != "doing" && st.Category != "done" {
-			bad[field+".category"] = "Choose todo, doing or done."
+			bad[field+".category"] = c.say("Choose todo, doing or done.", "Velg todo, doing eller done.")
 		}
 		keys[st.Key] = true
 		cats[st.Category] = true
 	}
 	if len(in.Statuses) < 2 || len(in.Statuses) > 12 {
-		bad["statuses"] = "A workflow has 2 to 12 statuses."
+		bad["statuses"] = c.say("A workflow has 2 to 12 statuses.", "En arbeidsflyt har 2 til 12 statuser.")
 	} else if !cats["todo"] || !cats["done"] {
-		bad["statuses"] = "A workflow needs at least one todo and one done status."
+		bad["statuses"] = c.say("A workflow needs at least one todo and one done status.", "En arbeidsflyt trenger minst én todo- og én done-status.")
 	}
 	for _, old := range cur.Workflow {
 		if keys[old.Key] {
@@ -99,11 +99,11 @@ func (s *Server) putWorkflow(c *Ctx) (int, any, error) {
 		var n int
 		_ = c.db.QueryRow(`SELECT count(*) FROM issues WHERE project=? AND status=?`, id, old.Key).Scan(&n)
 		if n > 0 {
-			bad["statuses"] = fmt.Sprintf("\"%s\" cannot be removed: %d issue(s) use it.", old.Name, n)
+			bad["statuses"] = fmt.Sprintf(c.say("\"%s\" cannot be removed: %d issue(s) use it.", "«%s» kan ikke fjernes: %d sak(er) bruker den."), old.Name, n)
 		}
 	}
 	if len(bad) > 0 {
-		return 0, nil, invalid(bad)
+		return 0, nil, c.invalid(bad)
 	}
 	if _, err = c.db.Exec(`DELETE FROM workflow_statuses WHERE project=?`, id); err != nil {
 		return 0, nil, err

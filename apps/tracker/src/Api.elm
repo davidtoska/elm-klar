@@ -22,6 +22,7 @@ module Api exposing
     , demoUsersDecoder
     , failureProblem
     , get
+    , getIn
     , issueDecoder
     , issueDetailDecoder
     , issuePageDecoder
@@ -32,6 +33,7 @@ module Api exposing
     , projectDetailDecoder
     , projectsDecoder
     , send
+    , sendIn
     , sessionDecoder
     , sprintDecoder
     , sprintPageDecoder
@@ -56,7 +58,7 @@ type alias User =
 {-| The preferences stay JSON: Klar.Settings.preferencesDecoder reads them onto the settings.
 -}
 type alias Session =
-    { user : User, permissions : List String, leadOf : List Int, demo : Bool, preferences : D.Value }
+    { user : User, permissions : List String, leadOf : List Int, demo : Bool, preferences : D.Value, today : String }
 
 
 {-| A person the sign-in page offers when the server runs with --demo.
@@ -163,12 +165,13 @@ userDecoder =
 
 sessionDecoder : Decoder Session
 sessionDecoder =
-    D.map5 Session
+    D.map6 Session
         (D.field "user" userDecoder)
         (D.field "permissions" (D.list D.string))
         (D.field "leadOf" (D.list D.int))
         (D.field "demo" D.bool)
         (D.field "preferences" D.value)
+        (D.field "today" D.string)
 
 
 demoUsersDecoder : Decoder (List DemoUser)
@@ -338,19 +341,35 @@ get path decoder toMsg =
     send { method = "GET", path = path, body = Nothing, key = Nothing } decoder toMsg
 
 
+getIn : String -> String -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+getIn language path decoder toMsg =
+    sendIn language { method = "GET", path = path, body = Nothing, key = Nothing } decoder toMsg
+
+
 {-| One request. `key` is the Idempotency-Key of a write; the same key repeats the same write.
 -}
 send : { method : String, path : String, body : Maybe E.Value, key : Maybe String } -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-send request decoder toMsg =
+send =
+    sendIn ""
+
+
+{-| Like `send`, with the `Accept-Language` of the settings' locale code ("en" or "nb"): the
+server writes its messages in that language. An empty code sends no header; the server then
+uses the signed-in person's stored preference.
+-}
+sendIn : String -> { method : String, path : String, body : Maybe E.Value, key : Maybe String } -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+sendIn language request decoder toMsg =
     Http.request
         { method = request.method
         , headers =
-            case request.key of
-                Just key ->
-                    [ Http.header "Idempotency-Key" key ]
+            List.filterMap identity
+                [ Maybe.map (Http.header "Idempotency-Key") request.key
+                , if String.isEmpty language then
+                    Nothing
 
-                Nothing ->
-                    []
+                  else
+                    Just (Http.header "Accept-Language" language)
+                ]
         , url = basePath ++ request.path
         , body = Maybe.map Http.jsonBody request.body |> Maybe.withDefault Http.emptyBody
         , expect =

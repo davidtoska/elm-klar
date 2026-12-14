@@ -261,7 +261,7 @@ func TestMigration5KeepsOldUsers(t *testing.T) {
 		if _, err = db.Exec(migrations[i]); err != nil {
 			t.Fatalf("migration %d: %v", i+1, err)
 		}
-		if _, err = db.Exec(`INSERT INTO schema_migrations VALUES(?,?)`, i+1, now()); err != nil {
+		if _, err = db.Exec(`INSERT INTO schema_migrations VALUES(?,?)`, i+1, stamp(realNow())); err != nil {
 			t.Fatal(err)
 		}
 	}

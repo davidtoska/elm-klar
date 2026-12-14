@@ -106,3 +106,17 @@ not yet been driven in a browser (S3 forms, projects and sprints included).
   repeats the write) and forgets it after a success.
 - A 422 with `fields` becomes `Submission.Rejected`, keyed by `Spec.serverKey`; a 409 becomes
   `Submission.Failed` plus an alert with "Load current version".
+
+## S5: clock, two languages, security (15 Dec 2026)
+
+- The server's `now` is a field of `Server`; handlers read `c.now()` / `c.nowText()`. `--clock` is demo only and
+  `parseFlags` refuses it without `--demo` or with a value that is not RFC 3339 (exit status 2).
+- Messages are written in both languages where they are made (`c.say`, `sayFor(r, ...)`). Helpers that
+  have no `Ctx` take the request (`validateList`, `forbiddenFor`) or the context (`applyPatch`,
+  `checkSprint`, `conflict`); the shared `errNotFound` carries both texts in the `Problem`.
+- Client workaround: the 46 call sites of `Api.get` and `Api.send` in the page modules do not send
+  `Accept-Language`; Main's own requests use `Api.getIn` / `Api.sendIn`. The server falls back to the
+  signed-in person's stored locale when the header is absent. A later slice that passes the locale to
+  the pages can send the header everywhere.
+- Audit actions stay `sign_in`, `sign_out`; new: `sign_in_failed` (no user id, the address in `user_name`)
+  and `auth.switch`. COMMON 1.9's `auth.login` naming is not applied (the client has no text for either yet).

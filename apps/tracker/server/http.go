@@ -37,6 +37,8 @@ type Server struct {
 	public string
 	mux    *http.ServeMux
 	demo   bool
+	now    func() time.Time // the server's clock (--clock under --demo); handlers read c.now()
+	fails  failureLog
 }
 
 type note struct {
@@ -57,6 +59,11 @@ type Ctx struct {
 	notes []note
 }
 
+func (c *Ctx) now() time.Time { return c.s.now() }
+
+// nowText is the clock as stored text (UTC RFC 3339).
+func (c *Ctx) nowText() string { return stamp(c.now()) }
+
 func (c *Ctx) note(action, entity string, id int64, summary string) {
 	c.notes = append(c.notes, note{action, entity, id, summary})
 }
@@ -65,10 +72,10 @@ func (c *Ctx) decode(v any) error {
 	d := json.NewDecoder(bytes.NewReader(c.body))
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
-		return fail(400, "badRequest", "The request body is not valid: "+err.Error())
+		return fail(400, "badRequest", c.say("The request body is not valid: ", "Innholdet i forespørselen er ugyldig: ")+err.Error())
 	}
 	if d.More() {
-		return fail(400, "badRequest", "Only one JSON value is permitted.")
+		return fail(400, "badRequest", c.say("Only one JSON value is permitted.", "Bare én JSON-verdi er tillatt."))
 	}
 	return nil
 }
@@ -102,7 +109,7 @@ func respond(w http.ResponseWriter, status int, v any) {
 }
 
 func newServer(store *Store, public string, demo bool) *Server {
-	s := &Server{store: store, public: public, mux: http.NewServeMux(), demo: demo}
+	s := &Server{store: store, public: public, mux: http.NewServeMux(), demo: demo, now: realNow}
 	s.routes()
 	return s
 }
@@ -111,8 +118,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "same-origin")
-	h.Set("Cache-Control", "no-store")
-	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Cross-Origin-Opener-Policy", "same-origin")
+	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		h.Set("Cache-Control", "no-store")
+	} else {
+		h.Set("Cache-Control", "no-cache")
+	}
 	if !strings.HasPrefix(r.URL.Path, "/api/") {
 		switch r.URL.Path {
 		case "/main.js", "/boot.js":
@@ -131,20 +145,26 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Server) authenticate(r *http.Request) (*Actor, error) {
 	cookie, err := r.Cookie(sessionCookie)
 	if err != nil || cookie.Value == "" {
-		return nil, fail(401, "unauthenticated", "Sign in to continue.")
+		return nil, fail(401, "unauthenticated", sayFor(r, "Sign in to continue.", "Logg inn for å fortsette."))
 	}
 	var a Actor
 	var expires string
 	err = s.store.db.QueryRow(`SELECT u.id,u.name,u.email,u.role,u.workspace,s.expires_at FROM sessions s JOIN users u ON u.id=s.user WHERE s.token_hash=? AND u.active=1`, hashToken(cookie.Value)).
 		Scan(&a.ID, &a.Name, &a.Email, &a.Role, &a.Workspace, &expires)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, fail(401, "unauthenticated", "Your session has ended. Sign in again.")
+		return nil, fail(401, "unauthenticated", sayFor(r, "Your session has ended. Sign in again.", "Økten din er avsluttet. Logg inn på nytt."))
 	}
 	if err != nil {
 		return nil, err
 	}
-	if t, e := time.Parse(time.RFC3339, expires); e != nil || time.Now().After(t) {
-		return nil, fail(401, "unauthenticated", "Your session has ended. Sign in again.")
+	if t, e := time.Parse(time.RFC3339, expires); e != nil || s.now().After(t) {
+		return nil, fail(401, "unauthenticated", sayFor(r, "Your session has ended. Sign in again.", "Økten din er avsluttet. Logg inn på nytt."))
+	}
+	if r.Header.Get("Accept-Language") == "" { // no header: the stored preference of the person decides the language
+		var locale string
+		if s.store.db.QueryRow(`SELECT COALESCE(json_extract(json,'$.locale'),'') FROM preferences WHERE user=?`, a.ID).Scan(&locale) == nil && locale != "" {
+			r.Header.Set("Accept-Language", locale)
+		}
 	}
 	return &a, nil
 }
@@ -155,28 +175,28 @@ func (s *Server) readHandler(perms []string, rule *listRule, handler func(*Ctx) 
 	return func(w http.ResponseWriter, r *http.Request) {
 		a, err := s.authenticate(r)
 		if err != nil {
-			respondError(w, err)
+			respondError(w, r, err)
 			return
 		}
 		if !a.canAny(perms) {
-			respondError(w, forbiddenFor(a, perms))
+			respondError(w, r, forbiddenFor(r, a, perms))
 			return
 		}
 		if rule != nil {
 			query, perr := url.ParseQuery(r.URL.RawQuery) // Go would drop a pair with a bare ";" without a word
 			if perr != nil {
-				respondError(w, fieldError("query", "The query string is not valid: "+perr.Error()))
+				respondError(w, r, (&Ctx{r: r}).fieldError("query", sayFor(r, "The query string is not valid: ", "Spørringen er ugyldig: ")+perr.Error()))
 				return
 			}
-			if err = validateList(query, rule); err != nil {
-				respondError(w, err)
+			if err = validateList(r, query, rule); err != nil {
+				respondError(w, r, err)
 				return
 			}
 		}
 		c := &Ctx{w: w, r: r, s: s, actor: a, db: s.store.db}
 		out, err := handler(c)
 		if err != nil {
-			respondError(w, err)
+			respondError(w, r, err)
 			return
 		}
 		respond(w, 200, out)
@@ -190,32 +210,32 @@ func (s *Server) writeHandler(perms []string, handler func(*Ctx) (int, any, erro
 	return func(w http.ResponseWriter, r *http.Request) {
 		a, err := s.authenticate(r)
 		if err != nil {
-			respondError(w, err)
+			respondError(w, r, err)
 			return
 		}
 		if !a.canAny(perms) {
-			respondError(w, forbiddenFor(a, perms))
+			respondError(w, r, forbiddenFor(r, a, perms))
 			return
 		}
 		if err = checkWriteHeaders(r); err != nil {
-			respondError(w, err)
+			respondError(w, r, err)
 			return
 		}
 		key := r.Header.Get(idempotencyKey)
 		if key == "" || len(key) > 200 {
-			respondError(w, &Problem{Status: 400, Code: "idempotencyKeyRequired", Message: "Writes need an Idempotency-Key header of 1 to 200 characters.", Fields: map[string]string{idempotencyKey: "Required."}})
+			respondError(w, r, &Problem{Status: 400, Code: "idempotencyKeyRequired", Message: sayFor(r, "Writes need an Idempotency-Key header of 1 to 200 characters.", "Endringer trenger en Idempotency-Key-header på 1 til 200 tegn."), Fields: map[string]string{idempotencyKey: sayFor(r, "Required.", "Påkrevd.")}})
 			return
 		}
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 		if err != nil {
-			respondError(w, fail(413, "payloadTooLarge", "The request body is too large."))
+			respondError(w, r, fail(413, "payloadTooLarge", sayFor(r, "The request body is too large.", "Innholdet i forespørselen er for stort.")))
 			return
 		}
 		sum := sha256.Sum256(append([]byte(r.Method+" "+r.URL.Path+"\n"), body...))
 		hash := hex.EncodeToString(sum[:])
 		status, out, err := s.transact(a, r, w, key, hash, body, handler)
 		if err != nil {
-			respondError(w, err)
+			respondError(w, r, err)
 			return
 		}
 		if status == http.StatusNoContent {
@@ -230,11 +250,11 @@ func (s *Server) writeHandler(perms []string, handler func(*Ctx) (int, any, erro
 // that carries a body that is not JSON. The cookie is SameSite=Strict as well.
 func checkWriteHeaders(r *http.Request) error {
 	if origin := r.Header.Get("Origin"); origin != "" && !strings.HasSuffix(origin, "//"+r.Host) {
-		return fail(403, "forbidden", "The request origin does not match this application.")
+		return fail(403, "forbidden", sayFor(r, "The request origin does not match this application.", "Opprinnelsen til forespørselen passer ikke til dette programmet."))
 	}
 	if r.ContentLength != 0 {
 		if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
-			return fail(415, "unsupportedMedia", "Send the body as application/json.")
+			return fail(415, "unsupportedMedia", sayFor(r, "Send the body as application/json.", "Send innholdet som application/json."))
 		}
 	}
 	return nil
@@ -251,7 +271,7 @@ func (s *Server) transact(a *Actor, r *http.Request, w http.ResponseWriter, key,
 	err = tx.QueryRow(`SELECT request_hash,status,body FROM idempotency WHERE user=? AND key=?`, a.ID, key).Scan(&storedHash, &storedStatus, &storedBody)
 	if err == nil {
 		if storedHash != hash {
-			return 0, nil, &Problem{Status: 422, Code: "idempotencyKeyReused", Message: "This Idempotency-Key was already used for a different request.", Fields: map[string]string{idempotencyKey: "Use a new key for a different request."}}
+			return 0, nil, &Problem{Status: 422, Code: "idempotencyKeyReused", Message: sayFor(r, "This Idempotency-Key was already used for a different request.", "Denne Idempotency-Key er allerede brukt til en annen forespørsel."), Fields: map[string]string{idempotencyKey: sayFor(r, "Use a new key for a different request.", "Bruk en ny nøkkel for en annen forespørsel.")}}
 		}
 		w.Header().Set("Idempotent-Replay", "true")
 		if storedStatus == http.StatusNoContent {
@@ -267,7 +287,7 @@ func (s *Server) transact(a *Actor, r *http.Request, w http.ResponseWriter, key,
 	if err != nil {
 		return 0, nil, err
 	}
-	stamp := now()
+	stamp := c.nowText()
 	if err = c.writeAudit(stamp); err != nil {
 		return 0, nil, err
 	}

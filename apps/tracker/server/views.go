@@ -63,28 +63,28 @@ func (s *Server) createView(c *Ctx) (int, any, error) {
 	bad := map[string]string{}
 	name := strings.TrimSpace(in.Name)
 	if name == "" || utf8.RuneCountInString(name) > 60 {
-		bad["name"] = "Enter a name of 1 to 60 characters."
+		bad["name"] = c.say("Enter a name of 1 to 60 characters.", "Skriv inn et navn på 1 til 60 tegn.")
 	}
 	if in.Filters == nil {
-		bad["filters"] = "Send the filters to store."
+		bad["filters"] = c.say("Send the filters to store.", "Send filtrene som skal lagres.")
 	}
 	if in.Shared && !c.actor.can("view.share") {
-		bad["shared"] = "Sharing a view needs the permission view.share."
+		bad["shared"] = c.say("Sharing a view needs the permission view.share.", "Å dele en visning krever tillatelsen view.share.")
 	}
 	var dup int
 	_ = c.db.QueryRow(`SELECT count(*) FROM saved_views WHERE user=? AND name=?`, c.actor.ID, name).Scan(&dup)
 	if dup > 0 {
-		bad["name"] = "You already have a view with that name."
+		bad["name"] = c.say("You already have a view with that name.", "Du har allerede en visning med det navnet.")
 	}
 	if len(bad) > 0 {
-		return 0, nil, invalid(bad)
+		return 0, nil, c.invalid(bad)
 	}
 	raw, _ := json.Marshal(in.Filters)
 	shared := 0
 	if in.Shared {
 		shared = 1
 	}
-	stamp := now()
+	stamp := c.nowText()
 	res, err := c.db.Exec(`INSERT INTO saved_views(user,project,name,filters,shared,created_at) VALUES(?,?,?,?,?,?)`, c.actor.ID, in.ProjectID, name, string(raw), shared, stamp)
 	if err != nil {
 		return 0, nil, err
@@ -105,7 +105,7 @@ func (s *Server) deleteView(c *Ctx) (int, any, error) {
 		return 0, nil, errNotFound
 	}
 	if owner != c.actor.ID && !c.actor.can("user.manage") {
-		return 0, nil, fail(403, "forbidden", "Only the owner or an admin can delete this view.")
+		return 0, nil, fail(403, "forbidden", c.say("Only the owner or an admin can delete this view.", "Bare eieren eller en administrator kan slette denne visningen."))
 	}
 	if _, err = c.db.Exec(`DELETE FROM saved_views WHERE id=?`, id); err != nil {
 		return 0, nil, err

@@ -26,7 +26,7 @@ func (s *Server) burndown(c *Ctx) (any, error) {
 	start, ok1 := parseDate(sp.StartDate)
 	end, ok2 := parseDate(sp.EndDate)
 	if !ok1 || !ok2 || end.Before(start) {
-		return nil, fail(422, "validation", "The sprint has no valid dates.")
+		return nil, fail(422, "validation", c.say("The sprint has no valid dates.", "Sprinten har ingen gyldige datoer."))
 	}
 	if end.Sub(start) > 90*24*time.Hour {
 		end = start.AddDate(0, 0, 90)

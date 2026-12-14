@@ -62,11 +62,11 @@ func (s *Server) addComment(c *Ctx) (int, any, error) {
 	body := strings.TrimSpace(in.Body)
 	switch {
 	case body == "":
-		return 0, nil, fieldError("body", "Write a comment.")
+		return 0, nil, c.fieldError("body", c.say("Write a comment.", "Skriv en kommentar."))
 	case utf8.RuneCountInString(body) > 5000:
-		return 0, nil, fieldError("body", "Use at most 5 000 characters.")
+		return 0, nil, c.fieldError("body", c.say("Use at most 5 000 characters.", "Bruk høyst 5 000 tegn."))
 	}
-	stamp := now()
+	stamp := c.nowText()
 	res, err := c.db.Exec(`INSERT INTO comments(issue,author,body,created_at) VALUES(?,?,?,?)`, id, c.actor.ID, body, stamp)
 	if err != nil {
 		return 0, nil, err

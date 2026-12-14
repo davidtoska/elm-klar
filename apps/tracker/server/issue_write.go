@@ -103,14 +103,15 @@ func oneOf(v string, allowed []string) bool {
 
 // applyPatch validates a patch against the domain rules and applies it to rec.
 // It returns a message per field name; nothing is written.
-func applyPatch(db DB, rec *issueRec, p issuePatch, creating bool) map[string]string {
+func applyPatch(c *Ctx, rec *issueRec, p issuePatch, creating bool) map[string]string {
+	db := c.db
 	bad := map[string]string{}
 	if p.Project.Set && !creating && p.Project.Value != rec.Project {
-		bad["projectId"] = "An issue cannot move to another project."
+		bad["projectId"] = c.say("An issue cannot move to another project.", "En sak kan ikke flyttes til et annet prosjekt.")
 	}
 	if p.Type.Set {
 		if !oneOf(p.Type.Value, issueTypes) {
-			bad["type"] = "Choose epic, story, task or bug."
+			bad["type"] = c.say("Choose epic, story, task or bug.", "Velg epic, story, task eller bug.")
 		} else {
 			rec.Type = p.Type.Value
 		}
@@ -119,39 +120,39 @@ func applyPatch(db DB, rec *issueRec, p issuePatch, creating bool) map[string]st
 		t := strings.TrimSpace(p.Title.Value)
 		switch {
 		case t == "":
-			bad["title"] = "Enter a title."
+			bad["title"] = c.say("Enter a title.", "Skriv inn en tittel.")
 		case utf8.RuneCountInString(t) > 200:
-			bad["title"] = "Use at most 200 characters."
+			bad["title"] = c.say("Use at most 200 characters.", "Bruk høyst 200 tegn.")
 		default:
 			rec.Title = t
 		}
 	} else if creating {
-		bad["title"] = "Enter a title."
+		bad["title"] = c.say("Enter a title.", "Skriv inn en tittel.")
 	}
 	if p.Description.Set {
 		if utf8.RuneCountInString(p.Description.Value) > 20000 {
-			bad["description"] = "Use at most 20 000 characters."
+			bad["description"] = c.say("Use at most 20 000 characters.", "Bruk høyst 20 000 tegn.")
 		} else {
 			rec.Desc = p.Description.Value
 		}
 	}
 	if p.Status.Set {
 		if _, ok := statusCategory(db, rec.Project, p.Status.Value); !ok {
-			bad["status"] = "That status is not in the project's workflow."
+			bad["status"] = c.say("That status is not in the project's workflow.", "Den statusen finnes ikke i prosjektets arbeidsflyt.")
 		} else {
 			rec.Status = p.Status.Value
 		}
 	}
 	if p.Priority.Set {
 		if v := priorityValue(p.Priority.Value); v == 0 {
-			bad["priority"] = "Choose low, medium, high or urgent."
+			bad["priority"] = c.say("Choose low, medium, high or urgent.", "Velg low, medium, high eller urgent.")
 		} else {
 			rec.Priority = v
 		}
 	}
 	if p.Estimate.Set {
 		if p.Estimate.Null || p.Estimate.Value < 0 || p.Estimate.Value > 100 {
-			bad["estimate"] = "Enter whole points from 0 to 100."
+			bad["estimate"] = c.say("Enter whole points from 0 to 100.", "Skriv inn hele poeng fra 0 til 100.")
 		} else {
 			rec.Estimate = p.Estimate.Value
 		}
@@ -163,7 +164,7 @@ func applyPatch(db DB, rec *issueRec, p issuePatch, creating bool) map[string]st
 			var n int
 			_ = db.QueryRow(`SELECT count(*) FROM users WHERE id=? AND active=1`, p.Assignee.Value).Scan(&n)
 			if n == 0 {
-				bad["assigneeId"] = "That person does not exist."
+				bad["assigneeId"] = c.say("That person does not exist.", "Den personen finnes ikke.")
 			} else {
 				rec.Assignee = sql.NullInt64{Int64: p.Assignee.Value, Valid: true}
 			}
@@ -178,11 +179,11 @@ func applyPatch(db DB, rec *issueRec, p issuePatch, creating bool) map[string]st
 			err := db.QueryRow(`SELECT project,state FROM sprints WHERE id=?`, p.Sprint.Value).Scan(&project, &state)
 			switch {
 			case err != nil:
-				bad["sprintId"] = "That sprint does not exist."
+				bad["sprintId"] = c.say("That sprint does not exist.", "Den sprinten finnes ikke.")
 			case project != rec.Project:
-				bad["sprintId"] = "That sprint belongs to another project."
+				bad["sprintId"] = c.say("That sprint belongs to another project.", "Den sprinten hører til et annet prosjekt.")
 			case state == "closed" && !(rec.Sprint.Valid && rec.Sprint.Int64 == p.Sprint.Value):
-				bad["sprintId"] = "A closed sprint cannot take issues."
+				bad["sprintId"] = c.say("A closed sprint cannot take issues.", "En avsluttet sprint kan ikke ta imot saker.")
 			default:
 				rec.Sprint = sql.NullInt64{Int64: p.Sprint.Value, Valid: true}
 			}
@@ -197,25 +198,25 @@ func applyPatch(db DB, rec *issueRec, p issuePatch, creating bool) map[string]st
 			err := db.QueryRow(`SELECT project,type FROM issues WHERE id=?`, p.Parent.Value).Scan(&project, &typ)
 			switch {
 			case err != nil:
-				bad["parentId"] = "That epic does not exist."
+				bad["parentId"] = c.say("That epic does not exist.", "Den epicen finnes ikke.")
 			case p.Parent.Value == rec.ID:
-				bad["parentId"] = "An issue cannot be its own parent."
+				bad["parentId"] = c.say("An issue cannot be its own parent.", "En sak kan ikke være sin egen overordnede.")
 			case project != rec.Project:
-				bad["parentId"] = "The epic belongs to another project."
+				bad["parentId"] = c.say("The epic belongs to another project.", "Epicen hører til et annet prosjekt.")
 			case typ != "epic":
-				bad["parentId"] = "The parent must be an epic."
+				bad["parentId"] = c.say("The parent must be an epic.", "Den overordnede må være en epic.")
 			default:
 				rec.Par = sql.NullInt64{Int64: p.Parent.Value, Valid: true}
 			}
 		}
 	}
 	if rec.Type == "epic" && rec.Par.Valid {
-		bad["parentId"] = "An epic cannot have a parent."
+		bad["parentId"] = c.say("An epic cannot have a parent.", "En epic kan ikke ha en overordnet.")
 	}
 	if p.StartDate.Set {
 		if p.StartDate.Value != "" {
 			if _, ok := parseDate(p.StartDate.Value); !ok {
-				bad["startDate"] = "Use the form 2026-03-31."
+				bad["startDate"] = c.say("Use the form 2026-03-31.", "Bruk formen 2026-03-31.")
 			}
 		}
 		rec.Start = p.StartDate.Value
@@ -223,14 +224,14 @@ func applyPatch(db DB, rec *issueRec, p issuePatch, creating bool) map[string]st
 	if p.DueDate.Set {
 		if p.DueDate.Value != "" {
 			if _, ok := parseDate(p.DueDate.Value); !ok {
-				bad["dueDate"] = "Use the form 2026-03-31."
+				bad["dueDate"] = c.say("Use the form 2026-03-31.", "Bruk formen 2026-03-31.")
 			}
 		}
 		rec.Due = p.DueDate.Value
 	}
 	if _, bs := bad["startDate"]; !bs {
 		if _, bd := bad["dueDate"]; !bd && rec.Start != "" && rec.Due != "" && rec.Due < rec.Start {
-			bad["dueDate"] = "The due date is before the start date."
+			bad["dueDate"] = c.say("The due date is before the start date.", "Fristen er før startdatoen.")
 		}
 	}
 	if p.Labels.Set {
@@ -242,10 +243,10 @@ func applyPatch(db DB, rec *issueRec, p issuePatch, creating bool) map[string]st
 				if n == "" || seen[n] {
 					continue
 				}
-				var c int
-				_ = db.QueryRow(`SELECT count(*) FROM labels WHERE project=? AND name=?`, rec.Project, n).Scan(&c)
-				if c == 0 {
-					bad["labels"] = "The label \"" + n + "\" does not exist in this project."
+				var cnt int
+				_ = db.QueryRow(`SELECT count(*) FROM labels WHERE project=? AND name=?`, rec.Project, n).Scan(&cnt)
+				if cnt == 0 {
+					bad["labels"] = c.say("The label \"", "Etiketten «") + n + c.say("\" does not exist in this project.", "» finnes ikke i dette prosjektet.")
 					break
 				}
 				seen[n] = true
@@ -263,7 +264,7 @@ func applyPatch(db DB, rec *issueRec, p issuePatch, creating bool) map[string]st
 			var open int
 			_ = db.QueryRow(`SELECT count(*) FROM issues c JOIN workflow_statuses w ON w.project=c.project AND w.key=c.status WHERE c.parent=? AND w.category<>'done'`, rec.ID).Scan(&open)
 			if open > 0 {
-				bad["status"] = fmt.Sprintf("%d issue(s) in this epic are still open.", open)
+				bad["status"] = fmt.Sprintf(c.say("%d issue(s) in this epic are still open.", "%d sak(er) i denne epicen er fortsatt åpne."), open)
 			}
 		}
 	}
@@ -271,7 +272,7 @@ func applyPatch(db DB, rec *issueRec, p issuePatch, creating bool) map[string]st
 		var children int
 		_ = db.QueryRow(`SELECT count(*) FROM issues WHERE parent=?`, rec.ID).Scan(&children)
 		if children > 0 {
-			bad["type"] = "An epic with children cannot change type."
+			bad["type"] = c.say("An epic with children cannot change type.", "En epic med underordnede saker kan ikke bytte type.")
 		}
 	}
 	return bad
@@ -326,7 +327,7 @@ func changes(db DB, before, after *issueRec) [][3]string {
 }
 
 func saveIssue(db DB, c *Ctx, before, rec *issueRec) error {
-	stamp := now()
+	stamp := c.nowText()
 	rec.Version = before.Version + 1
 	rec.Updated = stamp
 	_, err := db.Exec(`UPDATE issues SET type=?,title=?,description=?,status=?,priority=?,estimate=?,assignee=?,sprint=?,parent=?,start_date=?,due_date=?,version=?,updated_at=? WHERE id=?`,
@@ -351,22 +352,22 @@ func (s *Server) createIssue(c *Ctx) (int, any, error) {
 		return 0, nil, err
 	}
 	if p.Version.Set {
-		return 0, nil, fieldError("version", "A new issue has no version.")
+		return 0, nil, c.fieldError("version", c.say("A new issue has no version.", "En ny sak har ingen versjon."))
 	}
 	if !p.Project.Set || p.Project.Null {
-		return 0, nil, fieldError("projectId", "Choose a project.")
+		return 0, nil, c.fieldError("projectId", c.say("Choose a project.", "Velg et prosjekt."))
 	}
 	var n int
 	var key string
 	err := c.db.QueryRow(`SELECT next_number,key FROM projects WHERE id=? AND archived=0`, p.Project.Value).Scan(&n, &key)
 	if err != nil {
-		return 0, nil, fieldError("projectId", "That project does not exist or is archived.")
+		return 0, nil, c.fieldError("projectId", c.say("That project does not exist or is archived.", "Prosjektet finnes ikke eller er arkivert."))
 	}
 	rec := &issueRec{Project: p.Project.Value, Number: n, Type: "task", Priority: 2, Reporter: c.actor.ID, project: key}
-	if bad := applyPatch(c.db, rec, p, true); len(bad) > 0 {
-		return 0, nil, invalid(bad)
+	if bad := applyPatch(c, rec, p, true); len(bad) > 0 {
+		return 0, nil, c.invalid(bad)
 	}
-	stamp := now()
+	stamp := c.nowText()
 	res, err := c.db.Exec(`INSERT INTO issues(project,number,type,title,description,status,priority,estimate,assignee,reporter,sprint,parent,start_date,due_date,version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`,
 		rec.Project, n, rec.Type, rec.Title, rec.Desc, rec.Status, rec.Priority, rec.Estimate, nullInt(rec.Assignee), rec.Reporter, nullInt(rec.Sprint), nullInt(rec.Par), rec.Start, rec.Due, stamp, stamp)
 	if err != nil {
@@ -387,9 +388,10 @@ func (s *Server) createIssue(c *Ctx) (int, any, error) {
 	return 201, d, err
 }
 
-func conflict(db DB, id int64) error {
+func conflict(c *Ctx, id int64) error {
+	db := c.db
 	cur, _ := issueDetail(db, id)
-	return &Problem{Status: 409, Code: "conflict", Message: "Someone else changed this issue. Review the current version and apply your change again.", Fields: map[string]string{"version": "The issue changed after you opened it."}, Current: cur}
+	return &Problem{Status: 409, Code: "conflict", Message: c.say("Someone else changed this issue. Review the current version and apply your change again.", "Noen andre har endret denne saken. Se gjennom den nåværende versjonen og gjør endringen på nytt."), Fields: map[string]string{"version": c.say("The issue changed after you opened it.", "Saken ble endret etter at du åpnet den.")}, Current: cur}
 }
 
 func (s *Server) updateIssue(c *Ctx) (int, any, error) {
@@ -408,19 +410,19 @@ func (s *Server) updateIssue(c *Ctx) (int, any, error) {
 	if !c.actor.can("issue.edit") {
 		// issue.editOwn: the reporter may change the title and the description, nothing else.
 		if before.Reporter != c.actor.ID || p.touchesMoreThanText() {
-			return 0, nil, forbiddenFor(c.actor, []string{"issue.edit"})
+			return 0, nil, forbiddenFor(c.r, c.actor, []string{"issue.edit"})
 		}
 	}
 	if !p.Version.Set || p.Version.Null {
-		return 0, nil, fieldError("version", "Send the version you edited.")
+		return 0, nil, c.fieldError("version", c.say("Send the version you edited.", "Send versjonen du redigerte."))
 	}
 	if p.Version.Value != before.Version {
-		return 0, nil, conflict(c.db, id)
+		return 0, nil, conflict(c, id)
 	}
 	rec := *before
 	rec.Labels = append([]string{}, before.Labels...)
-	if bad := applyPatch(c.db, &rec, p, false); len(bad) > 0 {
-		return 0, nil, invalid(bad)
+	if bad := applyPatch(c, &rec, p, false); len(bad) > 0 {
+		return 0, nil, c.invalid(bad)
 	}
 	if err = saveIssue(c.db, c, before, &rec); err != nil {
 		return 0, nil, err
@@ -442,7 +444,7 @@ func (s *Server) deleteIssue(c *Ctx) (int, any, error) {
 	var children int
 	_ = c.db.QueryRow(`SELECT count(*) FROM issues WHERE parent=?`, id).Scan(&children)
 	if children > 0 {
-		return 0, nil, fieldError("id", fmt.Sprintf("%s still has %d child issue(s). Move or delete them first.", rec.key(), children))
+		return 0, nil, c.fieldError("id", fmt.Sprintf(c.say("%s still has %d child issue(s). Move or delete them first.", "%s har fortsatt %d underordnede sak(er). Flytt eller slett dem først."), rec.key(), children))
 	}
 	if _, err = c.db.Exec(`DELETE FROM issues WHERE id=?`, id); err != nil {
 		return 0, nil, err

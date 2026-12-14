@@ -14,7 +14,7 @@ type BoardColumn struct {
 func (s *Server) board(c *Ctx) (any, error) {
 	project, ok := projectID(c.db, c.q("project"))
 	if !ok || project < 0 {
-		return nil, fieldError("project", "Name the project.")
+		return nil, c.fieldError("project", c.say("Name the project.", "Oppgi prosjektet."))
 	}
 	flow, err := workflowOf(c.db, project)
 	if err != nil {

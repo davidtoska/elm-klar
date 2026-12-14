@@ -75,6 +75,10 @@ ALTER TABLE audit_log ADD COLUMN user_name TEXT NOT NULL DEFAULT '';
 ALTER TABLE audit_log ADD COLUMN detail TEXT NOT NULL DEFAULT '';
 UPDATE audit_log SET user_name=COALESCE((SELECT name FROM users WHERE users.id=audit_log.user),'');
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);`,
+	// 6: the password in one column, pbkdf2$<rounds>$<salt hex>$<key hex>. The old salt was used
+	// as the bytes of its own text, so its hex is what the new format stores; old hashes still verify.
+	`UPDATE users SET password_hash='pbkdf2$'||substr(password_hash,1,instr(password_hash,'$')-1)||'$'||lower(hex(salt))||'$'||substr(password_hash,instr(password_hash,'$')+1) WHERE password_hash<>'' AND password_hash NOT LIKE 'pbkdf2$%';
+ALTER TABLE users DROP COLUMN salt;`,
 }
 
 func openStore(path string) (*Store, error) {
@@ -83,11 +87,11 @@ func openStore(path string) (*Store, error) {
 			return nil, err
 		}
 	}
-	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)")
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_txlock=immediate")
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(1)
+	db.SetMaxOpenConns(4)
 	s := &Store{db}
 	if err = s.migrate(); err != nil {
 		db.Close()
@@ -113,7 +117,7 @@ func (s *Store) migrate() error {
 			tx.Rollback()
 			return fmt.Errorf("migration %d: %w", i+1, err)
 		}
-		if _, err = tx.Exec(`INSERT INTO schema_migrations VALUES(?,?)`, i+1, now()); err != nil {
+		if _, err = tx.Exec(`INSERT INTO schema_migrations VALUES(?,?)`, i+1, stamp(realNow())); err != nil {
 			tx.Rollback()
 			return err
 		}
@@ -130,7 +134,8 @@ func (s *Store) schemaVersion() int {
 	return v
 }
 
-func now() string { return time.Now().UTC().Format(time.RFC3339) }
+// realNow is the default clock: main replaces it with the --clock one under --demo, tests with a fixed one.
+func realNow() time.Time { return time.Now() }
 
 func randomToken() string {
 	var b [32]byte

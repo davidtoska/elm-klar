@@ -51,8 +51,11 @@ seeded on first start and never reset afterwards. The server flags are:
 | `--host` | `127.0.0.1` | Loopback address only |
 | `--db` | `data/tracker.sqlite` | SQLite file |
 | `--public` | `public` | Compiled Elm assets |
-| `--demo` | off | Seed an empty database and list demo users at `/api/demo-users` |
+| `--demo` | off | Seed an empty database; lists demo users at `/api/demo-users` and offers `POST /api/demo-session` (switch user without a password) |
+| `--clock` | real time | RFC 3339 instant the server's clock starts at, for example `2026-12-16T10:00:00+01:00`. Demo only: refused without `--demo` or with a value that is not RFC 3339. It is for demos and tests, not for operation; use a fresh `--db` with it, because a database seeded under one clock is not adjusted when opened under an earlier one |
 | `--seed-size` | `full` | `small` (300 issues, for browser tests) or `full` (12 000) |
+
+Passwords are stored as `pbkdf2$<rounds>$<salt hex>$<key hex>` (100 000 rounds). Server messages come in English and Norwegian by `Accept-Language` (without the header, the signed-in person's stored locale). `GET /api/session` also answers `today`, the Oslo date of the server clock.
 
 Go is found as in the other apps (`KLAR_GO`, the bundled toolchain or `go` on `PATH`).
 To run the server by hand: `go run ./server --demo --port 0 --db /tmp/tracker.sqlite`.

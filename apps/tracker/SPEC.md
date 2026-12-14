@@ -64,9 +64,9 @@ estimate is 0 to 100 points; status must exist in the project's workflow.
 ## API conventions
 
 JSON under `/api` (14 Dec 2026: was `/api/v1`). Cookie session (`tracker_session`, HttpOnly,
-SameSite Lax; Strict is S5); a write with an `Origin` that is not this server is 403, and a body that is not JSON is 415. Every POST, PUT and DELETE (except sign-in and
+SameSite Strict, 12 hours, expired rows deleted at sign-in); a write with an `Origin` that is not this server is 403, and a body that is not JSON is 415. Every POST, PUT and DELETE (except sign-in and
 sign-out) needs `Idempotency-Key`; a repeat returns the stored response with
-`Idempotent-Replay: true`, the same key with another body is a 422. Lists take `page`,
+`Idempotent-Replay: true` (the demo switch `POST /api/demo-session`, only with `--demo`, takes no key), the same key with another body is a 422. Lists take `page`,
 `pageSize`, `sort`, `dir` and filters, and answer `{items, total, page, pageSize}`.
 Errors are `{code, message, fields}` with camelCase codes and a message per field name (422
 `validation`, 409 `conflict` with the current record, 403 `forbidden`, 404 `notFound`). Lists answer

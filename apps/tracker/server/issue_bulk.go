@@ -24,14 +24,14 @@ func (s *Server) bulkUpdate(c *Ctx) (int, any, error) {
 		return 0, nil, err
 	}
 	if len(in.IDs) == 0 {
-		return 0, nil, fieldError("ids", "Select at least one issue.")
+		return 0, nil, c.fieldError("ids", c.say("Select at least one issue.", "Velg minst én sak."))
 	}
 	if len(in.IDs) > 500 {
-		return 0, nil, fieldError("ids", "Change at most 500 issues at a time.")
+		return 0, nil, c.fieldError("ids", c.say("Change at most 500 issues at a time.", "Endre høyst 500 saker om gangen."))
 	}
 	pt := in.Patch
 	if !pt.Status.Set && !pt.Priority.Set && !pt.Assignee.Set && !pt.Sprint.Set && len(pt.AddLabels) == 0 && len(pt.RemoveLabels) == 0 {
-		return 0, nil, fieldError("patch", "Choose what to change.")
+		return 0, nil, c.fieldError("patch", c.say("Choose what to change.", "Velg hva som skal endres."))
 	}
 	var failures []BulkFailure
 	updated := 0
@@ -43,7 +43,7 @@ func (s *Server) bulkUpdate(c *Ctx) (int, any, error) {
 		seen[id] = true
 		before, err := loadIssue(c.db, id)
 		if err != nil {
-			failures = append(failures, BulkFailure{ID: id, Fields: map[string]string{"id": "That issue does not exist."}})
+			failures = append(failures, BulkFailure{ID: id, Fields: map[string]string{"id": c.say("That issue does not exist.", "Den saken finnes ikke.")}})
 			continue
 		}
 		rec := *before
@@ -66,7 +66,7 @@ func (s *Server) bulkUpdate(c *Ctx) (int, any, error) {
 			}
 			p.Labels = Opt[[]string]{Set: true, Value: names}
 		}
-		if bad := applyPatch(c.db, &rec, p, false); len(bad) > 0 {
+		if bad := applyPatch(c, &rec, p, false); len(bad) > 0 {
 			failures = append(failures, BulkFailure{ID: id, Key: before.key(), Fields: bad})
 			continue
 		}
@@ -80,7 +80,7 @@ func (s *Server) bulkUpdate(c *Ctx) (int, any, error) {
 		c.note("update", "issue", id, "Bulk updated "+rec.key())
 	}
 	if len(failures) > 0 {
-		return 0, nil, &Problem{Status: 422, Code: "validation", Message: fmt.Sprintf("%d of %d issues cannot take this change. Nothing was changed.", len(failures), len(seen)), Fields: map[string]string{}, Failures: failures}
+		return 0, nil, &Problem{Status: 422, Code: "validation", Message: fmt.Sprintf(c.say("%d of %d issues cannot take this change. Nothing was changed.", "%d av %d saker kan ikke ta imot denne endringen. Ingenting ble endret."), len(failures), len(seen)), Fields: map[string]string{}, Failures: failures}
 	}
 	return 200, map[string]any{"updated": updated, "requested": len(seen)}, nil
 }

@@ -118,12 +118,11 @@ func (s *Store) seed(cfg seedConfig) error {
 	// Users: the demo personas first, then the rest of the company without passwords.
 	var userIDs, memberIDs []int64
 	for _, u := range demoUsers {
-		salt, hash := "", ""
+		hash := ""
 		if u.Password != "" {
-			salt = newSalt()
-			hash = hashPassword(u.Password, salt)
+			hash = hashPassword(u.Password)
 		}
-		id := exec(`INSERT INTO users(workspace,email,name,role,title,salt,password_hash) VALUES(1,?,?,?,?,?,?)`, u.Email, u.Name, u.Role, u.Title, salt, hash)
+		id := exec(`INSERT INTO users(workspace,email,name,role,title,password_hash) VALUES(1,?,?,?,?,?)`, u.Email, u.Name, u.Role, u.Title, hash)
 		userIDs = append(userIDs, id)
 		if u.Role != roleViewer && u.Role != roleGuest {
 			memberIDs = append(memberIDs, id)

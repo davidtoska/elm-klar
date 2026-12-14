@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http"
 	"sort"
 	"strings"
 )
@@ -101,14 +102,14 @@ func permissionsOf(role string) []string {
 	return out
 }
 
-func forbiddenFor(a *Actor, list []string) error {
-	return fail(403, "forbidden", "Your role ("+a.Role+") lacks the permission "+strings.Join(list, " or ")+".")
+func forbiddenFor(r *http.Request, a *Actor, list []string) error {
+	return fail(403, "forbidden", sayFor(r, "Your role ("+a.Role+") lacks the permission "+strings.Join(list, " or ")+".", "Rollen din ("+a.Role+") mangler tillatelsen "+strings.Join(list, " eller ")+"."))
 }
 
 // require is the check inside a handler for a permission the route allowed more than one way.
 func (c *Ctx) require(permission string) error {
 	if !c.actor.can(permission) {
-		return forbiddenFor(c.actor, []string{permission})
+		return forbiddenFor(c.r, c.actor, []string{permission})
 	}
 	return nil
 }
@@ -124,7 +125,7 @@ func (c *Ctx) requireProject(permission string, project int64) error {
 		return errNotFound
 	}
 	if ownProjectPermissions[permission] && c.actor.Role == roleLead && lead != c.actor.ID {
-		return fail(403, "forbidden", "Your role (lead) holds "+permission+" only in the projects you lead.")
+		return fail(403, "forbidden", c.say("Your role (lead) holds "+permission+" only in the projects you lead.", "Rollen din (lead) har "+permission+" bare i prosjektene du leder."))
 	}
 	return nil
 }

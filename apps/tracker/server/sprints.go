@@ -94,41 +94,41 @@ type sprintInput struct {
 	Capacity  Opt[int]    `json:"capacity"`
 }
 
-func checkSprint(in sprintInput, r *SprintRow, creating bool) map[string]string {
+func checkSprint(c *Ctx, in sprintInput, r *SprintRow, creating bool) map[string]string {
 	bad := map[string]string{}
 	if in.Name.Set || creating {
 		n := strings.TrimSpace(in.Name.Value)
 		if n == "" || utf8.RuneCountInString(n) > 60 {
-			bad["name"] = "Enter a name of 1 to 60 characters."
+			bad["name"] = c.say("Enter a name of 1 to 60 characters.", "Skriv inn et navn på 1 til 60 tegn.")
 		}
 		r.Name = n
 	}
 	if in.Goal.Set {
 		if utf8.RuneCountInString(in.Goal.Value) > 500 {
-			bad["goal"] = "Use at most 500 characters."
+			bad["goal"] = c.say("Use at most 500 characters.", "Bruk høyst 500 tegn.")
 		}
 		r.Goal = in.Goal.Value
 	}
 	if in.StartDate.Set || creating {
 		if _, ok := parseDate(in.StartDate.Value); !ok {
-			bad["startDate"] = "Use the form 2026-03-31."
+			bad["startDate"] = c.say("Use the form 2026-03-31.", "Bruk formen 2026-03-31.")
 		}
 		r.StartDate = in.StartDate.Value
 	}
 	if in.EndDate.Set || creating {
 		if _, ok := parseDate(in.EndDate.Value); !ok {
-			bad["endDate"] = "Use the form 2026-03-31."
+			bad["endDate"] = c.say("Use the form 2026-03-31.", "Bruk formen 2026-03-31.")
 		}
 		r.EndDate = in.EndDate.Value
 	}
 	if _, a := bad["startDate"]; !a {
 		if _, b := bad["endDate"]; !b && r.EndDate < r.StartDate {
-			bad["endDate"] = "The sprint cannot end before it starts."
+			bad["endDate"] = c.say("The sprint cannot end before it starts.", "Sprinten kan ikke slutte før den starter.")
 		}
 	}
 	if in.Capacity.Set {
 		if in.Capacity.Null || in.Capacity.Value < 0 || in.Capacity.Value > 1000 {
-			bad["capacity"] = "Enter whole points from 0 to 1000."
+			bad["capacity"] = c.say("Enter whole points from 0 to 1000.", "Skriv inn hele poeng fra 0 til 1000.")
 		}
 		r.Capacity = in.Capacity.Value
 	}
@@ -141,23 +141,23 @@ func (s *Server) createSprint(c *Ctx) (int, any, error) {
 		return 0, nil, err
 	}
 	r := &SprintRow{State: "planned"}
-	bad := checkSprint(in, r, true)
+	bad := checkSprint(c, in, r, true)
 	if !in.ProjectID.Set || in.ProjectID.Null {
-		bad["projectId"] = "Choose a project."
+		bad["projectId"] = c.say("Choose a project.", "Velg et prosjekt.")
 	} else {
 		if err := c.requireProject("sprint.manage", in.ProjectID.Value); err != nil {
 			return 0, nil, err
 		}
 		var key string
 		if err := c.db.QueryRow(`SELECT key FROM projects WHERE id=? AND archived=0`, in.ProjectID.Value).Scan(&key); err != nil {
-			bad["projectId"] = "That project does not exist or is archived."
+			bad["projectId"] = c.say("That project does not exist or is archived.", "Prosjektet finnes ikke eller er arkivert.")
 		}
 		r.ProjectID = in.ProjectID.Value
 	}
 	if len(bad) > 0 {
-		return 0, nil, invalid(bad)
+		return 0, nil, c.invalid(bad)
 	}
-	res, err := c.db.Exec(`INSERT INTO sprints(project,name,goal,state,start_date,end_date,capacity,created_at) VALUES(?,?,?,'planned',?,?,?,?)`, r.ProjectID, r.Name, r.Goal, r.StartDate, r.EndDate, r.Capacity, now())
+	res, err := c.db.Exec(`INSERT INTO sprints(project,name,goal,state,start_date,end_date,capacity,created_at) VALUES(?,?,?,'planned',?,?,?,?)`, r.ProjectID, r.Name, r.Goal, r.StartDate, r.EndDate, r.Capacity, c.nowText())
 	if err != nil {
 		return 0, nil, err
 	}
@@ -184,14 +184,14 @@ func (s *Server) updateSprint(c *Ctx) (int, any, error) {
 		return 0, nil, err
 	}
 	if cur.State == "closed" {
-		return 0, nil, fail(409, "sprintClosed", "A closed sprint cannot be changed.")
+		return 0, nil, fail(409, "sprintClosed", c.say("A closed sprint cannot be changed.", "En avsluttet sprint kan ikke endres."))
 	}
 	if in.ProjectID.Set {
-		return 0, nil, fieldError("projectId", "A sprint cannot move to another project.")
+		return 0, nil, c.fieldError("projectId", c.say("A sprint cannot move to another project.", "En sprint kan ikke flyttes til et annet prosjekt."))
 	}
 	r := *cur
-	if bad := checkSprint(in, &r, false); len(bad) > 0 {
-		return 0, nil, invalid(bad)
+	if bad := checkSprint(c, in, &r, false); len(bad) > 0 {
+		return 0, nil, c.invalid(bad)
 	}
 	if _, err = c.db.Exec(`UPDATE sprints SET name=?,goal=?,start_date=?,end_date=?,capacity=? WHERE id=?`, r.Name, r.Goal, r.StartDate, r.EndDate, r.Capacity, id); err != nil {
 		return 0, nil, err
@@ -214,11 +214,11 @@ func (s *Server) startSprint(c *Ctx) (int, any, error) {
 		return 0, nil, err
 	}
 	if cur.State != "planned" {
-		return 0, nil, fail(409, "sprintState", "Only a planned sprint can start.")
+		return 0, nil, fail(409, "sprintState", c.say("Only a planned sprint can start.", "Bare en planlagt sprint kan startes."))
 	}
 	var other string
 	if err = c.db.QueryRow(`SELECT name FROM sprints WHERE project=? AND state='active'`, cur.ProjectID).Scan(&other); err == nil {
-		return 0, nil, &Problem{Status: 409, Code: "sprintActive", Message: "\"" + other + "\" is still active. Close it first.", Fields: map[string]string{"state": "Another sprint is active."}}
+		return 0, nil, &Problem{Status: 409, Code: "sprintActive", Message: c.say("\""+other+"\" is still active. Close it first.", "«"+other+"» er fortsatt aktiv. Avslutt den først."), Fields: map[string]string{"state": c.say("Another sprint is active.", "En annen sprint er aktiv.")}}
 	}
 	if _, err = c.db.Exec(`UPDATE sprints SET state='active' WHERE id=?`, id); err != nil {
 		return 0, nil, err
@@ -251,18 +251,18 @@ func (s *Server) closeSprint(c *Ctx) (int, any, error) {
 		return 0, nil, err
 	}
 	if cur.State != "active" {
-		return 0, nil, fail(409, "sprintState", "Only an active sprint can close.")
+		return 0, nil, fail(409, "sprintState", c.say("Only an active sprint can close.", "Bare en aktiv sprint kan avsluttes."))
 	}
 	var target any
 	if in.MoveOpenTo != nil {
 		var project int64
 		var state string
 		if e := c.db.QueryRow(`SELECT project,state FROM sprints WHERE id=?`, *in.MoveOpenTo).Scan(&project, &state); e != nil || project != cur.ProjectID || state != "planned" {
-			return 0, nil, fieldError("moveOpenTo", "Choose a planned sprint of the same project.")
+			return 0, nil, c.fieldError("moveOpenTo", c.say("Choose a planned sprint of the same project.", "Velg en planlagt sprint i samme prosjekt."))
 		}
 		target = *in.MoveOpenTo
 	}
-	if _, err = c.db.Exec(`UPDATE issues SET sprint=?,version=version+1,updated_at=? WHERE sprint=? AND status NOT IN (SELECT key FROM workflow_statuses WHERE project=? AND category='done')`, target, now(), id, cur.ProjectID); err != nil {
+	if _, err = c.db.Exec(`UPDATE issues SET sprint=?,version=version+1,updated_at=? WHERE sprint=? AND status NOT IN (SELECT key FROM workflow_statuses WHERE project=? AND category='done')`, target, c.nowText(), id, cur.ProjectID); err != nil {
 		return 0, nil, err
 	}
 	if _, err = c.db.Exec(`UPDATE sprints SET state='closed' WHERE id=?`, id); err != nil {

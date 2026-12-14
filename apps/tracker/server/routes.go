@@ -25,7 +25,7 @@ type route struct {
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	var one int
 	if err := s.store.db.QueryRow(`SELECT 1`).Scan(&one); err != nil {
-		respondError(w, err)
+		respondError(w, r, err)
 		return
 	}
 	respond(w, 200, map[string]any{"status": "ok", "app": "tracker", "schema": s.store.schemaVersion()})
@@ -33,7 +33,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 
 // unknownAPI answers every /api/ path that no route matches with a JSON 404.
 func (s *Server) unknownAPI(w http.ResponseWriter, r *http.Request) {
-	respondError(w, fail(404, "notFound", "There is no such API route."))
+	respondError(w, r, fail(404, "notFound", sayFor(r, "There is no such API route.", "Det finnes ingen slik API-rute.")))
 }
 
 func perms(list ...string) []string { return list }
@@ -73,12 +73,15 @@ func (s *Server) routeTable() []route {
 	reports := perms("report.read")
 	demo := raw("GET", "/api/demo-users", s.demoUsers)
 	demo.demoOnly = true
+	switchDemo := raw("POST", "/api/demo-session", s.demoSession)
+	switchDemo.demoOnly = true
 
 	return []route{
 		raw("POST", "/api/session", s.signIn),
 		raw("DELETE", "/api/session", s.signOut),
 		raw("GET", "/api/health", s.health),
 		demo,
+		switchDemo,
 		read("/api/session", perms(signedIn), s.getSession),
 		write("PUT", "/api/preferences", perms(signedIn), s.putPreferences),
 

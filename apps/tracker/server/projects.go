@@ -127,7 +127,7 @@ func labelsOf(db DB, project int64) ([]LabelRow, error) {
 func (s *Server) listLabels(c *Ctx) (any, error) {
 	id, ok := projectID(c.db, c.q("project"))
 	if !ok {
-		return nil, fieldError("project", "Name the project.")
+		return nil, c.fieldError("project", c.say("Name the project.", "Oppgi prosjektet."))
 	}
 	items, err := labelsOf(c.db, id)
 	return map[string]any{"items": items, "total": len(items)}, err
@@ -199,32 +199,32 @@ func (s *Server) createProject(c *Ctx) (int, any, error) {
 	bad := map[string]string{}
 	key := strings.ToUpper(strings.TrimSpace(in.Key))
 	if !projectKeyPattern.MatchString(key) {
-		bad["key"] = "Use 2 to 6 capital letters or digits, starting with a letter."
+		bad["key"] = c.say("Use 2 to 6 capital letters or digits, starting with a letter.", "Bruk 2 til 6 store bokstaver eller sifre, med en bokstav først.")
 	} else {
 		var n int
 		_ = c.db.QueryRow(`SELECT count(*) FROM projects WHERE key=?`, key).Scan(&n)
 		if n > 0 {
-			bad["key"] = "That key is already used."
+			bad["key"] = c.say("That key is already used.", "Den nøkkelen er allerede i bruk.")
 		}
 	}
 	name := strings.TrimSpace(in.Name)
 	if name == "" || utf8.RuneCountInString(name) > 80 {
-		bad["name"] = "Enter a name of 1 to 80 characters."
+		bad["name"] = c.say("Enter a name of 1 to 80 characters.", "Skriv inn et navn på 1 til 80 tegn.")
 	}
 	if utf8.RuneCountInString(in.Description) > 2000 {
-		bad["description"] = "Use at most 2 000 characters."
+		bad["description"] = c.say("Use at most 2 000 characters.", "Bruk høyst 2 000 tegn.")
 	}
 	if in.LeadID != nil {
 		var n int
 		_ = c.db.QueryRow(`SELECT count(*) FROM users WHERE id=? AND active=1`, *in.LeadID).Scan(&n)
 		if n == 0 {
-			bad["leadId"] = "That person does not exist."
+			bad["leadId"] = c.say("That person does not exist.", "Den personen finnes ikke.")
 		}
 	}
 	if len(bad) > 0 {
-		return 0, nil, invalid(bad)
+		return 0, nil, c.invalid(bad)
 	}
-	res, err := c.db.Exec(`INSERT INTO projects(workspace,key,name,description,lead,created_at) VALUES(?,?,?,?,?,?)`, c.actor.Workspace, key, name, in.Description, in.LeadID, now())
+	res, err := c.db.Exec(`INSERT INTO projects(workspace,key,name,description,lead,created_at) VALUES(?,?,?,?,?,?)`, c.actor.Workspace, key, name, in.Description, in.LeadID, c.nowText())
 	if err != nil {
 		return 0, nil, err
 	}
@@ -269,13 +269,13 @@ func (s *Server) updateProject(c *Ctx) (int, any, error) {
 	if in.Name.Set {
 		name = strings.TrimSpace(in.Name.Value)
 		if name == "" || utf8.RuneCountInString(name) > 80 {
-			bad["name"] = "Enter a name of 1 to 80 characters."
+			bad["name"] = c.say("Enter a name of 1 to 80 characters.", "Skriv inn et navn på 1 til 80 tegn.")
 		}
 	}
 	if in.Description.Set {
 		desc = in.Description.Value
 		if utf8.RuneCountInString(desc) > 2000 {
-			bad["description"] = "Use at most 2 000 characters."
+			bad["description"] = c.say("Use at most 2 000 characters.", "Bruk høyst 2 000 tegn.")
 		}
 	}
 	if in.LeadID.Set {
@@ -284,7 +284,7 @@ func (s *Server) updateProject(c *Ctx) (int, any, error) {
 			var n int
 			_ = c.db.QueryRow(`SELECT count(*) FROM users WHERE id=? AND active=1`, in.LeadID.Value).Scan(&n)
 			if n == 0 {
-				bad["leadId"] = "That person does not exist."
+				bad["leadId"] = c.say("That person does not exist.", "Den personen finnes ikke.")
 			}
 			lead = sql.NullInt64{Int64: in.LeadID.Value, Valid: true}
 		}
@@ -293,7 +293,7 @@ func (s *Server) updateProject(c *Ctx) (int, any, error) {
 		archived = in.Archived.Value
 	}
 	if len(bad) > 0 {
-		return 0, nil, invalid(bad)
+		return 0, nil, c.invalid(bad)
 	}
 	arch := 0
 	if archived {
@@ -329,7 +329,7 @@ func (s *Server) putMembers(c *Ctx) (int, any, error) {
 		var n int
 		_ = c.db.QueryRow(`SELECT count(*) FROM users WHERE id=? AND active=1`, u).Scan(&n)
 		if n == 0 {
-			return 0, nil, fieldError("userIds", fmt.Sprintf("User %d does not exist.", u))
+			return 0, nil, c.fieldError("userIds", fmt.Sprintf(c.say("User %d does not exist.", "Bruker %d finnes ikke."), u))
 		}
 	}
 	if _, err = c.db.Exec(`DELETE FROM project_members WHERE project=?`, id); err != nil {
@@ -368,19 +368,19 @@ func (s *Server) createLabel(c *Ctx) (int, any, error) {
 	bad := map[string]string{}
 	name := strings.TrimSpace(in.Name)
 	if name == "" || utf8.RuneCountInString(name) > 30 || strings.Contains(name, ",") {
-		bad["name"] = "Enter 1 to 30 characters, without commas."
+		bad["name"] = c.say("Enter 1 to 30 characters, without commas.", "Skriv inn 1 til 30 tegn, uten komma.")
 	} else {
 		var n int
 		_ = c.db.QueryRow(`SELECT count(*) FROM labels WHERE project=? AND name=?`, id, name).Scan(&n)
 		if n > 0 {
-			bad["name"] = "That label already exists."
+			bad["name"] = c.say("That label already exists.", "Den etiketten finnes allerede.")
 		}
 	}
 	if !colorPattern.MatchString(in.Color) {
-		bad["color"] = "Use a colour such as #3366cc."
+		bad["color"] = c.say("Use a colour such as #3366cc.", "Bruk en farge som #3366cc.")
 	}
 	if len(bad) > 0 {
-		return 0, nil, invalid(bad)
+		return 0, nil, c.invalid(bad)
 	}
 	res, err := c.db.Exec(`INSERT INTO labels(project,name,color) VALUES(?,?,?)`, id, name, strings.ToLower(in.Color))
 	if err != nil {
