@@ -1,16 +1,16 @@
 module Klar.CommentThread exposing
     ( view
-    , Comment, comment, replyTo, edited, removed, resolved
-    , State, init, Msg, update, draft, setDraft, setReplyTo, reset
+    , Comment, comment, event, replyTo, internal, edited, removed, resolved
+    , State, init, Msg, update, draft, setDraft, setReplyTo, reset, commentId
     , Submission, submission, submissionBody, submissionParent, acknowledge
-    , Attribute, onSubmit, sending, errorMaybe, maxLength, onResolve, actions, onLoadMore, onRetry, settings
+    , Attribute, onSubmit, sending, errorMaybe, maxLength, onResolve, actions, menu, editing, onLoadMore, onRetry, settings
     )
 
 {-| A reply thread with safe Markdown, exact timestamps and a draft that survives
 failed posting, refreshes and late acknowledgements.
 
 Use when: people discuss a case, order or document and need replies in context.
-Do not use when: the content records immutable system changes (use `Klar.AuditLog`), or the comments are a flat list with no replies, such as the comments under an article (compose [Klar.RemoteView](Klar-RemoteView) with [Klar.Card](Klar-Card)).
+Do not use when: the history is only immutable system changes with no discussion (use `Klar.AuditLog`; a few status changes between comments are `event` lines here), or the comments are a flat list with no replies, such as the comments under an article (compose [Klar.RemoteView](Klar-RemoteView) with [Klar.Card](Klar-Card)).
 Quick path: `comment`, `init`, `update`, `view`, `acknowledge`
 
     import Klar.CommentThread as Thread
@@ -56,17 +56,87 @@ Give each thread a unique `init` id. Use `reset` when switching to another recor
 it invalidates outstanding draft acknowledgements. The root id is a stable focus
 target for the application's retry/load-more handlers (`Klar.focus`).
 
+**Kinds of entry.** A `comment` is a public reply. `internal True` marks an
+internal note (a helpdesk note only staff see): it gets a tinted box, an
+"Internal note" label and the accessible name "Internal note by ...", so it is
+never told apart by colour alone. An `event` is a compact line written by the
+system ("Ada changed status to Closed"): plain text with its time, no Markdown,
+no reply, resolve, menu or edit. Which entries a person may see is decided by
+the application before it builds the list.
+
+    -- entry.kind : Kind, with type Kind = Public | Note | StatusChange
+    entries
+        |> List.map
+            (\entry ->
+                case entry.kind of
+                    StatusChange ->
+                        Thread.event { id = entry.id, text = entry.body, at = entry.at }
+
+                    _ ->
+                        Thread.comment { id = entry.id, author = entry.author, body = entry.body, at = entry.at }
+                            |> Thread.internal (entry.kind == Note)
+            )
+
+**Per-comment menu and editing.** `menu` adds a "more" button to each comment
+that opens a [Klar.Menu](Klar-Menu) with your items; its state lives in this
+thread's `State` (one menu open at a time), so the menu needs no wiring of its
+own. Its accessible name names the kind, the author and the time. While a comment
+is being edited, the application gives `editing` the comment's id and its own
+editor (a `Klar.TextArea` or `Klar.MarkdownEditor` whose text the application
+keeps); the thread draws it in place of the body with Save and Cancel:
+
+    import Klar.Icon as Icon
+    import Klar.Menu as Menu
+    import Klar.TextArea as TextArea
+
+    -- model: editingId : Maybe CommentId, editText : String, savingEdit : Bool, editError : Maybe String
+    Thread.view ThreadMsg
+        [ Thread.onSubmit PostComment
+        , Thread.menu
+            (\id ->
+                [ Menu.item "Edit" (StartEdit id) |> Menu.withIcon Icon.edit
+                , Menu.item "Copy link" (CopyLink id) |> Menu.withIcon Icon.link
+                , Menu.separator
+                , Menu.item "Delete" (AskDelete id) |> Menu.danger |> Menu.withIcon Icon.trash
+                ]
+            )
+        , Thread.editing
+            (model.editingId
+                |> Maybe.map
+                    (\id ->
+                        { id = id
+                        , editor = TextArea.view [ TextArea.id "edit-comment", TextArea.label "Comment", TextArea.value model.editText, TextArea.onInput EditText, TextArea.settings model.settings ]
+                        , onSave = SaveEdit id model.editText
+                        , onCancel = CancelEdit
+                        , saving = model.savingEdit
+                        , error = model.editError
+                        }
+                    )
+            )
+        ]
+        { label = "Order discussion", ids = commentIds, comments = model.comments }
+        model.thread
+
+    -- update: StartEdit id -> ( { model | editingId = Just id, editText = bodyOf id }, Klar.focus "edit-comment" NoOp )
+    -- SaveEdit carries the id and text it sends, so a late answer cannot be applied to another edit.
+    -- After saving or cancelling, return focus to the comment:
+    --   Klar.focus (Thread.commentId commentIds id model.thread) NoOp
+
+Mark the saved comment `edited` with the server's time. Only offer Edit to
+comments the person may edit. A delete confirmation and permissions belong to
+the application.
+
 @docs view
 
 
 # Comments
 
-@docs Comment, comment, replyTo, edited, removed, resolved
+@docs Comment, comment, event, replyTo, internal, edited, removed, resolved
 
 
 # Local state
 
-@docs State, init, Msg, update, draft, setDraft, setReplyTo, reset
+@docs State, init, Msg, update, draft, setDraft, setReplyTo, reset, commentId
 
 
 # Posting
@@ -76,7 +146,7 @@ target for the application's retry/load-more handlers (`Klar.focus`).
 
 # Attributes
 
-@docs Attribute, onSubmit, sending, errorMaybe, maxLength, onResolve, actions, onLoadMore, onRetry, settings
+@docs Attribute, onSubmit, sending, errorMaybe, maxLength, onResolve, actions, menu, editing, onLoadMore, onRetry, settings
 
 -}
 
@@ -90,14 +160,17 @@ import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.CommentThread.Structure as Structure
 import Klar.Format as Format
+import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Internal.Collection as Collection
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Markdown as Markdown
+import Klar.Menu as Menu
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.TextArea as TextArea
+import Klar.Theme as Theme
 import Time
 
 
@@ -113,15 +186,56 @@ type Comment id
         , editedAt : Maybe Time.Posix
         , removed : Bool
         , resolved : Bool
+        , kind : Kind
         }
 
 
-{-| A top-level comment with exact source text and an instant. No text is parsed
-or changed until it is rendered; raw HTML remains text.
+type Kind
+    = Public
+    | Note
+    | Event
+
+
+{-| A top-level public comment with exact source text and an instant. No text is
+parsed or changed until it is rendered; raw HTML remains text.
 -}
 comment : { id : id, author : String, body : String, at : Time.Posix } -> Comment id
 comment data =
-    Comment { id = data.id, author = data.author, body = data.body, at = data.at, parent = Nothing, editedAt = Nothing, removed = False, resolved = False }
+    Comment { id = data.id, author = data.author, body = data.body, at = data.at, parent = Nothing, editedAt = Nothing, removed = False, resolved = False, kind = Public }
+
+
+{-| A compact line written by the system, such as "Ada changed status to Closed",
+with its time. The text is plain (never Markdown) and the application writes it
+in the reader's language. An event has no author line, Reply, Resolve, `menu`,
+`actions` or `editing`; `internal`, `edited`, `removed` and `resolved` do not
+change it. It keeps its place in the list and may itself be a `replyTo` target.
+-}
+event : { id : id, text : String, at : Time.Posix } -> Comment id
+event data =
+    Comment { id = data.id, author = "", body = data.text, at = data.at, parent = Nothing, editedAt = Nothing, removed = False, resolved = False, kind = Event }
+
+
+{-| Marks a comment as an internal note (`True`) or a public reply (`False`, the
+default). An internal note has a tinted box, a visible "Internal note" label and
+the accessible name "Internal note by ...". The application decides who may see
+it; the thread shows every entry it is given.
+-}
+internal : Bool -> Comment id -> Comment id
+internal value (Comment data) =
+    case data.kind of
+        Event ->
+            Comment data
+
+        _ ->
+            Comment
+                { data
+                    | kind =
+                        if value then
+                            Note
+
+                        else
+                            Public
+                }
 
 
 {-| Marks a comment as a reply to an application id. Missing parents stay visible.
@@ -154,21 +268,21 @@ resolved value (Comment data) =
     Comment { data | resolved = value }
 
 
-{-| A raw draft, optional reply key and acknowledgement revision. No records or
-functions are stored in the state.
+{-| A raw draft, optional reply key, acknowledgement revision and the comment menu
+that is open (at most one). No records or functions are stored in the state.
 -}
 type State
-    = State { id : String, draft : String, reply : Maybe String, preview : Bool, revision : Int }
+    = State { id : String, draft : String, reply : Maybe String, preview : Bool, revision : Int, menu : Maybe ( String, Menu.State ) }
 
 
 {-| An empty draft. The string is a DOM id unique on the page.
 -}
 init : String -> State
 init id =
-    State { id = id, draft = "", reply = Nothing, preview = False, revision = 0 }
+    State { id = id, draft = "", reply = Nothing, preview = False, revision = 0, menu = Nothing }
 
 
-{-| Internal draft, preview and focus interactions. Route through `update`.
+{-| Internal draft, preview, focus and comment-menu interactions. Route through `update`.
 -}
 type Msg
     = Draft String
@@ -176,6 +290,7 @@ type Msg
     | StartNew
     | Preview Bool
     | FocusComment String
+    | CommentMenu String Menu.Msg
     | NoOp
 
 
@@ -203,6 +318,27 @@ update msg (State state) =
 
         FocusComment domId ->
             ( State state, Internal.focus domId NoOp )
+
+        CommentMenu key inner ->
+            let
+                current =
+                    case state.menu of
+                        Just ( open, _ ) ->
+                            open == key
+
+                        Nothing ->
+                            False
+
+                ( next, cmd ) =
+                    Menu.update inner (menuState state key)
+            in
+            if current || Menu.isOpen next then
+                ( State { state | menu = Just ( key, next ) }, Cmd.map (CommentMenu key) cmd )
+
+            else
+                -- a late message (a type-ahead timeout, a hover) from a menu that is no
+                -- longer the open one must not close the menu that is open now
+                ( State state, Cmd.none )
 
         NoOp ->
             ( State state, Cmd.none )
@@ -248,7 +384,50 @@ acknowledgements. Use when beginning a different record's discussion.
 -}
 reset : State -> State
 reset (State state) =
-    State { state | draft = "", reply = Nothing, preview = False, revision = state.revision + 1 }
+    State { state | draft = "", reply = Nothing, preview = False, revision = state.revision + 1, menu = Nothing }
+
+
+{-| The DOM id of a comment's `article` (of an event's line), unique on the page
+and the same in every remote state. Give it to `Klar.focus` after Save or Cancel
+of `editing` takes the editor away, name it as the opener of a dialog opened from
+the comment's `menu` (`ConfirmDialog.open`, `Modal.open`), or use it as the
+fragment of a "Copy link" address. A duplicate id's second record has a different
+id of its own.
+-}
+commentId : Ids id -> id -> State -> String
+commentId ids id (State state) =
+    domIdOf state.id (Ids.toKey ids id)
+
+
+domIdOf : String -> String -> String
+domIdOf threadId key =
+    threadId ++ "-comment-" ++ Internal.percentEncode key
+
+
+{-| The base id of a comment's menu. Its own prefix keeps it apart from the
+articles' ids, and "-" is encoded in the key, so the suffixes Menu adds
+("-trigger", "-popup" ...) can never produce another menu's id.
+-}
+menuIdOf : String -> String -> String
+menuIdOf threadId key =
+    threadId ++ "-menu-" ++ String.replace "-" "%2D" (Internal.percentEncode key)
+
+
+{-| The menu of the comment with this key: the open one, or a closed one with its
+own id (so every trigger has a unique, stable id).
+-}
+menuState : { a | id : String, menu : Maybe ( String, Menu.State ) } -> String -> Menu.State
+menuState state key =
+    case state.menu of
+        Just ( open, current ) ->
+            if open == key then
+                current
+
+            else
+                Menu.init (menuIdOf state.id key)
+
+        Nothing ->
+            Menu.init (menuIdOf state.id key)
 
 
 {-| An immutable snapshot of the body, parent and draft revision that was posted.
@@ -318,6 +497,8 @@ type alias Config id msg =
     , maxLength : Int
     , onResolve : Maybe (id -> Bool -> msg)
     , actions : id -> List (Html msg)
+    , menu : id -> List (Menu.Item msg)
+    , editing : Maybe { id : id, editor : Html msg, onSave : msg, onCancel : msg, saving : Bool, error : Maybe String }
     , onLoadMore : Maybe msg
     , onRetry : Maybe msg
     , locale : Locale
@@ -367,12 +548,71 @@ onResolve toMsg =
     Attribute (\c -> { c | onResolve = Just toMsg })
 
 
-{-| Additional per-comment actions, keyed by your own id. Empty by default.
-Permission checks and edit/delete confirmation belong to the application.
+{-| Additional per-comment actions, keyed by your own id, drawn as visible
+controls after Reply and Resolve. Empty by default. Use it for one or two
+actions that deserve a visible button; put the rest in `menu`. Permission checks
+and edit/delete confirmation belong to the application.
 -}
 actions : (id -> List (Html msg)) -> Attribute id msg
 actions render =
     Attribute (\c -> { c | actions = render })
+
+
+{-| A "more" menu on each comment, keyed by your own id: a
+[Klar.Menu](Klar-Menu) of your items, such as Edit, Copy link and Delete (the
+same idea as `Table.rowActions`). No menu by default. Use `actions` for one or
+two actions that deserve visible buttons and `menu` for the rest.
+
+A comment whose list is empty gets no button, and so do events, `removed`
+comments, the second record of a duplicate id and the comment being edited.
+The button's accessible name names the kind, the author and the time ("Actions
+for comment by Ada, 2026-12-14 10:02 UTC"; two comments by one person in the same
+minute share that name). The keyboard is the menu's own. The thread keeps the
+menu's state (one open at a time), so it needs no wiring beyond `update`.
+
+An item that opens a dialog names the comment as the opener, so focus goes back
+to the comment's article when the dialog closes (the menu button itself is not
+exposed; after a delete the article remains, showing that it was removed):
+
+    AskDelete id ->
+        let
+            ( confirm, cmd ) =
+                ConfirmDialog.open (Thread.commentId commentIds id model.thread) model.confirm
+        in
+        ( { model | confirm = confirm, deleting = Just id }, Cmd.map ConfirmMsg cmd )
+
+-}
+menu : (id -> List (Menu.Item msg)) -> Attribute id msg
+menu render =
+    Attribute (\c -> { c | menu = render })
+
+
+{-| The comment being edited and the application's editor for it, or Nothing (the
+default). The thread draws `editor` in place of the comment's body, in a group
+named "Edit comment by ..." ("Edit internal note by ..." for a note), then an
+alert region with `error` (a failed save, announced when it arrives; Nothing
+when there is none) and Save (`onSave`) and Cancel (`onCancel`) buttons. The
+application keeps the text, sends it, and on success marks the comment `edited`
+and sets `editing Nothing`; on failure it keeps editing with `error` set.
+
+`saving` is a save that is outstanding: Save shows it is busy, and Save and Cancel
+are blocked until the answer arrives (Save is also blocked while the history is
+stale or refreshing). Reply, Resolve, `actions` and the `menu` of that comment
+are hidden while it is edited.
+
+The editor is drawn only while its comment is loaded, is not an event or
+`removed`, and is the first record of its id. If the comment goes away or is
+removed while it is edited (another person deleted it, a refresh), the editor
+and the text in it are no longer drawn and focus falls to the page. The thread
+cannot end editing for you: when your data marks the edited comment removed or
+drops it, set `editing Nothing`, tell the person, and `Klar.focus` the
+`commentId` (a removed comment keeps its article). Focus the editor when editing
+starts and `commentId` when it ends.
+
+-}
+editing : Maybe { id : id, editor : Html msg, onSave : msg, onCancel : msg, saving : Bool, error : Maybe String } -> Attribute id msg
+editing value =
+    Attribute (\c -> { c | editing = value })
 
 
 {-| Adds a load-more action, including when no comments are loaded. Append the
@@ -406,7 +646,7 @@ view toMsg attributes data ((State state) as original) =
     let
         c =
             List.foldl (\(Attribute change) acc -> change acc)
-                { onSubmit = Nothing, sending = False, error = Nothing, maxLength = 10000, onResolve = Nothing, actions = always [], onLoadMore = Nothing, onRetry = Nothing, locale = Locale.default, settings = Settings.default }
+                { onSubmit = Nothing, sending = False, error = Nothing, maxLength = 10000, onResolve = Nothing, actions = always [], menu = always [], editing = Nothing, onLoadMore = Nothing, onRetry = Nothing, locale = Locale.default, settings = Settings.default }
                 attributes
 
         pick en nb =
@@ -421,8 +661,11 @@ view toMsg attributes data ((State state) as original) =
         known =
             List.foldr (\(Comment item) acc -> Dict.insert (key item.id) item acc) Dict.empty loaded
 
-        commentId value =
-            state.id ++ "-comment-" ++ Internal.percentEncode value
+        anchorId value =
+            domIdOf state.id value
+
+        timeText at =
+            Settings.dateTime (Settings.withLocale c.locale c.settings) at
 
         safe =
             Remote.toMaybe data.comments /= Nothing && not (Remote.isRefreshing data.comments) && not (Remote.isStale data.comments)
@@ -451,7 +694,7 @@ view toMsg attributes data ((State state) as original) =
                         domId =
                             case placed.suffix of
                                 Nothing ->
-                                    commentId placed.key
+                                    anchorId placed.key
 
                                 Just index ->
                                     state.id ++ "-duplicate-" ++ String.fromInt index
@@ -472,81 +715,219 @@ view toMsg attributes data ((State state) as original) =
 
                         parentContext =
                             placed.parent |> Maybe.andThen (\parent -> Dict.get parent known |> Maybe.map (Tuple.pair parent))
+
+                        duplicate =
+                            placed.link == Structure.Duplicate
+
+                        isNote =
+                            item.kind == Note
+
+                        -- "Comment by Ada" / "Internal note by Ada": the kind is in the name, not only in the tint
+                        described =
+                            if isNote then
+                                pick "Internal note by " "Intern merknad fra " ++ item.author
+
+                            else
+                                pick "Comment by " "Kommentar fra " ++ item.author
+
+                        edit =
+                            c.editing
+                                |> Maybe.andThen
+                                    (\current ->
+                                        if key current.id == placed.key && not duplicate && not item.removed then
+                                            Just current
+
+                                        else
+                                            Nothing
+                                    )
+
+                        -- never `==` on the record: it holds Html and messages
+                        beingEdited =
+                            case edit of
+                                Just _ ->
+                                    True
+
+                                Nothing ->
+                                    False
+
+                        menuItems =
+                            if duplicate || beingEdited || item.removed then
+                                []
+
+                            else
+                                c.menu item.id
+
+                        rowAttrs =
+                            [ Internal.cls [ "klar-comment-thread__row" ], Internal.styleVars [ ( "--klar-comment-depth", String.fromInt (min 3 placed.depth) ) ] ]
                     in
-                    ( domId
-                    , Html.li [ Internal.cls [ "klar-comment-thread__row" ], Internal.styleVars [ ( "--klar-comment-depth", String.fromInt (min 3 placed.depth) ) ] ]
-                        [ Html.article [ Attr.id domId, Attr.tabindex -1, Attr.attribute "aria-label" (pick "Comment by " "Kommentar fra " ++ item.author), Internal.cls [ "klar-comment-thread__comment" ] ]
-                            [ Html.div [ Internal.cls [ "klar-comment-thread__byline" ] ]
-                                [ Avatar.view [ Avatar.extraSmall, Avatar.decorative ] item.author
-                                , Html.strong [] [ Html.text item.author ]
-                                , Html.span [ Internal.cls [ "klar-comment-thread__time" ] ] [ Html.text (Settings.dateTime (Settings.withLocale c.locale c.settings) item.at) ]
-                                , case item.editedAt of
-                                    Just at ->
-                                        Html.span [ Internal.cls [ "klar-comment-thread__time" ] ] [ Html.text (pick "Edited " "Redigert " ++ Settings.dateTime (Settings.withLocale c.locale c.settings) at) ]
+                    if item.kind == Event then
+                        ( domId
+                        , Html.li rowAttrs
+                            [ Html.div [ Attr.id domId, Attr.tabindex -1, Internal.cls [ "klar-comment-thread__event" ] ]
+                                [ Html.span [ Internal.cls [ "klar-comment-thread__event-text" ] ] [ Html.text item.body ]
+                                , Html.span [ Internal.cls [ "klar-comment-thread__time" ] ] [ Html.text (timeText item.at) ]
+                                , case warning of
+                                    Just text ->
+                                        Html.span [ Internal.cls [ "klar-comment-thread__notice" ] ] [ Html.text text ]
 
                                     Nothing ->
                                         Html.text ""
-                                , if item.resolved then
-                                    Badge.view [] (pick "Resolved" "Løst")
-
-                                  else
-                                    Html.text ""
                                 ]
-                            , case warning of
-                                Just text ->
-                                    Html.p [ Internal.cls [ "klar-comment-thread__notice" ] ] [ Html.text text ]
+                            ]
+                        )
 
-                                Nothing ->
-                                    Html.text ""
-                            , case parentContext of
-                                Just ( parentKey, parent ) ->
-                                    if placed.link == Structure.Duplicate then
-                                        Html.text ""
+                    else
+                        ( domId
+                        , Html.li rowAttrs
+                            [ Html.article
+                                [ Attr.id domId
+                                , Attr.tabindex -1
+                                , Attr.attribute "aria-label" described
+                                , Internal.cls
+                                    (if isNote then
+                                        [ "klar-comment-thread__comment", "klar-comment-thread__comment--internal" ]
 
-                                    else
-                                        Button.view [ Button.small, Button.link, Button.onClick (toMsg (FocusComment (commentId parentKey))) ] (pick "In reply to " "Som svar til " ++ parent.author)
-
-                                Nothing ->
-                                    Html.text ""
-                            , if item.removed then
-                                Html.p [ Internal.cls [ "klar-comment-thread__removed" ] ] [ Html.text (pick "This comment was removed" "Denne kommentaren er fjernet") ]
-
-                              else
-                                Markdown.view [ Markdown.settings c.settings, Markdown.idPrefix (domId ++ "-md-"), Markdown.headingOffset 2 ] item.body
-                            , Html.div [ Internal.cls [ "klar-comment-thread__actions" ] ]
-                                (if placed.link == Structure.Duplicate then
-                                    []
-
-                                 else
-                                    (case c.onSubmit of
-                                        Just _ ->
-                                            [ Button.view [ Button.small, Button.ghost, Button.onClick (toMsg (Reply placed.key)) ] (pick "Reply" "Svar") ]
+                                     else
+                                        [ "klar-comment-thread__comment" ]
+                                    )
+                                ]
+                                [ Html.div [ Internal.cls [ "klar-comment-thread__byline" ] ]
+                                    [ Avatar.view [ Avatar.extraSmall, Avatar.decorative ] item.author
+                                    , Html.strong [] [ Html.text item.author ]
+                                    , Html.span [ Internal.cls [ "klar-comment-thread__time" ] ] [ Html.text (timeText item.at) ]
+                                    , case item.editedAt of
+                                        Just at ->
+                                            Html.span [ Internal.cls [ "klar-comment-thread__time" ] ] [ Html.text (pick "Edited " "Redigert " ++ timeText at) ]
 
                                         Nothing ->
-                                            []
-                                    )
-                                        ++ (case c.onResolve of
-                                                Just callback ->
-                                                    [ Button.view [ Button.small, Button.ghost, Button.disabled (not safe), Button.onClick (callback item.id (not item.resolved)) ]
-                                                        (if item.resolved then
-                                                            pick "Reopen" "Åpne igjen"
+                                            Html.text ""
+                                    , if isNote then
+                                        Badge.view [ Badge.tone Theme.Warning, Badge.icon Icon.lock ] (pick "Internal note" "Intern merknad")
 
-                                                         else
-                                                            pick "Resolve" "Marker som løst"
-                                                        )
+                                      else
+                                        Html.text ""
+                                    , if item.resolved then
+                                        Badge.view [] (pick "Resolved" "Løst")
+
+                                      else
+                                        Html.text ""
+                                    , if List.isEmpty menuItems then
+                                        Html.text ""
+
+                                      else
+                                        Menu.view (CommentMenu placed.key >> toMsg)
+                                            [ Menu.kebab
+                                                ((if isNote then
+                                                    pick "Actions for internal note by " "Handlinger for intern merknad fra "
+
+                                                  else
+                                                    pick "Actions for comment by " "Handlinger for kommentar fra "
+                                                 )
+                                                    ++ item.author
+                                                    ++ ", "
+                                                    ++ timeText item.at
+                                                )
+                                            , Menu.trigger [ Button.small ]
+                                            , Menu.alignEnd
+                                            , Menu.settings c.settings
+                                            , Menu.items menuItems
+                                            ]
+                                            (menuState state placed.key)
+                                    ]
+                                , case warning of
+                                    Just text ->
+                                        Html.p [ Internal.cls [ "klar-comment-thread__notice" ] ] [ Html.text text ]
+
+                                    Nothing ->
+                                        Html.text ""
+                                , case parentContext of
+                                    Just ( parentKey, parent ) ->
+                                        if duplicate then
+                                            Html.text ""
+
+                                        else
+                                            Button.view [ Button.small, Button.link, Button.onClick (toMsg (FocusComment (anchorId parentKey))) ]
+                                                (if parent.kind == Event then
+                                                    pick "In reply to an update" "Som svar på en hendelse"
+
+                                                 else
+                                                    pick "In reply to " "Som svar til " ++ parent.author
+                                                )
+
+                                    Nothing ->
+                                        Html.text ""
+                                , if item.removed then
+                                    Html.p [ Internal.cls [ "klar-comment-thread__removed" ] ] [ Html.text (pick "This comment was removed" "Denne kommentaren er fjernet") ]
+
+                                  else
+                                    case edit of
+                                        Just current ->
+                                            Html.div
+                                                [ Internal.cls [ "klar-comment-thread__editor" ]
+                                                , Attr.attribute "role" "group"
+                                                , Attr.attribute "aria-label"
+                                                    ((if isNote then
+                                                        pick "Edit internal note by " "Rediger intern merknad fra "
+
+                                                      else
+                                                        pick "Edit comment by " "Rediger kommentar fra "
+                                                     )
+                                                        ++ item.author
+                                                    )
+                                                ]
+                                                [ current.editor
+                                                , -- the alert region is drawn with the editor, empty without an error, so a
+                                                  -- failed save that arrives later is announced (AGENTS.md rule 4)
+                                                  Html.div [ Attr.attribute "role" "alert" ]
+                                                    [ case current.error of
+                                                        Just message ->
+                                                            Html.div [ Internal.cls [ "klar-comment-thread__error" ] ] [ Html.text message ]
+
+                                                        Nothing ->
+                                                            Html.text ""
                                                     ]
+                                                , Html.div [ Internal.cls [ "klar-comment-thread__actions" ] ]
+                                                    [ Button.view [ Button.small, Button.primary, Button.loading current.saving, Button.disabled (current.saving || not safe), Button.onClick current.onSave ] (pick "Save" "Lagre")
+                                                    , Button.view [ Button.small, Button.ghost, Button.disabled current.saving, Button.onClick current.onCancel ] (pick "Cancel" "Avbryt")
+                                                    ]
+                                                ]
 
-                                                Nothing ->
-                                                    []
-                                           )
-                                        ++ c.actions item.id
-                                )
+                                        Nothing ->
+                                            Markdown.view [ Markdown.settings c.settings, Markdown.idPrefix (domId ++ "-md-"), Markdown.headingOffset 2 ] item.body
+                                , Html.div [ Internal.cls [ "klar-comment-thread__actions" ] ]
+                                    (if duplicate || beingEdited then
+                                        []
+
+                                     else
+                                        (case c.onSubmit of
+                                            Just _ ->
+                                                [ Button.view [ Button.small, Button.ghost, Button.onClick (toMsg (Reply placed.key)) ] (pick "Reply" "Svar") ]
+
+                                            Nothing ->
+                                                []
+                                        )
+                                            ++ (case c.onResolve of
+                                                    Just callback ->
+                                                        [ Button.view [ Button.small, Button.ghost, Button.disabled (not safe), Button.onClick (callback item.id (not item.resolved)) ]
+                                                            (if item.resolved then
+                                                                pick "Reopen" "Åpne igjen"
+
+                                                             else
+                                                                pick "Resolve" "Marker som løst"
+                                                            )
+                                                        ]
+
+                                                    Nothing ->
+                                                        []
+                                               )
+                                            ++ c.actions item.id
+                                    )
+                                ]
                             ]
-                        ]
-                    )
+                        )
             in
             Html.div []
-                [ Html.div [ Internal.cls [ "klar-comment-thread__count" ], Attr.attribute "role" "status" ] [ Html.text (Format.int c.locale (List.length comments) ++ pick " loaded comments" " innlastede kommentarer") ]
+                [ Html.div [ Internal.cls [ "klar-comment-thread__count" ], Attr.attribute "role" "status" ] [ Html.text (Format.int c.locale (List.length (List.filter (\(Comment item) -> item.kind /= Event) comments)) ++ pick " loaded comments" " innlastede kommentarer") ]
                 , Keyed.ol [ Internal.cls [ "klar-comment-thread__list" ] ] (List.map row rows)
                 , Collection.more c.locale c.onLoadMore
                 ]
@@ -565,7 +946,20 @@ view toMsg attributes data ((State state) as original) =
                                     Html.strong [] [ Html.text (pick "New comment" "Ny kommentar") ]
 
                                 Just target ->
-                                    Html.span [] [ Html.text (Dict.get target known |> Maybe.map (\item -> pick "Replying to " "Svarer til " ++ item.author) |> Maybe.withDefault (pick "Reply target is unavailable" "Kommentaren du svarer på er utilgjengelig")) ]
+                                    Html.span []
+                                        [ Html.text
+                                            (Dict.get target known
+                                                |> Maybe.map
+                                                    (\item ->
+                                                        if item.kind == Event then
+                                                            pick "Replying to an update" "Svarer på en hendelse"
+
+                                                        else
+                                                            pick "Replying to " "Svarer til " ++ item.author
+                                                    )
+                                                |> Maybe.withDefault (pick "Reply target is unavailable" "Kommentaren du svarer på er utilgjengelig")
+                                            )
+                                        ]
                             , if state.reply == Nothing then
                                 Html.text ""
 
