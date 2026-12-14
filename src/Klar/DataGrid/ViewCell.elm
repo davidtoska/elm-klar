@@ -1,0 +1,552 @@
+module Klar.DataGrid.ViewCell exposing (viewCell, viewProxy)
+
+{-| A cell and its clipboard box.
+-}
+
+import Array
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Klar.DataGrid.Clipboard exposing (boxText, cellTsv, clearing, clipping, copyLimit, proxyInput)
+import Klar.DataGrid.DomIds exposing (cellDomId, inputDomId, proxyDomId, saveDomId)
+import Klar.DataGrid.Fill exposing (fillHandle, fillOver, fillReleaseAt)
+import Klar.DataGrid.Keys exposing (blurDecoder, cellKeys, dragOver, editKeys, pressing, shiftClick)
+import Klar.DataGrid.Selection exposing (rangeSize)
+import Klar.DataGrid.Texts exposing (cellCount)
+import Klar.DataGrid.Types exposing (Action(..), ColumnData, Env, Kind(..), RowSave(..), Start(..), Write(..))
+import Klar.DataGrid.Values exposing (isNumeric, shownOf, typedText, verdict)
+import Klar.Icon as Icon
+import Klar.Internal as Internal
+import Klar.Internal.Event as Event
+import Klar.Locale as Locale
+
+
+viewCell : Env msg -> Int -> String -> row -> Maybe RowSave -> Int -> ColumnData row -> Html msg
+viewCell env ri key row shownRowSave ci c =
+    let
+        s =
+            env.state
+
+        here =
+            env.stop == Just ( key, c.id )
+
+        own =
+            shownOf env.locale c row
+
+        typed =
+            typedText key c.id s.typed
+
+        shown =
+            Maybe.withDefault own typed
+
+        changed =
+            c.editable && typed /= Nothing && typed /= Just own
+
+        isEditing =
+            c.editable
+                && (case s.editing of
+                        Just e ->
+                            e.row == key && e.column == c.id
+
+                        Nothing ->
+                            False
+                   )
+
+        domId =
+            cellDomId s.id key c.id
+
+        selected =
+            case env.range of
+                Just r ->
+                    ri >= r.top && ri <= r.bottom && ci >= r.start && ci <= r.end
+
+                Nothing ->
+                    False
+
+        edge name on =
+            if selected && on then
+                "klar-data-grid__cell--selected-" ++ name
+
+            else
+                ""
+
+        problem =
+            case typed of
+                Just value ->
+                    if changed then
+                        case verdict env c value of
+                            Err text_ ->
+                                Just text_
+
+                            Ok _ ->
+                                Nothing
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+
+        problemId =
+            domId ++ "_-_problem"
+
+        changedId =
+            domId ++ "_-_changed"
+
+        rangeHintId =
+            proxyDomId s.id ++ "_-_range"
+
+        choices =
+            case c.kind of
+                ChoiceKind k ->
+                    Just k.labels
+
+                _ ->
+                    Nothing
+
+        problemView =
+            case problem of
+                Just text_ ->
+                    -- hidden from the cell's content: it is read once, as the description
+                    Html.span [ Internal.cls [ "klar-data-grid__problem" ], Attr.id problemId, Attr.attribute "aria-hidden" "true" ] [ Html.text text_ ]
+
+                Nothing ->
+                    Html.text ""
+
+        -- the row's save, marked on its first cell: an icon, a hidden word and, when it
+        -- was not saved, the line under the grid that says why as its description
+        rowSave =
+            if ci == 0 then
+                shownRowSave
+
+            else
+                Nothing
+
+        saveMarkId =
+            domId ++ "_-_save"
+
+        saveWhy =
+            case rowSave of
+                Just (NotSaved _) ->
+                    [ saveDomId s.id key ]
+
+                _ ->
+                    []
+
+        saveMark =
+            case rowSave of
+                Just save ->
+                    let
+                        ( modifier, icon, word ) =
+                            case save of
+                                Saving ->
+                                    ( "saving", Icon.clock, { en = "saving", nb = "lagrer" } )
+
+                                Saved ->
+                                    ( "saved", Icon.checkCircle, { en = "saved", nb = "lagret" } )
+
+                                NotSaved _ ->
+                                    ( "not-saved", Icon.errorCircle, { en = "not saved", nb = "ikke lagret" } )
+                    in
+                    { icon = [ Html.span [ Internal.cls [ "klar-data-grid__save-mark", "klar-data-grid__save-mark--" ++ modifier ] ] [ Icon.view icon ] ]
+                    , word = Html.span [ Internal.cls [ "klar-sr-only" ], Attr.id saveMarkId, Internal.attrIf here (Attr.attribute "aria-hidden" "true") ] [ Html.text (" (" ++ Locale.pick env.locale word ++ ")") ]
+                    , ids = saveMarkId :: saveWhy
+                    }
+
+                Nothing ->
+                    { icon = [], word = Html.text "", ids = [] }
+
+        -- the cells a fill drag would fill: a dashed line on the outer edges of their box
+        fillTarget =
+            case env.fill of
+                Just { box } ->
+                    if ri >= box.top && ri <= box.bottom && ci >= box.start && ci <= box.end then
+                        Html.span
+                            [ Internal.cls
+                                [ "klar-data-grid__fill-target"
+                                , edgeIf "top" (ri == box.top)
+                                , edgeIf "bottom" (ri == box.bottom)
+                                , edgeIf "start" (ci == box.start)
+                                , edgeIf "end" (ci == box.end)
+                                ]
+                            , Attr.attribute "aria-hidden" "true"
+                            ]
+                            []
+
+                    else
+                        Html.text ""
+
+                Nothing ->
+                    Html.text ""
+
+        edgeIf name on =
+            if on then
+                "klar-data-grid__fill-target--" ++ name
+
+            else
+                ""
+
+        -- the fill handle, on the last cell of the source box (the range's, else the
+        -- focused cell's), while no cell is being edited and the box has an editable cell
+        hasHandle =
+            s.editing
+                == Nothing
+                && (case env.range of
+                        Just r ->
+                            ri == r.bottom && ci == r.end && List.any (\i -> Array.get i env.editable == Just True) (List.range r.start r.end)
+
+                        Nothing ->
+                            here && c.editable
+                   )
+
+        describedBy =
+            List.filterMap identity [ Maybe.map (\_ -> problemId) problem ] ++ saveWhy
+
+        invalidAttributes =
+            Internal.attrIf (problem /= Nothing) (Attr.attribute "aria-invalid" "true")
+                :: (if List.isEmpty describedBy then
+                        []
+
+                    else
+                        [ Attr.attribute "aria-describedby" (String.join " " describedBy) ]
+                   )
+    in
+    Html.div
+        ([ Internal.cls
+            [ "klar-data-grid__cell"
+            , if changed then
+                "klar-data-grid__cell--changed"
+
+              else
+                ""
+            , if isEditing then
+                "klar-data-grid__cell--editing"
+
+              else
+                ""
+            , if problem /= Nothing then
+                "klar-data-grid__cell--invalid"
+
+              else
+                ""
+            , if isNumeric c then
+                "klar-data-grid__cell--numeric"
+
+              else
+                ""
+            , if c.editable then
+                ""
+
+              else
+                "klar-data-grid__cell--read-only"
+            , if selected then
+                "klar-data-grid__cell--selected"
+
+              else
+                ""
+            , edge "top" (Maybe.map .top env.range == Just ri)
+            , edge "bottom" (Maybe.map .bottom env.range == Just ri)
+            , edge "start" (Maybe.map .start env.range == Just ci)
+            , edge "end" (Maybe.map .end env.range == Just ci)
+            ]
+         , Attr.id domId
+         , Attr.attribute "role" "gridcell"
+         , Attr.attribute "aria-colindex" (String.fromInt (ci + 1))
+         , Attr.attribute "aria-selected"
+            (if selected then
+                "true"
+
+             else
+                "false"
+            )
+         , Internal.attrIf (not c.editable) (Attr.attribute "aria-readonly" "true")
+
+         -- the Tab stop is the clipboard box inside the focused cell (viewProxy)
+         , Attr.tabindex -1
+         , Event.on "focus" (Decode.succeed (env.toMsg (Focused key c.id)))
+         , Internal.attrIf (c.editable && not isEditing) (Event.on "dblclick" (Decode.succeed (env.toMsg (Started WithText { row = key, column = c.id, text = shown, own = own }))))
+         , Internal.attrIf (not isEditing)
+            (Event.preventDefaultOn "mousedown"
+                (shiftClick env
+                    ri
+                    ci
+                    key
+                    (if c.editable then
+                        Just (env.toMsg (Started WithText { row = key, column = c.id, text = shown, own = own }))
+
+                     else
+                        Nothing
+                    )
+                )
+            )
+         , Internal.attrIf (not isEditing) (Event.on "pointerdown" (pressing env ri ci key here))
+         , if isEditing then
+            Internal.noAttr
+
+           else if s.fill /= Nothing then
+            Event.on "pointerenter" (fillOver env ri ci)
+
+           else
+            Internal.attrIf (s.drag /= Nothing) (Event.on "pointerenter" (dragOver env ri ci))
+
+         -- a mouse let go on a cell fills to that cell (not to the cell of the last view,
+         -- which a release in the same frame as the last move has not drawn yet)
+         , Internal.attrIf (s.fill /= Nothing && not isEditing)
+            (Event.stopPropagationOn "pointerup" (Decode.map (\message -> ( message, True )) (fillReleaseAt env { row = key, column = c.id })))
+
+         -- a second tap on the focused cell (`tap`, from its touch `pointerdown`) edits it
+         , Internal.attrIf (s.tap == Just { row = key, column = c.id } && not isEditing)
+            (Event.on "click"
+                (Decode.succeed
+                    (env.toMsg
+                        (if c.editable then
+                            Started WithText { row = key, column = c.id, text = shown, own = own }
+
+                         else
+                            Refused c.id
+                        )
+                    )
+                )
+            )
+         , Internal.attrIf (not isEditing) (Event.custom "keydown" (cellKeys env ri ci key c.editable { shown = shown, own = own }))
+         ]
+            -- the problem is on one element: the text box while editing, the clipboard box
+            -- in the focused cell, else the cell
+            ++ (if isEditing || here then
+                    []
+
+                else
+                    invalidAttributes
+               )
+        )
+        (if isEditing then
+            [ Html.input
+                ([ Internal.cls [ "klar-data-grid__input" ]
+                 , Attr.id (inputDomId s.id key c.id)
+                 , Attr.type_ "text"
+                 , Attr.value shown
+                 , Attr.attribute "aria-label" c.header
+                 , Event.on "input" (Decode.map (env.toMsg << Typed) (Decode.at [ "target", "value" ] Decode.string))
+                 , Event.on "blur" (blurDecoder (env.toMsg (Committed Nothing)) (inputDomId s.id key c.id))
+                 , Event.preventDefaultOn "keydown" (editKeys env ri ci)
+                 ]
+                    ++ invalidAttributes
+                    ++ (case choices of
+                            Just _ ->
+                                [ Attr.list (inputDomId s.id key c.id ++ "_-_options") ]
+
+                            Nothing ->
+                                []
+                       )
+                )
+                []
+            , case choices of
+                Just labels ->
+                    Html.datalist [ Attr.id (inputDomId s.id key c.id ++ "_-_options") ]
+                        (List.map (\label -> Html.option [ Attr.value label ] []) labels)
+
+                Nothing ->
+                    Html.text ""
+            , problemView
+            ]
+
+         else
+            -- the save mark comes first only when there is one: the cell's first child is
+            -- its text otherwise
+            saveMark.icon
+                ++ [ -- in the focused cell the clipboard box speaks for the cell (its value
+                     -- is the text, its description the changed mark, the problem and the
+                     -- row's save), so they are read once
+                     if here then
+                        Html.span [ Attr.attribute "aria-hidden" "true" ] [ Html.text shown ]
+
+                     else
+                        Html.text shown
+                   , if changed then
+                        Html.span [ Internal.cls [ "klar-sr-only" ], Attr.id changedId, Internal.attrIf here (Attr.attribute "aria-hidden" "true") ] [ Html.text (" (" ++ env.changedText ++ ")") ]
+
+                     else
+                        Html.text ""
+                   , saveMark.word
+                   , problemView
+                   , if here then
+                        viewProxy env
+                            ri
+                            ci
+                            key
+                            c
+                            { shown = shown
+                            , own = own
+                            , described =
+                                List.filterMap identity
+                                    [ if changed then
+                                        Just changedId
+
+                                      else
+                                        Nothing
+                                    , Maybe.map (\_ -> problemId) problem
+                                    ]
+                                    ++ saveMark.ids
+                                    ++ (if env.range /= Nothing then
+                                            [ rangeHintId ]
+
+                                        else
+                                            []
+                                       )
+                            , invalid = problem /= Nothing
+                            }
+
+                     else
+                        Html.text ""
+
+                   -- with a range Tab stays inside it: the box's description says how out
+                   , if here && env.range /= Nothing then
+                        Html.span [ Internal.cls [ "klar-sr-only" ], Attr.id rangeHintId, Attr.attribute "aria-hidden" "true" ]
+                            [ Html.text (Locale.pick env.locale { en = "Escape ends the range.", nb = "Escape avslutter utvalget." }) ]
+
+                     else
+                        Html.text ""
+                   , fillTarget
+                   , if hasHandle then
+                        fillHandle env ri ci { row = key, column = c.id }
+
+                     else
+                        Html.text ""
+                   ]
+        )
+
+
+{-| The clipboard box: a hidden text box in the focused cell (while it is not edited)
+that holds the focus, because Elm can neither read nor write the clipboard (no ports).
+
+  - **Paste**: the browser pastes into the focused box (Mod+V, Shift+Insert, the menu) and
+    its `input` event (`insertFromPaste`) gives the whole text, which `pasting` reads as
+    tab-separated cells.
+  - **Text that no key sent** (a dead key such as ´ then e, an input method, Option+key on a
+    Mac, a keyboard that sends `Unidentified`): on an editable cell it starts editing with
+    that text, from `insertText` or, for a composition, from `compositionend` (the
+    composition's own `input` events are left alone, or putting the box back would break
+    it). On a read-only cell, and for any other change (a cut), the box is put back.
+  - **Copy and cut**: the box holds the text of the focused cell, all of it selected, so the
+    browser's own copy takes it. For a range the text of the range is worked out only when
+    a copy or cut comes: Mod+C, Mod+X, Mod+Insert and Shift+Delete on the cell, and
+    `beforecopy` and `beforecut` (the Edit menu, in Chromium and Safari), send `Copying` with
+    it and stop the event's propagation, which makes Elm draw the view at once
+    (virtual-dom draws synchronously when a handler stops propagation), so the box holds
+    the range, selected, before the browser copies. The next message drops it (`clip`).
+    A range over `copyLimit` cells is refused at `copy` and `cut` (the default is
+    prevented: the clipboard keeps what it had) and the status line says why.
+  - **Keys** bubble to the cell's `keydown` (`cellKeys`), which prevents every key it
+    handles, so typing never reaches the box.
+
+The selection is set with the properties `selectionEnd` and `selectionStart`, after
+`value` (virtual-dom applies them in this order). Setting the value moves the caret to the
+end, so `selectionStart` must be set again whenever the value is set: Elm sets a
+property only when it differs from the last view, and `value` is always compared with the
+box itself. `selectionStart` is therefore given a text that changes with the value (the
+short text of the cell, or only "clip" and `rounds` for the range, which is never compared)
+and with `rounds` (a paste or cut changed the box behind Elm's back): the browser reads a
+text that is not a number as 0 (WebIDL `unsigned long`).
+
+What a screen reader says: the box is named by the column header and, with a range, the
+number of cells in it ("Price, 6 cells selected"); its value is the focused cell's text
+(short, never the range); the changed mark, the problem of the cell and, with a range,
+"Escape ends the range." (Tab stays inside a range) describe it, and
+`viewCell` hides them and the text from the cell around it, so each is read once. The
+cells of the range keep `aria-selected`.
+
+On a touch screen the box asks for no keyboard (`inputmode="none"`: a tap only selects a
+cell; a second tap starts editing, whose text box has the keyboard, see `pressing`), and its font is at least 16px so that iOS does not zoom.
+
+-}
+viewProxy : Env msg -> Int -> Int -> String -> ColumnData row -> { shown : String, own : String, described : List String, invalid : Bool } -> Html msg
+viewProxy env ri ci key c { shown, own, described, invalid } =
+    let
+        count =
+            Maybe.map rangeSize env.range |> Maybe.withDefault 1
+
+        ( value, signature ) =
+            case env.state.clip of
+                Just text_ ->
+                    ( text_, "clip" )
+
+                Nothing ->
+                    let
+                        short =
+                            boxText (cellTsv shown)
+                    in
+                    ( short, short )
+
+        label =
+            case env.range of
+                Just _ ->
+                    c.header
+                        ++ ", "
+                        ++ cellCount env.locale count
+                        ++ Locale.pick env.locale { en = " selected", nb = " valgt" }
+
+                Nothing ->
+                    c.header
+
+        startWith text_ =
+            if c.editable then
+                env.toMsg (Started WithKey { row = key, column = c.id, text = text_, own = own })
+
+            else
+                env.toMsg Restored
+    in
+    Html.textarea
+        [ Internal.cls [ "klar-data-grid__clipboard" ]
+        , Attr.id (proxyDomId env.state.id)
+        , Attr.tabindex 0
+        , Attr.attribute "aria-label" label
+        , Internal.attrIf (not c.editable) (Attr.attribute "aria-readonly" "true")
+        , Internal.attrIf invalid (Attr.attribute "aria-invalid" "true")
+        , Internal.attrIf (described /= []) (Attr.attribute "aria-describedby" (String.join " " described))
+        , Attr.attribute "autocomplete" "off"
+        , Attr.attribute "autocapitalize" "off"
+        , Attr.attribute "inputmode" "none"
+        , Attr.spellcheck False
+        , Attr.rows 1
+        , Attr.value value
+        , Attr.property "selectionEnd" (Encode.int (String.length value))
+        , Attr.property "selectionStart" (Encode.string ("start " ++ String.fromInt env.state.rounds ++ " " ++ signature))
+        , Event.on "focus" (Decode.succeed (env.toMsg (Focused key c.id)))
+        , Event.on "input" (proxyInput env ri ci startWith)
+        , Event.on "compositionend"
+            (Decode.oneOf [ Decode.field "data" Decode.string, Decode.succeed "" ]
+                |> Decode.map
+                    (\data ->
+                        if data == "" then
+                            env.toMsg Restored
+
+                        else
+                            startWith data
+                    )
+            )
+        , Event.custom "beforecopy" (clipping env)
+        , Event.custom "beforecut" (clipping env)
+        , Event.preventDefaultOn "copy"
+            (Decode.succeed
+                (if count > copyLimit then
+                    ( env.toMsg (TooMany count), True )
+
+                 else
+                    ( env.toMsg (Copied count), False )
+                )
+            )
+        , Event.preventDefaultOn "cut"
+            (Decode.lazy
+                (\_ ->
+                    Decode.succeed
+                        (if count > copyLimit then
+                            ( env.toMsg (TooMany count), True )
+
+                         else
+                            ( env.toMsg (Wrote Cut (clearing env ri ci)), False )
+                        )
+                )
+            )
+        ]
+        []
