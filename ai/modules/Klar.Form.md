@@ -167,6 +167,12 @@ dateRangePicker :
     -> Field (Maybe ( Date.Date, Date.Date ))
     -> List (DateRangePicker.Attribute msg)
     -> Html msg
+recurrencePicker :
+    View msg
+    -> Field (Maybe Recurrence.Rule)
+    -> Date.Date
+    -> List (RecurrencePicker.Attribute msg)
+    -> Html msg
 moneyInput : View msg -> Field (Maybe Money.Money) -> List (MoneyInput.Attribute msg) -> Html msg
 maskedInput : View msg -> Field (Maybe String) -> List (MaskedInput.Attribute msg) -> Html msg
 quantityInput :
@@ -402,6 +408,7 @@ types, so nothing is parsed twice:
 | `toggle` | `Bool` | `switch`, `checkbox` |
 | `date` | [`Date`](Klar.Date.md) | `datePicker` |
 | `dateRange` | a pair of `Date` | `dateRangePicker` |
+| `recurrence` | a [`Recurrence.Rule`](Klar.Recurrence.md#rule) | `recurrencePicker` |
 | `money` | [`Money`](Klar.Money.md) | `moneyInput` |
 | `masked` | an identifier without separators | `maskedInput` |
 | `quantity` | `{ amount : Float, unit : id }` with your unit ids | `quantityInput` |
@@ -420,9 +427,11 @@ runs at once ("the end date is after the start date"), on the step of its field;
 `Spec.check` waits for the whole record.
 
 **A choice among thousands.** Give `select` the attribute `Select.serverSearch`
-(or `autocomplete` the attribute `Autocomplete.serverSearch`), fetch the options
-when `query` changes, and load a saved value with `setOption`, so its label shows
-before the first search.
+(or `autocomplete` the attribute `Autocomplete.serverSearch`, or `transfer` the
+attribute `Transfer.serverSearch`), fetch the options when `query` changes, and
+load a saved value with `setOption`, so its label shows before the first search.
+A `transfer` shows its chosen items by the labels of the options it is given, so
+keep the saved items among them (the form has no `Transfer.setOptions` of its own).
 
 **Several controls for one field.** A `choice` or `choices` field can be drawn by
 any of its controls, also by two at once or by a different one on a narrow screen:
@@ -622,8 +631,9 @@ query : Field c -> State step -> String
 
 The search text of a `select` or `multiSelect` field while its list is open,
 and `""` otherwise; for an `autocomplete` field the text to search for (it follows
-the typing after a pause, and is the label after `setOption`); `""` for every
-other kind. For a choice among thousands of
+the typing after a pause, and is the label after `setOption`); for a `transfer`
+field the text of its "Available" box after the same pause (draw it with
+`Transfer.serverSearch`); `""` for every other kind. For a choice among thousands of
 records, give the select `Select.serverSearch` and fetch the options when the
 text changes: compare it before and after `update`. It follows the box after a
 pause of 300 ms in the typing, so write no debounce of your own, and send the
@@ -1565,6 +1575,54 @@ A date range picker for a `dateRange` field. The earliest and latest day,
 the longest period and the presets are the application's attributes
 (`DateRangePicker.min`, `DateRangePicker.maxRangeDays`, `DateRangePicker.settings`);
 a period the picker refuses is a problem of the form until it is fixed.
+
+### `recurrencePicker`
+
+```elm
+recurrencePicker :
+    View msg
+    -> Field (Maybe Recurrence.Rule)
+    -> Date.Date
+    -> List (RecurrencePicker.Attribute msg)
+    -> Html msg
+```
+
+A [`Klar.RecurrencePicker`](Klar.RecurrencePicker.md) for a `recurrence` field:
+the frequency, the interval, the weekdays, the day of the month and the end, with
+the sentence that says what the rule means and its next dates. The `Date` is the
+start of the series (the first delivery, the date of the event), which the
+choices of a monthly or yearly rule follow; it is often the value of another
+field of the same form. The picker's state (the half-typed interval, the ticked
+days) is kept in the form, its value is the field's value, and its problems are
+the form's: `Form.rejected`, `Spec.required` and the summary put them on the
+field, and `Form.focus` goes to the choice of frequency. The `settings` of the
+application (today, the first day of the week) are the application's attribute
+(`RecurrencePicker.settings model.settings`).
+
+    Form.recurrencePicker v
+        fields.repeat
+        (Form.get fields.firstDelivery model.form |> Maybe.withDefault today)
+        [ RecurrencePicker.settings model.settings ]
+
+**The start date.** A change the user makes in the field (a frequency, a day,
+a number) builds the rule on the date given here; a focus or a blur does not.
+When the date changes elsewhere, the rule in the field stays as it is (nothing
+changes behind the user's back) and follows the new date at the user's next
+change. A rule from `Form.set` has all its days in it, so it means the same
+whatever the date. The sentence and the next dates count from the date given
+here whenever the rule is the same on it; while a rule built on an earlier
+date would change on the new one (a weekday or a day of the month that followed
+the start), they count from the date it was built on, so the field never shows
+another rule than the form holds.
+
+**An end before the start** is not checked by the form, which does not know
+where the series starts: the picker counts from the end date then, and the
+application says so with `Spec.checkFields` (see `Spec.recurrence`).
+
+A choice of frequency, or a finished rule, is a whole answer, so the field's
+problems show from then on. Before that (a loaded rule whose interval the user
+empties), the picker says what is missing under itself once the user has left
+that part; after `reveal`, `rejected` or `advance` the field shows it in any case.
 
 ### `moneyInput`
 

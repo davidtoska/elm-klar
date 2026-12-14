@@ -1083,6 +1083,7 @@
         "Klar.Date",
         "Klar.Form",
         "Klar.Money",
+        "Klar.Recurrence",
         "Klar.Rule",
         "Klar.Validate"
       ],
@@ -2493,7 +2494,9 @@
         "options",
         "remote",
         "values",
-        "setValues"
+        "setValues",
+        "setOptions",
+        "serverSearch"
       ],
       "mainFunctions": [
         "init",
@@ -2501,9 +2504,9 @@
         "view",
         "values",
         "setValues",
+        "setOptions",
         "clear",
-        "options",
-        "remote"
+        "query"
       ],
       "related": [
         "Klar.Locale",
@@ -2845,7 +2848,9 @@
         "month"
       ],
       "related": [
+        "Klar.Color",
         "Klar.Drawer",
+        "Klar.Menu",
         "Klar.Modal"
       ],
       "keywords": [

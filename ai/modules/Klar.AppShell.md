@@ -849,6 +849,16 @@ listener, and the browser's own action for a key like Ctrl+K is prevented.
 
     AppShell.shortcuts (Shortcut.listen ShortcutMsg allShortcuts model.shortcuts)
 
+It listens only inside the shell: it hears the key presses whose target is the
+shell root or an element in it (its dialogs and other overlays included). A key
+pressed while the focus is on the page itself (`<body>`: before anything has been
+clicked or focused, or after the focused element was removed, as when a dialog
+closes) never passes through the shell, so keep
+`Shortcut.subscription ShortcutMsg allShortcuts model.shortcuts` in the
+application's subscriptions as well. It handles only the presses whose target is
+the page itself (`<body>`, `<html>` or the document), so nothing fires twice, but
+it cannot prevent the browser's own action for them.
+
 ## Frame
 
 ### `id`

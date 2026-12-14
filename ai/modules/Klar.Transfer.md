@@ -19,7 +19,9 @@ view : (Msg id -> msg) -> List (Attribute id msg) -> State id -> Html msg
 -- Value
 values : State id -> List id
 setValues : Ids.Ids id -> List id -> State id -> State id
+setOptions : Ids.Ids id -> List (Select.Option id) -> State id -> State id
 clear : State id -> State id
+query : State id -> String
 
 -- Attributes
 type Attribute id msg  -- opaque: no constructors are exposed
@@ -27,6 +29,7 @@ type Order  -- opaque: no constructors are exposed
 options : Ids.Ids id -> List (Select.Option id) -> Attribute id msg
 remote : Ids.Ids id -> Remote.Remote (List (Select.Option id)) -> Attribute id msg
 onRetry : msg -> Attribute id msg
+serverSearch : Attribute id msg
 titles : { available : String, chosen : String } -> Attribute id msg
 sourceOrder : Order
 movedOrder : Order
@@ -56,7 +59,7 @@ from one to the other.
 
 Use when: the user assigns many things to one thing, such as products to a promotion, users to a group or columns to an export.
 Do not use when: the user picks a few values from a list (as `Klar.MultiSelect`) or values in a hierarchy (as `Klar.TreeSelect`).
-Quick path: `init`, `update`, `view`, `options` (or `remote`), `values`, `setValues`
+Quick path: `init`, `update`, `view`, `options` (or `remote`), `values`, `setValues` (`setOptions` with `serverSearch`)
 
 See also [Klar.MultiSelect](Klar.MultiSelect.md) and [Klar.TreeSelect](Klar.TreeSelect.md).
 
@@ -247,6 +250,19 @@ Duplicates are dropped. An id that the items do not have is kept and shown as
 
     Transfer.setValues productIds [ sku1, sku2 ] model.products
 
+### `setOptions`
+
+```elm
+setOptions : Ids.Ids id -> List (Select.Option id) -> State id -> State id
+```
+
+Replaces the chosen items with these options and remembers their labels, so
+"Chosen" shows them by name (not as "Unknown value") even when the items of "Available"
+are only the latest hits of a `serverSearch`. Use it for saved values, as
+`MultiSelect.setOptions` does.
+
+    Transfer.setOptions productIds [ Select.option sku1 "Coffee 1 kg" ] model.products
+
 ### `clear`
 
 ```elm
@@ -255,6 +271,15 @@ clear : State id -> State id
 
 Removes everything from "Chosen": `values` is empty again, without regard to
 what is locked.
+
+### `query`
+
+```elm
+query : State id -> String
+```
+
+The text to fetch `serverSearch` items for: the "Available" box after a pause of 300 ms
+in the typing. Fetch when it changes (see `serverSearch`).
 
 ## Attributes
 
@@ -323,6 +348,44 @@ shown when the items (`remote`) failed to load. The button appears only for
 problems that are worth retrying (network trouble, timeouts, server errors).
 
     Transfer.onRetry ReloadProducts
+
+### `serverSearch`
+
+```elm
+serverSearch : Attribute id msg
+```
+
+The server does the searching in "Available". The box above that list no longer
+filters: the list shows the `remote` items exactly as they come (what is chosen is still
+taken out of it), and fetching is yours. Fetch when `Transfer.query` changes: it follows
+the text of the "Available" box after a pause of 300 ms, so **write no debounce of your
+own**, and drop an answer whose query is no longer the current one. `Remote.refresh`
+keeps the last hits on screen, dimmed and busy, until the new ones arrive; `Loading` and
+`Failed` (with `onRetry`) show as for any `remote`. The "Chosen" filter is unchanged and
+local. Use it with `remote`: with `options` the "Available" box no longer filters either.
+It implies `order movedOrder`, so the value does not depend on which hits were on screen.
+Give saved values to `setOptions` (not `setValues`), so "Chosen" shows their labels while
+the hits are only the latest ones. A row whose label is known is drawn as a normal row,
+also when a later search no longer has it. The live region says how many items were
+found ("12 shown in “Available”", in the language of `settings`) or that they could not be
+fetched.
+
+    -- in update
+    ProductsMsg inner ->
+        let
+            ( products, cmd ) =
+                Transfer.update inner model.products
+        in
+        if Transfer.query products /= Transfer.query model.products then
+            ( { model | products = products, found = Remote.refresh model.found }
+            , Cmd.batch [ Cmd.map ProductsMsg cmd, searchProducts (Transfer.query products) ]
+            )
+
+        else
+            ( { model | products = products }, Cmd.map ProductsMsg cmd )
+
+    -- in view
+    Transfer.view ProductsMsg [ Transfer.serverSearch, Transfer.remote productIds model.found ] model.products
 
 ### `titles`
 

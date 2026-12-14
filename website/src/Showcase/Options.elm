@@ -888,6 +888,7 @@ forComponent component =
         "Transfer" ->
             [ { name = "options", type_ = "Ids id -> List (Option id)", description = "The items to choose from, as options of [Klar.Select](Klar-Select), with the `Ids` that write their values as keys. The default is no items. Use `options` or `remote`, not both: the later one wins.", control = Example }
             , { name = "remote", type_ = "Ids id -> Remote (List (Option id))", description = "The items from the backend, as a `Remote` (see [Klar.Remote](Klar-Remote)). \"Available\" shows loading rows while the data is `Loading` or `NotAsked`, a compact error with a retry button on `Failed` (see `onRetry`), and the items on `Loaded`. Items that are `Kept` stay on screen and can be moved: \"Available\" is dimmed and busy while they are refresh", control = Example }
+            , { name = "serverSearch", type_ = "Flag", description = "The server does the searching in \"Available\". The box above that list no longer filters: the list shows the `remote` items exactly as they come (what is chosen is still taken out of it), and fetching is yours. Fetch when `Transfer.query` changes: it follows the text of the \"Available\" box after a pause of 300 ms, so **write no debounce of your own*", control = Choice [ "Enabled", "omit" ] }
             , { name = "onRetry", type_ = "msg", description = "The message to send when the user presses the \"Try again\" button of the error shown when the items (`remote`) failed to load. The button appears only for problems that are worth retrying (network trouble, timeouts, server errors).", control = Example }
             , { name = "titles", type_ = "{ available : String, chosen : String }", description = "The titles of the two lists. The default is \"Available\" and \"Chosen\" (in the language of `settings`). The titles name the lists for screen readers, label the buttons and are used in the announcement after a move (\"3 items moved to “In the promotion”\"), in quotes wherever a title is part of a sentence.", control = Example }
             , { name = "order", type_ = "Order", description = "Sets the order of the chosen ids, see `Order`. The default is `sourceOrder`.", control = Choice [ "sourceOrder", "movedOrder" ] }
@@ -1024,6 +1025,7 @@ forComponent component =
             , { name = "slotMinutes", type_ = "Int", description = "The length of a slot in minutes: 5, 10, 15, 20, 30 or 60. Default 30; any other value draws 30 with a visible warning.", control = Number }
             , { name = "maxHeight", type_ = "Int", description = "The height in pixels inside which the hours scroll. By default the grid is as tall as its hours and the page scrolls; `reveal` needs a `maxHeight` to scroll.", control = Number }
             , { name = "onOpen", type_ = "(id -> msg)", description = "Opens an event: a click on it, Enter, or a pick in the list of a \"+n\" button (in a `month`, also in the list of a day). Receives the event's id.", control = Example }
+            , { name = "menu", type_ = "(id -> List (Menu.Item msg))", description = "An actions menu on each event, keyed by your own id: a [Klar.Menu](Klar-Menu) of your items, such as Duplicate, Change calendar and Delete (the same idea as `Table.rowActions` and `CommentThread.menu`). No menu by default.", control = Example }
             , { name = "onRetry", type_ = "msg", description = "Fetches the events again after a failure.", control = Example }
             , { name = "readOnly", type_ = "Bool", description = "No create, move or resize at all; events can still be opened. Default `False`.", control = Choice [ "True", "False" ] }
             , { name = "ariaLabel", type_ = "String", description = "The accessible name of the slot grid, such as \"Room bookings\". Never shown. Default \"Schedule\" (in the language of the settings).", control = Text }
@@ -1412,6 +1414,7 @@ forComponent component =
             , { name = "onRetry", type_ = "msg", description = "Retry message for initial errors and failed refreshes. Absent by default.", control = Example }
             , { name = "onRetryColumn", type_ = "Ids columnId -> (columnId -> msg)", description = "The message that loads one `remoteColumn` again, given its id: sent by \"Try again\" in a failed column (also on its strip when it is collapsed) and by the old-data marker of a column whose refresh failed. Set the column to `Loading` (or `Remote.refresh` it) and fetch it; either way the board moves the focus to the column's body (to its expand button", control = Example }
             , { name = "saves", type_ = "(cardId -> Remote ())", description = "The save of each card, for an application that saves moves (or any change of a card) on a server: the same [Klar.Remote](Klar-Remote) vocabulary and the same meaning as `DataGrid.saves`, given a card's id. A card whose save is `NotAsked` (the default for every card) shows nothing.", control = Example }
+            , { name = "allowOverLimit", type_ = "Flag", description = "A lead may override work-in-progress limits: with this attribute a column that is full still accepts cards, and `applyMove` accepts such a move (it reads the choice from the `Move`, so the application needs no second flag). Limits stay visible: a column shows \"WIP limit reached\" at its limit and \"WIP limit exceeded\" with a red count above it; the \"", control = Choice [ "Enabled", "omit" ] }
             , { name = "onRetrySave", type_ = "(cardId -> msg)", description = "The message of \"Try again\" on a card that was not saved (see `saves`), with the card's id. Without it a card that was not saved shows its problem and no button.", control = Example }
             , { name = "validateMove", type_ = "Ids columnId -> (Move cardId columnId -> Maybe String)", description = "The application's rule for which moves are allowed: given the proposed `Move`, return `Nothing` to allow it or `Just` the reason (your text, in the person's language) to refuse it. Absent by default (every move that fits the limits is allowed).", control = Example }
             , { name = "settings", type_ = "Settings", description = "Built-in text language and formatting of retained-data timestamps in the application's zone. Defaults to `Settings.default`: English, explicitly UTC.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
@@ -4147,7 +4150,16 @@ klarTransfer : Config -> List (KlarTransfer.Attribute id msg) -> List (KlarTrans
 klarTransfer config original =
     original
         ++ List.filterMap identity
-            [ Config.get config "Transfer" "order" |> Maybe.andThen (\value -> Config.choice [ ( "sourceOrder", KlarTransfer.sourceOrder ), ( "movedOrder", KlarTransfer.movedOrder ) ] value |> Maybe.map KlarTransfer.order)
+            [ Config.get config "Transfer" "serverSearch"
+                |> Maybe.andThen
+                    (\value ->
+                        if value == "Enabled" then
+                            Just KlarTransfer.serverSearch
+
+                        else
+                            Nothing
+                    )
+            , Config.get config "Transfer" "order" |> Maybe.andThen (\value -> Config.choice [ ( "sourceOrder", KlarTransfer.sourceOrder ), ( "movedOrder", KlarTransfer.movedOrder ) ] value |> Maybe.map KlarTransfer.order)
             , Config.get config "Transfer" "label" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarTransfer.label)
             , Config.get config "Transfer" "labelHidden"
                 |> Maybe.andThen
@@ -5679,6 +5691,15 @@ klarKanban config original =
         ++ List.filterMap identity
             [ Config.get config "Kanban" "disabled" |> Maybe.andThen (\value -> Just (value == "True") |> Maybe.map KlarKanban.disabled)
             , Config.get config "Kanban" "headingLevel" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarKanban.headingLevel)
+            , Config.get config "Kanban" "allowOverLimit"
+                |> Maybe.andThen
+                    (\value ->
+                        if value == "Enabled" then
+                            Just KlarKanban.allowOverLimit
+
+                        else
+                            Nothing
+                    )
             , Config.get config "Kanban" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarKanban.settings)
             ]
 

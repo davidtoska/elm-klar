@@ -67,6 +67,7 @@ onRetryColumn : Ids.Ids columnId -> (columnId -> msg) -> Attribute cardId msg
 saves : (cardId -> Remote.Remote ()) -> Attribute cardId msg
 onRetrySave : (cardId -> msg) -> Attribute cardId msg
 validateMove : Ids.Ids columnId -> (Move cardId columnId -> Maybe String) -> Attribute cardId msg
+allowOverLimit : Attribute cardId msg
 settings : Settings.Settings -> Attribute cardId msg
 ```
 
@@ -669,6 +670,33 @@ stages of the `Move` back from them, and a stage they cannot read back is not as
             else
                 Nothing
         )
+
+### `allowOverLimit`
+
+```elm
+allowOverLimit : Attribute cardId msg
+```
+
+A lead may override work-in-progress limits: with this attribute a column that is full
+still accepts cards, and `applyMove` accepts such a move (it reads the choice from the
+`Move`, so the application needs no second flag). Limits stay visible: a column shows
+"WIP limit reached" at its limit and "WIP limit exceeded" with a red count above it; the "Move to…" panel
+lists the full column as "full, over limit if chosen" and the polite status says "Over the
+work-in-progress limit of 3." for the proposed place, in both languages. Without the
+attribute a full column still refuses incoming cards. `applyMove` honours the override
+recorded when the move was made (a move made while the attribute was on is accepted later,
+even if the person has lost the right since), so the server must check the person's role
+itself. Show the attribute only to people allowed to override.
+
+    Kanban.view BoardMsg
+        (if model.isLead then
+            [ Kanban.allowOverLimit ]
+
+         else
+            []
+        )
+        config
+        model.board
 
 ### `settings`
 

@@ -4,7 +4,7 @@ A form field that builds a repeating Klar.Recurrence rule.
 
 Import: `import Klar.RecurrencePicker as RecurrencePicker` | Group: Date and time
 
-Types: `Msg`, `State`, `Problem`, `Attribute`
+Types: `Msg`, `Problem`, `Attribute`, `State`
 
 ## Signatures
 
@@ -13,7 +13,7 @@ Types: `Msg`, `State`, `Problem`, `Attribute`
 view : (Msg -> msg) -> List (Attribute msg) -> State -> Html msg
 
 -- State
-type State  -- opaque: no constructors are exposed
+type alias State = RecurrencePicker.Internal.State
 type Msg  -- opaque: no constructors are exposed
 init : String -> Date.Date -> State
 update : Msg -> State -> ( State, Cmd Msg )
@@ -170,7 +170,7 @@ yours.
 ### `State`
 
 ```elm
-type State  -- opaque: no constructors are exposed
+type alias State = RecurrencePicker.Internal.State
 ```
 
 Everything the field keeps: the chosen frequency, the numbers and the dates
