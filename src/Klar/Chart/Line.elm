@@ -8,12 +8,12 @@ import Html exposing (Html)
 import Html.Lazy as Lazy
 import Klar.Chart.Axis exposing (axisFor, buildAxis, niceNum, verticalTicks, widen, xPos, yPos)
 import Klar.Chart.Buckets as Buckets
-import Klar.Chart.Config exposing (area, ariaLabel, categories, centerCaption, centerLabel, configure, dates, description, emptyText, height, heightOf, hideLegend, horizontal, id, includeZero, legend, locale, maxLabels, onRetry, onSelect, pointsOnHover, range, selectable, settings, showLegend, stacked, thresholds, title, tone, unit, valueFormat, valueLabels, width, yMax, yMin, zoneToneFor)
+import Klar.Chart.Config exposing (area, ariaLabel, categories, centerCaption, centerLabel, configure, dates, description, emptyText, height, heightOf, hideLegend, horizontal, id, includeZero, legend, locale, maxLabels, onRetry, onSelect, pointsOnHover, range, referenceValues, selectable, settings, showLegend, stacked, thresholds, title, tone, unit, valueFormat, valueLabels, width, yMax, yMin, zoneToneFor)
 import Klar.Chart.Keys as Keys exposing (Keys)
 import Klar.Chart.Masks exposing (maskUrl, polygonShape, polylineShape, ringPolygon)
 import Klar.Chart.Numbers exposing (compact, dropTrailingZeros, firstJust, formatLabel, formatTick, formatValue, isWhole, missingOr, num, pct, percentText, roundTo, sanitize, smartFormat, stepDecimals, tickGutter, trimFraction)
 import Klar.Chart.Preparation exposing (Placement, barTableRows, barTip, categoryAt, hasAnyValue, horizontalHeight, labelledIndexes, piecesOf, placement, prepare, runs, seriesTrends, shortAt, slotTip, tableRows, tickRoom, timeBridges, timeRuns, valueAt, xAtIndex)
-import Klar.Chart.Shared exposing (categoryElementAt, dataTable, gridLine, header, legendIfWanted, legendView, maskLayer, plotFrameWithTrend, shell, slotAt, stateOf, trendNote, withState, withStateInside, xLabel, xTick, yLabel)
+import Klar.Chart.Shared exposing (categoryElementAt, dataTable, gridLine, header, legendIfWanted, legendView, maskLayer, plotFrameWithTrend, referenceTrend, referenceView, shell, slotAt, stateOf, trendNote, withState, withStateInside, xLabel, xTick, yLabel)
 import Klar.Chart.Texts exposing (summaryLine, texts)
 import Klar.Chart.Types exposing (Attribute(..), Axis, Config, Data(..), LegendItem, PSeries, Piece, Prepared, Segment(..), Series(..), Slice, State(..), Texts)
 import Klar.Date exposing (Date)
@@ -44,7 +44,7 @@ lineBody config seriesList prepared =
                 |> List.concatMap (\s -> Array.toList s.values |> List.filterMap identity)
 
         axis =
-            axisFor (verticalTicks (heightOf config 220)) (config.includeZero || config.area) config.yMin config.yMax allValues
+            axisFor (verticalTicks (heightOf config 220)) (config.includeZero || config.area) config.yMin config.yMax (allValues ++ referenceValues config)
 
         showPoints =
             not config.pointsOnHover && prepared.n <= 40
@@ -97,7 +97,7 @@ lineBody config seriesList prepared =
                     Keys.keys config "line" n (\() -> List.map (slotTip config prepared) (List.range 0 (n - 1)))
 
         trends =
-            seriesTrends config True prepared
+            seriesTrends config True prepared ++ referenceTrend config (formatValue config)
     in
     shell config
         "line"
@@ -389,6 +389,7 @@ linePlotWith bucketSlotIndexes config keys axis prepared placed showPoints =
                     , Internal.styleVars [ ( "--klar-n", String.fromInt slotCount ) ]
                     ]
                     (List.map slot slotList)
+               , referenceView config (formatValue config) (heightOf config 220) False yAt
                ]
         )
 

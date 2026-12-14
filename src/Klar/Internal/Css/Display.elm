@@ -525,6 +525,91 @@ css =
 
 .klar-chart__axis--v { border-left-color: var(--klar-chart-axis); }
 
+/* A reference line (Chart.referenceLine): dashed, in the text color, never a
+   series color, drawn over the data. Its label sits above the start (left) end,
+   where the data is oldest, so the newest values stay in view, and below the line
+   near the top of the plot (--flip). The label has no box, only a halo, so data
+   under it still shows. The left is physical, like the y axis beside it. */
+
+.klar-chart__reference {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 2px dashed var(--klar-text);
+  pointer-events: none;
+}
+
+.klar-chart__reference-label {
+  position: absolute;
+  left: var(--klar-space-1);
+  bottom: var(--klar-space-1h);
+  max-width: 60%;
+  overflow: hidden;
+  font-size: var(--klar-text-xs);
+  color: var(--klar-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow:
+    0 0 2px var(--klar-surface),
+    1px 1px 0 var(--klar-surface),
+    -1px -1px 0 var(--klar-surface),
+    1px -1px 0 var(--klar-surface),
+    -1px 1px 0 var(--klar-surface);
+}
+
+.klar-chart__reference--flip .klar-chart__reference-label {
+  top: var(--klar-space-1h);
+  bottom: auto;
+}
+
+/* Upright, in a horizontal bar chart: the element spans the plot and draws the
+   line at --_at, so its label is bounded by the plot. The label sits at the
+   bottom, just above the value axis, right of the line (left of it past the
+   middle, --flip). */
+
+.klar-chart__reference--v {
+  top: 0;
+  bottom: 0;
+  height: auto;
+  border-top: 0;
+}
+
+.klar-chart__reference--v::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--_at);
+  border-left: 2px dashed var(--klar-text);
+}
+
+.klar-chart__reference--v .klar-chart__reference-label,
+.klar-chart__reference--v.klar-chart__reference--flip .klar-chart__reference-label {
+  top: auto;
+  bottom: var(--klar-space-1);
+  left: calc(var(--_at) + var(--klar-space-1));
+  right: auto;
+  max-width: calc(100% - var(--_at) - var(--klar-space-2));
+}
+
+.klar-chart__reference--v.klar-chart__reference--flip .klar-chart__reference-label {
+  left: auto;
+  right: calc(100% - var(--_at) + var(--klar-space-1));
+  max-width: calc(var(--_at) - var(--klar-space-2));
+}
+
+.klar-chart__swatch.klar-chart__swatch--reference {
+  width: 18px;
+  height: 0;
+  border-top: 2px dashed var(--klar-text);
+  border-radius: 0;
+  background: none;
+  clip-path: none;
+}
+
+.klar-chart__swatch.klar-chart__swatch--reference::after { content: none; }
+
 /* Lines and areas: a mask in the shape of the data, filled with the series
    color. `vector-effect` in the mask keeps the stroke 2px at any stretch. */
 
@@ -2364,6 +2449,17 @@ css =
 
   /* the halo that parts a marker from its line takes the high contrast canvas */
   .klar-chart__point::before { background: Canvas; }
+
+  /* a reference line, its label and its legend swatch in the text color */
+  .klar-chart__reference,
+  .klar-chart__reference--v::before,
+  .klar-chart__swatch.klar-chart__swatch--reference { border-color: CanvasText; }
+
+  .klar-chart__reference-label {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
 
   .klar-list-item--selected {
     outline: 2px solid Highlight;
