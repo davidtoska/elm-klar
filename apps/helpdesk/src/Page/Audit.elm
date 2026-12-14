@@ -20,7 +20,6 @@ import Klar.ServerList as ServerList
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Theme as Theme
-import Listing
 import Time
 
 
@@ -47,7 +46,7 @@ type alias State =
 
 type Msg
     = ListMsg (ServerList.Msg Entry)
-    | GotList ServerList.Request (Result Api.Error (ServerList.Answer Entry))
+    | GotList ServerList.Request (Result Api.Failure (ServerList.Answer Entry))
 
 
 init : State
@@ -82,7 +81,7 @@ follow plan state =
 
 fetch : ServerList.Request -> Cmd Msg
 fetch request =
-    Api.get (Listing.url "audit" [] [] [] request)
+    Api.get (Api.listUrl "audit" [] [] [] request)
         (D.map2 ServerList.Answer (D.field "items" (D.list entry)) (D.map Just (D.field "total" D.int)))
         (GotList request)
 

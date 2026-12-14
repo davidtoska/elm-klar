@@ -1,8 +1,8 @@
 module Page.TicketEdit exposing (Msg, Out(..), State, init, load, open, update, viewCsat, viewEdit)
 
 {-| The edit form of a ticket (subject, status, priority, queue, assignee, tags) and the
-CSAT form of a solved ticket. Both save with the ticket's `revision`: a 409 keeps what the
-user typed, takes the new revision and asks the page to load the current ticket.
+CSAT form of a solved ticket. Both save with the ticket's `version`: a 409 keeps what the
+user typed, takes the new version and asks the page to load the current ticket.
 Every write carries an Idempotency-Key that a retry reuses and an edit renews.
 -}
 
@@ -105,7 +105,7 @@ type alias State =
     { form : Form.State ()
     , csat : Form.State ()
     , ticketId : Int
-    , revision : Int
+    , version : Int
     , key : Maybe String
     , csatKey : Maybe String
     , writes : Int
@@ -118,13 +118,13 @@ type alias State =
 type Msg
     = FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Error Api.Detail)
+    | Saved Submission.Ticket (Result Api.Failure Api.Detail)
     | CsatMsg Form.Msg
     | SaveCsat
-    | CsatSaved Submission.Ticket (Result Api.Error Api.Detail)
-    | GotQueues (Result Api.Error (List Api.QueueInfo))
-    | GotUsers (Result Api.Error (List Api.User))
-    | GotTags (Result Api.Error (List Api.Tag))
+    | CsatSaved Submission.Ticket (Result Api.Failure Api.Detail)
+    | GotQueues (Result Api.Failure (List Api.QueueInfo))
+    | GotUsers (Result Api.Failure (List Api.User))
+    | GotTags (Result Api.Failure (List Api.Tag))
     | Retry
 
 
@@ -133,7 +133,7 @@ init l =
     { form = Form.init (form l)
     , csat = Form.init (csatForm l)
     , ticketId = 0
-    , revision = 0
+    , version = 0
     , key = Nothing
     , csatKey = Nothing
     , writes = 0
@@ -164,7 +164,7 @@ open l state =
 
 
 {-| A ticket arrived (loaded, saved, or fetched after a conflict). A new ticket, or one the
-user has not edited, fills the form; an edited form keeps its values and takes the revision.
+user has not edited, fills the form; an edited form keeps its values and takes the version.
 -}
 load : Locale -> Api.Detail -> State -> State
 load l detail state =
@@ -186,10 +186,10 @@ load l detail state =
                 |> Form.markClean
     in
     if ticket.id /= state.ticketId || not (Form.isDirty state.form) then
-        { state | form = filled, ticketId = ticket.id, revision = ticket.version, key = Nothing }
+        { state | form = filled, ticketId = ticket.id, version = ticket.version, key = Nothing }
 
     else
-        { state | revision = ticket.version }
+        { state | version = ticket.version }
 
 
 setAssignee : Fields -> Api.Ticket -> Form.State () -> Form.State ()
@@ -233,7 +233,7 @@ update l seed msg state =
                     ( { state | form = attempt.state, key = Just key, writes = writes }
                     , Cmd.batch
                         [ Cmd.map FormMsg attempt.cmd
-                        , Api.write "PUT" key ("/api/tickets/" ++ String.fromInt state.ticketId) (encode state.revision request.values) Api.detail (Saved request.ticket)
+                        , Api.write "PUT" key ("/api/tickets/" ++ String.fromInt state.ticketId) (encode state.version request.values) Api.detail (Saved request.ticket)
                         ]
                     , Stay
                     )
@@ -241,11 +241,11 @@ update l seed msg state =
         Saved ticket result ->
             let
                 ( next, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> Copy.ticketSaved l) |> Result.mapError Api.submissionError) (form l) state.form
+                    Form.finish ticket (result |> Result.map (\_ -> Copy.ticketSaved l) |> Result.mapError Api.toSubmission) (form l) state.form
             in
             case result of
                 Ok detail ->
-                    ( { state | form = Form.markClean next, key = Nothing, revision = detail.ticket.version }, Cmd.map FormMsg cmd, Updated detail )
+                    ( { state | form = Form.markClean next, key = Nothing, version = detail.ticket.version }, Cmd.map FormMsg cmd, Updated detail )
 
                 Err error ->
                     ( { state | form = next }, Cmd.map FormMsg cmd, outOf error )
@@ -288,11 +288,11 @@ update l seed msg state =
         CsatSaved ticket result ->
             let
                 ( next, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> Copy.csatSaved l) |> Result.mapError Api.submissionError) (csatForm l) state.csat
+                    Form.finish ticket (result |> Result.map (\_ -> Copy.csatSaved l) |> Result.mapError Api.toSubmission) (csatForm l) state.csat
             in
             case result of
                 Ok detail ->
-                    ( { state | csat = Form.markClean next, csatKey = Nothing, revision = detail.ticket.version }, Cmd.map CsatMsg cmd, Updated detail )
+                    ( { state | csat = Form.markClean next, csatKey = Nothing, version = detail.ticket.version }, Cmd.map CsatMsg cmd, Updated detail )
 
                 Err error ->
                     ( { state | csat = next }, Cmd.map CsatMsg cmd, outOf error )
@@ -324,7 +324,7 @@ freshKey seed kind existing writes =
             ( seed ++ "-" ++ kind ++ "-" ++ String.fromInt (writes + 1), writes + 1 )
 
 
-settle : ((Remote a -> Remote a) -> State) -> Result Api.Error a -> ( State, Cmd Msg, Out )
+settle : ((Remote a -> Remote a) -> State) -> Result Api.Failure a -> ( State, Cmd Msg, Out )
 settle set result =
     case result of
         Ok value ->
@@ -334,7 +334,7 @@ settle set result =
             ( set (\old -> Remote.settle old (Err error.problem)), Cmd.none, outOf error )
 
 
-outOf : Api.Error -> Out
+outOf : Api.Failure -> Out
 outOf error =
     if Remote.kind error.problem == Remote.unauthorized then
         Expired
@@ -347,7 +347,7 @@ outOf error =
 
 
 encode : Int -> Values -> E.Value
-encode revision values =
+encode version values =
     E.object
         [ ( "subject", E.string values.subject )
         , ( "status", E.string values.status )
@@ -355,7 +355,7 @@ encode revision values =
         , ( "queueId", E.int values.queue )
         , ( "assigneeId", Maybe.map E.int values.assignee |> Maybe.withDefault E.null )
         , ( "tags", E.list E.int values.tags )
-        , ( "version", E.int revision )
+        , ( "version", E.int version )
         ]
 
 

@@ -1,7 +1,7 @@
-module Route exposing (Route(..), fromUrl, href, key, title)
+module Route exposing (Route(..), fromUrl, href, key, listQuery, title)
 
-{-| The pages of the application. A route lives in the fragment (`#/tickets/12`), as
-the application shell expects. The ticket list keeps its filters, sort and page in the
+{-| The pages of the application. A route is a path (`/tickets/12`); the server answers
+`index.html` for every path that is not a file or `/api/`. The ticket list keeps its filters, sort and page in the
 query part of its own address, so a list can be linked and Back restores it.
 -}
 
@@ -31,16 +31,11 @@ type Route
 fromUrl : Url -> Route
 fromUrl url =
     let
-        raw =
-            Maybe.withDefault "/" url.fragment
+        path =
+            url.path
 
-        ( path, query ) =
-            case String.split "?" raw of
-                first :: rest ->
-                    ( first, String.join "?" rest )
-
-                [] ->
-                    ( "/", "" )
+        query =
+            Maybe.withDefault "" url.query
     in
     case String.split "/" path |> List.filter ((/=) "") of
         [] ->
@@ -96,61 +91,79 @@ href : Route -> String
 href route =
     case route of
         SignIn ->
-            "#/sign-in"
+            "/sign-in"
 
         Dashboard ->
-            "#/"
+            "/"
 
         MyQueue ->
-            "#/queue"
+            "/queue"
 
         Macros ->
-            "#/macros"
+            "/macros"
 
         Views ->
-            "#/views"
+            "/views"
 
         Sla ->
-            "#/sla"
+            "/sla"
 
         Audit ->
-            "#/audit"
+            "/audit"
 
         Tickets "" ->
-            "#/tickets"
+            "/tickets"
 
         Tickets query ->
-            "#/tickets?" ++ query
+            "/tickets?" ++ query
 
         Ticket id ->
-            "#/tickets/" ++ String.fromInt id
+            "/tickets/" ++ String.fromInt id
 
         NewTicket ->
-            "#/tickets/new"
+            "/tickets/new"
 
         Customers "" ->
-            "#/customers"
+            "/customers"
 
         Customers query ->
-            "#/customers?" ++ query
+            "/customers?" ++ query
 
         Customer id ->
-            "#/customers/" ++ String.fromInt id
+            "/customers/" ++ String.fromInt id
 
         Organisations "" ->
-            "#/organisations"
+            "/organisations"
 
         Organisations query ->
-            "#/organisations?" ++ query
+            "/organisations?" ++ query
 
         Organisation id ->
-            "#/organisations/" ++ String.fromInt id
+            "/organisations/" ++ String.fromInt id
 
         Settings ->
-            "#/settings"
+            "/settings"
 
         NotFound ->
-            "#/"
+            "/"
+
+
+{-| The query part of the address of a list page.
+-}
+listQuery : Route -> String
+listQuery route =
+    case route of
+        Customers q ->
+            q
+
+        Organisations q ->
+            q
+
+        Tickets q ->
+            q
+
+        _ ->
+            ""
 
 
 {-| The menu entry a route belongs to: a ticket and the list are both "Tickets".

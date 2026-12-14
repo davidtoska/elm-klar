@@ -73,7 +73,7 @@ type alias State =
 
 
 type Msg
-    = Got (Result Api.Error (List Macro))
+    = Got (Result Api.Failure (List Macro))
     | Retry
     | New
     | Edit Macro
@@ -85,11 +85,11 @@ type Msg
     | AssignMe Bool
     | Internal Bool
     | Save
-    | Saved (Result Api.Error ())
+    | Saved (Result Api.Failure ())
     | AskDelete Int
     | CancelDelete
     | Delete Int
-    | Deleted (Result Api.Error ())
+    | Deleted (Result Api.Failure ())
     | DismissNotice
 
 

@@ -7,6 +7,7 @@ when the user edits).
 
 import Api
 import Copy
+import Copy.NewTicket
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
@@ -73,7 +74,7 @@ form l =
         |> Spec.with (Spec.choice Ids.int (Copy.queue l) |> Spec.required |> Spec.serverKey "queueId")
         |> Spec.with (Spec.choice Ids.int (Copy.assigneeLabel l) |> Spec.serverKey "assigneeId")
         |> Spec.with (Spec.choices Ids.int (Copy.tags l) |> Spec.serverKey "tags")
-        |> Spec.with (Spec.text (Copy.bodyLabel l) |> Spec.required |> Spec.rules [ Validate.maxLength 20000 ] |> Spec.serverKey "body")
+        |> Spec.with (Spec.text (Copy.NewTicket.bodyLabel l) |> Spec.required |> Spec.rules [ Validate.maxLength 20000 ] |> Spec.serverKey "body")
         |> Spec.build
 
 
@@ -97,11 +98,11 @@ type alias State =
 type Msg
     = FormMsg Form.Msg
     | Save
-    | Saved Submission.Ticket (Result Api.Error Api.Detail)
-    | GotCustomers String (Result Api.Error (Api.Page Api.Customer))
-    | GotQueues (Result Api.Error (List Api.QueueInfo))
-    | GotUsers (Result Api.Error (List Api.User))
-    | GotTags (Result Api.Error (List Api.Tag))
+    | Saved Submission.Ticket (Result Api.Failure Api.Detail)
+    | GotCustomers String (Result Api.Failure (Api.Page Api.Customer))
+    | GotQueues (Result Api.Failure (List Api.QueueInfo))
+    | GotUsers (Result Api.Failure (List Api.User))
+    | GotTags (Result Api.Failure (List Api.Tag))
     | Retry
 
 
@@ -206,7 +207,7 @@ update l seed msg state =
         Saved ticket result ->
             let
                 ( next, cmd ) =
-                    Form.finish ticket (result |> Result.map (\_ -> Copy.ticketCreated l) |> Result.mapError Api.submissionError) (form l) state.form
+                    Form.finish ticket (result |> Result.map (\_ -> Copy.NewTicket.ticketCreated l) |> Result.mapError Api.toSubmission) (form l) state.form
             in
             case result of
                 Ok detail ->
@@ -244,7 +245,7 @@ update l seed msg state =
             ( { next | form = state.form }, cmd, Stay )
 
 
-settle : ((Remote a -> Remote a) -> State) -> Result Api.Error a -> ( State, Cmd Msg, Out )
+settle : ((Remote a -> Remote a) -> State) -> Result Api.Failure a -> ( State, Cmd Msg, Out )
 settle set result =
     case result of
         Ok value ->
@@ -254,7 +255,7 @@ settle set result =
             ( set (\old -> Remote.settle old (Err error.problem)), Cmd.none, expired error )
 
 
-expired : Api.Error -> Out
+expired : Api.Failure -> Out
 expired error =
     if Remote.kind error.problem == Remote.unauthorized then
         Expired
@@ -300,7 +301,7 @@ view settings state =
             Remote.isFailed state.queues || Remote.isFailed state.users || Remote.isFailed state.tags
     in
     Layout.stack [ Layout.gap 16 ]
-        [ PageHeader.view [ PageHeader.title (Copy.newTicketTitle l), PageHeader.backLink { href = Route.href (Route.Tickets ""), label = Copy.back l } ]
+        [ PageHeader.view [ PageHeader.title (Copy.NewTicket.newTicketTitle l), PageHeader.backLink { href = Route.href (Route.Tickets ""), label = Copy.back l } ]
         , if failedChoices then
             Alert.view
                 [ Alert.tone Theme.Warning
@@ -312,10 +313,10 @@ view settings state =
           else
             Html.text ""
         , Card.view []
-            [ FormLayout.view [ FormLayout.id "new-ticket-form", FormLayout.onSubmit Save, FormLayout.settings settings, FormLayout.ariaLabel (Copy.newTicketTitle l) ]
+            [ FormLayout.view [ FormLayout.id "new-ticket-form", FormLayout.onSubmit Save, FormLayout.settings settings, FormLayout.ariaLabel (Copy.NewTicket.newTicketTitle l) ]
                 [ Form.summary bound
                 , Form.textInput bound f.subject [ TextInput.autofocus, TextInput.settings settings ]
-                , Form.select bound f.customer state.customers [ Select.serverSearch, Select.searchPlaceholder (Copy.customerSearchPlaceholder l), Select.onRetry Retry, Select.settings settings ]
+                , Form.select bound f.customer state.customers [ Select.serverSearch, Select.searchPlaceholder (Copy.NewTicket.customerSearchPlaceholder l), Select.onRetry Retry, Select.settings settings ]
                 , Layout.grid [ Layout.minColumn 220, Layout.gap 16 ]
                     [ Form.select bound f.channel (Remote.Loaded (Options.channels l)) [ Select.settings settings ]
                     , Form.select bound f.priority (Remote.Loaded (Options.priorities l)) [ Select.settings settings ]
@@ -323,13 +324,13 @@ view settings state =
                     , Form.select bound f.assignee (Options.users state.users) [ Select.clearable, Select.onRetry Retry, Select.settings settings ]
                     ]
                 , Form.multiSelect bound f.tags (Options.tags state.tags) [ MultiSelect.settings settings ]
-                , Form.textArea bound f.body [ TextArea.minRows 6, TextArea.hint (Copy.bodyHint l), TextArea.settings settings ]
+                , Form.textArea bound f.body [ TextArea.minRows 6, TextArea.hint (Copy.NewTicket.bodyHint l), TextArea.settings settings ]
                 , FormLayout.actions
                     [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings settings ] (Form.submission state.form)
                     , Layout.spacer
                     , Button.view
                         [ Button.primary, Button.submit, Button.id "new-ticket-submit", Button.loading busy, Button.settings settings ]
-                        (Copy.createTicket l)
+                        (Copy.NewTicket.createTicket l)
                     ]
                 ]
             ]

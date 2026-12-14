@@ -1,0 +1,60 @@
+module RouteTest exposing (suite)
+
+import Expect
+import Route exposing (Route(..))
+import Test exposing (Test, describe, test)
+import Url
+
+
+parse : String -> Route
+parse address =
+    Url.fromString ("http://localhost" ++ address)
+        |> Maybe.map Route.fromUrl
+        |> Maybe.withDefault NotFound
+
+
+routes : List Route
+routes =
+    [ SignIn
+    , Dashboard
+    , MyQueue
+    , Macros
+    , Views
+    , Sla
+    , Audit
+    , Tickets ""
+    , Tickets "status=open&page=2"
+    , Ticket 12
+    , NewTicket
+    , Customers ""
+    , Customers "q=ada"
+    , Customer 3
+    , Organisations ""
+    , Organisations "page=2"
+    , Organisation 4
+    , Settings
+    ]
+
+
+suite : Test
+suite =
+    describe "Route"
+        [ test "parse (href r) == r for every route" <|
+            \_ ->
+                List.map (\r -> parse (Route.href r)) routes
+                    |> Expect.equal routes
+        , test "the root is the dashboard" <|
+            \_ -> parse "/" |> Expect.equal Dashboard
+        , test "a ticket address is a path, not a fragment" <|
+            \_ -> Route.href (Ticket 12) |> Expect.equal "/tickets/12"
+        , test "the query of the list is kept" <|
+            \_ -> parse "/tickets?status=open&sort=due" |> Expect.equal (Tickets "status=open&sort=due")
+        , test "tickets/new is the new-ticket form, not a ticket" <|
+            \_ -> parse "/tickets/new" |> Expect.equal NewTicket
+        , test "an unknown path is Not found" <|
+            \_ -> parse "/nope" |> Expect.equal NotFound
+        , test "a ticket id that is no number is Not found" <|
+            \_ -> parse "/tickets/abc" |> Expect.equal NotFound
+        , test "a ticket and the list share one menu entry" <|
+            \_ -> Route.key (Ticket 5) |> Expect.equal (Tickets "")
+        ]

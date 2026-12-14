@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
 import { startApp, cleanBuild, fill, api, sessionCookie, problems } from './server.mjs';
 
-// One server and one browser for the file. The routes are still fragment routes (#/...);
-// S5 moves them to paths.
+// One server and one browser for the file. The routes are paths (/tickets, /tickets/12);
+// the server answers index.html for every address that is neither /api/ nor a file.
 let server;
 let page;
 
@@ -64,7 +64,7 @@ test('T0 Ticket list: rows are drawn and the count equals the API total', { time
     await page.click('#sign-in-submit');
     await page.wait('document.querySelector("h1")?.textContent.includes("Dashboard")', 'the dashboard');
   }
-  await page.evaluate('location.hash = "#/tickets"');
+  await open('/tickets');
   await page.wait('document.querySelector("h1")?.textContent.trim().startsWith("Tickets")', 'the Tickets heading');
   await page.wait('document.querySelectorAll("tbody tr").length > 1', 'ticket rows');
   await page.wait(`/\\bof\\s+${total}\\b/.test(document.body.innerText)`, `the table footer to say of ${total}`);

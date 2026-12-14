@@ -55,12 +55,12 @@ type alias State =
 type Msg
     = QueueMsg WorkQueue.Msg
     | SetScope String
-    | Got Scope (Result Api.Error (List Api.Ticket))
+    | Got Scope (Result Api.Failure (List Api.Ticket))
     | Retry
     | Assign
     | Advance
     | OpenSelected
-    | Changed Int (Result Api.Error Api.Detail)
+    | Changed Int (Result Api.Failure Api.Detail)
     | DismissNotice
 
 

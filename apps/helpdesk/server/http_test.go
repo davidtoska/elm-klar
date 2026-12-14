@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -34,6 +36,37 @@ func mustRead(t *testing.T, resp *http.Response) []byte {
 		t.Fatal(err)
 	}
 	return b.Bytes()
+}
+
+// TestPathRoutesServeIndex: every client path (also with a query) answers index.html,
+// a path with a file extension that is no file is 404, and an unknown API path stays JSON.
+func TestPathRoutesServeIndex(t *testing.T) {
+	e := newEnv(t)
+	page := "<!doctype html><title>Helpdesk</title>"
+	if err := os.WriteFile(filepath.Join(e.s.public, "index.html"), []byte(page), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/", "/tickets", "/tickets/12", "/tickets?status=open&page=2", "/customers/3", "/nope/at/all"} {
+		resp, err := http.Get(e.ts.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := string(mustRead(t, resp))
+		resp.Body.Close()
+		if resp.StatusCode != 200 || body != page {
+			t.Fatalf("%s: %d %q", path, resp.StatusCode, body)
+		}
+	}
+	for path, want := range map[string]int{"/missing.js": 404, "/api/nothing-here": 404} {
+		resp, err := http.Get(e.ts.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Fatalf("%s answered %d, want %d", path, resp.StatusCode, want)
+		}
+	}
 }
 
 // TestSecurityHeaders: the six headers are on the page, on an API answer and on an error answer.

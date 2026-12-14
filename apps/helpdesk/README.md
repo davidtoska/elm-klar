@@ -84,7 +84,13 @@ One test seeds the full 10 500 tickets twice and takes about half a minute on a 
     server/   main.go routes.go http.go store.go list.go auth.go audit.go export.go seed.go
               tickets.go messages.go macros.go sla.go customers.go organisations.go users.go
               views.go search.go dashboard.go *_test.go (harness_test.go has the shared helpers)
-    scripts/  run.mjs server.mjs browser.test.mjs (npm run test:browser: cases C1 and T0)
-    src/      Main.elm Api.elm Route.elm Copy.elm (English and Norwegian) Fmt.elm Listing.elm Options.elm
-    src/Page/ Customers.elm Organisations.elm NewTicket.elm TicketEdit.elm MyQueue.elm Views.elm Macros.elm Sla.elm Audit.elm
+    scripts/  run.mjs server.mjs browser.test.mjs (npm run test:browser: cases C1, T0, D0)
+    tests/    RouteTest.elm ListUrlTest.elm SubmissionTest.elm (npm run test:elm, 17 cases)
+    src/      Main.elm (update, 778 lines) Types.elm (Model, Msg) View.elm (shell, dispatch) Detail.elm (ticket screen update)
+              Context.elm Api.elm (transport, Failure, toProblem, toSubmission, listUrl) Route.elm (path routes)
+              Copy.elm Copy/NewTicket.elm (English and Norwegian) Fmt.elm Options.elm
+    src/Page/ SignIn Dashboard Tickets Ticket Settings NotFound (views, S5) Customers Organisations NewTicket TicketEdit
+              MyQueue Views Macros Sla Audit
+    routes    /, /tickets, /tickets/12, /tickets?status=..., /customers, /organisations, /queue, /settings ...
+              the server answers index.html for every path that is neither /api/ nor a file
     public/   index.html boot.js (main.js is built)

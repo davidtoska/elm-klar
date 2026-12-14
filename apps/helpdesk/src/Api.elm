@@ -5,7 +5,7 @@ module Api exposing
     , DayCount
     , DemoUser
     , Detail
-    , Error
+    , Failure
     , History
     , Macro
     , Message
@@ -23,6 +23,7 @@ module Api exposing
     , empty
     , error
     , get
+    , listUrl
     , macro
     , maybeMoment
     , moment
@@ -30,16 +31,17 @@ module Api exposing
     , page
     , queue
     , session
-    , submissionError
     , tags
     , ticket
+    , toProblem
+    , toSubmission
     , user
     , users
     , write
     )
 
 {-| The HTTP boundary: JSON decoders and the requests to the Go server.
-Every failure becomes one `Error`; a write always carries an `Idempotency-Key`.
+Every failure becomes one `Failure`; a write always carries an `Idempotency-Key`.
 -}
 
 import Dict exposing (Dict)
@@ -48,7 +50,11 @@ import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Form.Submission as Submission
 import Klar.Remote as Remote
+import Klar.Rule as Rule
+import Klar.ServerList as ServerList
+import Klar.Table as Table
 import Time
+import Url.Builder as Builder
 
 
 type alias User =
@@ -166,7 +172,7 @@ type alias Dashboard =
 {-| What a failed request tells: the status, the stable code, a message and the
 messages of fields, keyed by the JSON field name.
 -}
-type alias Error =
+type alias Failure =
     { status : Int
     , code : String
     , message : String
@@ -364,7 +370,7 @@ empty =
 -- REQUESTS
 
 
-get : String -> Decoder a -> (Result Error a -> msg) -> Cmd msg
+get : String -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
 get path decoder receive =
     send "GET" [] path Http.emptyBody decoder receive
 
@@ -372,7 +378,7 @@ get path decoder receive =
 {-| A write (POST, PUT, DELETE). The key lets the server answer a repeat with the first
 reply. Sign-in passes an empty key: it is the one write the server takes without one.
 -}
-write : String -> String -> String -> E.Value -> Decoder a -> (Result Error a -> msg) -> Cmd msg
+write : String -> String -> String -> E.Value -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
 write method key path body decoder receive =
     send method
         (if key == "" then
@@ -387,7 +393,7 @@ write method key path body decoder receive =
         receive
 
 
-send : String -> List Http.Header -> String -> Http.Body -> Decoder a -> (Result Error a -> msg) -> Cmd msg
+send : String -> List Http.Header -> String -> Http.Body -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
 send method headers path body decoder receive =
     Http.request
         { method = method
@@ -400,7 +406,7 @@ send method headers path body decoder receive =
         }
 
 
-failure : Remote.Kind -> Int -> String -> String -> Dict String String -> Error
+failure : Remote.Kind -> Int -> String -> String -> Dict String String -> Failure
 failure kind status code text fields =
     { status = status
     , code = code
@@ -412,8 +418,8 @@ failure kind status code text fields =
 
 {-| A 422 is the server's message per field; anything else is a failure of the whole request.
 -}
-submissionError : Error -> Submission.Error
-submissionError cause =
+toSubmission : Failure -> Submission.Error
+toSubmission cause =
     if cause.status == 422 then
         Submission.Rejected (Dict.toList cause.fields |> List.map (\( name, text ) -> { field = name, message = text }))
 
@@ -421,12 +427,70 @@ submissionError cause =
         Submission.Failed cause.problem
 
 
-error : Remote.Kind -> String -> Error
+{-| The problem the library's views show for this failure.
+-}
+toProblem : Failure -> Remote.Problem
+toProblem failed =
+    failed.problem
+
+
+error : Remote.Kind -> String -> Failure
 error kind text =
     failure kind 0 "client" text Dict.empty
 
 
-resolve : Decoder a -> Http.Response String -> Result Error a
+{-| The address of a server list: the server's own parameters for a `ServerList.Request`.
+Search, sort, page and size are the same for every list; `fields` are the filter bar's
+fields and `filterIds` the ones sent as a parameter of the same name.
+-}
+listUrl : String -> List (Rule.Field row) -> List String -> List Builder.QueryParameter -> ServerList.Request -> String
+listUrl path fields filterIds extra request =
+    let
+        query =
+            request.query
+
+        search =
+            if String.isEmpty (String.trim query.search) then
+                []
+
+            else
+                [ Builder.string "q" (String.trim query.search) ]
+
+        sort =
+            case query.sort of
+                ( column, direction ) :: _ ->
+                    [ Builder.string "sort" (Table.columnName column)
+                    , Builder.string "dir"
+                        (if direction == Table.Ascending then
+                            "asc"
+
+                         else
+                            "desc"
+                        )
+                    ]
+
+                [] ->
+                    []
+
+        filter name =
+            case Rule.valuesOf fields name request.rule of
+                Just ((_ :: _) as values) ->
+                    [ Builder.string name (String.join "," values) ]
+
+                _ ->
+                    []
+    in
+    Builder.absolute [ "api", path ]
+        (Builder.int "page" query.page
+            :: Builder.int "pageSize" query.pageSize
+            :: search
+            ++ sort
+            ++ List.concatMap filter filterIds
+            ++ extra
+        )
+
+
+resolve : Decoder a -> Http.Response String -> Result Failure a
 resolve decoder response =
     case response of
         Http.BadUrl_ _ ->

@@ -26,7 +26,6 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
-import Listing
 import Route
 import Url.Builder as Builder
 
@@ -48,9 +47,9 @@ type alias State =
 
 type Msg
     = ListMsg (ServerList.Msg Api.Organisation)
-    | GotList ServerList.Request (Result Api.Error (ServerList.Answer Api.Organisation))
-    | GotOrganisation Int (Result Api.Error Api.Organisation)
-    | GotCustomers Int (Result Api.Error (Api.Page Api.Customer))
+    | GotList ServerList.Request (Result Api.Failure (ServerList.Answer Api.Organisation))
+    | GotOrganisation Int (Result Api.Failure Api.Organisation)
+    | GotCustomers Int (Result Api.Failure (Api.Page Api.Customer))
     | TableMsg Table.Msg
     | Retry
 
@@ -133,7 +132,7 @@ follow l current plan state =
 
 fetch : Locale -> ServerList.Request -> Cmd Msg
 fetch l request =
-    Api.get (Listing.url "organisations" (fields l) [ "plan" ] [] request)
+    Api.get (Api.listUrl "organisations" (fields l) [ "plan" ] [] request)
         (D.map2 ServerList.Answer (D.field "items" (D.list Api.organisation)) (D.map Just (D.field "total" D.int)))
         (GotList request)
 
@@ -193,7 +192,7 @@ update l current msg state =
             openDetail state.id { state | organisation = Remote.refresh state.organisation, customers = Remote.refresh state.customers }
 
 
-unauthorized : Api.Error -> Out
+unauthorized : Api.Failure -> Out
 unauthorized error =
     if Remote.kind error.problem == Remote.unauthorized then
         Expired

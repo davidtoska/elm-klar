@@ -109,3 +109,12 @@ where, and the application workaround.
   gets 422. Not a Klar issue; noted because COMMON 1.12's example uses the raw form.
 - `Klar.Menu` has no separator or group label, so "Switch demo user" is one menu item per demo user
   with the name in the label, below the settings entry.
+
+## Slice S5 (client split, path routes, elm-test; run B12)
+
+- Accept-Language from `Settings.locale` is still not sent: `Api.get`/`Api.write` take no settings and
+  there are 40+ call sites. `Context` now exists (settings, user, can, keySeed) and `Page.Dashboard`
+  takes it; the pages that still take `Settings` move to it, then `Api` gets a locale argument. Left for S6.
+- The split of `Main.elm` is by file (Types, View, Detail, six view modules), not yet by page state:
+  the ticket list, the ticket screen and sign-in keep their state and update in Main/Detail. Main is 778
+  lines (limit 800), not the 600 the plan asks for.

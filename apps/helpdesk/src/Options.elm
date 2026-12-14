@@ -5,6 +5,7 @@ module Options exposing (channels, priorities, queues, statuses, tags, users)
 
 import Api
 import Copy
+import Copy.NewTicket
 import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
@@ -12,7 +13,7 @@ import Klar.Select as Select
 
 channels : Locale -> List (Select.Option String)
 channels l =
-    List.map (\value -> Select.option value (Copy.channelName l value)) [ "email", "web", "chat", "phone" ]
+    List.map (\value -> Select.option value (Copy.NewTicket.channelName l value)) [ "email", "web", "chat", "phone" ]
 
 
 priorities : Locale -> List (Select.Option String)

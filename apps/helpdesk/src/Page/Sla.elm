@@ -46,12 +46,12 @@ type alias State =
 
 
 type Msg
-    = Got (Result Api.Error (List Row))
+    = Got (Result Api.Failure (List Row))
     | Retry
     | First String String
     | Resolution String String
     | Save
-    | Saved (Result Api.Error (List Row))
+    | Saved (Result Api.Failure (List Row))
     | DismissNotice
 
 

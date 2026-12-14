@@ -55,17 +55,17 @@ type alias State =
 
 
 type Msg
-    = Got (Result Api.Error (List View))
+    = Got (Result Api.Failure (List View))
     | Retry
     | Name String
     | Query String
     | Shared Bool
     | Create
-    | Created (Result Api.Error ())
+    | Created (Result Api.Failure ())
     | AskDelete Int
     | CancelDelete
     | Delete Int
-    | Deleted (Result Api.Error ())
+    | Deleted (Result Api.Failure ())
     | DismissNotice
 
 
