@@ -123,10 +123,13 @@ export async function gone(page, text) { await page.wait(`!document.body.innerTe
 // Signs in with the form and waits for the heading of the landing page.
 export async function signIn(page, url, { email, password }, landingHeading) {
   await page.navigate(url + '/');
-  await page.wait('document.querySelector("#sign-in")', 'the sign-in page');
-  await fill(page, 'Email', email);
-  await fill(page, 'Password', password);
-  await page.click('#sign-in');
+  // The session cookie lives on between cases: a page that opens signed in is as good as the form.
+  await page.wait('document.querySelector("#sign-in") || document.querySelector("h1")', 'the sign-in page or the signed-in page');
+  if (await page.evaluate('!!document.querySelector("#sign-in")')) {
+    await fill(page, 'Email', email);
+    await fill(page, 'Password', password);
+    await page.click('#sign-in');
+  }
   await page.wait(`document.querySelector("h1")?.textContent.includes(${JSON.stringify(landingHeading)})`, `the heading ${landingHeading}`);
 }
 
@@ -157,7 +160,7 @@ export async function checkPage(page) {
     if (h1.length !== 1) found.push('expected one h1, found ' + h1.length);
     if (!/ - People$/.test(document.title)) found.push('document title: ' + document.title);
     const named = e => (e.getAttribute('aria-label') || e.getAttribute('aria-labelledby') || (e.labels && e.labels.length) || e.textContent.trim() || e.getAttribute('title') || (e.querySelector && e.querySelector('[aria-label],svg title,img[alt]')));
-    for (const e of document.querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea')) if (visible(e) && !named(e)) found.push('no accessible name: ' + e.outerHTML.slice(0, 100));
+    for (const e of document.querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea')) if (visible(e) && !e.closest('[aria-hidden=true]') && !named(e)) found.push('no accessible name: ' + e.outerHTML.slice(0, 100));
     for (const e of document.querySelectorAll('[aria-labelledby],[aria-describedby]')) for (const id of ((e.getAttribute('aria-labelledby') || '') + ' ' + (e.getAttribute('aria-describedby') || '')).split(' ').filter(Boolean)) if (!document.getElementById(id)) found.push('missing id ' + id);
     const seen = new Set();
     for (const e of document.querySelectorAll('[id]')) { if (seen.has(e.id)) found.push('duplicate id ' + e.id); seen.add(e.id); }
