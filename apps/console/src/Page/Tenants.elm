@@ -25,7 +25,9 @@ import Ui
 
 
 type alias Model =
-    { list : ServerList.State Int Tenant }
+    { list : ServerList.State Int Tenant
+    , shown : Maybe String
+    }
 
 
 type Msg
@@ -37,15 +39,29 @@ type Msg
 -}
 init : Model
 init =
-    { list = (ServerList.init "tenants" []).state }
+    { list = (ServerList.init "tenants" []).state, shown = Nothing }
 
 
-{-| The route was entered, or its address changed: put the list where the address says. The
-list asks nothing when it already shows what the address says.
+{-| The route was entered, or its address changed: put the list where the address says.
+
+`shown` is the query the list last wrote into the address. The `replaceUrl` of `follow`
+comes back through `AppShell.update` as a new address; before the first answer
+`ServerList.fromQueryString` always asks again, and the new request makes the pending answer
+old, so following that echo would ask and replace without end (the page stopped answering
+after sign-in). An address that says what the list already shows is therefore left alone.
+
 -}
 enter : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
 enter context query model =
-    follow context model (ServerList.fromQueryString query model.list)
+    let
+        step =
+            ServerList.fromQueryString query model.list
+    in
+    if model.shown == Just (ServerList.toQueryString step.state) then
+        ( model, Cmd.none, [] )
+
+    else
+        follow context model step
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -72,7 +88,15 @@ server, into the address that describes the list now.
 -}
 follow : Context -> Model -> ServerList.Step Int Tenant -> ( Model, Cmd Msg, List Out )
 follow context model step =
-    ( { model | list = step.state }
+    ( { model
+        | list = step.state
+        , shown =
+            if List.isEmpty step.requests then
+                model.shown
+
+            else
+                Just (ServerList.toQueryString step.state)
+      }
     , Cmd.batch
         (Cmd.map ListMsg step.cmd
             :: List.map
