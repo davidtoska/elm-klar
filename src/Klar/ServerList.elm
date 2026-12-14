@@ -5,6 +5,7 @@ module Klar.ServerList exposing
     , Request, Answer, Ticket
     , refresh, clearFilters, setRule, setViews, applyView, startSaveView
     , toQueryString, fromQueryString
+    , setParamNames, setParams, params
     , rows, total, rule, query, savedViews, activeView
     , table, mapTable, mapRows, focus
     , Target(..), target
@@ -251,6 +252,29 @@ does not ask the server twice.
 @docs toQueryString, fromQueryString
 
 
+# The page's own filters
+
+Two kinds of filter outside the table, told apart by the saved views. A filter that a
+saved view keeps, or that the user sees and removes as a chip (a status `Select` beside
+the chips), is a condition of the rule: `setRule` with `Rule.setConditionOn`. The scope
+of the page, which stays the same whatever view is applied (a tab, a period, an
+"Overdue only" switch), is a record of your own kept as plain parameters
+(`?tab=open&overdue=true`): declare their names once with `setParamNames` and set them
+with `setParams`. The list carries them through the request, the address and Back, goes
+back to page 1 when they change and drops answers to the old ones, so the page writes no
+address parser, ticket or refresh of its own. Every other parameter of the address is
+ignored.
+
+    -- the one place that turns your record into the list's parameters
+    FiltersChanged filters ->
+        follow model (ServerList.setParams (toParams filters) model.invoices)
+
+    -- in view: the controls show what the list has
+    filtersOf (ServerList.params model.invoices)
+
+@docs setParamNames, setParams, params
+
+
 # Reading the state
 
 @docs rows, total, rule, query, savedViews, activeView
@@ -311,7 +335,14 @@ type alias Inner id row =
 
     -- the query (with no page) and rule that `total` was learned for: a full page
     -- of the same query that ends at or before it keeps it (see `pageAnswered`)
-    , totalOf : Maybe ( Table.Query, Rule )
+    , totalOf : Maybe TotalKey
+
+    -- the application's own filters (`setParams`): only names of `paramNames`, no empty
+    -- value, sorted and without repeats, so two lists that say the same compare equal
+    , params : List ( String, String )
+
+    -- the parameter names the page declared (`setParamNames`); every other is not the list's
+    , paramNames : List String
     , ticket : Int
     , viewsArrived : Bool
     , pending : Pending
@@ -386,12 +417,14 @@ the rows wanted: `offset` (the first, counting from 0) and `limit` (how many). W
 pages, `offset` and `limit` say the page of the query (`(page - 1) * pageSize` and
 `pageSize`); in a list that scrolls they say a block, and the query's `page` and
 `pageSize` say the same block as a page (`offset // limit + 1` and `limit`), so a
-backend that pages serves it too. Answer with `got request`; the ticket inside it lets the list drop an answer that
+backend that pages serves it too. `params` are the page's own filters, as `setParams`
+gave them (sorted by name, no empty value). Answer with `got request`; the ticket inside it lets the list drop an answer that
 is no longer wanted.
 -}
 type alias Request =
     { query : Table.Query
     , rule : Rule
+    , params : List ( String, String )
     , offset : Int
     , limit : Int
     , ticket : Ticket
@@ -479,6 +512,8 @@ start id views scroll =
                                 NotAsked
                     , total = Nothing
                     , totalOf = Nothing
+                    , params = []
+                    , paramNames = []
                     , ticket = 0
                     , viewsArrived = False
                     , pending = NoPending
@@ -689,16 +724,21 @@ counted request answer =
                 { known = Just (request.offset + count), atLeast = request.offset + count }
 
 
+type alias TotalKey =
+    { query : Table.Query, rule : Rule, params : List ( String, String ) }
+
+
 {-| What a learned end belongs to: the query of the request without its page and
-page size (the end is a count of rows, the same at any page size), and the rule.
+page size (the end is a count of rows, the same at any page size), the rule and the
+application's parameters.
 -}
-totalKey : Request -> ( Table.Query, Rule )
+totalKey : Request -> TotalKey
 totalKey request =
     let
         asked =
             request.query
     in
-    ( { asked | page = 1, pageSize = 0 }, request.rule )
+    { query = { asked | page = 1, pageSize = 0 }, rule = request.rule, params = request.params }
 
 
 {-| The answer to the latest request of a list with pages.
@@ -906,9 +946,10 @@ settle : Inner id row -> Inner id row -> Cmd (Msg row) -> Step id row
 settle before after cmd =
     let
         ruleChanged =
-            FilterBar.rule after.filterBar /= FilterBar.rule before.filterBar
+            (FilterBar.rule after.filterBar /= FilterBar.rule before.filterBar)
+                || (after.params /= before.params)
 
-        -- a new rule starts at page 1, and "all matching" would mean other rows
+        -- a new rule (or parameters) starts at page 1, and "all matching" would mean other rows
         next =
             if ruleChanged then
                 { after | table = after.table |> Table.setPage 1 |> Table.dropAllMatching }
@@ -967,6 +1008,7 @@ ask inner cmd =
             , requests =
                 [ { query = q
                   , rule = FilterBar.rule next.filterBar
+                  , params = next.params
                   , offset = (max 1 q.page - 1) * q.pageSize
                   , limit = q.pageSize
                   , ticket = PageTicket ticket
@@ -1003,6 +1045,7 @@ moreBlocks inner cmd =
                     (\r ->
                         { query = r.query
                         , rule = currentRule
+                        , params = inner.params
                         , offset = r.offset
                         , limit = r.limit
                         , ticket = BlockTicket r.ticket
@@ -1127,13 +1170,19 @@ refreshInner inner =
             ask inner Cmd.none
 
 
-{-| Takes away every filter: the chips of the filter bar, the column filters and the
-search of the table. The table's own "Reset filters" button does it too; use this for a
-command or a shortcut ("Clear filters").
+{-| Takes away every filter: the chips of the filter bar, the column filters, the
+search of the table and the page's own parameters (`setParams`). The table's own "Reset
+filters" button does it too; use this for a command or a shortcut ("Clear filters").
 -}
 clearFilters : State id row -> Step id row
 clearFilters (State before) =
-    settle before { before | filterBar = FilterBar.clear before.filterBar, table = Table.clearFilters before.table } Cmd.none
+    settle before
+        { before
+            | filterBar = FilterBar.clear before.filterBar
+            , table = Table.clearFilters before.table
+            , params = []
+        }
+        Cmd.none
 
 
 {-| Puts a rule into the filter bar and asks from page 1, for a link from elsewhere
@@ -1163,6 +1212,122 @@ setRule newRule (State before) =
             )
             Cmd.none
         )
+
+
+{-| Sets the page's own filters, kept as plain parameters of the address and the request
+(`status=open&from=2026-01-01`), for controls outside the table whose values are a record
+of yours rather than conditions of the filter bar's rule: a tab, a status `Select`, a date
+range, an "Overdue only" switch. When they differ from the ones the list has, the list goes
+back to page 1, asks again and drops the answer to any earlier request; the same
+parameters ask for nothing.
+
+    ServerList.setParams (toParams { status = "open", overdue = True }) model.orders
+
+    toParams : { status : String, overdue : Bool } -> List ( String, String )
+    toParams filters =
+        [ ( "status", filters.status )
+        , ( "overdue"
+          , if filters.overdue then
+                "true"
+
+            else
+                ""
+          )
+        ]
+
+Only the names declared with `setParamNames` are kept; a pair with any other name, or
+with an empty value (no filter, so a record can say every field), is left out. A name
+may come several times with different values (`status=open&status=paid`, for a set of
+values); the list keeps the pairs sorted by name and then by value, each pair once, so
+the order of several values is not kept. Send them as `request.params`.
+`toQueryString` writes them and `fromQueryString` reads the declared names back, so a link
+and Back restore them; read your record from `params` after any step rather than keeping
+a copy that can drift. `setParams []` and `clearFilters` take them away; the table counts
+them as active filters (its empty state says "no matches" and offers its reset).
+
+A saved view keeps the rule and the query, not these parameters, and applying a view
+leaves them as they are. So a filter that the user should save in a view, or see as a
+chip, is a condition of the rule (`setRule` with `Rule.setConditionOn`); parameters are
+for the scope of the page that stays the same across its views (a tab, a period, an
+"Overdue only" switch).
+
+-}
+setParams : List ( String, String ) -> State id row -> Step id row
+setParams given (State before) =
+    whileWaiting before (settle before { before | params = ownParams before.paramNames given } Cmd.none)
+
+
+{-| Declares the names of the page's own parameters (`setParams`), once, on the state of
+`init` before anything reads an address. `fromQueryString` reads only these names and
+ignores every other parameter of the address (a drawer's `order=42`, `utm_source`), so
+other state in the address never filters or resets the list. Without it (the default)
+the list has no parameters of the page, and `setParams` keeps nothing. The list's own
+names (`view`, `search`, `sort`, `rule`, `filters`, `page`, `size`) cannot be declared.
+
+    -- in init
+    (ServerList.init "invoices" []).state
+        |> ServerList.setParamNames [ "status", "overdue" ]
+        |> ServerList.fromQueryString (Maybe.withDefault "" url.query)
+
+Parameters already set with a name that is no longer declared are taken away (without
+asking).
+
+-}
+setParamNames : List String -> State id row -> State id row
+setParamNames names (State inner) =
+    let
+        declared =
+            List.filter (\name -> name /= "" && not (List.member name reservedParams)) names
+    in
+    State { inner | paramNames = declared, params = ownParams declared inner.params }
+
+
+{-| The page's own filters as `setParams` (or an address) gave them, sorted by name, with
+no empty value. Read the controls from it:
+
+    statusOf : ServerList.State id row -> String
+    statusOf list =
+        ServerList.params list
+            |> List.filter (\( name, _ ) -> name == "status")
+            |> List.map Tuple.second
+            |> List.head
+            |> Maybe.withDefault ""
+
+-}
+params : State id row -> List ( String, String )
+params (State inner) =
+    inner.params
+
+
+{-| The parameters a list writes into the address itself.
+-}
+reservedParams : List String
+reservedParams =
+    [ "view", "search", "sort", "rule", "filters", "page", "size" ]
+
+
+{-| The pairs of `given` with a declared name and a value, sorted, each once.
+-}
+ownParams : List String -> List ( String, String ) -> List ( String, String )
+ownParams names given =
+    given
+        |> List.filter (\( name, value ) -> value /= "" && List.member name names)
+        |> List.sort
+        |> dropRepeats
+
+
+dropRepeats : List a -> List a
+dropRepeats items =
+    case items of
+        first :: ((second :: _) as rest) ->
+            if first == second then
+                dropRepeats rest
+
+            else
+                first :: dropRepeats rest
+
+        _ ->
+            items
 
 
 {-| Replaces the saved views, for example when they came from the backend after the
@@ -1250,12 +1415,20 @@ came from the backend the name waits for them, and `setViews` applies it when th
 -}
 applyView : String -> State id row -> Step id row
 applyView name (State before) =
+    applyViewFrom before before name
+
+
+{-| `applyView` on `base`, a change of `before` (the page's parameters of an address),
+compared with `before` to decide whether to ask.
+-}
+applyViewFrom : Inner id row -> Inner id row -> String -> Step id row
+applyViewFrom before base name =
     let
         picked =
-            { before | views = SavedViews.apply name before.views }
+            { base | views = SavedViews.apply name base.views }
 
         found =
-            SavedViews.revision picked.views /= SavedViews.revision before.views
+            SavedViews.revision picked.views /= SavedViews.revision base.views
     in
     whileWaiting before
         (settle before
@@ -1290,10 +1463,11 @@ startSaveView (State before) =
 
 {-| The list as the query of an address, without the `?`: the active view (`view`),
 the search, the sort (`sort=-total,customer`, a `-` for descending), the filter bar's
-rule and the column filters (as JSON), the page (when it is not 1) and the page size.
-Every text is percent-encoded, so any name or search is safe in a link.
+rule and the column filters (as JSON), the page (when it is not 1), the page size, and
+last the page's own parameters (`setParams`). Every text is percent-encoded, so any name
+or search is safe in a link.
 
-    ServerList.toQueryString model.orders -- "view=Open&search=fjord&page=3&size=25"
+    ServerList.toQueryString model.orders -- "view=Open&search=fjord&page=3&size=25&status=open"
 
 -}
 toQueryString : State id row -> String
@@ -1337,6 +1511,7 @@ toQueryString (State inner) =
               else
                 []
             , [ "size=" ++ String.fromInt q.pageSize ]
+            , List.map (\( name, value ) -> Internal.percentEncode name ++ "=" ++ Internal.percentEncode value) inner.params
             ]
         )
 
@@ -1346,7 +1521,9 @@ writes it) and asks when that is not what the list shows. A parameter that is mi
 takes the value of an empty list (no search, no sort, no filters, page 1), except the page
 size, which stays (a size above 500 counts as missing). An address with only `view=Name` applies that view; an address with
 none of these parameters is "Reset": the default view, or no filters. A parameter that
-cannot be read counts as missing.
+cannot be read counts as missing. The names declared with `setParamNames` are the page's
+own parameters (`setParams`): a change of them goes back to page 1 and asks, like a new
+rule. Every other parameter is ignored.
 
     ServerList.fromQueryString "view=Open&page=2" model.orders
 
@@ -1354,11 +1531,17 @@ cannot be read counts as missing.
 fromQueryString : String -> State id row -> Step id row
 fromQueryString text (State before) =
     let
-        params =
+        pairs =
             parseParams text
 
         raw key =
-            params |> List.filter (\( name, _ ) -> name == key) |> List.head |> Maybe.map Tuple.second
+            pairs |> List.filter (\( name, _ ) -> name == key) |> List.head |> Maybe.map Tuple.second
+
+        -- the declared names are the page's; every other parameter is not the list's
+        newParams =
+            pairs
+                |> List.filterMap (\( name, value ) -> Maybe.map2 Tuple.pair (decode name) (decode value))
+                |> ownParams before.paramNames
 
         decoded key =
             raw key |> Maybe.andThen decode
@@ -1401,6 +1584,7 @@ fromQueryString text (State before) =
             -- node ids do not count: the rule of an address is the rule on the screen
             ruleChanged =
                 not (Support.same newRule (FilterBar.rule before.filterBar))
+                    || (newParams /= before.params)
 
             -- the address gives the page, also when the rule changed; "all matching"
             -- would mean other rows under another rule
@@ -1416,11 +1600,12 @@ fromQueryString text (State before) =
                         else
                             Mark viewName
                     , filterBar =
-                        if ruleChanged then
-                            FilterBar.setRule newRule before.filterBar
+                        if Support.same newRule (FilterBar.rule before.filterBar) then
+                            before.filterBar
 
                         else
-                            before.filterBar
+                            FilterBar.setRule newRule before.filterBar
+                    , params = newParams
                     , table =
                         (if wanted == q then
                             before.table
@@ -1445,17 +1630,22 @@ fromQueryString text (State before) =
             )
 
     else
+        let
+            -- the page's parameters come with a view or a "Reset" too
+            base =
+                { before | params = newParams }
+        in
         case ( viewName, SavedViews.defaultView before.views ) of
             ( Just name, _ ) ->
-                applyView name (State before)
+                applyViewFrom before base name
 
             ( Nothing, Just defaultView ) ->
-                applyView defaultView.name (State before)
+                applyViewFrom before base defaultView.name
 
             ( Nothing, Nothing ) ->
                 whileWaiting before
                     (settle before
-                        (loadActiveView { before | views = SavedViews.setActive Nothing before.views, pending = NoPending })
+                        (loadActiveView { base | views = SavedViews.setActive Nothing base.views, pending = NoPending })
                         Cmd.none
                     )
 
@@ -1724,7 +1914,7 @@ viewTable toMsg attributes (State inner) =
                 ]
          )
             ++ [ Table.onRefresh (toMsg Refresh)
-               , Table.activeExternalFilters (Rule.conditionCount (FilterBar.rule inner.filterBar))
+               , Table.activeExternalFilters (Rule.conditionCount (FilterBar.rule inner.filterBar) + List.length inner.params)
                , Table.onResetFilters (toMsg ClearFilters)
                ]
             ++ attributes

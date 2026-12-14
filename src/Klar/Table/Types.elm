@@ -393,6 +393,9 @@ type alias Config row msg =
     , resizable : Bool
     , columnMenu : Bool
     , multiSort : Bool
+
+    -- `sortableColumns`: only these column ids sort (`Nothing`: every column that can)
+    , sortableColumns : Maybe (List String)
     , zebra : Bool
     , maxHeight : Maybe Int
     , fillHeight : Bool

@@ -1296,3 +1296,408 @@ Traps:
   theme for print.
 - Verify in the browser's print preview; the print rules above are the only ones Klar ships, so
   anything else you see (margins, header and footer text) is the browser's.
+
+## 16. Dialogs owned by a page module (Overlay.map)
+
+Modules: `Overlay`, `AppShell`, `ConfirmDialog` (or `Modal`, `Drawer`), `Toast`.
+
+An app with one module per page (`Page.Orders`, `Page.Customers`) keeps each page's dialogs in
+that page's model. The page cannot draw them in its own `view`: a dialog drawn inside the page is
+made `inert` with the page. It hands them to `Main` instead, which puts them in the one
+`AppShell.overlays` list (or `Overlay.host`) with `Overlay.map`, as it puts the page's view there
+with `Html.map`. There is no helper beyond `Overlay.map`: the `case` on the page is the same one
+`viewPage` already has.
+
+The page module exposes `overlays` beside `view`, and returns every dialog it has, closed ones too:
+
+```elm
+module Page.Orders exposing (Model, Msg, init, overlays, update, view)
+
+type alias Model =
+    { cancelDialog : ConfirmDialog.State
+    , cancelled : Bool
+    }
+
+type Msg
+    = CancelDialogMsg ConfirmDialog.Msg
+    | AskCancel
+    | CancelConfirmed
+
+view : Settings.Settings -> Model -> Html Msg
+view settings _ =
+    Button.view
+        [ Button.id "cancel-order-button"
+        , Button.onClick AskCancel
+        , Button.settings settings
+        ]
+        "Cancel order"
+
+-- the page's dialogs, closed ones too; Main draws them with AppShell.overlays
+overlays : Settings.Settings -> Model -> List (Overlay.Overlay Msg)
+overlays settings model =
+    [ ConfirmDialog.view CancelDialogMsg
+        [ ConfirmDialog.message "The customer is told by email."
+        , ConfirmDialog.confirmLabel "Cancel order"
+        , ConfirmDialog.onConfirm CancelConfirmed
+        , ConfirmDialog.settings settings
+        ]
+        model.cancelDialog
+        "Cancel order 1042?"
+    ]
+```
+
+The page's `update` opens and closes the dialog as any module does
+(`ConfirmDialog.open "cancel-order-button" model.cancelDialog`, mapped with
+`Cmd.map CancelDialogMsg`). `Main` maps the list of the page that is shown and puts its own
+overlays (the command palette, the toasts) after it (these two blocks name another module, so
+they are fenced as text; they compile as written in an app with `Page.Orders`):
+
+```text
+type Page
+    = OrdersPage Page.Orders.Model
+    | NotFound
+
+type Msg
+    = OrdersMsg Page.Orders.Msg
+    | ToastMsg Toast.Msg
+
+view : Model -> Html Msg
+view model =
+    AppShell.view
+        [ AppShell.pageTitle "Orders"
+        , AppShell.overlays (overlays model)
+        , AppShell.settings model.settings
+        ]
+        [ viewPage model ]
+
+-- the dialogs of the page that is shown, then the application's own (toasts last)
+overlays : Model -> List (Overlay Msg)
+overlays model =
+    pageOverlays model ++ [ Toast.view ToastMsg [] model.toasts ]
+
+pageOverlays : Model -> List (Overlay Msg)
+pageOverlays model =
+    case model.page of
+        OrdersPage page ->
+            List.map (Overlay.map OrdersMsg) (Page.Orders.overlays model.settings page)
+
+        NotFound ->
+            []
+```
+
+`update` sends a page's message to the page only while that page is shown:
+
+```text
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case ( msg, model.page ) of
+        ( OrdersMsg inner, OrdersPage page ) ->
+            let
+                ( next, cmd ) =
+                    Page.Orders.update inner page
+            in
+            ( { model | page = OrdersPage next }, Cmd.map OrdersMsg cmd )
+
+        ( OrdersMsg _, _ ) ->
+            -- a message of a page that is no longer shown
+            ( model, Cmd.none )
+
+        ( ToastMsg inner, _ ) ->
+            let
+                ( toasts, cmd ) =
+                    Toast.update inner model.toasts
+            in
+            ( { model | toasts = toasts }, Cmd.map ToastMsg cmd )
+```
+
+Traps:
+
+- One list for the whole app: a page never calls `Overlay.host` or `AppShell.overlays` itself, and
+  never draws a dialog in its `view` (wrapped in `Html.map` it would sit in the `inert` page).
+- Return the closed dialogs too: a closed dialog in the list is the one that remembers where focus
+  was. When the page changes, the old page's dialogs leave the list; that does no harm.
+- The toasts and the palette belong to `Main` (one stack for the app) and come after the page's
+  dialogs. A page that wants a toast or a route change tells `Main` through its own return value
+  (an effect type of the app), not through a second stack.
+- The order of the list is the stacking order: a dialog that another one opens comes after it,
+  inside the page's list as across lists.
+- The dialog ids are DOM ids: unique across the page's dialogs and `Main`'s own.
+
+Real: [people Main.elm](../apps/people/src/Main.elm) (`overlays`, the approvals page) and
+[ledger Main.elm](../apps/ledger/src/Main.elm) (`pageOverlays`, the periods page).
+
+## 17. The page's scope in the address (ServerList.setParams)
+
+Modules: `ServerList`, `Table`, `SegmentedControl`, `Checkbox`, `elm/url`, `elm/browser`.
+
+A list page with a few fixed controls that set its scope (invoices or credit notes, "Overdue only",
+a period) whose backend takes plain parameters (`/api/invoices?kind=credit&overdue=true`) and whose
+address should read the same. The scope is a record of the page; `ServerList.setParams` carries it
+as pairs. The list then does what each page wrote by hand: the parameters go into every `Request`
+(`request.params`), into `toQueryString` and back out of `fromQueryString`, a change goes back to
+page 1 and asks once, and an answer to an older request is dropped. No ticket, no generation
+counter, no address parser.
+
+Pick by the saved views: a filter that a saved view should keep, or that the user sees and removes
+as a chip (a status), is a condition of the rule (recipe 11, `setRule` with `Rule.setConditionOn`).
+A saved view does not keep the parameters, and applying one leaves them as they are, so they are
+for the scope that stays the same across the page's views.
+
+```elm
+type alias Scope =
+    { kind : String, overdue : Bool }
+
+-- an empty value is "no filter": the list leaves the pair out
+toParams : Scope -> List ( String, String )
+toParams filters =
+    [ ( "kind", filters.kind )
+    , ( "overdue"
+      , if filters.overdue then
+            "true"
+
+        else
+            ""
+      )
+    ]
+
+-- the controls read what the list has, so Back and a pasted link need no sync code
+filtersOf : ServerList.State Int Invoice -> Scope
+filtersOf invoices =
+    let
+        given name =
+            ServerList.params invoices
+                |> List.filter (\( n, _ ) -> n == name)
+                |> List.map Tuple.second
+                |> List.head
+                |> Maybe.withDefault ""
+    in
+    { kind = given "kind", overdue = given "overdue" == "true" }
+```
+
+The list reads only the names the page declares, so other parameters in the address (a drawer's
+`invoice=42`, `utm_source`) never filter or reset it. Declare them once, on the state of `init`,
+before the first address is read, and follow that step: it carries the first request, with the
+parameters of the address.
+
+```elm
+-- init : () -> Url -> Nav.Key -> ( Model, Cmd Msg )
+init _ url key =
+    let
+        start =
+            { key = key
+            , invoices =
+                (ServerList.init "invoices" []).state
+                    |> ServerList.setParamNames [ "kind", "overdue" ]
+            , settings = Settings.default
+            }
+    in
+    follow start (ServerList.fromQueryString (Maybe.withDefault "" url.query) start.invoices)
+```
+
+The model holds no copy of the scope. `follow` is the one of recipe 11 (with
+`ServerList.Step Int Invoice` and `fetchInvoices`); the branches of `update`:
+
+```elm
+FiltersChanged filters ->
+    follow model (ServerList.setParams (toParams filters) model.invoices)
+
+UrlChanged url ->
+    if Maybe.withDefault "" url.query == ServerList.toQueryString model.invoices then
+        ( model, Cmd.none )
+
+    else
+        follow model (ServerList.fromQueryString (Maybe.withDefault "" url.query) model.invoices)
+```
+
+The view:
+
+```elm
+view model =
+    let
+        filters =
+            filtersOf model.invoices
+    in
+    Html.div []
+        [ SegmentedControl.view
+            [ SegmentedControl.label "Kind"
+            , SegmentedControl.options
+                [ SegmentedControl.option "" "All"
+                , SegmentedControl.option "invoice" "Invoices"
+                , SegmentedControl.option "credit" "Credit notes"
+                ]
+            , SegmentedControl.selected filters.kind
+            , SegmentedControl.onChange (\kind -> FiltersChanged { filters | kind = kind })
+            ]
+        , Checkbox.view
+            [ Checkbox.label "Overdue only"
+            , Checkbox.checked filters.overdue
+            , Checkbox.onCheck (\on -> FiltersChanged { filters | overdue = on })
+            ]
+        , ServerList.viewTable InvoicesMsg
+            [ Table.columns columns
+            , Table.rowId Ids.int .id
+            , Table.ariaLabel "Invoices"
+            , Table.sortableColumns [ Table.columnId "number" ]
+            , Table.settings model.settings
+            ]
+            model.invoices
+        ]
+```
+
+The request goes out with the list's own query and the page's pairs (sorted by name):
+
+```text
+fetchInvoices request =
+    -- GET /api/invoices?page=2&pageSize=25&kind=credit&overdue=true
+    -- (add the sort as recipe 11 does, if the backend sorts)
+    Http.get
+        { url =
+            Url.Builder.absolute [ "api", "invoices" ]
+                ([ Url.Builder.int "page" request.query.page
+                 , Url.Builder.int "pageSize" request.query.pageSize
+                 ]
+                    ++ List.map (\( name, value ) -> Url.Builder.string name value) request.params
+                )
+        , expect = Http.expectJson (\result -> GotInvoices request (Result.mapError toProblem result)) answerDecoder
+        }
+```
+
+Traps:
+
+- Declare every name with `setParamNames` before the first `fromQueryString`; `setParams` keeps no
+  pair whose name was not declared. The list's own names (`view`, `search`, `sort`, `rule`,
+  `filters`, `page`, `size`) cannot be declared.
+- Do not append your own pairs to `toQueryString` by hand: the list writes the declared ones already.
+- Keep no `scope` field in the model beside the list: read it with `ServerList.params` (as
+  `filtersOf`), or Back and a saved link show one thing and fetch another.
+- `clearFilters` and the table's own "Reset filters" take the parameters away too, and the table
+  counts them as active filters. Saved views do not store them; a filter a view should keep is a
+  rule condition.
+- The pairs come back sorted by name and then by value, without empty values; a name may come
+  several times (`kind=credit&kind=invoice`, a set of values). Compare records (`filtersOf`), not
+  lists you built in another order.
+- A server table whose backend sorts by a few keys names them with `Table.sortableColumns`, not
+  `Table.unsortable` on every other column.
+
+## 18. A board move the server confirms (Kanban)
+
+Modules: `Kanban`, `Remote`, `Ids`, `Locale`.
+
+The card moves at once and stands in its new place marked "saving" (`aria-busy`, a clock,
+a dashed border) until the server answers. On success the server's copy of the card replaces
+yours in that place (`replaceCard`: a new version, a new status field). On a refusal the card
+goes back where it was, marked "not saved" with the server's message and "Try again". Moves
+the server always refuses (a status flow, an order it keeps itself) are refused before they
+are sent, with a reason, by `validateMove`.
+
+```elm
+-- model: settings : Settings, board : Kanban.State, columns : List (Kanban.Column StageId Order)
+--        before : List (Kanban.Column StageId Order), pending : Maybe (Kanban.Move OrderId StageId)
+--        moved : Maybe OrderId (the card whose save is shown), moveSave : Remote ()
+--        saveRound : Int, moveProblem : Maybe Kanban.Problem
+type Msg
+    = BoardMsg Kanban.Msg | SavedMove Int (Result Remote.Problem Order) | RetryMove OrderId
+
+update msg model =
+    case msg of
+        BoardMsg inner ->
+            let
+                ( board, cmd ) = Kanban.update inner model.board
+                next = { model | board = board }
+                round = model.saveRound + 1
+            in
+            case Kanban.move orderIds stageIds model.board board of
+                Just change ->
+                    case Kanban.applyMove orderIds stageIds .id change model.columns of
+                        Ok columns ->
+                            ( { next | columns = columns, before = model.columns, pending = Just change
+                                     , moved = Just (Kanban.cardId change), moveSave = Remote.Loading
+                                     , saveRound = round, moveProblem = Nothing }
+                            , Cmd.batch [ Cmd.map BoardMsg cmd, saveMove change (SavedMove round) ] )
+
+                        Err problem ->
+                            ( { next | moveProblem = Just problem }, Cmd.map BoardMsg cmd )
+
+                Nothing -> ( next, Cmd.map BoardMsg cmd )
+
+        SavedMove round result ->
+            if round /= model.saveRound then
+                ( model, Cmd.none )      -- an answer to an older request: newer work stays
+            else
+                case result of
+                    Ok order ->          -- the server's copy, in the place the card already has
+                        ( { model | columns = Kanban.replaceCard orderIds .id order model.columns
+                                  , pending = Nothing, moveSave = Remote.settle model.moveSave (Ok ()) }
+                        , Cmd.none )
+
+                    Err problem ->       -- the card goes back, marked "not saved" with the problem
+                        ( { model | columns = model.before, moveSave = Remote.settle model.moveSave (Err problem) }
+                        , case model.pending of
+                            Just change -> Cmd.map BoardMsg (Kanban.focusCard orderIds (Kanban.cardId change) model.board)
+                            Nothing -> Cmd.none )
+
+        RetryMove _ ->                   -- the columns are back to what the move was made against
+            case model.pending of
+                Just change ->
+                    case Kanban.applyMove orderIds stageIds .id change model.columns of
+                        Ok columns ->
+                            ( { model | columns = columns, before = model.columns, saveRound = model.saveRound + 1
+                                      , moveSave = Remote.refresh model.moveSave }
+                            , saveMove change (SavedMove (model.saveRound + 1)) )
+
+                        Err problem ->   -- the board changed meanwhile: do not retry
+                            ( { model | pending = Nothing, moved = Nothing, moveSave = Remote.NotAsked
+                                      , moveProblem = Just problem }, Cmd.none )
+
+                Nothing -> ( model, Cmd.none )
+
+view model =
+    Kanban.view BoardMsg
+        [ Kanban.saves (\id -> if model.moved == Just id then model.moveSave else Remote.NotAsked)
+        , Kanban.onRetrySave RetryMove
+        , Kanban.validateMove stageIds (moveRule (Settings.locale model.settings))
+        , Kanban.settings model.settings ]
+        { label = "Order fulfilment", columns = Remote.Loaded model.columns
+        , columnIds = stageIds, cardIds = orderIds, cardId = .id
+        , title = .number, content = viewOrderSummary }
+        model.board
+
+moveRule : Locale -> Kanban.Move OrderId StageId -> Maybe String
+moveRule locale change =
+    if Kanban.source change == Kanban.target change then     -- the server sorts each stage itself
+        Just (Locale.pick locale { en = "Orders keep their priority order.", nb = "Ordrene beholder prioritetsrekkefølgen." })
+    else if Kanban.source change == Received && Kanban.target change == Shipped then
+        Just (Locale.pick locale { en = "Pick an order before it is shipped.", nb = "Plukk ordren før den sendes." })
+    else
+        Nothing
+```
+
+Traps:
+
+- Keep `before` and the `Move` until the answer: putting `before` back is the whole revert,
+  and applying the kept `Move` again is the whole retry (only ids, order and limits guard it,
+  so `replaceCard` in between does not invalidate it).
+- Number the requests (`saveRound`): an answer to an older one is dropped, so a late refusal
+  never puts back a `before` that newer moves have replaced. A refresh of the board that
+  arrives meanwhile: take its columns and set `pending` and `moved` to `Nothing`,
+  `moveSave` to `NotAsked` and bump `saveRound`.
+- `pending` is the retry; `moved` is the mark. On `Ok` drop `pending` (nothing to retry) and
+  keep `moved` so the card shows "saved"; drop `moved` (and set `moveSave` to `NotAsked`)
+  when the mark no longer matters.
+- `replaceCard` never moves a card: the server's copy takes the card's present place. If
+  the server put it in another stage than the one asked for, reload the board.
+- `applyMove` moves your record as it was. A card with a stage field of its own needs
+  `replaceCard` (the server's copy, or `{ order | stage = Kanban.target change }` at once).
+- `focusCard` after a refusal: pass the board as it is now (`model.board`). It brings back
+  focus that fell to the page because the card's button was drawn anew in its old stage,
+  and does nothing if the person has put the focus elsewhere since.
+- A refusal the server always gives belongs in `validateMove`: the person sees the reason on
+  the proposed place ("Not allowed: ..."), "Move here" is disabled and Enter says the reason,
+  instead of a move that is sent, shown and taken back. The rule runs on each view while a
+  card is moving: look the card up by id, do not scan the board. Its text is yours: give it
+  in the person's language (`Locale.pick`).
+- Show an `Err` from `applyMove` with `Kanban.problemText`; never drop it silently.
+
+Real: the first board of the Kanban gallery section
+(`website/src/Page/Gallery/NextComponents/Kanban.elm`: `saveRound`, `SaveAnswered` with
+`replaceCard`, and `dispatchRule` in both languages).
