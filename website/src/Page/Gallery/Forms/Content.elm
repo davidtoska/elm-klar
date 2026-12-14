@@ -68,6 +68,9 @@ init =
         Dict.fromList
             [ ( contactKey, InlineEdit.init contactKey "Ada Lovelace" )
             , ( "inline-long", InlineEdit.init "inline-long" longReference )
+            , ( "inline-quantity", InlineEdit.init "inline-quantity" (String.fromFloat 1250.5) )
+            , ( "inline-due", InlineEdit.init "inline-due" "2026-12-24" )
+            , ( "inline-status", InlineEdit.init "inline-status" "packed" )
             ]
     , inlineFails = False
     }
@@ -551,6 +554,100 @@ inlineEdits playground lang model =
                             , Config.keep playground "Switch" "settings" (Switch.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
+                    )
+                ]
+            )
+        , Doc.configuredExample playground
+            [ "InlineEdit" ]
+            { title = "Number, date and choice"
+            , description = Just "The same click-to-edit cycle for a quantity (required, at least 1, typed and shown in the language of the page), a due date (shown long, typed as 24.12.2026 in Norwegian or 2026-12-24 in English; with Settings.withNow also +3 for in three days) and a status picked from a list (shown by its label). The values are kept in a fixed form: String.toFloat and Date.fromIso read them back, and \"\" is no value. Opening a value and pressing Enter saves nothing."
+            , code = Just """InlineEdit.view QuantityMsg
+    [ InlineEdit.ariaLabel "Quantity", InlineEdit.number, InlineEdit.required, InlineEdit.min 1, InlineEdit.settings settings ]
+    model.quantity -- InlineEdit.init "order-quantity" (String.fromFloat 1250.5)
+
+InlineEdit.view DueDateMsg
+    [ InlineEdit.ariaLabel "Due date", InlineEdit.date, InlineEdit.settings settings ]
+    model.dueDate -- InlineEdit.init "order-due" (Date.toIso due)
+
+InlineEdit.view StatusMsg
+    [ InlineEdit.ariaLabel "Status"
+    , InlineEdit.choice
+        [ { value = "packed", label = "Packed" }
+        , { value = "shipped", label = "Shipped" }
+        , { value = "delivered", label = "Delivered" }
+        ]
+    ]
+    model.status
+
+-- saving (when InlineEdit.isSaving turns True):
+case InlineEdit.pending dueDate of
+    Just "" ->
+        clearDueDate -- an emptied date that is not required
+
+    Just iso ->
+        Date.fromIso iso |> Maybe.map saveDueDate |> Maybe.withDefault Cmd.none
+
+    Nothing ->
+        Cmd.none"""
+            }
+            (stack playground
+                [ Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 4), Config.keep playground "Layout" "alignCenter" Layout.alignCenter, Config.keep playground "Layout" "wrap" Layout.wrap ]))
+                    [ Text.strong (Locale.pick lang { en = "Quantity:", nb = "Antall:" })
+                    , InlineEdit.view (InlineMsg "inline-quantity")
+                        (Options.klarInlineEdit playground
+                            (List.concat
+                                [ Config.keep playground "InlineEdit" "ariaLabel" (InlineEdit.ariaLabel (Locale.pick lang { en = "Quantity", nb = "Antall" }))
+                                , Config.keep playground "InlineEdit" "number" InlineEdit.number
+                                , Config.keep playground "InlineEdit" "required" InlineEdit.required
+                                , Config.keep playground "InlineEdit" "min" (InlineEdit.min 1)
+                                , Config.keep playground "InlineEdit" "settings" (InlineEdit.settings (Settings.default |> Settings.withLocale lang))
+                                ]
+                            )
+                        )
+                        (inlineOf "inline-quantity" model)
+                    ]
+                , Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 4), Config.keep playground "Layout" "alignCenter" Layout.alignCenter, Config.keep playground "Layout" "wrap" Layout.wrap ]))
+                    [ Text.strong (Locale.pick lang { en = "Due date:", nb = "Forfallsdato:" })
+                    , InlineEdit.view (InlineMsg "inline-due")
+                        (Options.klarInlineEdit playground
+                            (List.concat
+                                [ Config.keep playground "InlineEdit" "ariaLabel" (InlineEdit.ariaLabel (Locale.pick lang { en = "Due date", nb = "Forfallsdato" }))
+                                , Config.keep playground "InlineEdit" "date" InlineEdit.date
+                                , Config.keep playground "InlineEdit" "emptyText" (InlineEdit.emptyText (Locale.pick lang { en = "No due date", nb = "Ingen forfallsdato" }))
+                                , Config.keep playground "InlineEdit" "settings" (InlineEdit.settings (Settings.default |> Settings.withLocale lang))
+                                ]
+                            )
+                        )
+                        (inlineOf "inline-due" model)
+                    ]
+                , Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 4), Config.keep playground "Layout" "alignCenter" Layout.alignCenter, Config.keep playground "Layout" "wrap" Layout.wrap ]))
+                    [ Text.strong "Status:"
+                    , InlineEdit.view (InlineMsg "inline-status")
+                        (Options.klarInlineEdit playground
+                            (List.concat
+                                [ Config.keep playground "InlineEdit" "ariaLabel" (InlineEdit.ariaLabel "Status")
+                                , Config.keep playground
+                                    "InlineEdit"
+                                    "choice"
+                                    (InlineEdit.choice
+                                        [ { value = "packed", label = Locale.pick lang { en = "Packed", nb = "Pakket" } }
+                                        , { value = "shipped", label = Locale.pick lang { en = "Shipped", nb = "Sendt" } }
+                                        , { value = "delivered", label = Locale.pick lang { en = "Delivered", nb = "Levert" } }
+                                        ]
+                                    )
+                                , Config.keep playground "InlineEdit" "settings" (InlineEdit.settings (Settings.default |> Settings.withLocale lang))
+                                ]
+                            )
+                        )
+                        (inlineOf "inline-status" model)
+                    ]
+                , readout
+                    ("value: "
+                        ++ String.join ", "
+                            [ InlineEdit.value (inlineOf "inline-quantity" model)
+                            , InlineEdit.value (inlineOf "inline-due" model)
+                            , InlineEdit.value (inlineOf "inline-status" model)
+                            ]
                     )
                 ]
             )

@@ -1395,6 +1395,21 @@ css =
   line-height: 1.5;
 }
 
+/* A choice: the native select fills the box, keeps the platform's arrow and
+   inherits the font of the input. */
+.klar-inline-edit__select {
+  min-width: 0;
+  background: transparent;
+  border: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* Chrome and Edge on Windows paint the open list with the select's colours: give
+   the options the surface of the theme, so a dark theme has no light-on-white list. */
+.klar-inline-edit__select option { color: var(--klar-text); background: var(--klar-surface); }
+
 .klar-inline-edit__action {
   display: flex;
   align-items: center;

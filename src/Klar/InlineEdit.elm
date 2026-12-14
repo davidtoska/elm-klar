@@ -3,20 +3,22 @@ module Klar.InlineEdit exposing
     , State, Msg, init, update
     , value, isEditing, isSaving, isFailed, pending
     , saved, failed, setValue, edit
+    , number, date, choice
     , ariaLabel, placeholder, emptyText
-    , validate, maxLength
+    , required, validate, maxLength, min, max
     , multiline, disabled
     , settings
     )
 
-{-| Click-to-edit text. In reading mode it looks like text (with a pencil on
-hover); a click turns it into an input.
+{-| Click-to-edit text, number, date or choice. In reading mode it looks like
+text (with a pencil on hover); a click turns it into an input (a `<select>` for a
+`choice`).
 
 Touch and pen: a device without hover shows the pencil all the time, and a tap
 on the text opens the editor; the keyboard reaches the pencil with focus.
 
-Use when: a single text that is edited in place and saved at once, such as a customer name on a detail page.
-Do not use when: the text is one field of a form that is saved with a button; use `Klar.TextInput`.
+Use when: a single value (a text, a quantity, a due date, a status) that is edited in place and saved at once, such as a customer name on a detail page.
+Do not use when: the value is one field of a form that is saved with a button; use `Klar.TextInput`, `Klar.NumberInput`, `Klar.DatePicker` or `Klar.Select`.
 Quick path: `init`, `update`, `view`, `pending`, `saved`, `failed`
 
     import Klar.InlineEdit as InlineEdit
@@ -110,6 +112,82 @@ message of `validate` is shown under the input.
 
 The built-in texts (the buttons, "Click to add", "Saving ...") follow `settings`.
 
+**Numbers, dates and choices.** The kind of value is an attribute of the view
+(`number`, `date`, `choice`); the state is the same for every kind and holds the
+value as text in one fixed form, so `init`, `value`, `pending` and `setValue`
+are the only way in and out:
+
+  - text: the text itself.
+  - `number`: `"1234.5"`, written with `String.fromFloat` and read with
+    `String.toFloat`; shown as `1,234.5` (en) or `1 234,5` (nb).
+  - `date`: `"2026-12-24"`, written with `Date.toIso` and read with
+    `Date.fromIso` ([Klar.Date](Klar-Date)); shown as `24 December 2026` (en) or
+    `24. desember 2026` (nb), and edited as `2026-12-24` (en) or `24.12.2026` (nb).
+  - `choice`: the `value` of the chosen option; shown as its `label`.
+
+The empty text `""` is "no value" for every kind, and an empty field is saved as
+`""` unless it is `required`. The user types a number and a date in the language
+of `settings` (`1 234,5`, `24.12.2026`; also `+3` for in three days when the
+settings know the time, `Settings.withNow`); a text that is not one keeps the
+editor open with "Must be a number" or "Invalid date", and so does a number
+outside `min` and `max`. A value the user did not touch is confirmed as it is
+stored, never as it was shown: opening the editor and pressing Enter saves
+nothing.
+
+    -- model
+    { quantity = InlineEdit.init "order-quantity" (String.fromFloat 12)
+    , dueDate = InlineEdit.init "order-due" (Date.toIso due)
+    , status = InlineEdit.init "order-status" "open"
+    }
+
+    -- update: the quantity is required, so its pending value is always a number
+    case ( startsSaving, InlineEdit.pending quantity |> Maybe.andThen String.toFloat ) of
+        ( True, Just amount ) ->
+            saveQuantity amount
+
+        _ ->
+            Cmd.none
+
+    -- update: the due date can be cleared, so "" has a branch of its own
+    case ( startsSaving, InlineEdit.pending dueDate ) of
+        ( True, Just "" ) ->
+            clearDueDate
+
+        ( True, Just iso ) ->
+            case Date.fromIso iso of
+                Just day ->
+                    saveDueDate day
+
+                Nothing ->
+                    -- not for a date the user confirmed: it is always ISO
+                    Cmd.none
+
+        _ ->
+            Cmd.none
+
+    -- view
+    InlineEdit.view QuantityMsg
+        [ InlineEdit.ariaLabel "Quantity"
+        , InlineEdit.number
+        , InlineEdit.required
+        , InlineEdit.min 1
+        , InlineEdit.settings settings
+        ]
+        model.quantity
+
+    InlineEdit.view DueDateMsg
+        [ InlineEdit.ariaLabel "Due date", InlineEdit.date, InlineEdit.settings settings ]
+        model.dueDate
+
+    InlineEdit.view StatusMsg
+        [ InlineEdit.ariaLabel "Status"
+        , InlineEdit.choice
+            [ { value = "open", label = "Open" }
+            , { value = "shipped", label = "Shipped" }
+            ]
+        ]
+        model.status
+
 
 # View
 
@@ -131,6 +209,11 @@ The built-in texts (the buttons, "Click to add", "Saving ...") follow `settings`
 @docs saved, failed, setValue, edit
 
 
+# Kinds of value
+
+@docs number, date, choice
+
+
 # Name and texts
 
 @docs ariaLabel, placeholder, emptyText
@@ -138,7 +221,7 @@ The built-in texts (the buttons, "Click to add", "Saving ...") follow `settings`
 
 # Rules
 
-@docs validate, maxLength
+@docs required, validate, maxLength, min, max
 
 
 # Behavior
@@ -157,10 +240,14 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode
 import Klar.Button as Button
+import Klar.Calendar.Parse as Parse
+import Klar.Date as Date exposing (Date)
+import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Composition as Composition
 import Klar.Internal.Event as Event
+import Klar.Internal.Number as Number
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Problem)
 import Klar.Settings as Settings exposing (Settings)
@@ -182,6 +269,10 @@ type alias Fields =
     { id : String
     , value : String
     , draft : String
+
+    -- the draft is what the user typed; until then it is the stored form of the
+    -- value, and the editor shows it written for the kind and the language
+    , typed : Bool
     , mode : Mode
     , error : Maybe String
     , pending : Maybe String
@@ -202,11 +293,14 @@ type Mode
     | Failed
 
 
-{-| Starts in reading mode with the given text. The first `String` is the DOM id
+{-| Starts in reading mode with the given value. The first `String` is the DOM id
 of the input shown while editing; it must be unique on the page. The second is
-the text to show.
+the value: the text, or for a `number`, `date` or `choice` its stored form
+(`String.fromFloat`, `Date.toIso`, the option's `value`; `""` for none).
 
     InlineEdit.init "customer-name" "Ada Lovelace"
+
+    InlineEdit.init "order-quantity" (String.fromFloat 12)
 
 -}
 init : String -> String -> State
@@ -215,6 +309,7 @@ init id initial =
         { id = id
         , value = initial
         , draft = initial
+        , typed = False
         , mode = Reading
         , error = Nothing
         , pending = Nothing
@@ -226,14 +321,18 @@ init id initial =
 
 {-| The saved text: the one the field started with, or the last one confirmed
 with `saved` or put there with `setValue`. While the user is editing, or a save
-is on its way, it is still the old text; see `pending`.
+is on its way, it is still the old text; see `pending`. For a `number`, `date`
+or `choice` it is the stored form (`"1234.5"`, `"2026-12-24"`, `"shipped"`); `""`
+is no value, and anything else is what `String.toFloat` or `Date.fromIso` read.
 -}
 value : State -> String
 value (State state) =
     state.value
 
 
-{-| Replaces the saved text, for example after the record was loaded again. In
+{-| Replaces the saved text (for a `number`, `date` or `choice`: its stored form,
+such as `String.fromFloat 40` or `Date.toIso due`), for example after the record
+was loaded again. In
 reading mode the new text is shown at once. While the user is editing, the text
 they typed stays in the editor and only the saved text changes: "Cancel" and
 Escape go back to the new one. (When they have not changed anything yet, the
@@ -245,11 +344,11 @@ setValue : String -> State -> State
 setValue text (State state) =
     case state.mode of
         Reading ->
-            State { state | value = text, draft = text, error = Nothing }
+            State { state | value = text, draft = text, typed = False, error = Nothing }
 
         Editing ->
-            if state.draft == state.value then
-                State { state | value = text, draft = text }
+            if not state.typed || state.draft == state.value then
+                State { state | value = text, draft = text, typed = False }
 
             else
                 State { state | value = text }
@@ -307,13 +406,18 @@ isFailed (State state) =
 
 {-| The text waiting to be saved: the confirmed text while `isSaving`, and after
 a failure until the user cancels or opens the editor again. Otherwise `Nothing`.
+For a `number`, `date` or `choice` it is the stored form: `Just "1234.5"`,
+`Just "2026-12-24"`, `Just "shipped"`, or `Just ""` when the user emptied a field
+that is not `required`, so give `""` a branch of its own (clear the value on the
+backend, or call `failed`): a save that never answers stays "Saving ..." for good.
 -}
 pending : State -> Maybe String
 pending (State state) =
     state.pending
 
 
-{-| The save went well: the pending text is now the value, and the field is back
+{-| The save went well: the pending text (the stored form, for a `number`, `date`
+or `choice`) is now the value, and the field is back
 in reading mode. Call it when the backend answers. It does nothing when no save
 is on its way, so a late answer cannot close an editor the user opened since.
 -}
@@ -328,6 +432,7 @@ saved (State state) =
             { state
                 | value = text
                 , draft = text
+                , typed = False
                 , mode = Reading
                 , error = Nothing
                 , pending = Nothing
@@ -372,12 +477,15 @@ failed problem (State state) =
 -- UPDATE
 
 
-{-| What the user confirmed: the text as it is in the input, and the message of
-`validate` for it, worked out in the view where the rule is known. No function
-travels in a message.
+{-| What the user confirmed: the text as it is in the input, the value it stands
+for in its stored form (the trimmed text, a number written with `String.fromFloat`,
+an ISO date, an option's value), and the message of `validate` or of the kind for
+it, worked out in the view where the rules and the language are known. No
+function travels in a message.
 -}
 type alias Confirmation =
     { text : String
+    , value : String
     , problem : Maybe String
     }
 
@@ -408,7 +516,7 @@ update msg (State state) =
         StartEdit ->
             case state.mode of
                 Reading ->
-                    ( State { state | mode = Editing, draft = state.value, error = Nothing, justSaved = False }
+                    ( State { state | mode = Editing, draft = state.value, typed = False, error = Nothing, justSaved = False }
                     , Internal.focus state.id Noop
                     )
 
@@ -418,6 +526,7 @@ update msg (State state) =
                         { state
                             | mode = Editing
                             , draft = Maybe.withDefault state.value state.pending
+                            , typed = False
                             , pending = Nothing
                             , refused = state.pending
                             , error = Nothing
@@ -431,7 +540,7 @@ update msg (State state) =
 
         Typed text ->
             if state.mode == Editing then
-                ( State { state | draft = text, error = Nothing, problem = Nothing, refused = Nothing }, Cmd.none )
+                ( State { state | draft = text, typed = True, error = Nothing, problem = Nothing, refused = Nothing }, Cmd.none )
 
             else
                 ( State state, Cmd.none )
@@ -448,6 +557,7 @@ update msg (State state) =
                     { state
                         | mode = Reading
                         , draft = state.value
+                        , typed = False
                         , error = Nothing
                         , pending = Nothing
                         , problem = Nothing
@@ -469,7 +579,7 @@ update msg (State state) =
 
                 ( Failed, Nothing ) ->
                     -- nothing to send again
-                    ( State { state | mode = Reading, draft = state.value, problem = Nothing }
+                    ( State { state | mode = Reading, draft = state.value, typed = False, problem = Nothing }
                     , Internal.focus (displayId state.id) Noop
                     )
 
@@ -478,7 +588,7 @@ update msg (State state) =
 
         Discard ->
             if state.mode == Failed then
-                ( State { state | mode = Reading, draft = state.value, pending = Nothing, problem = Nothing }
+                ( State { state | mode = Reading, draft = state.value, typed = False, pending = Nothing, problem = Nothing }
                 , Internal.focus (displayId state.id) Noop
                 )
 
@@ -500,7 +610,7 @@ confirm : Bool -> Confirmation -> Fields -> ( State, Cmd Msg )
 confirm refocus confirmed state =
     let
         candidate =
-            String.trim confirmed.text
+            confirmed.value
 
         focusBack =
             if refocus then
@@ -526,6 +636,7 @@ confirm refocus confirmed state =
                 { state
                     | mode = Saving
                     , draft = candidate
+                    , typed = False
                     , pending = Just candidate
                     , error = Nothing
                     , problem = Nothing
@@ -538,7 +649,7 @@ confirm refocus confirmed state =
     else
         case ( confirmed.problem, unchangedFailure ) of
             ( Just problem, _ ) ->
-                ( State { state | draft = confirmed.text, error = Just problem }, Cmd.none )
+                ( State { state | draft = confirmed.text, typed = True, error = Just problem }, Cmd.none )
 
             ( Nothing, Just problem ) ->
                 if refocus && Remote.isRetryable problem then
@@ -555,6 +666,7 @@ confirm refocus confirmed state =
                         { state
                             | mode = Reading
                             , draft = state.value
+                            , typed = False
                             , error = Nothing
                             , pending = Nothing
                             , problem = Nothing
@@ -592,7 +704,21 @@ type alias Config =
     , multiline : Bool
     , disabled : Bool
     , locale : Locale
+    , today : Maybe Date
+    , kind : Kind
+    , min : Maybe Float
+    , max : Maybe Float
+    , required : Bool
     }
+
+
+{-| What the value is: the stored form and the editor follow from it.
+-}
+type Kind
+    = Text
+    | Number
+    | Day
+    | Choice (List { value : String, label : String })
 
 
 configure : List (Attribute msg) -> Config
@@ -606,8 +732,103 @@ configure attributes =
         , multiline = False
         , disabled = False
         , locale = Locale.default
+        , today = Nothing
+        , kind = Text
+        , min = Nothing
+        , max = Nothing
+        , required = False
         }
         attributes
+
+
+{-| The value is a number, such as a quantity or a price. The user types it in
+the language of `settings` (`1,234.5` or `1234.5` in English, `1 234,5` in
+Norwegian; the rules of [Klar.NumberInput](Klar-NumberInput)), and it is shown
+the same way, with at most 10 decimals (the stored value keeps all of them, and
+is not changed when the user confirms it untouched). The phone keyboard is the
+numeric one only when `min` is zero or more, since it has no minus key. The state holds it as `String.fromFloat` writes it, so read it with
+`String.toFloat`; an empty field is `""`. A text that is not a number keeps the
+editor open with "Must be a number". Default: a text.
+
+    InlineEdit.view QuantityMsg
+        [ InlineEdit.ariaLabel "Quantity", InlineEdit.number, InlineEdit.min 1 ]
+        model.quantity
+
+-}
+number : Attribute msg
+number =
+    Attribute (\config -> { config | kind = Number })
+
+
+{-| The value is a calendar date ([Klar.Date](Klar-Date)), such as a due date.
+It is shown long (`24 December 2026`, `24. desember 2026`) and edited as text
+(`2026-12-24` in English, `24.12.2026` in Norwegian); the editor reads what the
+date fields of Klar read (`24/12/2026`, `241226`, `+3` for in three days when
+`settings` know today). The state holds it as `Date.toIso` writes it, so read it
+with `Date.fromIso`; an empty field is `""`. A text that is not a date keeps the
+editor open with "Invalid date". There is no calendar popup: for one, use
+[Klar.DatePicker](Klar-DatePicker) in a form. Default: a text.
+-}
+date : Attribute msg
+date =
+    Attribute (\config -> { config | kind = Day })
+
+
+{-| The value is one of these options, such as the status of an order. Each
+option has the `value` the state holds and the `label` people see: the label is
+shown in reading mode and the editor is a native `<select>` (the arrow keys and
+type-ahead of the platform pick an option, Enter saves, Escape cancels). A value
+that is none of the options (`""` before the first choice, or `"archived"` from an
+older list) is shown as it is, or as `emptyText` when it is empty, and the select
+starts on an extra first option with that value as its text (empty for `""`), so
+nothing is picked for the user. That option goes away once another is saved: to
+let people clear a choice, give an option of your own with the value `""`, as
+below. Default: a text.
+
+    InlineEdit.choice
+        [ { value = "", label = "No status" }
+        , { value = "open", label = "Open" }
+        , { value = "shipped", label = "Shipped" }
+        ]
+
+-}
+choice : List { value : String, label : String } -> Attribute msg
+choice options =
+    Attribute (\config -> { config | kind = Choice options })
+
+
+{-| An empty value is refused: confirming `""` keeps the editor open with
+"Required" ("Må fylles ut"), for every kind, and the input is `aria-required`.
+With it, `pending` of a `number` or a `date` is always one that `String.toFloat`
+or `Date.fromIso` reads. Default: an empty value is accepted and saved as `""`.
+
+    InlineEdit.view QuantityMsg
+        [ InlineEdit.ariaLabel "Quantity", InlineEdit.number, InlineEdit.required ]
+        model.quantity
+
+-}
+required : Attribute msg
+required =
+    Attribute (\config -> { config | required = True })
+
+
+{-| The smallest `number` accepted; a smaller one keeps the editor open with
+"Must be at least ...". Nothing is moved into range for the user. An empty field
+is not checked against it: add `required` for that. Default: none. Only for a
+`number`.
+-}
+min : Float -> Attribute msg
+min bound =
+    Attribute (\config -> { config | min = Just bound })
+
+
+{-| The largest `number` accepted; a larger one keeps the editor open with "Must
+be at most ...". An empty field is not checked against it. Default: none. Only
+for a `number`.
+-}
+max : Float -> Attribute msg
+max bound =
+    Attribute (\config -> { config | max = Just bound })
 
 
 {-| What the text is about, such as `"Customer name"`, for screen readers only:
@@ -641,14 +862,16 @@ emptyText text =
 
 
 {-| Limits the text to this many characters (the HTML `maxlength` of the input).
-There is no counter. Default: no limit.
+There is no counter. Default: no limit. Only for a text.
 -}
 maxLength : Int -> Attribute msg
 maxLength n =
     Attribute (\config -> { config | maxLength = Just n })
 
 
-{-| Checked when the user confirms, with the text trimmed. Return `Just message`
+{-| Checked when the user confirms, with the text trimmed (for a `number`,
+`date` or `choice`: the stored form, `""` when empty, after the value was read).
+Return `Just message`
 to keep the input open and show the message under it (it goes away when the user
 types again), or `Nothing` to go on and save. Default: every text is accepted.
 
@@ -666,7 +889,8 @@ validate check =
 {-| The text has several lines, such as a note or a description. The editor is a
 text area: Enter starts a new line, Ctrl+Enter (Cmd+Enter on a Mac) saves, Escape
 cancels and leaving the field saves, as in a single line. In reading mode the line
-breaks are kept. Default: a single line.
+breaks are kept. Default: a single line. Only for a text: a `number`, `date` or
+`choice` ignores it.
 
     InlineEdit.view NoteMsg
         [ InlineEdit.ariaLabel "Delivery note", InlineEdit.multiline ]
@@ -698,11 +922,13 @@ disabled flag =
 {-| The settings of the application (`Klar.Settings`), which give the language of the built-in text: "Click to add", the accessible name "Edit
 ...", the "Save" and "Cancel" buttons, "Saving ...", "Saved", "Could not save."
 and "Try again". Default `Locale.default`, which is English. Texts you pass in
-yourself are shown as they are.
+yourself are shown as they are. The language also says how a `number` and a
+`date` are written and read, and today (when the settings know the time) lets a
+`date` be typed as `+3` or `-7`.
 -}
 settings : Settings -> Attribute msg
 settings given =
-    Attribute (\config -> { config | locale = Settings.locale given })
+    Attribute (\config -> { config | locale = Settings.locale given, today = Settings.today given })
 
 
 
@@ -771,8 +997,11 @@ view toMsg attributes (State state) =
 
 
 {-| "Saving ..." while a save is on its way and "Saved" after it, for screen
-readers, and the failure when the save did not work: one region that is drawn in
-every mode, so the failure that is shown below it is not a region of its own.
+readers, the failure when the save did not work, and while editing the message
+under the input (`required`, "Must be a number", `validate`): one region that is
+drawn in every mode, so the messages shown elsewhere are not regions of their own.
+The same message twice in a row (a second Enter) is not announced again, because
+the region's text does not change; the input keeps it in `aria-describedby`.
 -}
 viewAnnouncement : Config -> Fields -> Html msg
 viewAnnouncement config state =
@@ -795,8 +1024,10 @@ viewAnnouncement config state =
                 Failed ->
                     failureMessage config state
 
-                _ ->
-                    ""
+                Editing ->
+                    -- the message of `validate` or of the kind ("Must be a
+                    -- number"), announced as it appears under the input
+                    Maybe.withDefault "" state.error
             )
         ]
 
@@ -813,8 +1044,11 @@ After a failed save a click opens the editor again. While disabled it is the
 same button, inactive and out of the Tab order, so it keeps the focus it has.
 -}
 viewDisplay : (Msg -> msg) -> Config -> Fields -> String -> Html msg
-viewDisplay toMsg config state text =
+viewDisplay toMsg config state stored =
     let
+        text =
+            displayText config stored
+
         active =
             not config.disabled && (state.mode == Reading || state.mode == Failed)
 
@@ -885,17 +1119,175 @@ staticText config text =
             [ Html.text text ]
 
 
+{-| A stored value as people read it: a number and a date in the language, an
+option by its label. A value that cannot be read for its kind is shown as it is.
+-}
+displayText : Config -> String -> String
+displayText config stored =
+    case config.kind of
+        Text ->
+            stored
+
+        Number ->
+            String.toFloat stored
+                |> Maybe.map (formatNumber config.locale)
+                |> Maybe.withDefault stored
+
+        Day ->
+            Date.fromIso stored
+                |> Maybe.map (Format.dateLong config.locale)
+                |> Maybe.withDefault stored
+
+        Choice options ->
+            options
+                |> List.filter (\option -> option.value == stored)
+                |> List.head
+                |> Maybe.map .label
+                |> Maybe.withDefault stored
+
+
+{-| A stored value as the editor starts with it: a number and a date written so
+that they are read back the same in the language.
+-}
+editText : Config -> String -> String
+editText config stored =
+    case config.kind of
+        Number ->
+            String.toFloat stored
+                |> Maybe.map (formatNumber config.locale)
+                |> Maybe.withDefault stored
+
+        Day ->
+            Date.fromIso stored
+                |> Maybe.map (Format.date config.locale)
+                |> Maybe.withDefault stored
+
+        _ ->
+            stored
+
+
+formatNumber : Locale -> Float -> String
+formatNumber lang n =
+    Format.decimalUpTo lang 10 n
+
+
+{-| The text in the editor: what the user typed, or the value written for them.
+-}
+draftText : Config -> Fields -> String
+draftText config state =
+    if state.typed then
+        state.draft
+
+    else
+        editText config state.draft
+
+
 emptyLabel : Config -> String
 emptyLabel config =
     config.emptyText
         |> Maybe.withDefault (Locale.pick config.locale { nb = "Klikk for å legge til", en = "Click to add" })
 
 
-{-| What the user confirms, with the message of `validate` for it.
+{-| What the user confirms, with the message of `required`, of the kind or of
+`validate` for it. A text the user has not touched (the editor still shows the
+stored value as it was written for them) confirms the stored value itself, never
+the value read back from what was shown: `0.30000000000000004` shown as `0.3`,
+`"12.50"` shown as `12.5`, or a stored text that does not read as its kind, would
+otherwise be saved changed although the user changed nothing.
 -}
-confirmation : Config -> String -> Confirmation
-confirmation config text =
-    { text = text, problem = config.validate (String.trim text) }
+confirmation : Config -> Fields -> String -> Confirmation
+confirmation config state text =
+    let
+        trimmed =
+            String.trim text
+
+        checked stored =
+            if config.required && String.trim stored == "" then
+                { text = text, value = stored, problem = Just (Locale.pick config.locale { nb = "Må fylles ut", en = "Required" }) }
+
+            else
+                { text = text, value = stored, problem = config.validate stored }
+
+        refused message =
+            { text = text, value = trimmed, problem = Just message }
+    in
+    if not state.typed && text == editText config state.draft then
+        checked state.draft
+
+    else
+        case config.kind of
+            Text ->
+                checked trimmed
+
+            Choice _ ->
+                checked text
+
+            Number ->
+                if trimmed == "" then
+                    checked ""
+
+                else
+                    case Number.read config.locale trimmed of
+                        Err failure ->
+                            refused
+                                (Number.failureText config.locale failure
+                                    |> Maybe.withDefault (Locale.pick config.locale { nb = "Må være et tall", en = "Must be a number" })
+                                )
+
+                        Ok n ->
+                            case rangeProblem config n of
+                                Just message ->
+                                    refused message
+
+                                Nothing ->
+                                    checked (String.fromFloat n)
+
+            Day ->
+                case
+                    Parse.date
+                        { locale = config.locale
+                        , today = config.today
+                        , min = Nothing
+                        , max = Nothing
+                        , isDisabled = \_ -> False
+                        }
+                        text
+                of
+                    Err problem ->
+                        refused (Parse.message config.locale problem)
+
+                    Ok Nothing ->
+                        checked ""
+
+                    Ok (Just day) ->
+                        checked (Date.toIso day)
+
+
+{-| A number outside `min` and `max`, in the words of `Klar.NumberInput`.
+-}
+rangeProblem : Config -> Float -> Maybe String
+rangeProblem config n =
+    let
+        show bound =
+            formatNumber config.locale bound
+    in
+    case ( config.min, config.max ) of
+        ( Just low, _ ) ->
+            if n < low then
+                Just (Locale.pick config.locale { nb = "Må være minst " ++ show low, en = "Must be at least " ++ show low })
+
+            else
+                rangeProblem { config | min = Nothing } n
+
+        ( Nothing, Just high ) ->
+            if n > high then
+                Just (Locale.pick config.locale { nb = "Må være høyst " ++ show high, en = "Must be at most " ++ show high })
+
+            else
+                Nothing
+
+        ( Nothing, Nothing ) ->
+            Nothing
 
 
 viewEditor : (Msg -> msg) -> Config -> Fields -> List (Html msg)
@@ -927,6 +1319,20 @@ viewEditor toMsg config state =
         -- text typed so far stays, and editing goes on when it is enabled again.
         active =
             not config.disabled
+
+        editorText =
+            draftText config state
+
+        isText =
+            config.kind == Text
+
+        isChoice =
+            case config.kind of
+                Choice _ ->
+                    True
+
+                _ ->
+                    False
     in
     [ Html.div
         [ Internal.cls
@@ -943,41 +1349,84 @@ viewEditor toMsg config state =
 
               else
                 ""
-            , if config.multiline then
+            , if isText && config.multiline then
                 "klar-inline-edit__box--multiline"
 
               else
                 ""
             ]
         ]
-        [ (if config.multiline then
-            Html.textarea
+        [ (case config.kind of
+            Choice options ->
+                \attributes _ -> Html.select attributes (viewOptions options editorText)
 
-           else
-            Html.input
+            Text ->
+                if config.multiline then
+                    Html.textarea
+
+                else
+                    Html.input
+
+            _ ->
+                Html.input
           )
             [ Internal.cls
                 [ "klar-input__control"
-                , if config.multiline then
-                    "klar-inline-edit__textarea"
+                , case config.kind of
+                    Choice _ ->
+                        "klar-inline-edit__select"
 
-                  else
-                    ""
+                    Text ->
+                        if config.multiline then
+                            "klar-inline-edit__textarea"
+
+                        else
+                            ""
+
+                    _ ->
+                        ""
                 ]
-            , if config.multiline then
+            , if isText && config.multiline then
                 Attr.rows 3
 
               else
-                Attr.type_ "text"
+                Internal.attrIf (not isChoice) (Attr.type_ "text")
+            , -- The numeric keypad of an iPhone has no minus key: only a number
+              -- that cannot be negative gets it.
+              Internal.attrIf (config.kind == Number && Maybe.withDefault False (Maybe.map (\low -> low >= 0) config.min))
+                (Attr.attribute "inputmode" "decimal")
+            , Internal.attrIf config.required (Attr.attribute "aria-required" "true")
             , Attr.id state.id
-            , Attr.value state.draft
-            , Attr.placeholder config.placeholder
-            , Internal.attrMaybe Attr.maxlength config.maxLength
+            , Attr.value editorText
+            , if config.kind == Day && config.placeholder == "" then
+                Attr.placeholder (Locale.pick config.locale { nb = "dd.mm.åååå", en = "yyyy-mm-dd" })
+
+              else
+                Internal.attrIf (not isChoice) (Attr.placeholder config.placeholder)
+            , Internal.attrIf isText (Internal.attrMaybe Attr.maxlength config.maxLength)
             , Internal.attrMaybe (Attr.attribute "aria-label") config.ariaLabel
             , Internal.attrIf (message /= Nothing) (Attr.attribute "aria-invalid" "true")
             , Internal.attrIf (message /= Nothing) (Attr.attribute "aria-describedby" errorId)
             , Internal.attrIf config.disabled (Attr.attribute "aria-disabled" "true")
-            , Attr.readonly config.disabled
+            , Internal.attrIf (not isChoice) (Attr.readonly config.disabled)
+
+            -- `readonly` means nothing to a select (and `disabled` would drop its
+            -- focus), so an inert select refuses the mouse and every key but Tab:
+            -- what it shows stays what the state holds.
+            , Internal.attrIf (isChoice && config.disabled) (Internal.onMouseDownPrevent (toMsg Noop))
+            , Internal.attrIf (isChoice && config.disabled)
+                (Event.preventDefaultOn "keydown"
+                    (Decode.field "key" Decode.string
+                        |> Decode.andThen
+                            (\pressed ->
+                                if pressed == "Tab" then
+                                    Decode.fail "Tab moves on"
+
+                                else
+                                    Decode.succeed ( toMsg Noop, True )
+                            )
+                    )
+                )
             , Attr.attribute "autocomplete" "off"
             , Internal.attrIf active (Events.onInput (\text -> toMsg (Typed text)))
             , Internal.attrIf active (Event.on "blur" (blurDecoder toMsg config state))
@@ -992,7 +1441,7 @@ viewEditor toMsg config state =
             , Attr.title saveLabel
             , Attr.disabled config.disabled
             , Internal.onMouseDownPrevent (toMsg Noop)
-            , Internal.attrIf active (Events.onClick (toMsg (Confirm (confirmation config state.draft))))
+            , Internal.attrIf active (Events.onClick (toMsg (Confirm (confirmation config state editorText))))
             ]
             [ Icon.view Icon.check ]
         , Html.button
@@ -1091,7 +1540,7 @@ composition is left to the input method.
 keyDecoder : (Msg -> msg) -> Config -> Fields -> Decode.Decoder ( msg, Bool )
 keyDecoder toMsg config state =
     Composition.unlessComposing
-        (Decode.map2 Tuple.pair Internal.keyEvent (textDecoder state)
+        (Decode.map2 Tuple.pair Internal.keyEvent (textDecoder config state)
             |> Decode.andThen
                 (\( event, text ) ->
                     let
@@ -1100,12 +1549,12 @@ keyDecoder toMsg config state =
                     in
                     case event.key of
                         "Enter" ->
-                            if event.alt || command /= config.multiline then
+                            if event.alt || command /= (config.multiline && config.kind == Text) then
                                 -- a new line in a text area, or a key of the browser
                                 Decode.fail "not for the field"
 
                             else
-                                Decode.succeed ( toMsg (Confirm (confirmation config text)), True )
+                                Decode.succeed ( toMsg (Confirm (confirmation config state text)), True )
 
                         "Escape" ->
                             if event.alt || command then
@@ -1128,7 +1577,7 @@ its page, and nothing happens: the user comes back to the open editor.
 blurDecoder : (Msg -> msg) -> Config -> Fields -> Decode.Decoder msg
 blurDecoder toMsg config state =
     Decode.map2 Tuple.pair
-        (textDecoder state)
+        (textDecoder config state)
         (Decode.oneOf
             [ Decode.at [ "target", "ownerDocument", "activeElement", "id" ] Decode.string
             , Decode.succeed ""
@@ -1140,13 +1589,37 @@ blurDecoder toMsg config state =
                     Decode.fail "the window was left"
 
                 else
-                    Decode.succeed (toMsg (Leave (confirmation config text)))
+                    Decode.succeed (toMsg (Leave (confirmation config state text)))
             )
 
 
 {-| The text in the input, read from the input itself; the text of the last
 render when the event has none.
 -}
-textDecoder : Fields -> Decode.Decoder String
-textDecoder state =
-    Decode.oneOf [ Decode.at [ "target", "value" ] Decode.string, Decode.succeed state.draft ]
+textDecoder : Config -> Fields -> Decode.Decoder String
+textDecoder config state =
+    Decode.oneOf [ Decode.at [ "target", "value" ] Decode.string, Decode.succeed (draftText config state) ]
+
+
+{-| The options of a `choice` editor, with an empty first option when the text
+is none of them, so the select does not show (and save) a choice nobody made.
+-}
+viewOptions : List { value : String, label : String } -> String -> List (Html msg)
+viewOptions options current =
+    let
+        known =
+            List.any (\option -> option.value == current) options
+    in
+    (if known then
+        []
+
+     else
+        [ Html.option [ Attr.value current, Attr.selected True ] [ Html.text current ] ]
+    )
+        ++ List.map
+            (\option ->
+                Html.option
+                    [ Attr.value option.value, Attr.selected (option.value == current) ]
+                    [ Html.text option.label ]
+            )
+            options
