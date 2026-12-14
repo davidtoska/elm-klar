@@ -184,6 +184,13 @@ writeCount locale how { total, all, n } =
             else
                 Locale.pick locale { en = "Filled " ++ n ++ " of ", nb = "Fylte ut " ++ n ++ " av " } ++ cellCount locale total
 
+        Set ->
+            if all then
+                Locale.pick locale { en = "Changed ", nb = "Endret " } ++ cellCount locale total
+
+            else
+                Locale.pick locale { en = "Changed " ++ n ++ " of ", nb = "Endret " ++ n ++ " av " } ++ cellCount locale total
+
 
 {-| "Undone: Price of Hammer", "Redone: paste of 6 cells".
 -}
@@ -220,6 +227,9 @@ stepText config { undone, cell, scope } =
 
                 Cells Fill count ->
                     Locale.pick config.locale { en = "fill of ", nb = "utfylling av " } ++ cellCount config.locale count
+
+                Cells Set count ->
+                    Locale.pick config.locale { en = "change of ", nb = "endring av " } ++ cellCount config.locale count
     in
     (if undone then
         Locale.pick config.locale { en = "Undone: ", nb = "Angret: " }

@@ -1,4 +1,4 @@
-module Klar.DataGrid.Types exposing (Action(..), Box, Cell, ColumnData, Config, Edited, Editing, Env, Filling, Hop, Kind(..), Pointer, Range, RowSave(..), Said, Saying(..), Scope(..), Start(..), StateData, Step, Target, Write(..), Writes)
+module Klar.DataGrid.Types exposing (Action(..), Box, Cell, ColumnData, Config, Edited, Editing, Env, Filling, Hop, Kind(..), Pointer, Range, RowSave(..), Said, Saying(..), Scope(..), Start(..), StateData, Step, Target, Total(..), Write(..), Writes)
 
 {-| What the parts of the data grid share: what the state keeps, the settings, the messages and the view's environment.
 -}
@@ -79,13 +79,15 @@ type Scope
     | Cells Write Int
 
 
-{-| How a block of cells was written (`Fill`: Mod+D or Mod+R).
+{-| How a block of cells was written (`Fill`: Mod+D or Mod+R; `Set`: the application's
+`setCells`).
 -}
 type Write
     = Paste
     | Cut
     | Clear
     | Fill
+    | Set
 
 
 type alias Said =
@@ -191,6 +193,8 @@ type Action
     | TooMany Int
     | Refused String
     | Restored
+      -- the focus to a cell of the footer row of totals (its DOM id); the Tab stop stays
+    | ToFoot String
     | NoOp
 
 
@@ -231,14 +235,18 @@ type alias Target =
     , domId : String
 
     -- in a `virtual` grid: the row's index and the scroll offset that brings it into
-    -- view, worked out from the last scroll event (so the row is drawn at once)
-    , top : Maybe { index : Int, offset : Float }
+    -- view, worked out from the last scroll event (so the row is drawn at once), and the
+    -- rows that stay in view over the scrolled ones (the header, and a footer of totals)
+    , top : Maybe { index : Int, offset : Float, pinned : Int }
     }
 
 
 type alias Config id row msg =
     { rowKey : Int -> row -> String
     , toId : Maybe (row -> id)
+
+    -- the key of a row id (`rowId`'s `Ids`), for the functions given ids (`setCells`)
+    , idKey : Maybe (id -> String)
     , remote : Remote (List row)
     , onRetry : Maybe msg
     , columns : List (ColumnData row)
@@ -260,7 +268,22 @@ type alias ColumnData row =
     , required : Bool
     , range : Maybe ( Float, Float )
     , whole : Bool
+
+    -- the rows whose cell of this column is read-only (`readOnlyWhen`; `editable` is the
+    -- whole column's)
+    , lockedWhen : Maybe (row -> Bool)
+
+    -- the footer cell of the column (`sum`, `average`, `count`)
+    , total : Maybe Total
     }
+
+
+{-| What a column's footer cell shows over the rows' current values.
+-}
+type Total
+    = Sum
+    | Average
+    | Count
 
 
 type Kind row
@@ -268,7 +291,7 @@ type Kind row
     | NumberKind { get : row -> Maybe Float, set : Maybe Float -> row -> row }
     | MoneyKind { currency : Currency, get : row -> Maybe Money, set : Maybe Money -> row -> row }
     | DateKind { get : row -> Maybe Date, set : Maybe Date -> row -> row }
-    | ChoiceKind { labels : List String, label : row -> String, pick : String -> List (row -> row), clear : row -> row }
+    | ChoiceKind { labels : List String, label : row -> String, pick : String -> { exact : List (Maybe (row -> row)), starting : List (row -> row) }, clear : row -> row }
 
 
 {-| A typed cell that differs from its row: the column, the typed text and what it
@@ -304,7 +327,12 @@ type alias Env msg =
     , state : StateData
     , keys : Array String
     , columnIds : Array String
-    , editable : Array Bool
+
+    -- whether the cell at a row and a column index can be edited (`readOnly`, `readOnlyWhen`)
+    , editable : Int -> Int -> Bool
+
+    -- whether each column can be edited at all (not `readOnly`), by column index
+    , columnsEditable : Array Bool
     , lastRow : Int
     , lastCol : Int
     , stop : Maybe ( String, String )
@@ -326,6 +354,9 @@ type alias Env msg =
     -- (`box`, drawn with a dashed outline)
     , fill : Maybe { source : Range, box : Range }
     , geometry : Maybe Window.Geometry
+
+    -- a footer row of totals is drawn: ArrowDown from the last row and Mod+End reach it
+    , footed : Bool
     , pageRows : Int
     , changedText : String
     , locale : Locale

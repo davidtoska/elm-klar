@@ -1,4 +1,4 @@
-module Klar.DataGrid.DomIds exposing (cellDomId, gridDomId, inputDomId, proxyDomId, saveDomId)
+module Klar.DataGrid.DomIds exposing (cellDomId, footDomId, gridDomId, inputDomId, proxyDomId, saveDomId)
 
 {-| The DOM ids of the grid's parts.
 -}
@@ -22,6 +22,13 @@ cellDomId gridId row column =
     -- sanitizeId escapes every "_" of a key ("_" becomes "_5f_"), so a key that holds
     -- the separator cannot end early; the tests check keys that hold it
     gridId ++ "_-_c_-_" ++ Internal.sanitizeId row ++ "_-_" ++ Internal.sanitizeId column
+
+
+{-| The DOM id of a cell of the footer row of totals, by its column id.
+-}
+footDomId : String -> String -> String
+footDomId gridId column =
+    gridId ++ "_-_foot_-_" ++ Internal.sanitizeId column
 
 
 {-| The DOM id of the text box of a cell being edited.

@@ -1156,7 +1156,7 @@ suite =
                     Expect.all
                         [ \_ -> orderEdit Locale.en "o1" "status" " shipped " |> Result.map (orderStatuses Locale.en) |> Expect.equal (Ok [ Just Shipped ])
                         , \_ -> orderEdit Locale.nb "o1" "status" "Kanskje" |> Result.map (orderProblems Locale.nb) |> Expect.equal (Ok [ "Velg et av valgene" ])
-                        , \_ -> orderEdit Locale.en "o1" "status" "Archived" |> Result.map (orderProblems Locale.en) |> Expect.equal (Ok [ "Choose one of the options" ])
+                        , \_ -> orderEdit Locale.en "o1" "status" "Archived" |> Result.map (orderProblems Locale.en) |> Expect.equal (Ok [ "This option cannot be chosen" ])
                         , \_ -> orderEdit Locale.en "o1" "status" "" |> Result.map (orderStatuses Locale.en) |> Expect.equal (Ok [ Nothing ])
                         ]
                         ()

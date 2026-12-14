@@ -264,6 +264,96 @@ state with
   - Parsing `Form.Submission.Problem` paths in the grid: ties the grid to one server's
     path shape and to `Klar.Form`.
 
+## Values the application writes
+
+An application writes into cells for the user ("All present", a looked-up account, a
+suggestion taken) with
+`Grid.setCells : List (Attribute id row msg) -> List { id : id, column : ColumnId, text : String } -> State id -> State id`
+(AG Grid's `setDataValue`, MUI X's `updateRows`, but through the grid's own edit path).
+
+- **Text, as typed.** Each value is the text the cell would show (`"Present"`, a choice's
+  label, `"1 234,50"` read in the language of `settings`), stored as typed text: the
+  column reads and checks it, a refused value is kept with its problem (rule 7), a
+  changed cell is marked and in `changes`, a text equal to the row's own leaves nothing
+  typed. A typed value of the application's type would need a second path past the
+  columns' readers and rules; a paste is text too.
+- **One list, one undo step.** A single cell is a list of one; a whole column ("All
+  present") is a `List.map` over the rows. All the cells are one undo step (a new
+  `Write` scope, "Undone: change of 30 cells"), and the status line says "Changed 30
+  cells" ("Changed 28 of 30 cells" when some were read-only or being edited), as a
+  paste does, so a screen reader hears what the button did. Only cells whose typed text
+  changes are counted (a column that already holds the value says nothing and keeps no
+  step), and a cell named twice counts once with its last text. The field is `text`,
+  not `Problem`'s `typed`: it is the application's text, which the grid then keeps as if
+  typed. No `setColumn`: it would be a second way to
+  do what the list does.
+- **Ids, not rows.** The cells are named by row id (as `Problem` and `Change`), keyed
+  with the `Ids` of `rowId` (kept in the config as `idKey`). `rejected` takes rows
+  because it must see the value that was sent; here the current row is the one in the
+  rows.
+- **What it leaves alone**: read-only cells (`readOnly`, `readOnlyWhen`), the cell being
+  edited (never written behind the typist's back), rows not in the rows (and every row
+  while there are no rows), columns not in the grid; without `rowId` it does nothing.
+  A line break becomes a space, as in a paste.
+- **A problem the server found** in the cell is hidden as typing hides it: the cell no
+  longer holds the value that was sent; setting the refused value again (or an undo)
+  shows it again, the same rule as for the user's own edits.
+
+## Footer totals
+
+`Grid.footerSum`, `Grid.footerAverage` and `Grid.footerCount` (column modifiers; the
+last wins) give a column a cell in a footer row. The names, the texts ("Sum", "Avg",
+"Count"; nb "Sum", "Snitt", "Antall") and the average's decimals are those of
+`Klar.Table`'s footer (rule 8: one name per idea). The footer is a second `rowgroup` after the body
+with one `row` (`aria-rowindex` after the last row, counted in `aria-rowcount`), its
+cells `gridcell` with `aria-readonly`, each saying what it is before its value. The
+label gives way in a narrow column (flex, ellipsis), the value never does. The values are
+the rows as they stand now: a valid typed text with its value, a refused one with the
+row's own (what `changes` would save). Numbers are shown at the most decimals of the
+values added (0.1 + 0.2 is 0.3), an average at those decimals, one at least (as Table);
+money is added exactly in minor units (other currencies left out), an average rounded
+to the smallest unit; an average of nothing is a dash. `footerCount` counts cells with
+a value by the column's getter (no formatting). Every total runs over all rows on each
+view: one pass per total column, `places` worked out only for values with a fraction.
+In a `virtual` grid the footer row is sticky at the bottom of the box, the window of
+drawn rows is one row shorter, and a key's scroll (`moveFocus`) keeps the focused row
+above the footer (`Target.top.pinned`: header and footer), so the focus is never under it.
+
+**Keys (AG Grid's pinned bottom row, MUI X's aggregation row).** The footer is in the
+arrow path: ArrowDown from the last row and Mod+End focus a footer cell; there
+ArrowLeft, ArrowRight, Home and End move along the footer, ArrowUp goes back to the
+last row (same column), Mod+ArrowUp to the first row, PageUp a screenful up, Mod+Home to
+the first cell; ArrowDown and PageDown go nowhere. The footer is not part of the state:
+the grid's focused cell (its Tab stop) stays where it was, so Tab from a footer cell
+leaves the grid and Shift+Tab comes back to that cell. Footer cells are `tabindex=-1`
+with ids `<grid>_-_foot_-_<column>`. Not yet: copying a total with Mod+C.
+
+## Rows that are read-only
+
+`Grid.readOnlyWhen : (row -> Bool) -> Column row -> Column row` makes the column's cell
+read-only in the rows where the test holds (a posted journal line, a closed order):
+the cell gets the read-only column's cue (`--read-only`, `aria-readonly`, sunken
+background), keys that would edit it say "Amount is read-only", and a paste, a fill,
+Delete on a range and `setCells` skip it. The header has no lock, since other rows edit.
+A cell's typed text in a row that became read-only is ignored everywhere, through one
+helper (`Values.typedFor`): the cell shows the row's value, copy, fill and series read
+it, totals count it, `changes` leaves it out (the state keeps the text until a revert or
+`accept`). An edit open in a cell whose row becomes read-only loses its text box; the
+next move (`Moved`) ends it as a blur would. It is a
+column modifier, not a grid attribute, so a rule can lock one column (a signed grade)
+or, given to every editable column, the whole row. The view's `editable` is now a
+function of row and column index (it was an array of columns).
+
+## Choices by the start of their name
+
+A typed text that is not a whole label picks the one option whose label starts with it
+(case ignored): "30" picks "3000 Bank" (accounts by code), "pa" picks "Paused". Two
+options starting so is a problem ("Several options start with this"); a whole label
+still wins over prefixes. A whole label is looked up among all options, disabled ones
+included: a disabled option named in full is refused ("This option cannot be chosen")
+and never falls through to another option that starts the same. The cell keeps the typed text until it is saved and
+`accept`ed (rule 7); the suggestions of the text box show the full labels.
+
 ## Read-only columns
 
 The header of a read-only column has a lock on the line of its last word (no hidden
@@ -334,6 +424,9 @@ rule 8 (one way, `label`/`ariaLabel`, `onChange`).
   (Mod+D, Mod+R), Shift+Space, row saves (`saves`, `onRetrySave`), the read-only marker,
   drag to select, tap to edit, Tab and Enter inside a range, the fill handle, series
   fill and a double click on the fill handle, Mod+A / Shift+Space / Mod+Space keeping
-  the focus, Enter moving inside a range, and drag-to-select scrolling at the edges.
+  the focus, Enter moving inside a range, and drag-to-select scrolling at the edges,
+  server problems (`rejected`), values the application writes (`setCells`), footer
+  totals (`footerSum`, `footerAverage`, `footerCount`), per-row read-only (`readOnlyWhen`) and choices by
+  the start of their name.
 - Later: a date picker, pinned columns, auto-scroll for the fill handle, text series ("Item 1",
   "Item 2"; month names) and trend fill for values that do not step evenly.

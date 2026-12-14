@@ -30,13 +30,14 @@ moveFocus gridId t =
         Just top ->
             -- the offset again from the box as it is (its real height, a sideways
             -- scroll bar, the size of the font), so the row is in view under the header
+            -- and above a footer of totals (both sticky: `pinned` rows)
             Dom.getViewportOf (gridDomId gridId)
                 |> Task.andThen
                     (\viewport ->
                         Dom.setViewportOf (gridDomId gridId)
                             viewport.viewport.x
                             (Window.scrollToRow
-                                { rowHeight = rowPx, viewport = round viewport.viewport.height - rowPx, count = top.index + 1 }
+                                { rowHeight = rowPx, viewport = round viewport.viewport.height - rowPx * top.pinned, count = top.index + 1 }
                                 viewport.viewport.y
                                 top.index
                             )

@@ -15,16 +15,27 @@ import Klar.DataGrid.Keys exposing (blurDecoder, cellKeys, dragOver, editKeys, p
 import Klar.DataGrid.Selection exposing (rangeSize)
 import Klar.DataGrid.Texts exposing (cellCount)
 import Klar.DataGrid.Types exposing (Action(..), ColumnData, Env, Kind(..), RowSave(..), Start(..), Write(..))
-import Klar.DataGrid.Values exposing (isNumeric, serverProblem, shownOf, typedText, verdict)
+import Klar.DataGrid.Values exposing (cellEditable, isNumeric, serverProblem, shownOf, typedFor, verdict)
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale
 
 
+{-| Whether a row from `j` to `last` passes the test (stops at the first that does).
+-}
+anyRowFrom : Int -> Int -> (Int -> Bool) -> Bool
+anyRowFrom j last ok =
+    j <= last && (ok j || anyRowFrom (j + 1) last ok)
+
+
 viewCell : Env msg -> Int -> String -> row -> Maybe RowSave -> Int -> ColumnData row -> Html msg
-viewCell env ri key row shownRowSave ci c =
+viewCell env ri key row shownRowSave ci column =
     let
+        -- a cell of a row that `readOnlyWhen` locks is drawn as a cell of a read-only column
+        c =
+            { column | editable = cellEditable column row }
+
         s =
             env.state
 
@@ -34,8 +45,9 @@ viewCell env ri key row shownRowSave ci c =
         own =
             shownOf env.locale c row
 
+        -- none in a cell `readOnlyWhen` locks: it shows the row's own value
         typed =
-            typedText key c.id s.typed
+            typedFor column key row s.typed
 
         shown =
             Maybe.withDefault own typed
@@ -196,7 +208,9 @@ viewCell env ri key row shownRowSave ci c =
                 == Nothing
                 && (case env.range of
                         Just r ->
-                            ri == r.bottom && ci == r.end && List.any (\i -> Array.get i env.editable == Just True) (List.range r.start r.end)
+                            -- a column that is read-only as a whole is passed over before
+                            -- its rows are looked at
+                            ri == r.bottom && ci == r.end && List.any (\i -> Array.get i env.columnsEditable == Just True && anyRowFrom r.top r.bottom (\j -> env.editable j i)) (List.range r.start r.end)
 
                         Nothing ->
                             here && c.editable

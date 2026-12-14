@@ -67,13 +67,18 @@ targetCells env ri ci =
             [ ( ri, ci ) ]
 
 
-{-| The text a cell shows: what was typed in it, else the row's own text.
+{-| The text a cell shows: what was typed in it (while it can be edited in its row),
+else the row's own text.
 -}
 shownAt : Env msg -> Int -> Int -> String
 shownAt env r c =
-    Maybe.map2 (\key column -> typedText key column env.state.typed) (Array.get r env.keys) (Array.get c env.columnIds)
-        |> Maybe.andThen identity
-        |> Maybe.withDefault (env.ownAt r c)
+    if env.editable r c then
+        Maybe.map2 (\key column -> typedText key column env.state.typed) (Array.get r env.keys) (Array.get c env.columnIds)
+            |> Maybe.andThen identity
+            |> Maybe.withDefault (env.ownAt r c)
+
+    else
+        env.ownAt r c
 
 
 rangeSize : Range -> Int
@@ -136,7 +141,20 @@ target env r c =
 
             -- the focus goes to the clipboard box, which the view draws in the target cell
             , domId = proxyDomId env.state.id
-            , top = Maybe.map (\g -> { index = r, offset = Window.scrollToRow g env.state.scroll r }) env.geometry
+            , top =
+                Maybe.map
+                    (\g ->
+                        { index = r
+                        , offset = Window.scrollToRow g env.state.scroll r
+                        , pinned =
+                            if env.footed then
+                                2
+
+                            else
+                                1
+                        }
+                    )
+                    env.geometry
             }
         )
         (Array.get r env.keys)
@@ -179,8 +197,8 @@ cycleIn env r byColumn step ri ci =
             else
                 ( r.top + p // width, r.start + modBy width p )
 
-        editableAt ( _, col ) =
-            Array.get col env.editable == Just True
+        editableAt ( row, col ) =
+            env.editable row col
 
         -- the next editable cell, looking at every other cell once
         search tries k =
@@ -215,8 +233,9 @@ cycleIn env r byColumn step ri ci =
 
 
 {-| The first editable cell from position `at` (counted row by row) in the direction
-`step`, for Tab: read-only cells are passed over. The editing cell's own column is
-editable, so this looks at most one row of cells.
+`step`, for Tab: read-only cells are passed over. Rows that `readOnlyWhen` locks are
+passed over too, so a run of locked rows is walked cell by cell (tail-recursive, only
+when the key comes).
 -}
 editableFrom : Env msg -> Int -> Int -> Maybe Target
 editableFrom env step at =
@@ -233,7 +252,7 @@ editableFrom env step at =
     if at < 0 || r > env.lastRow then
         Nothing
 
-    else if Array.get c env.editable == Just True then
+    else if env.editable r c then
         target env r c
 
     else
