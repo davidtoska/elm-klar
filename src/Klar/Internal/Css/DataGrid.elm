@@ -79,8 +79,55 @@ css =
    table's grid */
 .klar-data-grid__head,
 .klar-data-grid__body,
-.klar-data-grid__chunk {
+.klar-data-grid__chunk,
+.klar-data-grid__foot {
   display: contents;
+}
+
+/* The footer row of totals (DataGrid.footerSum, footerAverage, footerCount): read, not
+   edited; a line above it (the stronger border token) and bold values say it is not a
+   row of data, also in forced colours. */
+.klar-data-grid__row--foot {
+  border-top: 1px solid var(--klar-border);
+  border-bottom: 0;
+  background: var(--klar-surface-subtle);
+}
+
+/* the label gives way in a narrow column, never the value: a total cut short would
+   say a wrong number */
+.klar-data-grid__total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--klar-space-2);
+  min-width: 0;
+  min-height: var(--klar-row);
+  padding: var(--klar-space-2) var(--klar-space-3);
+  white-space: nowrap;
+  outline: none;
+}
+
+.klar-data-grid__total:focus-visible {
+  outline: 2px solid var(--klar-focus-color);
+  outline-offset: -2px;
+}
+
+.klar-data-grid__total--numeric {
+  font-variant-numeric: tabular-nums;
+}
+
+.klar-data-grid__total-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--klar-text-muted);
+  font-size: var(--klar-text-xs);
+}
+
+.klar-data-grid__total-value {
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  font-weight: var(--klar-weight-bold);
 }
 
 .klar-data-grid__row {
@@ -448,6 +495,7 @@ css =
 }
 
 .klar-data-grid__table--virtual .klar-data-grid__cell,
+.klar-data-grid__table--virtual .klar-data-grid__total,
 .klar-data-grid__table--virtual .klar-data-grid__input {
   min-height: 0;
 }
@@ -457,6 +505,18 @@ css =
   position: sticky;
   inset-block-start: 0;
   z-index: var(--klar-z-sticky);
+}
+
+/* the footer row of totals stays in view at the bottom of the box, as the header at the
+   top; the browser's scrolling to a focused cell stops above it */
+.klar-data-grid__table--virtual .klar-data-grid__row--foot {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: var(--klar-z-sticky);
+}
+
+.klar-data-grid__table--virtual.klar-data-grid__table--footed {
+  scroll-padding-block-end: var(--klar-row);
 }
 
 .klar-data-grid__spacer {

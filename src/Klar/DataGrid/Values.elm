@@ -1,4 +1,4 @@
-module Klar.DataGrid.Values exposing (dataRows, editedCells, firstFrom, formatNumber, isErr, isNumeric, keyed, outsideRange, rowProblems, rowSaveOf, seriesOf, serverProblem, setTyped, shownOf, shownSave, typedText, verdict)
+module Klar.DataGrid.Values exposing (cellEditable, dataRows, editedCells, firstFrom, formatNumber, isErr, isNumeric, keyed, outsideRange, rowProblems, rowSaveOf, seriesOf, serverProblem, setTyped, shownOf, shownSave, totalOf, typedFor, typedText, verdict)
 
 {-| The cells' values: how a column shows, reads and checks a typed text, and the rows' saves.
 -}
@@ -6,7 +6,7 @@ module Klar.DataGrid.Values exposing (dataRows, editedCells, firstFrom, formatNu
 import Dict exposing (Dict)
 import Klar.Calendar.Parse as Parse
 import Klar.DataGrid.Series as Series
-import Klar.DataGrid.Types exposing (ColumnData, Config, Edited, Kind(..), RowSave(..), StateData)
+import Klar.DataGrid.Types exposing (ColumnData, Config, Edited, Kind(..), RowSave(..), StateData, Total(..))
 import Klar.Date as Date exposing (Date)
 import Klar.Format as Format
 import Klar.Internal.Number as Number
@@ -18,6 +18,19 @@ import Klar.Remote as Remote exposing (Remote)
 typedText : String -> String -> Dict String (Dict String String) -> Maybe String
 typedText row column typed =
     Dict.get row typed |> Maybe.andThen (Dict.get column)
+
+
+{-| The typed text of a cell that can be edited in its row: a cell that `readOnly` or
+`readOnlyWhen` locks has none (text typed before its row became read-only is not shown,
+copied, filled from, counted or saved; the state keeps it until a revert or `accept`).
+-}
+typedFor : ColumnData row -> String -> row -> Dict String (Dict String String) -> Maybe String
+typedFor c key row typed =
+    if cellEditable c row then
+        typedText key c.id typed
+
+    else
+        Nothing
 
 
 setTyped : String -> String -> Maybe String -> Dict String (Dict String String) -> Dict String (Dict String String)
@@ -53,6 +66,21 @@ dataRows config =
 keyed : Config id row msg -> List ( String, row )
 keyed config =
     List.indexedMap (\index row -> ( config.rowKey index row, row )) (Maybe.withDefault [] (dataRows config))
+
+
+{-| Whether the column's cell of this row can be edited: the column is not `readOnly`
+and its `readOnlyWhen` (if any) does not hold for the row.
+-}
+cellEditable : ColumnData row -> row -> Bool
+cellEditable c row =
+    c.editable
+        && (case c.lockedWhen of
+                Just locked ->
+                    not (locked row)
+
+                Nothing ->
+                    True
+           )
 
 
 isNumeric : ColumnData row -> Bool
@@ -243,16 +271,31 @@ verdict reading c typed =
                     Ok k.clear
 
                 else
-                    case k.pick typed of
-                        [ write ] ->
+                    let
+                        picked =
+                            k.pick typed
+                    in
+                    case ( picked.exact, picked.starting ) of
+                        ( [ Just write ], _ ) ->
                             Ok write
 
-                        [] ->
-                            Err (Locale.pick locale { nb = "Velg et av valgene", en = "Choose one of the options" })
+                        ( [ Nothing ], _ ) ->
+                            -- a disabled option, named in full: never another one by its start
+                            Err (Locale.pick locale { nb = "Dette valget kan ikke velges", en = "This option cannot be chosen" })
 
-                        _ ->
+                        ( _ :: _ :: _, _ ) ->
                             -- never pick one of two options with the same name behind the user's back
                             Err (Locale.pick locale { nb = "Flere valg har dette navnet", en = "Several options have this name" })
+
+                        ( [], [ write ] ) ->
+                            -- the start of one option's name alone, as a code: "30" for "3000 Bank"
+                            Ok write
+
+                        ( [], [] ) ->
+                            Err (Locale.pick locale { nb = "Velg et av valgene", en = "Choose one of the options" })
+
+                        ( [], _ ) ->
+                            Err (Locale.pick locale { nb = "Flere valg begynner med dette", en = "Several options start with this" })
 
             NumberKind k ->
                 if blank then
@@ -294,7 +337,7 @@ editedCells config s key row =
         (\c ->
             case typedText key c.id s.typed of
                 Just value ->
-                    if c.editable && value /= shownOf config.locale c row then
+                    if cellEditable c row && value /= shownOf config.locale c row then
                         Just { column = c, typed = value, verdict = verdict config c value }
 
                     else
@@ -304,6 +347,171 @@ editedCells config s key row =
                     Nothing
         )
         config.columns
+
+
+
+-- TOTALS
+
+
+{-| The footer text of a column with a total (`sum`, `average`, `count`): its label and
+its value over every row as it stands now, a valid typed text written in (an invalid
+one counts with the row's own value, what `changes` would save). Numbers are added as
+floats and shown at the most decimals of the values added (so 0.1 + 0.2 shows 0.3), an
+average at those, one at least (as `Klar.Table.footerAverage`); amounts are added
+exactly in minor units, those of another currency left out.
+-}
+totalOf : Config id row msg -> StateData -> List ( String, row ) -> ColumnData row -> Maybe { label : String, value : String }
+totalOf config s rows c =
+    let
+        locale =
+            config.locale
+
+        -- the row with the cell's valid typed text written in (a typed cell is rare: the
+        -- other rows cost one Dict.get)
+        current ( key, row ) =
+            case Dict.get key s.typed of
+                Nothing ->
+                    row
+
+                Just _ ->
+                    case typedFor c key row s.typed of
+                        Just value ->
+                            case verdict config c value of
+                                Ok write ->
+                                    write row
+
+                                Err _ ->
+                                    row
+
+                        Nothing ->
+                            row
+
+        now =
+            if Dict.isEmpty s.typed then
+                List.map Tuple.second rows
+
+            else
+                List.map current rows
+
+        dash =
+            "–"
+
+        -- the texts of Klar.Table's footer
+        label total =
+            case total of
+                Sum ->
+                    Locale.pick locale { en = "Sum", nb = "Sum" }
+
+                Average ->
+                    Locale.pick locale { en = "Avg", nb = "Snitt" }
+
+                Count ->
+                    Locale.pick locale { en = "Count", nb = "Antall" }
+
+        numbers values total =
+            let
+                -- the most decimals of the values (only a value with a fraction is looked at)
+                places =
+                    List.foldl
+                        (\v p ->
+                            if v == toFloat (round v) then
+                                p
+
+                            else
+                                max p (decimalsOf v 1 10)
+                        )
+                        0
+                        values
+
+                added =
+                    List.sum values
+            in
+            case total of
+                Sum ->
+                    Just (Format.decimal locale places added)
+
+                Average ->
+                    if List.isEmpty values then
+                        Just dash
+
+                    else
+                        -- the decimals of the column, one at least (Klar.Table.footerAverage)
+                        Just (Format.decimal locale (max 1 places) (added / toFloat (List.length values)))
+
+                Count ->
+                    Nothing
+
+        amounts currency values total =
+            let
+                minor =
+                    List.filter (\m -> Money.currencyOf m == currency) values |> List.map Money.toMinor
+
+                shown n =
+                    Money.fromMinor currency n |> Maybe.map (Money.toAmountString locale)
+            in
+            case total of
+                Sum ->
+                    shown (List.sum minor)
+
+                Average ->
+                    if List.isEmpty minor then
+                        Just dash
+
+                    else
+                        shown (round (toFloat (List.sum minor) / toFloat (List.length minor)))
+
+                Count ->
+                    Nothing
+    in
+    c.total
+        |> Maybe.andThen
+            (\total ->
+                (case ( total, c.kind ) of
+                    ( Count, _ ) ->
+                        -- by the column's own value, never formatted
+                        let
+                            filled row =
+                                case c.kind of
+                                    TextKind k ->
+                                        String.trim (k.get row) /= ""
+
+                                    NumberKind k ->
+                                        k.get row /= Nothing
+
+                                    MoneyKind k ->
+                                        k.get row /= Nothing
+
+                                    DateKind k ->
+                                        k.get row /= Nothing
+
+                                    ChoiceKind k ->
+                                        k.label row /= ""
+                        in
+                        Just (Format.decimal locale 0 (toFloat (List.length (List.filter filled now))))
+
+                    ( _, NumberKind k ) ->
+                        numbers (List.filterMap k.get now) total
+
+                    ( _, MoneyKind k ) ->
+                        amounts k.currency (List.filterMap k.get now) total
+
+                    _ ->
+                        Nothing
+                )
+                    |> Maybe.map (\value -> { label = label total, value = value })
+            )
+
+
+{-| The fewest decimals (from `n`, at most 10) that write a value with a fraction
+exactly; `scale` is 10 to the power `n`, multiplied as it goes (no `^` per step).
+-}
+decimalsOf : Float -> Int -> Float -> Int
+decimalsOf v n scale =
+    if n >= 10 || toFloat (round (v * scale)) / scale == v then
+        n
+
+    else
+        decimalsOf v (n + 1) (scale * 10)
 
 
 
@@ -393,7 +601,7 @@ serverProblem reading s key row c =
             (\found ->
                 let
                     now =
-                        case ( c.editable, typedText key c.id s.typed ) of
+                        case ( cellEditable c row, typedText key c.id s.typed ) of
                             ( True, Just value ) ->
                                 case verdict reading c value of
                                     Ok write ->
@@ -446,7 +654,7 @@ rowProblems config s key row =
                             Maybe.withDefault own typed
 
                         rule =
-                            if c.editable && typed /= Nothing && shown /= own then
+                            if cellEditable c row && typed /= Nothing && shown /= own then
                                 case verdict config c shown of
                                     Err problem ->
                                         Just problem

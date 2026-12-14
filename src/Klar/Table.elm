@@ -7,7 +7,7 @@ module Klar.Table exposing
     , expandedIds, isExpanded, expand, collapse, toggle, setExpandedIds, collapseAll, isColumnVisible, setColumnVisible, columnOrder, setColumnOrder, Pin(..), columnPin, setColumnPin, columnWidth, setColumnWidth, density, setDensity
     , Layout, layout, setLayout, encodeLayout, layoutDecoder
     , Attribute, columns, remote, rowId, rowLabel, server, ariaLabel, settings
-    , searchable, searchPlaceholder, searchDebounce, rowFilter, activeExternalFilters, onResetFilters, multiSort
+    , searchable, searchPlaceholder, searchDebounce, rowFilter, activeExternalFilters, onResetFilters, multiSort, sortableColumns
     , selectable, bulkActions, rowActions, onRowClick, currentRow, expandedRow, rowTone, rowDisabled
     , onRefresh, onRetry, emptyState
     , toolbarActions, exportCsv, csvSeparator, columnChooser, densityToggle
@@ -88,7 +88,8 @@ below for you (see `apps/kitchen-sink/`). A server table on its own needs, in or
     answer that is not for the latest one;
   - `searchable` for the search box, `onRowClick` for the row that opens a drawer or a page
     (`Drawer.open ""`, and `currentRow` to mark it), `selectable` and `bulkActions` for
-    "assign these 12", `exportCsv` for the download;
+    "assign these 12", `exportCsv` for the download, `sortableColumns` naming the columns
+    your backend can sort by;
   - in the bulk action's branch of your `update`, read `Table.selection`, not `selectedIds`:
     after "Select all N matching" it is `AllMatching { except }`, every row of the query but
     the exceptions, and `selectedIds` is `[]`. Send the query and the exceptions to the server;
@@ -473,7 +474,7 @@ search, filters, page) is kept apart, with `query`.
 
 # Search, filters and sorting
 
-@docs searchable, searchPlaceholder, searchDebounce, rowFilter, activeExternalFilters, onResetFilters, multiSort
+@docs searchable, searchPlaceholder, searchDebounce, rowFilter, activeExternalFilters, onResetFilters, multiSort, sortableColumns
 
 
 # Selection and rows
@@ -1689,7 +1690,8 @@ sortWith arg1 =
 
 
 {-| Turns sorting off for the column: its header is a plain title instead of a
-button.
+button. When only a few columns sort (a backend with a short list of sort keys), name
+those with the table's `sortableColumns` instead of marking every other one.
 -}
 unsortable : ColumnAttribute row msg
 unsortable =
@@ -2606,6 +2608,27 @@ only; without `multiSort`, Shift changes nothing.
 multiSort : Attribute id row msg
 multiSort =
     fromCoreAttribute Config.multiSort
+
+
+{-| Names the only columns the user can sort by; every other column has a plain title
+for a header, as with `unsortable`. Without it (the default) every column sorts except
+`custom`, `actions` and those marked `unsortable`. For a server table whose backend
+sorts by a few keys: name those, and add nothing to the other columns.
+
+    Table.sortableColumns [ Table.columnId "number", Table.columnId "createdAt" ]
+
+A named column sorts by its own sort attribute (`sortNumber`, `sortDate` ...) or its
+value; a named `custom`, `actions` or `unsortable` column still does not sort (the two
+combine: a column sorts when it is named and not `unsortable`). An unknown id in the list
+is ignored. In client mode a sort in the state on a column that is not named is ignored,
+as on an `unsortable` one. In server mode the table cannot drop it: a sort that came from
+`setSort` or an address stays in `query`, so send the backend only the sort keys it
+knows (as for an `unsortable` column).
+
+-}
+sortableColumns : List ColumnId -> Attribute id row msg
+sortableColumns arg1 =
+    fromCoreAttribute (Config.sortableColumns (List.map unwrapColumnId arg1))
 
 
 {-| Gives every second row a light gray background.

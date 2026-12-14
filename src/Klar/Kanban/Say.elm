@@ -1,4 +1,4 @@
-module Klar.Kanban.Say exposing (Names, announce, limitText, number, pick, readinessWord, reasonText, saveStatus)
+module Klar.Kanban.Say exposing (Names, announce, limitText, number, pick, readinessWord, reasonText, refusalText, saveStatus)
 
 {-| The words of the board, in the application's language: what the polite
 status region says, the state of a stage, the save counts and why a request failed.
@@ -44,6 +44,14 @@ reasonText loc problem =
 
         InvalidMove ->
             pick_ "The card or destination is no longer available." "Kortet eller målet er ikke lenger tilgjengelig."
+
+
+{-| The application's reason (`validateMove`) for refusing the proposed place, as said
+and shown: "Not allowed: Orders on hold cannot be shipped."
+-}
+refusalText : Locale -> String -> String
+refusalText locale reason =
+    pick locale "Not allowed: " "Ikke tillatt: " ++ reason
 
 
 {-| The state of a column that is not ready, in a word or two (badges, options).
@@ -244,6 +252,16 @@ announce locale names note =
 
         Changed ->
             reasonText locale BoardChanged
+
+        Refused reason plain ->
+            -- A repeat ends in a no-break space: the text changes, so it is said again.
+            refusalText locale reason
+                ++ (if plain then
+                        ""
+
+                    else
+                        "\u{00A0}"
+                   )
 
         Revealed key drawn ->
             let

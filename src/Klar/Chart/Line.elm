@@ -12,13 +12,15 @@ import Klar.Chart.Config exposing (area, ariaLabel, categories, centerCaption, c
 import Klar.Chart.Keys as Keys exposing (Keys)
 import Klar.Chart.Masks exposing (maskUrl, polygonShape, polylineShape, ringPolygon)
 import Klar.Chart.Numbers exposing (compact, dropTrailingZeros, firstJust, formatLabel, formatTick, formatValue, isWhole, missingOr, num, pct, percentText, roundTo, sanitize, smartFormat, stepDecimals, tickGutter, trimFraction)
-import Klar.Chart.Preparation exposing (Placement, barTableRows, barTip, categoryAt, hasAnyValue, horizontalHeight, labelledIndexes, piecesOf, placement, prepare, runs, seriesTrends, shortAt, slotTip, tableRows, tickRoom, timeBridges, timeRuns, valueAt, xAtIndex)
+import Klar.Chart.Preparation exposing (Placement, barTableRows, barTip, categoryAt, hasAnyValue, horizontalHeight, labelledIndexes, piecesOf, placement, prepare, runs, seriesTrends, shortAt, slotTip, spanAtIndex, tableRows, tickRoom, timeBridges, timeRuns, valueAt, xAtIndex)
 import Klar.Chart.Shared exposing (categoryElementAt, dataTable, gridLine, header, legendIfWanted, legendView, maskLayer, plotFrameWithTrend, referenceTrend, referenceView, shell, slotAt, stateOf, trendNote, withState, withStateInside, xLabel, xTick, yLabel)
 import Klar.Chart.Texts exposing (summaryLine, texts)
 import Klar.Chart.Types exposing (Attribute(..), Axis, Config, Data(..), LegendItem, PSeries, Piece, Prepared, Segment(..), Series(..), Slice, State(..), Texts)
 import Klar.Date exposing (Date)
 import Klar.Internal as Internal
 import Klar.Locale exposing (Locale)
+import Klar.Settings exposing (Settings)
+import Time
 
 
 line : List (Attribute msg) -> List Series -> Html msg
@@ -114,14 +116,25 @@ lineBody config seriesList prepared =
             xLabels
         , legendIfWanted config "line" prepared
         , trendNote config keys trends
-        , Lazy.lazy7 lineTable
-            seriesList
-            config.categories
-            config.dates
-            config.valueFormat
-            config.unit
-            config.locale
-            (Maybe.withDefault "" (firstJust [ config.ariaLabel, config.title ]))
+        , if List.isEmpty config.times then
+            Lazy.lazy7 lineTable
+                seriesList
+                config.categories
+                config.dates
+                config.valueFormat
+                config.unit
+                config.locale
+                (Maybe.withDefault "" (firstJust [ config.ariaLabel, config.title ]))
+
+          else
+            Lazy.lazy7 lineTimeTable
+                seriesList
+                config.times
+                config.settings
+                config.valueFormat
+                config.unit
+                config.locale
+                (Maybe.withDefault "" (firstJust [ config.ariaLabel, config.title ]))
         ]
 
 
@@ -142,6 +155,34 @@ lineTable seriesList cats dateList format unitText localeValue name =
             { base
                 | categories = cats
                 , dates = dateList
+                , valueFormat = format
+                , unit = unitText
+                , locale = localeValue
+                , ariaLabel = Just name
+            }
+
+        prepared =
+            prepare config seriesList
+    in
+    dataTable config
+        ((texts localeValue).category :: List.map .name prepared.series)
+        (tableRows config prepared)
+
+
+{-| The hidden data table of a line chart with `times`, drawn through `Html.Lazy` like
+`lineTable`: the moments and the settings (their zone) take the place of the categories
+and the dates.
+-}
+lineTimeTable : List Series -> List Time.Posix -> Settings -> Maybe (Float -> String) -> String -> Locale -> String -> Html msg
+lineTimeTable seriesList moments settingsValue format unitText localeValue name =
+    let
+        base =
+            configure []
+
+        config =
+            { base
+                | times = moments
+                , settings = settingsValue
                 , valueFormat = format
                 , unit = unitText
                 , locale = localeValue
@@ -342,7 +383,11 @@ linePlotWith bucketSlotIndexes config keys axis prepared placed showPoints =
                         [ slotAt (xAt i) (100 / toFloat (max 1 slotCount)) ]
 
                     ( Nothing, Just p ) ->
-                        [ slotAt (xAtIndex p i) p.width ]
+                        let
+                            ( left, right ) =
+                                spanAtIndex p i
+                        in
+                        [ slotAt ((left + right) / 2) (right - left) ]
 
                     ( Nothing, Nothing ) ->
                         []

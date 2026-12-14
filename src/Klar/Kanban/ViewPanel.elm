@@ -24,7 +24,7 @@ import Set
 
 
 draw : Env cardId columnId card msg -> List (ColumnData columnId card) -> Html msg
-draw { toMsg, c, data, state, current, good, available, sessionIntact } columns =
+draw { toMsg, c, data, state, current, good, available, sessionIntact, refusal } columns =
     let
         pick en nb =
             Say.pick c.locale en nb
@@ -96,16 +96,25 @@ draw { toMsg, c, data, state, current, good, available, sessionIntact } columns 
                                                 ++ (if stage.ready /= Ready then
                                                         ", " ++ Say.readinessWord c.locale stage.ready
 
-                                                    else if open then
-                                                        ""
+                                                    else if not open then
+                                                        pick ", full" ", full"
+
+                                                    else if refusedHere then
+                                                        pick ", not allowed here" ", ikke tillatt her"
 
                                                     else
-                                                        pick ", full" ", full"
+                                                        ""
                                                    )
 
                                         else
                                             (col.limit |> Maybe.map (\cap -> Say.limitText c.locale cap ++ ", ") |> Maybe.withDefault "")
                                                 ++ Say.readinessWord c.locale stage.ready
+
+                                    -- The rule at the place choosing this stage would propose
+                                    -- (the position kept, within the stage). It stays choosable:
+                                    -- another position in it may be allowed.
+                                    refusedHere =
+                                        open && Board.refusalOf c data.cardIds { session | target = key, position = min session.position (sizeWithout session stage) } /= Nothing
                                 in
                                 Html.option [ Attr.value key, Attr.selected (key == session.target), Attr.disabled (not open) ]
                                     [ Html.text (col.title ++ " (" ++ facts ++ ")") ]
@@ -118,7 +127,14 @@ draw { toMsg, c, data, state, current, good, available, sessionIntact } columns 
                     , Html.select [ Attr.value (String.fromInt session.position), Attr.disabled (not safe), Events.onInput (String.toInt >> Maybe.map SelectPosition >> Maybe.withDefault NoOp >> toMsg) ]
                         (List.range 0 maximum |> List.map (\index -> Html.option [ Attr.value (String.fromInt index), Attr.selected (session.position == index) ] [ Html.text (number (index + 1) ++ pick " of " " av " ++ number (maximum + 1)) ]))
                     ]
-                , Button.view [ Button.small, Button.primary, Button.disabled (not safe), Button.onClick (toMsg (Commit current)) ] (pick "Move here" "Flytt hit")
+                , Button.view [ Button.small, Button.primary, Button.disabled (not safe || refusal /= Nothing), Button.onClick (toMsg (Board.commit current refusal session)) ] (pick "Move here" "Flytt hit")
                 , Button.view [ Button.small, Button.onClick (toMsg Cancel) ] (pick "Cancel" "Avbryt")
-                , Html.span [ Internal.cls [ "klar-kanban__destination" ] ] [ Html.text (stageLabel session.target ++ " · " ++ pick "position " "plassering " ++ number (session.position + 1)) ]
+                , Html.span [ Internal.classes [ ( "klar-kanban__destination", True ), ( "klar-kanban__destination--refused", refusal /= Nothing ) ] ] [ Html.text (stageLabel session.target ++ " · " ++ pick "position " "plassering " ++ number (session.position + 1)) ]
+                , case refusal of
+                    Just reason ->
+                        Html.p [ Attr.id (Board.refusalId state.id), Internal.cls [ "klar-kanban__refusal" ] ]
+                            [ Icon.view Icon.errorCircle, Html.text (Say.refusalText c.locale reason) ]
+
+                    Nothing ->
+                        Html.text ""
                 ]

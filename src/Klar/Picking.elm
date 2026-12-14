@@ -74,11 +74,10 @@ exactly that); an application rarely needs them.
 
 -}
 
-import Dict exposing (Dict)
 import Klar.Icon exposing (Icon)
 import Klar.Ids as Ids exposing (Ids)
+import Klar.Internal.Hierarchy as Hierarchy
 import Klar.Remote as Remote exposing (Remote)
-import Set exposing (Set)
 
 
 
@@ -178,12 +177,21 @@ for what more a node gets (`\_ node -> node` for nothing).
         }
         rows
 
-Siblings keep the order of the rows; a row with children is a `branch` and one
-without a `leaf`. Nothing is dropped quietly: a row whose parent is not among the
-rows is put at the top level, and so is a row in a loop of parents (a row that is
-its own parent or ancestor), with the loop cut where it closes. Rows with the same
-id are the same node to the components (the first one wins, see above). The rows
-are grouped once, so a hierarchy of many thousands of rows is quick.
+A row with children is a `branch` and one without a `leaf`. Siblings keep the
+order of the rows, and so do the nodes at the top. Nothing is dropped quietly and
+nothing loops:
+
+  - a row whose parent is `Nothing`, is not among the rows, or is the row itself
+    is at the top;
+  - a circle of parents (A under B under A) is cut above the row of the circle
+    that comes first in the rows: that row goes to the top, with the rest of the
+    circle (and whatever hangs below it) below it;
+  - of two rows with the same id the first is kept and the second left out, since
+    an id names one node.
+
+It takes time in proportion to n log n for n rows and works for a hierarchy of
+any depth. It is the same function, with the same rules, as
+[`Tree.fromFlat`](Klar-Tree#fromFlat).
 
 -}
 fromFlat :
@@ -192,109 +200,20 @@ fromFlat :
     -> List row
     -> List (Node id)
 fromFlat ids config rows =
-    let
-        keyOf row =
-            Ids.toKey ids (config.id row)
+    Hierarchy.fromFlat
+        { key = \row -> Ids.toKey ids (config.id row)
+        , parent = \row -> Maybe.map (Ids.toKey ids) (config.parent row)
+        , make =
+            \row kids ->
+                config.decorate row
+                    (if List.isEmpty kids then
+                        leaf ids (config.id row) (config.label row)
 
-        known =
-            Set.fromList (List.map keyOf rows)
-
-        parentKey row =
-            case config.parent row of
-                Just parent ->
-                    let
-                        k =
-                            Ids.toKey ids parent
-                    in
-                    if Set.member k known then
-                        Just k
-
-                    else
-                        Nothing
-
-                Nothing ->
-                    Nothing
-
-        -- the children of each parent, in the order of the rows
-        byParent =
-            List.foldr
-                (\row dict ->
-                    case parentKey row of
-                        Just p ->
-                            Dict.update p (\kids -> Just (row :: Maybe.withDefault [] kids)) dict
-
-                        Nothing ->
-                            dict
-                )
-                Dict.empty
-                rows
-
-        ( fromTop, visited ) =
-            buildAll ids config byParent (List.filter (\row -> parentKey row == Nothing) rows) Set.empty
-
-        -- rows in a loop of parents are never reached from the top: they are put there
-        ( fromLoops, _ ) =
-            buildAll ids config byParent (List.filter (\row -> not (Set.member (keyOf row) visited)) rows) visited
-    in
-    fromTop ++ fromLoops
-
-
-buildAll :
-    Ids id
-    -> { id : row -> id, parent : row -> Maybe id, label : row -> String, decorate : row -> Node id -> Node id }
-    -> Dict String (List row)
-    -> List row
-    -> Set String
-    -> ( List (Node id), Set String )
-buildAll ids config byParent rows visited =
-    let
-        ( reversed, final ) =
-            List.foldl
-                (\row ( built, seen ) ->
-                    case buildOne ids config byParent row seen of
-                        Just ( node, after ) ->
-                            ( node :: built, after )
-
-                        Nothing ->
-                            ( built, seen )
-                )
-                ( [], visited )
-                rows
-    in
-    ( List.reverse reversed, final )
-
-
-buildOne :
-    Ids id
-    -> { id : row -> id, parent : row -> Maybe id, label : row -> String, decorate : row -> Node id -> Node id }
-    -> Dict String (List row)
-    -> row
-    -> Set String
-    -> Maybe ( Node id, Set String )
-buildOne ids config byParent row visited =
-    let
-        rowId =
-            config.id row
-
-        k =
-            Ids.toKey ids rowId
-    in
-    if Set.member k visited then
-        Nothing
-
-    else
-        let
-            ( kids, after ) =
-                buildAll ids config byParent (Dict.get k byParent |> Maybe.withDefault []) (Set.insert k visited)
-
-            node =
-                if List.isEmpty kids then
-                    leaf ids rowId (config.label row)
-
-                else
-                    branch ids rowId (config.label row) kids
-        in
-        Just ( config.decorate row node, after )
+                     else
+                        branch ids (config.id row) (config.label row) kids
+                    )
+        }
+        rows
 
 
 {-| A short secondary text, shown dimmed after the label and searched too: a

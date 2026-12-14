@@ -10,6 +10,7 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme exposing (Tone(..))
+import Time
 
 
 type Series
@@ -82,6 +83,7 @@ type alias Config msg =
     , ariaLabel : Maybe String
     , categories : List String
     , dates : List Date
+    , times : List Time.Posix
     , height : Maybe Int
     , width : Maybe Int
     , area : Bool
@@ -237,4 +239,4 @@ type alias Slice =
 
 
 type Data
-    = Data { categories : List String, dates : List Date, series : List Series }
+    = Data { categories : List String, dates : List Date, times : List Time.Posix, series : List Series }

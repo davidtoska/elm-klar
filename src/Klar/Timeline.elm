@@ -30,7 +30,8 @@ Quick path: `viewRemote` with `Remote.map (List.map toEvent) model.history`, `on
         ]
 
 Here `model.settings` is the `Klar.Settings` of the application (with the time now
-given by `Settings.withNow`), and `shippedAt` and `delayedAt` are `Time.Posix` values.
+given by `Settings.withNow`), and `shippedAt` and `delayedAt` are `Time.Posix` values
+(a timestamp from the server is read with `Klar.Date.posixFromIso`, see `event`).
 
 From the backend, page by page: `model.history` is a `Remote (List Change)` and
 `model.morePages` the `Remote Bool` of the request for the next page (`True`:
@@ -182,6 +183,13 @@ between renders (use the id from your database, not the position in the list).
 It keeps the DOM stable when the list changes, for example when a page of older
 events is added. The title is the headline of the event: a few words, in
 sentence case.
+
+A server sends the time as an RFC 3339 / ISO 8601 timestamp with its offset
+(`"2026-10-20T14:05:00Z"`): read it with `Klar.Date.posixFromIso` in your decoder, and
+a field that holds only a day (`"2026-10-20"`) with `Klar.Date.fromIso` for a `dayEvent`.
+
+    Date.posixFromIso "2026-10-20T14:05:00Z"
+        |> Maybe.map (\at -> Timeline.event "ev-1042" at "Order shipped")
 
 -}
 event : String -> Time.Posix -> String -> Event msg

@@ -12,7 +12,7 @@ import Klar.Menu as Menu
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table.Blocks as Blocks exposing (Blocks)
-import Klar.Table.Types exposing (Attribute(..), Column(..), ColumnId(..), Config, Rows(..), Source(..))
+import Klar.Table.Types exposing (Attribute(..), Column(..), ColumnId(..), Config, Rows(..), SortBy(..), Source(..))
 import Klar.Theme as Theme exposing (Tone)
 
 
@@ -60,6 +60,7 @@ configure attributes =
         , resizable = False
         , columnMenu = False
         , multiSort = False
+        , sortableColumns = Nothing
         , zebra = False
         , maxHeight = Nothing
         , fillHeight = False
@@ -70,13 +71,14 @@ configure attributes =
 
 
 {-| What follows from the attributes together, whatever their order: a long
-table has no pages in client mode, and rows of one height have no details.
+table has no pages in client mode, rows of one height have no details, and
+`sortableColumns` turns sorting off for the columns it does not name.
 -}
 finish : Config row msg -> Config row msg
 finish given =
     let
         config =
-            { given | columns = List.map (withSettings given.settings) given.columns }
+            { given | columns = List.map (withSettings given.settings >> withSorting given.sortableColumns) given.columns }
     in
     if config.virtual then
         { config
@@ -99,6 +101,28 @@ withSettings given ((Column col) as column) =
 
         Nothing ->
             column
+
+
+{-| A column that `sortableColumns` does not name does not sort, whatever its own
+sort attribute says.
+-}
+withSorting : Maybe (List String) -> Column row msg -> Column row msg
+withSorting sortable ((Column col) as column) =
+    case sortable of
+        Just ids ->
+            if List.member col.id ids then
+                column
+
+            else
+                Column { col | sortBy = NotSortable }
+
+        Nothing ->
+            column
+
+
+sortableColumns : List ColumnId -> Attribute id row msg
+sortableColumns ids =
+    Attribute (\config -> { config | sortableColumns = Just (List.map (\(ColumnId id) -> id) ids) })
 
 
 columns : List (Column row msg) -> Attribute id row msg

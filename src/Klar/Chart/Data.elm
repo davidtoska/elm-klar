@@ -7,6 +7,7 @@ import Klar.Chart.Numbers exposing (compact, dropTrailingZeros, firstJust, forma
 import Klar.Chart.Types exposing (Attribute(..), Axis, Config, Data(..), Grid(..), LegendItem, PSeries, Piece, Point(..), PointSeries(..), Prepared, Segment(..), Series(..), SeriesKind(..), Slice, State(..), Texts)
 import Klar.Date exposing (Date)
 import Klar.Theme as Theme exposing (Tone(..))
+import Time
 
 
 series : String -> List Float -> Series
@@ -51,17 +52,22 @@ segmentTone value (Segment s) =
 
 byCategory : List String -> List Series -> Data
 byCategory names list =
-    Data { categories = names, dates = [], series = list }
+    Data { categories = names, dates = [], times = [], series = list }
 
 
 byDate : List Date -> List Series -> Data
 byDate days list =
-    Data { categories = [], dates = days, series = list }
+    Data { categories = [], dates = days, times = [], series = list }
+
+
+byTime : List Time.Posix -> List Series -> Data
+byTime moments list =
+    Data { categories = [], dates = [], times = moments, series = list }
 
 
 noData : Data
 noData =
-    Data { categories = [], dates = [], series = [] }
+    Data { categories = [], dates = [], times = [], series = [] }
 
 
 asBars : Series -> Series

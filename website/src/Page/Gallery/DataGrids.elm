@@ -128,6 +128,7 @@ type Msg
     | LongGridMsg Grid.Msg
     | Save Settings
     | RevertAll
+    | AllActive Settings
     | FocusCell String Grid.ColumnId
     | RowGridMsg Grid.Msg
     | SaveRows Settings
@@ -203,6 +204,12 @@ update msg model =
 
         RevertAll ->
             ( { model | grid = Grid.revertAll model.grid, saved = 0 }, Cmd.none )
+
+        AllActive settings ->
+            -- typed text for every row, as if typed: checked, marked, one undo step
+            ( { model | grid = Grid.setCells (attributes settings model.products) (List.map (\row -> { id = row.sku, column = statusColumn, text = "Active" }) model.products) model.grid }
+            , Cmd.none
+            )
 
         FocusCell row column ->
             ( model, Klar.focus (Grid.cellId Ids.string model.grid row column) NoOp )
@@ -310,9 +317,12 @@ attributes settings rows =
             |> Grid.required
         , Grid.money Money.nok priceColumn { header = "Price (NOK)", get = .price, set = \value row -> { row | price = value } }
             |> Grid.required
+            |> Grid.readOnlyWhen (\row -> row.status == Discontinued)
+            |> Grid.footerAverage
         , Grid.number stockColumn { header = "Stock", get = .stock >> Maybe.map toFloat, set = \value row -> { row | stock = Maybe.map round value } }
             |> Grid.whole
             |> Grid.range 0 100000
+            |> Grid.footerSum
         , Grid.date availableFromColumn { header = "Available from", get = .availableFrom, set = \value row -> { row | availableFrom = value } }
         , Grid.choice statusIds
             statusColumn
@@ -325,6 +335,7 @@ attributes settings rows =
             , get = .status >> Just
             , set = \value row -> { row | status = Maybe.withDefault row.status value }
             }
+            |> Grid.readOnlyWhen (\row -> row.status == Discontinued)
         ]
     ]
 
@@ -426,7 +437,7 @@ view playground settings _ model =
             [ Doc.configuredExample playground
                 [ "DataGrid" ]
                 { title = "Price list"
-                , description = Just "SKU is read-only. Discontinued is a disabled option: it is shown but cannot be chosen."
+                , description = Just "SKU is read-only, and so are the price and status of a discontinued product (readOnlyWhen). Discontinued is a disabled option: it is shown but cannot be chosen. A status can be typed by the start of its name (\"pa\" picks Paused). The footer shows the average price and the total stock as they are edited; ArrowDown from the last row (or Mod+End) reaches it, ArrowUp goes back. Set all to Active writes the status of every row as if typed (setCells): one undo step, the discontinued rows skipped."
                 , code = Just gridCode
                 }
                 (Layout.stack [ Layout.gap 3 ]
@@ -434,6 +445,7 @@ view playground settings _ model =
                     , Layout.row [ Layout.gap 2, Layout.wrap ]
                         [ Button.view [ Button.primary, Button.disabled (not (Grid.canSave attrs model.grid) || List.isEmpty edited), Button.onClick (Save settings) ] "Save"
                         , Button.view [ Button.secondary, Button.disabled (List.isEmpty edited && List.isEmpty problems), Button.onClick RevertAll ] "Revert all"
+                        , Button.view [ Button.secondary, Button.onClick (AllActive settings) ] "Set all to Active"
                         ]
                     , Text.strong "Selected range"
                     , Text.muted (selectionText (Grid.selection Ids.string model.grid))
@@ -635,6 +647,7 @@ gridCode =
     = GridMsg Grid.Msg
     | Save
     | RevertAll
+    | AllActive
     | FocusCell String Grid.ColumnId
 
 -- each column's id, made once (nameColumn, priceColumn ... likewise)
@@ -655,9 +668,12 @@ attributes rows =
             |> Grid.required
         , Grid.money Money.nok priceColumn { header = "Price (NOK)", get = .price, set = \\value row -> { row | price = value } }
             |> Grid.required
+            |> Grid.readOnlyWhen (\\row -> row.status == Discontinued)
+            |> Grid.footerAverage
         , Grid.number stockColumn { header = "Stock", get = .stock >> Maybe.map toFloat, set = \\value row -> { row | stock = Maybe.map round value } }
             |> Grid.whole
             |> Grid.range 0 100000
+            |> Grid.footerSum
         , Grid.date availableFromColumn { header = "Available from", get = .availableFrom, set = \\value row -> { row | availableFrom = value } }
         , Grid.choice statusIds
             statusColumn
@@ -670,8 +686,15 @@ attributes rows =
             , get = .status >> Just
             , set = \\value row -> { row | status = Maybe.withDefault row.status value }
             }
+            |> Grid.readOnlyWhen (\\row -> row.status == Discontinued)
         ]
     ]
+
+-- Set all to Active: written as if typed (checked, marked, one undo step; locked cells skipped)
+AllActive ->
+    ( { model | grid = Grid.setCells (attributes model.products) (List.map (\\row -> { id = row.sku, column = statusColumn, text = "Active" }) model.products) model.grid }
+    , Cmd.none
+    )
 
 -- the view: the grid, Save (disabled while there is a problem) and Revert all
 Grid.view GridMsg (attributes model.products) model.grid

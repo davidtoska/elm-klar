@@ -1,4 +1,4 @@
-module Klar.DataGrid.Keys exposing (blurDecoder, cellKey, cellKeys, dragMove, dragOver, editKeys, editKeysOutsideRange, hopFor, keyName, plainPress, pressing, shiftClick)
+module Klar.DataGrid.Keys exposing (blurDecoder, cellKey, cellKeys, dragMove, dragOver, editKeys, editKeysOutsideRange, footKeys, hopFor, keyName, plainPress, pressing, shiftClick)
 
 {-| The keys and the pointer presses of a cell.
 -}
@@ -6,7 +6,7 @@ module Klar.DataGrid.Keys exposing (blurDecoder, cellKey, cellKeys, dragMove, dr
 import Array
 import Json.Decode as Decode exposing (Decoder)
 import Klar.DataGrid.Clipboard exposing (clearing, clipping)
-import Klar.DataGrid.DomIds exposing (proxyDomId)
+import Klar.DataGrid.DomIds exposing (footDomId, proxyDomId)
 import Klar.DataGrid.Fill exposing (filling)
 import Klar.DataGrid.Layout exposing (indexOf)
 import Klar.DataGrid.Selection exposing (columnAt, cycleIn, editableFrom, lookup, positionOf, rangeStart, stopCell, target)
@@ -232,6 +232,56 @@ cellKeys env ri ci key editable texts =
             )
 
 
+{-| The keys of a cell of the footer row of totals (read, not edited; no Tab stop):
+ArrowLeft, ArrowRight, Home and End move along the footer; ArrowUp goes to the last
+row, Mod+ArrowUp to the first, PageUp a screenful up and Mod+Home to the first cell,
+as moves of the grid (the state's focused cell follows). ArrowDown and PageDown go
+nowhere (and do not scroll the page); every other key is left to the browser.
+-}
+footKeys : Env msg -> Int -> Decoder { message : msg, stopPropagation : Bool, preventDefault : Bool }
+footKeys env ci =
+    Internal.keyEvent
+        |> Decode.andThen
+            (\event ->
+                let
+                    foot name c =
+                        if c >= 0 && c <= env.lastCol && c /= ci then
+                            Just ( name, ToFoot (footDomId env.state.id (columnAt c env)) )
+
+                        else
+                            Nothing
+
+                    up name r c =
+                        target env r c |> Maybe.map (\t -> ( name, Moved t ))
+
+                    bindings =
+                        List.filterMap identity
+                            [ foot "ArrowLeft" (ci - 1)
+                            , foot "ArrowRight" (ci + 1)
+                            , foot "Home" 0
+                            , foot "End" env.lastCol
+                            , up "ArrowUp" env.lastRow ci
+                            , up "Mod+ArrowUp" 0 ci
+                            , up "PageUp" (max 0 (env.lastRow + 1 - env.pageRows)) ci
+                            , up "Mod+Home" 0 0
+                            ]
+
+                    pressed =
+                        keyName event
+                in
+                case pressed |> Maybe.andThen (\n -> lookup n bindings) of
+                    Just msg ->
+                        Decode.succeed { message = env.toMsg msg, stopPropagation = True, preventDefault = True }
+
+                    Nothing ->
+                        if List.member event.key [ "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown" ] then
+                            Decode.succeed { message = env.toMsg NoOp, stopPropagation = True, preventDefault = True }
+
+                        else
+                            Decode.fail "a key the footer leaves alone"
+            )
+
+
 cellKey : Env msg -> Int -> Int -> String -> Bool -> { shown : String, own : String } -> Internal.KeyEvent -> Decoder ( msg, Bool )
 cellKey env ri ci key editable texts event =
     let
@@ -326,9 +376,23 @@ cellKey env ri ci key editable texts event =
         selectColumn name =
             box name 0 ci lastRow ci
 
+        -- the footer row of totals (`footed`): ArrowDown from the last row and Mod+End
+        toFoot name c =
+            if env.footed then
+                Just ( name, ToFoot (footDomId env.state.id (columnAt c env)) )
+
+            else
+                Nothing
+
         bindings =
             List.filterMap identity
-                [ go "ArrowUp" (ri - 1) ci
+                [ if ri == lastRow then
+                    toFoot "ArrowDown" ci
+
+                  else
+                    Nothing
+                , toFoot "Mod+End" lastCol
+                , go "ArrowUp" (ri - 1) ci
                 , go "ArrowDown" (ri + 1) ci
                 , go "ArrowLeft" ri (ci - 1)
                 , go "ArrowRight" ri (ci + 1)

@@ -110,9 +110,9 @@ away. `ArrowDown` and `ArrowUp` move the highlight (and wrap around),
 nothing. The highlighted item is the `aria-activedescendant` of the search box,
 which is a combobox, and a polite live region announces the number of results.
 Focus cannot leave the palette: `Tab` only moves between the search box and the
-"Try again" button of a failed section. `Escape` gives focus back to the element
-that had it before the palette opened (if it has an id), or to the `opener`
-given to `open`. The shortcut of an item is drawn by [Klar.Kbd](Klar-Kbd) for the
+"Try again" button of a failed section. `Escape` gives focus back to the `opener`
+given to `open`, or, with `""`, to the element that had it before the palette
+opened (if it has an id), otherwise to the start of the page. The shortcut of an item is drawn by [Klar.Kbd](Klar-Kbd) for the
 keyboard of `settings` (Ctrl on a PC, ⌘ on a Mac) and read out as a phrase ("Control plus
 K").
 
@@ -420,12 +420,28 @@ update msg ((State state) as current) =
             ( current, Cmd.none )
 
 
-{-| Opens the palette with an empty query and focuses the search box. `opener`
-is the DOM id of the element that gets focus back when the palette is closed
-with `Escape`. With `""` (the usual case when it was opened with a shortcut)
-focus returns to the element that had it, if that element has an id.
+{-| Opens the palette with an empty query and focuses the search box.
 
-    CommandPalette.open "search-button" model.palette
+`opener` is the DOM id of the element that gets focus back when the palette
+closes: with `Escape`, a click outside, `close`, or when an item is picked (unless
+the item's own message moves focus elsewhere, by opening a drawer say). Give the
+id of the button that opened the palette:
+
+    -- view: the button has an id
+    Button.view [ Button.id "search-button", Button.onClick OpenPalette ] "Search"
+
+    -- update
+    OpenPalette ->
+        let
+            ( palette, cmd ) =
+                CommandPalette.open "search-button" model.palette
+        in
+        ( { model | palette = palette }, Cmd.map PaletteMsg cmd )
+
+Give `""` when the palette was opened with a keyboard shortcut: focus then goes
+back to the element that had focus when the palette opened, if that element has
+an id, and otherwise to the start of the page. Opening a palette that is already
+open with `""` keeps the opener it had. `openedFrom` reads the opener back.
 
 -}
 open : String -> State -> ( State, Cmd Msg )

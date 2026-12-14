@@ -1,4 +1,4 @@
-module Klar.DataGrid.ViewTable exposing (viewTable)
+module Klar.DataGrid.ViewTable exposing (hasFooter, viewTable)
 
 {-| The table: the header, the rows drawn and the pointer events of the grid.
 -}
@@ -9,16 +9,23 @@ import Html.Attributes as Attr
 import Html.Keyed as Keyed
 import Json.Decode as Decode
 import Klar.DataGrid.Chunks as Chunks
-import Klar.DataGrid.DomIds exposing (gridDomId)
+import Klar.DataGrid.DomIds exposing (footDomId, gridDomId)
 import Klar.DataGrid.Fill exposing (fillRelease)
-import Klar.DataGrid.Keys exposing (dragMove)
+import Klar.DataGrid.Keys exposing (dragMove, footKeys)
 import Klar.DataGrid.Layout exposing (room, rowPx, spacer)
-import Klar.DataGrid.Types exposing (Action(..), Config, Env)
-import Klar.DataGrid.Values exposing (editedCells, shownSave)
+import Klar.DataGrid.Types exposing (Action(..), Config, Env, StateData)
+import Klar.DataGrid.Values exposing (editedCells, isNumeric, shownSave, totalOf)
 import Klar.DataGrid.ViewCell exposing (viewCell)
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
+
+
+{-| Whether a column has a total, so the grid draws a footer row.
+-}
+hasFooter : Config id row msg -> Bool
+hasFooter config =
+    List.any (\c -> c.total /= Nothing) config.columns
 
 
 viewTable : Env msg -> Config id row msg -> Array ( String, row ) -> Chunks.Layout -> Int -> Int -> Html msg
@@ -34,12 +41,20 @@ viewTable env config rows layout rowCount colCount =
 
         s =
             env.state
+
+        footed =
+            hasFooter config
     in
     Html.div
         [ Internal.cls
             [ "klar-data-grid__table"
             , if config.virtual then
                 "klar-data-grid__table--virtual"
+
+              else
+                ""
+            , if footed then
+                "klar-data-grid__table--footed"
 
               else
                 ""
@@ -109,7 +124,17 @@ viewTable env config rows layout rowCount colCount =
         , Attr.id (gridDomId s.id)
         , Attr.attribute "role" "grid"
         , Internal.attrIf (config.ariaLabel /= "") (Attr.attribute "aria-label" config.ariaLabel)
-        , Attr.attribute "aria-rowcount" (String.fromInt (rowCount + 1))
+        , Attr.attribute "aria-rowcount"
+            (String.fromInt
+                (rowCount
+                    + (if footed then
+                        2
+
+                       else
+                        1
+                      )
+                )
+            )
         , Attr.attribute "aria-colcount" (String.fromInt colCount)
         , Attr.attribute "aria-multiselectable" "true"
         , Internal.attrIf noRowId (Attr.attribute "aria-readonly" "true")
@@ -224,5 +249,57 @@ viewTable env config rows layout rowCount colCount =
                    , ( "below", Keyed.node "div" presentation (List.map viewChunk layout.below) )
                    , spacer "end" (layout.end * rowPx)
                    ]
+            )
+        , if footed then
+            viewFooter env config (Array.toList rows) rowCount
+
+          else
+            Html.text ""
+        ]
+
+
+{-| The footer row of the totals (`footerSum`, `footerAverage`, `footerCount`): a
+rowgroup of one row after the body, its cells read-only gridcells with no Tab stop
+(focused by ArrowDown from the last row and Mod+End, `footKeys`), each with its label
+and value.
+-}
+viewFooter : Env msg -> Config id row msg -> List ( String, row ) -> Int -> Html msg
+viewFooter env config rows rowCount =
+    Html.div [ Internal.cls [ "klar-data-grid__foot" ], Attr.attribute "role" "rowgroup" ]
+        [ Html.div
+            [ Internal.cls [ "klar-data-grid__row", "klar-data-grid__row--foot" ]
+            , Attr.attribute "role" "row"
+            , Attr.attribute "aria-rowindex" (String.fromInt (rowCount + 2))
+            ]
+            (List.indexedMap
+                (\ci c ->
+                    Html.div
+                        [ Internal.cls
+                            [ "klar-data-grid__total"
+                            , if isNumeric c && c.total /= Nothing then
+                                "klar-data-grid__total--numeric"
+
+                              else
+                                ""
+                            ]
+                        , Attr.id (footDomId env.state.id c.id)
+                        , Attr.attribute "role" "gridcell"
+                        , Attr.attribute "aria-colindex" (String.fromInt (ci + 1))
+                        , Attr.attribute "aria-readonly" "true"
+                        , Attr.tabindex -1
+                        , Event.custom "keydown" (footKeys env ci)
+                        ]
+                        (case totalOf config env.state rows c of
+                            Just total ->
+                                [ Html.span [ Internal.cls [ "klar-data-grid__total-label" ] ] [ Html.text total.label ]
+                                , Html.text " "
+                                , Html.span [ Internal.cls [ "klar-data-grid__total-value" ] ] [ Html.text total.value ]
+                                ]
+
+                            Nothing ->
+                                []
+                        )
+                )
+                config.columns
             )
         ]

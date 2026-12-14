@@ -1,6 +1,6 @@
 module Klar.Tree exposing
     ( view, viewRemote
-    , Node, leaf, branch, lazy, unloaded, withIcon, withCount, withBadge, withDescription, withKeywords, disabled
+    , Node, leaf, branch, lazy, unloaded, fromFlat, withIcon, withCount, withBadge, withDescription, withKeywords, disabled
     , State, Msg, init, update
     , expandedIds, isExpanded, setExpandedIds, expand, collapse, toggle, expandAll, collapseAll, newlyExpanded
     , selectedIds, selectedId, select, setSelectedIds, checkedIds, setCheckedIds, clearChecked
@@ -65,9 +65,9 @@ are tab stops of their own.
 For a flat list with columns use [Klar.Table](Klar-Table), and for a few
 collapsible sections [Klar.Accordion](Klar-Accordion).
 
-Nodes are plain data (`leaf`, `branch`, `lazy`) that you build from your own
-data on every render; the state only remembers what the user did: which nodes
-are open, which are selected or checked, which has the focus, the filter text.
+Nodes are plain data (`leaf`, `branch`, `lazy`, or `fromFlat` for flat rows
+that each name their parent) that you build from your own data on every render;
+the state only remembers what the user did: which nodes are open, which are selected or checked, which has the focus, the filter text.
 Read it with `selectedId`, `selectedIds`, `expandedIds` and `checkedIds` after
 `update`, and compare with the state before to react to a change. There are no
 out-messages. The state refers to nodes by id, so every node id must be unique
@@ -214,7 +214,7 @@ English unless the language of `settings` says otherwise. Labels, descriptions, 
 
 # Nodes
 
-@docs Node, leaf, branch, lazy, unloaded, withIcon, withCount, withBadge, withDescription, withKeywords, disabled
+@docs Node, leaf, branch, lazy, unloaded, fromFlat, withIcon, withCount, withBadge, withDescription, withKeywords, disabled
 
 
 # State and messages
@@ -269,6 +269,7 @@ import Klar.Icon as Icon exposing (Icon)
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
+import Klar.Internal.Hierarchy as Hierarchy
 import Klar.Internal.Window as Window
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
@@ -404,6 +405,67 @@ The arguments are the id and the label.
 unloaded : Ids id -> id -> String -> Node id
 unloaded ids id label =
     Node (Core.make ids id label (Lazy Remote.NotAsked))
+
+
+{-| The nodes of a hierarchy that comes as flat rows, each naming its parent: the
+way most backends send one (`{ id, parentId, name }`). Give the ids, how to read
+the id, the parent (`Nothing` at the top) and the label of a row, and `decorate`
+for what more a node gets (`\_ node -> node` for nothing). It is the same function,
+with the same rules, as [`Picking.fromFlat`](Klar-Picking#fromFlat).
+
+    import Klar.Ids as Ids
+    import Klar.Tree as Tree
+
+    type alias Category =
+        { id : String, parentId : Maybe String, name : String, products : Int }
+
+    categoryNodes : List Category -> List (Tree.Node String)
+    categoryNodes rows =
+        Tree.fromFlat Ids.string
+            { id = .id
+            , parent = .parentId
+            , label = .name
+            , decorate = \row node -> Tree.withCount row.products node
+            }
+            rows
+
+A row with children is a `branch` and one without a `leaf`. Siblings keep the
+order of the rows, and so do the nodes at the top. Nothing is dropped quietly and
+nothing loops:
+
+  - a row whose parent is `Nothing`, is not among the rows, or is the row itself
+    is at the top;
+  - a circle of parents (A under B under A) is cut above the row of the circle
+    that comes first in the rows: that row goes to the top, with the rest of the
+    circle (and whatever hangs below it) below it;
+  - of two rows with the same id the first is kept and the second left out, since
+    an id names one node of the tree.
+
+It takes time in proportion to n log n for n rows and works for a hierarchy of
+any depth, so build the nodes once when the data arrives (see `Node`). For
+children that come from the server a level at a time, use `lazy`.
+
+-}
+fromFlat :
+    Ids id
+    -> { id : row -> id, parent : row -> Maybe id, label : row -> String, decorate : row -> Node id -> Node id }
+    -> List row
+    -> List (Node id)
+fromFlat ids config rows =
+    Hierarchy.fromFlat
+        { key = \row -> Ids.toKey ids (config.id row)
+        , parent = \row -> Maybe.map (Ids.toKey ids) (config.parent row)
+        , make =
+            \row children ->
+                config.decorate row
+                    (if List.isEmpty children then
+                        leaf ids (config.id row) (config.label row)
+
+                     else
+                        branch ids (config.id row) (config.label row) children
+                    )
+        }
+        rows
 
 
 {-| An icon in front of the label.

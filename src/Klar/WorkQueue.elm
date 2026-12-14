@@ -1,7 +1,7 @@
 module Klar.WorkQueue exposing
     ( view
     , State, init, Msg, update, selected, setSelected, query
-    , Attribute, meta, onKey, searchable, onLoadMore, onRetry, settings
+    , Attribute, meta, onKey, searchable, onLoadMore, totalCount, onRetry, settings
     )
 
 {-| A keyboard-driven work list beside a detail pane, for processing one record
@@ -65,8 +65,37 @@ the list for the detail pane. Search matches loaded titles, summaries and `meta`
 preserves their order and does not erase the selection. A selected record missing
 after a refresh is reported, never silently replaced with another record. The detail
 pane is keyed by id, so native form state cannot leak between records. All remote
-states, including retained empty data, are drawn. This queue renders the loaded page;
-use paging for very large queues, or `Klar.Table` with virtual rows.
+states, including retained empty data, are drawn.
+
+**Opening a record.** Selecting a row already shows its `detail` beside the list,
+so most queues need nothing more. When a record also has a page or a drawer of its
+own, bind Enter with `onKey` (as above: it sends the selected record's id) and put
+an "Open" button in `detail` for the mouse. That is the one way to open: the queue
+has no `onOpen` of its own and no double click.
+
+**Paging.** The queue draws the records it is given. To fetch the next page from
+the server, add `onLoadMore` (a "Load more" button under the list) and append the
+answer to `items`; give the server's count with `totalCount`, so the queue says how
+many of them are loaded and turns "Load more" into an unavailable "All loaded"
+once all of them are:
+
+    WorkQueue.view QueueMsg
+        [ WorkQueue.onLoadMore LoadMoreOrders
+        , WorkQueue.totalCount model.orderCount
+        ]
+        { label = "Orders to review"
+        , items = model.orders
+        , ids = orderIds
+        , id = .id
+        , title = .number
+        , summary = .customer
+        , detail = viewOrder
+        }
+        model.queue
+
+The status above the list then reads "20 of 20 loaded · 340 in queue". For a queue
+of tens of thousands of rows that people scan rather than work through, use
+[`Klar.Table`](Klar-Table) with virtual rows.
 
 @docs view
 
@@ -78,7 +107,7 @@ use paging for very large queues, or `Klar.Table` with virtual rows.
 
 # Attributes
 
-@docs Attribute, meta, onKey, searchable, onLoadMore, onRetry, settings
+@docs Attribute, meta, onKey, searchable, onLoadMore, totalCount, onRetry, settings
 
 -}
 
@@ -89,6 +118,7 @@ import Html.Events as Events
 import Html.Keyed as Keyed
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Badge as Badge
+import Klar.Button as Button
 import Klar.Format as Format
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
@@ -165,8 +195,8 @@ query (State state) =
 
 
 {-| Queue settings; later attributes of a kind win. No meta, no keys of the
-application's own, no search and no load-more action by default. `record` and `id` are
-the application's types, as in `view`.
+application's own, no search, no load-more action and no server count by default.
+`record` and `id` are the application's types, as in `view`.
 -}
 type Attribute record id msg
     = Attribute (Config record id msg -> Config record id msg)
@@ -175,6 +205,7 @@ type Attribute record id msg
 type alias Config record id msg =
     { searchable : Bool
     , onLoadMore : Maybe msg
+    , total : Maybe Int
     , onRetry : Maybe msg
     , locale : Locale
     , settings : Settings
@@ -253,11 +284,35 @@ searchable =
     Attribute (\c -> { c | searchable = True })
 
 
-{-| Adds a load-more button. The application appends or replaces the loaded page.
+{-| Adds a "Load more" button under the list, for a queue that the server sends a
+page at a time. The message asks for the next page; append the answer to `items`.
+The selection stays, and so does the focus on the button. Absent by default.
+
+Give `totalCount` when the server counts: once every record is loaded the button
+stays where it is as an unavailable "All loaded" (`aria-disabled`), so the
+keyboard focus on it is not lost. Without a count, drop `onLoadMore` when the
+server says there is nothing more; the button then goes away, so move the focus
+yourself (`Klar.focus` on the queue's id, say).
+
 -}
 onLoadMore : msg -> Attribute record id msg
 onLoadMore msg =
     Attribute (\c -> { c | onLoadMore = Just msg })
+
+
+{-| How many records the whole queue holds on the server, when the server counts
+(the same idea as `FilterBar.totalCount`). The status above the list adds it
+("20 of 20 loaded · 340 in queue"), and "Load more" becomes an unavailable "All
+loaded" once every record is loaded. Unknown by default: the status counts the
+loaded records only. A count below the number of loaded records cannot be true and
+is ignored.
+
+    WorkQueue.totalCount model.orderCount
+
+-}
+totalCount : Int -> Attribute record id msg
+totalCount count =
+    Attribute (\c -> { c | total = Just count })
 
 
 {-| Retry for initial failures and failed refreshes. Absent by default.
@@ -371,7 +426,7 @@ view toMsg attributes data (State state) =
     let
         c =
             List.foldl (\(Attribute change) acc -> change acc)
-                { searchable = False, onLoadMore = Nothing, onRetry = Nothing, locale = Locale.default, settings = Settings.default, meta = Nothing, keys = [] }
+                { searchable = False, onLoadMore = Nothing, total = Nothing, onRetry = Nothing, locale = Locale.default, settings = Settings.default, meta = Nothing, keys = [] }
                 attributes
 
         appKeys =
@@ -384,6 +439,45 @@ view toMsg attributes data (State state) =
 
         pick en nb =
             Locale.pick c.locale { en = en, nb = nb }
+
+        -- A total that can be true (not below the loaded count) and is reached hides
+        -- "Load more"; any other total is ignored.
+        validTotal loaded =
+            c.total
+                |> Maybe.andThen
+                    (\count ->
+                        if count >= loaded then
+                            Just count
+
+                        else
+                            Nothing
+                    )
+
+        allLoaded loaded =
+            validTotal loaded == Just loaded
+
+        loadMore loaded =
+            if allLoaded loaded then
+                Nothing
+
+            else
+                c.onLoadMore
+
+        -- Once the count is reached the button stays (the same element, so focus on
+        -- it survives the page that completed the queue), unavailable and saying so.
+        moreButton loaded =
+            case c.onLoadMore of
+                Just msg ->
+                    Html.div [ Internal.cls [ "klar-workbench__more" ] ]
+                        [ if allLoaded loaded then
+                            Button.view [ Button.small, Button.ariaDisabled True ] (pick "All loaded" "Alt er lastet inn")
+
+                          else
+                            Button.view [ Button.small, Button.ariaDisabled False, Button.onClick msg ] (pick "Load more" "Last flere")
+                        ]
+
+                Nothing ->
+                    Html.text ""
 
         key record =
             Ids.toKey data.ids (data.id record)
@@ -512,7 +606,21 @@ view toMsg attributes data (State state) =
 
                       else
                         Html.text ""
-                    , Html.span [ Attr.attribute "role" "status" ] [ Html.text (Format.int c.locale (List.length visible) ++ pick " of " " av " ++ Format.int c.locale (List.length records) ++ pick " loaded" " innlastet") ]
+                    , Html.span [ Attr.attribute "role" "status" ]
+                        [ Html.text
+                            (Format.int c.locale (List.length visible)
+                                ++ pick " of " " av "
+                                ++ Format.int c.locale (List.length records)
+                                ++ pick " loaded" " innlastet"
+                                ++ (case validTotal (List.length records) of
+                                        Just count ->
+                                            " · " ++ Format.int c.locale count ++ pick " in queue" " i køen"
+
+                                        Nothing ->
+                                            ""
+                                   )
+                            )
+                        ]
                     ]
                 , Html.div [ Internal.cls [ "klar-work-queue__panes" ] ]
                     [ Html.div [ Internal.cls [ "klar-work-queue__list-pane" ] ]
@@ -537,7 +645,7 @@ view toMsg attributes data (State state) =
                                         []
                                    )
                             )
-                        , Collection.more c.locale c.onLoadMore
+                        , moreButton (List.length records)
                         ]
                     , Html.section [ Attr.id (state.id ++ "-detail"), Attr.tabindex 0, Attr.attribute "aria-label" (pick "Selected item" "Valgt post"), Internal.cls [ "klar-work-queue__detail" ] ]
                         [ case active of
@@ -557,7 +665,7 @@ view toMsg attributes data (State state) =
                 ]
     in
     Html.section [ Attr.id state.id, Attr.tabindex -1, Attr.attribute "aria-label" data.label, Internal.cls [ "klar-work-queue" ] ]
-        (Collection.view { locale = c.locale, settings = c.settings, onRetry = c.onRetry, onLoadMore = c.onLoadMore } (pick "Queue is empty" "Køen er tom") data.items render)
+        (Collection.view { locale = c.locale, settings = c.settings, onRetry = c.onRetry, onLoadMore = loadMore 0 } (pick "Queue is empty" "Køen er tom") data.items render)
 
 
 viewFact : { text : String, tone : Maybe Tone } -> Html msg
