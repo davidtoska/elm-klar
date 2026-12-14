@@ -61,6 +61,8 @@ css =
   scroll-padding-block-start: var(--klar-time-grid-head-h);
   scroll-padding-inline-start: var(--klar-time-grid-gutter-w);
 }
+/* focused only by a mouse drag held into another period (to keep Escape), never by Tab */
+.klar-time-grid__body:focus { outline: none; }
 .klar-time-grid__canvas {
   display: grid;
   min-inline-size: calc(var(--klar-time-grid-gutter-w) + var(--klar-time-grid-columns) * var(--klar-time-grid-column-min-w));
@@ -152,8 +154,10 @@ css =
   grid-template-columns: var(--klar-time-grid-gutter-w) repeat(var(--klar-time-grid-columns), minmax(0, 1fr));
   box-sizing: border-box;
 }
-/* the header stays at the top and the hours at the start while the body scrolls both
-   ways; the header is over the hours, and both are over the events */
+/* the header stays at the top and the hours at the start (inset-inline-start: the right
+   in a right-to-left page) while the body scrolls both ways, with a day of many
+   resources as with a week of them; the header is over the hours, both are over the
+   events, and both have an opaque background (also in forced colors, below) */
 .klar-time-grid__head {
   position: sticky;
   inset-block-start: 0;
@@ -579,6 +583,9 @@ css =
   .klar-time-grid__more-button:focus-visible, .klar-time-grid__more-item:focus-visible, .klar-time-grid__all-day-toggle:focus-visible { outline: 2px solid Highlight; }
   .klar-time-grid__event:focus-visible, .klar-time-grid__cell:focus-visible { outline: 2px solid Highlight; }
   .klar-time-grid__event--grabbed { outline: 2px dashed Highlight; }
+  /* the sticky header, corner and hours stay opaque, so the slots and events that
+     scroll under them do not show through */
+  .klar-time-grid__head, .klar-time-grid__corner, .klar-time-grid__time { background-color: Canvas; }
   /* outside working hours: one look for a whole slot and the band of a partial one, a
      flat GrayText tint (a pattern cannot be cut to the minute), apart from the
      hatching of an hour that does not exist */

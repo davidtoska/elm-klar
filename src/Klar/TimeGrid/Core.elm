@@ -973,7 +973,7 @@ updateDrag msg model =
 
                 Dragging d ->
                     if d.press.pointer == "mouse" && sample.buttons == 0 then
-                        ( cancelDrag model, Cmd.none )
+                        ( cancelDrag model, cancelFocus model )
 
                     else
                         liftHolding True d.press sample model
@@ -1040,7 +1040,12 @@ updateDrag msg model =
                                             d.at
                                             { model | shown = shown, edgeHold = False, overflow = Nothing }
                                 in
-                                ( { lifted | note = NoteEdgePeriod later }, Cmd.none )
+                                -- the element with the focus (the pressed event, mostly) may
+                                -- not be in the period now shown; the body keeps it, so
+                                -- Escape (handled on the body) still ends the drag
+                                ( { lifted | note = NoteEdgePeriod later }
+                                , Dom.focus (bodyId model.id) |> Task.attempt (\_ -> NoOp)
+                                )
 
                             Nothing ->
                                 ( { model | edgeHold = False }, Cmd.none )
@@ -1056,7 +1061,7 @@ updateDrag msg model =
                         ( model, Cmd.none )
 
         DragCancel ->
-            ( cancelDrag model, Cmd.none )
+            ( cancelDrag model, cancelFocus model )
 
 
 {-| `lift`, and the timer of a mouse move held past the edge: started by a move
@@ -1243,6 +1248,32 @@ cancelDrag model =
 
         _ ->
             { model | drag = Idle }
+
+
+{-| The focus after `cancelDrag` (given the model before it): a move or resize held
+into another period took the focus to the body (`DragEdgeHold`); back in the period
+it began in, the event has it again.
+-}
+cancelFocus : Model -> Cmd Msg
+cancelFocus model =
+    case model.drag of
+        Dragging d ->
+            if d.press.period == 0 then
+                Cmd.none
+
+            else
+                case d.press.gesture of
+                    Drag.Moving key ->
+                        focusClear model.id [ eventDomId model.id key, bodyId model.id ]
+
+                    Drag.Resizing key ->
+                        focusClear model.id [ eventDomId model.id key, bodyId model.id ]
+
+                    Drag.Creating ->
+                        Cmd.none
+
+        _ ->
+            Cmd.none
 
 
 updateLayout : LayoutMsg -> Model -> ( Model, Cmd Msg )

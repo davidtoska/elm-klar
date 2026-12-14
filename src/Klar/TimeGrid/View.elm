@@ -388,6 +388,9 @@ view toMsg config (State model) =
                     , Html.div
                         (Attr.id (Core.bodyId model.id)
                             :: Internal.cls [ "klar-time-grid__body" ]
+                            -- not a Tab stop: it keeps the focus, and so Escape, while a
+                            -- mouse drag held past the edge shows another period
+                            :: Attr.tabindex -1
                             :: pointerHooks frame
                         )
                         [ Html.div [ Internal.cls [ "klar-time-grid__canvas" ] ]

@@ -507,9 +507,10 @@ remote ids range data =
 then needs a `resource` of these; the others are not drawn, with a warning.
 
 With more than one day the header has two rows, each day over its resources. Columns
-keep a readable width, so a week of five resources scrolls sideways inside the grid
-while the hours on the left and the header stay in view; a slot or event that gets
-the keyboard focus is scrolled into view.
+keep a readable width, so a day of many resources (twelve at 1024 px) or a week of
+five scrolls sideways inside the grid while the hours (at the start of the line: the left, or the right in a
+right-to-left page) and the header stay in view; a slot or event that gets the keyboard
+focus is scrolled into view, clear of them.
 
 -}
 resources : Ids r -> List { id : r, label : String } -> Attribute id msg

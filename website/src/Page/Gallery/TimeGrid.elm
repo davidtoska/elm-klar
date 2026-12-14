@@ -4,7 +4,8 @@ module Page.Gallery.TimeGrid exposing (Model, Msg, init, subscriptions, update, 
 
 A week of loading-dock bookings that the reader moves, resizes and creates with the
 mouse or the keyboard (the page applies every `TimeGrid.change` at once, as an
-application does with a pending draft); the docks of one day as columns; a week of
+application does with a pending draft); twelve docks of one day as columns, scrolling
+sideways under sticky hours and header; a week of
 five docks with a header of days over docks, sideways scrolling, working hours to the minute and per dock, and a move that goes on into the next week; every state
 of the events (loading, failed, empty, refreshing, old); a month of bookings
 (`TimeGrid.month`) in the same states; and the grid in Norwegian, read only. The gallery pretends it is `Showcase.Sample.today`, 10:00 UTC.
@@ -420,6 +421,9 @@ dockDay =
     , timed "d4" "Returns" "Dock 3" { day = dayIndex, from = ( 9, 0 ), to = ( 10, 30 ) } Plain
     , timed "d5" "Inspection" "Dock 4" { day = dayIndex, from = ( 10, 0 ), to = ( 10, 45 ) } Locked
     , timed "d6" "Pick-up, Coastal Trade" "Dock 1" { day = dayIndex, from = ( 11, 0 ), to = ( 12, 0 ) } (Toned Success)
+    , timed "d7" "Delivery, Polar Paper" "Dock 7" { day = dayIndex, from = ( 8, 0 ), to = ( 9, 30 ) } (Category 3)
+    , timed "d8" "Pick-up, Valley Mills" "Dock 9" { day = dayIndex, from = ( 13, 0 ), to = ( 14, 0 ) } Plain
+    , timed "d9" "Returns" "Dock 12" { day = dayIndex, from = ( 7, 30 ), to = ( 8, 30 ) } (Category 4)
     ]
 
 
@@ -464,9 +468,12 @@ monthBookings =
     ]
 
 
+{-| The twelve docks of one day: more than fit beside each other, so the grid scrolls
+sideways.
+-}
 docks : List { id : String, label : String }
 docks =
-    List.map (\n -> { id = "Dock " ++ String.fromInt n, label = "Dock " ++ String.fromInt n }) (List.range 1 4)
+    List.map (\n -> { id = "Dock " ++ String.fromInt n, label = "Dock " ++ String.fromInt n }) (List.range 1 12)
 
 
 {-| The five docks of the week of docks.
@@ -639,8 +646,8 @@ docksSection playground settings model =
         "TimeGrid.resources splits each day into a column per resource, in the order given; every event names its resource with TimeGrid.resource. A move to another column changes the resource, and the change gives it with changeResource. Overlapping events share a column; past the room they have, a \"+n\" button lists the rest."
         [ Doc.configuredExample playground
             [ "TimeGrid" ]
-            { title = "Four docks, 15-minute slots"
-            , description = Just "The body scrolls inside maxHeight; TimeGrid.reveal opened it at 07:00."
+            { title = "Twelve docks, 15-minute slots"
+            , description = Just "The body scrolls inside maxHeight, and sideways when the docks are wider than the page: the hours stay at the start and the docks at the top, and a slot the arrow keys move to is scrolled clear of both. TimeGrid.reveal opened it at 07:00."
             , code = Just "TimeGrid.view DocksMsg\n    [ TimeGrid.resources dockIds docks\n    , TimeGrid.slotMinutes 15\n    , TimeGrid.maxHeight 420\n    , ...\n    ]\n    (TimeGrid.setSpan TimeGrid.day model.docks)"
             }
             (TimeGrid.view DocksMsg
