@@ -64,6 +64,7 @@ import Klar.History as History
 import Klar.Icon as Icon
 import Klar.Icon.Library as IconLibrary
 import Klar.Ids as Ids
+import Klar.Indicator as Indicator
 import Klar.InlineEdit as InlineEdit
 import Klar.JsonViewer as JsonViewer
 import Klar.Kanban as Kanban
@@ -90,6 +91,7 @@ import Klar.Pagination as Pagination
 import Klar.PasswordInput as PasswordInput
 import Klar.PermissionMatrix as PermissionMatrix
 import Klar.Picking as Picking
+import Klar.PinInput as PinInput
 import Klar.Popover as Popover
 import Klar.Progress as Progress
 import Klar.QuantityInput as QuantityInput
@@ -109,6 +111,7 @@ import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.ShortcutHelp as ShortcutHelp
+import Klar.ShowMore as ShowMore
 import Klar.SideNav as SideNav
 import Klar.Skeleton as Skeleton
 import Klar.Slider as Slider
@@ -129,6 +132,7 @@ import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme exposing (Tone(..))
+import Klar.TimeGrid as TimeGrid
 import Klar.TimePicker as TimePicker
 import Klar.Timeline as Timeline
 import Klar.Toast as Toast
@@ -240,6 +244,7 @@ type alias Model =
     , maskedInput : MaskedInput.State
     , moneyInput : MoneyInput.State
     , quantityInput : QuantityInput.State
+    , pinInput : PinInput.State
     , select : Select.State Choice
     , multiSelect : MultiSelect.State Choice
     , autocomplete : Autocomplete.State Choice
@@ -251,12 +256,14 @@ type alias Model =
     , timePicker : TimePicker.State
     , dateTimePicker : DateTimePicker.State
     , calendar : Calendar.State
+    , timeGrid : TimeGrid.State
     , recurrencePicker : RecurrencePicker.State
     , tree : Tree.State Choice
     , virtualList : VirtualList.State
     , table : Table.State RecordId
     , jsonViewer : JsonViewer.State
     , markdownEditor : MarkdownEditor.State
+    , showMore : ShowMore.State
     , diff : Diff.State
     , modal : Modal.State
     , drawer : Drawer.State
@@ -371,6 +378,7 @@ type Msg
     | MaskedInputMsg MaskedInput.Msg
     | MoneyInputMsg MoneyInput.Msg
     | QuantityInputMsg QuantityInput.Msg
+    | PinInputMsg PinInput.Msg
     | SelectMsg (Select.Msg Choice)
     | MultiSelectMsg (MultiSelect.Msg Choice)
     | AutocompleteMsg (Autocomplete.Msg Choice)
@@ -382,12 +390,14 @@ type Msg
     | TimePickerMsg TimePicker.Msg
     | DateTimePickerMsg DateTimePicker.Msg
     | CalendarMsg Calendar.Msg
+    | TimeGridMsg TimeGrid.Msg
     | RecurrencePickerMsg RecurrencePicker.Msg
     | TreeMsg Tree.Msg
     | VirtualListMsg VirtualList.Msg
     | TableMsg Table.Msg
     | JsonViewerMsg JsonViewer.Msg
     | MarkdownEditorMsg MarkdownEditor.Msg
+    | ShowMoreMsg ShowMore.Msg
     | DiffMsg Diff.Msg
     | ModalMsg Modal.Msg
     | DrawerMsg Drawer.Msg
@@ -495,6 +505,7 @@ init _ url key =
       , maskedInput = MaskedInput.init "masked" MaskedInput.phone
       , moneyInput = MoneyInput.init "money" Money.nok
       , quantityInput = QuantityInput.init "quantity"
+      , pinInput = PinInput.init "pin-input"
       , select = Select.init "select"
       , multiSelect = MultiSelect.init "multiselect"
       , autocomplete = Autocomplete.init "autocomplete"
@@ -506,12 +517,14 @@ init _ url key =
       , timePicker = TimePicker.init "demo-timepicker"
       , dateTimePicker = DateTimePicker.init "demo-datetimepicker"
       , calendar = Calendar.init "calendar" |> Calendar.showDate sampleDate
+      , timeGrid = TimeGrid.init "time-grid" |> TimeGrid.setSpan (TimeGrid.week Time.Mon) |> TimeGrid.showDate sampleDate
       , recurrencePicker = RecurrencePicker.init "recurrence" sampleDate
       , tree = Tree.init "tree"
       , virtualList = VirtualList.init "virtual"
       , table = Table.init "orders"
       , jsonViewer = JsonViewer.init "json"
       , markdownEditor = MarkdownEditor.init "markdown-editor" |> MarkdownEditor.setValue "## Dispatch notes\n\n**Ready** for review."
+      , showMore = ShowMore.init "show-more"
       , diff = Diff.init "diff"
       , modal = Modal.init "modal"
       , drawer = Drawer.init "drawer"
@@ -873,6 +886,27 @@ update msg model =
                     MoneyInput.update inner model.moneyInput
             in
             ( { model | moneyInput = next }, Cmd.map MoneyInputMsg cmd )
+
+        PinInputMsg inner ->
+            let
+                ( next, cmd ) =
+                    PinInput.update inner model.pinInput
+            in
+            ( { model | pinInput = next }, Cmd.map PinInputMsg cmd )
+
+        TimeGridMsg inner ->
+            let
+                ( next, cmd ) =
+                    TimeGrid.update inner model.timeGrid
+            in
+            ( { model | timeGrid = next }, Cmd.map TimeGridMsg cmd )
+
+        ShowMoreMsg inner ->
+            let
+                ( next, cmd ) =
+                    ShowMore.update inner model.showMore
+            in
+            ( { model | showMore = next }, Cmd.map ShowMoreMsg cmd )
 
         QuantityInputMsg inner ->
             let
@@ -1972,6 +2006,19 @@ sampleDate =
     Date.fromEpochDay 20751
 
 
+{-| A time on the sample date, in UTC.
+-}
+sampleTime hour minute =
+    Time.millisToPosix (((20751 * 24 + hour) * 60 + minute) * 60000)
+
+
+timeGridEvents =
+    [ TimeGrid.event "dock-a" { title = "Loading dock A", when = TimeGrid.Timed { start = sampleTime 9 0, end = sampleTime 10 30 } } [ TimeGrid.detail "Aurora Logistics", TimeGrid.tone Info ]
+    , TimeGrid.event "inspection" { title = "Safety inspection", when = TimeGrid.Timed { start = sampleTime 13 0, end = sampleTime 14 0 } } [ TimeGrid.tone Warning ]
+    , TimeGrid.event "stocktake" { title = "Stocktake", when = TimeGrid.AllDay { from = sampleDate, to = sampleDate } } []
+    ]
+
+
 sampleSettings =
     Settings.default |> Settings.withZone Time.utc |> Settings.withNow (Time.millisToPosix (20751 * 86400000))
 
@@ -2051,6 +2098,12 @@ viewPage model =
         "Feedback" ->
             Layout.stack [ Layout.gap 4 ]
                 [ Card.view [ Card.title "Badge", Card.id "component-Badge" ] [ Layout.row [ Layout.gap 2 ] (List.map (\tone -> Badge.view [ Badge.settings model.settings, Badge.tone tone, Badge.dot ] "Status") [ Neutral, Primary, Info, Success, Warning, Danger ]) ]
+                , Card.view [ Card.title "Indicator", Card.id "component-Indicator" ]
+                    [ Layout.row [ Layout.gap 4 ]
+                        [ Indicator.count [ Indicator.tone Danger, Indicator.id "indicator-unread", Indicator.ariaLabel "3 unread notifications", Indicator.settings model.settings ] 3 (Button.iconOnly [ Button.ghost, Button.htmlAttrs [ Attr.attribute "aria-describedby" "indicator-unread" ] ] Icon.bell "Notifications")
+                        , Indicator.dot [ Indicator.round, Indicator.ariaLabel "Unsaved changes", Indicator.settings model.settings ] True (Avatar.view [] "Ada Lovelace")
+                        ]
+                    ]
                 , Card.view [ Card.title "Tag", Card.id "component-Tag" ]
                     [ if model.tagVisible then
                         Tag.view [ Tag.settings model.settings, Tag.onRemove DismissTag, Tag.tone Info ] "Removable tag"
@@ -2085,6 +2138,7 @@ viewPage model =
                 , Card.view [ Card.title "InlineEdit", Card.id "component-InlineEdit" ] [ InlineEdit.view InlineEditMsg [ InlineEdit.settings (Settings.default |> Settings.withLocale locale), InlineEdit.ariaLabel "Warehouse label" ] model.inlineEdit ]
                 , Card.view [ Card.title "MaskedInput", Card.id "component-MaskedInput" ] [ MaskedInput.view MaskedInputMsg [ MaskedInput.settings (Settings.default |> Settings.withLocale locale), MaskedInput.label "MaskedInput", MaskedInput.settings (Settings.default |> Settings.withLocale locale) ] model.maskedInput ]
                 , Card.view [ Card.title "MoneyInput", Card.id "component-MoneyInput" ] [ MoneyInput.view MoneyInputMsg [ MoneyInput.settings (Settings.default |> Settings.withLocale locale), MoneyInput.label "MoneyInput", MoneyInput.settings (Settings.default |> Settings.withLocale locale) ] model.moneyInput ]
+                , Card.view [ Card.title "PinInput", Card.id "component-PinInput" ] [ PinInput.view PinInputMsg [ PinInput.label "PinInput", PinInput.hint "The six-digit code from the text message.", PinInput.settings model.settings ] model.pinInput ]
                 , Card.view [ Card.title "QuantityInput", Card.id "component-QuantityInput" ] [ QuantityInput.view QuantityInputMsg [ QuantityInput.settings model.settings, QuantityInput.label "Weight" ] { ids = choiceIds, units = [ QuantityInput.unit (Choice "kg") "Kilograms" "kg", QuantityInput.unit (Choice "g") "Grams" "g" ] } model.quantityInput ]
                 , Card.view [ Card.title "Checkbox", Card.id "component-Checkbox" ] [ Checkbox.view [ Checkbox.label "Accept terms", Checkbox.checked model.checked, Checkbox.onCheck SetChecked ] ]
                 , Card.view [ Card.title "Switch", Card.id "component-Switch" ] [ Switch.view [ Switch.settings model.settings, Switch.label "Enable notifications", Switch.checked model.checked, Switch.onCheck SetChecked ] ]
@@ -2110,6 +2164,7 @@ viewPage model =
                 , Card.view [ Card.title "DateRangePicker", Card.id "component-DateRangePicker" ] [ DateRangePicker.view DateRangePickerMsg [ DateRangePicker.label "DateRangePicker", DateRangePicker.clearable, DateRangePicker.settings model.settings ] model.dateRangePicker ]
                 , Card.view [ Card.title "TimePicker", Card.id "component-TimePicker" ] [ TimePicker.view TimePickerMsg [ TimePicker.settings model.settings, TimePicker.label "TimePicker", TimePicker.settings model.settings ] model.timePicker ]
                 , Card.view [ Card.title "DateTimePicker", Card.id "component-DateTimePicker" ] [ DateTimePicker.view DateTimePickerMsg [ DateTimePicker.label "DateTimePicker", DateTimePicker.clearable, DateTimePicker.settings model.settings ] model.dateTimePicker ]
+                , Card.view [ Card.title "TimeGrid", Card.id "component-TimeGrid" ] [ TimeGrid.view TimeGridMsg [ TimeGrid.ariaLabel "Dock bookings", TimeGrid.settings model.settings, TimeGrid.remote Ids.string (TimeGrid.visibleRange model.timeGrid) (Loaded timeGridEvents), TimeGrid.hours { from = 7, to = 17 }, TimeGrid.maxHeight 420, TimeGrid.readOnly True ] model.timeGrid ]
                 , Card.view [ Card.title "Calendar", Card.id "component-Calendar" ] [ Calendar.view CalendarMsg [ Calendar.settings model.settings, Calendar.weekNumbers, Calendar.todayButton, Calendar.markers [ Calendar.dot sampleDate Success "Dispatch" ] ] model.calendar ]
                 , Card.view [ Card.title "RecurrencePicker", Card.id "component-RecurrencePicker" ] [ RecurrencePicker.view RecurrencePickerMsg [ RecurrencePicker.settings model.settings, RecurrencePicker.label "RecurrencePicker" ] model.recurrencePicker ]
                 , Card.view [ Card.title "Recurrence", Card.id "component-Recurrence" ] [ Text.paragraph (RecurrencePicker.value model.recurrencePicker |> Maybe.map (\rule -> Recurrence.describe locale rule ++ " · " ++ Recurrence.toRRule rule) |> Maybe.withDefault "Choose a recurrence above to inspect its description and RFC rule.") ]
@@ -2132,6 +2187,7 @@ viewPage model =
             Layout.stack [ Layout.gap 4 ]
                 [ Card.view [ Card.title "JsonViewer", Card.id "component-JsonViewer" ] [ JsonViewer.view JsonViewerMsg [ JsonViewer.settings (Settings.default |> Settings.withLocale locale), JsonViewer.toolbar ] model.jsonViewer (Encode.object [ ( "customer", Encode.string model.text ), ( "completion", Encode.float model.slider ) ]) ]
                 , Card.view [ Card.title "MarkdownEditor", Card.id "component-MarkdownEditor" ] [ MarkdownEditor.view MarkdownEditorMsg [ MarkdownEditor.settings (Settings.default |> Settings.withLocale locale), MarkdownEditor.label "MarkdownEditor", MarkdownEditor.settings (Settings.default |> Settings.withLocale locale) ] model.markdownEditor ]
+                , Card.view [ Card.title "ShowMore", Card.id "component-ShowMore" ] [ ShowMore.view ShowMoreMsg [ ShowMore.lines 2, ShowMore.settings model.settings ] model.showMore [ Text.paragraph "Deliver to the loading bay at the back of the building, gate 4. The bay is staffed from seven in the morning until five in the afternoon on weekdays. Call the dispatcher twenty minutes before arrival so a forklift is free, and bring the signed delivery note: goods without one are turned away. Pallets over 1.2 metres need a booking a day in advance." ] ]
                 , Card.view [ Card.title "Markdown", Card.id "component-Markdown" ] [ Markdown.view [ Markdown.settings (Settings.default |> Settings.withLocale locale) ] (MarkdownEditor.value model.markdownEditor) ]
                 , Card.view [ Card.title "Diff", Card.id "component-Diff" ] [ Diff.view DiffMsg [ Diff.settings model.settings, Diff.ariaLabel "Customer changes" ] model.diff (Diff.lines [] "Customer: Aurora\nStatus: Draft" "Customer: Aurora Logistics\nStatus: Ready") ]
                 , Card.view [ Card.title "CodeBlock", Card.id "component-CodeBlock" ] [ CodeBlock.view [ CodeBlock.settings model.settings, CodeBlock.language CodeBlock.json, CodeBlock.download "payload.json" ] { id = "code", label = "Request payload", source = Encode.encode 2 (snapshot model) } ]

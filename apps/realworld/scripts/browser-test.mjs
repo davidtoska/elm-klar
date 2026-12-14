@@ -113,7 +113,9 @@ try {
   await check('Comment post, persisted body and delete confirmation focus', async () => {
     await field('Your comment').fill('A useful **comment**.'); await button('Post comment').click(); await waitText('Comment posted.');
     assert.equal(await field('Your comment').inputValue(), '');
-    await button('Delete comment').click(); await page.getByRole('alertdialog').waitFor(); await page.keyboard.press('Escape');
+    await button('Delete comment').click(); await page.getByRole('alertdialog').waitFor();
+    // Escape belongs to the dialog once it has the focus: on a slow machine that is a moment after it shows.
+    await page.waitForFunction(() => document.activeElement?.closest('[role="alertdialog"]')); await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.activeElement.textContent.trim() === 'Delete comment');
     await button('Delete comment').click(); await page.getByRole('alertdialog').getByRole('button', {name:'Delete', exact:true}).click(); await waitText('Comment deleted.');
     await page.waitForFunction(() => document.activeElement.id === 'comments');

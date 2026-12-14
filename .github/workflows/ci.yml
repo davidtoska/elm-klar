@@ -8,6 +8,8 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    # a test that hangs ends the job instead of holding a runner for six hours
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
