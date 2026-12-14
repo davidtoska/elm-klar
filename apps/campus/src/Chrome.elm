@@ -1,4 +1,4 @@
-module Chrome exposing (Env, Msg, State, forPerson, init, listen, overlays, saved, subscription, update)
+module Chrome exposing (Env, Msg, State, focusShell, forPerson, init, listen, overlays, saved, subscription, update)
 
 {-| The parts of the frame that belong to no page: the command palette, the shortcut sheet, the
 toasts and the global shortcuts. Main owns one `State`, passes the settings and permissions in an
@@ -7,6 +7,7 @@ toasts and the global shortcuts. Main owns one `State`, passes the settings and 
 
 import Copy.Chrome as Copy
 import Html
+import Klar
 import Klar.CommandPalette as CommandPalette
 import Klar.Icon as Icon
 import Klar.Overlay as Overlay
@@ -50,6 +51,7 @@ type Msg
     | HelpMsg ShortcutHelp.Msg
     | ToastMsg Toast.Msg
     | KeysMsg Shortcut.Msg
+    | Focused
 
 
 init : State
@@ -118,6 +120,16 @@ subscription e state =
     Shortcut.subscription KeysMsg (shortcuts e) state.keys
 
 
+{-| Puts focus on the shell root (`app-shell`, focusable through `AppShell.shortcuts`) when a
+session starts. With focus on the page body only `subscription` hears a key, and it cannot stop
+the browser: Ctrl+K would also reach the browser's own address-bar shortcut and take focus away
+from the palette it opened. Inside the shell `listen` hears it and prevents that.
+-}
+focusShell : Cmd Msg
+focusShell =
+    Klar.focus "app-shell" Focused
+
+
 {-| The answer to saving the preferences on the server: a toast either way.
 -}
 saved : Settings -> Result e () -> State -> ( State, Cmd Msg )
@@ -147,7 +159,6 @@ update env msg state =
     case msg of
         OpenPalette ->
             let
-                -- klar-lint: verified opened by a shortcut, no element is the opener; "" returns focus to the element that had it
                 ( palette, cmd ) =
                     CommandPalette.open "" state.palette
             in
@@ -162,6 +173,9 @@ update env msg state =
 
         Go route ->
             ( state, Cmd.none, Just route )
+
+        Focused ->
+            ( state, Cmd.none, Nothing )
 
         PaletteMsg inner ->
             let

@@ -359,6 +359,7 @@ startSession session now model =
     ( entered
     , Cmd.batch
         [ cmd
+        , Cmd.map ChromeMsg Chrome.focusShell
         , if settings /= model.settings && Settings.locale settings /= Settings.locale model.settings then
             savePreferences (Encode.encode 0 (Settings.encodePreferences settings))
 

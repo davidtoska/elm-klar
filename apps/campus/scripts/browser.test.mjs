@@ -239,9 +239,22 @@ test('C10 dark and compact: both persist and five routes stay clean', { timeout:
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
 
+// Presses the keys one after the other, each after the page has drawn the answer to the one
+// before (the shell's key listener is part of the view and knows a started sequence only once
+// drawn), with no fixed pause: page.key waits at most 250 ms for frames and then goes on.
+async function keys(list) {
+  for (const key of list) {
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key, text: key, unmodifiedText: key });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key });
+    await page.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+  }
+}
+
 test('C11 keyboard: Ctrl+K opens the palette and goes to a page, g then s too, ? lists the keys, a saved setting toasts', { timeout: 120000 }, async () => {
   await signIn(page, server.url, people.marte);
   await see(page, 'Students enrolled');
+  // a new session puts focus in the shell, where its key listener can keep Ctrl+K from the browser
+  await page.wait('document.activeElement && document.activeElement.id === "app-shell"', 'focus in the shell after sign-in');
   const ctrl = process.platform === 'darwin' ? 4 : 2;
 
   await page.key('k', ctrl);
@@ -254,8 +267,8 @@ test('C11 keyboard: Ctrl+K opens the palette and goes to a page, g then s too, ?
 
   await goto(page, server.url + '/settings');
   await page.wait('!!document.querySelector("h1")', 'the settings');
-  await page.key('g');
-  await page.key('h');
+  // a sequence counts only within 1.2 s between its keys: no CDP round trips beyond the frames
+  await keys(['g', 'h']);
   await page.wait('location.pathname === "/"', 'g then h goes home');
 
   await page.key('?');
