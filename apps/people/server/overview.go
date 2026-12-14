@@ -69,10 +69,7 @@ var onboardingSorts = listSpec{
 // onboardingSummary lists employees with an onboarding checklist, one row each.
 func (s *Server) onboardingSummary(q *req, db DB) (any, error) {
 	var f filter
-	switch q.user.Role {
-	case roleEmployee:
-		f.add(`e.id=?`, q.user.EmployeeID)
-	case roleManager:
+	if !q.user.can("checklists.manage") {
 		f.add(`(e.manager_id=? OR e.id=?)`, q.user.EmployeeID, q.user.EmployeeID)
 	}
 	if q.param("open") == "true" {
@@ -137,7 +134,7 @@ func (s *Server) setTask(q *req, db DB) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if q.user.Role != roleHR && employee != q.user.EmployeeID && manager.Int64 != q.user.EmployeeID {
+	if !q.user.can("checklists.manage") && employee != q.user.EmployeeID && manager.Int64 != q.user.EmployeeID {
 		return nil, forbidden()
 	}
 	doneAt := ""
@@ -178,7 +175,7 @@ type auditEntry struct {
 }
 
 var auditSorts = listSpec{
-	sorts:       map[string]string{"id": "a.id", "at": "a.at", "actor": "a.actor_name COLLATE NOCASE", "entity": "a.entity", "action": "a.action"},
+	sorts:       map[string]string{"id": "a.id", "at": "a.at", "actor": "a.user_name COLLATE NOCASE", "entity": "a.entity", "action": "a.action"},
 	defaultSort: "id", defaultDir: "desc",
 }
 
@@ -191,7 +188,7 @@ func (s *Server) listAudit(q *req, db DB) (any, error) {
 		f.add(`a.action=?`, v)
 	}
 	if v := q.intParam("actor", 0); v != 0 {
-		f.add(`a.actor_id=?`, v)
+		f.add(`a.user_id=?`, v)
 	}
 	if v := q.intParam("entityId", 0); v != 0 {
 		f.add(`a.entity_id=?`, v)
@@ -212,14 +209,14 @@ func (s *Server) listAudit(q *req, db DB) (any, error) {
 	}
 	if t := q.param("q"); t != "" {
 		p := likePattern(t)
-		f.add(`(lower(a.summary) LIKE ? ESCAPE '\' OR lower(a.actor_name) LIKE ? ESCAPE '\')`, p, p)
+		f.add(`(lower(a.summary) LIKE ? ESCAPE '\' OR lower(a.user_name) LIKE ? ESCAPE '\')`, p, p)
 	}
 	order, pageNo, size, offset, err := q.paging(auditSorts)
 	if err != nil {
 		return nil, err
 	}
-	total := count(db, `SELECT COUNT(*) FROM audit a`+f.where(), f.args...)
-	rows, err := db.Query(`SELECT a.id,a.at,a.actor_id,a.actor_name,a.action,a.entity,a.entity_id,a.summary FROM audit a`+f.where()+` ORDER BY `+order+` LIMIT ? OFFSET ?`,
+	total := count(db, `SELECT COUNT(*) FROM audit_log a`+f.where(), f.args...)
+	rows, err := db.Query(`SELECT a.id,a.at,a.user_id,a.user_name,a.action,a.entity,a.entity_id,a.summary FROM audit_log a`+f.where()+` ORDER BY `+order+` LIMIT ? OFFSET ?`,
 		append(append([]any{}, f.args...), size, offset)...)
 	if err != nil {
 		return nil, err
@@ -263,14 +260,14 @@ func queryLabelled(db DB, query string, args ...any) ([]labelled, error) {
 // dashboard answers the numbers for managers (their team) and HR (the company).
 func (s *Server) dashboard(q *req, db DB) (any, error) {
 	scope, args := ``, []any{}
-	if q.user.Role == roleManager {
+	if !q.user.can("reports.view") {
 		scope, args = ` AND e.manager_id=?`, []any{q.user.EmployeeID}
 	}
 	today := s.today()
 	headcount := count(db, `SELECT COUNT(*) FROM employees e WHERE e.status<>'terminated'`+scope, args...)
 	onLeave := count(db, `SELECT COUNT(DISTINCT l.employee_id) FROM leave_days l JOIN employees e ON e.id=l.employee_id WHERE l.day=?`+scope, append([]any{today}, args...)...)
 	pendingScope, pendingArgs := ``, []any{}
-	if q.user.Role == roleManager {
+	if !q.user.can("reports.view") {
 		pendingScope, pendingArgs = ` AND e.manager_id=?`, []any{q.user.EmployeeID}
 	}
 	pending := count(db, `SELECT COUNT(*) FROM leave_requests r JOIN employees e ON e.id=r.employee_id WHERE r.status='pending'`+pendingScope, pendingArgs...)
@@ -301,7 +298,7 @@ func (s *Server) dashboard(q *req, db DB) (any, error) {
 		return nil, err
 	}
 	return map[string]any{
-		"scope": map[bool]string{true: "company", false: "team"}[q.user.Role == roleHR], "today": today,
+		"scope": map[bool]string{true: "company", false: "team"}[q.user.can("reports.view")], "today": today,
 		"headcount": headcount, "onLeaveToday": onLeave, "pendingLeave": pending, "openReviews": openReviews, "onboarding": onboarding,
 		"headcountByDepartment": byDepartment, "hiresPerMonth": hires, "leaveDaysByKind": leaveByKind,
 	}, nil

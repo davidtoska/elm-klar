@@ -8,9 +8,9 @@ import (
 )
 
 func TestEmployeeListPagingSortingFiltering(t *testing.T) {
-	_, r := setup(t)
+	s, r := setup(t)
 	all := r.employee.get("/api/employees?pageSize=200&sort=name")
-	if all.status != 200 || int(all.body["total"].(float64)) != 150 || int(all.body["page"].(float64)) != 1 {
+	if all.status != 200 || int(all.body["total"].(float64)) != count(s.db, `SELECT COUNT(*) FROM employees`) || int(all.body["page"].(float64)) != 1 {
 		t.Fatalf("list: %d %v", all.status, all.body["total"])
 	}
 	names := []string{}
@@ -35,7 +35,7 @@ func TestEmployeeListPagingSortingFiltering(t *testing.T) {
 			seen[e["id"].(float64)] = true
 		}
 	}
-	if len(seen) != 150 {
+	if total := count(s.db, `SELECT COUNT(*) FROM employees`); len(seen) != total {
 		t.Fatalf("pages cover %d employees", len(seen))
 	}
 	active := r.employee.get("/api/employees?status=active&pageSize=200")
@@ -99,7 +99,7 @@ func TestEmployeeCreateValidationAndEffects(t *testing.T) {
 	if count(s.db, `SELECT COUNT(*) FROM history WHERE employee_id=?`, id) != 1 {
 		t.Fatal("no history entry for the new employee")
 	}
-	if count(s.db, `SELECT COUNT(*) FROM audit WHERE entity='employee' AND entity_id=? AND action='create'`, id) != 1 {
+	if count(s.db, `SELECT COUNT(*) FROM audit_log WHERE entity='employee' AND entity_id=? AND action='create'`, id) != 1 {
 		t.Fatal("no audit row for the new employee")
 	}
 }

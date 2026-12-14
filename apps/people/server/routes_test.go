@@ -28,23 +28,16 @@ func TestRouteTableHasPermissions(t *testing.T) {
 	}
 }
 
-func knownPermission(key string) bool {
-	for _, p := range permissionTable {
-		if p.Key == key {
-			return true
-		}
-	}
-	return false
-}
-
 func TestEveryWriteNeedsItsPermission(t *testing.T) {
 	s, ts := newTestServer(t, 100)
 	byRole := map[string]*client{}
 	for _, a := range demoAccounts {
-		byRole[a.role] = signIn(t, ts.URL, a.email, a.password)
+		if !a.inactive {
+			byRole[a.role] = signIn(t, ts.URL, a.email(), a.password())
+		}
 	}
 	rows := func() [3]int {
-		return [3]int{count(s.db, `SELECT COUNT(*) FROM audit`), count(s.db, `SELECT COUNT(*) FROM employees`), count(s.db, `SELECT COUNT(*) FROM leave_requests`)}
+		return [3]int{count(s.db, `SELECT COUNT(*) FROM audit_log`), count(s.db, `SELECT COUNT(*) FROM employees`), count(s.db, `SELECT COUNT(*) FROM leave_requests`)}
 	}
 	tested := 0
 	for _, rt := range s.routes {
@@ -52,7 +45,7 @@ func TestEveryWriteNeedsItsPermission(t *testing.T) {
 			continue
 		}
 		for role, c := range byRole {
-			if can(role, rt.perm) {
+			if s.can(role, rt.perm) {
 				continue
 			}
 			before := rows()
@@ -74,7 +67,7 @@ func TestEveryWriteNeedsItsPermission(t *testing.T) {
 func TestEveryRouteIsHit(t *testing.T) {
 	s, ts := newTestServer(t, 100)
 	for _, rt := range s.routes {
-		c := signIn(t, ts.URL, "hr@people.example", "hr-demo-2026")
+		c := signIn(t, ts.URL, "hr@people.example", "people-hr-1")
 		var body any
 		key := ""
 		if rt.kind != kindRead {

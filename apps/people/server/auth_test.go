@@ -19,7 +19,7 @@ func TestSignInAndThrottle(t *testing.T) {
 	if r := anon.signInRaw("", ""); r.status != 422 || fieldOf(r, "email") == "" || fieldOf(r, "password") == "" {
 		t.Fatalf("empty sign in: %d %v", r.status, r.body)
 	}
-	hr := signIn(t, ts.URL, "hr@people.example", "hr-demo-2026")
+	hr := signIn(t, ts.URL, "hr@people.example", "people-hr-1")
 	me := hr.get("/api/session")
 	if me.status != 200 || me.body["user"].(map[string]any)["role"] != "hr" || me.body["demo"] != true {
 		t.Fatalf("session: %v", me.body)
@@ -36,11 +36,11 @@ func TestSignInAndThrottle(t *testing.T) {
 			t.Fatalf("wrong password %d: %d %v", i, r.status, r.body)
 		}
 	}
-	if r := anon.signInRaw("manager@people.example", "manager-demo-2026"); r.status != 429 || r.body["code"] != "tooManyAttempts" {
+	if r := anon.signInRaw("manager@people.example", "people-manager-1"); r.status != 429 || r.body["code"] != "tooManyAttempts" {
 		t.Fatalf("sixth attempt: %d %v", r.status, r.body)
 	}
 	// Another address is not affected.
-	if r := anon.signInRaw("employee@people.example", "employee-demo-2026"); r.status != 201 {
+	if r := anon.signInRaw("employee@people.example", "people-employee-1"); r.status != 201 {
 		t.Fatalf("another address: %d", r.status)
 	}
 }
@@ -48,7 +48,7 @@ func TestSignInAndThrottle(t *testing.T) {
 func TestSessionCookieStrictAndHashed(t *testing.T) {
 	s, ts := newTestServer(t, 100)
 	c := &client{t: t, base: ts.URL}
-	if r := c.signInRaw("hr@people.example", "hr-demo-2026"); r.status != 201 {
+	if r := c.signInRaw("hr@people.example", "people-hr-1"); r.status != 201 {
 		t.Fatalf("sign in: %d", r.status)
 	}
 	ck := c.cookie
@@ -69,7 +69,7 @@ func TestSessionCookieStrictAndHashed(t *testing.T) {
 func TestBearerHeaderIsNotACredential(t *testing.T) {
 	_, ts := newTestServer(t, 100)
 	c := &client{t: t, base: ts.URL}
-	c.signInRaw("hr@people.example", "hr-demo-2026")
+	c.signInRaw("hr@people.example", "people-hr-1")
 	other := &client{t: t, base: ts.URL}
 	if r := other.sendWith("GET", "/api/session", nil, "", map[string]string{"Authorization": "Bearer " + c.cookie.Value}); r.status != 401 {
 		t.Fatalf("a bearer header signed in: %d", r.status)
@@ -193,7 +193,7 @@ func TestClockFlagNeedsDemo(t *testing.T) {
 func TestDemoSession(t *testing.T) {
 	// Without --demo the two routes do not exist.
 	_, plain := newTestServerDemo(t, 100, false)
-	hr := signIn(t, plain.URL, "hr@people.example", "hr-demo-2026")
+	hr := signIn(t, plain.URL, "hr@people.example", "people-hr-1")
 	if r := hr.send("POST", "/api/demo-session", map[string]string{"email": "employee@people.example"}, ""); r.status != 404 {
 		t.Fatalf("demo-session without --demo: %d", r.status)
 	}
@@ -209,7 +209,7 @@ func TestDemoSession(t *testing.T) {
 	if list.status != 200 || strings.Contains(string(list.raw), "password") || !strings.Contains(string(list.raw), "hr@people.example") {
 		t.Fatalf("demo users: %d %s", list.status, list.raw)
 	}
-	hr = signIn(t, ts.URL, "hr@people.example", "hr-demo-2026")
+	hr = signIn(t, ts.URL, "hr@people.example", "people-hr-1")
 	old := *hr.cookie
 	// An address that is not a demo user is refused and the old session stays.
 	if r := hr.send("POST", "/api/demo-session", map[string]string{"email": "nobody@people.example"}, ""); r.status != 404 || r.body["code"] != "notFound" {
@@ -223,7 +223,7 @@ func TestDemoSession(t *testing.T) {
 		t.Fatalf("anonymous switch: %d", r.status)
 	}
 	// A switch needs no key, gives the new user's permissions and ends the old cookie.
-	before := count(s.db, `SELECT COUNT(*) FROM audit WHERE action='auth.switch'`)
+	before := count(s.db, `SELECT COUNT(*) FROM audit_log WHERE action='auth.switch'`)
 	raw, _ := http.NewRequest("POST", ts.URL+"/api/demo-session", strings.NewReader(`{"email":"employee@people.example"}`))
 	raw.Header.Set("Content-Type", "application/json")
 	raw.AddCookie(hr.cookie)
@@ -256,7 +256,7 @@ func TestDemoSession(t *testing.T) {
 			t.Fatal("the employee got an HR permission")
 		}
 	}
-	if after := count(s.db, `SELECT COUNT(*) FROM audit WHERE action='auth.switch'`); after != before+1 {
+	if after := count(s.db, `SELECT COUNT(*) FROM audit_log WHERE action='auth.switch'`); after != before+1 {
 		t.Fatalf("auth.switch audit rows: %d -> %d", before, after)
 	}
 }
@@ -299,7 +299,7 @@ func TestIdempotentReplay(t *testing.T) {
 	if got := count(s.db, `SELECT COUNT(*) FROM employees`); got != before+1 {
 		t.Fatalf("employees %d, want %d", got, before+1)
 	}
-	if got := count(s.db, `SELECT COUNT(*) FROM audit WHERE action='create' AND entity='employee'`); got != 1 {
+	if got := count(s.db, `SELECT COUNT(*) FROM audit_log WHERE action='create' AND entity='employee'`); got != 1 {
 		t.Fatalf("audit rows for the replayed create: %d", got)
 	}
 }
@@ -331,5 +331,65 @@ func TestIdempotencyFailedStoresNothing(t *testing.T) {
 	}
 	if got := r.hr.send("POST", "/api/employees", validEmployee("fixed@northwind.example"), "retry-key"); got.status != 201 {
 		t.Fatalf("corrected create: %d %v", got.status, got.body)
+	}
+}
+
+func TestDeactivatedUserLosesSession(t *testing.T) {
+	s, ts := newTestServer(t, 60)
+	c := signIn(t, ts.URL, "employee@people.example", "people-employee-1")
+	if c.get("/api/session").status != 200 {
+		t.Fatal("the session does not work")
+	}
+	if _, err := s.db.Exec(`UPDATE users SET active=0 WHERE email='employee@people.example'`); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.get("/api/session"); got.status != 401 {
+		t.Fatalf("a deactivated user kept the session: %d", got.status)
+	}
+	if r := (&client{t: t, base: ts.URL}).signInRaw("employee@people.example", "people-employee-1"); r.status != 401 {
+		t.Fatalf("a deactivated user signed in: %d", r.status)
+	}
+}
+
+func TestMessagesInNorwegian(t *testing.T) {
+	_, r := setup(t)
+	nb := map[string]string{"Accept-Language": "nb"}
+	cases := []struct {
+		name string
+		got  reply
+	}{
+		{"employees", r.hr.sendWith("GET", "/api/employees?sort=nope", nil, "", nb)},
+		{"leave", r.employee.sendWith("GET", "/api/leave-requests?scope=all", nil, "", nb)},
+		{"reviews", r.employee.sendWith("GET", "/api/reviews?scope=all", nil, "", nb)},
+		{"departments", r.hr.sendWith("GET", "/api/departments/99999", nil, "", nb)},
+		{"employee form", r.hr.sendWith("POST", "/api/employees", validEmployee("not an email"), "nb-1", nb)},
+		{"roles", r.hr.sendWith("PUT", "/api/roles/grants", map[string]any{"changes": []any{}}, "nb-2", nb)},
+		{"session", (&client{t: t, base: r.hr.base}).sendWith("GET", "/api/session", nil, "", nb)},
+	}
+	for _, c := range cases {
+		en := map[string]string{}
+		_ = en
+		msg, _ := c.got.body["message"].(string)
+		if c.got.status < 400 || msg == "" {
+			t.Fatalf("%s: %d %s", c.name, c.got.status, c.got.raw)
+		}
+		for _, word := range []string{"The ", "You ", "Sign in", "Check the", "Enter "} {
+			if len(msg) >= len(word) && msg[:len(word)] == word {
+				t.Fatalf("%s is still English: %q", c.name, msg)
+			}
+		}
+		if f, ok := c.got.body["fields"].(map[string]any); ok {
+			for k, v := range f {
+				if text, _ := v.(string); text == "Enter an email address like name@company.example." || text == "Unknown sort key "+k {
+					t.Fatalf("%s field %s is English: %q", c.name, k, text)
+				}
+			}
+		}
+	}
+	// Norwegian differs from English for the same request.
+	en := r.hr.get("/api/employees/99999")
+	no := r.hr.sendWith("GET", "/api/employees/99999", nil, "", nb)
+	if en.body["message"] == no.body["message"] {
+		t.Fatalf("not translated: %v", no.body["message"])
 	}
 }

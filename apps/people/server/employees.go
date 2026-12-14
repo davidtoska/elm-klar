@@ -113,12 +113,11 @@ type employeeDetail struct {
 func accessFor(u *User, e *employeeRecord) employeeAccess {
 	self := u.EmployeeID == e.ID
 	team := e.ManagerID == u.EmployeeID
-	hr := u.Role == roleHR
 	return employeeAccess{
-		CanEdit:          hr || self,
-		CanEditAll:       hr,
-		SeesPersonal:     hr || self || team,
-		SeesCompensation: hr || self,
+		CanEdit:          u.can("personal.editAll") || (self && u.can("profile.editOwn")),
+		CanEditAll:       u.can("personal.editAll"),
+		SeesPersonal:     u.can("personal.viewAll") || self || (team && u.can("personal.viewTeam")),
+		SeesCompensation: u.can("compensation.viewAll") || self || (team && u.can("compensation.viewTeam")),
 	}
 }
 

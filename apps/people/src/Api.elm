@@ -1,6 +1,7 @@
 module Api exposing
     ( Balance
     , Dashboard
+    , DemoUser
     , Department
     , DepartmentDetail
     , DepartmentInfo
@@ -19,6 +20,7 @@ module Api exposing
     , User
     , balanceDecoder
     , dashboardDecoder
+    , demoUsersDecoder
     , departmentDetailDecoder
     , departmentsDecoder
     , detailDecoder
@@ -63,6 +65,18 @@ moment =
 
 type alias User =
     { id : Int, employeeId : Int, email : String, name : String, role : String }
+
+
+{-| A demo user listed by the server (only when it runs with --demo). The demo
+password is `people-<name before the @>-1`, written in the README.
+-}
+type alias DemoUser =
+    { name : String, email : String, role : String }
+
+
+demoUsersDecoder : Decoder (List DemoUser)
+demoUsersDecoder =
+    D.list (D.map3 DemoUser (D.field "name" D.string) (D.field "email" D.string) (D.field "role" D.string))
 
 
 type alias Me =

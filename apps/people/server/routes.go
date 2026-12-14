@@ -49,40 +49,41 @@ func (s *Server) routeTable() []routeDef {
 		r("/api/me", "directory.view", s.session),
 		w("PUT", "/api/preferences", "directory.view", s.savePreferences),
 		w("PUT", "/api/me/preferences", "directory.view", s.savePreferences),
-		r("/api/permissions", "directory.view", s.permissionsHandler),
+		r("/api/roles", "directory.view", s.listRoles),
+		w("PUT", "/api/roles/grants", "roles.manage", s.saveGrants),
 
 		r("/api/employees", "directory.view", s.listEmployees),
 		r("/api/employee-options", "directory.view", s.employeeOptions),
 		r("/api/employees/{id}", "directory.view", s.getEmployee),
 		r("/api/employees/{id}/history", "directory.view", s.employeeHistory),
-		r("/api/employees/{id}/onboarding", "onboarding.view", s.employeeOnboarding),
-		w("POST", "/api/employees", "employees.create", s.createEmployee),
-		w("PUT", "/api/employees/{id}", "profile.edit", s.updateEmployee),
+		r("/api/employees/{id}/onboarding", "checklists.work", s.employeeOnboarding),
+		w("POST", "/api/employees", "employee.create", s.createEmployee),
+		w("PUT", "/api/employees/{id}", "profile.editOwn", s.updateEmployee),
 
 		r("/api/departments", "directory.view", s.listDepartments),
 		r("/api/departments/{id}", "directory.view", s.getDepartment),
-		w("POST", "/api/departments", "departments.edit", s.createDepartment),
-		w("PUT", "/api/departments/{id}", "departments.edit", s.updateDepartment),
-		w("DELETE", "/api/departments/{id}", "departments.edit", s.deleteDepartment),
+		w("POST", "/api/departments", "org.manage", s.createDepartment),
+		w("PUT", "/api/departments/{id}", "org.manage", s.updateDepartment),
+		w("DELETE", "/api/departments/{id}", "org.manage", s.deleteDepartment),
 
-		r("/api/leave-requests", "leave.view", s.listLeave),
-		r("/api/leave-requests/{id}", "leave.view", s.getLeave),
+		r("/api/leave-requests", "directory.view", s.listLeave),
+		r("/api/leave-requests/{id}", "directory.view", s.getLeave),
 		w("POST", "/api/leave-requests", "leave.request", s.createLeave),
 		w("POST", "/api/leave-requests/{id}/decision", "leave.approve", s.decideLeave),
 		w("DELETE", "/api/leave-requests/{id}", "leave.request", s.cancelLeave),
-		r("/api/leave-balance", "leave.view", s.leaveBalance),
+		r("/api/leave-balance", "directory.view", s.leaveBalance),
 		r("/api/leave-calendar", "calendar.view", s.leaveCalendar),
 
-		r("/api/reviews", "reviews.view", s.listReviews),
-		w("POST", "/api/reviews", "reviews.write", s.createReview),
-		w("PUT", "/api/reviews/{id}", "reviews.write", s.updateReview),
-		w("POST", "/api/reviews/{id}/submit", "reviews.write", s.submitReview),
+		r("/api/reviews", "reviews.participate", s.listReviews),
+		w("POST", "/api/reviews", "reviews.participate", s.createReview),
+		w("PUT", "/api/reviews/{id}", "reviews.participate", s.updateReview),
+		w("POST", "/api/reviews/{id}/submit", "reviews.participate", s.submitReview),
 
-		r("/api/onboarding", "onboarding.view", s.onboardingSummary),
-		w("PUT", "/api/onboarding-tasks/{id}", "onboarding.view", s.setTask),
+		r("/api/onboarding", "checklists.work", s.onboardingSummary),
+		w("PUT", "/api/onboarding-tasks/{id}", "checklists.work", s.setTask),
 
 		r("/api/audit", "audit.view", s.listAudit),
-		r("/api/dashboard", "dashboard.view", s.dashboard),
+		r("/api/dashboard", "directory.view", s.dashboard),
 		r("/api/search", "directory.view", s.search),
 	}
 	if s.demo {
@@ -104,7 +105,7 @@ func (s *Server) register() {
 		s.mux.HandleFunc(rt.method+" "+rt.pattern, s.wrap(rt))
 	}
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, notFound("The endpoint"))
+		writeError(w, r, notFound("The endpoint"))
 	})
 	s.mux.HandleFunc("/", s.static)
 }
@@ -115,18 +116,18 @@ func (s *Server) wrap(rt routeDef) http.HandlerFunc {
 		if rt.perm != publicRoute {
 			q.user = s.authenticate(r)
 			if q.user == nil {
-				writeError(w, httpErr(401, "unauthenticated", "Sign in to continue."))
+				writeError(w, r, httpErr(401, "unauthenticated", "Sign in to continue."))
 				return
 			}
-			if !can(q.user.Role, rt.perm) {
-				writeError(w, forbidden())
+			if !q.user.can(rt.perm) {
+				writeError(w, r, forbidden())
 				return
 			}
 		}
 		if rt.kind == kindRead {
 			result, err := rt.handle(q, s.db)
 			if err != nil {
-				writeError(w, err)
+				writeError(w, r, err)
 				return
 			}
 			writeJSON(w, 200, result)
@@ -134,20 +135,20 @@ func (s *Server) wrap(rt routeDef) http.HandlerFunc {
 		}
 		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 		if err != nil {
-			writeError(w, httpErr(413, "payloadTooLarge", "The request body is too large."))
+			writeError(w, r, httpErr(413, "payloadTooLarge", "The request body is too large."))
 			return
 		}
 		q.body = raw
 		if len(raw) > 0 {
 			if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt != "application/json" {
-				writeError(w, httpErr(415, "unsupportedMedia", "Send the body as application/json."))
+				writeError(w, r, httpErr(415, "unsupportedMedia", "Send the body as application/json."))
 				return
 			}
 		}
 		if rt.kind == kindQuery {
 			result, err := rt.handle(q, s.db)
 			if err != nil {
-				writeError(w, err)
+				writeError(w, r, err)
 				return
 			}
 			writeJSON(w, 200, result)
@@ -162,30 +163,30 @@ func (s *Server) wrap(rt routeDef) http.HandlerFunc {
 func (s *Server) runWrite(q *req, rt routeDef) {
 	key := q.r.Header.Get(idempotencyHeader)
 	if key == "" && !rt.noKey {
-		writeError(q.w, httpErr(400, "idempotencyKeyRequired", "Send an Idempotency-Key header with every write."))
+		writeError(q.w, q.r, httpErr(400, "idempotencyKeyRequired", "Send an Idempotency-Key header with every write."))
 		return
 	}
 	if len(key) > 120 {
-		writeError(q.w, httpErr(400, "idempotencyKeyInvalid", "The Idempotency-Key must be 1 to 120 characters."))
+		writeError(q.w, q.r, httpErr(400, "idempotencyKeyInvalid", "The Idempotency-Key must be 1 to 120 characters."))
 		return
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
-		writeError(q.w, err)
+		writeError(q.w, q.r, err)
 		return
 	}
 	defer tx.Rollback()
-	scope := ""
+	bodyHash := ""
 	if key != "" && q.user != nil {
 		sum := sha256.Sum256(q.body)
-		scope = fmt.Sprintf("%d %s %s %x", q.user.ID, q.r.Method, q.r.URL.Path, sum[:8])
-		var stored string
+		bodyHash = fmt.Sprintf("%x", sum[:])
+		var method, path, hash string
 		var status int
 		var body string
-		err := tx.QueryRow(`SELECT scope,status,body FROM idempotency WHERE key=?`, key).Scan(&stored, &status, &body)
+		err := tx.QueryRow(`SELECT method,path,body_hash,status,body FROM idempotency WHERE user_id=? AND key=?`, q.user.ID, key).Scan(&method, &path, &hash, &status, &body)
 		if err == nil {
-			if stored != scope {
-				writeError(q.w, httpErr(422, "idempotencyKeyReused", "This Idempotency-Key was already used for another request."))
+			if method != q.r.Method || path != q.r.URL.Path || hash != bodyHash {
+				writeError(q.w, q.r, httpErr(422, "idempotencyKeyReused", "This Idempotency-Key was already used for another request."))
 				return
 			}
 			q.w.Header().Set("Idempotent-Replay", "true")
@@ -196,19 +197,19 @@ func (s *Server) runWrite(q *req, rt routeDef) {
 			writeRaw(q.w, status, []byte(body))
 			return
 		} else if !errors.Is(err, sql.ErrNoRows) {
-			writeError(q.w, err)
+			writeError(q.w, q.r, err)
 			return
 		}
 	}
 	result, err := rt.handle(q, tx)
 	if err != nil {
-		writeError(q.w, err)
+		writeError(q.w, q.r, err)
 		return
 	}
 	// A change that did not write its own audit row gets a generic one.
 	if !q.audited && q.user != nil {
 		if err := q.audit(tx, "change", "request", 0, q.r.Method+" "+q.r.URL.Path); err != nil {
-			writeError(q.w, err)
+			writeError(q.w, q.r, err)
 			return
 		}
 	}
@@ -220,18 +221,21 @@ func (s *Server) runWrite(q *req, rt routeDef) {
 	if result == nil {
 		status = 204
 	} else if raw, err = json.Marshal(result); err != nil {
-		writeError(q.w, err)
+		writeError(q.w, q.r, err)
 		return
 	}
-	if scope != "" {
-		if _, err = tx.Exec(`INSERT INTO idempotency(key,scope,status,body,at) VALUES(?,?,?,?,?)`, key, scope, status, string(raw), s.stamp()); err != nil {
-			writeError(q.w, err)
+	if bodyHash != "" {
+		if _, err = tx.Exec(`INSERT INTO idempotency(user_id,key,method,path,body_hash,status,body,at) VALUES(?,?,?,?,?,?,?,?)`, q.user.ID, key, q.r.Method, q.r.URL.Path, bodyHash, status, string(raw), s.stamp()); err != nil {
+			writeError(q.w, q.r, err)
 			return
 		}
 	}
 	if err = tx.Commit(); err != nil {
-		writeError(q.w, err)
+		writeError(q.w, q.r, err)
 		return
+	}
+	for _, f := range q.afterCommit {
+		f()
 	}
 	if status == 204 {
 		q.w.WriteHeader(204)
@@ -259,6 +263,11 @@ func pathFor(pattern string, id int64) string {
 
 func newServer(db *sql.DB, public string, now func() time.Time, demo bool) *Server {
 	s := &Server{db: db, public: public, now: now, demo: demo, mux: http.NewServeMux(), failures: map[string][]time.Time{}}
+	if err := s.loadGrants(); err != nil {
+		panic("people: cannot read role_permissions: " + err.Error())
+	}
+	// Idempotency rows live for 24 hours (COMMON 1.8).
+	_, _ = db.Exec(`DELETE FROM idempotency WHERE at<?`, now().UTC().Add(-24*time.Hour).Format(time.RFC3339))
 	s.register()
 	return s
 }

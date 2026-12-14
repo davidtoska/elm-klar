@@ -7,8 +7,8 @@ func TestAuditDashboardSearchPreferences(t *testing.T) {
 	if got := r.employee.get("/api/audit"); got.status != 403 {
 		t.Fatalf("employee read the audit log: %d", got.status)
 	}
-	if got := r.employee.get("/api/dashboard"); got.status != 403 {
-		t.Fatalf("employee read the dashboard: %d", got.status)
+	if got := r.employee.get("/api/dashboard"); got.status != 200 || got.body["scope"] != "team" || got.body["headcount"] != float64(0) {
+		t.Fatalf("an employee's dashboard is the empty team: %d %v", got.status, got.body)
 	}
 	prefs := r.employee.write("PUT", "/api/me/preferences", preferences{"nb", "dark", "compact"})
 	if prefs.status != 200 {
@@ -28,9 +28,9 @@ func TestAuditDashboardSearchPreferences(t *testing.T) {
 		t.Fatalf("audit log: %v", log.body)
 	}
 	// Failed writes leave no audit row.
-	before := count(s.db, `SELECT COUNT(*) FROM audit`)
+	before := count(s.db, `SELECT COUNT(*) FROM audit_log`)
 	r.hr.write("POST", "/api/employees", map[string]any{})
-	if count(s.db, `SELECT COUNT(*) FROM audit`) != before {
+	if count(s.db, `SELECT COUNT(*) FROM audit_log`) != before {
 		t.Fatal("a rejected write left an audit row")
 	}
 	sorted := r.hr.get("/api/audit?sort=at&dir=asc&pageSize=3")
@@ -45,7 +45,7 @@ func TestAuditDashboardSearchPreferences(t *testing.T) {
 		t.Fatalf("manager dashboard: %v", dash.body)
 	}
 	company := r.hr.get("/api/dashboard")
-	if company.body["scope"] != "company" || int(company.body["headcount"].(float64)) < 100 {
+	if company.body["scope"] != "company" || int(company.body["headcount"].(float64)) < 50 {
 		t.Fatalf("company dashboard: %v", company.body)
 	}
 	name := items(r.hr.get("/api/employees?pageSize=1"))[0]["lastName"].(string)

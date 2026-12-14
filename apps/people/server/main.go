@@ -14,8 +14,8 @@ import (
 	"time"
 )
 
-// seedSizes maps --seed-size to a head count (the seed's own signature changes in S3b).
-var seedSizes = map[string]int{"small": 150, "full": 3000}
+// seedSizes maps --seed-size to a seed.
+var seedSizes = map[string]seedSize{"small": smallSeed, "full": fullSeed}
 
 // parseClock reads the value of --clock: an RFC 3339 moment, or a plain
 // YYYY-MM-DD, which means 00:00 that day in Europe/Oslo.
@@ -62,7 +62,7 @@ func main() {
 	if ip == nil || !ip.IsLoopback() {
 		log.Fatal("People is a demo application and must bind to a loopback address.")
 	}
-	n, ok := seedSizes[*seedSize]
+	size, ok := seedSizes[*seedSize]
 	if !ok {
 		log.Fatal("--seed-size must be small or full.")
 	}
@@ -76,7 +76,7 @@ func main() {
 	}
 	defer db.Close()
 	if *demo {
-		if err := seedCompany(db, n); err != nil {
+		if err := seedDemo(db, now().In(osloZone), size); err != nil {
 			log.Fatal(err)
 		}
 	}

@@ -30,6 +30,9 @@ type Server struct {
 	mux    *http.ServeMux
 	routes []routeDef
 
+	grantsMu sync.RWMutex
+	grants   map[string]map[string]bool // role -> permission, from role_permissions
+
 	mu       sync.Mutex
 	failures map[string][]time.Time // failed sign-ins per address, for the throttle
 }
@@ -40,6 +43,8 @@ type User struct {
 	Email      string `json:"email"`
 	Name       string `json:"name"`
 	Role       string `json:"role"`
+
+	grants map[string]bool // the role's permissions when the request began
 }
 
 // apiErr is the one error shape of the API (COMMON 1.11).
@@ -76,6 +81,8 @@ type req struct {
 	user    *User
 	body    []byte
 	audited bool
+
+	afterCommit []func() // run once a write has committed
 }
 
 func (q *req) decode(dst any) error {
@@ -162,19 +169,20 @@ func writeRaw(w http.ResponseWriter, status int, raw []byte) {
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	raw, err := json.Marshal(v)
 	if err != nil {
-		writeError(w, err)
+		writeError(w, nil, err)
 		return
 	}
 	writeRaw(w, status, raw)
 }
 
-func writeError(w http.ResponseWriter, err error) {
+// writeError answers a problem, in Norwegian when the request asks for it.
+func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var e *apiErr
 	if !errors.As(err, &e) {
 		e = httpErr(500, "internal", "Something went wrong on the server.")
 		fmt.Fprintln(os.Stderr, "internal error:", err)
 	}
-	writeJSON(w, e.Status, e)
+	writeJSON(w, e.Status, localized(r, e))
 }
 
 // ---- static files ----
@@ -210,7 +218,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Security-Policy", contentSecurityPolicy)
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		if origin := r.Header.Get("Origin"); origin != "" && !sameHost(origin, r.Host) {
-			writeError(w, forbidden())
+			writeError(w, r, forbidden())
 			return
 		}
 	}

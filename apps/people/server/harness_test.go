@@ -42,7 +42,7 @@ func newTestServerDemo(t *testing.T, n int, demo bool) (*Server, *httptest.Serve
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	if err := seedCompany(db, n); err != nil {
+	if err := seedDemo(db, testClock, seedSize{employees: n}); err != nil {
 		t.Fatal(err)
 	}
 	public := t.TempDir()
@@ -144,14 +144,14 @@ type roles struct{ employee, manager, hr *client }
 
 func signInRoles(t *testing.T, base string) roles {
 	return roles{
-		signIn(t, base, "employee@people.example", "employee-demo-2026"),
-		signIn(t, base, "manager@people.example", "manager-demo-2026"),
-		signIn(t, base, "hr@people.example", "hr-demo-2026"),
+		signIn(t, base, "employee@people.example", "people-employee-1"),
+		signIn(t, base, "manager@people.example", "people-manager-1"),
+		signIn(t, base, "hr@people.example", "people-hr-1"),
 	}
 }
 
 func setup(t *testing.T) (*Server, roles) {
-	s, ts := newTestServer(t, 150)
+	s, ts := newTestServer(t, smallSeed.employees)
 	return s, signInRoles(t, ts.URL)
 }
 

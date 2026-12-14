@@ -50,12 +50,12 @@ func TestDepartmentsOnboardingAndPermissions(t *testing.T) {
 		t.Fatalf("tick task: %d %v", got.status, got.body)
 	}
 	// Permissions.
-	perms := r.employee.get("/api/permissions")
+	perms := r.employee.get("/api/roles")
 	if perms.status != 200 || len(perms.body["permissions"].([]any)) != len(permissionTable) {
 		t.Fatal("permissions endpoint")
 	}
 	me := r.manager.get("/api/me")
-	if len(me.body["permissions"].([]any)) <= len(permissionsOf(roleEmployee)) {
+	if len(me.body["permissions"].([]any)) <= len(defaultGrants[roleEmployee]) {
 		t.Fatal("a manager must have more permissions than an employee")
 	}
 }

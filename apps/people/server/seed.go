@@ -3,31 +3,64 @@ package main
 import (
 	"database/sql"
 	"fmt"
+	"log"
+	"math/rand/v2"
 	"strings"
 	"time"
 )
 
-// The seed is deterministic: the same company every time, relative to a fixed day.
-const seedToday = "2026-12-01"
+// seedVersion rises when the shape of the demo company changes. A database
+// seeded with another version is left alone and the start says so.
+const seedVersion = "1"
 
-// Demo accounts (documented in README.md). Passwords are hashed before storage.
-var demoAccounts = []struct{ email, password, role string }{
-	{"employee@people.example", "employee-demo-2026", roleEmployee},
-	{"manager@people.example", "manager-demo-2026", roleManager},
-	{"hr@people.example", "hr-demo-2026", roleHR},
+// seedSize is the number of rows a seed makes. smallSeed is for tests and browser
+// files; fullSeed is the demo company.
+type seedSize struct{ employees int }
+
+var (
+	smallSeed = seedSize{employees: 60}
+	fullSeed  = seedSize{employees: 3000}
+)
+
+// demoAccount is a named person of the seed with a sign-in (plan 2 and 3.4).
+// Passwords are people-<key>-1 (COMMON 1.5) and are hashed before storage.
+type demoAccount struct {
+	key, first, last, title, role string
+	number                        int // employee number, and 10000 + employee id
+	inactive                      bool
 }
 
-type rng struct{ state uint64 }
+func (a demoAccount) email() string    { return a.key + "@people.example" }
+func (a demoAccount) password() string { return "people-" + a.key + "-1" }
 
-func (r *rng) next() uint64 {
-	r.state += 0x9E3779B97F4A7C15
-	z := r.state
-	z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
-	z = (z ^ (z >> 27)) * 0x94D049BB133111EB
-	return z ^ (z >> 31)
+var demoAccounts = []demoAccount{
+	{"employee", "Maja", "Lunde", "Product Designer", roleEmployee, 10020, false},
+	{"manager", "Henrik", "Solberg", "Engineering Manager", roleManager, 10021, false},
+	{"director", "Astrid", "Haugen", "Director of Engineering", roleManager, 10022, false},
+	{"hr", "Kari", "Moen", "HR Business Partner", roleHR, 10023, false},
+	{"payroll", "Erik", "Lindqvist", "Payroll Specialist", rolePayroll, 10024, false},
+	{"auditor", "Priya", "Shah", "Internal Auditor", roleAuditor, 10025, false},
+	{"admin", "Tor", "Halvorsen", "Systems Administrator", roleAdmin, 10026, false},
+	{"newhire", "Sofie", "Dahl", "Backend Engineer", roleEmployee, 10027, false},
+	{"deactivated", "Olav", "Strand", "Support Agent", roleEmployee, 10028, true},
 }
 
-func (r *rng) intn(n int) int { return int(r.next() % uint64(n)) }
+func (a demoAccount) employeeID() int64 { return int64(a.number - 10000) }
+
+func namedAccount(id int64) (demoAccount, bool) {
+	for _, a := range demoAccounts {
+		if a.employeeID() == id {
+			return a, true
+		}
+	}
+	return demoAccount{}, false
+}
+
+type rng struct{ r *rand.Rand }
+
+func newRng() *rng { return &rng{rand.New(rand.NewPCG(20260101, 7))} }
+
+func (r *rng) intn(n int) int { return r.r.IntN(n) }
 func (r *rng) between(lo, hi int) int {
 	return lo + r.intn(hi-lo+1)
 }
@@ -74,26 +107,27 @@ var deptDefs = []deptDef{
 
 var seniority = []string{"", "Senior ", "Lead ", "Junior "}
 
-func seedDate(offsetDays int) time.Time {
-	t, _ := time.Parse("2006-01-02", seedToday)
-	return t.AddDate(0, 0, -offsetDays)
-}
-
-// seedCompany fills an empty database with about n employees. It does nothing
-// when employees already exist, so a restart never resets data.
-func seedCompany(db *sql.DB, n int) error {
-	if count(db, `SELECT COUNT(*) FROM employees`) > 0 {
+// seedDemo fills an empty database with a synthetic company, relative to today
+// (COMMON 1.4). It does nothing when users exist, so a restart never resets data.
+func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
+	if count(db, `SELECT COUNT(*) FROM employees`) > 0 || count(db, `SELECT COUNT(*) FROM users`) > 0 {
+		var version string
+		_ = db.QueryRow(`SELECT value FROM meta WHERE key='seed_version'`).Scan(&version)
+		if version != seedVersion {
+			log.Print("Demo data is from an older seed: delete data/people.sqlite for the new company")
+		}
 		return nil
 	}
-	if n < 60 {
-		n = 60
-	}
+	n := max(size.employees, 60)
+	today = time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
+	seedToday := today.Format("2006-01-02")
+	seedDate := func(offsetDays int) time.Time { return today.AddDate(0, 0, -offsetDays) }
 	tx, err := db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	r := &rng{state: 20261201}
+	r := newRng()
 	anchor := seedDate(0)
 
 	// Department sizes: fixed ones first, the rest by weight, the last weighted one takes the remainder.
@@ -166,11 +200,18 @@ func seedCompany(db *sql.DB, n int) error {
 			nextID++
 			id := nextID
 			first, last := r.pick(firstNames), r.pick(lastNames)
+			named, isNamed := namedAccount(id)
+			if isNamed {
+				first, last = named.first, named.last
+			}
 			base := strings.ToLower(asciiFold.Replace(first)) + "." + strings.ToLower(asciiFold.Replace(last))
 			emails[base]++
 			email := base + "@northwind.example"
 			if emails[base] > 1 {
 				email = fmt.Sprintf("%s%d@northwind.example", base, emails[base])
+			}
+			if isNamed {
+				email = named.email()
 			}
 			var manager int64
 			title := seniority[r.intn(len(seniority))] + r.pick(d.titles)
@@ -201,6 +242,9 @@ func seedCompany(db *sql.DB, n int) error {
 					manager = heads[d.name]
 				}
 			}
+			if isNamed {
+				title = named.title
+			}
 			if d.name == "Executive" && i == 0 {
 				heads[d.name] = id
 			}
@@ -221,6 +265,9 @@ func seedCompany(db *sql.DB, n int) error {
 				hireDays = 5200
 			}
 			hire := seedDate(hireDays)
+			if isNamed && named.key == "newhire" {
+				hire = today.AddDate(0, 0, 9) // starts in 9 days, onboarding open
+			}
 			status := "active"
 			switch roll := r.intn(100); {
 			case roll < 3:
@@ -228,7 +275,7 @@ func seedCompany(db *sql.DB, n int) error {
 			case roll < 6:
 				status = "terminated"
 			}
-			if i < 3 || i%12 == 1 || id == platformLead || id == platformMember || id == hrMember {
+			if isNamed || i < 3 || i%12 == 1 || id == platformLead || id == platformMember || id == hrMember {
 				status = "active"
 			}
 			location := r.pick(locations)
@@ -259,7 +306,7 @@ func seedCompany(db *sql.DB, n int) error {
 			if manager != 0 {
 				managerValue = manager
 			}
-			if _, err := insertEmployee.Exec(id, fmt.Sprintf("E%05d", id), first, last, email, fmt.Sprintf("+47 4%02d %02d %03d", r.intn(100), r.intn(100), r.intn(1000)), title, deptID[d.name], managerValue,
+			if _, err := insertEmployee.Exec(id, fmt.Sprint(10000+id), first, last, email, fmt.Sprintf("+47 4%02d %02d %03d", r.intn(100), r.intn(100), r.intn(1000)), title, deptID[d.name], managerValue,
 				status, location, kind, hire.Format("2006-01-02"), birth.Format("2006-01-02"), address, salary, currency, r.intn(4)*5, emergency[0], emergency[1], emergency[2], 1, seedToday+"T08:00:00Z"); err != nil {
 				return err
 			}
@@ -305,16 +352,56 @@ func seedCompany(db *sql.DB, n int) error {
 			}
 		}
 	}
+	// The named people's reporting lines (plan 3.4): nobody reports to a named
+	// person except as written here. Reports of a named person move up one level
+	// first, so the tree stays free of loops. Henrik leads exactly 8 people, Maja
+	// one of them; Astrid is his manager and reports to the first employee.
+	for _, a := range demoAccounts {
+		if _, err := tx.Exec(`UPDATE employees SET manager_id=(SELECT manager_id FROM employees WHERE id=?) WHERE manager_id=?`, a.employeeID(), a.employeeID()); err != nil {
+			return err
+		}
+	}
+	director, lead, maja := int64(22), int64(21), int64(20)
+	if _, err := tx.Exec(`UPDATE employees SET manager_id=1 WHERE id=?`, director); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE employees SET manager_id=? WHERE id=?`, director, lead); err != nil {
+		return err
+	}
+	var leadDept int64
+	if err := tx.QueryRow(`SELECT department_id FROM employees WHERE id=?`, lead).Scan(&leadDept); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE employees SET manager_id=?, department_id=? WHERE id=?`, lead, leadDept, maja); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE employees SET manager_id=?, department_id=? WHERE id IN (
+		SELECT e.id FROM employees e WHERE e.id>1 AND (e.id<20 OR e.id>28) AND e.status<>'terminated'
+		AND NOT EXISTS (SELECT 1 FROM employees c WHERE c.manager_id=e.id) ORDER BY e.id LIMIT 7)`, lead, leadDept); err != nil {
+		return err
+	}
+	moved, err := tx.Query(`SELECT id, COALESCE(manager_id,0), department_id FROM employees`)
+	if err != nil {
+		return err
+	}
+	for moved.Next() {
+		var id, manager, dept int64
+		if err := moved.Scan(&id, &manager, &dept); err != nil {
+			moved.Close()
+			return err
+		}
+		people[id-1].manager, people[id-1].dept = manager, dept
+	}
+	moved.Close()
 	for name, id := range heads {
 		if _, err := tx.Exec(`UPDATE departments SET head_id=? WHERE id=?`, id, deptID[name]); err != nil {
 			return err
 		}
 	}
 
-	// Accounts.
-	linked := map[string]int64{roleEmployee: platformMember, roleManager: platformLead, roleHR: hrMember}
+	// Accounts: the demo users have passwords; everyone else has none and cannot sign in.
 	for _, a := range demoAccounts {
-		if _, err := tx.Exec(`INSERT INTO users(employee_id,email,role,password_hash) VALUES(?,?,?,?)`, linked[a.role], a.email, a.role, hashPassword(a.password)); err != nil {
+		if _, err := tx.Exec(`INSERT INTO users(employee_id,email,role,password_hash,active) VALUES(?,?,?,?,?)`, a.employeeID(), a.email(), a.role, hashPassword(a.password()), boolInt(!a.inactive)); err != nil {
 			return err
 		}
 	}
@@ -333,10 +420,10 @@ func seedCompany(db *sql.DB, n int) error {
 	kinds := []string{"annual", "annual", "annual", "annual", "sick", "sick", "study", "parental", "unpaid"}
 	var leaveID int64
 	for _, p := range people {
-		if p.status == "terminated" {
+		if p.status == "terminated" || p.hire.After(anchor) {
 			continue
 		}
-		cursor := time.Date(2025, 1, 6, 0, 0, 0, 0, time.UTC)
+		cursor := time.Date(today.Year()-1, 1, 6, 0, 0, 0, 0, time.UTC)
 		if cursor.Before(p.hire) {
 			cursor = p.hire
 		}
@@ -459,8 +546,11 @@ func seedCompany(db *sql.DB, n int) error {
 		}
 	}
 
-	if _, err := tx.Exec(`INSERT INTO audit(at,actor_id,actor_name,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?,?)`,
+	if _, err := tx.Exec(`INSERT INTO audit_log(at,user_id,user_name,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?,?)`,
 		seedToday+"T07:00:00Z", 0, "System", "seed", "company", 0, fmt.Sprintf("Seeded %d employees", len(people))); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO meta(key,value) VALUES('seed_version',?)`, seedVersion); err != nil {
 		return err
 	}
 	return tx.Commit()

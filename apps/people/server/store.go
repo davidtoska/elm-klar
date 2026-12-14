@@ -141,6 +141,8 @@ var migrations = []string{
 		locale TEXT NOT NULL DEFAULT 'en',
 		theme TEXT NOT NULL DEFAULT 'system',
 		density TEXT NOT NULL DEFAULT 'comfortable');`,
+	// 4: roles, hashed sessions, per-user idempotency, audit_log (migration4.go)
+	migration4(),
 }
 
 func openDB(path string) (*sql.DB, error) {
