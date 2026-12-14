@@ -1222,5 +1222,37 @@
     "implemented": true,
     "browserRenderVerified": true,
     "interactionVerified": false
+  },
+  {
+    "module": "Klar.Indicator",
+    "group": "Status and feedback",
+    "scenario": "Feedback",
+    "implemented": true,
+    "browserRenderVerified": true,
+    "interactionVerified": false
+  },
+  {
+    "module": "Klar.PinInput",
+    "group": "Inputs",
+    "scenario": "Inputs",
+    "implemented": true,
+    "browserRenderVerified": true,
+    "interactionVerified": false
+  },
+  {
+    "module": "Klar.TimeGrid",
+    "group": "Date and time",
+    "scenario": "Dates",
+    "implemented": true,
+    "browserRenderVerified": true,
+    "interactionVerified": false
+  },
+  {
+    "module": "Klar.ShowMore",
+    "group": "Text and change",
+    "scenario": "Content",
+    "implemented": true,
+    "browserRenderVerified": true,
+    "interactionVerified": false
   }
 ]
