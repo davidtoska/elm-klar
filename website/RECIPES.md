@@ -1251,3 +1251,48 @@ Traps:
 
 Real: the resolver is wired in [kitchen-sink Main.elm](../apps/kitchen-sink/src/Main.elm)
 (`ConflictResolverMsg`, `ApplyMerge`); 409 to `Remote.conflict` in [calendar Api.elm](../apps/calendar/src/Api.elm).
+
+## 15. Print a page or report
+
+Modules: `Card`, `Table`, `Layout`, `Text`, `Klar` (stylesheet). Klar has no print component and no
+`window.print()` call; it has a small set of print rules in its stylesheet, and the rest is yours.
+
+What `Klar.stylesheetFor model.settings` already does on paper (`@media print`):
+
+- Icons, color dots, check marks, progress bars and chart lines keep their color
+  (`print-color-adjust: exact`); a browser would otherwise print these backgrounds as nothing.
+- Click-away layers, popups, toasts, tooltips and the focus guards of a dialog are not printed.
+- A scroll area (`.klar-scroll`) prints all of its content instead of its visible part; a code block
+  wraps long lines; a card is not split between two pages when it fits on one, and a raised card
+  loses its shadow.
+- A clipped "show more" block prints in full and its footer button is left out.
+
+What it does not do: there is no rule that hides the `AppShell` header, side navigation or any
+of your own buttons, and no rule for page size, margins, page breaks between tables or repeating
+table headers. Do not add CSS to Klar for this; give the report its own route.
+
+Steps:
+
+1. Make the report a page (recipe 10) whose view is only `Klar.stylesheetFor`, a `Text.title`
+   and `Card`s or a `Table` inside `Layout.stack`, with no `AppShell` around it. Open it from the
+   app in a new tab with an ordinary link (`target="_blank"`), so the shell is not part of the paper.
+2. Load all of the data first (`RemoteView`/`Remote`) and print only when it is `Success`;
+   a table with `Table.remote` and server paging prints the page that is on screen, so for a full
+   report fetch the whole list and give it to a client table with `Table.remote`.
+3. Start the print from your own code: a port that calls `window.print()` from a `Button`,
+   or the browser's own Ctrl+P.
+
+```js
+// in your index.html, after Elm.Main.init
+app.ports.printPage.subscribe(function () { window.print(); });
+```
+
+Traps:
+
+- Open overlays are not printed; close the drawer or dialog the user prints from, or print the
+  report route and not the page that holds the overlay.
+- Set the paper to a light theme before printing if the user works in dark mode:
+  `Settings.withMode Theme.Light` on the report route's settings; Klar does not switch the
+  theme for print.
+- Verify in the browser's print preview; the print rules above are the only ones Klar ships, so
+  anything else you see (margins, header and footer text) is the browser's.

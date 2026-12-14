@@ -191,7 +191,7 @@ gray text with tabular digits, like [`ListItem.meta`](Klar-ListItem#meta).
     WorkQueue.meta
         (\order ->
             [ { text = "Overdue", tone = Just Danger }
-            , { text = Money.format order.total, tone = Nothing }
+            , { text = order.age, tone = Nothing }
             ]
         )
 

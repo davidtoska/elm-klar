@@ -293,7 +293,10 @@ now (Settings data) =
 the settings themselves (`DatePicker.settings model.settings`); use this for a day you
 compare or write yourself:
 
-    isOverdue : Model -> Order -> Bool
+    type alias Model =
+        { settings : Settings.Settings }
+
+    isOverdue : Model -> { a | due : Date.Date } -> Bool
     isOverdue model order =
         case Settings.today model.settings of
             Just day ->
@@ -460,6 +463,9 @@ that is not JSON at all fails in `Decode.decodeString` before the decoder runs, 
         = GotZone Time.Zone
         | GotNow Time.Posix
         | SetMode Mode
+
+    type alias Model =
+        { settings : Settings.Settings }
 
     init : { language : String, preferences : Maybe String } -> ( Model, Cmd Msg )
     init flags =
