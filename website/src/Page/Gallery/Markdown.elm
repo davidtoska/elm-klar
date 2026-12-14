@@ -18,6 +18,7 @@ import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Markdown as Markdown
 import Klar.MarkdownEditor as MarkdownEditor
+import Klar.Menu as Menu
 import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.TextArea as TextArea
@@ -44,6 +45,8 @@ type alias Model =
     , errored : MarkdownEditor.State
     , locked : MarkdownEditor.State
     , templated : MarkdownEditor.State
+    , reply : MarkdownEditor.State
+    , macroMenu : Menu.State
     , cited : Maybe String
     }
 
@@ -59,6 +62,9 @@ type Msg
     | ErroredMsg MarkdownEditor.Msg
     | LockedMsg MarkdownEditor.Msg
     | TemplatedMsg MarkdownEditor.Msg
+    | ReplyMsg MarkdownEditor.Msg
+    | MacroMenuMsg Menu.Msg
+    | PickedMacro String
     | LoadSample
     | ClearEditors
     | ScrollTo String
@@ -78,6 +84,8 @@ init =
       , errored = MarkdownEditor.init "md-error"
       , locked = MarkdownEditor.init "md-locked" |> MarkdownEditor.setValue Sample.note
       , templated = MarkdownEditor.init "md-templated" |> MarkdownEditor.setValue "Hello {{customer.name}},\n\nyour order **{{order.number}}** is on its way."
+      , reply = MarkdownEditor.init "md-reply"
+      , macroMenu = Menu.init "md-reply-macros"
       , cited = Nothing
       }
     , Cmd.none
@@ -133,6 +141,27 @@ update msg model =
                     MarkdownEditor.update inner model.templated
             in
             ( { model | templated = templated }, Cmd.map TemplatedMsg cmd )
+
+        ReplyMsg inner ->
+            let
+                ( reply, cmd ) =
+                    MarkdownEditor.update inner model.reply
+            in
+            ( { model | reply = reply }, Cmd.map ReplyMsg cmd )
+
+        MacroMenuMsg inner ->
+            let
+                ( macroMenu, cmd ) =
+                    Menu.update inner model.macroMenu
+            in
+            ( { model | macroMenu = macroMenu }, Cmd.map MacroMenuMsg cmd )
+
+        PickedMacro text ->
+            let
+                ( reply, cmd ) =
+                    MarkdownEditor.insert text model.reply
+            in
+            ( { model | reply = reply }, Cmd.map ReplyMsg cmd )
 
         ErroredMsg inner ->
             let
@@ -587,7 +616,60 @@ editorSection playground locale model =
                 ]
                 model.templated
             )
+        , Doc.configuredExample playground
+            [ "MarkdownEditor" ]
+            { title = "Text chosen at run time"
+            , description = Just "A menu of reply macros beside the editor. Put the caret somewhere in the text, or select a few words, and pick a macro: it goes where the caret was, the caret ends after it and the focus is back in the text. Ctrl Z takes it out again."
+            , code = Just """-- view
+Menu.view MacroMenuMsg
+    [ Menu.label "Insert macro"
+    , Menu.items (List.map (\\macro -> Menu.item macro.name (PickedMacro macro.text)) model.macros)
+    ]
+    model.macroMenu
+
+-- update
+PickedMacro text ->
+    let
+        ( reply, cmd ) =
+            MarkdownEditor.insert text model.reply
+    in
+    ( { model | reply = reply }, Cmd.map ReplyMsg cmd )"""
+            }
+            (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
+                [ Menu.view MacroMenuMsg
+                    [ Menu.label (Locale.pick locale { en = "Insert macro", nb = "Sett inn makro" })
+                    , Menu.settings (Settings.default |> Settings.withLocale locale)
+                    , Menu.items (List.map (\macro -> Menu.item macro.name (PickedMacro macro.text)) (replyMacros locale))
+                    ]
+                    model.macroMenu
+                , MarkdownEditor.view ReplyMsg
+                    [ MarkdownEditor.label (Locale.pick locale { en = "Reply to the customer", nb = "Svar til kunden" })
+                    , MarkdownEditor.rows 6
+                    , MarkdownEditor.settings (Settings.default |> Settings.withLocale locale)
+                    ]
+                    model.reply
+                ]
+            )
         ]
+
+
+{-| The macros of the demonstration of `MarkdownEditor.insert`: a reply, a link to an
+article and a mention, in the language of the page.
+-}
+replyMacros : Locale -> List { name : String, text : String }
+replyMacros locale =
+    Locale.pick locale
+        { en =
+            [ { name = "Thanks for waiting", text = "Thank you for waiting. " }
+            , { name = "Link: delivery times", text = "[Delivery times](/help/delivery-times)" }
+            , { name = "Mention the warehouse", text = "@warehouse " }
+            ]
+        , nb =
+            [ { name = "Takk for at du ventet", text = "Takk for at du ventet. " }
+            , { name = "Lenke: leveringstider", text = "[Leveringstider](/help/delivery-times)" }
+            , { name = "Nevn lageret", text = "@lager " }
+            ]
+        }
 
 
 editorAttributes : Config.Config -> Locale -> List (MarkdownEditor.Attribute msg)
