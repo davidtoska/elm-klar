@@ -19,7 +19,7 @@ export async function startApp({ name = 'ledger', dir = appDir, args = [] } = {}
   const build = runGo(['build', '-o', binary, './server'], { cwd: dir, encoding: 'utf8' });
   if (build.status !== 0) throw Error(build.stderr || build.stdout || 'Ledger build failed.');
   const child = spawn(binary, ['--demo', '--port', '0', '--db', path.join(temporary, `${name}.sqlite`),
-    '--public', path.join(dir, 'public'), ...args], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    '--public', path.join(dir, 'public'), '--seed-scale', '25', ...args], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let output = '';
   child.stdout.on('data', chunk => { output += chunk; });
   child.stderr.on('data', chunk => { output += chunk; });

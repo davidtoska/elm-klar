@@ -20,6 +20,7 @@ func main() {
 	database := flag.String("db", "data/ledger.sqlite", "SQLite file (never reset by startup)")
 	public := flag.String("public", "public", "Compiled Elm assets")
 	demo := flag.Bool("demo", false, "Seed the demo company when the database has no users")
+	seedScale := flag.Int("seed-scale", 1, "Divides the demo volumes (1 is the full seed; tests use 25). S5 replaces it with --seed-size")
 	flag.Parse()
 
 	ip := net.ParseIP(*host)
@@ -33,7 +34,7 @@ func main() {
 	defer store.db.Close()
 	if *demo {
 		started := time.Now()
-		if err := ensureSeed(store, time.Now().UTC()); err != nil {
+		if err := seedDemo(store, time.Now().UTC(), *seedScale); err != nil {
 			log.Fatal(err)
 		}
 		log.Printf("demo data ready (%s)", time.Since(started).Round(time.Millisecond))
