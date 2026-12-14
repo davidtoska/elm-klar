@@ -159,6 +159,40 @@
         "src"
       ],
       "verify": "verify"
+    },
+    {
+      "name": "campus",
+      "elm": {
+        "entry": "src/Main.elm",
+        "output": "public/main.js"
+      },
+      "format": [
+        "src"
+      ],
+      "lint": [
+        "src"
+      ],
+      "verify": "verify",
+      "browserTests": [
+        "apps/campus/scripts/browser.test.mjs"
+      ]
+    },
+    {
+      "name": "console",
+      "elm": {
+        "entry": "src/Main.elm",
+        "output": "public/main.js"
+      },
+      "format": [
+        "src"
+      ],
+      "lint": [
+        "src"
+      ],
+      "verify": "verify",
+      "browserTests": [
+        "apps/console/scripts/browser.test.mjs"
+      ]
     }
   ]
 }
