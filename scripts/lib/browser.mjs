@@ -76,8 +76,8 @@ export async function browser({ waitMs = 12000, commandMs = 15000 } = {}) {
   // Cleanup never fails a test: the browser is asked to close, then stopped (its whole
   // process tree on Windows, where the helper processes keep the profile open after the
   // main one exits), then the profile is removed with growing pauses (about half a
-  // minute in all: under load Windows releases the files late). A profile that is still
-  // locked after that is left with a warning, and the next run sweeps it away.
+  // few seconds in all: under load Windows releases the files late). A profile that is still
+  // locked after that is left, and the next run sweeps it away.
   function close() {
     closing ??= (async () => {
       if (running()) await closeGracefully();
@@ -98,16 +98,18 @@ export async function browser({ waitMs = 12000, commandMs = 15000 } = {}) {
         }
       }
       // Chromium's helpers can hold profile files for a moment after the main process exits.
+      // A profile still locked after about three seconds is left quietly: the next run's
+      // sweep removes it (KLAR_BROWSER_DEBUG=1 prints why).
       let pause = 100;
-      for (let attempt = 0; attempt < 16; attempt++) {
-        try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); return; }
+      for (let attempt = 0; attempt < 6; attempt++) {
+        try { fs.rmSync(profile, { recursive: true, force: true }); return; }
         catch (error) {
-          if (attempt === 15) {
-            console.warn(`Could not remove the browser profile ${profile}: ${error.code || error.message}`);
+          if (attempt === 5) {
+            if (process.env.KLAR_BROWSER_DEBUG) console.warn(`Left the browser profile ${profile}: ${error.code || error.message}`);
             return;
           }
           await delay(pause);
-          pause = Math.min(pause * 2, 2000);
+          pause = Math.min(pause * 2, 1600);
         }
       }
     })();
