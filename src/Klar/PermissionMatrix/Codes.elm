@@ -189,6 +189,34 @@ flagStop =
     128
 
 
+{-| The application refused the last change of the cell (`PermissionMatrix.refused`): the
+segment of the cell holds `refusalMark` and the reason after where it inherits from.
+-}
+flagRefused : Int
+flagRefused =
+    256
+
+
+{-| What separates where a cell inherits from and the reason its change was refused, in the
+segment of a cell. Both texts have it replaced (by U+FFFD), as `separator`.
+-}
+refusalMark : String
+refusalMark =
+    "\u{0001}"
+
+
+{-| A text of a cell's segment with both `separator` and `refusalMark` replaced, so the
+segment can be split apart again.
+-}
+escapeCellText : String -> String
+escapeCellText text =
+    if String.contains refusalMark text then
+        escapeCode (String.replace refusalMark (String.fromChar (Char.fromCode 0xFFFD)) text)
+
+    else
+        escapeCode text
+
+
 hasFlag : Int -> Int -> Bool
 hasFlag flag flags =
     modBy (flag * 2) flags >= flag
