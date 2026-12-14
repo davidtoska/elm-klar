@@ -5,11 +5,13 @@ page is open; every screen is a module under `Page`. Every request goes through 
 -}
 
 import Api
+import Api.Session
 import Browser
 import Browser.Navigation as Nav
 import Context exposing (Context)
 import Copy
 import Copy.Shell as Shell
+import Flags
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
@@ -18,7 +20,6 @@ import Klar.Alert as Alert
 import Klar.AppShell as AppShell
 import Klar.Icon as Icon
 import Klar.Layout as Layout
-import Klar.Locale as Locale
 import Klar.Menu as Menu
 import Klar.Overlay as Overlay
 import Klar.Settings as Settings exposing (Settings)
@@ -59,7 +60,7 @@ port saveSettings : Encode.Value -> Cmd msg
 type Auth
     = Checking
     | SignedOut
-    | SignedIn Api.Session
+    | SignedIn Api.Session.Session
 
 
 {-| The open detail or form page. It is made fresh every time its route is entered.
@@ -95,14 +96,10 @@ type alias Model =
     }
 
 
-type alias Flags =
-    { seed : String, language : String, preferences : Decode.Value }
-
-
 type Msg
     = ShellMsg AppShell.Msg
     | UserMenuMsg Menu.Msg
-    | GotSession (Result Api.Failure Api.Session)
+    | GotSession (Result Api.Failure Api.Session.Session)
     | SignInMsg Page.SignIn.Msg
     | SignOutClicked
     | GotSignOut (Result Api.Failure ())
@@ -134,35 +131,18 @@ main =
         }
 
 
-flagsDecoder : Decode.Decoder Flags
-flagsDecoder =
-    Decode.map3 Flags
-        (Decode.oneOf [ Decode.field "seed" Decode.string, Decode.succeed "seed" ])
-        (Decode.oneOf [ Decode.field "language" Decode.string, Decode.succeed "en" ])
-        (Decode.oneOf [ Decode.field "preferences" Decode.value, Decode.succeed (Encode.object []) ])
-
-
 init : Decode.Value -> Url -> Nav.Key -> ( Model, Cmd Msg )
 init raw url key =
     let
         flags =
-            Decode.decodeValue flagsDecoder raw
-                |> Result.withDefault { seed = "seed", language = "en", preferences = Encode.object [] }
-
-        fallback =
-            Settings.default
-                |> Settings.withLocale (Locale.fromCode flags.language |> Maybe.withDefault Locale.en)
-
-        settings =
-            Decode.decodeValue (Settings.preferencesDecoder fallback) flags.preferences
-                |> Result.withDefault fallback
+            Flags.decode raw
 
         route =
             Route.parse url
     in
     ( { route = route
-      , settings = settings
-      , shell = AppShell.init { id = "app-shell", key = key, url = url } |> AppShell.setPage (Navigation.entries settings []) (Route.section route)
+      , settings = flags.settings
+      , shell = AppShell.init { id = "app-shell", key = key, url = url } |> AppShell.setPage (Navigation.entries flags.settings []) (Route.section route)
       , navKey = key
       , auth = Checking
       , seed = flags.seed
@@ -182,7 +162,7 @@ init raw url key =
             , path = "/api/me"
             , key = ""
             , body = Nothing
-            , decoder = Api.sessionDecoder
+            , decoder = Api.Session.sessionDecoder
             , toMsg = GotSession
             }
         , Task.map2 Tuple.pair Time.here Time.now |> Task.perform GotTime
@@ -216,8 +196,8 @@ title model =
 
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
-    case msg of
-        ShellMsg inner ->
+    case ( msg, model.page ) of
+        ( ShellMsg inner, _ ) ->
             let
                 ( shell, cmd, address ) =
                     AppShell.update inner model.shell
@@ -241,23 +221,23 @@ update msg model =
                 Nothing ->
                     ( { model | shell = shell }, Cmd.map ShellMsg cmd )
 
-        UserMenuMsg inner ->
+        ( UserMenuMsg inner, _ ) ->
             let
                 ( menu, cmd ) =
                     Menu.update inner model.userMenu
             in
             ( { model | userMenu = menu }, Cmd.map UserMenuMsg cmd )
 
-        GotTime ( zone, now ) ->
+        ( GotTime ( zone, now ), _ ) ->
             ( { model | settings = model.settings |> Settings.withZone zone |> Settings.withNow now }, Cmd.none )
 
-        GotSession (Ok session) ->
+        ( GotSession (Ok session), _ ) ->
             enter { model | auth = SignedIn session }
 
-        GotSession (Err _) ->
+        ( GotSession (Err _), _ ) ->
             ( { model | auth = SignedOut }, Cmd.none )
 
-        SignInMsg inner ->
+        ( SignInMsg inner, _ ) ->
             let
                 ( form, cmd, session ) =
                     Page.SignIn.update model.seed inner model.signIn
@@ -269,7 +249,7 @@ update msg model =
                 Nothing ->
                     ( { model | signIn = form }, Cmd.map SignInMsg cmd )
 
-        SignOutClicked ->
+        ( SignOutClicked, _ ) ->
             let
                 ( key, keyed ) =
                     nextKey model
@@ -278,102 +258,46 @@ update msg model =
             , Api.request { method = "DELETE", path = "/api/session", key = key, body = Nothing, decoder = Decode.succeed (), toMsg = GotSignOut }
             )
 
-        GotSignOut _ ->
+        ( GotSignOut _, _ ) ->
             ( signedOut model, Cmd.none )
 
-        AccountsMsg inner ->
-            let
-                ( next, cmd, effect ) =
-                    Page.Accounts.update inner model.accounts
-            in
-            apply effect ( { model | accounts = next }, Cmd.map AccountsMsg cmd )
+        ( AccountsMsg inner, _ ) ->
+            Page.Accounts.update inner model.accounts |> listed (\next -> { model | accounts = next }) AccountsMsg
 
-        JournalMsg inner ->
-            let
-                ( next, cmd, effect ) =
-                    Page.Journal.update inner model.journal
-            in
-            apply effect ( { model | journal = next }, Cmd.map JournalMsg cmd )
+        ( JournalMsg inner, _ ) ->
+            Page.Journal.update inner model.journal |> listed (\next -> { model | journal = next }) JournalMsg
 
-        CustomersMsg inner ->
-            let
-                ( next, cmd, effect ) =
-                    Page.Customers.update inner model.customers
-            in
-            apply effect ( { model | customers = next }, Cmd.map CustomersMsg cmd )
+        ( CustomersMsg inner, _ ) ->
+            Page.Customers.update inner model.customers |> listed (\next -> { model | customers = next }) CustomersMsg
 
-        InvoicesMsg inner ->
-            let
-                ( next, cmd, effect ) =
-                    Page.Invoices.update inner model.invoices
-            in
-            apply effect ( { model | invoices = next }, Cmd.map InvoicesMsg cmd )
+        ( InvoicesMsg inner, _ ) ->
+            Page.Invoices.update inner model.invoices |> listed (\next -> { model | invoices = next }) InvoicesMsg
 
-        AccountMsg inner ->
-            case model.page of
-                AccountPage page ->
-                    embed AccountPage AccountMsg (Page.Account.update model.settings inner page) model
+        ( AccountMsg inner, AccountPage page ) ->
+            embed AccountPage AccountMsg (Page.Account.update model.settings inner page) model
 
-                _ ->
-                    ( model, Cmd.none )
+        ( CustomerMsg inner, CustomerPage page ) ->
+            embed CustomerPage CustomerMsg (Page.Customer.update model.settings inner page) model
 
-        CustomerMsg inner ->
-            case model.page of
-                CustomerPage page ->
-                    embed CustomerPage CustomerMsg (Page.Customer.update model.settings inner page) model
+        ( EntryMsg inner, EntryPage page ) ->
+            embed EntryPage EntryMsg (Page.Entry.update model.settings inner page) model
 
-                _ ->
-                    ( model, Cmd.none )
+        ( EntryFormMsg inner, EntryFormPage page ) ->
+            embed EntryFormPage EntryFormMsg (Page.EntryForm.update model.settings inner page) model
 
-        EntryMsg inner ->
-            case model.page of
-                EntryPage page ->
-                    embed EntryPage EntryMsg (Page.Entry.update model.settings inner page) model
+        ( InvoiceMsg inner, InvoicePage page ) ->
+            embed InvoicePage InvoiceMsg (Page.Invoice.update model.settings inner page) model
 
-                _ ->
-                    ( model, Cmd.none )
+        ( DashboardMsg inner, DashboardPage page ) ->
+            embed DashboardPage DashboardMsg (Page.Dashboard.update inner page) model
 
-        EntryFormMsg inner ->
-            case model.page of
-                EntryFormPage page ->
-                    embed EntryFormPage EntryFormMsg (Page.EntryForm.update model.settings inner page) model
+        ( PeriodsMsg inner, PeriodsPage page ) ->
+            embed PeriodsPage PeriodsMsg (Page.Periods.update inner page) model
 
-                _ ->
-                    ( model, Cmd.none )
+        ( AuditMsg inner, AuditPage page ) ->
+            embed AuditPage AuditMsg (Page.Audit.update inner page) model
 
-        InvoiceMsg inner ->
-            case model.page of
-                InvoicePage page ->
-                    embed InvoicePage InvoiceMsg (Page.Invoice.update model.settings inner page) model
-
-                _ ->
-                    ( model, Cmd.none )
-
-        DashboardMsg inner ->
-            case model.page of
-                DashboardPage page ->
-                    embed DashboardPage DashboardMsg (Page.Dashboard.update inner page) model
-
-                _ ->
-                    ( model, Cmd.none )
-
-        PeriodsMsg inner ->
-            case model.page of
-                PeriodsPage page ->
-                    embed PeriodsPage PeriodsMsg (Page.Periods.update inner page) model
-
-                _ ->
-                    ( model, Cmd.none )
-
-        AuditMsg inner ->
-            case model.page of
-                AuditPage page ->
-                    embed AuditPage AuditMsg (Page.Audit.update inner page) model
-
-                _ ->
-                    ( model, Cmd.none )
-
-        SettingsMsg inner ->
+        ( SettingsMsg inner, _ ) ->
             let
                 settings =
                     Page.Settings.update inner model.settings
@@ -384,6 +308,16 @@ update msg model =
               }
             , saveSettings (Settings.encodePreferences settings)
             )
+
+        _ ->
+            ( model, Cmd.none )
+
+
+{-| Put the answer of a list page in the model: its model, its command, and what it asked of Main.
+-}
+listed : (pageModel -> Model) -> (pageMsg -> Msg) -> ( pageModel, Cmd pageMsg, Effect ) -> ( Model, Cmd Msg )
+listed set toMsg ( next, cmd, effect ) =
+    apply effect ( set next, Cmd.map toMsg cmd )
 
 
 {-| Put the answer of a page's `update` in the model: its model, its command, and what it asked of Main.
@@ -490,32 +424,16 @@ enter model =
                         ( shelled, Cmd.none )
 
                 Route.Accounts ->
-                    let
-                        ( next, cmd, effect ) =
-                            Page.Accounts.enter model.query model.accounts
-                    in
-                    apply effect ( { shelled | accounts = next }, Cmd.map AccountsMsg cmd )
+                    Page.Accounts.enter model.query model.accounts |> listed (\next -> { shelled | accounts = next }) AccountsMsg
 
                 Route.Journal ->
-                    let
-                        ( next, cmd, effect ) =
-                            Page.Journal.enter model.query model.journal
-                    in
-                    apply effect ( { shelled | journal = next }, Cmd.map JournalMsg cmd )
+                    Page.Journal.enter model.query model.journal |> listed (\next -> { shelled | journal = next }) JournalMsg
 
                 Route.Customers ->
-                    let
-                        ( next, cmd, effect ) =
-                            Page.Customers.enter model.query model.customers
-                    in
-                    apply effect ( { shelled | customers = next }, Cmd.map CustomersMsg cmd )
+                    Page.Customers.enter model.query model.customers |> listed (\next -> { shelled | customers = next }) CustomersMsg
 
                 Route.Invoices ->
-                    let
-                        ( next, cmd, effect ) =
-                            Page.Invoices.enter model.query model.invoices
-                    in
-                    apply effect ( { shelled | invoices = next }, Cmd.map InvoicesMsg cmd )
+                    Page.Invoices.enter model.query model.invoices |> listed (\next -> { shelled | invoices = next }) InvoicesMsg
 
                 Route.Settings ->
                     ( shelled, Cmd.none )
@@ -570,7 +488,7 @@ view model =
     }
 
 
-viewShell : Model -> Api.Session -> Html Msg
+viewShell : Model -> Api.Session.Session -> Html Msg
 viewShell model session =
     let
         locale =
@@ -615,7 +533,7 @@ pageOverlays model =
             []
 
 
-viewPage : Model -> Api.Session -> Html Msg
+viewPage : Model -> Api.Session.Session -> Html Msg
 viewPage model session =
     let
         context : Context

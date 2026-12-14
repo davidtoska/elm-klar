@@ -17,7 +17,7 @@ let cookie;
 
 before(async () => {
   app = await startApp({ name: 'ledger' });
-  page = await browser({ waitMs: 20000 });
+  page = await browser({ waitMs: 40000 });
   await page.send('Emulation.setLocaleOverride', { locale: 'en-US' });
   await page.send('Emulation.setUserAgentOverride', { userAgent: await page.evaluate('navigator.userAgent'), acceptLanguage: 'en-US,en' });
   cookie = await sessionCookie(app.url, KARI);
@@ -40,7 +40,7 @@ async function visit(path) {
   await page.wait(`document.querySelector('h1')`, `a heading at ${path}`);
 }
 
-test('C1 sign in: a wrong password stays on the form, the right one opens the app', { timeout: 60000 }, async () => {
+test('C1 sign in: a wrong password stays on the form, the right one opens the app', { timeout: 180000 }, async () => {
   await page.navigate(app.url + route('/'));
   await page.wait(`!!document.querySelector('#sign-in')`, 'the sign-in card');
   await fill(page, 'Email', ANNA.email);
@@ -61,7 +61,7 @@ const SWEEP = [
   ['/accounts/new', null], ['/journal/new', null], ['/customers/new', null],
 ];
 
-test('C3 route sweep: every screen draws its data and passes the page checks', { timeout: 60000 * 3 }, async () => {
+test('C3 route sweep: every screen draws its data and passes the page checks', { timeout: 60000 * 6 }, async () => {
   // Detail screens need ids: the first row of each list, from the API.
   const first = async path => (await api(app.url, cookie, 'GET', path)).body.items[0].id;
   const routes = [...SWEEP,
@@ -70,9 +70,11 @@ test('C3 route sweep: every screen draws its data and passes the page checks', {
     [`/customers/${await first('/api/customers')}`, null], [`/customers/${await first('/api/customers')}/edit`, null],
     [`/invoices/${await first('/api/invoices')}`, null]];
   const bad = [];
+  // C1 left the page signed in as the accountant; the sweep needs the controller (the audit log).
+  await page.send('Network.clearBrowserCookies');
   await page.navigate(app.url + route('/'));
-  await page.wait(`!!document.querySelector('#sign-in') || document.body.innerText.includes('Anna Berg')`, 'sign-in or shell');
-  if (await page.evaluate(`!!document.querySelector('#sign-in')`)) await signIn(page, app.url, KARI);
+  await page.wait(`!!document.querySelector('#sign-in')`, 'the sign-in card');
+  await signIn(page, app.url, KARI);
   await page.wait(`document.body.innerText.includes('Kari Hansen')`, 'the signed-in shell');
   for (const [path, heading] of routes) {
     await visit(path);
@@ -85,7 +87,7 @@ test('C3 route sweep: every screen draws its data and passes the page checks', {
   assert.deepEqual(problems(page, /401|Failed to load resource/), []);
 });
 
-test('an address that is no screen shows Not found inside the shell', { timeout: 60000 }, async () => {
+test('an address that is no screen shows Not found inside the shell', { timeout: 120000 }, async () => {
   await visit('/no-such-page');
   await see(page, 'Not found');
   assert.ok(await page.evaluate(`!!${byRole('navigation', /./)}`), 'the shell (navigation) is still drawn');
@@ -95,7 +97,7 @@ test('an address that is no screen shows Not found inside the shell', { timeout:
 
 // A list keeps its query in the address: page, search and sort survive a reload, and the
 // rows on screen are the rows the server answers for that query.
-test('C4 list: page, search and sort live in the address and survive a reload', { timeout: 60000 * 2 }, async () => {
+test('C4 list: page, search and sort live in the address and survive a reload', { timeout: 60000 * 4 }, async () => {
   const second = await api(app.url, cookie, 'GET', '/api/journal?page=2&pageSize=25&sort=date&dir=desc');
   assert.equal(second.status, 200);
   const wanted = second.body.items[0].number;

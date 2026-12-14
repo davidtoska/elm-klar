@@ -4,6 +4,7 @@ module Page.Accounts exposing (Model, Msg, enter, init, update, view)
 -}
 
 import Api
+import Api.Accounts
 import Context exposing (Context)
 import Copy
 import Copy.Lists as Lists
@@ -19,12 +20,12 @@ import Ui exposing (Effect(..))
 
 
 type alias Model =
-    { list : ServerList.State Int Api.Account }
+    { list : ServerList.State Int Api.Accounts.Account }
 
 
 type Msg
-    = ListMsg (ServerList.Msg Api.Account)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Api.Account))
+    = ListMsg (ServerList.Msg Api.Accounts.Account)
+    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Api.Accounts.Account))
 
 
 {-| Nothing is asked until `enter`: the page is made before sign-in.
@@ -56,7 +57,7 @@ update msg model =
                     ( model, Cmd.none, Unauthorized )
 
 
-follow : Model -> ServerList.Step Int Api.Account -> ( Model, Cmd Msg, Effect )
+follow : Model -> ServerList.Step Int Api.Accounts.Account -> ( Model, Cmd Msg, Effect )
 follow model step =
     let
         ( state, cmd, effect ) =
@@ -64,7 +65,7 @@ follow model step =
                 { path = "accounts"
                 , route = Route.Accounts
                 , params = []
-                , decoder = Api.accountDecoder
+                , decoder = Api.Accounts.accountDecoder
                 , toList = ListMsg
                 , toAnswer = Answered
                 }
@@ -73,13 +74,13 @@ follow model step =
     ( { model | list = state }, cmd, effect )
 
 
-columns : Settings.Settings -> Locale -> List (Table.Column Api.Account Msg)
+columns : Settings.Settings -> Locale -> List (Table.Column Api.Accounts.Account Msg)
 columns settings locale =
     [ Table.text (Table.columnId "code") (Lists.code locale) .code [ Table.width 110, Table.cell (\a -> ListKit.link settings (Route.AccountDetail a.id) a.code) ]
     , Table.text (Table.columnId "name") (Lists.name locale) .name [ Table.minWidth 220 ]
     , Table.badge (Table.columnId "kind")
         (Lists.kind locale)
-        (\a -> ( Ui.kindTone a.kind, Ui.kindName settings a.kind ))
+        (\a -> ( Ui.kindTone a.kind, Lists.accountKind locale a.kind ))
         []
     , Table.text (Table.columnId "parent") (Lists.parent locale) .parentName [ Table.unsortable ]
     , Table.text (Table.columnId "postable")

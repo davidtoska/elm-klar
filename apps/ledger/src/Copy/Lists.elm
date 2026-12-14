@@ -1,5 +1,6 @@
 module Copy.Lists exposing
-    ( accountsIntro
+    ( accountKind
+    , accountsIntro
     , accountsLabel
     , balance
     , clearFilters
@@ -107,6 +108,27 @@ code locale =
 name : Locale -> String
 name locale =
     Locale.pick locale { nb = "Navn", en = "Name" }
+
+
+{-| The name of an account kind code (`asset`, `liability`, `equity`, `revenue`, anything else is an expense).
+-}
+accountKind : Locale -> String -> String
+accountKind locale code_ =
+    case code_ of
+        "asset" ->
+            Locale.pick locale { nb = "Eiendel", en = "Asset" }
+
+        "liability" ->
+            Locale.pick locale { nb = "Gjeld", en = "Liability" }
+
+        "equity" ->
+            Locale.pick locale { nb = "Egenkapital", en = "Equity" }
+
+        "revenue" ->
+            Locale.pick locale { nb = "Inntekt", en = "Revenue" }
+
+        _ ->
+            Locale.pick locale { nb = "Kostnad", en = "Expense" }
 
 
 kind : Locale -> String

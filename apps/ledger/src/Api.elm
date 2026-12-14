@@ -1,42 +1,12 @@
 module Api exposing
-    ( Account
-    , Audit
-    , AuditRow
-    , Customer
-    , Dashboard
-    , Entry
-    , EntryLine
-    , EntryRow
-    , Failure
-    , Invoice
-    , InvoiceLine
-    , InvoiceRow
+    ( Failure
     , Keys
-    , Payment
-    , Period
-    , Session
-    , User
-    , accountDecoder
-    , answer
-    , auditRowDecoder
     , currencies
-    , customerDecoder
-    , dashboardDecoder
-    , entryDecoder
-    , entryRowDecoder
     , fieldMessage
     , initKeys
-    , invoiceDecoder
-    , invoiceRowDecoder
-    , itemsDecoder
-    , listDecoder
     , listUrl
     , listUrlWith
-    , moneyIn
-    , nokMoney
-    , periodDecoder
     , request
-    , sessionDecoder
     , settleKey
     , submissionError
     , takeKey
@@ -45,169 +15,19 @@ module Api exposing
     )
 
 {-| The HTTP boundary: one place that sends requests, with an Idempotency-Key on every
-change, and maps every transport failure to a `Failure` once. The types and decoders of each
-area live in `Api.Accounts`, `Api.Journal`, `Api.Customers`, `Api.Invoices`, `Api.Session` and
-`Api.Reports`; the new pages import those directly. The section "Re-exports" below only keeps
-the names the five screens of run B3 (Account, Customer, Entry, EntryForm, Invoice) still use,
-and goes with them (S7, S9, S10, S11, S12).
+change, and maps every transport failure to a `Failure` once. The types and decoders of each area live in `Api.Accounts`, `Api.Journal`, `Api.Customers`,
+`Api.Invoices`, `Api.Session`, `Api.Reports` and `Api.Json`.
 -}
 
-import Api.Accounts as Accounts
-import Api.Customers as Customers
-import Api.Invoices as Invoices
-import Api.Journal as Journal
-import Api.Json as Json
-import Api.Reports as Reports
-import Api.Session as Session
 import Dict exposing (Dict)
 import Http
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar.Form.Submission as Submission
-import Klar.Money exposing (Money)
 import Klar.Remote as Remote
 import Klar.ServerList as ServerList
 import Klar.Table as Table
 import Url.Builder
-
-
-
--- RE-EXPORTS (temporary, see the module comment)
-
-
-type alias User =
-    Session.User
-
-
-type alias Session =
-    Session.Session
-
-
-type alias Account =
-    Accounts.Account
-
-
-type alias EntryRow =
-    Journal.EntryRow
-
-
-type alias Audit =
-    Journal.Audit
-
-
-type alias EntryLine =
-    Journal.EntryLine
-
-
-type alias Entry =
-    Journal.Entry
-
-
-type alias Customer =
-    Customers.Customer
-
-
-type alias InvoiceRow =
-    Invoices.InvoiceRow
-
-
-type alias InvoiceLine =
-    Invoices.InvoiceLine
-
-
-type alias Payment =
-    Invoices.Payment
-
-
-type alias Invoice =
-    Invoices.Invoice
-
-
-type alias Period =
-    Reports.Period
-
-
-type alias AuditRow =
-    Reports.AuditRow
-
-
-type alias Dashboard =
-    Reports.Dashboard
-
-
-sessionDecoder : Decoder Session
-sessionDecoder =
-    Session.sessionDecoder
-
-
-accountDecoder : Decoder Account
-accountDecoder =
-    Accounts.accountDecoder
-
-
-entryRowDecoder : Decoder EntryRow
-entryRowDecoder =
-    Journal.entryRowDecoder
-
-
-entryDecoder : Decoder Entry
-entryDecoder =
-    Journal.entryDecoder
-
-
-customerDecoder : Decoder Customer
-customerDecoder =
-    Customers.customerDecoder
-
-
-invoiceRowDecoder : Decoder InvoiceRow
-invoiceRowDecoder =
-    Invoices.invoiceRowDecoder
-
-
-invoiceDecoder : Decoder Invoice
-invoiceDecoder =
-    Invoices.invoiceDecoder
-
-
-periodDecoder : Decoder Period
-periodDecoder =
-    Reports.periodDecoder
-
-
-auditRowDecoder : Decoder AuditRow
-auditRowDecoder =
-    Reports.auditRowDecoder
-
-
-dashboardDecoder : Decoder Dashboard
-dashboardDecoder =
-    Reports.dashboardDecoder
-
-
-nokMoney : String -> Decoder Money
-nokMoney =
-    Json.nokMoney
-
-
-moneyIn : String -> String -> Decoder Money
-moneyIn =
-    Json.moneyIn
-
-
-answer : Decoder row -> Decoder (ServerList.Answer row)
-answer =
-    Json.answer
-
-
-listDecoder : Decoder row -> Decoder (List row)
-listDecoder =
-    Json.listDecoder
-
-
-itemsDecoder : Decoder row -> Decoder ( List row, Int )
-itemsDecoder =
-    Json.itemsDecoder
 
 
 

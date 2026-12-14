@@ -6,7 +6,10 @@ own, so one failure does not hide the rest, and each has its own retry.
 -}
 
 import Api
-import Copy.Legacy exposing (Key(..))
+import Api.Json
+import Api.Reports
+import Copy
+import Copy.Reports as Reports
 import Html exposing (Html)
 import Klar
 import Klar.Card as Card
@@ -23,18 +26,18 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.Stat as Stat
 import Klar.Theme as Theme
 import Route
-import Ui exposing (Effect(..), t)
+import Ui exposing (Effect(..))
 
 
 type alias Model =
-    { figures : Remote Api.Dashboard
-    , periods : Remote ( List Api.Period, Int )
+    { figures : Remote Api.Reports.Dashboard
+    , periods : Remote ( List Api.Reports.Period, Int )
     }
 
 
 type Msg
-    = GotFigures (Result Api.Failure Api.Dashboard)
-    | GotPeriods (Result Api.Failure ( List Api.Period, Int ))
+    = GotFigures (Result Api.Failure Api.Reports.Dashboard)
+    | GotPeriods (Result Api.Failure ( List Api.Reports.Period, Int ))
     | ReloadFigures
     | ReloadPeriods
     | NoOp
@@ -51,12 +54,12 @@ init =
 
 loadFigures : Cmd Msg
 loadFigures =
-    Ui.get "/api/reports/dashboard" Api.dashboardDecoder GotFigures
+    Ui.get "/api/reports/dashboard" Api.Reports.dashboardDecoder GotFigures
 
 
 loadPeriods : Cmd Msg
 loadPeriods =
-    Ui.get "/api/periods?status=open&sort=label&dir=asc&pageSize=4" (Api.itemsDecoder Api.periodDecoder) GotPeriods
+    Ui.get "/api/periods?status=open&sort=label&dir=asc&pageSize=4" (Api.Json.itemsDecoder Api.Reports.periodDecoder) GotPeriods
 
 
 update : Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -109,33 +112,33 @@ view : Settings -> Model -> Html Msg
 view settings model =
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader settings
-            { title = t settings PageDashboard
+            { title = Copy.dashboard (Settings.locale settings)
             , subtitle =
                 model.figures
                     |> Remote.toMaybe
-                    |> Maybe.map (\d -> t settings DashAsOf ++ " " ++ Ui.date settings d.asOf)
+                    |> Maybe.map (\d -> Reports.dashAsOf (Settings.locale settings) ++ " " ++ Ui.date settings d.asOf)
                     |> Maybe.withDefault ""
             , back = Nothing
             , actions = []
             , badges = []
             }
-        , Card.view [ Card.title (t settings DashFigures), Card.headingLevel 2, Card.id "dashboard-figures" ]
+        , Card.view [ Card.title (Reports.dashFigures (Settings.locale settings)), Card.headingLevel 2, Card.id "dashboard-figures" ]
             (RemoteView.view
-                [ RemoteView.onRetry ReloadFigures, RemoteView.loadingLabel (t settings TextLoading), RemoteView.settings settings ]
+                [ RemoteView.onRetry ReloadFigures, RemoteView.loadingLabel (Copy.loading (Settings.locale settings)), RemoteView.settings settings ]
                 model.figures
                 (\d -> [ figures settings d ])
             )
         , Layout.grid [ Layout.columns 2, Layout.gap 4 ]
-            [ Card.view [ Card.title (t settings DashRevenueExpenses), Card.headingLevel 2 ]
+            [ Card.view [ Card.title (Reports.dashRevenueExpenses (Settings.locale settings)), Card.headingLevel 2 ]
                 [ revenueChart settings model.figures ]
-            , Card.view [ Card.title (t settings DashAged), Card.headingLevel 2 ]
+            , Card.view [ Card.title (Reports.dashAged (Settings.locale settings)), Card.headingLevel 2 ]
                 [ agedChart settings model.figures ]
             ]
-        , Card.view [ Card.title (t settings DashOpenPeriods), Card.headingLevel 2, Card.id "dashboard-periods" ]
+        , Card.view [ Card.title (Reports.dashOpenPeriods (Settings.locale settings)), Card.headingLevel 2, Card.id "dashboard-periods" ]
             (RemoteView.view
                 [ RemoteView.onRetry ReloadPeriods
-                , RemoteView.loadingLabel (t settings TextLoading)
-                , RemoteView.emptyState [ EmptyState.title (t settings DashNoPeriods) ]
+                , RemoteView.loadingLabel (Copy.loading (Settings.locale settings))
+                , RemoteView.emptyState [ EmptyState.title (Reports.dashNoPeriods (Settings.locale settings)) ]
                 , RemoteView.settings settings
                 ]
                 model.periods
@@ -144,41 +147,41 @@ view settings model =
                         []
 
                     else
-                        [ ListItem.list [ ListItem.ariaLabel (t settings DashOpenPeriods) ]
+                        [ ListItem.list [ ListItem.ariaLabel (Reports.dashOpenPeriods (Settings.locale settings)) ]
                             (List.map (periodItem settings) rows)
-                        , Link.view [ Link.settings settings ] (Link.internal (Route.href Route.Periods)) (t settings DashAllPeriods)
+                        , Link.view [ Link.settings settings ] (Link.internal (Route.href Route.Periods)) (Reports.dashAllPeriods (Settings.locale settings))
                         ]
                 )
             )
         ]
 
 
-figures : Settings -> Api.Dashboard -> Html Msg
+figures : Settings -> Api.Reports.Dashboard -> Html Msg
 figures settings d =
     Stat.row
-        [ Stat.view [ Stat.label (t settings DashCash), Stat.money d.cash, Stat.settings settings ]
-        , Stat.view [ Stat.label (t settings DashReceivables), Stat.money d.receivables, Stat.settings settings ]
+        [ Stat.view [ Stat.label (Reports.dashCash (Settings.locale settings)), Stat.money d.cash, Stat.settings settings ]
+        , Stat.view [ Stat.label (Reports.dashReceivables (Settings.locale settings)), Stat.money d.receivables, Stat.settings settings ]
         , Stat.view
-            [ Stat.label (t settings DashOverdue)
+            [ Stat.label (Reports.dashOverdue (Settings.locale settings))
             , Stat.money d.overdueTotal
-            , Stat.caption (String.fromInt d.overdueCount ++ " " ++ t settings DashInvoicesWord)
+            , Stat.caption (String.fromInt d.overdueCount ++ " " ++ Reports.dashInvoicesWord (Settings.locale settings))
             , Stat.settings settings
             ]
-        , Stat.view [ Stat.label (t settings DashClosingPeriods), Stat.int d.closingPeriods, Stat.settings settings ]
-        , Stat.view [ Stat.label (t settings DashDrafts), Stat.int d.draftInvoices, Stat.settings settings ]
-        , Stat.view [ Stat.label (t settings DashUnmatched), Stat.int d.unmatchedBank, Stat.settings settings ]
+        , Stat.view [ Stat.label (Reports.dashClosingPeriods (Settings.locale settings)), Stat.int d.closingPeriods, Stat.settings settings ]
+        , Stat.view [ Stat.label (Reports.dashDrafts (Settings.locale settings)), Stat.int d.draftInvoices, Stat.settings settings ]
+        , Stat.view [ Stat.label (Reports.dashUnmatched (Settings.locale settings)), Stat.int d.unmatchedBank, Stat.settings settings ]
         ]
 
 
-revenueChart : Settings -> Remote Api.Dashboard -> Html Msg
+revenueChart : Settings -> Remote Api.Reports.Dashboard -> Html Msg
 revenueChart settings remote =
     Chart.lineRemote
         [ Chart.id "dashboard-revenue"
-        , Chart.ariaLabel (t settings DashRevenueExpenses)
+        , Chart.ariaLabel (Reports.dashRevenueExpenses (Settings.locale settings))
         , Chart.valueFormat (kroner settings)
         , Chart.legend
         , Chart.onRetry ReloadFigures
-        , Chart.emptyText (t settings ChartEmpty)
+        , Chart.emptyText (Reports.chartEmpty (Settings.locale settings))
         , Chart.settings settings
         ]
         (Remote.map
@@ -191,9 +194,9 @@ revenueChart settings remote =
                         toFloat (Money.toMinor money) / 100
                 in
                 Chart.byDate (List.map Tuple.first months)
-                    [ Chart.series (t settings DashRevenue) (List.map (\( _, m ) -> major m.revenue) months)
+                    [ Chart.series (Reports.dashRevenue (Settings.locale settings)) (List.map (\( _, m ) -> major m.revenue) months)
                         |> Chart.withTone Theme.Success
-                    , Chart.series (t settings DashExpenses) (List.map (\( _, m ) -> major m.expenses) months)
+                    , Chart.series (Reports.dashExpenses (Settings.locale settings)) (List.map (\( _, m ) -> major m.expenses) months)
                         |> Chart.withTone Theme.Danger
                         |> Chart.dashed
                     ]
@@ -202,22 +205,22 @@ revenueChart settings remote =
         )
 
 
-agedChart : Settings -> Remote Api.Dashboard -> Html Msg
+agedChart : Settings -> Remote Api.Reports.Dashboard -> Html Msg
 agedChart settings remote =
     Chart.barRemote
         [ Chart.id "dashboard-aged"
-        , Chart.ariaLabel (t settings DashAged)
+        , Chart.ariaLabel (Reports.dashAged (Settings.locale settings))
         , Chart.valueFormat (kroner settings)
         , Chart.valueLabels
         , Chart.hideLegend
         , Chart.onRetry ReloadFigures
-        , Chart.emptyText (t settings ChartEmpty)
+        , Chart.emptyText (Reports.chartEmpty (Settings.locale settings))
         , Chart.settings settings
         ]
         (Remote.map
             (\d ->
                 Chart.byCategory (List.map (\b -> ageName settings b.label) d.aged)
-                    [ Chart.series (t settings DashReceivables) (List.map (\b -> toFloat (Money.toMinor b.amount) / 100) d.aged)
+                    [ Chart.series (Reports.dashReceivables (Settings.locale settings)) (List.map (\b -> toFloat (Money.toMinor b.amount) / 100) d.aged)
                         |> Chart.withTone Theme.Info
                     ]
             )
@@ -227,26 +230,10 @@ agedChart settings remote =
 
 ageName : Settings -> String -> String
 ageName settings label =
-    t settings
-        (case label of
-            "current" ->
-                AgeCurrent
-
-            "1-30" ->
-                Age1
-
-            "31-60" ->
-                Age31
-
-            "61-90" ->
-                Age61
-
-            _ ->
-                Age90
-        )
+    Reports.ageBucket (Settings.locale settings) label
 
 
-periodItem : Settings -> Api.Period -> Html Msg
+periodItem : Settings -> Api.Reports.Period -> Html Msg
 periodItem settings p =
     ListItem.view
         [ ListItem.href (Route.href Route.Periods)

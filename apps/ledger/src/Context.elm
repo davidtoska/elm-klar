@@ -6,6 +6,7 @@ of Main after an update (an address, the end of the session).
 -}
 
 import Api
+import Api.Session
 import Klar.Settings exposing (Settings)
 import Ui
 
@@ -26,7 +27,7 @@ noMeta =
 
 type alias Context =
     { settings : Settings
-    , user : Api.User
+    , user : Api.Session.User
     , permissions : List String
     , keySeed : String
     , meta : Meta
@@ -45,7 +46,7 @@ can context permission =
     List.member permission context.permissions
 
 
-fromSession : Settings -> String -> Api.Session -> Context
+fromSession : Settings -> String -> Api.Session.Session -> Context
 fromSession settings keySeed session =
     { settings = settings
     , user = session.user

@@ -3,6 +3,7 @@ module Copy exposing
     , accounts
     , appName
     , auditLog
+    , cancel
     , customer
     , customers
     , dashboard
@@ -12,6 +13,7 @@ module Copy exposing
     , invoice
     , invoices
     , journal
+    , loading
     , navAccounting
     , navOverview
     , navSales
@@ -28,8 +30,9 @@ module Copy exposing
 
 {-| The texts several pages share, one function per text (COMMON 1.13): the application name,
 the names of the screens (navigation, headings and document titles) and the roles. A text with
-a missing translation cannot compile. The screens written before slice S3 still read
-`Copy.Legacy`; `Copy.Shell` and `Copy.Lists` hold what this slice wrote.
+a missing translation cannot compile. The five screens of run B3 still read the old key
+union (see the module `Legacy` in this folder); `Copy.Shell`, `Copy.Lists` and
+`Copy.Reports` hold the newer texts.
 -}
 
 import Klar.Locale as Locale exposing (Locale)
@@ -143,6 +146,16 @@ auditLog locale =
 settings : Locale -> String
 settings locale =
     Locale.pick locale { nb = "Innstillinger", en = "Settings" }
+
+
+cancel : Locale -> String
+cancel locale =
+    Locale.pick locale { nb = "Avbryt", en = "Cancel" }
+
+
+loading : Locale -> String
+loading locale =
+    Locale.pick locale { nb = "Laster", en = "Loading" }
 
 
 notFound : Locale -> String

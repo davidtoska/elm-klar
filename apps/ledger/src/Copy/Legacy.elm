@@ -1,12 +1,16 @@
-module Copy.Legacy exposing (Key(..), text)
+module Copy.Legacy exposing (Key(..), kindName, statusBadge, t, text)
 
 {-| The texts of the screens written before slice S3, as a `Key` union (COMMON 1.13 chose
 functions instead: `Copy` and `Copy.*`). Temporary: Page.Account, Page.Customer, Page.Entry,
 Page.EntryForm and Page.Invoice are replaced by S7, S9, S10, S11 and S12, and S12 deletes this
-module. Ui, Dashboard, Periods and Audit still read it as well. A new key needs both languages.
+module. It also holds the three helpers that name a status or an account kind from these keys. A new key needs both languages.
 -}
 
+import Html exposing (Html)
+import Klar.Badge as Badge
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
+import Klar.Theme as Theme
 
 
 type Key
@@ -189,6 +193,68 @@ type Key
     | DateFrom
     | DateTo
     | ClearFilters
+
+
+t : Settings -> Key -> String
+t settings key =
+    text (Settings.locale settings) key
+
+
+{-| The name of an account kind code (anything unknown is an expense).
+-}
+kindName : Settings -> String -> String
+kindName settings kind =
+    t settings
+        (case kind of
+            "asset" ->
+                KindAsset
+
+            "liability" ->
+                KindLiability
+
+            "equity" ->
+                KindEquity
+
+            "revenue" ->
+                KindRevenue
+
+            _ ->
+                KindExpense
+        )
+
+
+{-| The badge for an entry or an invoice status (and for the invoice kind).
+-}
+statusBadge : Settings -> String -> Html msg
+statusBadge settings status =
+    let
+        ( tone, key ) =
+            case status of
+                "posted" ->
+                    ( Theme.Success, StatusPosted )
+
+                "reversed" ->
+                    ( Theme.Warning, StatusReversed )
+
+                "draft" ->
+                    ( Theme.Neutral, StatusDraft )
+
+                "issued" ->
+                    ( Theme.Info, StatusIssued )
+
+                "paid" ->
+                    ( Theme.Success, StatusPaid )
+
+                "credited" ->
+                    ( Theme.Warning, StatusCredited )
+
+                "credit_note" ->
+                    ( Theme.Warning, KindCreditNote )
+
+                _ ->
+                    ( Theme.Neutral, KindInvoice )
+    in
+    Badge.view [ Badge.tone tone, Badge.settings settings ] (t settings key)
 
 
 text : Locale -> Key -> String

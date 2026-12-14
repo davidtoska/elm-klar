@@ -6,6 +6,7 @@ the filters of run B4.
 -}
 
 import Api
+import Api.Invoices
 import Context exposing (Context)
 import Copy
 import Copy.Lists as Lists
@@ -30,7 +31,7 @@ import Url.Builder
 
 
 type alias Model =
-    { list : ServerList.State Int Api.InvoiceRow
+    { list : ServerList.State Int Api.Invoices.InvoiceRow
     , filters : Filters
     , range : DateRangePicker.State
     }
@@ -52,8 +53,8 @@ noFilters =
 
 
 type Msg
-    = ListMsg (ServerList.Msg Api.InvoiceRow)
-    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Api.InvoiceRow))
+    = ListMsg (ServerList.Msg Api.Invoices.InvoiceRow)
+    | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Api.Invoices.InvoiceRow))
     | StatusChosen String
     | KindChosen String
     | OverdueChosen Bool
@@ -231,7 +232,7 @@ filtersFromQuery query =
     }
 
 
-follow : Model -> ServerList.Step Int Api.InvoiceRow -> ( Model, Cmd Msg, Effect )
+follow : Model -> ServerList.Step Int Api.Invoices.InvoiceRow -> ( Model, Cmd Msg, Effect )
 follow model step =
     let
         ( state, cmd, effect ) =
@@ -239,7 +240,7 @@ follow model step =
                 { path = "invoices"
                 , route = Route.Invoices
                 , params = params model.filters
-                , decoder = Api.invoiceRowDecoder
+                , decoder = Api.Invoices.invoiceRowDecoder
                 , toList = ListMsg
                 , toAnswer = Answered
                 }
@@ -248,7 +249,7 @@ follow model step =
     ( { model | list = state }, cmd, effect )
 
 
-columns : Settings.Settings -> Locale -> List (Table.Column Api.InvoiceRow Msg)
+columns : Settings.Settings -> Locale -> List (Table.Column Api.Invoices.InvoiceRow Msg)
 columns settings locale =
     let
         numberOf i =
