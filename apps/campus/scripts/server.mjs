@@ -135,7 +135,7 @@ export async function checkPage(page) {
     if (h1.length !== 1) found.push('expected one visible h1, found ' + h1.length);
     if (document.documentElement.scrollWidth > window.innerWidth + 1) found.push('sideways scroll: ' + document.documentElement.scrollWidth + ' > ' + window.innerWidth);
     const name = e => (e.getAttribute('aria-label') || e.getAttribute('aria-labelledby') || e.textContent || e.getAttribute('title') || '').trim();
-    for (const e of document.querySelectorAll('button, a[href]')) if (visible(e) && !name(e) && !e.querySelector('img[alt], svg[aria-label]')) found.push('no accessible name: ' + e.outerHTML.slice(0, 80));
+    for (const e of document.querySelectorAll('button, a[href]')) if (visible(e) && !e.closest('[aria-hidden=true]') && !name(e) && !e.querySelector('img[alt], svg[aria-label]')) found.push('no accessible name: ' + e.outerHTML.slice(0, 80));
     for (const e of document.querySelectorAll('img')) if (!e.hasAttribute('alt')) found.push('img without alt');
     const ids = new Map();
     for (const e of document.querySelectorAll('[id]')) ids.set(e.id, (ids.get(e.id) || 0) + 1);

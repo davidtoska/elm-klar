@@ -1,0 +1,179 @@
+// Campus browser cases for the office screens (students first): C5 create, C6 conflict, C7 one write,
+// C13 session ended. One server and one browser for the file, the small seed and the fixed clock.
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { browser } from '../../../scripts/lib/browser.mjs';
+import { startApp, api, apiSignIn, people, see, goto, signIn, signOut, checkPage, problems } from './server.mjs';
+
+let server;
+let page;
+
+before(async () => {
+  server = await startApp();
+  page = await browser({ waitMs: 20000 });
+  // the machine's own language (Norwegian here) must not decide the language of these cases
+  await page.send('Emulation.setLocaleOverride', { locale: 'en-US' });
+  await page.send('Emulation.setUserAgentOverride', { userAgent: await page.evaluate('navigator.userAgent'), acceptLanguage: 'en-US' });
+});
+
+after(async () => {
+  await page?.close();
+  await server?.close();
+});
+
+// What a refused request (a 409, a 422, a 401 after the cookie was cleared) writes to the console.
+const expected = /status of 40[19]|status of 422|Failed to load resource/;
+
+const frames = () => page.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+const clickBox = async (selector) => { await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`); await frames(); };
+const choose = async (selector, label) => { await page.click(selector); await page.click('[role=option]', label); };
+const totalOf = async (cookie, name) => (await api(server.url, cookie, 'GET', `/api/students?q=${name}&pageSize=5`)).body;
+
+// Fills the required fields of the student form: a name, a date of birth and the year.
+async function fillRequired(first) {
+  await page.wait('!!document.querySelector("#student-firstname")', 'the student form');
+  await page.text('#student-firstname', first);
+  await page.text('#student-lastname', 'Office');
+  await page.text('#student-dateofbirth', '2011-05-02');
+  await choose('#student-yearlevel', 'Year 10');
+}
+
+const base = { number: '', firstName: 'C6Conflict', lastName: 'Office', dateOfBirth: '2011-05-02', yearLevel: 10, groupId: null, status: 'active',
+  enrolledOn: '2026-08-17', leftOn: null, email: '', phone: '', address: '', postalCode: '', city: 'Bergen', notes: '', medicalNote: '', guardians: [] };
+
+test('C5 create: the empty form lists its problems, a duplicate guardian email lands on its row, a good form saves', { timeout: 90000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  const taken = (await api(server.url, marte, 'GET', '/api/guardians?pageSize=1')).body.items[0].email;
+  const before = (await totalOf(marte, 'C5Nordlys')).total;
+  await signIn(page, server.url, people.marte, '/students/new');
+  await see(page, 'New student');
+  await page.wait('!!document.querySelector("#student-save")', 'the form');
+  assert.deepEqual(await checkPage(page), []);
+
+  // an empty form: the summary and the message on every required field
+  await page.click('#student-save');
+  await see(page, 'The form has 4 errors');
+  await see(page, 'First name: Required');
+  await see(page, 'Date of birth: Required');
+
+  // a guardian whose email another guardian already uses: the server's message lands on the row's field
+  await fillRequired('C5Nordlys');
+  await page.click('#student-guardians');
+  await choose('#student-guardians-1-relation', 'Mother');
+  await page.text('#student-guardians-1-firstname', 'Dup');
+  await page.text('#student-guardians-1-lastname', 'Guardian');
+  await page.text('#student-guardians-1-email', taken);
+  await clickBox('#student-guardians-1-primary');
+  await clickBox('#student-guardians-1-billing');
+  await page.click('#student-save');
+  await see(page, 'Another guardian has this email');
+  assert.equal(await page.evaluate('document.querySelector("#student-guardians-1-email").getAttribute("aria-invalid")'), 'true');
+  assert.equal((await totalOf(marte, 'C5Nordlys')).total, before, 'nothing was saved');
+
+  // a fresh address: saved, the toast, the record in the list and in the API with its guardian
+  await page.text('#student-guardians-1-email', 'c5.nordlys@example.test');
+  await page.click('#student-save');
+  await page.wait('/^\\/students\\/\\d+$/.test(location.pathname)', 'the student page');
+  await see(page, 'Student saved');
+  await see(page, 'C5Nordlys Office');
+  const found = await totalOf(marte, 'C5Nordlys');
+  assert.equal(found.total, before + 1);
+  const saved = (await api(server.url, marte, 'GET', `/api/students/${found.items[0].id}`)).body;
+  assert.equal(saved.guardians.length, 1);
+  assert.equal(saved.guardians[0].email, 'c5.nordlys@example.test');
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('C6 conflict: the draft is kept, both versions are shown, the merged value is saved', { timeout: 90000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  const astrid = await apiSignIn(server.url, people.astrid);
+  const made = await api(server.url, marte, 'POST', '/api/students', base);
+  assert.equal(made.status, 201);
+  const id = made.body.id;
+  await signIn(page, server.url, people.marte, `/students/${id}/edit`);
+  await page.wait('document.querySelector("#student-firstname") && document.querySelector("#student-firstname").value === "C6Conflict"', 'the edit form');
+
+  // someone else changes the city and the notes while this form is open
+  const theirs = await api(server.url, astrid, 'PUT', `/api/students/${id}`, { ...base, version: made.body.version, city: 'TheirCity', notes: 'their note' });
+  assert.equal(theirs.status, 200);
+
+  await page.text('#student-city', 'MyCity');
+  await page.text('#student-phone', '11112222');
+  await page.click('#student-save');
+  await see(page, 'Someone else changed this student');
+  await see(page, 'Choose a version to resolve this field');
+  assert.equal(await page.evaluate('document.querySelector("#student-phone").value'), '11112222', 'the draft is kept');
+  assert.equal(await page.evaluate('document.querySelector("#student-city").value'), 'MyCity', 'the draft is kept');
+  assert.equal((await api(server.url, marte, 'GET', `/api/students/${id}`)).body.city, 'TheirCity', 'nothing was overwritten');
+
+  // the city is the one conflict: take theirs; the phone (only mine) and the notes (only theirs) merge by themselves
+  await page.click('button', 'Use all theirs');
+  await page.click('button', 'Apply resolved values');
+  await page.wait('/^\\/students\\/\\d+$/.test(location.pathname)', 'the saved student');
+  const now = (await api(server.url, marte, 'GET', `/api/students/${id}`)).body;
+  assert.deepEqual({ city: now.city, phone: now.phone, notes: now.notes, version: now.version }, { city: 'TheirCity', phone: '11112222', notes: 'their note', version: 3 });
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('C7 one write: two fast presses on Save and two Enters create one record', { timeout: 90000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  await signIn(page, server.url, people.marte, '/students/new');
+  await fillRequired('C7Press');
+  await page.evaluate('(() => { const b = document.querySelector("#student-save"); b.click(); b.click(); })()');
+  await page.wait('/^\\/students\\/\\d+$/.test(location.pathname)', 'the saved student');
+  assert.equal((await totalOf(marte, 'C7Press')).total, 1);
+
+  await goto(page, server.url + '/students/new');
+  await fillRequired('C7Enter');
+  // Enter in a field submits the form; two submits in the same moment are what a fast double press is
+  await page.evaluate('(() => { const f = document.querySelector("#student-form"); f.requestSubmit(); f.requestSubmit(); })()');
+  await page.wait('/^\\/students\\/\\d+$/.test(location.pathname)', 'the saved student');
+  await page.evaluate('new Promise(r => setTimeout(r, 400))');
+  assert.equal((await totalOf(marte, 'C7Enter')).total, 1);
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('keys and the guard: leaving a dirty form by a link asks first, Ctrl+S saves it', { timeout: 90000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  await signIn(page, server.url, people.marte, '/students');
+  await see(page, 'New student');
+  await page.click('#student-new');
+  await page.wait('!!document.querySelector("#student-firstname")', 'the form');
+  await fillRequired('KeysGuard');
+  // a link away from a dirty form asks first; staying keeps the draft
+  await page.click('a', 'Cancel');
+  await see(page, 'Leave without saving?');
+  await page.click('button', 'Stay');
+  assert.equal(await page.evaluate('location.pathname'), '/students/new');
+  assert.equal(await page.evaluate('document.querySelector("#student-firstname").value'), 'KeysGuard');
+  // Ctrl+S from a field saves
+  await page.click('#student-city');
+  await page.key('s', 2);
+  await page.wait('/^\\/students\\/\\d+$/.test(location.pathname)', 'the saved student');
+  assert.equal((await totalOf(marte, 'KeysGuard')).total, 1);
+});
+
+test('C13 session ended: the next save shows sign-in with a message, and the draft is still there after signing in', { timeout: 90000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  await signIn(page, server.url, people.marte, '/students/new');
+  await fillRequired('C13Draft');
+  await signOut(page); // the cookie is gone
+  await page.click('#student-save');
+  await page.wait('!!document.querySelector("#sign-in-email")', 'the sign-in form');
+  await see(page, 'Your session has ended. Sign in again.');
+  assert.equal(await page.evaluate('location.pathname'), '/students/new');
+  assert.equal((await totalOf(marte, 'C13Draft')).total, 0);
+
+  // signing in again, without a reload: the same page with the same draft
+  await page.text('#sign-in-email', people.marte.email);
+  await page.click('input[type=password]');
+  await page.send('Input.insertText', { text: people.marte.password });
+  await page.click('#sign-in-submit');
+  await page.wait('!document.querySelector("#sign-in-email")', 'the sign-in form to go');
+  await page.wait('!!document.querySelector("#student-firstname")', 'the form');
+  assert.equal(await page.evaluate('document.querySelector("#student-firstname").value'), 'C13Draft');
+  await page.click('#student-save');
+  await page.wait('/^\\/students\\/\\d+$/.test(location.pathname)', 'the saved student');
+  assert.equal((await totalOf(marte, 'C13Draft')).total, 1);
+  assert.deepEqual(problems(page, expected), []);
+});

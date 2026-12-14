@@ -1,0 +1,110 @@
+module Types exposing (Auth(..), Model, Msg(..), Page(..), clockOf, env, permissions)
+
+{-| The model and the messages of the application, apart from `Main` so that the update and the
+view can be in different modules. Nothing here does anything.
+-}
+
+import Api
+import Api.Session exposing (DemoUser, Session)
+import Browser
+import Browser.Navigation as Nav
+import Chrome
+import Clock exposing (Clock)
+import Klar.AppShell as AppShell
+import Klar.LeaveGuard as LeaveGuard
+import Klar.Menu as Menu
+import Klar.Settings as Settings exposing (Settings)
+import Page.Portal
+import Page.Settings
+import Page.SignIn
+import Page.Start
+import Page.Student
+import Page.StudentForm
+import Page.Students
+import Route exposing (Route)
+import Time
+
+
+type Auth
+    = Checking
+    | SignedOut
+    | SignedIn Session Clock
+
+
+type Page
+    = NoPage
+    | StartPage Page.Start.Model
+    | StudentPage Page.Student.Model
+    | StudentFormPage Page.StudentForm.Model
+    | PortalPage Page.Portal.Model
+
+
+type alias Model =
+    { route : Route
+    , settings : Settings
+    , shell : AppShell.State Route
+    , navKey : Nav.Key
+    , auth : Auth
+    , seed : String
+    , counter : Int
+    , query : String
+    , browserNow : Time.Posix
+    , demoUsers : List DemoUser
+    , signIn : Page.SignIn.Model
+    , userMenu : Menu.State
+    , chrome : Chrome.State
+    , students : Page.Students.Model
+    , guard : LeaveGuard.Guard String Route
+    , page : Page
+    }
+
+
+type Msg
+    = LinkClicked Browser.UrlRequest
+    | GuardMsg LeaveGuard.Msg
+    | Navigate String
+    | StudentFormMsg Page.StudentForm.Msg
+    | ShellMsg AppShell.Msg
+    | UserMenuMsg Menu.Msg
+    | ChromeMsg Chrome.Msg
+    | GotSession (Result Api.Failure Session)
+    | SessionAt Session Time.Posix
+    | GotDemoUsers (Result Api.Failure (List DemoUser))
+    | SignInMsg Page.SignIn.Msg
+    | SignOutClicked
+    | GotSignOut (Result Api.Failure ())
+    | PreferencesSaved (Result Api.Failure ())
+    | StartMsg Page.Start.Msg
+    | StudentsMsg Page.Students.Msg
+    | StudentMsg Page.Student.Msg
+    | PortalMsg Page.Portal.Msg
+    | SettingsMsg Page.Settings.Msg
+    | Tick Time.Posix
+    | GotNow Time.Posix
+
+
+clockOf : Auth -> Maybe Clock
+clockOf auth =
+    case auth of
+        SignedIn _ clock ->
+            Just clock
+
+        _ ->
+            Nothing
+
+
+permissions : Model -> List String
+permissions model =
+    case model.auth of
+        SignedIn session _ ->
+            session.permissions
+
+        _ ->
+            []
+
+
+{-| What the chrome needs: the settings, the permissions and the page the person is on.
+-}
+env : Model -> Chrome.Env
+env model =
+    Chrome.forPerson model.settings (permissions model) model.route

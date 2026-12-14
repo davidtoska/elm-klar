@@ -1,4 +1,4 @@
-module Api.Json exposing (answer, listDecoder, maybeString, req)
+module Api.Json exposing (answer, listDecoder, maybeInt, maybeString, req)
 
 {-| The decoder helpers every `Api.<Area>` module shares. No transport here.
 -}
@@ -17,6 +17,11 @@ req name decoder =
 maybeString : String -> Decoder (Maybe String)
 maybeString name =
     Decode.oneOf [ Decode.field name (Decode.nullable Decode.string), Decode.succeed Nothing ]
+
+
+maybeInt : String -> Decoder (Maybe Int)
+maybeInt name =
+    Decode.oneOf [ Decode.field name (Decode.nullable Decode.int), Decode.succeed Nothing ]
 
 
 {-| A server list answers `{ items, total, page, pageSize }`.

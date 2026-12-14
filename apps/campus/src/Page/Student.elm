@@ -19,6 +19,7 @@ import Klar.DescriptionList as DescriptionList
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Popover as Popover
 import Klar.Remote as Remote exposing (Remote)
@@ -110,7 +111,20 @@ view context model =
                     |> Maybe.map (\s -> s.firstName ++ " " ++ s.lastName)
                     |> Maybe.withDefault ""
             , back = Just ( Route.href Route.Students, Copy.students locale )
-            , actions = []
+            , actions =
+                if Context.can context "student.write" then
+                    [ Button.view
+                        [ Button.secondary
+                        , Button.icon Icon.edit
+                        , Button.href (Link.internal (Route.href (Route.StudentEdit model.id)))
+                        , Button.id "student-edit"
+                        , Button.settings settings
+                        ]
+                        (Locale.pick locale { nb = "Rediger", en = "Edit" })
+                    ]
+
+                else
+                    []
             , badges =
                 case loaded of
                     Just s ->

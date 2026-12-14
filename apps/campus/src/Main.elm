@@ -5,42 +5,35 @@ page is open; every screen is a module under `Page`. Every request goes through 
 -}
 
 import Api
-import Api.Session exposing (DemoUser, Session)
+import Api.Session exposing (Session)
 import Browser
 import Browser.Navigation as Nav
 import Chrome
-import Clock exposing (Clock)
+import Clock
 import Context exposing (Context)
-import Copy
-import Copy.Shell as Shell
 import Flags
-import Html exposing (Html)
-import Html.Attributes
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar
 import Klar.AppShell as AppShell
-import Klar.Icon as Icon
+import Klar.LeaveGuard as LeaveGuard
 import Klar.Menu as Menu
-import Klar.Overlay as Overlay
-import Klar.Settings as Settings exposing (Settings)
-import Klar.SideNav as SideNav
-import Klar.Text as Text
+import Klar.Settings as Settings
 import Navigation
-import Page.Checking
-import Page.NoAccess
-import Page.NotFound
 import Page.Portal
 import Page.Settings
 import Page.SignIn
 import Page.Start
 import Page.Student
+import Page.StudentForm
 import Page.Students
 import Route exposing (Route)
 import Task
 import Time
+import Types exposing (Auth(..), Model, Msg(..), Page(..), clockOf, env, permissions)
 import Ui exposing (Effect(..))
 import Url exposing (Url)
+import View
 
 
 port savePreferences : String -> Cmd msg
@@ -50,73 +43,21 @@ port savePreferences : String -> Cmd msg
 -- MODEL
 
 
-type Auth
-    = Checking
-    | SignedOut
-    | SignedIn Session Clock
-
-
-type Page
-    = NoPage
-    | StartPage Page.Start.Model
-    | StudentPage Page.Student.Model
-    | PortalPage Page.Portal.Model
-
-
-type alias Model =
-    { route : Route
-    , settings : Settings
-    , shell : AppShell.State Route
-    , navKey : Nav.Key
-    , auth : Auth
-    , seed : String
-    , counter : Int
-    , query : String
-    , browserNow : Time.Posix
-    , demoUsers : List DemoUser
-    , signIn : Page.SignIn.Model
-    , userMenu : Menu.State
-    , chrome : Chrome.State
-    , students : Page.Students.Model
-    , page : Page
-    }
-
-
-type Msg
-    = ShellMsg AppShell.Msg
-    | UserMenuMsg Menu.Msg
-    | ChromeMsg Chrome.Msg
-    | GotSession (Result Api.Failure Session)
-    | SessionAt Session Time.Posix
-    | GotDemoUsers (Result Api.Failure (List DemoUser))
-    | SignInMsg Page.SignIn.Msg
-    | SignOutClicked
-    | GotSignOut (Result Api.Failure ())
-    | PreferencesSaved (Result Api.Failure ())
-    | StartMsg Page.Start.Msg
-    | StudentsMsg Page.Students.Msg
-    | StudentMsg Page.Student.Msg
-    | PortalMsg Page.Portal.Msg
-    | SettingsMsg Page.Settings.Msg
-    | Tick Time.Posix
-    | GotNow Time.Posix
-
-
 main : Program Decode.Value Model Msg
 main =
     Browser.application
         { init = init
-        , view = view
+        , view = View.view
         , update = update
         , subscriptions = subscriptions
-        , onUrlRequest = AppShell.onUrlRequest ShellMsg
+        , onUrlRequest = LinkClicked
         , onUrlChange = AppShell.onUrlChange ShellMsg
         }
 
 
 subscriptions : Model -> Sub Msg
 subscriptions model =
-    Sub.batch [ Time.every 60000 Tick, Sub.map ChromeMsg (Chrome.subscription (Chrome.forPerson model.settings (permissions model)) model.chrome) ]
+    Sub.batch [ Time.every 60000 Tick, Sub.map ChromeMsg (Chrome.subscription (env model) model.chrome) ]
 
 
 init : Decode.Value -> Url -> Nav.Key -> ( Model, Cmd Msg )
@@ -142,6 +83,7 @@ init raw url key =
       , userMenu = Menu.init "user-menu"
       , chrome = Chrome.init
       , students = Page.Students.init
+      , guard = LeaveGuard.initAt "leave-guard" key Route.parse url
       , page = NoPage
       }
     , Cmd.batch
@@ -157,26 +99,6 @@ nextKey model =
     ( "campus-" ++ model.seed ++ "-" ++ String.fromInt model.counter, { model | counter = model.counter + 1 } )
 
 
-clockOf : Auth -> Maybe Clock
-clockOf auth =
-    case auth of
-        SignedIn _ clock ->
-            Just clock
-
-        _ ->
-            Nothing
-
-
-permissions : Model -> List String
-permissions model =
-    case model.auth of
-        SignedIn session _ ->
-            session.permissions
-
-        _ ->
-            []
-
-
 
 -- UPDATE
 
@@ -184,37 +106,66 @@ permissions model =
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case ( msg, model.page ) of
+        ( LinkClicked request, _ ) ->
+            case request of
+                Browser.Internal url ->
+                    goTo (Route.parse url) (follow request model) model
+
+                Browser.External _ ->
+                    follow request model
+
+        ( Navigate url, _ ) ->
+            ( model, Nav.pushUrl model.navKey url )
+
+        ( GuardMsg inner, _ ) ->
+            let
+                ( guard, cmd, decision ) =
+                    LeaveGuard.update inner model.guard
+
+                clean =
+                    LeaveGuard.setDirty "student-form" False guard
+            in
+            ( { model | guard = clean }
+            , Cmd.batch [ Cmd.map GuardMsg cmd, decision |> Maybe.map (\d -> LeaveGuard.follow Route.href d clean) |> Maybe.withDefault Cmd.none ]
+            )
+
         ( ShellMsg inner, _ ) ->
             let
                 ( shell, cmd, address ) =
                     AppShell.update inner model.shell
-            in
-            case address of
-                Just url ->
-                    let
-                        route =
-                            Route.parse url
 
-                        query =
-                            Route.queryOf url
-                    in
-                    if route == model.route && query == model.query then
-                        ( { model | shell = shell }, Cmd.map ShellMsg cmd )
+                ( guard, guardCmd, change ) =
+                    address |> Maybe.map (\url -> LeaveGuard.onUrlChange Route.parse url model.guard) |> Maybe.withDefault ( model.guard, Cmd.none, LeaveGuard.Unchanged )
+
+                held =
+                    { model | shell = shell, guard = guard }
+
+                both next more =
+                    ( next, Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd, more ] )
+            in
+            case ( address, change ) of
+                ( Just url, LeaveGuard.Unchanged ) ->
+                    both held Cmd.none
+
+                ( Just url, _ ) ->
+                    if Route.parse url == model.route && Route.queryOf url == model.query then
+                        both held Cmd.none
 
                     else
                         let
                             ( next, enterCmd ) =
                                 enter
-                                    { model
-                                        | route = route
-                                        , query = query
-                                        , shell = AppShell.setPage (Navigation.entries model.settings (permissions model)) (Route.section route) shell
+                                    { held
+                                        | route = Route.parse url
+                                        , query = Route.queryOf url
+                                        , guard = LeaveGuard.setDirty "student-form" False guard
+                                        , shell = AppShell.setPage (Navigation.entries model.settings (permissions model)) (Route.section (Route.parse url)) shell
                                     }
                         in
-                        ( next, Cmd.batch [ Cmd.map ShellMsg cmd, enterCmd ] )
+                        both next enterCmd
 
-                Nothing ->
-                    ( { model | shell = shell }, Cmd.map ShellMsg cmd )
+                ( Nothing, _ ) ->
+                    both held Cmd.none
 
         ( UserMenuMsg inner, _ ) ->
             let
@@ -277,15 +228,35 @@ update msg model =
 
         ( ChromeMsg inner, _ ) ->
             let
-                ( chrome, cmd, target ) =
-                    Chrome.update (Chrome.forPerson model.settings (permissions model)) inner model.chrome
+                ( chrome, cmd, command ) =
+                    Chrome.update (env model) inner model.chrome
+
+                next =
+                    { model | chrome = chrome }
             in
-            ( { model | chrome = chrome }
-            , Cmd.batch
-                [ Cmd.map ChromeMsg cmd
-                , target |> Maybe.map (\route -> Nav.pushUrl model.navKey (Route.href route)) |> Maybe.withDefault Cmd.none
-                ]
-            )
+            case command of
+                Just (Chrome.Open route) ->
+                    goTo route ( next, Cmd.batch [ Cmd.map ChromeMsg cmd, Nav.pushUrl model.navKey (Route.href route) ] ) next
+
+                Just Chrome.SaveForm ->
+                    update (StudentFormMsg Page.StudentForm.save) next
+                        |> Tuple.mapSecond (\saving -> Cmd.batch [ Cmd.map ChromeMsg cmd, saving ])
+
+                Nothing ->
+                    ( next, Cmd.map ChromeMsg cmd )
+
+        ( StudentFormMsg inner, StudentFormPage page ) ->
+            withContext model
+                (\context ->
+                    let
+                        ( next, cmd, effect ) =
+                            Page.StudentForm.update context inner page
+                    in
+                    embed StudentFormPage
+                        StudentFormMsg
+                        ( next, cmd, effect )
+                        { model | guard = LeaveGuard.setDirty "student-form" (Page.StudentForm.isDirty next) model.guard }
+                )
 
         ( StartMsg inner, StartPage page ) ->
             withContext model (\context -> embed StartPage StartMsg (Page.Start.update context inner page) model)
@@ -329,6 +300,27 @@ update msg model =
 
         _ ->
             ( model, Cmd.none )
+
+
+follow : Browser.UrlRequest -> Model -> ( Model, Cmd Msg )
+follow request model =
+    let
+        ( shell, cmd ) =
+            AppShell.follow request model.shell
+    in
+    ( { model | shell = shell }, Cmd.map ShellMsg cmd )
+
+
+{-| Go on with `proceed` unless a student form holds unsaved work: then the guard asks first.
+-}
+goTo : Route -> ( Model, Cmd Msg ) -> Model -> ( Model, Cmd Msg )
+goTo route proceed model =
+    case LeaveGuard.request route model.guard of
+        LeaveGuard.Proceed _ ->
+            proceed
+
+        LeaveGuard.Hold guard cmd ->
+            ( { model | guard = guard }, Cmd.map GuardMsg cmd )
 
 
 {-| A session arrived (the first check or a sign-in): build the school clock and the settings
@@ -396,10 +388,32 @@ apply effect ( model, cmd ) =
             ( model, cmd )
 
         Unauthorized ->
-            ( signedOut model, cmd )
+            -- the session ended under the person's hands: a form draft is kept for after sign-in
+            let
+                out =
+                    signedOut model
+
+                draft =
+                    case model.page of
+                        StudentFormPage _ ->
+                            model.page
+
+                        _ ->
+                            NoPage
+            in
+            ( { out | page = draft, signIn = Page.SignIn.ended (Settings.locale model.settings), guard = model.guard }, cmd )
 
         GoTo url ->
             ( model, Cmd.batch [ cmd, Nav.pushUrl model.navKey url ] )
+
+        GoToNotice url body ->
+            let
+                ( chrome, notice ) =
+                    Chrome.notify model.settings body model.chrome
+            in
+            -- KLAR GAP: leaving the form with the focus in a field made a `Klar.Table` message arrive
+            -- undefined on the next page (FINDINGS.md); the focus goes to the shell first, then the address changes
+            ( { model | chrome = chrome }, Cmd.batch [ cmd, Cmd.map ChromeMsg notice, Klar.focus "app-shell" (Navigate url) ] )
 
         ReplaceUrl url ->
             ( model, Cmd.batch [ cmd, Nav.replaceUrl model.navKey url ] )
@@ -415,6 +429,7 @@ signedOut model =
         , signIn = Page.SignIn.init
         , chrome = Chrome.init
         , students = Page.Students.init
+        , guard = LeaveGuard.setDirty "student-form" False model.guard
         , page = NoPage
     }
 
@@ -429,8 +444,23 @@ enter model =
                 context =
                     Context.fromSession model.settings model.seed session
 
+                ( nonce, counted ) =
+                    nextKey model
+
+                formPage id =
+                    case model.page of
+                        StudentFormPage kept ->
+                            if Page.StudentForm.isFor id kept then
+                                ( { shelled | page = model.page }, Cmd.none )
+
+                            else
+                                Page.StudentForm.init context nonce id |> openWith StudentFormPage StudentFormMsg open
+
+                        _ ->
+                            Page.StudentForm.init context nonce id |> openWith StudentFormPage StudentFormMsg open
+
                 shelled =
-                    { model
+                    { counted
                         | shell = AppShell.setPage (Navigation.entries model.settings session.permissions) (Route.section model.route) model.shell
                         , page = NoPage
                     }
@@ -461,6 +491,12 @@ enter model =
                     Route.StudentDetail id ->
                         Page.Student.init context id |> openWith StudentPage StudentMsg open
 
+                    Route.StudentNew ->
+                        formPage Nothing
+
+                    Route.StudentEdit id ->
+                        formPage (Just id)
+
                     Route.Portal ->
                         Page.Portal.init context |> openWith PortalPage PortalMsg open
 
@@ -477,121 +513,3 @@ enter model =
 openWith : (pageModel -> Page) -> (pageMsg -> Msg) -> (Page -> Cmd Msg -> ( Model, Cmd Msg )) -> ( pageModel, Cmd pageMsg ) -> ( Model, Cmd Msg )
 openWith toPage toMsg open ( page, cmd ) =
     open (toPage page) (Cmd.map toMsg cmd)
-
-
-
--- VIEW
-
-
-view : Model -> Browser.Document Msg
-view model =
-    let
-        locale =
-            Settings.locale model.settings
-    in
-    { title =
-        (case model.auth of
-            SignedIn _ _ ->
-                Route.title locale model.route
-
-            _ ->
-                Shell.signIn locale
-        )
-            ++ " - "
-            ++ Copy.appName locale
-    , body =
-        [ Klar.stylesheetFor model.settings
-        , case model.auth of
-            Checking ->
-                Page.Checking.view model.settings locale
-
-            SignedOut ->
-                Html.map SignInMsg (Page.SignIn.view model.settings model.demoUsers model.signIn)
-
-            SignedIn session _ ->
-                viewShell model session
-        ]
-    }
-
-
-viewShell : Model -> Session -> Html Msg
-viewShell model session =
-    let
-        locale =
-            Settings.locale model.settings
-
-        env =
-            Chrome.forPerson model.settings (permissions model)
-    in
-    AppShell.view
-        [ AppShell.state ShellMsg model.shell
-        , AppShell.settings model.settings
-        , AppShell.brand
-            (AppShell.brandLink
-                { name = Copy.appName locale
-                , href = Route.href (Route.home (session.guardianId /= Nothing))
-                , logo = Just (Icon.sized Icon.Large Icon.home)
-                }
-            )
-        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (Navigation.entries model.settings session.permissions), SideNav.settings model.settings ] model.shell)
-        , AppShell.actions [ Text.caption (Clock.label model.settings session) ]
-        , AppShell.userName session.user.name
-        , AppShell.userRole (Copy.roleName locale session.role)
-        , AppShell.userMenu
-            (Menu.view UserMenuMsg
-                [ Menu.kebab (Shell.userMenu locale)
-                , Menu.alignEnd
-                , Menu.settings model.settings
-                , Menu.items [ Menu.item (Shell.signOut locale) SignOutClicked |> Menu.withIcon Icon.logOut ]
-                ]
-                model.userMenu
-            )
-        , AppShell.pageTitle (Route.title locale model.route)
-        , AppShell.contentMaxWidth 1400
-        , AppShell.shortcuts (Html.Attributes.map ChromeMsg (Chrome.listen env model.chrome))
-        , AppShell.overlays (List.map (Overlay.map ChromeMsg) (Chrome.overlays env model.chrome))
-        ]
-        [ viewPage model session ]
-
-
-viewPage : Model -> Session -> Html Msg
-viewPage model session =
-    let
-        context =
-            Context.fromSession model.settings model.seed session
-    in
-    case Route.permission model.route of
-        Just permission ->
-            if List.member permission session.permissions then
-                viewOpen model context
-
-            else
-                Page.NoAccess.view context permission
-
-        Nothing ->
-            viewOpen model context
-
-
-viewOpen : Model -> Context -> Html Msg
-viewOpen model context =
-    case ( model.route, model.page ) of
-        ( Route.Students, _ ) ->
-            Html.map StudentsMsg (Page.Students.view context model.students)
-
-        ( Route.Settings, _ ) ->
-            Html.map SettingsMsg (Page.Settings.view context)
-
-        ( Route.NotFound, _ ) ->
-            Page.NotFound.view context
-
-        ( _, StartPage page ) ->
-            Html.map StartMsg (Page.Start.view context page)
-
-        ( _, StudentPage page ) ->
-            Html.map StudentMsg (Page.Student.view context page)
-
-        ( _, PortalPage page ) ->
-            Html.map PortalMsg (Page.Portal.view context page)
-
-        _ ->
-            Html.text ""

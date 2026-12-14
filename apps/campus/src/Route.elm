@@ -7,7 +7,7 @@ module Route exposing (Route(..), all, allowed, home, href, ids, parse, permissi
 
 import Copy
 import Klar.Ids as Ids exposing (Ids)
-import Klar.Locale exposing (Locale)
+import Klar.Locale as Locale exposing (Locale)
 import Url exposing (Url)
 import Url.Parser as Parser exposing ((</>), Parser)
 
@@ -15,7 +15,9 @@ import Url.Parser as Parser exposing ((</>), Parser)
 type Route
     = Start
     | Students
+    | StudentNew
     | StudentDetail Int
+    | StudentEdit Int
     | Portal
     | Settings
     | NotFound
@@ -50,8 +52,14 @@ permission route =
         Students ->
             Just "student.read"
 
+        StudentNew ->
+            Just "student.write"
+
         StudentDetail _ ->
             Just "student.read"
+
+        StudentEdit _ ->
+            Just "student.write"
 
         Portal ->
             Just "portal.read"
@@ -76,6 +84,12 @@ section route =
         StudentDetail _ ->
             Students
 
+        StudentNew ->
+            Students
+
+        StudentEdit _ ->
+            Students
+
         other ->
             other
 
@@ -91,8 +105,14 @@ toString route =
         Students ->
             "students"
 
+        StudentNew ->
+            "students/new"
+
         StudentDetail id ->
             "students/" ++ String.fromInt id
+
+        StudentEdit id ->
+            "students/" ++ String.fromInt id ++ "/edit"
 
         Portal ->
             "portal"
@@ -128,7 +148,9 @@ parser =
     Parser.oneOf
         [ Parser.map Start Parser.top
         , Parser.map Students (Parser.s "students")
+        , Parser.map StudentNew (Parser.s "students" </> Parser.s "new")
         , Parser.map StudentDetail (Parser.s "students" </> Parser.int)
+        , Parser.map StudentEdit (Parser.s "students" </> Parser.int </> Parser.s "edit")
         , Parser.map Portal (Parser.s "portal")
         , Parser.map Settings (Parser.s "settings")
         ]
@@ -150,8 +172,14 @@ title locale route =
         Students ->
             Copy.students locale
 
+        StudentNew ->
+            Locale.pick locale { nb = "Ny elev", en = "New student" }
+
         StudentDetail _ ->
             Copy.student locale
+
+        StudentEdit _ ->
+            Locale.pick locale { nb = "Rediger elev", en = "Edit student" }
 
         Portal ->
             Copy.portalHome locale

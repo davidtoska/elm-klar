@@ -1,4 +1,4 @@
-module Page.SignIn exposing (Model, Msg, init, update, view)
+module Page.SignIn exposing (Model, Msg, ended, init, update, view)
 
 {-| The sign-in page: one card with email and password, and the demo users as buttons that
 fill the email. It is drawn without the shell and has no `Context`: nobody is signed in yet.
@@ -18,6 +18,7 @@ import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Layout as Layout
+import Klar.Locale
 import Klar.PasswordInput as PasswordInput
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
@@ -54,6 +55,21 @@ init =
     , emailMissing = False
     , passwordMissing = False
     , attempts = 0
+    }
+
+
+{-| The form after a session ended under the person's hands: it says so.
+-}
+ended : Klar.Locale.Locale -> Model
+ended locale =
+    { init
+        | failure =
+            Just
+                { status = 401
+                , code = "sessionEnded"
+                , message = Klar.Locale.pick locale { nb = "Økten din er avsluttet. Logg inn igjen.", en = "Your session has ended. Sign in again." }
+                , fields = Dict.empty
+                }
     }
 
 

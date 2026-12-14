@@ -32,6 +32,7 @@ type Effect
     | Unauthorized
     | GoTo String
     | ReplaceUrl String
+    | GoToNotice String String
 
 
 date : Settings -> String -> String

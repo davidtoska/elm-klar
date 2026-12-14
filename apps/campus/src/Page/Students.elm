@@ -12,9 +12,11 @@ import Copy
 import Copy.People as People
 import Html exposing (Html)
 import Klar.Button as Button
+import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
-import Klar.Locale exposing (Locale)
+import Klar.Link as Link
+import Klar.Locale as Locale exposing (Locale)
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Select as Select
 import Klar.ServerList as ServerList
@@ -271,7 +273,23 @@ view context model =
             model.filters
     in
     ListKit.frame
-        { title = Copy.students locale, intro = People.studentsIntro locale, actions = [] }
+        { title = Copy.students locale
+        , intro = People.studentsIntro locale
+        , actions =
+            if Context.can context "student.write" then
+                [ Button.view
+                    [ Button.primary
+                    , Button.icon Icon.plus
+                    , Button.href (Link.internal (Route.href Route.StudentNew))
+                    , Button.id "student-new"
+                    , Button.settings settings
+                    ]
+                    (Locale.pick locale { nb = "Ny elev", en = "New student" })
+                ]
+
+            else
+                []
+        }
         (Layout.stack [ Layout.gap 3 ]
             [ Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignEnd ]
                 [ SegmentedControl.view

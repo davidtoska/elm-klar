@@ -1,11 +1,15 @@
 module Copy.Chrome exposing
     ( goTo
+    , groupForms
     , groupGeneral
     , groupNavigation
     , helpTitle
+    , newStudent
     , openPalette
     , palettePlaceholder
+    , saveForm
     , showShortcuts
+    , studentSaved
     , toastFailedBody
     , toastFailedTitle
     , toastSavedBody
@@ -26,6 +30,26 @@ groupNavigation locale =
 groupGeneral : Locale -> String
 groupGeneral locale =
     Locale.pick locale { nb = "Generelt", en = "General" }
+
+
+newStudent : Locale -> String
+newStudent locale =
+    Locale.pick locale { nb = "Ny elev", en = "New student" }
+
+
+saveForm : Locale -> String
+saveForm locale =
+    Locale.pick locale { nb = "Lagre skjemaet", en = "Save the form" }
+
+
+studentSaved : Locale -> String
+studentSaved locale =
+    Locale.pick locale { nb = "Eleven er lagret", en = "Student saved" }
+
+
+groupForms : Locale -> String
+groupForms locale =
+    Locale.pick locale { nb = "Skjema", en = "Forms" }
 
 
 goTo : Locale -> String -> String

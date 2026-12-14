@@ -1,11 +1,16 @@
 module Api exposing
     ( Failure
+    , Keys
     , fieldMessage
     , get
+    , initKeys
     , listUrlWith
     , putPreferences
     , request
+    , settleKey
     , signOut
+    , submissionError
+    , takeKey
     , toProblem
     )
 
@@ -18,6 +23,7 @@ import Dict exposing (Dict)
 import Http
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
+import Klar.Form.Submission as Submission
 import Klar.Remote as Remote
 import Klar.ServerList as ServerList
 import Klar.Table as Table
@@ -38,6 +44,63 @@ type alias Failure =
 fieldMessage : String -> Failure -> Maybe String
 fieldMessage name failure =
     Dict.get name failure.fields
+
+
+{-| A 422 is the server's field messages (`guardians.1.email`); everything else a failed save.
+-}
+submissionError : Failure -> Submission.Error
+submissionError failure =
+    if failure.status == 422 then
+        Submission.Rejected (failure.fields |> Dict.toList |> List.map (\( field, message ) -> { field = field, message = message }))
+
+    else
+        Submission.Failed (toProblem failure)
+
+
+
+-- IDEMPOTENCY KEYS
+
+
+{-| The keys of one page: a seed unique to the page, a counter, and the key of a write that has
+not been answered yet, which a retry sends again.
+-}
+type alias Keys =
+    { seed : String, counter : Int, pending : Maybe String }
+
+
+initKeys : String -> Keys
+initKeys seed =
+    { seed = seed, counter = 0, pending = Nothing }
+
+
+takeKey : Keys -> ( String, Keys )
+takeKey keys =
+    case keys.pending of
+        Just key ->
+            ( key, keys )
+
+        Nothing ->
+            let
+                key =
+                    "campus-" ++ keys.seed ++ "-" ++ String.fromInt keys.counter
+            in
+            ( key, { keys | counter = keys.counter + 1, pending = Just key } )
+
+
+{-| Any answer settles the key; a lost answer keeps it, so the retry is the same write.
+-}
+settleKey : Result Failure a -> Keys -> Keys
+settleKey result keys =
+    case result of
+        Err failure ->
+            if failure.status <= 0 then
+                keys
+
+            else
+                { keys | pending = Nothing }
+
+        Ok _ ->
+            { keys | pending = Nothing }
 
 
 

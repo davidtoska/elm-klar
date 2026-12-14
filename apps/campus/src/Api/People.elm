@@ -17,7 +17,7 @@ module Api.People exposing
 {-| The types and decoders of students, guardians' children, groups and the teacher's sections.
 -}
 
-import Api.Json exposing (maybeString, req)
+import Api.Json exposing (maybeInt, maybeString, req)
 import Json.Decode as Decode exposing (Decoder)
 
 
@@ -45,6 +45,8 @@ type alias GuardianRef =
     , isBilling : Bool
     , email : String
     , phone : String
+    , receivesMessages : Bool
+    , portalAccess : Bool
     }
 
 
@@ -62,6 +64,7 @@ type alias Detail =
     , notes : String
     , medicalNote : Maybe String
     , guardians : List GuardianRef
+    , billingCurrency : String
     }
 
 
@@ -74,6 +77,7 @@ type alias Student =
     , group : String
     , status : String
     , version : Int
+    , groupId : Maybe Int
     , detail : Maybe Detail
     }
 
@@ -128,6 +132,7 @@ studentDecoder =
         |> req "group" Decode.string
         |> req "status" Decode.string
         |> req "version" Decode.int
+        |> Decode.andThen (\build -> Decode.map build (maybeInt "groupId"))
         |> Decode.andThen
             (\build ->
                 Decode.field "view" Decode.string
@@ -156,6 +161,7 @@ detailDecoder =
         |> req "notes" Decode.string
         |> Decode.andThen (\build -> Decode.map build (maybeString "medicalNote"))
         |> req "guardians" (Decode.list guardianDecoder)
+        |> req "billingCurrency" Decode.string
 
 
 guardianDecoder : Decoder GuardianRef
@@ -173,6 +179,8 @@ guardianDecoder =
         |> req "isBilling" Decode.bool
         |> req "email" Decode.string
         |> req "phone" Decode.string
+        |> req "receivesMessages" Decode.bool
+        |> req "portalAccess" Decode.bool
 
 
 groupsDecoder : Decoder (List Group)

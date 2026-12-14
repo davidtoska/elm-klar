@@ -1,4 +1,4 @@
-module Chrome exposing (Env, Msg, State, focusShell, forPerson, init, listen, overlays, saved, subscription, update)
+module Chrome exposing (Command(..), Env, Msg, State, focusShell, forPerson, init, listen, notify, overlays, saved, subscription, update)
 
 {-| The parts of the frame that belong to no page: the command palette, the shortcut sheet, the
 toasts and the global shortcuts. Main owns one `State`, passes the settings and permissions in an
@@ -10,6 +10,7 @@ import Html
 import Klar
 import Klar.CommandPalette as CommandPalette
 import Klar.Icon as Icon
+import Klar.Locale exposing (Locale)
 import Klar.Overlay as Overlay
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
@@ -33,20 +34,29 @@ type alias Env =
     { settings : Settings
     , permissions : List String
     , guardian : Bool
+    , route : Route
     }
 
 
-{-| The settings and permissions of the person.
+{-| What the chrome asks of the application: open a page, or save the form on the page.
 -}
-forPerson : Settings -> List String -> Env
-forPerson settings granted =
-    { settings = settings, permissions = granted, guardian = List.member "portal.read" granted }
+type Command
+    = Open Route
+    | SaveForm
+
+
+{-| The settings and permissions of the person, and the page they are on.
+-}
+forPerson : Settings -> List String -> Route -> Env
+forPerson settings granted route =
+    { settings = settings, permissions = granted, guardian = List.member "portal.read" granted, route = route }
 
 
 type Msg
     = OpenPalette
     | OpenHelp
     | Go Route
+    | Save
     | PaletteMsg CommandPalette.Msg
     | HelpMsg ShortcutHelp.Msg
     | ToastMsg Toast.Msg
@@ -99,11 +109,56 @@ shortcuts env =
         |> Shortcut.inInputs
     )
         :: Shortcut.shortcut (Shortcut.char '?') (Copy.groupGeneral locale) (Copy.showShortcuts locale) OpenHelp
-        :: List.map
-            (\place ->
-                Shortcut.shortcut place.keys (Copy.groupNavigation locale) (Copy.goTo locale place.title) (Go place.route)
-            )
-            (places env)
+        :: (List.map
+                (\place ->
+                    Shortcut.shortcut place.keys (Copy.groupNavigation locale) (Copy.goTo locale place.title) (Go place.route)
+                )
+                (places env)
+                ++ formShortcuts env
+           )
+
+
+{-| `n` on the students list opens the form for a new student; Ctrl+S saves a student form, also from a field.
+-}
+formShortcuts : Env -> List (Shortcut.Shortcut Msg)
+formShortcuts env =
+    let
+        locale =
+            Settings.locale env.settings
+    in
+    case env.route of
+        Route.Students ->
+            if List.member "student.write" env.permissions then
+                [ Shortcut.shortcut (Shortcut.char 'n') (Copy.groupForms locale) (Copy.newStudent locale) (Go Route.StudentNew) ]
+
+            else
+                []
+
+        Route.StudentNew ->
+            [ saveShortcut locale ]
+
+        Route.StudentEdit _ ->
+            [ saveShortcut locale ]
+
+        _ ->
+            []
+
+
+saveShortcut : Locale -> Shortcut.Shortcut Msg
+saveShortcut locale =
+    Shortcut.shortcut (Shortcut.mod (Shortcut.char 's')) (Copy.groupForms locale) (Copy.saveForm locale) Save
+        |> Shortcut.inInputs
+
+
+{-| A toast for something the person did on a page (a student saved).
+-}
+notify : Settings -> String -> State -> ( State, Cmd Msg )
+notify settings body state =
+    let
+        ( toasts, cmd ) =
+            Toast.push [ Toast.tone Theme.Success, Toast.title (Copy.studentSaved (Settings.locale settings)), Toast.message body ] state.toasts
+    in
+    ( { state | toasts = toasts }, Cmd.map ToastMsg cmd )
 
 
 {-| The attribute for `AppShell.shortcuts`.
@@ -154,7 +209,7 @@ saved settings result state =
 
 {-| The answer is the route to open, when the person picked a place.
 -}
-update : Env -> Msg -> State -> ( State, Cmd Msg, Maybe Route )
+update : Env -> Msg -> State -> ( State, Cmd Msg, Maybe Command )
 update env msg state =
     case msg of
         OpenPalette ->
@@ -172,7 +227,10 @@ update env msg state =
             ( { state | help = help }, Cmd.map HelpMsg cmd, Nothing )
 
         Go route ->
-            ( state, Cmd.none, Just route )
+            ( state, Cmd.none, Just (Open route) )
+
+        Save ->
+            ( state, Cmd.none, Just SaveForm )
 
         Focused ->
             ( state, Cmd.none, Nothing )
@@ -236,10 +294,18 @@ overlays env state =
 
         general =
             CommandPalette.section (Copy.groupGeneral locale)
-                [ CommandPalette.item (Copy.showShortcuts locale) OpenHelp
+                (CommandPalette.item (Copy.showShortcuts locale) OpenHelp
                     |> CommandPalette.withIcon Icon.keyboard
                     |> CommandPalette.withShortcut (Shortcut.char '?')
-                ]
+                    |> List.singleton
+                    |> (\items ->
+                            if List.member "student.write" env.permissions then
+                                items ++ [ CommandPalette.item (Copy.newStudent locale) (Go Route.StudentNew) |> CommandPalette.withIcon Icon.plus ]
+
+                            else
+                                items
+                       )
+                )
     in
     [ CommandPalette.view PaletteMsg
         [ CommandPalette.sections [ navigation, general ]

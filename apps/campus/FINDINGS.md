@@ -39,3 +39,39 @@
   workaround marker needed: nothing is missing, it is only long).
 - No Klar component was missing for S2. `Stat.remote` with its own retry, `StatusPage`, `CardList`
   and `Popover` did what their docs say.
+
+## S3 (student form), 14 Dec
+
+- KLAR GAP (Form): the form prefix plus `-status` is the id of the save status region that
+  `Submission.view` draws, so a field declared as "status" gets the same id (`duplicate id
+  student-status`, found by `checkPage`). Workaround: the field is declared as "schoolStatus" with
+  `Spec.serverKey "status"`. The library could keep a reserved suffix out of field ids, or say so in
+  `Klar.Form.Spec`.
+- KLAR GAP (FormLayout): the form draws an empty `button type=submit` with `aria-hidden` and the
+  class `klar-sr-only`; an accessible-name check that does not skip `aria-hidden` flags it. The
+  app's `checkPage` now skips `aria-hidden` subtrees. No change needed in the library if that is
+  intended; the docs of `Form.Layout` could say so.
+- KLAR GAP (Table, to confirm): with the focus in a text field of the form (the city) and the form
+  submitted by Enter (or `requestSubmit`), the save navigates to the student page and the console
+  shows `TypeError: Cannot read properties of undefined (reading '$')` from `Klar.Table.Update.step`
+  (the guardians table of the student page gets an undefined message), in the `--optimize` build.
+  Not seen when Save is clicked. Workaround (Main, marked KLAR GAP): after a save the focus goes to the shell and only then the
+  address changes (`Navigate`); the crash was intermittent before that (C13 failed one run in two).
+  Reproduce without it: open `/students/new`, fill
+  the required fields, click in "City", press Enter.
+- Choosing a version in `ConflictResolver` lists every compared field, also those no one changed;
+  "Use all theirs" and "Apply resolved values" are the buttons the browser case uses. Guardian rows
+  are not compared (a three-way merge of repeating rows is not in the component): the rows of the
+  draft are saved as they are after the merge.
+- `Form.Check.roundTrip` needs a `fill : values -> State -> State`; the student form's `fill` takes
+  `Values`, so a loaded record goes through `fromStudent` (dates that do not read give `Nothing`).
+- A `Select` with `serverSearch` inside a `rows` group: one search result list is shared by all
+  rows (the last answer wins). Enough for the guardian picker; a per-row list would need the rows'
+  handles in the model.
+- The browser here is Norwegian (`navigator.language`): `browser-office` sets the locale override
+  to en-US in `before`, so its cases do not depend on the machine's language.
+
+- Side navigation clicks do not ask the `LeaveGuard`: `AppShell.sideNav` reports the address through
+  `AppShell.update` instead of `onUrlRequest`, so a dirty form is left without the dialog from the
+  navigation (links in the page, Cancel, the palette, Back and Forward do ask). Left for the next run: ask
+  `LeaveGuard.request` for the reported address and fall back to the address of the page.

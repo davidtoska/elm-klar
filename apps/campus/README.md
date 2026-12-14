@@ -21,12 +21,19 @@ port), `--db` (default `data/campus.sqlite`, never reset by startup), `--demo` (
 database and show the demo users), `--seed-size small|full`, `--clock <RFC 3339>` (the server
 clock starts there and runs on; needs `--demo`).
 
+Slice S3 (student form) is built: `/students/new` and `/students/:id/edit` (`src/Page/StudentForm.elm`, declaration in `src/Page/StudentSpec.elm`), with guardian rows, the server's field messages on fields and rows, the 409 path with `ConflictResolver`, `LeaveGuard` (`Main` holds the guard), Ctrl+S, `n` on the students list, a New student button and an Edit button. `Main.elm` is split: `Types.elm` (model, messages), `View.elm`, `Frame.elm`.
+
+## Patterns
+
+A form (copy these): the declaration `src/Page/StudentSpec.elm` (fields, labels in both languages, client rules, `fill`, `fromStudent`, `encode`), the page `src/Page/StudentForm.elm` (one `Form.State`, one request per save with its own key from `Api.takeKey`, the 409 flow, `isDirty` for the guard), the elm-test file `tests/FormTest.elm` (`Check.roundTrip`, `failingWhenHidden`, the rules) and the browser cases C5, C6, C7, C13 in `scripts/browser-office.test.mjs`. Routes in `tests/RouteTest.elm`, the decoder and error mapping in `tests/ApiTest.elm`. Lists, detail and drawer patterns come with S4.
+
 ## Test
 
     npm run build        # elm make --optimize into public/main.js
     npm run build:server # go vet ./server and go build
     npm test             # go test ./server (the full seed included)
-    npm run test:browser # scripts/browser.test.mjs: C1, C2, C3, C8, C9, C10, C11 (port 0, small seed, fixed clock)
+    npm run test:elm     # elm-test --offline: RouteTest, ApiTest, FormTest
+    npm run test:browser # scripts/browser.test.mjs (C1, C2, C3, C8-C11) and scripts/browser-office.test.mjs (C5, C6, C7, C13)
     go test ./server -short -timeout 600s
 
 The tests run on the small seed with the clock fixed at Monday 14 December 2026 10:20
@@ -72,7 +79,7 @@ in `SPEC.md` and `server/routes.go`.
 |---|---|
 | Screens | 6 built or partial (start, students, student, portal home, settings, not found / no access) of 24 |
 | Go test functions | 54 (53 in `-short`; `TestFullSeed` runs without it) |
-| Browser cases | 9 (C1 twice, C2, C3, list reload, C8, C9, C10, C11) |
-| elm-test cases | 0 (S3) |
+| Browser cases | 13 (C1 twice, C2, C3, list reload, C8, C9, C10, C11; C5, C6, C7, C13) |
+| elm-test cases | 25 |
 | Lines | Go 4 800, Elm about 3 900 (largest `Main.elm`, under 600) |
 | Full seed (S1 tables) | 1 285 students, 70 staff, 84 courses, 58 rooms, 240 sections this term; ready in 0.6 s (B8, binary run with `--seed-size full`) |
