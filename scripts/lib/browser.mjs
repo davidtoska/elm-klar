@@ -26,7 +26,9 @@ function sweepOldProfiles() {
 
 // waitMs: how long wait, click, text and navigate look for their condition (default 12 s);
 // a page that loads a large data set under a parallel test run needs more.
-export async function browser({ waitMs = 12000 } = {}) {
+// commandMs: how long one DevTools command may take (default 15 s); the first navigation
+// to an app with a large main.js can take longer under load, while the renderer parses it.
+export async function browser({ waitMs = 12000, commandMs = 15000 } = {}) {
   const candidates = [process.env.KLAR_BROWSER,
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -151,7 +153,7 @@ export async function browser({ waitMs = 12000 } = {}) {
     function send(method, params = {}) {
       return new Promise((resolve, reject) => {
         const id = ++serial;
-        const timer = setTimeout(() => { pending.delete(id); reject(new Error(`Timed out: ${method}`)); }, 15000);
+        const timer = setTimeout(() => { pending.delete(id); reject(new Error(`Timed out: ${method}`)); }, commandMs);
         pending.set(id, { resolve, reject, timer });
         socket.send(JSON.stringify({ id, method, params }));
       });
@@ -254,10 +256,23 @@ export async function browser({ waitMs = 12000 } = {}) {
         if (!handled) await send('Input.insertText', { text });
         await nextFrames();
       },
-      async navigate(url) {
+      /**
+       * Opens `url` and waits until the page has loaded at it. An app may rewrite its own
+       * address once it starts (a list that writes its query: `/journal` becomes
+       * `/journal?size=25`), so by default only the path must match; `{ exact: true }`
+       * waits for the whole address, and `{ until }` for a page expression instead.
+       */
+      async navigate(url, { exact = false, until } = {}) {
+        // A mark on the page being left, so a looser match never passes on the old document.
+        await evaluate('window.__klarLeaving = true').catch(() => {});
         await send('Page.navigate', { url });
         await send('Page.bringToFront');
-        await wait(`location.href === ${JSON.stringify(url)} && document.readyState === "complete"`);
+        const target = new URL(url);
+        const at = until ? `(${until})`
+          : exact ? `location.href === ${JSON.stringify(target.href)}`
+          : `location.origin + location.pathname === ${JSON.stringify(target.origin + target.pathname)}`;
+        const left = `(window.__klarLeaving !== true || location.href === ${JSON.stringify(target.href)})`;
+        await wait(`${left} && ${at} && document.readyState === "complete"`);
       },
     };
   } catch (error) { await close(); throw error; }
