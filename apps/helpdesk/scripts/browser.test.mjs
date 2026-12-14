@@ -19,8 +19,16 @@ after(async () => {
   cleanBuild();
 });
 
+// page.navigate waits for the exact address, but the app may rewrite it (a fragment route,
+// a query), so wait for the path instead.
+async function open(route) {
+  await page.send('Page.navigate', { url: server.url + route });
+  await page.send('Page.bringToFront');
+  await page.wait('location.origin === ' + JSON.stringify(new URL(server.url).origin) + ' && document.readyState === "complete"', 'the page to load');
+}
+
 async function openSignIn() {
-  await page.navigate(server.url + '/');
+  await open('/');
   await page.wait('document.querySelector("#sign-in-submit")', 'the sign-in page');
 }
 
@@ -48,7 +56,7 @@ test('T0 Ticket list: rows are drawn and the count equals the API total', { time
   assert.ok(total >= 100, `the small seed has tickets (${total})`);
 
   // The browser may still hold C1's session: sign in only when the page asks for it.
-  await page.navigate(server.url + '/');
+  await open('/');
   await page.wait('document.querySelector("#sign-in-submit") || document.querySelector("h1")?.textContent.includes("Dashboard")', 'the sign-in page or the dashboard');
   if (await page.evaluate('!!document.querySelector("#sign-in-submit")')) {
     await fill(page, 'Email', 'lead@helpdesk.test');
