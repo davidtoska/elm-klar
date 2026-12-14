@@ -7,18 +7,31 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
-import { runGo } from '../../../scripts/lib/go.mjs';
+const goBundled = fileURLToPath(new URL(`../../kitchen-sink/.tools/go/bin/${process.platform === 'win32' ? 'go.exe' : 'go'}`, import.meta.url));
 
 export const appDir = fileURLToPath(new URL('..', import.meta.url));
 
 let built;
+let builtDir;
+// Compiling modernc.org/sqlite takes minutes on a cold Go cache under load. The build runs
+// asynchronously (spawnSync would freeze the event loop and every test timeout with it)
+// and fails after 8 minutes instead of hanging the file.
 function build() {
   if (built) return built;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'klar-tracker-'));
-  const binary = path.join(dir, process.platform === 'win32' ? 'tracker.exe' : 'tracker');
-  const result = runGo(['build', '-o', binary, './server'], { cwd: appDir, encoding: 'utf8' });
-  if (result.status !== 0) throw Error(result.stderr || result.stdout || 'Tracker build failed.');
-  built = { dir, binary };
+  built = (async () => {
+    const dir = builtDir = fs.mkdtempSync(path.join(os.tmpdir(), 'klar-tracker-'));
+    const binary = path.join(dir, process.platform === 'win32' ? 'tracker.exe' : 'tracker');
+    const executable = process.env.KLAR_GO || (fs.existsSync(goBundled) ? goBundled : 'go');
+    const child = spawn(executable, ['build', '-o', binary, './server'], { cwd: appDir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = '';
+    child.stdout.on('data', c => { output += c; });
+    child.stderr.on('data', c => { output += c; });
+    const timer = setTimeout(() => child.kill(), 480000);
+    const [code] = await once(child, 'exit');
+    clearTimeout(timer);
+    if (code !== 0) throw Error(output || 'Tracker build failed or timed out.');
+    return { dir, binary };
+  })();
   return built;
 }
 
@@ -30,7 +43,7 @@ function removeTemporary(dir) {
 
 // Starts the server on port 0 with the small seed and a database in the temporary directory.
 export async function startApp({ args = [] } = {}) {
-  const { dir, binary } = build();
+  const { binary } = await build();
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'klar-tracker-'));
   const child = spawn(binary, ['--demo', '--port', '0', '--seed-size', 'small', '--db', path.join(work, 'tracker.sqlite'), '--public', path.join(appDir, 'public'), ...args],
     { cwd: appDir, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
@@ -56,7 +69,7 @@ export async function startApp({ args = [] } = {}) {
 }
 
 // Removes the compiled binary at the end of the process.
-process.on('exit', () => { if (built) removeTemporary(built.dir); });
+process.on('exit', () => { if (builtDir) removeTemporary(builtDir); });
 
 export const people = {
   ada: { email: 'ada@northwind.test', password: 'tracker-admin-1', name: 'Ada Nilsen' },
@@ -92,7 +105,10 @@ export const gone = (page, text) => page.wait(`!document.body.innerText.includes
 // A full page load. page.navigate waits for an exact address, which an app that rewrites
 // the address on start would never show.
 export async function goto(page, url) {
-  await page.send('Page.navigate', { url });
+  // The helper's CDP calls give up after a fixed 15 s; the first load of a busy machine can need
+  // more, so a timed-out navigation is tried once more (the page is already loading).
+  try { await page.send('Page.navigate', { url }); }
+  catch (error) { if (!/Timed out: Page.navigate/.test(String(error))) throw error; await page.send('Page.navigate', { url }); }
   await page.send('Page.bringToFront');
   await page.wait('document.readyState === "complete" && !!document.querySelector("#app, body > *")', 'the page to load');
   await page.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');

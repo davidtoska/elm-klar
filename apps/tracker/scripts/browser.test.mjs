@@ -10,13 +10,16 @@ let page;
 
 before(async () => {
   server = await startApp();
+  // Warm the server (first request opens the database and templates) before Chrome asks.
+  await fetch(server.url + '/health').catch(() => {});
   page = await browser({ waitMs: 20000 });
-});
+}, { timeout: 560000 });
 
 after(async () => {
-  await page?.close();
-  await server?.close();
-});
+  const within = (work, ms) => Promise.race([work, new Promise(resolve => setTimeout(resolve, ms))]);
+  await within(page?.close(), 40000);
+  await within(server?.close(), 40000);
+}, { timeout: 120000 });
 
 // What a 401 on the first session check, or a refused sign-in, writes to the console.
 const expectedRefusals = /status of 40[13]|Failed to load resource/;
