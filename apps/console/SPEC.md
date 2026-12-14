@@ -1,0 +1,148 @@
+# Console: specification
+
+Written 14 Dec 2026 from the build plan (`.autobuild/apps/console.md`), updated in slice S1.
+Console is the admin console of **Fjordbase AS**, a fictional Norwegian company that sells a
+hosted document-and-events API. Each customer is a *tenant*. Two kinds of people sign in:
+Fjordbase **staff** (every tenant and the platform) and **tenant members** (their own
+organisation, with what their role allows). All data is synthetic; seed text is English.
+
+Port 8808, Go module `klar-console`, cookie `console_session`. Stack: Go `net/http`, SQLite
+through `modernc.org/sqlite`, Elm on Klar (the client arrives in S2).
+
+## Product
+
+1. A secret is shown once; the key really authenticates a request that appears in a request log.
+2. Every webhook delivery can be opened: request, signature, response, attempts, resend.
+3. A flag evaluation explains itself (rule, bucket, percentage).
+4. A percentage rollout is sticky: raising it only adds tenants, and the editor says how many.
+5. A role change takes effect at once, says whom it affects before it is saved, and can be
+   checked by viewing the app as that member.
+6. Money is exact: proration to the day, tiered usage, Norwegian VAT, credits, no floats.
+7. An invited person can accept; an Owner's home answers "how much is used, what is next, what needs me".
+8. Dangerous actions say what will happen, need a typed confirmation and land in an audit log
+   naming the staff member, the impersonated member, the IP and the device.
+
+## Roles and permissions
+
+Two scopes. A staff user has one of five fixed roles (a Go map, `server/perms.go`); a member
+belongs to one tenant and has one tenant role (five system roles shared by all tenants plus the
+tenant's own custom roles, stored in `roles` and `role_permissions`).
+
+Demo users (password `console-<role>-1`, listed by `GET /api/demo-users` with `--demo`):
+
+| Person | Scope | Role | Email |
+|---|---|---|---|
+| Astrid Lund | staff | admin | astrid@fjordbase.example |
+| Ingrid Solberg | staff | support | ingrid@fjordbase.example |
+| Jonas Berg | staff | billing | jonas@fjordbase.example |
+| Marte Nilsen | staff | engineer | marte@fjordbase.example |
+| Sindre Aas | staff | viewer (read-only) | sindre@fjordbase.example |
+| Kari Nordmann | member of Nordlys Energi AS | Owner | kari@nordlys.example |
+| Ola Hansen | member of Nordlys Energi AS | Integrations (custom) | ola@nordlys.example |
+| Emma Dahl | member of Nordlys Energi AS | Member (read-only) | emma@nordlys.example |
+
+Platform permissions (23): `tenant.read`, `tenant.create`, `tenant.update`, `tenant.transition`,
+`staff.read`, `staff.manage`, `plan.read`, `plan.manage`, `flag.read`, `flag.write`, `flag.publish`,
+`invoice.read`, `invoice.manage`, `subscription.manage`, `billing.run`, `report.read`,
+`audit.read`, `audit.export`, `impersonate.start`, `impersonate.write`, `delivery.read`,
+`delivery.resend`, `platform.settings`.
+
+| Platform area | admin | support | billing | engineer | viewer |
+|---|---|---|---|---|---|
+| Tenants read / create, edit / suspend, cancel, restore | all | read, edit | read | read | read |
+| Staff administration (E3) | manage | read | read | read | read |
+| Plans read / manage (E5) | both | read | both | read | read |
+| Flags read / staging / production | all | read | read | all | read |
+| Invoices read / manage, trials, bill run | all | read | all | read | read |
+| Dashboard and reports | yes | yes | yes | yes | yes |
+| Audit read / export | both | read | read | read | read |
+| Impersonate start / with writes | both | start | - | - | - |
+| Deliveries read / resend | both | both | read | both | read |
+| Platform settings (E3) | yes | - | - | - | - |
+
+Tenant permissions (31, nine groups: organisation 3, members 6, roles 2, security 5, API keys 4,
+webhooks 4, usage 2, billing 4, features 1; the plan's text says eight groups, its list has nine).
+System tenant roles: Owner (all 31), Admin (all but `billing.cancel`, `sso.manage`), Developer
+(reads, API keys, webhooks), Billing (reads and the Billing group), Member (the nine `*.read`).
+A custom role has a base role and its own grants or denials; the effective set is the base's
+grants with the role's own rows applied, resolved on every request (no cache). Staff on a tenant
+page use a fixed map from staff role to tenant permissions (`staffTenantPerms`).
+
+Route scopes: `platform` (staff permission), `tenant` (`{tenant}` in the path; another tenant is
+404 for a member, a missing permission 403, a closed tenant 409 `tenantClosed` except `closedOK`
+routes, a write on a suspended tenant outside Billing 409 `tenantSuspended`), `signedIn`, `open`.
+Writes need an `Idempotency-Key` (sign-in is exempt), run in one transaction and are audited.
+
+## Screens
+
+State per screen: `built`, `partial: what is missing`, `planned`. S1 builds the server only; no
+screen is built yet.
+
+| # | Route | Screen | Slice | State |
+|---|---|---|---|---|
+| 1 | `/sign-in` | Sign in | S2 | planned (server side built in S1) |
+| 2 | `/invite/{token}` | Accept invitation | S6 | planned |
+| 3 | `/` (staff) | Dashboard | S3, S22 | planned |
+| 4 | `/` (member) | Organisation home | S22 | planned |
+| 5 | `/tenants` | Tenants | S2, S4 | planned (list API built in S1) |
+| 6 | `/tenants/new` | New tenant | S5 | planned |
+| 7 | `/tenants/{id}` | Tenant overview | S3, S4 | planned (read API built in S1) |
+| 8 | `/tenants/{id}/edit` | Edit tenant | S4 | planned |
+| 9 | `/tenants/{id}/members` | Members | S3, S5 | planned (list API built in S1) |
+| 10 | `/tenants/{id}/members/{uid}` | Member | S5, S7, S8 | planned (read API built in S1) |
+| 11 | `/tenants/{id}/invitations` | Invitations | S6 | planned |
+| 12 | `/tenants/{id}/invitations/new` | Invite members | S6 | planned |
+| 13 | `/tenants/{id}/roles` | Roles and permissions | S7 | planned |
+| 14 | `/tenants/{id}/roles/{rid}` | Role | S7 | planned |
+| 15 | `/tenants/{id}/support-access` | Support access | S8 | planned |
+| 16 | `/impersonations` | Support sessions | S8 | planned |
+| 17 | `/audit` | Audit log | S9 | planned |
+| 18 | `/tenants/{id}/audit` | Audit (tenant) | S9 | planned |
+| 19 | `/search` | Search | S10 | planned |
+| 20 | `/settings/profile` | Profile | S3 | planned |
+| 21 | `/settings/appearance` | Appearance | S3 | planned (preferences API built in S1) |
+| 22 | `/tenants/{id}/api-keys` | API keys | S11 | planned |
+| 23 | `/tenants/{id}/api-keys/new` | New API key | S11 | planned |
+| 24 | `/tenants/{id}/api-requests` | API requests | S12 | planned |
+| 25 | `/flags` | Flags | S13 | planned |
+| 26 | `/flags/{key}` | Flag | S13-S15 | planned |
+| 27 | `/tenants/{id}/features` | Features | S15 | planned |
+| 28 | `/tenants/{id}/webhooks` | Webhook endpoints | S16 | planned |
+| 29 | `/tenants/{id}/webhooks/{eid}` | Endpoint | S17 | planned |
+| 30 | `/deliveries` | Delivery log | S17 | planned |
+| 31 | `/deliveries/{id}` | Delivery | S17 | planned |
+| 32 | `/plans` | Plans | S18 | planned (list API built in S1) |
+| 33 | `/tenants/{id}/usage` | Usage | S18 | planned |
+| 34 | `/invoices` | Invoices | S19 | planned |
+| 35 | `/invoices/{id}` | Invoice | S19, S21 | planned |
+| 36 | `/print/tenants/{id}/invoices/{iid}` | Print invoice | S19 | planned |
+| 37 | `/tenants/{id}/billing` | Billing | S19, S20 | planned |
+| 38 | any | Not found, No access, Organisation closed | S2, S20 | planned |
+| 39 | `/reports/revenue` | Revenue report | E1 | planned |
+| 40 | `/reports/usage` | Usage report | E1 | planned |
+| 41-47 | security, outbox, administration, rollouts, plan editor, event log, single sign-on | | E2-E7 | planned, optional |
+
+## Data model (migration 1, built in S1)
+
+`tenants` (list copies `plan_key`, `seats`, `mrr_nok_minor`, rewritten by `applySubscription`),
+`users` (kind staff or member, `email` unique across all tenants, `mfa` seeded and only shown),
+`roles` and `role_permissions` (system roles have `tenant_id` NULL; custom roles store only their
+own grants and denials), `sessions` (SHA-256 of the token, `last_seen_at` at most once a minute,
+IP, device, `impersonation_id` for S8), `preferences`, `idempotency`, `saved_views`, `audit_log`
+(actor kind, IP, device, tenant, on-behalf-of), `invitations`, `plans`, `plan_prices` (a price is
+never rewritten; a change is a new version), `plan_limits`, `fx_rates`, `platform_settings`,
+`number_series`. Later slices add their tables as new migrations (plan section 3).
+
+Decisions taken in S1 (14 Dec 2026):
+
+- MRR (`mrr_nok_minor`) is the plan's monthly price plus seats times the seat price, converted
+  with the month's rate; only an `active` tenant counts. S19 replaces it with the subscription's price.
+- `delete_after` is a date (`YYYY-MM-DD`) in JSON as `deleteAfter`; a moment is Unix milliseconds
+  in a field named `at` or ending in `At`; `supportAccessUntilAt` for the support-access window
+  (`9999-12-31` means until revoked).
+- The route for a tenant (`GET T/`) is `/api/tenants/{tenant}` without a trailing slash.
+- A custom role stores only its own differences from its base, so `role_permissions` has far
+  fewer rows than the plan's 7 000 (the 5 system roles store all their grants).
+- Preferences hold five keys (`locale`, `mode`, `density`, `theme`, `zone`); `PUT /api/preferences`
+  accepts any subset and answers 422 on an unknown key or value.
+- Sign-in is throttled per address: five wrong passwords inside a minute give 429.

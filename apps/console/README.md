@@ -1,0 +1,122 @@
+# Console
+
+The admin console of **Fjordbase AS**, a fictional Norwegian company that sells a hosted
+document-and-events API. Staff see every tenant and the platform; tenant members see their own
+organisation. Go server, SQLite, Elm client on Klar (the client arrives in slice S2).
+
+Plan: `.autobuild/apps/console.md`. Specification: `SPEC.md`. Friction with Klar: `FINDINGS.md`.
+
+## Status
+
+Slice S1 (server foundation) is built: the two-scope authorisation, tenants, members, plans,
+sessions, preferences, audit, idempotency, the seed, and the Go tests. There is no client yet,
+so `/` answers a JSON 404; the API is complete for what S1 lists. All data is synthetic and
+the seed text is English.
+
+## Run and test
+
+```sh
+node scripts/run.mjs                 # the demo on http://127.0.0.1:8808 (--demo --simulate; --port 0 for a free port)
+node scripts/run.mjs --test          # go test ./server -short
+npm test                             # the same; `npm run verify` is the same until S2 and S4 add the Elm and browser steps
+```
+
+Go is not on the path: the scripts use `apps/kitchen-sink/.tools/go/bin/go.exe` through
+`scripts/lib/go.mjs`. A database is created at `data/console.sqlite` (git-ignored) and is never
+reset by startup; use a fresh `--db` with `--clock`.
+
+| Flag | Meaning |
+|---|---|
+| `--host` | listen address, loopback only (default `127.0.0.1`) |
+| `--port` | default 8808; `0` picks a free port |
+| `--db` | SQLite file, default `data/console.sqlite` |
+| `--demo` | seed the demo company when the tables are empty; registers `GET /api/demo-users` |
+| `--seed-size` | `small` or `full` (default `full`) |
+| `--simulate`, `--simulate-interval` | accepted; the ticker arrives in S9 |
+| `--clock <RFC 3339>` | start the clock at this time; needs `--demo` |
+| `--poll-ms` | the change-poll interval returned in `GET /api/session` as `pollMs` (default 10000) |
+| `--fault <path>` | **test only, needs `--demo`**: that API path answers 500 (exit 2 with "--fault needs --demo" otherwise) |
+
+The server prints `Console ready at http://127.0.0.1:<port>` as its last line before serving.
+
+## Demo users
+
+The sign-in is a demo facility. Passwords are synthetic: `console-<role>-1`.
+
+| Person | Email | Password |
+|---|---|---|
+| Astrid Lund, staff admin | astrid@fjordbase.example | console-admin-1 |
+| Ingrid Solberg, staff support | ingrid@fjordbase.example | console-support-1 |
+| Jonas Berg, staff billing | jonas@fjordbase.example | console-billing-1 |
+| Marte Nilsen, staff engineer | marte@fjordbase.example | console-engineer-1 |
+| Sindre Aas, staff viewer | sindre@fjordbase.example | console-viewer-1 |
+| Kari Nordmann, Owner of Nordlys Energi AS | kari@nordlys.example | console-owner-1 |
+| Ola Hansen, Integrations (custom role) | ola@nordlys.example | console-integrations-1 |
+| Emma Dahl, Member (read-only) | emma@nordlys.example | console-member-1 |
+
+Only these eight users have a password; every other seeded person has an empty hash.
+
+## Seed
+
+`seedDemo(store, today, size)` seeds per area, each only when its anchor table is empty, with
+its own stream `rand.NewPCG(20260101, area)`: reference data (plans, prices, limits, exchange
+rates, system roles) and core (tenants, staff, members, custom roles, invitations, sessions,
+audit). Two runs with the same date and size give the same rows.
+
+| Table | Small (tests) | Full (demo) |
+|---|---|---|
+| tenants | 80 | 1 200 |
+| members / staff | 500 / 12 | 36 000 / 12 |
+| plans / prices / limits / exchange rates | 5 / 36 / 15 / 125 | same |
+| invitations | 59 | about 4 000 |
+| sessions | 40 | 1 500 |
+| audit rows (core) | 250 | 20 000 |
+
+Named records (by slug): `nordlys` (Nordlys Energi AS, Growth, 86 members, Kari, Ola, Emma, a
+deactivated member, four custom roles, 9 pending and 2 expired invitations), `vestkyst` (Scale,
+40 members), `big-org` (Enterprise, 2 400 members in the full seed, 210 in the small one),
+`dunning-demo` (suspended by dunning), `trial-ending` (trial ends in 2 days), `closed-org`
+(cancelled 10 days ago), `over-cap` (Free). Edge cases: `long-name` (120 characters),
+`blabaroy-sjomat` (æøå), `oneill-sonner` (apostrophe and ampersand), `minimal-org` (every optional
+field empty, including the address), `sum-consulting` (a name that starts with `=`), the
+deactivated member `deaktivert@nordlys.example`, and `big-org` with 200+ members.
+
+## API (slice S1)
+
+Errors are `{code, message, fields}` (COMMON 1.11). A change needs `Content-Type: application/json`
+and an `Idempotency-Key`; moments are Unix milliseconds in fields named `at` or ending in `At`.
+Lists take `page`, `pageSize` (at most 200), `sort`, `dir`, `q`, `from`, `to` and their filters;
+an unknown sort key or filter value is 422 with the parameter's name.
+
+| Route | Who | Answer |
+|---|---|---|
+| `GET /api/health` | open | `{"status":"ok","app":"console","schema":1}` |
+| `POST /api/session`, `GET /api/session`, `DELETE /api/session` | open, signed in | sign in (no key), the session, sign out |
+| `GET /api/demo-users` | open, `--demo` only | the eight demo users without passwords |
+| `PUT /api/preferences` | signed in | keys `locale`, `mode`, `density`, `theme`, `zone` |
+| `GET /api/permissions` | signed in | the 31 tenant permissions in nine groups and the five system roles |
+| `GET /api/plans`, `GET /api/plans/{id}` | signed in | plans with current prices and limits |
+| `GET /api/tenants` | staff, `tenant.read` | list; filters status, plan, country, region, tag, industry, from, to, mrrMin, mrrMax; sorts name, status, plan, seats, mrr, created, lastActivity |
+| `GET /api/tenants/{tenant}` | tenant scope, `org.read` | the tenant with counts and the caller's permissions |
+| `GET /api/tenants/{tenant}/members`, `.../members/{id}` | tenant scope, `member.read` | list (filters role, status, mfa, from, to) and detail with sessions and trail |
+
+A member gets 404 for another tenant and 403 for a missing permission.
+
+## Against the bar (COMMON 2.2)
+
+Numbers as they are after S1, measured at 14 Dec 2026 on a loaded machine.
+
+| | Bar | Now |
+|---|---|---|
+| Routed screens | 24+ | 0 (server only) |
+| Go lines, `server/*.go` | 6 000+ with 2 000+ of tests | 3 651 non-test, 1 575 test (`wc -l`) |
+| Go test functions | 60+ | 33 (17 named by the plan, 16 more; the full-seed one is skipped by `-short`) |
+| Small seed | under 1 s, 600 rows | 141 ms on a loaded machine (printed by `go test ./server -short -v`; the largest table has 512 rows) |
+| `go test ./server -short` | 20 s | 11.0 s (the run prints its own time) |
+| Largest table at the full seed | 50 000+ | not yet (users 36 012; the other areas add theirs) |
+| elm-test, browser cases | 15+, 22+ | 0, 0 (S2 and S4) |
+| klar-lint | 0 and 0 | no Elm yet |
+
+## Deploy
+
+Not yet: the embedded client files arrive in S2 (`go build -o <dir>/console ./server`, a database beside it).
