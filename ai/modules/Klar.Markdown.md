@@ -386,7 +386,12 @@ without `//` straight after the colon.
 
     Markdown.view [ Markdown.imagesFrom (List.filterMap Markdown.imageHost [ "cdn.example.com" ]) ] note.body
 
-A relative path is a request to your own server with the reader's cookies, as for
+A relative path is always shown, with no host to list: a path on the page's own
+server such as `/attachments/12/image.png` (the attachments of a ticket) or
+`attachments/image.png`. An address that starts with `//` is not a path but another
+host (`//evil.example/a.png`), and is shown only when that host is in the list; a
+path with a backslash (`/\evil.example`, which a browser reads as `//`) is never
+shown. A relative path is a request to your own server with the reader's cookies, as for
 `images`: for text from others, leave relative paths to a host of your own instead.
 
 ### `customLink`

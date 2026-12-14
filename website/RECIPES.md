@@ -1702,3 +1702,47 @@ Traps:
 Real: the first board of the Kanban gallery section
 (`website/src/Page/Gallery/NextComponents/Kanban.elm`: `saveRound`, `SaveAnswered` with
 `replaceCard`, and `dispatchRule` in both languages).
+
+## 19. A live tail of a log (ServerList.rowsAdded)
+
+A list made with `ServerList.initScrolling` (or `init`). When your poll or socket learns that
+N new rows came that match the list's current query and sort first in its order (newest
+first), call `follow model (ServerList.rowsAdded n model.logs)` and follow the step's cmd. Put
+`ServerList.viewNewRows LogsMsg [ ServerList.settings model.settings ] model.logs` above the
+table or in `Table.toolbarActions`.
+
+- At the top (first row, page 1) the new rows appear in place. A fast tail asks once per
+  answer, not once per arrival.
+- Scrolled down or on a later page, nothing moves. Requests skip the waiting rows, so the
+  next page or block is the one the user expects. A polite live region says "N new rows" at
+  most every 3 s, and the button "Show N new rows" (or `ServerList.showNewRows` from a
+  shortcut) goes to the top.
+- A new time range is `setParams` (declared with `setParamNames`); it starts over at the top
+  and forgets the count.
+
+Traps:
+
+- When the user sorted oldest first, or you cannot tell whether the new rows match the
+  filters, call `refresh`, not `rowsAdded`. Drop a count your poll learned for an earlier
+  query.
+- A backend that tails reads `request.offset` (moved past the waiting rows), not
+  `query.page`.
+
+## 20. Totals over all matching rows (ServerList.setTotals)
+
+Have the server return `{ rows, total, totals }`. Decode
+`{ answer : ServerList.Answer row, totals : Dict String String }`, reading the totals with
+`Decode.oneOf [ Decode.field "totals" (Decode.dict Decode.string), Decode.succeed Dict.empty ]`.
+In the answer branch:
+
+    follow model
+        (ServerList.update (ServerList.got request (Ok body.answer))
+            (ServerList.setTotals request body.totals model.invoices)
+        )
+
+Call `setTotals` for every answer: the empty Dict clears the totals of an earlier filter. Show
+them in a footer:
+
+    Table.footer (\_ -> Dict.get "amount" (ServerList.totals model.invoices) |> Maybe.withDefault "")
+
+They stay while the list asks again, like the rows on screen.

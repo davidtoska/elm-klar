@@ -878,6 +878,7 @@ view toMsg attributes data ((State state) as original) =
                                                 [ current.editor
                                                 , -- the alert region is drawn with the editor, empty without an error, so a
                                                   -- failed save that arrives later is announced (AGENTS.md rule 4)
+                                                  -- klar-live: one-shot drawn empty when the editor opens; only its text changes while the editor stays
                                                   Html.div [ Attr.attribute "role" "alert" ]
                                                     [ case current.error of
                                                         Just message ->
