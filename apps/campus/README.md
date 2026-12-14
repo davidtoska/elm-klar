@@ -9,7 +9,7 @@ report cards and a guardian portal. See `SPEC.md` for what is built and
 
 Slice S1 (server foundation) is built: clock (`--clock`), the school zone, migrations 1-2, sessions, audit, idempotency, optimistic concurrency, the 32 permissions with the record rules, the seed of people and the academic structure, and the S1 routes of plan 6.1.
 
-Slice S2 (client shell) is built in its parts A and B and the teacher's sections of part C: sign-in with demo users, the side navigation by permission, the user menu, the school zone and clock, the start page with three tiles, the students list (year, group, status, search, the query in the address), the student page (Overview, guardians, medical marker), settings (language, mode, density, kept on the server and in localStorage), the guardian's portal home, Not found and No access, in English and Norwegian. Left from S2: the command palette, the shortcut help and toasts (part C).
+Slice S2 (client shell) is built in its parts A and B and the teacher's sections of part C: sign-in with demo users, the side navigation by permission, the user menu, the school zone and clock, the start page with three tiles, the students list (year, group, status, search, the query in the address), the student page (Overview, guardians, medical marker), settings (language, mode, density, kept on the server and in localStorage), the guardian's portal home, Not found and No access, in English and Norwegian. The frame has the command palette (Ctrl+K), the shortcut sheet (`?`), the shortcuts `g h` (home), `g s` (students), `g i` (settings) and toasts (`src/Chrome.elm`). The browser files `browser-office` and `browser-teaching` are made by the first slice with a case for them (S3 and S12).
 
 ## Run
 
@@ -26,7 +26,7 @@ clock starts there and runs on; needs `--demo`).
     npm run build        # elm make --optimize into public/main.js
     npm run build:server # go vet ./server and go build
     npm test             # go test ./server (the full seed included)
-    npm run test:browser # scripts/browser.test.mjs: C1, C2, C3, C8, C9, C10 (port 0, small seed, fixed clock)
+    npm run test:browser # scripts/browser.test.mjs: C1, C2, C3, C8, C9, C10, C11 (port 0, small seed, fixed clock)
     go test ./server -short -timeout 600s
 
 The tests run on the small seed with the clock fixed at Monday 14 December 2026 10:20
@@ -72,7 +72,7 @@ in `SPEC.md` and `server/routes.go`.
 |---|---|
 | Screens | 6 built or partial (start, students, student, portal home, settings, not found / no access) of 24 |
 | Go test functions | 54 (53 in `-short`; `TestFullSeed` runs without it) |
-| Browser cases | 8 (C1 twice, C2, C3, list reload, C8, C9, C10) |
+| Browser cases | 9 (C1 twice, C2, C3, list reload, C8, C9, C10, C11) |
 | elm-test cases | 0 (S3) |
 | Lines | Go 4 800, Elm about 3 900 (largest `Main.elm`, under 600) |
 | Full seed (S1 tables) | 1 285 students, 70 staff, 84 courses, 58 rooms, 240 sections this term; ready in 0.6 s (B8, binary run with `--seed-size full`) |

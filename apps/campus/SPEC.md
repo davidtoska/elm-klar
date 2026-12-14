@@ -10,9 +10,9 @@ what is built.
 
 All demo data is synthetic; no name, number or address belongs to a real person.
 
-## State (14 Dec 2026, after S2 parts A-B and the start of C)
+## State (14 Dec 2026, after S2, all parts)
 
-The server foundation is built (S1): clock, zone, migrations 1-2, auth, audit, idempotency, permissions, the seed of people and the academic structure, and the routes below. The client shell is built (S2): sign-in with demo users, the side navigation by permission, the user menu, the school zone and clock from the session, the start page, the students list, the student page (Overview), settings with preferences on the server and in localStorage, and the guardian portal home. Not built yet from S2: the command palette, the shortcut help and toasts (part C).
+The server foundation is built (S1): clock, zone, migrations 1-2, auth, audit, idempotency, permissions, the seed of people and the academic structure, and the routes below. The client shell is built (S2): sign-in with demo users, the side navigation by permission, the user menu, the school zone and clock from the session, the start page, the students list, the student page (Overview), settings with preferences on the server and in localStorage, and the guardian portal home. The frame also has the command palette (Ctrl+K, navigation entries), the shortcut sheet (`?`), the global shortcuts `g h`, `g s`, `g i` and toasts (settings saved or not): `src/Chrome.elm`, `src/Copy/Chrome.elm`.
 
 ## Roles and permissions
 

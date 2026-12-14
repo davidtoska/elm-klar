@@ -1,6 +1,6 @@
 // Campus browser cases (COMMON 4.3): the common ones and the guardian portal. One server and one
 // browser for the file, the small seed and the fixed clock Monday 14 December 2026 10:20.
-// C1 sign in, C2 deep link and sign out, C3 route sweep, C8 roles, C9 Norwegian, C10 dark and compact.
+// C1 sign in, C2 deep link and sign out, C3 route sweep, C8 roles, C9 Norwegian, C10 dark and compact, C11 keyboard.
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
@@ -235,6 +235,40 @@ test('C10 dark and compact: both persist and five routes stay clean', { timeout:
   await signIn(page, server.url, people.jonas, '/settings');
   assert.ok(await dark(), 'dark after signing in again');
   await choice('Light');
+  await choice('Normal');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('C11 keyboard: Ctrl+K opens the palette and goes to a page, g then s too, ? lists the keys, a saved setting toasts', { timeout: 120000 }, async () => {
+  await signIn(page, server.url, people.marte);
+  await see(page, 'Students enrolled');
+  const ctrl = process.platform === 'darwin' ? 4 : 2;
+
+  await page.key('k', ctrl);
+  await page.wait('!!document.querySelector("[role=dialog] [role=combobox], [role=dialog] input")', 'the palette');
+  await page.send('Input.insertText', { text: 'students' });
+  await see(page, 'Go to students');
+  await page.key('Enter');
+  await page.wait('location.pathname === "/students"', 'the students page from the palette');
+  await page.wait('!document.querySelector("[role=dialog]")', 'the palette to close');
+
+  await goto(page, server.url + '/settings');
+  await page.wait('!!document.querySelector("h1")', 'the settings');
+  await page.key('g');
+  await page.key('h');
+  await page.wait('location.pathname === "/"', 'g then h goes home');
+
+  await page.key('?');
+  await see(page, 'Keyboard shortcuts');
+  await see(page, 'Open the command palette');
+  assert.deepEqual(await checkPage(page), []);
+  await page.key('Escape');
+  await page.wait('!document.querySelector("[role=dialog]")', 'the shortcut sheet to close');
+
+  await goto(page, server.url + '/settings');
+  await page.wait('!!document.querySelector("h1")', 'the settings');
+  await choice('Compact');
+  await see(page, 'Settings saved');
   await choice('Normal');
   assert.deepEqual(problems(page, expectedRefusals), []);
 });

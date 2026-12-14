@@ -8,25 +8,26 @@ import Api
 import Api.Session exposing (DemoUser, Session)
 import Browser
 import Browser.Navigation as Nav
+import Chrome
 import Clock exposing (Clock)
 import Context exposing (Context)
 import Copy
 import Copy.Shell as Shell
 import Flags
 import Html exposing (Html)
+import Html.Attributes
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar
-import Klar.Alert as Alert
 import Klar.AppShell as AppShell
 import Klar.Icon as Icon
-import Klar.Layout as Layout
 import Klar.Menu as Menu
+import Klar.Overlay as Overlay
 import Klar.Settings as Settings exposing (Settings)
 import Klar.SideNav as SideNav
 import Klar.Text as Text
-import Klar.Theme as Theme
 import Navigation
+import Page.Checking
 import Page.NoAccess
 import Page.NotFound
 import Page.Portal
@@ -55,8 +56,6 @@ type Auth
     | SignedIn Session Clock
 
 
-{-| The open page that is made fresh every time its route is entered.
--}
 type Page
     = NoPage
     | StartPage Page.Start.Model
@@ -77,6 +76,7 @@ type alias Model =
     , demoUsers : List DemoUser
     , signIn : Page.SignIn.Model
     , userMenu : Menu.State
+    , chrome : Chrome.State
     , students : Page.Students.Model
     , page : Page
     }
@@ -85,6 +85,7 @@ type alias Model =
 type Msg
     = ShellMsg AppShell.Msg
     | UserMenuMsg Menu.Msg
+    | ChromeMsg Chrome.Msg
     | GotSession (Result Api.Failure Session)
     | SessionAt Session Time.Posix
     | GotDemoUsers (Result Api.Failure (List DemoUser))
@@ -107,10 +108,15 @@ main =
         { init = init
         , view = view
         , update = update
-        , subscriptions = \_ -> Time.every 60000 Tick
+        , subscriptions = subscriptions
         , onUrlRequest = AppShell.onUrlRequest ShellMsg
         , onUrlChange = AppShell.onUrlChange ShellMsg
         }
+
+
+subscriptions : Model -> Sub Msg
+subscriptions model =
+    Sub.batch [ Time.every 60000 Tick, Sub.map ChromeMsg (Chrome.subscription (Chrome.forPerson model.settings (permissions model)) model.chrome) ]
 
 
 init : Decode.Value -> Url -> Nav.Key -> ( Model, Cmd Msg )
@@ -134,6 +140,7 @@ init raw url key =
       , demoUsers = []
       , signIn = Page.SignIn.init
       , userMenu = Menu.init "user-menu"
+      , chrome = Chrome.init
       , students = Page.Students.init
       , page = NoPage
       }
@@ -255,22 +262,30 @@ update msg model =
                     nextKey model
             in
             ( keyed
-            , Api.request
-                { language = Context.language model.settings
-                , method = "DELETE"
-                , path = "/api/session"
-                , key = key
-                , body = Just (Encode.object [])
-                , decoder = Decode.succeed ()
-                , toMsg = GotSignOut
-                }
+            , Api.signOut (Context.language model.settings) key GotSignOut
             )
 
         ( GotSignOut _, _ ) ->
             ( signedOut model, Cmd.none )
 
-        ( PreferencesSaved _, _ ) ->
-            ( model, Cmd.none )
+        ( PreferencesSaved result, _ ) ->
+            let
+                ( chrome, cmd ) =
+                    Chrome.saved model.settings result model.chrome
+            in
+            ( { model | chrome = chrome }, Cmd.map ChromeMsg cmd )
+
+        ( ChromeMsg inner, _ ) ->
+            let
+                ( chrome, cmd, target ) =
+                    Chrome.update (Chrome.forPerson model.settings (permissions model)) inner model.chrome
+            in
+            ( { model | chrome = chrome }
+            , Cmd.batch
+                [ Cmd.map ChromeMsg cmd
+                , target |> Maybe.map (\route -> Nav.pushUrl model.navKey (Route.href route)) |> Maybe.withDefault Cmd.none
+                ]
+            )
 
         ( StartMsg inner, StartPage page ) ->
             withContext model (\context -> embed StartPage StartMsg (Page.Start.update context inner page) model)
@@ -308,15 +323,7 @@ update msg model =
               }
             , Cmd.batch
                 [ savePreferences (Encode.encode 0 preferences)
-                , Api.request
-                    { language = Context.language settings
-                    , method = "PUT"
-                    , path = "/api/preferences"
-                    , key = key
-                    , body = Just preferences
-                    , decoder = Decode.succeed ()
-                    , toMsg = PreferencesSaved
-                    }
+                , Api.putPreferences (Context.language settings) key preferences PreferencesSaved
                 ]
             )
 
@@ -405,6 +412,7 @@ signedOut model =
     { model
         | auth = SignedOut
         , signIn = Page.SignIn.init
+        , chrome = Chrome.init
         , students = Page.Students.init
         , page = NoPage
     }
@@ -494,10 +502,7 @@ view model =
         [ Klar.stylesheetFor model.settings
         , case model.auth of
             Checking ->
-                Layout.container [ Layout.maxWidth 420, Layout.padding 6 ]
-                    [ Text.title (Copy.appName locale)
-                    , Alert.view [ Alert.tone Theme.Info, Alert.polite, Alert.settings model.settings ] (Shell.checkingSession locale)
-                    ]
+                Page.Checking.view model.settings locale
 
             SignedOut ->
                 Html.map SignInMsg (Page.SignIn.view model.settings model.demoUsers model.signIn)
@@ -514,13 +519,8 @@ viewShell model session =
         locale =
             Settings.locale model.settings
 
-        clockText =
-            case Settings.now model.settings of
-                Just now ->
-                    session.zoneName ++ " " ++ Settings.time model.settings now
-
-                Nothing ->
-                    session.zoneName
+        env =
+            Chrome.forPerson model.settings (permissions model)
     in
     AppShell.view
         [ AppShell.state ShellMsg model.shell
@@ -533,7 +533,7 @@ viewShell model session =
                 }
             )
         , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (Navigation.entries model.settings session.permissions), SideNav.settings model.settings ] model.shell)
-        , AppShell.actions [ Text.caption clockText ]
+        , AppShell.actions [ Text.caption (Clock.label model.settings session) ]
         , AppShell.userName session.user.name
         , AppShell.userRole (Copy.roleName locale session.role)
         , AppShell.userMenu
@@ -547,7 +547,8 @@ viewShell model session =
             )
         , AppShell.pageTitle (Route.title locale model.route)
         , AppShell.contentMaxWidth 1400
-        , AppShell.overlays []
+        , AppShell.shortcuts (Html.Attributes.map ChromeMsg (Chrome.listen env model.chrome))
+        , AppShell.overlays (List.map (Overlay.map ChromeMsg) (Chrome.overlays env model.chrome))
         ]
         [ viewPage model session ]
 

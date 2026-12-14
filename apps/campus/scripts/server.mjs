@@ -113,6 +113,9 @@ export async function signIn(page, url, person, path = '/') {
   await page.text('#sign-in-email', person.email);
   await page.click('input[type=password]');
   await page.send('Input.insertText', { text: person.password });
+  // the typed text must have landed in the form before it is sent: on a loaded machine a late
+  // autofocus or render could take it away, and the form would wait 20 s for a sign-in that never ran
+  await page.wait(`document.querySelector("input[type=password]").value.length === ${person.password.length} && document.querySelector("#sign-in-email").value === ${JSON.stringify(person.email)}`, 'the typed email and password to be in the form');
   await page.click('#sign-in-submit');
   await page.wait('!document.querySelector("#sign-in-email")', 'the sign-in form to go');
 }

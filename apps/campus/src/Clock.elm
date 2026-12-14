@@ -1,4 +1,4 @@
-module Clock exposing (Clock, apply, fromSession, now, offset, zone)
+module Clock exposing (Clock, apply, fromSession, label, now, offset, zone)
 
 {-| The server's clock and the school's zone (plan 3.3). The browser's own date is never used
 for "today": the offset between the server's time and the browser's is kept, and the zone is
@@ -24,6 +24,18 @@ fromSession browserNow session =
     { zone = schoolZone session
     , offset = session.nowMs - Time.posixToMillis browserNow
     }
+
+
+{-| The zone's name and the school's time now, for the top bar.
+-}
+label : Settings -> Session -> String
+label settings session =
+    case Settings.now settings of
+        Just at ->
+            session.zoneName ++ " " ++ Settings.time settings at
+
+        Nothing ->
+            session.zoneName
 
 
 {-| The first era is the offset before any change; the rest are the changes, oldest first.

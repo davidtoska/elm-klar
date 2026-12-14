@@ -3,7 +3,9 @@ module Api exposing
     , fieldMessage
     , get
     , listUrlWith
+    , putPreferences
     , request
+    , signOut
     , toProblem
     )
 
@@ -118,6 +120,20 @@ request config =
         , timeout = Just 20000
         , tracker = Nothing
         }
+
+
+{-| Ends the session; the answer carries nothing.
+-}
+signOut : String -> String -> (Result Failure () -> msg) -> Cmd msg
+signOut language key toMsg =
+    request { language = language, method = "DELETE", path = "/api/session", key = key, body = Just (Encode.object []), decoder = Decode.succeed (), toMsg = toMsg }
+
+
+{-| Keeps the person's preferences (the encoded settings) on the server.
+-}
+putPreferences : String -> String -> Encode.Value -> (Result Failure () -> msg) -> Cmd msg
+putPreferences language key body toMsg =
+    request { language = language, method = "PUT", path = "/api/preferences", key = key, body = Just body, decoder = Decode.succeed (), toMsg = toMsg }
 
 
 resolve : Decoder a -> Http.Response String -> Result Failure a
