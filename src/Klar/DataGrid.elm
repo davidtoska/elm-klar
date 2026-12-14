@@ -4175,7 +4175,20 @@ viewCell env ri key row shownRowSave ci (Column c) =
          , Attr.tabindex -1
          , Event.on "focus" (Decode.succeed (env.toMsg (Focused key c.id)))
          , Internal.attrIf (c.editable && not isEditing) (Event.on "dblclick" (Decode.succeed (env.toMsg (Started WithText { row = key, column = c.id, text = shown, own = own }))))
-         , Internal.attrIf (not isEditing) (Event.preventDefaultOn "mousedown" (shiftClick env ri ci key))
+         , Internal.attrIf (not isEditing)
+            (Event.preventDefaultOn "mousedown"
+                (shiftClick env
+                    ri
+                    ci
+                    key
+                    (if c.editable then
+                        Just (env.toMsg (Started WithText { row = key, column = c.id, text = shown, own = own }))
+
+                     else
+                        Nothing
+                    )
+                )
+            )
          , Internal.attrIf (not isEditing) (Event.on "pointerdown" (pressing env ri ci key here))
          , if isEditing then
             Internal.noAttr
@@ -4532,14 +4545,31 @@ proxyInput env ri ci startWith =
 
 {-| Shift+click extends the range to the cell. The browser's own default (focus, and
 selecting the text between the two clicks) is prevented: the message moves the focus.
+
+The second press of a double click (`detail` 2 or more) on an editable cell starts
+editing it (`edit`), as its `dblclick` does. The `dblclick` alone is not enough: the
+first click can move the cell's row to another chunk of the body (`bodyLayout`), which
+draws the cell anew, and when that draw comes between the second press and its release
+the browser sends no `click` and no `dblclick` (the press's cell is gone).
+
 -}
-shiftClick : Env msg -> Int -> Int -> String -> Decoder ( msg, Bool )
-shiftClick env ri ci key =
-    Decode.map2 Tuple.pair (Decode.field "shiftKey" Decode.bool) (Decode.oneOf [ Decode.field "button" Decode.int, Decode.succeed 0 ])
+shiftClick : Env msg -> Int -> Int -> String -> Maybe msg -> Decoder ( msg, Bool )
+shiftClick env ri ci key edit =
+    Decode.map3 (\shift button detail -> { shift = shift, button = button, detail = detail })
+        (Decode.field "shiftKey" Decode.bool)
+        (Decode.oneOf [ Decode.field "button" Decode.int, Decode.succeed 0 ])
+        (Decode.oneOf [ Decode.field "detail" Decode.int, Decode.succeed 1 ])
         |> Decode.andThen
-            (\( shift, button ) ->
-                case ( shift && button == 0, target env ri ci ) of
-                    ( True, Just t ) ->
+            (\{ shift, button, detail } ->
+                case ( shift && button == 0, target env ri ci, edit ) of
+                    ( False, _, Just started ) ->
+                        if button == 0 && detail >= 2 then
+                            Decode.succeed ( started, True )
+
+                        else
+                            plainPress env shift button
+
+                    ( True, Just t, _ ) ->
                         let
                             here =
                                 stopCell env key (columnAt ci env)
@@ -4548,13 +4578,18 @@ shiftClick env ri ci key =
                             ( env.toMsg (Extended (rangeStart env here) { t | top = Nothing }), True )
 
                     _ ->
-                        if button == 0 && not shift && env.range /= Nothing then
-                            -- a plain click on the focused cell sends no focus event: end the range here
-                            Decode.succeed ( env.toMsg Collapsed, False )
-
-                        else
-                            Decode.fail "not a primary click with Shift: the focus event selects the cell"
+                        plainPress env shift button
             )
+
+
+plainPress : Env msg -> Bool -> Int -> Decoder ( msg, Bool )
+plainPress env shift button =
+    if button == 0 && not shift && env.range /= Nothing then
+        -- a plain click on the focused cell sends no focus event: end the range here
+        Decode.succeed ( env.toMsg Collapsed, False )
+
+    else
+        Decode.fail "not a primary click with Shift: the focus event selects the cell"
 
 
 {-| A pointer pressed on a cell. A mouse with its main button starts a drag that

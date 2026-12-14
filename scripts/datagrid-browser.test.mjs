@@ -290,25 +290,30 @@ test('the data grid in a real browser', { timeout: 240000 }, async t => {
 
   await t.test('m: a real double click on a cell of another chunk of rows starts editing it', async () => {
     // the focused row's chunk has its own place in the body: a click in another chunk moves
-    // chunks, and the second click of the double click must still reach the cell
-    await open(b, base);
-    await b.evaluate(`document.getElementById('long-grid').scrollIntoView({block: 'start'})`);
-    await frames(b);
-    await focusCell(b, 'long-grid', 1, 2);
-    await b.evaluate(`document.getElementById('long-grid-grid').scrollTop = 10 * 36`);
-    await frames(b);
-    await frames(b);
-    const at = await b.evaluate(`(() => { const r = ${cell('long-grid', 20, 2)}.getBoundingClientRect();
-      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
-    for (const clickCount of [1, 2]) {
-      await b.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', clickCount });
-      await b.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'left', clickCount });
+    // chunks, and the second click of the double click must still reach the cell. Moving
+    // chunks draws the cell anew: when that draw comes between the second press and its
+    // release the browser sends no dblclick, and the second press must start the edit.
+    for (const drawBeforeRelease of [false, true]) {
+      await open(b, base);
+      await b.evaluate(`document.getElementById('long-grid').scrollIntoView({block: 'start'})`);
+      await frames(b);
+      await focusCell(b, 'long-grid', 1, 2);
+      await b.evaluate(`document.getElementById('long-grid-grid').scrollTop = 10 * 36`);
+      await frames(b);
+      await frames(b);
+      const at = await b.evaluate(`(() => { const r = ${cell('long-grid', 20, 2)}.getBoundingClientRect();
+        return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+      for (const clickCount of [1, 2]) {
+        await b.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', clickCount });
+        if (drawBeforeRelease && clickCount === 2) await frames(b);
+        await b.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'left', clickCount });
+      }
+      await frames(b);
+      const state = await b.evaluate(`(() => ({ tag: document.activeElement.tagName,
+        row: document.activeElement.closest('[role=row]')?.getAttribute('aria-rowindex') }))()`);
+      assert.deepEqual(state, { tag: 'INPUT', row: '21' }, `draw before release ${drawBeforeRelease}: ${JSON.stringify(state)}`);
+      await press(b, 'Escape');
     }
-    await frames(b);
-    const state = await b.evaluate(`(() => ({ tag: document.activeElement.tagName,
-      row: document.activeElement.closest('[role=row]')?.getAttribute('aria-rowindex') }))()`);
-    assert.deepEqual(state, { tag: 'INPUT', row: '21' }, JSON.stringify(state));
-    await press(b, 'Escape');
   });
 
   await t.test('l: a key that moves to a cell below the page scrolls the page to it', async () => {

@@ -911,6 +911,17 @@ suite =
                     on (cell "p2" "name") (Event.custom "dblclick" (Encode.object [])) start
                         |> Result.map (\state -> view state |> Query.fromHtml |> Query.find [ S.id (input "p2" "name") ] |> Query.has [ S.attribute (Attr.value "Product 2") ])
                         |> Result.withDefault (Expect.fail "no edit")
+            , test "the second press of a double click starts editing (its dblclick may never come)" <|
+                \_ ->
+                    on (cell "p2" "name") (Event.custom "mousedown" (Encode.object [ ( "shiftKey", Encode.bool False ), ( "button", Encode.int 0 ), ( "detail", Encode.int 2 ) ])) start
+                        |> Result.map (\state -> view state |> Query.fromHtml |> Query.find [ S.id (input "p2" "name") ] |> Query.has [ S.attribute (Attr.value "Product 2") ])
+                        |> Result.withDefault (Expect.fail "no edit")
+            , test "a first press does not start editing" <|
+                \_ ->
+                    on (cell "p2" "name") (Event.custom "mousedown" (Encode.object [ ( "shiftKey", Encode.bool False ), ( "button", Encode.int 0 ), ( "detail", Encode.int 1 ) ])) start
+                        |> Result.toMaybe
+                        |> Maybe.andThen (Grid.editing Ids.string)
+                        |> Expect.equal Nothing
             , test "revertAll keeps the cell being edited and its text" <|
                 \_ ->
                     typeIn "p2" "name" "Crate"
