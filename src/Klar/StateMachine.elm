@@ -1,4 +1,4 @@
-module Klar.StateMachine exposing (Machine, State, Transition, transition, view, Attribute, settings, onTransition)
+module Klar.StateMachine exposing (Machine, State, Transition, transition, view, Attribute, settings, onTransition, notAllowed, id)
 
 {-| A small state machine diagram with enabled event buttons and explicit returns.
 
@@ -22,13 +22,28 @@ current nonterminal state with exactly one matching transition to a known state.
 and writes, for example to store the machine with your own encoder. Adding a field is a
 major release.
 
-@docs Machine, State, Transition, transition, view, Attribute, settings, onTransition
+Read-only: leave out `onTransition`. Every event button is then drawn disabled and
+nothing is sent. To block single events with a reason while the rest stay usable,
+add `notAllowed event reason` (the event name is the one in the `Transition`).
+
+    -- the whole machine read-only
+    Machine.view [] lifecycle
+
+    -- one event blocked, with the reason shown and announced
+    Machine.view
+        [ Machine.onTransition SendEvent
+        , Machine.notAllowed "Approve" "Needs an approver"
+        ]
+        lifecycle
+
+@docs Machine, State, Transition, transition, view, Attribute, settings, onTransition, notAllowed, id
 
 -}
 
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.Button as Button
+import Klar.Internal as Internal
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
 
@@ -78,7 +93,7 @@ type Attribute msg
 
 
 type alias Config msg =
-    { locale : Locale, onTransition : Maybe (String -> msg) }
+    { locale : Locale, onTransition : Maybe (String -> msg), notAllowed : List ( String, String ), id : Maybe String }
 
 
 {-| The settings of the application (`Klar.Settings`): the language of the built-in text and numbers, English by default.
@@ -95,20 +110,119 @@ onTransition value =
     Attribute (\c -> { c | onTransition = Just value })
 
 
-{-| Draw the states in a wrapping strip, outgoing arrows and enabled events.
+{-| Mark the transition with this event name as not allowed right now, with a
+short reason that is drawn under the button. The button looks disabled and
+stays focusable (`aria-disabled="true"`, never the `disabled` attribute), the
+reason is its `aria-describedby`, and pressing it (mouse, Enter or Space) sends
+no message. Several calls mark several events; the last reason for an event
+wins. It only affects an event that would otherwise be enabled (from the
+current state, with `onTransition` set), so the current-state rules are
+unchanged. An event name that matches no transition of the current state is
+ignored. With two machines on one page, give each its own `id`.
+
+    Machine.view
+        [ Machine.onTransition SendEvent
+        , Machine.notAllowed "Approve" "Needs an approver"
+        ]
+        lifecycle
+
+-}
+notAllowed : String -> String -> Attribute msg
+notAllowed event reason =
+    Attribute (\c -> { c | notAllowed = ( event, reason ) :: c.notAllowed })
+
+
+{-| The DOM id of the machine, unique on the page. The reasons of `notAllowed`
+build their ids from it (`<id>-reason-<n>`, which `aria-describedby` points at).
+Without it the machine has no id and the reason ids are built from the label of
+the current state, which is unique unless two machines on one page are in the
+same state: give each machine its own `id` when a page shows the same machine twice.
+-}
+id : String -> Attribute msg
+id value =
+    Attribute (\c -> { c | id = Just value })
+
+
+{-| Draw the states in a wrapping strip, outgoing arrows, enabled events and
+the reasons of events that are not allowed.
 State names, arrow destinations and current/terminal markers are visible text.
 -}
 view : List (Attribute msg) -> Machine id -> Html msg
 view attributes machine =
     let
         c =
-            List.foldl (\(Attribute f) acc -> f acc) { locale = Locale.default, onTransition = Nothing } attributes
+            List.foldl (\(Attribute f) acc -> f acc) { locale = Locale.default, onTransition = Nothing, notAllowed = [], id = Nothing } attributes
 
         tr en nb =
             Locale.pick c.locale { en = en, nb = nb }
 
-        labelOf id =
-            List.filter (\s -> s.id == id) machine.states |> List.head |> Maybe.map .label |> Maybe.withDefault "?"
+        labelOf stateId =
+            List.filter (\s -> s.id == stateId) machine.states |> List.head |> Maybe.map .label |> Maybe.withDefault "?"
+
+        sanitise text =
+            String.map
+                (\ch ->
+                    if Char.isAlphaNum ch then
+                        ch
+
+                    else
+                        '-'
+                )
+                text
+
+        eventView state index t =
+            let
+                unavailable =
+                    state.id /= machine.current || transition t.event machine == Nothing || c.onTransition == Nothing
+
+                reason =
+                    if unavailable then
+                        Nothing
+
+                    else
+                        List.filter (\( event, _ ) -> event == t.event) c.notAllowed |> List.head |> Maybe.map Tuple.second
+
+                -- Without an id: built from the current state's label, so two
+                -- machines in different states do not share reason ids.
+                prefix =
+                    case c.id of
+                        Just given ->
+                            given
+
+                        Nothing ->
+                            "klar-state-machine-" ++ sanitise (labelOf machine.current)
+
+                reasonId =
+                    prefix ++ "-reason-" ++ String.fromInt index
+
+                click =
+                    case ( reason, c.onTransition ) of
+                        ( Nothing, Just send ) ->
+                            [ Button.onClick (send t.event) ]
+
+                        _ ->
+                            []
+            in
+            Html.div [ Attr.class "klar-state-machine__event" ]
+                [ Button.view
+                    ([ Button.ghost, Button.small, Button.disabled unavailable, Button.ariaDisabled (reason /= Nothing) ]
+                        ++ click
+                        ++ (case reason of
+                                Just _ ->
+                                    [ Button.htmlAttrs [ Attr.attribute "aria-describedby" reasonId ] ]
+
+                                Nothing ->
+                                    []
+                           )
+                    )
+                    (t.event ++ " → " ++ labelOf t.to)
+                , case reason of
+                    Just text ->
+                        Html.small [ Attr.id reasonId, Attr.class "klar-state-machine__reason" ] [ Html.text text ]
+
+                    Nothing ->
+                        Html.text ""
+                ]
 
         stateView state =
             Html.li
@@ -135,16 +249,11 @@ view attributes machine =
                     ]
                 , Html.div [ Attr.class "klar-state-machine__events" ]
                     (List.filter (\t -> t.from == state.id) machine.transitions
-                        |> List.map
-                            (\t ->
-                                Button.view
-                                    ([ Button.ghost, Button.small, Button.disabled (state.id /= machine.current || transition t.event machine == Nothing || c.onTransition == Nothing) ] ++ (c.onTransition |> Maybe.map (\send -> Button.onClick (send t.event)) |> Maybe.map List.singleton |> Maybe.withDefault []))
-                                    (t.event ++ " → " ++ labelOf t.to)
-                            )
+                        |> List.indexedMap (eventView state)
                     )
                 ]
     in
-    Html.section [ Attr.class "klar-state-machine", Attr.attribute "aria-label" (tr "State machine" "Tilstandsmaskin") ]
+    Html.section [ Attr.class "klar-state-machine", Internal.attrMaybe Attr.id c.id, Attr.attribute "aria-label" (tr "State machine" "Tilstandsmaskin") ]
         [ Html.p [ Attr.attribute "role" "status", Attr.attribute "aria-live" "polite" ] [ Html.text (tr "Current state: " "Gjeldende tilstand: " ++ labelOf machine.current) ]
         , Html.ol [ Attr.class "klar-state-machine__states" ] (List.map stateView machine.states)
         ]
