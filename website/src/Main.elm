@@ -159,7 +159,6 @@ update msg model =
                 |> Tuple.mapSecond (Cmd.map PaletteMsg)
 
         OpenSearch ->
-            -- klar-lint: verified opened by Ctrl+K or the shell's search box: "" gives focus back to the element that had it
             Palette.open "" model.palette
                 |> Tuple.mapFirst (\palette -> { model | palette = palette })
                 |> Tuple.mapSecond (Cmd.map PaletteMsg)

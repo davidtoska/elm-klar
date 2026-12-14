@@ -23,7 +23,10 @@
 // - submission-without-summary    `Submission.view` in a module with no `errorSummary` and no
 //                             `Form.summary`.
 // - opener-without-id         `Modal/Drawer/ConfirmDialog/CommandPalette.open "<literal>"` where
-//                             the literal is empty or no element gets it as an id.
+//                             the literal is empty or no element gets it as an id. `""` passes
+//                             in the `case` branch of a message given to `Table.onRowClick` (in
+//                             any module; the row gets focus back) and for `CommandPalette.open`,
+//                             as their docs prescribe.
 // - oneOf-handler             `Html.Events.on`/`preventDefaultOn`/`stopPropagationOn`/`custom` whose
 //                             decoder holds `Decode.oneOf` without `Decode.andThen (\_ -> ...)`
 //                             around it (elm/json treats two oneOf decoders as equal, so Elm keeps
@@ -369,12 +372,35 @@ function openerWithoutId(files) {
     for (const [module] of [['Klar.Modal'], ['Klar.Drawer'], ['Klar.ConfirmDialog'], ['Klar.CommandPalette']]) {
       for (const site of uses(src, module, ['open'])) {
         const m = src.text.slice(site.end, site.end + 200).match(/^\s*"([^"\n]*)"(\s*\+\+)?/);
-        if (m) opens.push({ src, index: site.index, literal: m[1], prefix: Boolean(m[2]) });
+        if (m) opens.push({ src, module, index: site.index, literal: m[1], prefix: Boolean(m[2]) });
       }
     }
   }
+  // The messages given to `Table.onRowClick` in any module (`Table.onRowClick OpenOrder` or
+  // `Table.onRowClick (\order -> OpenOrder order.id)`).
+  const rowMessages = new Set();
+  for (const src of files) {
+    for (const site of uses(src, 'Klar.Table', ['onRowClick'])) {
+      const m = src.text.slice(site.end, site.end + 200).match(/^\s*\(?\s*(?:\\[^-]*->\s*)?([A-Z]\w*)/);
+      if (m) rowMessages.add(m[1]);
+    }
+  }
+  // The constructor of the `case` branch an index sits in (`OpenOrder id ->`), or null.
+  const branchOf = (src, index) => {
+    const lines = src.text.slice(0, index).split('\n');
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const m = lines[i].match(/^\s+(?:[A-Z]\w*\.)*([A-Z]\w*)\b[^=]*->\s*$/);
+      if (m) return m[1];
+      if (/^\S/.test(lines[i])) return null;
+    }
+    return null;
+  };
   for (const open of opens) {
     const line = lineOf(open.src, open.index);
+    // `""` is the documented opener of a dialog opened from a table row (in the branch of the
+    // message given to `Table.onRowClick`: the row has focus and gets it back) and of the
+    // command palette (opened by a shortcut).
+    if (open.literal === '' && (open.module === 'Klar.CommandPalette' || rowMessages.has(branchOf(open.src, open.index)))) continue;
     const found = open.literal !== '' && files.some((src) => {
       const needle = `"${open.literal}${open.prefix ? '' : '"'}`;
       return src.text.split('\n').some((text, i) => (src !== open.src || i + 1 !== line) && text.includes(needle) && /\bid\b/.test(text));
