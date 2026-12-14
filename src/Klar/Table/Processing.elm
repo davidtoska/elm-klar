@@ -11,10 +11,10 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Table.Blocks as Blocks exposing (Blocks)
 import Klar.Table.ColumnLogic exposing (findColumn, isSortable, sortKeyOf, sortLevel)
 import Klar.Table.Columns exposing (status)
-import Klar.Table.Filter exposing (filterTest, searchTest, searchWords)
+import Klar.Table.Filter exposing (filterTest, searchTest, searchText, searchWords)
 import Klar.Table.Index as Index exposing (Index)
 import Klar.Table.Numeric exposing (moneyTotals)
-import Klar.Table.Rows exposing (groupTextsFor, sourceArray, sourceList, usablePrepared)
+import Klar.Table.Rows exposing (groupTextsFor, isZoned, sourceArray, sourceList, usablePrepared)
 import Klar.Table.Sort as Sorting
 import Klar.Table.State exposing (page)
 import Klar.Table.Types exposing (ColumnConfig, Config, Data, DataStatus(..), Direction(..), GroupTexts, Model, Rows(..), SortBy(..), Source(..), VisualRow(..))
@@ -639,10 +639,15 @@ processMatches config model allColumns visible source =
         words =
             searchWords model.search
 
+        -- prepared rows know only the locale, so their search text leaves out the
+        -- columns written in the zone (`Table.dateTime`); those are read per row
+        ( zonedSearched, plainSearched ) =
+            List.partition isZoned searched
+
         indexedSearch =
             case prepared of
                 Just (Rows prep) ->
-                    prep.searchIds == List.sort (List.map .id searched)
+                    prep.searchIds == List.sort (List.map .id plainSearched)
 
                 Nothing ->
                     False
@@ -654,6 +659,35 @@ processMatches config model allColumns visible source =
             else
                 searchTest loc searched model.search |> Maybe.map (onPosition >> List.singleton) |> Maybe.withDefault []
 
+        -- with a zoned column searched, a word is found in the prepared text or, failing
+        -- that, in the text of the zoned columns: the same rows as `searchTest` finds,
+        -- as a word never spans two columns
+        zonedSearch =
+            case ( prepared, zonedSearched, words ) of
+                ( Just (Rows prep), _ :: _, _ :: _ ) ->
+                    if indexedSearch then
+                        [ \position ->
+                            let
+                                missing =
+                                    List.filter (\word -> not (String.contains word (Index.searchTextAt prep.index position |> Maybe.withDefault ""))) words
+                            in
+                            List.isEmpty missing
+                                || onPosition (\row -> List.all (\word -> String.contains word (searchText loc zonedSearched row)) missing) position
+                        ]
+
+                    else
+                        []
+
+                _ ->
+                    []
+
+        indexWords =
+            if indexedSearch && List.isEmpty zonedSearched then
+                words
+
+            else
+                []
+
         columnTests =
             model.filters
                 |> Dict.toList
@@ -662,6 +696,7 @@ processMatches config model allColumns visible source =
         tests =
             List.concat
                 [ searchFallback
+                , zonedSearch
                 , config.rowFilter |> Maybe.map (onPosition >> List.singleton) |> Maybe.withDefault []
                 , columnTests
                 ]
@@ -670,12 +705,7 @@ processMatches config model allColumns visible source =
             Index.matching
                 (Maybe.map (\(Rows prep) -> prep.index) prepared)
                 { count = Array.length array
-                , words =
-                    if indexedSearch then
-                        words
-
-                    else
-                        []
+                , words = indexWords
                 , tests = tests
                 , levels = sortLevels loc prepared rowAt model.sort allColumns
                 }

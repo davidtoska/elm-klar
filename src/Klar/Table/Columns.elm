@@ -20,6 +20,7 @@ import Klar.Table.Numeric exposing (majorAmount, percentFloor, plainDecimal, pla
 import Klar.Table.Texts as Texts exposing (Texts)
 import Klar.Table.Types exposing (Align(..), Column(..), ColumnAttribute(..), ColumnConfig, ColumnId(..), FilterKind(..), Footer(..), SortBy(..))
 import Klar.Theme as Theme exposing (Size(..), Tone)
+import Time
 
 
 baseColumn : String -> String -> (Locale -> row -> String) -> ColumnConfig row msg
@@ -53,6 +54,7 @@ baseColumn colId title value =
     , boolean = False
     , percent = False
     , money = Nothing
+    , zoned = Nothing
     }
 
 
@@ -150,6 +152,35 @@ maybeDate (ColumnId colId) title toDate attributes =
         { base
             | sortBy = SortByNumber (\row -> toDate row |> Maybe.map (Date.toEpochDay >> toFloat))
             , width = Just 112
+            , numeric = True
+            , tooltip = False
+        }
+        attributes
+
+
+{-| A moment, shown in the language and the zone of the table's settings
+(`Settings.dateTime`). Until `Config.finish` gives it the settings, its text is
+the one of the locale alone, in UTC and ending in "UTC". It sorts by the
+milliseconds and exports ISO 8601 in UTC, so neither depends on the zone.
+-}
+dateTime : ColumnId -> String -> (row -> Time.Posix) -> List (ColumnAttribute row msg) -> Column row msg
+dateTime (ColumnId colId) title toPosix attributes =
+    let
+        shown settings row =
+            Settings.dateTime settings (toPosix row)
+
+        base =
+            baseColumn colId title (\loc row -> shown (Settings.withLocale loc Settings.default) row)
+
+        millis row =
+            Just (toFloat (Time.posixToMillis (toPosix row)))
+    in
+    build
+        { base
+            | sortBy = SortByNumber millis
+            , zoned = Just shown
+            , export = Just (\_ row -> Date.posixToIso (toPosix row))
+            , width = Just 176
             , numeric = True
             , tooltip = False
         }

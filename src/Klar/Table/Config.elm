@@ -73,7 +73,11 @@ configure attributes =
 table has no pages in client mode, and rows of one height have no details.
 -}
 finish : Config row msg -> Config row msg
-finish config =
+finish given =
+    let
+        config =
+            { given | columns = List.map (withSettings given.settings) given.columns }
+    in
     if config.virtual then
         { config
             | paged = config.paged && config.server /= Nothing
@@ -82,6 +86,19 @@ finish config =
 
     else
         config
+
+
+{-| A column whose text needs the zone (`Table.dateTime`) takes it from the table's
+settings, given before or after the columns.
+-}
+withSettings : Settings -> Column row msg -> Column row msg
+withSettings given ((Column col) as column) =
+    case col.zoned of
+        Just shown ->
+            Column { col | value = \_ row -> shown given row }
+
+        Nothing ->
+            column
 
 
 columns : List (Column row msg) -> Attribute id row msg
