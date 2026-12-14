@@ -210,6 +210,8 @@ type alias Press =
     , composing : Bool
     , inPopup : Bool
     , mac : Bool
+    , cellClass : Maybe String
+    , insideCell : Bool
     }
 
 
@@ -230,6 +232,8 @@ press key =
     , composing = False
     , inPopup = False
     , mac = False
+    , cellClass = Nothing
+    , insideCell = False
     }
 
 
@@ -278,6 +282,30 @@ editable p =
     { p | editable = True }
 
 
+{-| On a cell: the target is an element with these classes (a data grid cell).
+-}
+onCell : String -> Press -> Press
+onCell classes p =
+    { p | cellClass = Just classes }
+
+
+{-| On something inside a cell: a span whose parent is the cell.
+-}
+inCell : String -> Press -> Press
+inCell classes p =
+    { p | cellClass = Just classes, insideCell = True, tag = "SPAN" }
+
+
+editableGridCell : String
+editableGridCell =
+    "klar-data-grid__cell klar-data-grid__cell--selected"
+
+
+readOnlyGridCell : String
+readOnlyGridCell =
+    "klar-data-grid__cell klar-data-grid__cell--read-only"
+
+
 {-| In a dialog: the target has a parent that is the dialog.
 -}
 inDialog : Press -> Press
@@ -305,25 +333,40 @@ target p =
                 Encode.object [ ( "tagName", Encode.string "DIV" ), ( "parentElement", parents (levels - 1) ) ]
     in
     Encode.object
-        [ ( "tagName", Encode.string p.tag )
-        , ( "isContentEditable", Encode.bool p.editable )
-        , ( "parentElement"
-          , case p.dialogLevels of
-                Just levels ->
-                    parents levels
+        ((case ( p.cellClass, p.insideCell ) of
+            ( Just classes, False ) ->
+                [ ( "className", Encode.string classes ) ]
 
-                Nothing ->
-                    if p.inPopup then
-                        Encode.object
-                            [ ( "tagName", Encode.string "DIV" )
-                            , ( "className", Encode.string "klar-popup klar-menu__popup" )
-                            , ( "parentElement", Encode.object [ ( "tagName", Encode.string "DIV" ), ( "className", Encode.string "klar-layer" ) ] )
-                            ]
+            _ ->
+                []
+         )
+            ++ [ ( "tagName", Encode.string p.tag )
+               , ( "isContentEditable", Encode.bool p.editable )
+               , ( "parentElement"
+                 , case p.dialogLevels of
+                    Just levels ->
+                        parents levels
 
-                    else
-                        Encode.object [ ( "tagName", Encode.string "BODY" ) ]
-          )
-        ]
+                    Nothing ->
+                        if p.insideCell then
+                            Encode.object
+                                [ ( "tagName", Encode.string "DIV" )
+                                , ( "className", Encode.string (Maybe.withDefault "" p.cellClass) )
+                                , ( "parentElement", Encode.object [ ( "tagName", Encode.string "BODY" ) ] )
+                                ]
+
+                        else if p.inPopup then
+                            Encode.object
+                                [ ( "tagName", Encode.string "DIV" )
+                                , ( "className", Encode.string "klar-popup klar-menu__popup" )
+                                , ( "parentElement", Encode.object [ ( "tagName", Encode.string "DIV" ), ( "className", Encode.string "klar-layer" ) ] )
+                                ]
+
+                        else
+                            Encode.object [ ( "tagName", Encode.string "BODY" ) ]
+                 )
+               ]
+        )
 
 
 keydown : Press -> ( String, Encode.Value )
@@ -701,6 +744,23 @@ whileTypingTests =
         , check "the user can type every letter and symbol of the shortcuts"
             []
             (List.filterMap (\key -> alone (press key |> inField)) [ "n", "g", "o", "c", "d", "s", "k", "a", "?", "/", "+", "-" ])
+        , describe "on a data grid cell"
+            [ check "a plain key does not fire on an editable cell" Nothing (alone (press "n" |> onCell editableGridCell))
+            , check "a shifted key does not fire on an editable cell" Nothing (alone (press "?" |> shift |> onCell editableGridCell))
+            , check "a plain key does not fire on something inside an editable cell" Nothing (alone (press "n" |> inCell editableGridCell))
+            , check "the first key of a sequence does not start one on an editable cell"
+                [ Nothing, Nothing ]
+                (series shortcuts [ press "g" |> onCell editableGridCell, press "o" |> onCell editableGridCell ])
+            , check "a shortcut marked inInputs fires on an editable cell" (Just Close) (alone (press "Escape" |> onCell editableGridCell))
+            , check "a plain key marked inInputs fires on an editable cell"
+                (Just Save)
+                (firesAmong [ Shortcut.shortcut (Shortcut.char 'n') "G" "L" Save |> Shortcut.inInputs ] (press "n" |> onCell editableGridCell))
+            , check "a combination with Ctrl still fires on an editable cell" (Just OpenPalette) (alone (press "k" |> ctrl |> onCell editableGridCell))
+            , check "a plain key fires on a read-only cell" (Just NewOrder) (alone (press "n" |> onCell readOnlyGridCell))
+            , check "a plain key fires inside a read-only cell" (Just NewOrder) (alone (press "n" |> inCell readOnlyGridCell))
+            , check "a plain key fires on a cell of another component" (Just NewOrder) (alone (press "n" |> onCell "klar-table__td"))
+            , check "a class that only starts like the cell is not the cell" (Just NewOrder) (alone (press "n" |> onCell "klar-data-grid__cell-extra"))
+            ]
         ]
 
 
