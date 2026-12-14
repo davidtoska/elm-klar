@@ -342,9 +342,65 @@ css =
   background-color: var(--klar-surface);
   background-image: repeating-linear-gradient(135deg, transparent 0 6px, var(--klar-tint-hover) 6px 8px);
 }
+/* declined (it still takes place): outlined, no fill, the title struck through */
+.klar-time-grid__event--declined { background: var(--klar-surface); color: var(--klar-text-secondary); }
+.klar-time-grid__event--declined .klar-time-grid__event-title { text-decoration: line-through; }
 .klar-time-grid__event--cancelled { color: var(--klar-text-secondary); }
 .klar-time-grid__event--cancelled .klar-time-grid__event-title { text-decoration: line-through; }
 .klar-time-grid__event--pending { border-style: dashed; }
+/* TimeGrid.background: a hatched tint over its minutes, behind the events and over the
+   slots (light enough that the selection and the focus ring show through), taking no
+   pointer (the events layer takes none). Ranges over each other add their tints. The
+   default edge is text-secondary (border-strong would be too faint on white); a tone or
+   a category gives the edge its own color */
+.klar-time-grid__background {
+  --klar-time-grid-background-color: var(--klar-border-strong);
+  --klar-time-grid-background-edge: var(--klar-text-secondary);
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: calc(var(--klar-time-grid-top) * var(--klar-time-grid-slot-h));
+  block-size: calc(var(--klar-time-grid-size) * var(--klar-time-grid-slot-h));
+  box-sizing: border-box;
+  overflow: hidden;
+  border-inline-start: 2px solid var(--klar-time-grid-background-edge);
+  background-image: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--klar-time-grid-background-color) 16%, transparent) 0 6px,
+    color-mix(in srgb, var(--klar-time-grid-background-color) 6%, transparent) 6px 12px
+  );
+}
+.klar-time-grid__background-title {
+  display: block;
+  padding: 0 var(--klar-space-1);
+  overflow: hidden;
+  color: var(--klar-text-secondary);
+  font-size: var(--klar-text-xs);
+  line-height: var(--klar-leading-tight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.klar-time-grid__background--neutral { --klar-time-grid-background-color: var(--klar-border-strong); }
+.klar-time-grid__background--primary, .klar-time-grid__background--info, .klar-time-grid__background--success,
+.klar-time-grid__background--warning, .klar-time-grid__background--danger,
+.klar-time-grid__background--category-0, .klar-time-grid__background--category-1,
+.klar-time-grid__background--category-2, .klar-time-grid__background--category-3,
+.klar-time-grid__background--category-4, .klar-time-grid__background--category-5,
+.klar-time-grid__background--category-6, .klar-time-grid__background--category-7 {
+  --klar-time-grid-background-edge: var(--klar-time-grid-background-color);
+}
+.klar-time-grid__background--primary { --klar-time-grid-background-color: var(--klar-primary); }
+.klar-time-grid__background--info { --klar-time-grid-background-color: var(--klar-info); }
+.klar-time-grid__background--success { --klar-time-grid-background-color: var(--klar-success); }
+.klar-time-grid__background--warning { --klar-time-grid-background-color: var(--klar-warning); }
+.klar-time-grid__background--danger { --klar-time-grid-background-color: var(--klar-danger); }
+.klar-time-grid__background--category-0 { --klar-time-grid-background-color: var(--klar-chart-1); }
+.klar-time-grid__background--category-1 { --klar-time-grid-background-color: var(--klar-chart-2); }
+.klar-time-grid__background--category-2 { --klar-time-grid-background-color: var(--klar-chart-3); }
+.klar-time-grid__background--category-3 { --klar-time-grid-background-color: var(--klar-chart-4); }
+.klar-time-grid__background--category-4 { --klar-time-grid-background-color: var(--klar-chart-5); }
+.klar-time-grid__background--category-5 { --klar-time-grid-background-color: var(--klar-chart-6); }
+.klar-time-grid__background--category-6 { --klar-time-grid-background-color: var(--klar-chart-7); }
+.klar-time-grid__background--category-7 { --klar-time-grid-background-color: var(--klar-chart-8); }
 .klar-time-grid__event--locked { touch-action: auto; }
 .klar-time-grid__event--grabbed { outline: 2px solid var(--klar-primary); outline-offset: 1px; box-shadow: var(--klar-shadow-md); }
 .klar-time-grid__event--continues-before { border-start-start-radius: 0; border-start-end-radius: 0; border-block-start-style: dashed; }
@@ -601,6 +657,27 @@ css =
     background-image: repeating-linear-gradient(135deg, transparent 0 4px, GrayText 4px 5px);
   }
   .klar-time-grid__preview { forced-color-adjust: none; border-color: Highlight; background: Canvas; color: CanvasText; }
+  /* tentative keeps its stripes in system colors (a declined event keeps its struck
+     title, and the forced Canvas fill is its outline look already) */
+  .klar-time-grid__event--tentative {
+    forced-color-adjust: none;
+    border-color: CanvasText;
+    background-color: Canvas;
+    background-image: repeating-linear-gradient(135deg, transparent 0 6px, GrayText 6px 7px);
+    color: CanvasText;
+  }
+  /* a background range: a GrayText hatching the other way than a skipped hour, and an
+     edge, never a fill that would hide the slots' focus ring or selection. The hatching
+     starts below the title's line, which stays clear (transparent, so the Highlight
+     outline of a focused slot under it still shows) and is written in CanvasText */
+  .klar-time-grid__background {
+    forced-color-adjust: none;
+    border-inline-start-color: GrayText;
+    background-image: repeating-linear-gradient(45deg, transparent 0 8px, GrayText 8px 9px);
+    background-repeat: no-repeat;
+    background-position: 0 calc(var(--klar-text-xs) * var(--klar-leading-tight));
+  }
+  .klar-time-grid__background-title { color: CanvasText; }
   .klar-time-grid__now { border-block-start-color: Highlight; }
   .klar-time-grid__now-label { color: Highlight; }
 }

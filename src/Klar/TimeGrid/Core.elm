@@ -1324,6 +1324,8 @@ type Event id
 
 
 {-| What the event attributes set. `resource` is the key of the resource.
+`background` makes it a shaded range behind the events, never an event the keyboard
+or the pointer takes (the view sets such events apart before anything else).
 -}
 type alias Extra =
     { resource : Maybe String
@@ -1332,8 +1334,10 @@ type alias Extra =
     , category : Maybe Int
     , tentative : Bool
     , cancelled : Bool
+    , declined : Bool
     , pending : Bool
     , locked : Bool
+    , background : Bool
     }
 
 
@@ -1347,8 +1351,10 @@ defaultExtra =
     , category = Nothing
     , tentative = False
     , cancelled = False
+    , declined = False
     , pending = False
     , locked = False
+    , background = False
     }
 
 

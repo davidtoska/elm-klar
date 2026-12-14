@@ -81,7 +81,139 @@ type alias Frame id msg =
     , skippedRanges : Dict Int (List { from : Int, to : Int })
     , split : Bool
     , days : List Date
+    , backdrops : List Backdrop
     }
+
+
+{-| A background range (`TimeGrid.background`) as drawn in one column: `from` to `to`
+in minutes of the day, inside the shown hours. `title` is its own (spoken by the slots
+it covers); `label` is what its piece writes: every piece writes its title (a holiday
+over a week is named in each of its days), except that pieces of one column starting
+within a slot of each other write their titles once, joined, on the first of them, so
+they never paint over each other.
+-}
+type alias Backdrop =
+    { key : String
+    , column : Int
+    , from : Int
+    , to : Int
+    , title : String
+    , label : String
+    , extra : Extra
+    }
+
+
+{-| The background ranges over the shown columns, cut to the shown hours: a timed one
+over its minutes of each day it touches, an all-day one over the whole of each of its
+days. The moments are made wall minutes once per range, and the ranges are grouped by
+resource, so a column only goes through the ranges of its own resource.
+-}
+placeBackdrops : Time.Zone -> Layout.Hours -> Int -> List Shown -> Bool -> List (Prepared id) -> List Backdrop
+placeBackdrops zone hours slot columns withResources list =
+    let
+        spanned =
+            List.map
+                (\p ->
+                    case p.when of
+                        TimedAt w ->
+                            { p = p, start = Wall.minute zone w.start, end = Wall.minute zone w.end }
+
+                        AllDayOn d ->
+                            { p = p, start = Date.toEpochDay d.from * 1440, end = (Date.toEpochDay d.to + 1) * 1440 }
+                )
+                list
+
+        -- by resource key ("" for none); without resources every column takes them all
+        byResource =
+            List.foldr
+                (\s ->
+                    Dict.update (Maybe.withDefault "" s.p.extra.resource)
+                        (\found -> Just (s :: Maybe.withDefault [] found))
+                )
+                Dict.empty
+                spanned
+
+        candidates col =
+            if withResources then
+                case col.resource of
+                    Just key ->
+                        Dict.get key byResource |> Maybe.withDefault []
+
+                    Nothing ->
+                        []
+
+            else
+                spanned
+
+        pieceIn c col s =
+            let
+                dayStart =
+                    Date.toEpochDay col.date * 1440
+
+                from =
+                    max hours.from (max s.start dayStart - dayStart)
+
+                to =
+                    min hours.to (min s.end (dayStart + 1440) - dayStart)
+            in
+            if from < to then
+                Just { key = s.p.key, column = c, from = from, to = to, title = s.p.title, label = s.p.title, extra = s.p.extra }
+
+            else
+                Nothing
+    in
+    List.indexedMap
+        (\c col ->
+            List.filterMap (pieceIn c col) (candidates col)
+                |> List.sortBy .from
+                |> joinLabels slot
+        )
+        columns
+        |> List.concat
+
+
+{-| The pieces of one column, by start: a piece starting less than a slot after the
+last one that writes a label adds its title to that label and writes none itself.
+-}
+joinLabels : Int -> List Backdrop -> List Backdrop
+joinLabels slot pieces =
+    let
+        flush group done =
+            case group of
+                Just ( first, rest ) ->
+                    -- `done` and `rest` are both latest first
+                    rest
+                        ++ [ { first | label = String.join ", " (first.title :: List.map .title (List.reverse rest)) } ]
+                        ++ done
+
+                Nothing ->
+                    done
+
+        step b ( group, done ) =
+            case group of
+                Just ( first, rest ) ->
+                    if b.from - first.from < slot then
+                        ( Just ( first, { b | label = "" } :: rest ), done )
+
+                    else
+                        ( Just ( b, [] ), flush group done )
+
+                Nothing ->
+                    ( Just ( b, [] ), done )
+    in
+    List.foldl step ( Nothing, [] ) pieces
+        |> (\( group, done ) -> flush group done)
+        |> List.reverse
+
+
+{-| The titles of the background ranges over a slot of a column (any of its minutes,
+as drawn), in their order.
+-}
+backdropsAt : List Backdrop -> Int -> Int -> Int -> List String
+backdropsAt backdrops slot c minute =
+    backdrops
+        |> List.filter (\b -> b.column == c && b.from < minute + slot && minute < b.to)
+        |> List.map .title
 
 
 {-| The copy of a held event that the keyboard has carried into another period:
@@ -647,10 +779,11 @@ orderSpots spots =
     bars ++ List.sortBy (\s -> ( ( s.column, s.top ), isMore s, s.key )) timed
 
 
-{-| What the focused cell says: its column, its time, how many timed events cover
-it and whether it is outside working hours, all of it or a part ("Tuesday 15
-December, Room 1, 18:00, 2 events, outside working hours"; "..., partly outside
-working hours"). Only the Tab stop has it, so the cells stay lean.
+{-| What the focused cell says: its column, its time, the titles of the background
+ranges drawn over any part of it, how many timed events cover it and whether it is
+outside working hours, all of it or a part ("Tuesday 15 December, Room 1, 18:00,
+Out of office, 2 events, outside working hours"; "..., partly outside working
+hours"). Only the Tab stop has it, so the cells stay lean.
 -}
 cellLabel : Frame id msg -> Int -> Core.Cell -> String
 cellLabel frame c cell =
@@ -679,6 +812,7 @@ cellLabel frame c cell =
         ++ ", "
         ++ Core.timeText frame.settings (Wall.slotMoment frame.zone cell.date cell.minute)
         ++ ", "
+        ++ String.concat (List.map (\title -> title ++ ", ") (backdropsAt frame.backdrops frame.slot c cell.minute))
         ++ Slots.countText frame.locale covering
         ++ (case offOf (workingOn frame.config cell.resource cell.date) cell.minute frame.slot of
                 AllOff ->
@@ -746,6 +880,7 @@ type alias Texts =
     , doesNotExist : String
     , tentative : String
     , cancelled : String
+    , declined : String
     , readOnly : String
     , saving : String
     , help : String
@@ -798,6 +933,7 @@ texts locale =
     , doesNotExist = pick "Does not exist: the clock is put forward" "Finnes ikke: klokken stilles frem"
     , tentative = pick "tentative" "foreløpig"
     , cancelled = pick "cancelled" "avlyst"
+    , declined = pick "declined" "avslått"
     , readOnly = pick "read only" "skrivebeskyttet"
     , saving = pick "saving" "lagrer"
     , help =

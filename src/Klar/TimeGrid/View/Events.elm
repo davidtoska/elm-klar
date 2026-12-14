@@ -115,14 +115,23 @@ viewColumn frame c col =
         , Attr.attribute "data-column" (String.fromInt c)
         ]
         (List.filterMap
-            (\pl ->
-                if pl.piece.day == c then
-                    viewPiece frame pl |> Maybe.map (\html -> ( pl.piece.key, html ))
+            (\b ->
+                if b.column == c then
+                    Just ( "\u{0001}background:" ++ b.key, viewBackdrop frame b )
 
                 else
                     Nothing
             )
-            frame.placed
+            frame.backdrops
+            ++ List.filterMap
+                (\pl ->
+                    if pl.piece.day == c then
+                        viewPiece frame pl |> Maybe.map (\html -> ( pl.piece.key, html ))
+
+                    else
+                        Nothing
+                )
+                frame.placed
             ++ List.filterMap
                 (\m ->
                     if m.day == c then
@@ -133,6 +142,44 @@ viewColumn frame c col =
                 )
                 frame.more
             ++ [ ( "\u{0001}preview", viewPreview frame c ), ( "\u{0001}edge", viewEdge frame c ), ( "\u{0001}now", viewNow frame c col ) ]
+        )
+
+
+{-| A background range in a column (`TimeGrid.background`): shaded over its minutes
+behind the events, its label (`Backdrop`) written small at its top. Not a target of anything (the
+events layer takes no pointer, so a press goes to the slot under it) and hidden from
+assistive technology: the focused slot it covers says its title (`cellLabel`).
+-}
+viewBackdrop : Frame id msg -> Backdrop -> Html msg
+viewBackdrop frame b =
+    Html.div
+        [ Internal.cls
+            [ "klar-time-grid__background"
+            , case b.extra.tone of
+                Just tone ->
+                    "klar-time-grid__background--" ++ Internal.toneSuffix tone
+
+                Nothing ->
+                    ""
+            , case b.extra.category of
+                Just n ->
+                    "klar-time-grid__background--category-" ++ String.fromInt (clamp 0 7 n)
+
+                Nothing ->
+                    ""
+            ]
+        , Internal.styleVars
+            [ ( "--klar-time-grid-top", slots frame (b.from - frame.hours.from) )
+            , ( "--klar-time-grid-size", slots frame (b.to - b.from) )
+            ]
+        , Attr.attribute "aria-hidden" "true"
+        , Attr.attribute "data-background" b.key
+        ]
+        (if String.isEmpty b.label then
+            []
+
+         else
+            [ Html.span [ Internal.cls [ "klar-time-grid__background-title" ] ] [ Html.text b.label ] ]
         )
 
 
@@ -330,7 +377,7 @@ viewMore frame col m =
                                     ]
                                     [ Html.button
                                         [ Attr.type_ "button"
-                                        , Internal.cls [ "klar-time-grid__more-item", flag p.extra.cancelled "klar-time-grid__more-item--cancelled" ]
+                                        , Internal.cls [ "klar-time-grid__more-item", flag (p.extra.cancelled || p.extra.declined) "klar-time-grid__more-item--cancelled" ]
                                         , Attr.attribute "aria-label" (eventLabel frame p False)
                                         , Internal.attrMaybe Events.onClick (openMsg frame.config p)
                                         ]
@@ -655,6 +702,7 @@ eventClasses frame p =
         Nothing ->
             ""
     , flag p.extra.tentative "klar-time-grid__event--tentative"
+    , flag p.extra.declined "klar-time-grid__event--declined"
     , flag p.extra.cancelled "klar-time-grid__event--cancelled"
     , flag p.extra.pending "klar-time-grid__event--pending"
     , flag (p.extra.locked || frame.config.readOnly) "klar-time-grid__event--locked"
@@ -749,6 +797,7 @@ eventLabel frame p continues =
     , resource
     , Maybe.withDefault "" p.extra.detail
     , flag p.extra.tentative t.tentative
+    , flag p.extra.declined t.declined
     , flag p.extra.cancelled t.cancelled
     , flag p.extra.locked t.readOnly
     , flag p.extra.pending t.saving
