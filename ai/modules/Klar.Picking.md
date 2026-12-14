@@ -176,12 +176,21 @@ for what more a node gets (`\_ node -> node` for nothing).
         }
         rows
 
-Siblings keep the order of the rows; a row with children is a `branch` and one
-without a `leaf`. Nothing is dropped quietly: a row whose parent is not among the
-rows is put at the top level, and so is a row in a loop of parents (a row that is
-its own parent or ancestor), with the loop cut where it closes. Rows with the same
-id are the same node to the components (the first one wins, see above). The rows
-are grouped once, so a hierarchy of many thousands of rows is quick.
+A row with children is a `branch` and one without a `leaf`. Siblings keep the
+order of the rows, and so do the nodes at the top. Nothing is dropped quietly and
+nothing loops:
+
+  - a row whose parent is `Nothing`, is not among the rows, or is the row itself
+    is at the top;
+  - a circle of parents (A under B under A) is cut above the row of the circle
+    that comes first in the rows: that row goes to the top, with the rest of the
+    circle (and whatever hangs below it) below it;
+  - of two rows with the same id the first is kept and the second left out, since
+    an id names one node.
+
+It takes time in proportion to n log n for n rows and works for a hierarchy of
+any depth. It is the same function, with the same rules, as
+[`Tree.fromFlat`](Klar.Tree.md#fromflat).
 
 ### `withDescription`
 

@@ -69,9 +69,15 @@ choice :
     -> { header : String, options : List (Select.Option value), get : row -> Maybe value, set : Maybe value -> row -> row }
     -> Column row
 readOnly : Column row -> Column row
+readOnlyWhen : (row -> Bool) -> Column row -> Column row
 required : Column row -> Column row
 range : Float -> Float -> Column row -> Column row
 whole : Column row -> Column row
+
+-- Footer totals
+footerSum : Column row -> Column row
+footerAverage : Column row -> Column row
+footerCount : Column row -> Column row
 
 -- Saving
 type alias Change id row = { id : id, before : row, after : row, columns : List ColumnId }
@@ -80,6 +86,13 @@ changes : List (Attribute id row msg) -> State id -> List (Change id row)
 problems : List (Attribute id row msg) -> State id -> List (Problem id)
 canSave : List (Attribute id row msg) -> State id -> Bool
 accept : List (Attribute id row msg) -> State id -> State id
+
+-- Values the application writes
+setCells :
+    List (Attribute id row msg)
+    -> List { id : id, column : ColumnId, text : String }
+    -> State id
+    -> State id
 
 -- Problems the server found
 rejected :
@@ -295,7 +308,7 @@ the server found (`rejected`) are forgotten too.
 The state keeps the last 100 steps of typed text. A committed edit (Enter, Tab, leaving
 the text box with a changed text), Delete on a cell, a paste, a cut, emptying a range,
 a fill (Mod+D, Mod+R, a drag or a double click of the fill handle, a series included)
-and `revertRow` are one step each;
+`setCells` and `revertRow` are one step each;
 Escape and an edit that ends with the text it began with are none. Mod+Z on a cell undoes,
 Mod+Y or Mod+Shift+Z redoes, and the focus goes to the cell that changed; the grid's status
 line says "Undone: Price of Hammer" (the row is named by its first column). In the text box of a cell being edited the keys are the
@@ -440,8 +453,8 @@ settings.
 
 `text`, `number`, `money` (exact, one currency), `date` and `choice` (one of a few
 [Klar.Select](Klar.Select.md) options) read and write a cell as a typed value. The rules
-`required`, `range` and `whole` make a typed text invalid, and `readOnly` makes a column
-not editable. Every column is named by a `ColumnId`, made once with `columnId` and kept
+`required`, `range` and `whole` make a typed text invalid, `readOnly` makes a column
+not editable and `readOnlyWhen` its cells in some rows. Every column is named by a `ColumnId`, made once with `columnId` and kept
 as a value, as in [Klar.Table](Klar.Table.md): the same value names the column in
 `focusedCell`, `changes`, `problems` and `cellId`.
 
@@ -570,8 +583,12 @@ choice :
 
 One of a few options (`Select.option value label`). The cell shows the label of
 the row's value; while editing, the text box suggests the labels, and a typed text
-must be one of them (upper or lower case alike; a name two options share is refused).
-A disabled option is shown but not chosen. An empty cell is `Nothing`; add `required`.
+must be one of them (upper or lower case alike; a name two options share is refused)
+or the start of exactly one of them, so an account is picked by its code: "30" picks
+"3000 Bank" when no other label starts with "30" ("Several options start with this"
+when one does). The cell keeps the text as typed until it is saved and `accept`ed.
+A disabled option is shown but not chosen: its name typed in full is refused ("This
+option cannot be chosen"), never taken as the start of another. An empty cell is `Nothing`; add `required`.
 Values are compared by their key in `Ids`, which comes first, as in `Form.Spec.choice`.
 
     Grid.choice statusIds
@@ -589,6 +606,23 @@ readOnly : Column row -> Column row
 ```
 
 A column that is shown but not edited (`aria-readonly`).
+
+### `readOnlyWhen`
+
+```elm
+readOnlyWhen : (row -> Bool) -> Column row -> Column row
+```
+
+The column's cell is read-only in the rows where the test holds: a posted journal
+line, a closed order, a grade already signed. The cell looks and acts as a cell of a
+`readOnly` column (`aria-readonly`, muted on a sunken background, a key that would edit
+it says why in the status line; a paste, a fill or `setCells` skip it), and its typed
+text, if the row became read-only after an edit, is no longer a change. The header has
+no lock, since the other rows can be edited. To lock whole rows, give every editable
+column the same test.
+
+    Grid.money Money.nok amount { header = "Amount", get = .amount, set = \v l -> { l | amount = v } }
+        |> Grid.readOnlyWhen .posted
 
 ### `required`
 
@@ -618,6 +652,72 @@ whole : Column row -> Column row
 A whole number: no decimals, as `Form.Spec.whole`. It checks `number` columns and
 `money` columns (whole currency units, no minor units); `text`, `date` and `choice`
 columns ignore it.
+
+### Footer totals
+
+A column with `footerSum`, `footerAverage` or `footerCount` (the names and texts of
+[Klar.Table](Klar.Table.md)'s footer) gets a cell in a footer row under the rows
+(`role=rowgroup` with one `row`, after the body; in a `virtual` grid it stays in view
+at the bottom of the scroll box, and a key never moves the focus under it). Each footer
+cell says what it is ("Sum", "Avg", "Count"; "Sum", "Snitt", "Antall") before its
+value, in the language of `settings`, and follows the edits as they are typed.
+`aria-rowcount` counts the footer row.
+
+The footer cells are read, not edited, and they are in the arrow path, as in a
+spreadsheet's pinned total row: ArrowDown from the last row and Mod+End go to the
+footer; there ArrowLeft, ArrowRight, Home and End move along it, and ArrowUp,
+Mod+ArrowUp or PageUp go back to the last row (Mod+Home to the first cell). A footer
+cell holds no Tab stop: Tab from it leaves the grid, and the grid's Tab stop stays on
+the cell it was on. A key that would edit does nothing there.
+
+Every total runs over all the rows on every view (each key, each scroll of a `virtual`
+grid): one pass per total column that reads the column's value, with no formatting
+except for the total itself. Measured roughly (an optimized build in Node, 10 000 rows,
+three total columns): a few milliseconds per total column per view, beside some 25 to
+40 ms for the view of the grid itself.
+
+    Grid.money Money.nok price { header = "Price", get = .price, set = \v p -> { p | price = v } }
+        |> Grid.footerSum
+
+### `footerSum`
+
+```elm
+footerSum : Column row -> Column row
+```
+
+The sum of the column in the footer row, as in "Sum 12,345" (the name and the text
+of `Klar.Table.footerSum`): the numbers of a `number` column, the amounts of a `money`
+column (exact, in the column's currency), written with the most decimals of the values
+added (0.1 + 0.2 is 0.3). It adds the values as they stand now, edits included: a valid
+typed text counts with its value, a text the rules refuse with the row's own value
+(what `changes` would save). Empty cells add nothing. A `text`, `date` or `choice`
+column ignores it. A column has one footer value: the last of `footerSum`,
+`footerAverage` and `footerCount` wins.
+
+    Grid.money Money.nok amount { header = "Amount", get = .amount, set = \v l -> { l | amount = v } }
+        |> Grid.footerSum
+
+### `footerAverage`
+
+```elm
+footerAverage : Column row -> Column row
+```
+
+The average of the column in the footer row, as in "Avg 51.2" (as
+`Klar.Table.footerAverage`), over the cells that are not empty. It is written with the
+decimals of the column (the most the values have, one at least, so an average of whole
+numbers is not rounded to a whole number); an amount is rounded to the currency's
+smallest unit. With no values it shows a dash.
+
+### `footerCount`
+
+```elm
+footerCount : Column row -> Column row
+```
+
+The number of cells in the column that have a value, in the footer row, as in
+"Count 42" (as `Klar.Table.footerCount`): a number, an amount, a date or a choice, or a
+text that is not empty, as they stand now, edits included. Any kind of column.
 
 ## Saving
 
@@ -683,6 +783,54 @@ server has answered and your rows carry the saved values, with the same attribut
 invalid cell and the cell being edited keep their text, so nothing the user typed
 while the request was on its way is lost. The text of rows that are no longer in
 the rows is forgotten. Use `revertAll` to throw edits away.
+
+### Values the application writes
+
+`setCells` writes values into cells for the user (a button that sets a whole column, a
+looked-up value): typed text, checked, marked, in `changes` and one undo step, as a paste.
+
+### `setCells`
+
+```elm
+setCells :
+    List (Attribute id row msg)
+    -> List { id : id, column : ColumnId, text : String }
+    -> State id
+    -> State id
+```
+
+Write values into cells for the user, as if typed: a button "All present" that
+sets a column, a value the application looked up, a suggestion taken. Each cell is a
+row id, a column and the text, written as the cell shows its value (`"Present"`, a
+choice's label; `"1 234,50"` or `"1234.5"`, read in the language of `settings` as a
+typed text is). Give it the same attributes as `view`.
+
+The text is typed text like any other: kept as given, checked by the column's rules
+(a value they refuse shows its problem on the cell and in `problems`, never moved
+into range), a changed cell is marked and reported by `changes`, and a text that is
+what the row shows already leaves nothing typed. It hides a problem the server found
+in the cell (`rejected`) as typing does, since the cell no longer holds the value that
+was sent. All the cells are one undo step (Mod+Z on the grid, or `undo`), and the
+status line says how many cells changed: "Changed 30 cells", or "Changed 28 of 30
+cells" when two could not be changed. Read-only cells (`readOnly`, `readOnlyWhen`) and
+the cell being edited are left as they are and counted in the second number. A cell
+that already shows the text is not counted (setting a column where every cell already
+holds the value says nothing and keeps no undo step), and a cell named twice takes
+the last text. A row that is not in the rows (or no rows yet, as while `Loading`), a
+column that is not in the grid and a grid without `rowId` change nothing. A line break
+in the text becomes a space, as in a paste.
+
+The field is `text`, not `typed` as in `Problem`: it is the application's text, which
+the grid then keeps as if typed.
+
+    MarkAllPresent ->
+        let
+            everyone =
+                Remote.toMaybe model.students |> Maybe.withDefault []
+        in
+        ( { model | grid = Grid.setCells (gridAttributes model) (List.map (\s -> { id = s.id, column = attendance, text = "Present" }) everyone) model.grid }
+        , Cmd.none
+        )
 
 ### Problems the server found
 

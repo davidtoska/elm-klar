@@ -105,6 +105,7 @@ rowFilter : (row -> Bool) -> Attribute id row msg
 activeExternalFilters : Int -> Attribute id row msg
 onResetFilters : msg -> Attribute id row msg
 multiSort : Attribute id row msg
+sortableColumns : List ColumnId -> Attribute id row msg
 
 -- Selection and rows
 selectable : Attribute id row msg
@@ -339,7 +340,8 @@ below for you (see `apps/kitchen-sink/`). A server table on its own needs, in or
     answer that is not for the latest one;
   - `searchable` for the search box, `onRowClick` for the row that opens a drawer or a page
     (`Drawer.open ""`, and `currentRow` to mark it), `selectable` and `bulkActions` for
-    "assign these 12", `exportCsv` for the download;
+    "assign these 12", `exportCsv` for the download, `sortableColumns` naming the columns
+    your backend can sort by;
   - in the bulk action's branch of your `update`, read `Table.selection`, not `selectedIds`:
     after "Select all N matching" it is `AllMatching { except }`, every row of the query but
     the exceptions, and `selectedIds` is `[]`. Send the query and the exceptions to the server;
@@ -1574,6 +1576,27 @@ column as the next sort level (or cycles its direction in place), and the
 headers show the order as small numbers. A plain click sorts by that column
 only; without `multiSort`, Shift changes nothing.
 
+### `sortableColumns`
+
+```elm
+sortableColumns : List ColumnId -> Attribute id row msg
+```
+
+Names the only columns the user can sort by; every other column has a plain title
+for a header, as with `unsortable`. Without it (the default) every column sorts except
+`custom`, `actions` and those marked `unsortable`. For a server table whose backend
+sorts by a few keys: name those, and add nothing to the other columns.
+
+    Table.sortableColumns [ Table.columnId "number", Table.columnId "createdAt" ]
+
+A named column sorts by its own sort attribute (`sortNumber`, `sortDate` ...) or its
+value; a named `custom`, `actions` or `unsortable` column still does not sort (the two
+combine: a column sorts when it is named and not `unsortable`). An unknown id in the list
+is ignored. In client mode a sort in the state on a column that is not named is ignored,
+as on an `unsortable` one. In server mode the table cannot drop it: a sort that came from
+`setSort` or an address stays in `query`, so send the backend only the sort keys it
+knows (as for an `unsortable` column).
+
 ## Selection and rows
 
 ### `selectable`
@@ -2791,7 +2814,8 @@ unsortable : ColumnAttribute row msg
 ```
 
 Turns sorting off for the column: its header is a plain title instead of a
-button.
+button. When only a few columns sort (a backend with a short list of sort keys), name
+those with the table's `sortableColumns` instead of marking every other one.
 
 ## Column search and export
 

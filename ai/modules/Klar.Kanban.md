@@ -49,6 +49,12 @@ applyMove :
     -> Move cardId columnId
     -> List (Column columnId card)
     -> Result Problem (List (Column columnId card))
+replaceCard :
+    Ids.Ids cardId
+    -> (card -> cardId)
+    -> card
+    -> List (Column columnId card)
+    -> List (Column columnId card)
 problemText : Locale.Locale -> Problem -> String
 
 -- Attributes
@@ -60,6 +66,7 @@ onRetry : msg -> Attribute cardId msg
 onRetryColumn : Ids.Ids columnId -> (columnId -> msg) -> Attribute cardId msg
 saves : (cardId -> Remote.Remote ()) -> Attribute cardId msg
 onRetrySave : (cardId -> msg) -> Attribute cardId msg
+validateMove : Ids.Ids columnId -> (Move cardId columnId -> Maybe String) -> Attribute cardId msg
 settings : Settings.Settings -> Attribute cardId msg
 ```
 
@@ -108,7 +115,9 @@ Quick path: `column`, `init`, `update`, `move`, `applyMove`, `view`
 Make columns with `column`; `limit` validates a non-negative capacity and `withLimit`
 attaches it. A full column refuses incoming cards, while cards already there may
 be reordered or moved out, even if a server update put the count over the limit.
-The board never truncates or silently removes cards.
+The board never truncates or silently removes cards. Moves your own rules forbid (a
+status flow, an order the server keeps) are refused with a reason by `validateMove`,
+before they become a request.
 
 Press a card's move button, then use Up/Down or Home/End to choose its position and
 Left/Right to choose the next available column. Enter or Space confirms; Escape or Tab
@@ -145,37 +154,59 @@ dropped from the data, only from the drawing: the count stays the whole column.
     Kanban.init "orders-board" |> Kanban.setCollapsedIds stageIds [ Shipped ]
 
 Keep the command from `update`: it restores focus to the moved card after a local
-move. For a server-confirmed move, call `focusCard` after applying the answer.
-For an optimistic move, apply it at once, keep the columns and the `Move` from before,
-and put the columns back if the server refuses. Give the board the save of each card
-with `saves` (the same [Klar.Remote](Klar.Remote.md) `()` as `DataGrid.saves`): the card
-shows "saving", then "not saved" with the server's problem and "Try again"
-(`onRetrySave`), and a polite line counts the cards. Applying the kept `Move` again
-works, as the columns are back to what it was made against. If the board changed in
-the meantime (a refresh, another move), `applyMove` returns a `Problem`: do not retry;
-drop the kept move and its save (`NotAsked`), keep the columns the refresh gave, and
-show `problemText` instead of trying again:
+move.
+
+Saving a move on a server (the server confirms or refuses it): apply the `Move` at once,
+keep the columns and the `Move` from before, send the request, and put the columns back
+if the server refuses. Give the board the save of each card with `saves` (the same
+[Klar.Remote](Klar.Remote.md) `()` as `DataGrid.saves`). While the request is on its way the
+card stands in its new place marked "saving" (`aria-busy`, a clock, dashed), so the
+person sees the result and knows it is not settled; a polite line counts the cards. When
+the server confirms, put its copy of the card in place with `replaceCard` (a new version
+or status; `applyMove` moves your record as it was). When it refuses, the card goes
+back, marked "not saved" with the server's problem (`Remote.withDetail`) and
+"Try again" (`onRetrySave`). Applying the kept `Move` again works, as the columns are
+back to what it was made against. If the board changed in the meantime (a refresh,
+another move), `applyMove` returns a `Problem`: do not retry; drop the kept move and its
+save (`NotAsked`), keep the columns the refresh gave, and show `problemText` instead.
+Moves the server would always refuse belong in `validateMove`, so they are refused with
+a reason before they are sent. When the card goes back, call `focusCard` with the board
+as it is now: its move button is drawn anew in the old stage, and focus that was on it
+would fall to the page. If the person has put the focus elsewhere since the request,
+`focusCard` leaves it there. Number the requests and ignore an answer to one that is
+no longer the last (a later move, a retry, or a refresh that dropped the kept move):
+putting `before` back then would undo newer work.
 
     -- model: before : List (Kanban.Column StageId Order), pending : Maybe (Kanban.Move OrderId StageId)
-    --        moveSave : Remote ()
-    -- Ok columns from applyMove:
-    ( { next | columns = columns, before = model.columns, pending = Just change, moveSave = Remote.Loading }, saveMove change )
-
-    -- SavedMove result: on Err, the card goes back to where it was, marked "not saved"
-    ( { model
-        | columns =
-            if result == Ok () then
-                model.columns
-
-            else
-                model.before
-        , moveSave = Remote.settle model.moveSave result
-      }
-    , Cmd.none
+    --        moveSave : Remote (), saveRound : Int
+    -- Ok columns from applyMove (saveMove answers with SavedMove (model.saveRound + 1)):
+    ( { next | columns = columns, before = model.columns, pending = Just change, moveSave = Remote.Loading, saveRound = model.saveRound + 1 }
+    , saveMove (model.saveRound + 1) change
     )
 
-    -- RetryMove _: apply model.pending to model.columns again and send it, with
-    -- moveSave = Remote.refresh model.moveSave (the line stays, its button busy)
+    -- SavedMove round result, result : Result Remote.Problem Order. An older round: ( model, Cmd.none ).
+    -- On Ok the server's copy of the card replaces yours (in the same place); on Err the
+    -- card goes back to where it was, marked "not saved"
+    ( { model
+        | columns =
+            case result of
+                Ok order ->
+                    Kanban.replaceCard orderIds .id order model.columns
+
+                Err _ ->
+                    model.before
+        , moveSave = Remote.settle model.moveSave (Result.map (always ()) result)
+      }
+    , case ( result, model.pending ) of
+        ( Err _, Just change ) ->
+            Cmd.map BoardMsg (Kanban.focusCard orderIds (Kanban.cardId change) model.board)
+
+        _ ->
+            Cmd.none
+    )
+
+    -- RetryMove _: apply model.pending to model.columns again and send it as a new round,
+    -- with moveSave = Remote.refresh model.moveSave (the line stays, its button busy)
     -- view:
     Kanban.saves
         (\id ->
@@ -349,6 +380,12 @@ with the same message constructor used for `update`. When the card is in a colla
 column, focus goes to that column's expand button when the card is the one last moved on
 this board, else to the board itself.
 
+It does nothing when the person has put the focus somewhere else on the page since
+(the board hears the focus leave it for another element), so a late answer never takes
+the focus away from what they are doing. Focus that fell to the page, because the
+focused move button was drawn anew elsewhere, is brought back. Pass the board's state as
+it is now (`model.board`), not one kept from when the request was sent.
+
 ### `collapsedIds`
 
 ```elm
@@ -451,6 +488,28 @@ there (loading or failed) is a problem ("The card or destination is no longer
 available."). A column's `Remote` state is kept:
 a refreshing column stays refreshing with the card in it.
 
+### `replaceCard`
+
+```elm
+replaceCard :
+    Ids.Ids cardId
+    -> (card -> cardId)
+    -> card
+    -> List (Column columnId card)
+    -> List (Column columnId card)
+```
+
+Puts a newer copy of one card in the place of the card with the same id, wherever it
+is on the board, and keeps every column's order and `Remote` state. Use it when your
+record of the card changed while it stays where it is: the server's answer to a move
+(a new version or status), or the stage field of a card that `applyMove` just moved
+(`applyMove` moves your record as it was). A card that is not on the board adds
+nothing. A kept `Move` still applies afterwards, as only ids and order guard it.
+
+    -- order : Order, your record of the moved card (Kanban.cardId change)
+    Kanban.applyMove orderIds stageIds .id change model.columns
+        |> Result.map (\columns -> Kanban.replaceCard orderIds .id { order | stage = Kanban.target change } columns)
+
 ### `problemText`
 
 ```elm
@@ -535,7 +594,8 @@ card) on a server: the same [Klar.Remote](Klar.Remote.md) vocabulary and the sam
 every card) shows nothing.
 
   - `Loading`, or `Remote.refresh` of an earlier save: **saving**. A clock beside the
-    card's title, and "(saving)" for a screen reader.
+    card's title, "(saving)" for a screen reader, a dashed border and `aria-busy` on
+    the card, as its place is not settled yet.
   - `Loaded ()` (and a fresh `Kept`): **saved**, a check mark and "(saved)".
   - `Failed problem` (and a `Kept` whose last save failed): **not saved**. A warning
     mark, and a line in the card with "Not saved." and the problem's `Remote.title` and
@@ -571,6 +631,44 @@ onRetrySave : (cardId -> msg) -> Attribute cardId msg
 
 The message of "Try again" on a card that was not saved (see `saves`), with the
 card's id. Without it a card that was not saved shows its problem and no button.
+
+### `validateMove`
+
+```elm
+validateMove : Ids.Ids columnId -> (Move cardId columnId -> Maybe String) -> Attribute cardId msg
+```
+
+The application's rule for which moves are allowed: given the proposed `Move`, return
+`Nothing` to allow it or `Just` the reason (your text, in the person's language) to refuse
+it. Absent by default (every move that fits the limits is allowed).
+
+The rule is asked for the place on screen only, so it may depend on the card, both stages
+and the position, also within one stage (`source == target`: refuse reordering where the
+server keeps its own order). A refused place can still be proposed, but not confirmed:
+the "Move to…" panel says "Not allowed: " and the reason (the moving card's move button is
+described by it), "Move here" is disabled, the destination selector marks a stage "not
+allowed here" when the place it would propose is refused, and the polite status says the
+reason with the proposed place. Enter or Space on a refused place keeps the move open and
+says the reason again, so the person can choose another place; `move` returns `Nothing`.
+The place the card started from is never asked about. WIP limits and stages that are not
+ready are checked first, as without a rule. Look the card up by `cardId` in your model;
+keep the rule cheap, it runs on each view while a card is being moved.
+
+The `Ids` must be the board's `columnIds`, as for `onRetryColumn`: the board reads the
+stages of the `Move` back from them, and a stage they cannot read back is not asked about
+(the rule is skipped for that place).
+
+    Kanban.validateMove stageIds
+        (\change ->
+            if Kanban.source change == Kanban.target change then
+                Just "Orders keep their priority order."
+
+            else if Kanban.target change == Shipped && isOnHold model (Kanban.cardId change) then
+                Just "An order on hold cannot be shipped."
+
+            else
+                Nothing
+        )
 
 ### `settings`
 

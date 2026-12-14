@@ -33,6 +33,7 @@ viewSavedViews : (Msg row -> msg) -> List (SavedViews.Attribute msg) -> State id
 type alias Request =
     { query : Table.Query
     , rule : Rule.Rule
+    , params : List ( String, String )
     , offset : Int
     , limit : Int
     , ticket : Ticket
@@ -51,6 +52,11 @@ startSaveView : State id row -> Step id row
 -- The list in the address
 toQueryString : State id row -> String
 fromQueryString : String -> State id row -> Step id row
+
+-- The page's own filters
+setParamNames : List String -> State id row -> State id row
+setParams : List ( String, String ) -> State id row -> Step id row
+params : State id row -> List ( String, String )
 
 -- Reading the state
 rows : State id row -> Remote.Remote (List row)
@@ -449,6 +455,7 @@ what "Save current view ..." saves; a view is compared with the rule and the que
 type alias Request =
     { query : Table.Query
     , rule : Rule.Rule
+    , params : List ( String, String )
     , offset : Int
     , limit : Int
     , ticket : Ticket
@@ -461,7 +468,8 @@ the rows wanted: `offset` (the first, counting from 0) and `limit` (how many). W
 pages, `offset` and `limit` say the page of the query (`(page - 1) * pageSize` and
 `pageSize`); in a list that scrolls they say a block, and the query's `page` and
 `pageSize` say the same block as a page (`offset // limit + 1` and `limit`), so a
-backend that pages serves it too. Answer with `got request`; the ticket inside it lets the list drop an answer that
+backend that pages serves it too. `params` are the page's own filters, as `setParams`
+gave them (sorted by name, no empty value). Answer with `got request`; the ticket inside it lets the list drop an answer that
 is no longer wanted.
 
 ### `Answer`
@@ -509,9 +517,9 @@ answers come; a refresh that fails keeps them as old data with Try again.
 clearFilters : State id row -> Step id row
 ```
 
-Takes away every filter: the chips of the filter bar, the column filters and the
-search of the table. The table's own "Reset filters" button does it too; use this for a
-command or a shortcut ("Clear filters").
+Takes away every filter: the chips of the filter bar, the column filters, the
+search of the table and the page's own parameters (`setParams`). The table's own "Reset
+filters" button does it too; use this for a command or a shortcut ("Clear filters").
 
 ### `setRule`
 
@@ -590,10 +598,11 @@ toQueryString : State id row -> String
 
 The list as the query of an address, without the `?`: the active view (`view`),
 the search, the sort (`sort=-total,customer`, a `-` for descending), the filter bar's
-rule and the column filters (as JSON), the page (when it is not 1) and the page size.
-Every text is percent-encoded, so any name or search is safe in a link.
+rule and the column filters (as JSON), the page (when it is not 1), the page size, and
+last the page's own parameters (`setParams`). Every text is percent-encoded, so any name
+or search is safe in a link.
 
-    ServerList.toQueryString model.orders -- "view=Open&search=fjord&page=3&size=25"
+    ServerList.toQueryString model.orders -- "view=Open&search=fjord&page=3&size=25&status=open"
 
 ### `fromQueryString`
 
@@ -606,9 +615,112 @@ writes it) and asks when that is not what the list shows. A parameter that is mi
 takes the value of an empty list (no search, no sort, no filters, page 1), except the page
 size, which stays (a size above 500 counts as missing). An address with only `view=Name` applies that view; an address with
 none of these parameters is "Reset": the default view, or no filters. A parameter that
-cannot be read counts as missing.
+cannot be read counts as missing. The names declared with `setParamNames` are the page's
+own parameters (`setParams`): a change of them goes back to page 1 and asks, like a new
+rule. Every other parameter is ignored.
 
     ServerList.fromQueryString "view=Open&page=2" model.orders
+
+## The page's own filters
+
+Two kinds of filter outside the table, told apart by the saved views. A filter that a
+saved view keeps, or that the user sees and removes as a chip (a status `Select` beside
+the chips), is a condition of the rule: `setRule` with `Rule.setConditionOn`. The scope
+of the page, which stays the same whatever view is applied (a tab, a period, an
+"Overdue only" switch), is a record of your own kept as plain parameters
+(`?tab=open&overdue=true`): declare their names once with `setParamNames` and set them
+with `setParams`. The list carries them through the request, the address and Back, goes
+back to page 1 when they change and drops answers to the old ones, so the page writes no
+address parser, ticket or refresh of its own. Every other parameter of the address is
+ignored.
+
+    -- the one place that turns your record into the list's parameters
+    FiltersChanged filters ->
+        follow model (ServerList.setParams (toParams filters) model.invoices)
+
+    -- in view: the controls show what the list has
+    filtersOf (ServerList.params model.invoices)
+
+### `setParamNames`
+
+```elm
+setParamNames : List String -> State id row -> State id row
+```
+
+Declares the names of the page's own parameters (`setParams`), once, on the state of
+`init` before anything reads an address. `fromQueryString` reads only these names and
+ignores every other parameter of the address (a drawer's `order=42`, `utm_source`), so
+other state in the address never filters or resets the list. Without it (the default)
+the list has no parameters of the page, and `setParams` keeps nothing. The list's own
+names (`view`, `search`, `sort`, `rule`, `filters`, `page`, `size`) cannot be declared.
+
+    -- in init
+    (ServerList.init "invoices" []).state
+        |> ServerList.setParamNames [ "status", "overdue" ]
+        |> ServerList.fromQueryString (Maybe.withDefault "" url.query)
+
+Parameters already set with a name that is no longer declared are taken away (without
+asking).
+
+### `setParams`
+
+```elm
+setParams : List ( String, String ) -> State id row -> Step id row
+```
+
+Sets the page's own filters, kept as plain parameters of the address and the request
+(`status=open&from=2026-01-01`), for controls outside the table whose values are a record
+of yours rather than conditions of the filter bar's rule: a tab, a status `Select`, a date
+range, an "Overdue only" switch. When they differ from the ones the list has, the list goes
+back to page 1, asks again and drops the answer to any earlier request; the same
+parameters ask for nothing.
+
+    ServerList.setParams (toParams { status = "open", overdue = True }) model.orders
+
+    toParams : { status : String, overdue : Bool } -> List ( String, String )
+    toParams filters =
+        [ ( "status", filters.status )
+        , ( "overdue"
+          , if filters.overdue then
+                "true"
+
+            else
+                ""
+          )
+        ]
+
+Only the names declared with `setParamNames` are kept; a pair with any other name, or
+with an empty value (no filter, so a record can say every field), is left out. A name
+may come several times with different values (`status=open&status=paid`, for a set of
+values); the list keeps the pairs sorted by name and then by value, each pair once, so
+the order of several values is not kept. Send them as `request.params`.
+`toQueryString` writes them and `fromQueryString` reads the declared names back, so a link
+and Back restore them; read your record from `params` after any step rather than keeping
+a copy that can drift. `setParams []` and `clearFilters` take them away; the table counts
+them as active filters (its empty state says "no matches" and offers its reset).
+
+A saved view keeps the rule and the query, not these parameters, and applying a view
+leaves them as they are. So a filter that the user should save in a view, or see as a
+chip, is a condition of the rule (`setRule` with `Rule.setConditionOn`); parameters are
+for the scope of the page that stays the same across its views (a tab, a period, an
+"Overdue only" switch).
+
+### `params`
+
+```elm
+params : State id row -> List ( String, String )
+```
+
+The page's own filters as `setParams` (or an address) gave them, sorted by name, with
+no empty value. Read the controls from it:
+
+    statusOf : ServerList.State id row -> String
+    statusOf list =
+        ServerList.params list
+            |> List.filter (\( name, _ ) -> name == "status")
+            |> List.map Tuple.second
+            |> List.head
+            |> Maybe.withDefault ""
 
 ## Reading the state
 

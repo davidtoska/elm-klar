@@ -18,7 +18,10 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
 - Actions, feedback, inputs, choosing (Select, MultiSelect, Autocomplete, TreeSelect,
   Cascader, Transfer, VirtualList), overlays (Modal, Drawer, Popover, Tooltip,
   CommandPalette), navigation (AppShell, SideNav, Menubar, Tabs, Stepper), structure,
-  Sortable, Splitter and Kanban (with columns that load and fail on their own).
+  Sortable, Splitter and Kanban (with columns that load and fail on their own;
+  `Kanban.validateMove` refuses a place by the application's rule with a reason, also inside
+  a stage, `Kanban.replaceCard` puts the server's copy of a card in place, and a card whose
+  save is on its way is `aria-busy`). A ConfirmDialog ignores its own cancel while busy.
 - Dates and time: Date, DatePicker, DateRangePicker, TimePicker, DateTimePicker,
   Calendar, Recurrence and RecurrencePicker. `Date.posixFromIso`/`posixToIso` read and
   write server timestamps (`Format.iso8601` is gone).
@@ -45,14 +48,17 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   thousand points drawn from buckets that keep every peak; the hidden data table reaches
   1 000 rows; a scatter chart says whether y rises or falls with x. `Chart.referenceLine`
   draws one dashed, labelled target or threshold line that the axis reaches, the legend
-  lists and the trend note says (a sloped ideal line is a `dashed` series).
+  lists and the trend note says (a sloped ideal line is a `dashed` series). `Chart.times`
+  and `Chart.byTime` give a time axis for moments from minutes to days (ticks on the clock
+  in the settings' zone, gaps to scale); month and ISO-week buckets are categories.
 - Review, rules, AI and workflow: PermissionMatrix, ApprovalFlow, Rule, RuleBuilder,
   FilterBar, SavedViews, AiReview, AiChat, Workflow (with Engine and Codec),
   WorkflowNode, WorkflowBuilder, WorkflowRun, StateMachine and UploadQueue.
   `StateMachine.notAllowed` draws a transition as a focusable, aria-disabled button with
   a visible reason. `WorkQueue.meta` ends each row with short facts (text with an optional
   tone) and `WorkQueue.onKey` binds the application's keys on the selected row; rows are
-  named by their title alone.
+  named by their title alone. `WorkQueue.totalCount` adds the server's count, and Load more
+  becomes an "All loaded" button that keeps the focus.
 
 ### Tables and data grid
 
@@ -65,12 +71,18 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   language, sorts by time and exports ISO 8601. `Table.link` is a column of real links to a
   `Link.Target` that sorts, searches and exports by its text and never fires `onRowClick`. `Rule.setConditionOn` lets a control outside
   the filter bar (a status Select) set its own field's condition and keep the rest.
+  `ServerList.setParamNames`/`setParams` keep a page's own scope (a tab, a period) in the
+  address and the request. `Table.sortableColumns` names the only sortable columns.
+  `Tree.fromFlat` (as `Picking.fromFlat`) builds nodes from rows with parent ids.
 - `Klar.DataGrid`: editable cells, range selection by keyboard or mouse drag, Tab and
   Enter inside a range, copy, cut, paste and clear, fill down and right (also by dragging
   the fill handle, which continues series such as 1, 2, 3 and fills down on double click),
   Mod+A, Shift+Space and Mod+Space with the focus kept, edge scrolling while dragging, a visible cue on read-only cells, per-row save
   states, undo and redo, tap to edit on touch, and virtual scrolling. `DataGrid.rejected`
   shows the problems the server found in cells (`lines.2.debit`) like a rule's problem.
+  `DataGrid.setCells` writes the application's values as one undo step, `readOnlyWhen`
+  locks cells per row, `footerSum`/`footerAverage`/`footerCount` add a footer of totals in
+  the arrow path, and a choice cell takes a unique label prefix.
 
 ### Forms
 

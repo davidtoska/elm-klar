@@ -2347,6 +2347,7 @@
       "related": [
         "Klar.Ids",
         "Klar.Cascader",
+        "Klar.Tree",
         "Klar.TreeSelect"
       ],
       "keywords": [
@@ -3055,8 +3056,8 @@
         "revertAll"
       ],
       "related": [
-        "Klar.Remote",
         "Klar.Table",
+        "Klar.Remote",
         "Klar.Form",
         "Klar.Select"
       ],
@@ -3214,14 +3215,15 @@
         "branch",
         "lazy",
         "unloaded",
-        "withIcon",
-        "withCount"
+        "fromFlat",
+        "withIcon"
       ],
       "related": [
         "Klar.Accordion",
         "Klar.EmptyState",
         "Klar.Ids",
         "Klar.Locale",
+        "Klar.Picking",
         "Klar.Table",
         "Klar.Theme"
       ],
@@ -3309,7 +3311,8 @@
         "Klar.Shortcut",
         "Klar.Badge",
         "Klar.ListItem",
-        "Klar.ShortcutHelp"
+        "Klar.ShortcutHelp",
+        "Klar.Table"
       ],
       "keywords": [
         "work queue",
@@ -4997,7 +5000,7 @@
       "import": "import Klar.Chart as Chart",
       "group": "Data display",
       "purpose": "Line, bar, combo, scatter, heat map, donut, gauge, meter and sparkline charts, drawn without any chart or SVG package.",
-      "whenToUse": "numbers are shown as a trend, a comparison of categories, parts of a whole or one value against a scale.",
+      "whenToUse": "numbers are shown as a trend (over categories, days with `dates`, or moments such as 5-minute samples with `times`), a comparison of categories, parts of a whole or one value against a scale.",
       "whenNot": "the progress of a task is shown, use `Klar.Progress`; or the reader must look up exact values row by row, use `Klar.Table`.",
       "state": [],
       "msg": [],
@@ -5008,10 +5011,13 @@
         "bar",
         "categories",
         "series",
+        "dates",
+        "times",
         "lineRemote",
         "onRetry",
         "byCategory",
-        "byDate"
+        "byDate",
+        "byTime"
       ],
       "mainFunctions": [
         "line",

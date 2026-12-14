@@ -33,6 +33,7 @@ onKey :
     -> Attribute record id msg
 searchable : Attribute record id msg
 onLoadMore : msg -> Attribute record id msg
+totalCount : Int -> Attribute record id msg
 onRetry : msg -> Attribute record id msg
 settings : Settings.Settings -> Attribute record id msg
 ```
@@ -100,8 +101,37 @@ the list for the detail pane. Search matches loaded titles, summaries and `meta`
 preserves their order and does not erase the selection. A selected record missing
 after a refresh is reported, never silently replaced with another record. The detail
 pane is keyed by id, so native form state cannot leak between records. All remote
-states, including retained empty data, are drawn. This queue renders the loaded page;
-use paging for very large queues, or `Klar.Table` with virtual rows.
+states, including retained empty data, are drawn.
+
+**Opening a record.** Selecting a row already shows its `detail` beside the list,
+so most queues need nothing more. When a record also has a page or a drawer of its
+own, bind Enter with `onKey` (as above: it sends the selected record's id) and put
+an "Open" button in `detail` for the mouse. That is the one way to open: the queue
+has no `onOpen` of its own and no double click.
+
+**Paging.** The queue draws the records it is given. To fetch the next page from
+the server, add `onLoadMore` (a "Load more" button under the list) and append the
+answer to `items`; give the server's count with `totalCount`, so the queue says how
+many of them are loaded and turns "Load more" into an unavailable "All loaded"
+once all of them are:
+
+    WorkQueue.view QueueMsg
+        [ WorkQueue.onLoadMore LoadMoreOrders
+        , WorkQueue.totalCount model.orderCount
+        ]
+        { label = "Orders to review"
+        , items = model.orders
+        , ids = orderIds
+        , id = .id
+        , title = .number
+        , summary = .customer
+        , detail = viewOrder
+        }
+        model.queue
+
+The status above the list then reads "20 of 20 loaded · 340 in queue". For a queue
+of tens of thousands of rows that people scan rather than work through, use
+[`Klar.Table`](Klar.Table.md) with virtual rows.
 
 ### `view`
 
@@ -185,8 +215,8 @@ type Attribute record id msg  -- opaque: no constructors are exposed
 ```
 
 Queue settings; later attributes of a kind win. No meta, no keys of the
-application's own, no search and no load-more action by default. `record` and `id` are
-the application's types, as in `view`.
+application's own, no search, no load-more action and no server count by default.
+`record` and `id` are the application's types, as in `view`.
 
 ### `meta`
 
@@ -267,7 +297,30 @@ Adds a search field for loaded titles, summaries and `meta` texts. Off by defaul
 onLoadMore : msg -> Attribute record id msg
 ```
 
-Adds a load-more button. The application appends or replaces the loaded page.
+Adds a "Load more" button under the list, for a queue that the server sends a
+page at a time. The message asks for the next page; append the answer to `items`.
+The selection stays, and so does the focus on the button. Absent by default.
+
+Give `totalCount` when the server counts: once every record is loaded the button
+stays where it is as an unavailable "All loaded" (`aria-disabled`), so the
+keyboard focus on it is not lost. Without a count, drop `onLoadMore` when the
+server says there is nothing more; the button then goes away, so move the focus
+yourself (`Klar.focus` on the queue's id, say).
+
+### `totalCount`
+
+```elm
+totalCount : Int -> Attribute record id msg
+```
+
+How many records the whole queue holds on the server, when the server counts
+(the same idea as `FilterBar.totalCount`). The status above the list adds it
+("20 of 20 loaded · 340 in queue"), and "Load more" becomes an unavailable "All
+loaded" once every record is loaded. Unknown by default: the status counts the
+loaded records only. A count below the number of loaded records cannot be true and
+is ignored.
+
+    WorkQueue.totalCount model.orderCount
 
 ### `onRetry`
 
