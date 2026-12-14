@@ -48,12 +48,18 @@ viewSkeleton config =
         )
 
 
-viewStatus : Config id row msg -> Maybe Said -> Int -> Html msg
-viewStatus config said problemCount =
+viewStatus : Config id row msg -> Maybe Said -> String -> Int -> Html msg
+viewStatus config said searchNote problemCount =
     -- always drawn, so it speaks when the count changes (never per keystroke: the count
-    -- changes when a cell becomes valid or invalid)
+    -- changes when a cell becomes valid or invalid); the search of a `serverChoice` cell
+    -- being edited says how it stands ("Searching…", "No matches", a failure)
     Html.div [ Internal.cls [ "klar-data-grid__status" ], Attr.attribute "role" "status" ]
-        [ Html.text (saidText config said)
+        [ if searchNote == "" then
+            Html.text ""
+
+          else
+            Html.span [ Internal.cls [ "klar-data-grid__search-note" ] ] [ Html.text searchNote ]
+        , Html.text (saidText config said)
         , if problemCount == 0 then
             Html.text ""
 

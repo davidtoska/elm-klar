@@ -13,13 +13,14 @@ import Klar
 import Klar.Button as Button
 import Klar.DataGrid as Grid
 import Klar.Date as Date exposing (Date)
+import Klar.Format as Format
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.Money as Money exposing (Money)
 import Klar.Remote as Remote
 import Klar.Select as Select
-import Klar.Settings exposing (Settings)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Page.Gallery.DataDisplay.Pretend as Pretend
 import Process
@@ -120,6 +121,13 @@ type alias Model =
     , rowGrid : Grid.State String
     , saves : Dict String (Remote.Remote ())
     , attempts : Dict String Int
+
+    -- the journal: its lines, and the accounts the pretend server found for the text
+    -- being typed in an Account cell (and that text, to drop an old answer)
+    , lines : List Line
+    , journalGrid : Grid.State String
+    , accounts : Remote.Remote (List (Select.Option String))
+    , searchedFor : String
     }
 
 
@@ -134,6 +142,8 @@ type Msg
     | SaveRows Settings
     | RetrySave Settings String
     | RowSaved Settings String (Result Remote.Problem Product)
+    | JournalMsg Grid.Msg
+    | AccountsFound String (List (Select.Option String))
     | NoOp
 
 
@@ -147,6 +157,10 @@ init =
       , rowGrid = Grid.init "row-save-grid"
       , saves = Dict.empty
       , attempts = Dict.empty
+      , lines = journalLines
+      , journalGrid = Grid.init "journal-grid"
+      , accounts = Remote.NotAsked
+      , searchedFor = ""
       }
     , Cmd.none
     )
@@ -265,6 +279,37 @@ update msg model =
 
         RowSaved _ sku (Err problem) ->
             ( { model | saves = Dict.update sku (Maybe.map (\save -> Remote.settle save (Err problem))) model.saves }, Cmd.none )
+
+        JournalMsg inner ->
+            let
+                ( grid, cmd ) =
+                    Grid.update inner model.journalGrid
+
+                next =
+                    { model | journalGrid = grid }
+            in
+            -- the grid says what to search for, after a pause in the typing: ask the
+            -- (pretend) server when it changed in the Account column
+            if Grid.query accountColumn grid /= Grid.query accountColumn model.journalGrid then
+                case Grid.query accountColumn grid of
+                    Just text ->
+                        ( { next | accounts = Remote.refresh model.accounts, searchedFor = text }
+                        , Cmd.batch [ Cmd.map JournalMsg cmd, searchAccounts text ]
+                        )
+
+                    Nothing ->
+                        ( next, Cmd.map JournalMsg cmd )
+
+            else
+                ( next, Cmd.map JournalMsg cmd )
+
+        AccountsFound text answer ->
+            -- an answer to an older text is dropped
+            if text == model.searchedFor then
+                ( { model | accounts = Remote.settle model.accounts (Ok answer) }, Cmd.none )
+
+            else
+                ( model, Cmd.none )
 
         NoOp ->
             ( model, Cmd.none )
@@ -411,6 +456,120 @@ longAttributes settings =
 
 
 
+-- THE JOURNAL: a pinned first column, accounts searched on the server, a computed total
+
+
+type alias Line =
+    { id : String
+    , account : Maybe String
+    , accountName : Maybe String
+    , description : String
+    , quantity : Maybe Float
+    , price : Maybe Float
+    , department : String
+    , project : String
+    , due : Maybe Date
+    }
+
+
+journalLines : List Line
+journalLines =
+    List.map
+        (\n ->
+            { id = "Line " ++ String.fromInt n
+            , account = Just "4000"
+            , accountName = Just "4000 Goods for resale"
+            , description = "Order " ++ String.fromInt (5100 + n)
+            , quantity = Just (toFloat n)
+            , price = Just (120 + toFloat n * 15)
+            , department = "Warehouse"
+            , project = "Spring range"
+            , due = Date.fromParts 2027 3 n
+            }
+        )
+        (List.range 1 6)
+
+
+{-| The pretend server's chart of accounts: a few named ones and a long tail.
+-}
+allAccounts : List ( String, String )
+allAccounts =
+    [ ( "1500", "Customers" )
+    , ( "1920", "Operating bank account" )
+    , ( "1921", "Tax deduction account" )
+    , ( "2400", "Suppliers" )
+    , ( "3000", "Sales, taxable" )
+    , ( "4000", "Goods for resale" )
+    , ( "6300", "Rent" )
+    , ( "6800", "Office supplies" )
+    , ( "7140", "Travel" )
+    ]
+        ++ List.map (\n -> ( String.fromInt (8000 + n), "Other account " ++ String.fromInt n )) (List.range 1 300)
+
+
+{-| The search of the pretend server: the first 20 accounts whose number or name has
+the text, after a moment.
+-}
+searchAccounts : String -> Cmd Msg
+searchAccounts text =
+    let
+        needle =
+            String.toLower (String.trim text)
+
+        found =
+            allAccounts
+                |> List.map (\( number, name ) -> ( number, number ++ " " ++ name ))
+                |> List.filter (\( _, label ) -> String.contains needle (String.toLower label))
+                |> List.take 20
+                |> List.map (\( number, label ) -> Select.option number label)
+    in
+    Process.sleep 400 |> Task.perform (\_ -> AccountsFound text found)
+
+
+lineColumn : Grid.ColumnId
+lineColumn =
+    Grid.columnId "line"
+
+
+accountColumn : Grid.ColumnId
+accountColumn =
+    Grid.columnId "account"
+
+
+journalAttributes : Settings -> Model -> List (Grid.Attribute String Line Msg)
+journalAttributes settings model =
+    [ Grid.ariaLabel "Journal lines"
+    , Grid.settings settings
+    , Grid.rowId Ids.string .id
+    , Grid.remote (Remote.Loaded model.lines)
+    , Grid.columns
+        [ Grid.text lineColumn { header = "Line", get = .id, set = \_ row -> row }
+            |> Grid.readOnly
+            |> Grid.pinned
+        , Grid.serverChoice Ids.string
+            accountColumn
+            { header = "Account"
+            , options = model.accounts
+            , get = \row -> Maybe.map2 (\number name -> { value = number, label = name }) row.account row.accountName
+            , set = \picked row -> { row | account = Maybe.map .value picked, accountName = Maybe.map .label picked }
+            }
+            |> Grid.required
+        , Grid.text (Grid.columnId "description") { header = "Description", get = .description, set = \value row -> { row | description = value } }
+        , Grid.number (Grid.columnId "quantity") { header = "Quantity", get = .quantity, set = \value row -> { row | quantity = value } }
+            |> Grid.range 0 10000
+        , Grid.number (Grid.columnId "price") { header = "Unit price", get = .price, set = \value row -> { row | price = value } }
+        , Grid.computed (Grid.columnId "total")
+            { header = "Total"
+            , get = \row -> Maybe.map2 (*) row.quantity row.price |> Maybe.map (Format.decimal (Settings.locale settings) 2) |> Maybe.withDefault ""
+            }
+        , Grid.text (Grid.columnId "department") { header = "Department", get = .department, set = \value row -> { row | department = value } }
+        , Grid.text (Grid.columnId "project") { header = "Project", get = .project, set = \value row -> { row | project = value } }
+        , Grid.date (Grid.columnId "due") { header = "Due", get = .due, set = \value row -> { row | due = value } }
+        ]
+    ]
+
+
+
 -- VIEW
 
 
@@ -493,6 +652,18 @@ view playground settings _ model =
                 , code = Just longGridCode
                 }
                 (Grid.view LongGridMsg (longAttributes settings) model.longGrid)
+            ]
+        , Doc.configuredSection playground
+            [ "DataGrid" ]
+            "A wide grid with accounts from the server"
+            "Journal lines with more columns than fit: the Line column is pinned and stays in view while the grid scrolls sideways. The Account column is searched on the server as you type (a pretend server with 309 accounts answers after a moment): type \"19\" or \"rent\" and pick from the suggestions, or type the start of one name (\"1920\" picks \"1920 Operating bank account\"). The status line says \"Searching…\" and \"No matches\". Total is computed from the quantity and the unit price as they are edited, before anything is saved."
+            [ Doc.configuredExample playground
+                [ "DataGrid" ]
+                { title = "Journal lines"
+                , description = Just "Grid.pinned on the first column; Grid.serverChoice with the answer as options, searched when Grid.query accountColumn changes (Alt+Down asks again after a failed search); Grid.computed for the line total."
+                , code = Just journalCode
+                }
+                (Grid.view JournalMsg (journalAttributes settings model) model.journalGrid)
             ]
         , Doc.configuredSection playground
             [ "DataGrid" ]
@@ -793,3 +964,55 @@ Grid.view LongGridMsg
         ]
     ]
     model.longGrid"""
+
+
+journalCode : String
+journalCode =
+    """-- model: { lines : List Line, journalGrid : Grid.State String
+--        , accounts : Remote (List (Select.Option String)), searchedFor : String }
+JournalMsg inner ->
+    let
+        ( grid, cmd ) =
+            Grid.update inner model.journalGrid
+    in
+    if Grid.query accountColumn grid /= Grid.query accountColumn model.journalGrid then
+        case Grid.query accountColumn grid of
+            Just text ->
+                ( { model | journalGrid = grid, accounts = Remote.refresh model.accounts, searchedFor = text }
+                , Cmd.batch [ Cmd.map JournalMsg cmd, searchAccounts text ]
+                )
+
+            Nothing ->
+                ( { model | journalGrid = grid }, Cmd.map JournalMsg cmd )
+
+    else
+        ( { model | journalGrid = grid }, Cmd.map JournalMsg cmd )
+
+AccountsFound text answer ->
+    -- an answer to an older text is dropped
+    if text == model.searchedFor then
+        ( { model | accounts = Remote.settle model.accounts (Ok answer) }, Cmd.none )
+
+    else
+        ( model, Cmd.none )
+
+-- the columns
+[ Grid.text lineColumn { header = "Line", get = .id, set = \\_ row -> row }
+    |> Grid.readOnly
+    |> Grid.pinned
+, Grid.serverChoice Ids.string
+    accountColumn
+    { header = "Account"
+    , options = model.accounts
+    , get = \\row -> Maybe.map2 (\\number name -> { value = number, label = name }) row.account row.accountName
+    , set = \\picked row -> { row | account = Maybe.map .value picked, accountName = Maybe.map .label picked }
+    }
+    |> Grid.required
+, Grid.number quantityColumn { header = "Quantity", get = .quantity, set = \\value row -> { row | quantity = value } }
+, Grid.number priceColumn { header = "Unit price", get = .price, set = \\value row -> { row | price = value } }
+, Grid.computed totalColumn
+    { header = "Total"
+    , get = \\row -> Maybe.map2 (*) row.quantity row.price |> Maybe.map (Format.decimal locale 2) |> Maybe.withDefault ""
+    }
+-- description, department, project and due likewise
+]"""

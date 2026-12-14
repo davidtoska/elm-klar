@@ -155,6 +155,12 @@ target env r c =
                         }
                     )
                     env.geometry
+            , pin =
+                if env.pinsFirst && c > 0 then
+                    Array.get 0 env.columnIds
+
+                else
+                    Nothing
             }
         )
         (Array.get r env.keys)

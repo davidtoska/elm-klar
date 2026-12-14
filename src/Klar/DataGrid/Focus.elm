@@ -87,22 +87,38 @@ nothing to do).
 -}
 revealColumn : String -> Target -> Task.Task Dom.Error ()
 revealColumn gridId t =
-    Task.map3
-        (\viewport box cell ->
+    let
+        -- the width of a pinned first column the cell must stay clear of (`pinned`)
+        pinWidth =
+            case t.pin of
+                Just column ->
+                    Dom.getElement (cellDomId gridId t.row column)
+                        |> Task.map (\e -> e.element.width)
+                        |> Task.onError (\_ -> Task.succeed 0)
+
+                Nothing ->
+                    Task.succeed 0
+    in
+    Task.map4
+        (\viewport box cell pinned ->
             let
                 -- the cell's left edge from the box's left edge (its 1px border is
-                -- not worth reading: a cell is never hidden by it), and the width of
-                -- what the box shows (without a vertical scroll bar)
+                -- not worth reading: a cell is never hidden by it), less the pinned
+                -- column over the start of the box, and the width of what the box
+                -- shows (without a vertical scroll bar)
                 left =
-                    cell.element.x - box.element.x
+                    cell.element.x - box.element.x - pinned
+
+                shown =
+                    viewport.viewport.width - pinned
 
                 x =
                     if left < 0 then
                         viewport.viewport.x + left
 
-                    else if left + cell.element.width > viewport.viewport.width then
+                    else if left + cell.element.width > shown then
                         -- a cell wider than the box shows its start
-                        viewport.viewport.x + Basics.min left (left + cell.element.width - viewport.viewport.width)
+                        viewport.viewport.x + Basics.min left (left + cell.element.width - shown)
 
                     else
                         viewport.viewport.x
@@ -112,6 +128,7 @@ revealColumn gridId t =
         (Dom.getViewportOf (gridDomId gridId))
         (Dom.getElement (gridDomId gridId))
         (Dom.getElement (cellDomId gridId t.row t.column))
+        pinWidth
         |> Task.andThen
             (\m ->
                 if m.to == m.from then

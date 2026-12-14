@@ -1,4 +1,4 @@
-module Klar.DataGrid.Values exposing (cellEditable, dataRows, editedCells, firstFrom, formatNumber, isErr, isNumeric, keyed, outsideRange, rowProblems, rowSaveOf, seriesOf, serverProblem, setTyped, shownOf, shownSave, totalOf, typedFor, typedText, verdict)
+module Klar.DataGrid.Values exposing (answered, atRow, cellEditable, dataRows, draftOf, editedCells, firstFrom, formatNumber, isErr, isNumeric, isSearched, keyed, outsideRange, pinsFirst, rowProblems, rowSaveOf, seriesOf, serverProblem, setTyped, shownOf, shownSave, totalOf, typedFor, typedText, verdict, verdictAt)
 
 {-| The cells' values: how a column shows, reads and checks a typed text, and the rows' saves.
 -}
@@ -52,6 +52,98 @@ setTyped row column value typed =
 
     else
         Dict.insert row next typed
+
+
+{-| Whether the first column is `pinned` (a later column's `pinned` is not read).
+-}
+pinsFirst : Config id row msg -> Bool
+pinsFirst config =
+    case config.columns of
+        c :: _ ->
+            c.pinned
+
+        [] ->
+            False
+
+
+{-| The row as it is being edited: the valid typed values of its cells written in (what
+`changes` would save), for a `computed` column.
+-}
+draftOf : Config id row msg -> StateData -> String -> row -> row
+draftOf config s key row =
+    List.foldl
+        (\e r ->
+            case e.verdict of
+                Ok write ->
+                    write r
+
+                Err _ ->
+                    r
+        )
+        row
+        (editedCells config s key row)
+
+
+{-| The option of a server's answer a typed text names, as a `choice` reads it: the one
+whose whole label it is, else the one label it starts; `Nothing` when it names none or
+several.
+-}
+answered : List { key : String, label : String } -> String -> Maybe { key : String, label : String }
+answered options typed =
+    let
+        norm text =
+            String.toLower (String.trim text)
+    in
+    case List.filter (\o -> norm o.label == norm typed) options of
+        [ one ] ->
+            Just one
+
+        [] ->
+            case List.filter (\o -> String.startsWith (norm typed) (norm o.label)) options of
+                [ one ] ->
+                    if norm typed == "" then
+                        Nothing
+
+                    else
+                        Just one
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| The column as the cell of the row with this key reads it: a `serverChoice` column
+reads the cell's pin, or the answer when it is the searched cell (`Search.at`).
+-}
+atRow : String -> ColumnData row -> ColumnData row
+atRow key c =
+    case c.search of
+        Just search ->
+            { c | kind = search.at key }
+
+        Nothing ->
+            c
+
+
+{-| Whether the column is a `serverChoice` column.
+-}
+isSearched : ColumnData row -> Bool
+isSearched c =
+    case c.search of
+        Just _ ->
+            True
+
+        Nothing ->
+            False
+
+
+{-| `verdict` of the cell of the row with this key (`atRow`).
+-}
+verdictAt : { a | locale : Locale, today : Maybe Date } -> String -> ColumnData row -> String -> Result String (row -> row)
+verdictAt reading key c typed =
+    verdict reading (atRow key c) typed
 
 
 {-| The rows there are to read: those of `Loaded` and of `Kept`, none otherwise.
@@ -338,7 +430,7 @@ editedCells config s key row =
             case typedText key c.id s.typed of
                 Just value ->
                     if cellEditable c row && value /= shownOf config.locale c row then
-                        Just { column = c, typed = value, verdict = verdict config c value }
+                        Just { column = c, typed = value, verdict = verdictAt config key c value }
 
                     else
                         Nothing
@@ -376,7 +468,7 @@ totalOf config s rows c =
                 Just _ ->
                     case typedFor c key row s.typed of
                         Just value ->
-                            case verdict config c value of
+                            case verdictAt config key c value of
                                 Ok write ->
                                     write row
 
@@ -603,7 +695,7 @@ serverProblem reading s key row c =
                     now =
                         case ( cellEditable c row, typedText key c.id s.typed ) of
                             ( True, Just value ) ->
-                                case verdict reading c value of
+                                case verdictAt reading key c value of
                                     Ok write ->
                                         shownOf reading.locale c (write row)
 
@@ -655,7 +747,7 @@ rowProblems config s key row =
 
                         rule =
                             if cellEditable c row && typed /= Nothing && shown /= own then
-                                case verdict config c shown of
+                                case verdictAt config key c shown of
                                     Err problem ->
                                         Just problem
 

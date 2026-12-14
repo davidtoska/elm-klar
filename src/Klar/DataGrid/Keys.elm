@@ -364,7 +364,7 @@ cellKey env ri ci key editable texts event =
         -- a key that would edit a read-only cell says why nothing happens
         start name value =
             if editable then
-                Just ( name, Started WithText { row = key, column = columnAt ci env, text = value, own = texts.own } )
+                Just ( name, Started WithText { row = key, column = columnAt ci env, text = value, own = texts.own } env.outcome )
 
             else
                 Just ( name, Refused (columnAt ci env) )
@@ -437,13 +437,13 @@ cellKey env ri ci key editable texts event =
 
                 -- with a range Tab and Shift+Tab move inside it, row by row (without one,
                 -- Tab leaves the grid: one Tab stop)
-                , env.range |> Maybe.andThen (\r -> cycleIn env r False 1 ri ci) |> Maybe.map (\t -> ( "Tab", Cycled t ))
-                , env.range |> Maybe.andThen (\r -> cycleIn env r False -1 ri ci) |> Maybe.map (\t -> ( "Shift+Tab", Cycled t ))
+                , env.range |> Maybe.andThen (\r -> cycleIn env r False 1 ri ci) |> Maybe.map (\t -> ( "Tab", Cycled t env.outcome ))
+                , env.range |> Maybe.andThen (\r -> cycleIn env r False -1 ri ci) |> Maybe.map (\t -> ( "Shift+Tab", Cycled t env.outcome ))
 
                 -- with a range Enter and Shift+Enter move inside it too, down the columns
                 -- (F2 or typing edits the focused cell); without one Enter edits
-                , env.range |> Maybe.andThen (\r -> cycleIn env r True 1 ri ci) |> Maybe.map (\t -> ( "Enter", Cycled t ))
-                , env.range |> Maybe.andThen (\r -> cycleIn env r True -1 ri ci) |> Maybe.map (\t -> ( "Shift+Enter", Cycled t ))
+                , env.range |> Maybe.andThen (\r -> cycleIn env r True 1 ri ci) |> Maybe.map (\t -> ( "Enter", Cycled t env.outcome ))
+                , env.range |> Maybe.andThen (\r -> cycleIn env r True -1 ri ci) |> Maybe.map (\t -> ( "Shift+Enter", Cycled t env.outcome ))
                 , start "Enter" texts.shown
                 , start "F2" texts.shown
 
@@ -505,7 +505,7 @@ cellKey env ri ci key editable texts event =
             else if String.length event.key == 1 && not ((event.ctrl || event.meta) && not event.alt) then
                 if editable then
                     -- a printable key starts editing with that key as the text
-                    Decode.succeed ( env.toMsg (Started WithKey { row = key, column = columnAt ci env, text = event.key, own = texts.own }), True )
+                    Decode.succeed ( env.toMsg (Started WithKey { row = key, column = columnAt ci env, text = event.key, own = texts.own } env.outcome), True )
 
                 else
                     -- the focus is in the clipboard box: no key may type into it; the
@@ -588,10 +588,10 @@ editKeys env ri ci =
         inRange maybeTarget =
             case maybeTarget of
                 Just t ->
-                    ( env.toMsg (Cycled t), True )
+                    ( env.toMsg (Cycled t env.outcome), True )
 
                 Nothing ->
-                    ( env.toMsg (Committed Nothing), True )
+                    ( env.toMsg (Committed Nothing env.outcome), True )
 
         noRange =
             editKeysOutsideRange env ri ci
@@ -600,6 +600,14 @@ editKeys env ri ci =
         |> Decode.andThen
             (\event ->
                 case ( env.range, keyName event ) of
+                    ( _, Nothing ) ->
+                        -- Alt+ArrowDown after a failed search asks for it again (`Retried`)
+                        if env.searchFailed && event.key == "ArrowDown" && not (event.ctrl || event.meta || event.shift) then
+                            Decode.succeed ( env.toMsg Retried, True )
+
+                        else
+                            noRange Nothing
+
                     ( Just r, Just "Enter" ) ->
                         Decode.succeed (inRange (cycleIn env r True 1 ri ci))
 
@@ -640,10 +648,10 @@ editKeysOutsideRange env ri ci pressed =
         commitTo maybeTarget =
             case maybeTarget of
                 Just t ->
-                    ( env.toMsg (Committed (Just t)), True )
+                    ( env.toMsg (Committed (Just t) env.outcome), True )
 
                 Nothing ->
-                    ( env.toMsg (Committed Nothing), True )
+                    ( env.toMsg (Committed Nothing env.outcome), True )
 
         next =
             editableFrom env 1 (ri * (lastCol + 1) + ci + 1)
@@ -662,20 +670,20 @@ editKeysOutsideRange env ri ci pressed =
             Decode.succeed
                 (case next of
                     Just t ->
-                        ( env.toMsg (Committed (Just t)), True )
+                        ( env.toMsg (Committed (Just t) env.outcome), True )
 
                     Nothing ->
-                        ( env.toMsg (Committed Nothing), False )
+                        ( env.toMsg (Committed Nothing env.outcome), False )
                 )
 
         Just "Shift+Tab" ->
             Decode.succeed
                 (case previous of
                     Just t ->
-                        ( env.toMsg (Committed (Just t)), True )
+                        ( env.toMsg (Committed (Just t) env.outcome), True )
 
                     Nothing ->
-                        ( env.toMsg (Committed Nothing), False )
+                        ( env.toMsg (Committed Nothing env.outcome), False )
                 )
 
         Just "Escape" ->

@@ -14,7 +14,7 @@ import Klar.DataGrid.Fill exposing (fillRelease)
 import Klar.DataGrid.Keys exposing (dragMove, footKeys)
 import Klar.DataGrid.Layout exposing (room, rowPx, spacer)
 import Klar.DataGrid.Types exposing (Action(..), Config, Env, StateData)
-import Klar.DataGrid.Values exposing (editedCells, isNumeric, shownSave, totalOf)
+import Klar.DataGrid.Values exposing (draftOf, editedCells, isNumeric, pinsFirst, shownSave, totalOf)
 import Klar.DataGrid.ViewCell exposing (viewCell)
 import Klar.Icon as Icon
 import Klar.Internal as Internal
@@ -44,6 +44,20 @@ viewTable env config rows layout rowCount colCount =
 
         footed =
             hasFooter config
+
+        -- a `computed` column draws the row as it is being edited
+        live =
+            List.any .live config.columns
+
+        pinned =
+            pinsFirst config
+
+        pinIf ci =
+            if pinned && ci == 0 then
+                "klar-data-grid__cell--pinned"
+
+            else
+                ""
     in
     Html.div
         [ Internal.cls
@@ -65,6 +79,11 @@ viewTable env config rows layout rowCount colCount =
                 ""
             , if s.fill /= Nothing then
                 "klar-data-grid__table--filling"
+
+              else
+                ""
+            , if pinned then
+                "klar-data-grid__table--pinned"
 
               else
                 ""
@@ -145,7 +164,7 @@ viewTable env config rows layout rowCount colCount =
                 (List.indexedMap
                     (\ci c ->
                         Html.div
-                            [ Internal.cls [ "klar-data-grid__header" ]
+                            [ Internal.cls [ "klar-data-grid__header", pinIf ci ]
                             , Attr.attribute "role" "columnheader"
                             , Attr.attribute "aria-colindex" (String.fromInt (ci + 1))
 
@@ -212,6 +231,12 @@ viewTable env config rows layout rowCount colCount =
                                             ri
                                             key
                                             row
+                                            (if live then
+                                                draftOf config env.state key row
+
+                                             else
+                                                row
+                                            )
                                             (shownSave config (not (List.isEmpty (editedCells config env.state key row))) row |> Maybe.map Tuple.second)
                                         )
                                         config.columns
@@ -278,6 +303,11 @@ viewFooter env config rows rowCount =
                             [ "klar-data-grid__total"
                             , if isNumeric c && c.total /= Nothing then
                                 "klar-data-grid__total--numeric"
+
+                              else
+                                ""
+                            , if ci == 0 && pinsFirst config then
+                                "klar-data-grid__cell--pinned"
 
                               else
                                 ""

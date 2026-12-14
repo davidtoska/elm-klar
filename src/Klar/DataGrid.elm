@@ -3,7 +3,9 @@ module Klar.DataGrid exposing
     , State, init, Msg, update, focusedCell, selection, editing, revertRow, revertAll
     , undo, redo, canUndo, canRedo
     , Attribute, rowId, remote, onRetry, columns, virtual, ariaLabel, settings
-    , Column, ColumnId, columnId, columnName, text, number, money, date, choice, readOnly, readOnlyWhen, required, range, whole
+    , Column, ColumnId, columnId, columnName, text, number, money, date, choice, computed, readOnly, readOnlyWhen, required, range, whole
+    , pinned
+    , serverChoice, query
     , footerSum, footerAverage, footerCount
     , changes, Change, problems, Problem, canSave, accept
     , setCells
@@ -121,11 +123,31 @@ focus (the keys do: Mod+Z focuses the undone cell, also in a `virtual` grid).
 `text`, `number`, `money` (exact, one currency), `date` and `choice` (one of a few
 [Klar.Select](Klar-Select) options) read and write a cell as a typed value. The rules
 `required`, `range` and `whole` make a typed text invalid, `readOnly` makes a column
-not editable and `readOnlyWhen` its cells in some rows. Every column is named by a `ColumnId`, made once with `columnId` and kept
+not editable and `readOnlyWhen` its cells in some rows; `computed` is a read-only column
+worked out from the row as it is being edited. Every column is named by a `ColumnId`, made once with `columnId` and kept
 as a value, as in [Klar.Table](Klar-Table): the same value names the column in
 `focusedCell`, `changes`, `problems` and `cellId`.
 
-@docs Column, ColumnId, columnId, columnName, text, number, money, date, choice, readOnly, readOnlyWhen, required, range, whole
+@docs Column, ColumnId, columnId, columnName, text, number, money, date, choice, computed, readOnly, readOnlyWhen, required, range, whole
+
+
+## Pinned first column
+
+A grid wider than its box scrolls sideways; `pinned` on the first column keeps it (the
+row's name) in view, with its header and footer cell, as `Klar.Table.pinned` does for a
+table. The focused cell is never hidden under it: the browser scrolls a cell the keys
+move to clear of it.
+
+@docs pinned
+
+
+## Searched on the server
+
+A `serverChoice` column is a `choice` whose options the server finds as the user types:
+the grid says what to search for (`query`), the application asks its server and gives
+the answer back (`options`), as `Autocomplete.serverSearch` does. The grid sends no request.
+
+@docs serverChoice, query
 
 
 ## Footer totals
@@ -422,8 +444,8 @@ import Klar.DataGrid.Focus exposing (edgeScroll, holdFocus, moveFocus)
 import Klar.DataGrid.Layout exposing (bodyLayout, boxPx, chunkRows, first, pageSize, rowPx)
 import Klar.DataGrid.Selection exposing (farCorner, selectedRange)
 import Klar.DataGrid.Series as Series
-import Klar.DataGrid.Types exposing (Action(..), ColumnData, Config, Editing, Env, Hop, Kind(..), RowSave(..), Saying(..), Scope(..), Start(..), StateData, Target, Total(..), Write(..), Writes)
-import Klar.DataGrid.Values exposing (cellEditable, dataRows, editedCells, isErr, keyed, rowProblems, seriesOf, setTyped, shownOf, shownSave, typedText, verdict)
+import Klar.DataGrid.Types exposing (Action(..), ColumnData, Config, Editing, Env, Hop, Kind(..), Known, Outcome(..), RowSave(..), Saying(..), Scope(..), Search, Start(..), StateData, Target, Total(..), Write(..), Writes)
+import Klar.DataGrid.Values exposing (answered, cellEditable, dataRows, draftOf, editedCells, isErr, isSearched, keyed, pinsFirst, rowProblems, seriesOf, setTyped, shownOf, shownSave, typedText, verdict, verdictAt)
 import Klar.DataGrid.ViewStatus exposing (fresh, viewEmpty, viewSaveProblems, viewSaveStatus, viewSkeleton, viewStatus)
 import Klar.DataGrid.ViewTable exposing (hasFooter, viewTable)
 import Klar.Date as Date exposing (Date)
@@ -439,7 +461,9 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Select.Option as Option
 import Klar.Settings as Settings exposing (Settings)
+import Process
 import Set
+import Task
 
 
 
@@ -464,7 +488,7 @@ type Msg
 -}
 init : String -> State id
 init id =
-    State { id = id, cell = Nothing, anchor = Nothing, corner = Nothing, drag = Nothing, tap = Nothing, fill = Nothing, typed = Dict.empty, editing = Nothing, past = [], future = [], said = Nothing, scroll = 0, rounds = 0, clip = Nothing, server = Dict.empty }
+    State { id = id, cell = Nothing, anchor = Nothing, corner = Nothing, drag = Nothing, tap = Nothing, fill = Nothing, typed = Dict.empty, editing = Nothing, past = [], future = [], said = Nothing, scroll = 0, rounds = 0, clip = Nothing, server = Dict.empty, pins = Dict.empty, searched = Nothing, wait = 0 }
 
 
 {-| Keep the focused cell and the typed text, and move the focus where a key asked.
@@ -573,7 +597,7 @@ updateAction msg (State state) =
             -- still holds the focused cell)
             ( State { s | corner = Just far, said = Nothing }, Cmd.none )
 
-        Cycled t ->
+        Cycled t outcome ->
             -- Tab or Enter inside a range: the focus moves, the box stays (its far corner
             -- is kept); an edit on the way is committed, as Tab and Enter commit
             let
@@ -588,7 +612,7 @@ updateAction msg (State state) =
             ( State
                 (case s.editing of
                     Just e ->
-                        record OneCell e.row e.column (before e s.typed) (settle e s.typed) { moved | editing = Nothing }
+                        commitEdit outcome e moved
 
                     Nothing ->
                         moved
@@ -645,7 +669,7 @@ updateAction msg (State state) =
         Scrolled top ->
             ( State { s | scroll = max 0 top }, Cmd.none )
 
-        Started how start ->
+        Started how start outcome ->
             let
                 { row, column, own } =
                     start
@@ -656,8 +680,8 @@ updateAction msg (State state) =
                         -- a key that came before the text box had the focus
                         case how of
                             WithKey ->
-                                ( State { s | typed = setTyped row column (Just (Maybe.withDefault "" (typedText row column s.typed) ++ start.text)) s.typed }
-                                , Cmd.none
+                                ( State { s | typed = setTyped row column (Just (Maybe.withDefault "" (typedText row column s.typed) ++ start.text)) s.typed, wait = s.wait + 1 }
+                                , pause (s.wait + 1)
                                 )
 
                             WithText ->
@@ -666,36 +690,64 @@ updateAction msg (State state) =
                     else
                         -- the open edit lost its text box without a blur (its row went
                         -- away): it is done, as a blur would have done it, and one undo step
-                        beginEdit row column start.text own (record OneCell e.row e.column (before e s.typed) (settle e s.typed) { s | editing = Nothing })
+                        beginEdit row column start.text own (commitEdit outcome e s)
 
                 Nothing ->
-                    beginEdit row column start.text own s
+                    -- a cell still searched after its edit ended keeps the option the
+                    -- answer gave it before the new edit takes the search
+                    beginEdit row column start.text own (pinOutcome outcome s)
 
-        Typed value ->
+        Typed value searchedColumn ->
             case s.editing of
                 Just e ->
-                    ( State { s | typed = setTyped e.row e.column (Just value) s.typed }, Cmd.none )
+                    if searchedColumn then
+                        ( State { s | typed = setTyped e.row e.column (Just value) s.typed, wait = s.wait + 1 }, pause (s.wait + 1) )
+
+                    else
+                        ( State { s | typed = setTyped e.row e.column (Just value) s.typed }, Cmd.none )
 
                 Nothing ->
                     ( State s, Cmd.none )
 
-        Committed destination ->
+        Settle n ->
+            case s.editing of
+                Just e ->
+                    if n == s.wait then
+                        ( State { s | searched = Just { row = e.row, column = e.column, text = Maybe.withDefault "" (typedText e.row e.column s.typed) } }, Cmd.none )
+
+                    else
+                        ( State s, Cmd.none )
+
+                Nothing ->
+                    ( State s, Cmd.none )
+
+        Retried ->
+            -- the search is asked for again: `query` goes away for one update and comes
+            -- back with the same text, so the application sees it change
+            case s.editing of
+                Just _ ->
+                    ( State { s | searched = Nothing, wait = s.wait + 1 }, Task.perform (\_ -> Settle (s.wait + 1)) (Task.succeed ()) )
+
+                Nothing ->
+                    ( State s, Cmd.none )
+
+        Committed destination outcome ->
             case ( s.editing, destination ) of
                 ( Nothing, _ ) ->
                     ( State s, Cmd.none )
 
                 ( Just e, Just t ) ->
-                    ( State (record OneCell e.row e.column (before e s.typed) (settle e s.typed) { s | editing = Nothing, anchor = Nothing, cell = Just { row = t.row, column = t.column }, scroll = Maybe.withDefault s.scroll (Maybe.map .offset t.top) })
+                    ( State (commitEdit outcome e { s | anchor = Nothing, cell = Just { row = t.row, column = t.column }, scroll = Maybe.withDefault s.scroll (Maybe.map .offset t.top) })
                     , moveFocus s.id t
                     )
 
                 ( Just e, Nothing ) ->
-                    ( State (record OneCell e.row e.column (before e s.typed) (settle e s.typed) { s | editing = Nothing }), Cmd.none )
+                    ( State (commitEdit outcome e s), Cmd.none )
 
         Cancelled ->
             case s.editing of
                 Just e ->
-                    ( State { s | editing = Nothing, typed = setTyped e.row e.column e.before s.typed }
+                    ( State { s | editing = Nothing, typed = setTyped e.row e.column e.before s.typed, searched = Nothing }
                     , holdFocus s.id
                     )
 
@@ -770,8 +822,9 @@ writeBlock how writes s =
         next =
             List.foldl (\c acc -> setTyped c.row c.column c.text acc) s.typed writes.cells
 
+        -- the `serverChoice` cells written keep the option their text named
         recorded =
-            record (Cells how writes.done) writes.at.row writes.at.column s.typed next { s | rounds = s.rounds + 1 }
+            record (Cells how writes.done) writes.at.row writes.at.column s.typed next (pinAll writes.pins { s | rounds = s.rounds + 1 })
     in
     { recorded | said = Just { what = SaidWrite how { done = writes.done, total = writes.total }, flip = nextFlip s } }
 
@@ -888,9 +941,74 @@ beginEdit row column startText own s =
             , editing = Just { row = row, column = column, before = typedText row column s.typed, own = own }
             , said = Nothing
             , typed = setTyped row column (Just startText) s.typed
+
+            -- the search follows the text the edit starts with at once (`query`)
+            , searched = Just { row = row, column = column, text = startText }
+            , wait = s.wait + 1
         }
     , Internal.focus (inputDomId s.id row column) NoOp
     )
+
+
+{-| An edit ends with its text kept (Enter, Tab, a move inside a range, leaving the
+text box): one undo step. A `serverChoice` cell keeps the option its text named as a
+pin; a text no option named yet stays searched (`query`) until the next edit starts,
+so a text committed before the pause is still searched for.
+-}
+commitEdit : Outcome -> Editing -> StateData -> StateData
+commitEdit outcome e s =
+    let
+        typed =
+            settle e s.typed
+
+        final =
+            typedText e.row e.column typed
+
+        -- the outcome was worked out by the last view, which may be older than the
+        -- last typed text (a fast Enter right after typing): an option picked for
+        -- another text does not count, the cell stays searched with its final text
+        current =
+            case outcome of
+                Picked k ->
+                    if Maybe.map normal final == Just (normal k.text) then
+                        outcome
+
+                    else
+                        Unpicked
+
+                _ ->
+                    outcome
+
+        searched =
+            case current of
+                Unpicked ->
+                    final |> Maybe.map (\written -> { row = e.row, column = e.column, text = written })
+
+                _ ->
+                    Nothing
+
+        ended =
+            pinOutcome current { s | editing = Nothing }
+    in
+    record OneCell e.row e.column (before e s.typed) typed { ended | searched = searched }
+
+
+pinOutcome : Outcome -> StateData -> StateData
+pinOutcome outcome s =
+    case outcome of
+        Picked k ->
+            pinAll [ k ] s
+
+        _ ->
+            s
+
+
+{-| How long the text of a cell being edited must stay still before `query` follows
+it (as `Autocomplete.query`).
+-}
+pause : Int -> Cmd Action
+pause n =
+    Process.sleep 300 |> Task.perform (\_ -> Settle n)
 
 
 {-| An edit that ends with the row's own text leaves nothing typed: the cell shows
@@ -959,6 +1077,68 @@ editing ids (State s) =
             )
 
 
+{-| The text to search for in this `serverChoice` column (as `Form.query` names its
+field). While a cell of the column is being edited it is the cell's text: at once when
+the edit starts, then after a pause of 300 ms in the typing, so **write no debounce of
+your own**. A cell committed with a text no option of the answer named (Enter pressed
+before the pause, or before the answer came) stays searched: `query` keeps its text
+until the next edit starts, and the cell is read against the answer to it, so it
+settles when the answer comes. `Nothing` otherwise (Escape, and an undo or a paste
+that changes the searched text, end the search too).
+
+One cell is searched at a time. A text committed before its answer that is left at
+once for the next edit (type a code, press Enter, type in the next row before the
+server answers) is read against the known options only, and is "Choose one of the
+options" until it is edited again: the edit searches its text, and Enter settles it.
+The cell is marked, so nothing is saved wrongly.
+
+Search when it changed in `update` (compare before and after), keeping the grid's
+command:
+
+    GridMsg inner ->
+        let
+            ( grid, cmd ) =
+                Grid.update inner model.grid
+        in
+        if Grid.query account grid /= Grid.query account model.grid then
+            case Grid.query account grid of
+                Just text ->
+                    ( { model | grid = grid, accounts = Remote.refresh model.accounts, searchedFor = text }
+                    , Cmd.batch [ Cmd.map GridMsg cmd, searchAccounts text ]
+                    )
+
+                Nothing ->
+                    ( { model | grid = grid }, Cmd.map GridMsg cmd )
+
+        else
+            ( { model | grid = grid }, Cmd.map GridMsg cmd )
+
+-}
+query : ColumnId -> State id -> Maybe String
+query (ColumnId column) (State s) =
+    case s.searched of
+        Just q ->
+            let
+                -- a cell searched after its edit ended is searched while it holds the
+                -- text (an undo, a paste or a revert over it ends the search)
+                current =
+                    case s.editing of
+                        Just _ ->
+                            True
+
+                        Nothing ->
+                            typedText q.row q.column s.typed == Just q.text
+            in
+            if q.column == column && current then
+                Just q.text
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
 {-| Forget what was typed in this row: it shows the application's values again. The
 problems the server found in it (`rejected`) are forgotten too; an undo brings back
 the typed text, not them.
@@ -986,7 +1166,8 @@ the server found (`rejected`) are forgotten too.
 -}
 revertAll : State id -> State id
 revertAll (State s) =
-    State { s | typed = keepEditing s Dict.empty, editing = forgetBefore (\_ -> True) s.editing, past = [], future = [], said = Nothing, server = Dict.empty }
+    -- with the history gone no text can come back, so the pins go too
+    State { s | typed = keepEditing s Dict.empty, editing = forgetBefore (\_ -> True) s.editing, past = [], future = [], said = Nothing, server = Dict.empty, pins = Dict.empty }
 
 
 {-| Undo the last step: the typed text goes back to what it was and the focus to the cell.
@@ -1084,6 +1265,260 @@ configure attributes =
             -- Without row ids no edit could be read back by changes, and typed text
             -- would stay at its place when rows move: every column is read-only.
             { config | columns = List.map (\c -> { c | editable = False }) config.columns }
+
+
+{-| The attributes read with the state: each cell of a `serverChoice` column gets its
+own reading (`Search.at`, see `searching`).
+-}
+configureFor : StateData -> List (Attribute id row msg) -> Config id row msg
+configureFor s attributes =
+    let
+        config =
+            configure attributes
+    in
+    if List.any isSearched config.columns then
+        { config | columns = List.map (searching s (Maybe.withDefault [] (dataRows config))) config.columns }
+
+    else
+        config
+
+
+{-| How the cells of a `serverChoice` column read a typed text:
+
+  - a cell with a pin (the option its text was resolved to when it was written) whose
+    text is still the pinned text means that option, whatever the server answers later;
+  - the searched cell (being edited, or committed with a text no option answered and
+    still holding it) reads the server's answer and the known options;
+  - any other typed text reads the known options only: the pins of the column and the
+    rows' own options, never an answer to another cell's search.
+
+The known options are worked out only when the column has a typed cell or is searched
+(a grid of thousands of rows pays nothing while nobody types in the column).
+
+-}
+searching : StateData -> List row -> ColumnData row -> ColumnData row
+searching s rows c =
+    case c.search of
+        Just search ->
+            let
+                typedHere =
+                    isSearchedColumn s c.id || Dict.foldl (\_ cells found -> found || Dict.member c.id cells) False s.typed
+            in
+            if typedHere then
+                let
+                    answer =
+                        Remote.withDefault [] search.options
+
+                    known =
+                        knownOptions s rows c.id search
+
+                    stable =
+                        search.build known
+
+                    live =
+                        search.build (once (answer ++ known))
+
+                    liveRow =
+                        searchedRow s c.id
+
+                    pinAt key =
+                        Dict.get key s.pins |> Maybe.andThen (Dict.get c.id)
+                in
+                { c
+                    | search =
+                        Just
+                            { search
+                                | at =
+                                    \key ->
+                                        if liveRow == Just key then
+                                            live
+
+                                        else
+                                            case pinAt key of
+                                                Just pin ->
+                                                    pinnedKind search pin stable
+
+                                                Nothing ->
+                                                    stable
+                            }
+                }
+
+            else
+                c
+
+        Nothing ->
+            c
+
+
+{-| The kind of a cell with a pin: its pinned text names the pinned option (and nothing
+else), any other text reads as `fallback` reads it.
+-}
+pinnedKind : Search row -> { text : String, key : String, label : String } -> Kind row -> Kind row
+pinnedKind search pin fallback =
+    case ( search.build [ { key = pin.key, label = pin.label } ], fallback ) of
+        ( ChoiceKind one, ChoiceKind other ) ->
+            ChoiceKind
+                { other
+                    | pick =
+                        \typed ->
+                            if normal typed == normal pin.text then
+                                { exact = (one.pick pin.label).exact, starting = [] }
+
+                            else
+                                other.pick typed
+                }
+
+        _ ->
+            fallback
+
+
+normal : String -> String
+normal value =
+    String.toLower (String.trim value)
+
+
+{-| The options a `serverChoice` column knows without a search: those its cells were
+pinned to and the rows' own, each key once.
+-}
+knownOptions : StateData -> List row -> String -> Search row -> List { key : String, label : String }
+knownOptions s rows column search =
+    once
+        (Dict.foldl
+            (\_ cells acc ->
+                case Dict.get column cells of
+                    Just pin ->
+                        { key = pin.key, label = pin.label } :: acc
+
+                    Nothing ->
+                        acc
+            )
+            []
+            s.pins
+            ++ List.filterMap search.own rows
+        )
+
+
+{-| Each key once, the first label kept (the answer comes first, so its label wins).
+-}
+once : List { key : String, label : String } -> List { key : String, label : String }
+once options =
+    List.foldl
+        (\option ( seen, kept ) ->
+            if Set.member option.key seen then
+                ( seen, kept )
+
+            else
+                ( Set.insert option.key seen, option :: kept )
+        )
+        ( Set.empty, [] )
+        options
+        |> Tuple.second
+        |> List.reverse
+
+
+isSearchedColumn : StateData -> String -> Bool
+isSearchedColumn s column =
+    Maybe.map .column s.searched == Just column
+
+
+{-| The row of the searched cell of this column, while it is searched: being edited, or
+still holding the text that was committed with no option.
+-}
+searchedRow : StateData -> String -> Maybe String
+searchedRow s column =
+    s.searched
+        |> Maybe.andThen
+            (\q ->
+                if q.column /= column then
+                    Nothing
+
+                else
+                    case s.editing of
+                        Just e ->
+                            if e.row == q.row && e.column == q.column then
+                                Just q.row
+
+                            else
+                                Nothing
+
+                        Nothing ->
+                            if typedText q.row q.column s.typed == Just q.text then
+                                Just q.row
+
+                            else
+                                Nothing
+            )
+
+
+{-| The option a text written into a cell names, for a `serverChoice` column: read
+against the answer and the known options (`searching`); `Nothing` for other columns or
+a text that names none or several.
+-}
+pinFor : Config id row msg -> StateData -> List row -> String -> String -> String -> Maybe Known
+pinFor config s rows row column written =
+    List.filter (\c -> c.id == column) config.columns
+        |> List.head
+        |> Maybe.andThen .search
+        |> Maybe.andThen
+            (\search ->
+                answered (once (Remote.withDefault [] search.options ++ knownOptions s rows column search)) written
+                    |> Maybe.map (\option -> { row = row, column = column, text = written, key = option.key, label = option.label })
+            )
+
+
+{-| How the server's answer for the searched cell stands, for the status line.
+-}
+type SearchStanding
+    = SearchWaiting
+    | SearchFailed
+    | SearchEmpty
+    | SearchSettled
+
+
+standingOf : Remote (List a) -> SearchStanding
+standingOf options =
+    case options of
+        Remote.Loading ->
+            SearchWaiting
+
+        Remote.Failed _ ->
+            SearchFailed
+
+        Remote.Loaded [] ->
+            SearchEmpty
+
+        Remote.Kept _ ->
+            if Remote.isRefreshing options then
+                SearchWaiting
+
+            else if Remote.isStale options then
+                SearchFailed
+
+            else if List.isEmpty (Remote.withDefault [] options) then
+                SearchEmpty
+
+            else
+                SearchSettled
+
+        _ ->
+            SearchSettled
+
+
+{-| Keeps the options these cells were resolved to.
+-}
+pinAll : List Known -> StateData -> StateData
+pinAll known s =
+    { s
+        | pins =
+            List.foldl
+                (\k pins ->
+                    Dict.insert k.row
+                        (Dict.insert k.column { text = k.text, key = k.key, label = k.label } (Maybe.withDefault Dict.empty (Dict.get k.row pins)))
+                        pins
+                )
+                s.pins
+                known
+    }
 
 
 {-| How a row is known: its id, with the `Ids` of the id type (the same attribute as
@@ -1215,7 +1650,7 @@ columnName (ColumnId name) =
 
 plain : ColumnId -> String -> Kind row -> Column row
 plain (ColumnId id) header kind =
-    Column { id = id, header = header, kind = kind, editable = True, required = False, range = Nothing, whole = False, lockedWhen = Nothing, total = Nothing }
+    Column { id = id, header = header, kind = kind, editable = True, required = False, range = Nothing, whole = False, lockedWhen = Nothing, total = Nothing, pinned = False, search = Nothing, live = False }
 
 
 {-| A text column: what the cell shows (`get`) and how a typed text goes into a
@@ -1294,9 +1729,6 @@ Values are compared by their key in `Ids`, which comes first, as in `Form.Spec.c
 choice : Ids value -> ColumnId -> { header : String, options : List (Select.Option value), get : row -> Maybe value, set : Maybe value -> row -> row } -> Column row
 choice ids id spec =
     let
-        key label =
-            String.toLower (String.trim label)
-
         open =
             List.filter (not << Option.isDisabled) spec.options
     in
@@ -1316,30 +1748,208 @@ choice ids id spec =
                         Nothing ->
                             ""
             , pick =
-                \typed ->
-                    let
-                        write option =
-                            spec.set (Just (Option.value option))
-                    in
-                    -- a whole name is looked up among all options, so a disabled one is
-                    -- refused and never passed over for another that starts the same
-                    { exact =
-                        List.filter (\option -> key (Option.label option) == key typed) spec.options
-                            |> List.map
-                                (\option ->
-                                    if Option.isDisabled option then
-                                        Nothing
+                -- a whole name is looked up among all options, so a disabled one is
+                -- refused and never passed over for another that starts the same
+                pickFrom
+                    (List.map
+                        (\option ->
+                            { label = Option.label option
+                            , write =
+                                if Option.isDisabled option then
+                                    Nothing
 
-                                    else
-                                        Just (write option)
-                                )
-                    , starting =
-                        List.filter (\option -> String.startsWith (key typed) (key (Option.label option))) open
-                            |> List.map write
-                    }
+                                else
+                                    Just (spec.set (Just (Option.value option)))
+                            }
+                        )
+                        spec.options
+                    )
             , clear = spec.set Nothing
             }
         )
+
+
+{-| The options a typed text names: those whose whole label it is (upper or lower case
+alike; `Nothing` for an option that cannot be chosen) and the choosable ones whose label
+starts with it.
+-}
+pickFrom : List { label : String, write : Maybe (row -> row) } -> String -> { exact : List (Maybe (row -> row)), starting : List (row -> row) }
+pickFrom options typed =
+    let
+        key label =
+            String.toLower (String.trim label)
+    in
+    { exact =
+        List.filter (\option -> key option.label == key typed) options
+            |> List.map .write
+    , starting =
+        List.filter (\option -> String.startsWith (key typed) (key option.label)) options
+            |> List.filterMap .write
+    }
+
+
+{-| A choice among options the server finds as the user types: an account among
+thousands, a customer, a product. It reads and checks a typed text as `choice` does (a
+whole label, or the start of exactly one: "1920" picks "1920 Operating bank account"),
+but against the server's answer (`options`, the same name as `choice`'s list) instead
+of a fixed list, and it keeps the label with the value, since no list holds every
+option: `get` and `set` carry both. A disabled option is not offered.
+
+While a cell of the column is edited, its text box suggests the labels of `options`,
+and `query` gives the text to search for (see `query`). Search when it changes and give
+the answer to `options`; drop an answer whose text is no longer the current `query`.
+The grid's status line says "Searching…" while `options` is `Loading` or refreshed, "No
+matches" on `Loaded []`, and on `Failed` (or old data whose refresh failed) "The search
+failed. Press Alt+Down to try again.": Alt+ArrowDown in the text box makes `query` go
+away and come back, so the application asks again.
+
+A written text keeps its meaning. When an edit is committed, or a text is pasted,
+filled or written with `setCells`, the cell is tied to the option its text named then
+(in the answer, among the options other cells were tied to, or a row's own option); an
+answer to a later search for another cell does not change it, and Undo and Redo bring
+back the text with its option. A committed text no option named stays searched (see
+`query`) and settles when its answer comes, if no other edit has taken the search
+before it (then it waits for its next edit, see `query`); a text that names nothing
+the grid knows is "Choose one of the options".
+
+    account : Grid.ColumnId
+    account =
+        Grid.columnId "account"
+
+    -- model: { grid : Grid.State String, accounts : Remote (List (Select.Option String)), searchedFor : String }
+    Grid.serverChoice accountIds
+        account
+        { header = "Account"
+        , options = model.accounts
+        , get = \line -> Maybe.map2 (\no name -> { value = no, label = name }) line.account line.accountName
+        , set =
+            \picked line ->
+                { line | account = Maybe.map .value picked, accountName = Maybe.map .label picked }
+        }
+
+    -- update
+    GridMsg inner ->
+        let
+            ( grid, cmd ) =
+                Grid.update inner model.grid
+        in
+        if Grid.query account grid /= Grid.query account model.grid then
+            case Grid.query account grid of
+                Just text ->
+                    ( { model | grid = grid, accounts = Remote.refresh model.accounts, searchedFor = text }
+                    , Cmd.batch [ Cmd.map GridMsg cmd, searchAccounts text ]
+                    )
+
+                Nothing ->
+                    ( { model | grid = grid }, Cmd.map GridMsg cmd )
+
+        else
+            ( { model | grid = grid }, Cmd.map GridMsg cmd )
+
+    AccountsFound text result ->
+        -- an answer to an older text is dropped
+        if text == model.searchedFor then
+            ( { model | accounts = Remote.settle model.accounts result }, Cmd.none )
+
+        else
+            ( model, Cmd.none )
+
+-}
+serverChoice :
+    Ids value
+    -> ColumnId
+    -> { header : String, options : Remote (List (Select.Option value)), get : row -> Maybe { value : value, label : String }, set : Maybe { value : value, label : String } -> row -> row }
+    -> Column row
+serverChoice ids id spec =
+    let
+        build options =
+            ChoiceKind
+                { labels = List.map .label options
+                , label = \row -> spec.get row |> Maybe.map .label |> Maybe.withDefault ""
+                , pick =
+                    pickFrom
+                        (List.map
+                            (\option ->
+                                { label = option.label
+                                , write = Maybe.map (\value -> spec.set (Just { value = value, label = option.label })) (Ids.fromKey ids option.key)
+                                }
+                            )
+                            options
+                        )
+                , clear = spec.set Nothing
+                }
+
+        answer =
+            Remote.map
+                (List.filter (not << Option.isDisabled)
+                    >> List.map (\option -> { key = Ids.toKey ids (Option.value option), label = Option.label option })
+                )
+                spec.options
+
+        -- the column's own kind: the text box suggests the answer; a cell reads its
+        -- typed text through `at` (set by `configureFor`)
+        kind =
+            build (Remote.withDefault [] answer)
+
+        (Column c) =
+            plain id spec.header kind
+    in
+    Column
+        { c
+            | search =
+                Just
+                    { options = answer
+                    , own = \row -> spec.get row |> Maybe.map (\option -> { key = Ids.toKey ids option.value, label = option.label })
+                    , build = build
+                    , at = \_ -> kind
+                    }
+        }
+
+
+{-| A read-only column worked out from the row as the user is editing it: a line
+total from the typed quantity and price, a balance, a check that two cells agree. The
+cell shows `get` of the row with the valid typed values of the other cells written in
+(what `changes` would save), so it follows the typing, before anything is saved (while
+"12" is typed it shows the total for "1" first); a text the rules refuse counts with
+the row's own value. It is `readOnly` (`aria-readonly`, a lock on its header) and never
+in `changes`. It is a text column: format the text yourself, in the language of the
+page; it is drawn at the start of the cell and has no footer total (for a sum, give a
+`number` or `money` column `footerSum`).
+
+    Grid.computed lineTotal
+        { header = "Total"
+        , get = \line -> Maybe.map2 (*) line.quantity line.price |> Maybe.map (Format.decimal locale 2) |> Maybe.withDefault ""
+        }
+
+-}
+computed : ColumnId -> { header : String, get : row -> String } -> Column row
+computed id spec =
+    let
+        (Column c) =
+            plain id spec.header (TextKind { get = spec.get, set = \_ row -> row })
+    in
+    Column { c | editable = False, live = True }
+
+
+{-| Keeps the column in view at the start while the grid scrolls sideways: the name of
+a row (a student, a product, an account) stays beside its cells, as `Klar.Table.pinned`.
+It applies to the first column only (a later column given it scrolls with the rest),
+which keeps its cells, header and footer over the others with a line at its edge; its
+width is fixed (12rem), so name the row briefly. A cell the keys move to is scrolled
+clear of it. In a grid narrower than 480px (a phone, a side panel) it scrolls with the
+rest, or it would cover most of the grid. The grid then measures its own width (a size
+container, as `Klar.Table`): give it a width from its parent, not one that shrinks to
+its content (a flex item with no basis, an `auto` grid track), or it collapses.
+
+    -- the order of the column modifiers does not matter
+    Grid.text name { header = "Student", get = .name, set = \v s -> { s | name = v } }
+        |> Grid.readOnly
+        |> Grid.pinned
+
+-}
+pinned : Column row -> Column row
+pinned (Column c) =
+    Column { c | pinned = True }
 
 
 {-| A column that is shown but not edited (`aria-readonly`).
@@ -1450,7 +2060,7 @@ changes : List (Attribute id row msg) -> State id -> List (Change id row)
 changes attributes (State s) =
     let
         config =
-            configure attributes
+            configureFor s attributes
     in
     case config.toId of
         Nothing ->
@@ -1495,7 +2105,7 @@ problems : List (Attribute id row msg) -> State id -> List (Problem id)
 problems attributes (State s) =
     let
         config =
-            configure attributes
+            configureFor s attributes
     in
     case config.toId of
         Nothing ->
@@ -1529,7 +2139,7 @@ accept : List (Attribute id row msg) -> State id -> State id
 accept attributes (State s) =
     let
         config =
-            configure attributes
+            configureFor s attributes
     in
     -- with no rows to compare to (Loading, Failed) nothing is known to be saved
     case dataRows config of
@@ -1543,10 +2153,10 @@ accept attributes (State s) =
 acceptRows : Config id row msg -> StateData -> State id
 acceptRows config s =
     let
-        held row c typed =
+        held key row c typed =
             typed
                 == shownOf config.locale c row
-                || (case verdict config c typed of
+                || (case verdictAt config key c typed of
                         Ok write ->
                             write row == row
 
@@ -1567,7 +2177,7 @@ acceptRows config s =
                 (\c acc ->
                     case typedText key c.id acc of
                         Just value ->
-                            if not (isEditingCell key c.id) && held row c value then
+                            if not (isEditingCell key c.id) && held key row c value then
                                 setTyped key c.id Nothing acc
 
                             else
@@ -1606,7 +2216,19 @@ acceptRows config s =
                 )
                 s.server
     in
-    State { s | typed = stillTyped, server = server, past = [], future = [], said = Nothing }
+    -- the history is gone: only the pins of cells that still hold typed text stay
+    State
+        { s
+            | typed = stillTyped
+            , server = server
+            , past = []
+            , future = []
+            , said = Nothing
+            , pins =
+                Dict.filter (\key _ -> Dict.member key stillTyped) s.pins
+                    |> Dict.map (\key cells -> Dict.filter (\column _ -> typedText key column stillTyped /= Nothing) cells)
+                    |> Dict.filter (\_ cells -> not (Dict.isEmpty cells))
+        }
 
 
 {-| The problems the server found in cells when it refused a save (a 422 that says
@@ -1641,7 +2263,7 @@ rejected : List (Attribute id row msg) -> List { row : row, column : ColumnId, p
 rejected attributes found (State s) =
     let
         config =
-            configure attributes
+            configureFor s attributes
 
         present =
             Maybe.map (\_ -> List.map Tuple.first (keyed config) |> Set.fromList) (dataRows config)
@@ -1717,10 +2339,13 @@ setCells : List (Attribute id row msg) -> List { id : id, column : ColumnId, tex
 setCells attributes cells (State s) =
     let
         config =
-            configure attributes
+            configureFor s attributes
 
         rowsByKey =
             Dict.fromList (keyed config)
+
+        rowList =
+            Maybe.withDefault [] (dataRows config)
 
         columnsById =
             Dict.fromList (List.map (\c -> ( c.id, c )) config.columns)
@@ -1804,6 +2429,10 @@ setCells attributes cells (State s) =
             State
                 (writeBlock Set
                     { cells = changed
+                    , pins =
+                        List.filterMap
+                            (\cell -> cell.text |> Maybe.andThen (pinFor config s rowList cell.row cell.column))
+                            changed
                     , at = at
                     , done = List.length changed
                     , total = List.length changed + List.length skipped
@@ -1957,7 +2586,7 @@ view : (Msg -> msg) -> List (Attribute id row msg) -> State id -> Html msg
 view toMsg_ attributes (State s) =
     let
         config =
-            configure attributes
+            configureFor s attributes
 
         -- the rows with their keys, worked out once per view
         rows =
@@ -2025,8 +2654,9 @@ view toMsg_ attributes (State s) =
         unfilled =
             { toMsg = Msg >> toMsg_
             , state = s
-            , keys = Array.fromList keys
+            , keys = keyArray
             , columnIds = Array.fromList columnIds
+            , pinsFirst = pinsFirst config
             , columnsEditable = Array.fromList (List.map .editable config.columns)
             , editable =
                 \r c ->
@@ -2043,6 +2673,10 @@ view toMsg_ attributes (State s) =
             , footed = hasFooter config
             , pageRows = Maybe.map Window.rowsPerScreen geometry |> Maybe.withDefault pageSize
             , changedText = Locale.pick config.locale { en = "changed", nb = "endret" }
+            , outcome = outcome
+            , pinOf = pinFor config s rowList
+            , searchFailed = editingSearched && searchStanding == SearchFailed
+            , searchWaiting = editingSearched && searchStanding == SearchWaiting
             , locale = config.locale
             , today = config.today
             , range = selected
@@ -2058,13 +2692,85 @@ view toMsg_ attributes (State s) =
         rowArray =
             Array.fromList (List.map Tuple.second rows)
 
+        keyArray =
+            Array.fromList keys
+
         columnArray =
             Array.fromList config.columns
+
+        rowList =
+            List.map Tuple.second rows
+
+        -- the searched cell (being edited, or committed with no option and still holding
+        -- its text), when its column is a `serverChoice` column, with its text
+        searchedCell =
+            s.searched
+                |> Maybe.andThen
+                    (\q ->
+                        let
+                            editingIt =
+                                Maybe.map (\e -> e.row == q.row && e.column == q.column) s.editing == Just True
+
+                            now =
+                                typedText q.row q.column s.typed
+                        in
+                        if editingIt || now == Just q.text then
+                            List.filter (\c -> c.id == q.column) config.columns
+                                |> List.head
+                                |> Maybe.andThen .search
+                                |> Maybe.map (\search -> { row = q.row, column = q.column, text = Maybe.withDefault q.text now, search = search, editing = editingIt })
+
+                        else
+                            Nothing
+                    )
+
+        editingSearched =
+            Maybe.map .editing searchedCell == Just True
+
+        -- how the searched cell stands when its edit ends or the next edit starts
+        outcome =
+            case searchedCell of
+                Just q ->
+                    case pinFor config s rowList q.row q.column q.text of
+                        Just k ->
+                            Picked k
+
+                        Nothing ->
+                            Unpicked
+
+                Nothing ->
+                    Plain
+
+        searchStanding =
+            case searchedCell of
+                Just q ->
+                    standingOf q.search.options
+
+                Nothing ->
+                    SearchSettled
+
+        searchNote =
+            case searchStanding of
+                SearchWaiting ->
+                    Locale.pick config.locale { en = "Searching…", nb = "Søker …" }
+
+                SearchFailed ->
+                    Locale.pick config.locale { en = "The search failed. Press Alt+Down in the cell to try again.", nb = "Søket mislyktes. Trykk Alt+Pil ned i cellen for å prøve igjen." }
+
+                SearchEmpty ->
+                    Locale.pick config.locale { en = "No matches", nb = "Ingen treff" }
+
+                SearchSettled ->
+                    ""
 
         ownAt r c =
             case ( Array.get r rowArray, Array.get c columnArray ) of
                 ( Just row, Just col ) ->
-                    shownOf config.locale col row
+                    if col.live then
+                        shownOf config.locale col (draftOf config s (Maybe.withDefault "" (Array.get r keyArray)) row)
+
+                    else
+                        shownOf config.locale col row
 
                 _ ->
                     ""
@@ -2126,7 +2832,15 @@ view toMsg_ attributes (State s) =
             tally.problems
     in
     Freshness.region s.id
-        [ Internal.cls [ "klar-data-grid" ] ]
+        [ Internal.cls
+            [ "klar-data-grid"
+            , if pinsFirst config then
+                "klar-data-grid--pinned"
+
+              else
+                ""
+            ]
+        ]
         (if Freshness.waiting config.remote then
             Locale.pick config.locale { en = "Loading", nb = "Laster" }
 
@@ -2164,7 +2878,7 @@ view toMsg_ attributes (State s) =
             _ ->
                 [ viewSkeleton config ]
          )
-            ++ [ viewStatus config s.said problemCount
+            ++ [ viewStatus config s.said searchNote problemCount
                , viewSaveStatus config tally
                ]
         )
