@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -37,36 +36,6 @@ type Actor struct {
 	Role      string `json:"role"`
 	Workspace int64  `json:"workspaceId"`
 }
-
-// Problem is the error body of every failed request.
-type Problem struct {
-	Status   int               `json:"-"`
-	Code     string            `json:"code"`
-	Message  string            `json:"message"`
-	Fields   map[string]string `json:"fields"`
-	Current  any               `json:"current,omitempty"`
-	Failures []BulkFailure     `json:"failures,omitempty"`
-}
-
-type BulkFailure struct {
-	ID     int64             `json:"id"`
-	Key    string            `json:"key"`
-	Fields map[string]string `json:"fields"`
-}
-
-func (p *Problem) Error() string { return p.Message }
-
-func fail(status int, code, message string) error {
-	return &Problem{Status: status, Code: code, Message: message, Fields: map[string]string{}}
-}
-
-func invalid(fields map[string]string) error {
-	return &Problem{Status: 422, Code: "validation", Message: "Some fields need attention.", Fields: fields}
-}
-
-func fieldError(field, message string) error { return invalid(map[string]string{field: message}) }
-
-var errNotFound = fail(404, "not_found", "That record does not exist.")
 
 type Server struct {
 	store  *Store
@@ -137,16 +106,6 @@ func respond(w http.ResponseWriter, status int, v any) {
 	}
 }
 
-func respondError(w http.ResponseWriter, err error) {
-	var p *Problem
-	if errors.As(err, &p) {
-		respond(w, p.Status, p)
-		return
-	}
-	log.Printf("tracker: %v", err)
-	respond(w, 500, &Problem{Code: "internal", Message: "The server could not complete the request. Nothing was changed; try again.", Fields: map[string]string{}})
-}
-
 func newServer(store *Store, public string, demo bool) *Server {
 	s := &Server{store: store, public: public, mux: http.NewServeMux(), demo: demo}
 	s.routes()
@@ -202,11 +161,15 @@ func requireRole(a *Actor, min string) error {
 	return nil
 }
 
-// read registers a GET handler for a signed-in user.
-func (s *Server) read(pattern string, handler func(*Ctx) (any, error)) {
-	s.mux.HandleFunc("GET "+pattern, func(w http.ResponseWriter, r *http.Request) {
+// readHandler wraps a GET handler for a signed-in user whose role is at least min.
+func (s *Server) readHandler(min string, handler func(*Ctx) (any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		a, err := s.authenticate(r)
 		if err != nil {
+			respondError(w, err)
+			return
+		}
+		if err = requireRole(a, min); err != nil {
 			respondError(w, err)
 			return
 		}
@@ -217,14 +180,14 @@ func (s *Server) read(pattern string, handler func(*Ctx) (any, error)) {
 			return
 		}
 		respond(w, 200, out)
-	})
+	}
 }
 
-// write registers a POST, PUT or DELETE handler. It is the only way to change data, so every
+// writeHandler wraps a POST, PUT or DELETE handler. It is the only way to change data, so every
 // write checks the role and the request header, needs an Idempotency-Key, runs in one
 // transaction with its audit rows, and stores its response for replays.
-func (s *Server) write(pattern, min string, handler func(*Ctx) (int, any, error)) {
-	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) writeHandler(min string, handler func(*Ctx) (int, any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		a, err := s.authenticate(r)
 		if err != nil {
 			respondError(w, err)
@@ -260,7 +223,7 @@ func (s *Server) write(pattern, min string, handler func(*Ctx) (int, any, error)
 			return
 		}
 		respond(w, status, out)
-	})
+	}
 }
 
 func checkWriteHeaders(r *http.Request) error {
@@ -271,12 +234,6 @@ func checkWriteHeaders(r *http.Request) error {
 		return fail(403, "csrf", "The request origin does not match this application.")
 	}
 	return nil
-}
-
-// storedReply is what an idempotent replay returns.
-type storedReply struct {
-	status int
-	raw    json.RawMessage
 }
 
 func (s *Server) transact(a *Actor, r *http.Request, w http.ResponseWriter, key, hash string, body []byte, handler func(*Ctx) (int, any, error)) (int, any, error) {
@@ -306,15 +263,9 @@ func (s *Server) transact(a *Actor, r *http.Request, w http.ResponseWriter, key,
 	if err != nil {
 		return 0, nil, err
 	}
-	if len(c.notes) == 0 {
-		c.note(strings.ToLower(r.Method), "request", 0, r.Method+" "+r.URL.Path)
-	}
 	stamp := now()
-	for _, n := range c.notes {
-		if _, err = tx.Exec(`INSERT INTO audit(at,user,method,path,action,entity,entity_id,summary,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?)`,
-			stamp, a.ID, r.Method, r.URL.Path, n.action, n.entity, n.id, n.summary, key); err != nil {
-			return 0, nil, err
-		}
+	if err = c.writeAudit(stamp); err != nil {
+		return 0, nil, err
 	}
 	raw := ""
 	if status != http.StatusNoContent {
@@ -331,84 +282,6 @@ func (s *Server) transact(a *Actor, r *http.Request, w http.ResponseWriter, key,
 		return 0, nil, err
 	}
 	return status, out, nil
-}
-
-// paging reads page, pageSize or offset and limit. pageSize is 1 to 200.
-type paging struct{ Page, Size, Offset int }
-
-func (c *Ctx) paging(defaultSize int) paging {
-	size := defaultSize
-	if n, err := strconv.Atoi(c.q("pageSize")); err == nil && n > 0 {
-		size = n
-	}
-	if n, err := strconv.Atoi(c.q("limit")); err == nil && n > 0 {
-		size = n
-	}
-	if size > 200 {
-		size = 200
-	}
-	if off, err := strconv.Atoi(c.q("offset")); err == nil && off >= 0 && c.q("offset") != "" {
-		return paging{Page: off/size + 1, Size: size, Offset: off}
-	}
-	page := 1
-	if n, err := strconv.Atoi(c.q("page")); err == nil && n > 0 {
-		page = n
-	}
-	return paging{Page: page, Size: size, Offset: (page - 1) * size}
-}
-
-type Page struct {
-	Items    any `json:"items"`
-	Total    int `json:"total"`
-	Page     int `json:"page"`
-	PageSize int `json:"pageSize"`
-}
-
-// sortClause picks a whitelisted ORDER BY from the sort and dir parameters.
-func (c *Ctx) sortClause(allowed map[string]string, fallback string) string {
-	column, ok := allowed[c.q("sort")]
-	if !ok {
-		return fallback
-	}
-	dir := "ASC"
-	if strings.EqualFold(c.q("dir"), "desc") {
-		dir = "DESC"
-	}
-	return column + " " + dir + ", " + fallback
-}
-
-// where collects SQL conditions and their arguments.
-type where struct {
-	parts []string
-	args  []any
-}
-
-func (w *where) add(cond string, args ...any) {
-	w.parts = append(w.parts, cond)
-	w.args = append(w.args, args...)
-}
-
-func (w *where) in(column string, values []string) {
-	if len(values) == 0 {
-		return
-	}
-	args := make([]any, len(values))
-	for i, v := range values {
-		args[i] = v
-	}
-	w.add(column+" IN ("+placeholders(len(values))+")", args...)
-}
-
-func (w *where) sql() string {
-	if len(w.parts) == 0 {
-		return ""
-	}
-	return " WHERE " + strings.Join(w.parts, " AND ")
-}
-
-func likePattern(q string) string {
-	q = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q)
-	return "%" + q + "%"
 }
 
 func nullInt(v sql.NullInt64) any {

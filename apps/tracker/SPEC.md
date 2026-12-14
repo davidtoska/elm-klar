@@ -21,13 +21,13 @@ Demo sign-in: three personas per role family, see README. Other seeded users can
 2. Dashboard: counts by status, type and priority; created versus closed per week; sprint
    burn-down; workload by assignee (charts)
 3. Backlog: server-paged table of issues with sort, filter, saved views, bulk edit
-   (later: group by status or sprint, footers with estimate sums)  [bulk edit of ticked rows built, S3]
-4. Issue detail: fields, parent epic and children, comments (Markdown), activity history  [built, S3]
-5. Create issue / edit issue (forms with server errors per field, optimistic version check)  [built, S3]
+   (later: group by status or sprint, footers with estimate sums)  [bulk edit of ticked rows built, S2b]
+4. Issue detail: fields, parent epic and children, comments (Markdown), activity history  [built, S2b]
+5. Create issue / edit issue (forms with server errors per field, optimistic version check)  [built, S2b]
 6. Board: Kanban by status for one project (sprint filter)
-7. Sprints: planned, active and closed with capacity versus planned points; start and close  [list, plan, start, close, create and edit built, S3]
+7. Sprints: planned, active and closed with capacity versus planned points; start and close  [list, plan, start, close, create and edit built, S2b]
 8. Roadmap: timeline of epics with progress
-9. Projects: list and project settings (workflow statuses, members, labels)  [list, detail, create and edit built, S3; editing workflow, members and labels is left]
+9. Projects: list and project settings (workflow statuses, members, labels)  [list, detail, create and edit built, S2b; editing workflow, members and labels is left]
 10. Saved views
 11. Search and command palette (search issues and projects, run commands)
 12. Activity feed (workspace-wide history)
