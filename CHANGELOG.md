@@ -144,6 +144,11 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   and is taken only on a change to the rule, and an end before the start is left to the
   application's `Spec.checkFields`. `Form.query` also gives the search text of a `transfer`
   drawn with `Transfer.serverSearch`.
+- `Select.optionValue` and `Select.optionLabel` read an option back (also the options of
+  MultiSelect, Autocomplete and Transfer). RuleBuilder's field, operator and value
+  controls are named with the condition's place in its group ("Field, condition 2";
+  Bokmål "Felt, regel 2"); `Klar.FilterBar` and `Klar.RuleBuilder` document their DOM ids
+  and accessible names for browser tests, and how a test should scope its lookup.
 - Remote and RemoteView: data kept across loading, failure and refresh, with every
   state shown in the gallery.
 

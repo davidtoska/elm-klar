@@ -352,6 +352,7 @@ viewCondition ctx position condition =
             , layout = Editor.Inline
             , appSettings = ctx.config.settings
             , onEnter = Nothing
+            , number = Just (position.index + 1)
             }
 
         action suffix icon text disabled msg =
