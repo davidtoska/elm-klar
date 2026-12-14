@@ -190,7 +190,7 @@ view attributes machine =
                             given
 
                         Nothing ->
-                            "klar-state-machine-" ++ sanitise (labelOf machine.current)
+                            "state-machine-" ++ sanitise (labelOf machine.current)
 
                 reasonId =
                     prefix ++ "-reason-" ++ String.fromInt index
