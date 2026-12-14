@@ -44,6 +44,7 @@ import Klar.Rule as Rule
 import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings exposing (Settings)
+import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
 import Klar.Stat as Stat
 import Klar.Table as Table
@@ -52,10 +53,15 @@ import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Listing
+import Page.Audit
 import Page.Customers
+import Page.Macros
+import Page.MyQueue
 import Page.NewTicket
 import Page.Organisations
+import Page.Sla
 import Page.TicketEdit
+import Page.Views
 import Route exposing (Route(..))
 import Task
 import Time
@@ -109,6 +115,12 @@ type alias Model =
     , reply : Reply
     , customers : Page.Customers.State
     , organisations : Page.Organisations.State
+    , myQueue : Page.MyQueue.State
+    , macroPage : Page.Macros.State
+    , sla : Page.Sla.State
+    , views : Page.Views.State
+    , audit : Page.Audit.State
+    , shortcuts : Shortcut.State
     , newTicket : Page.NewTicket.State
     , edit : Page.TicketEdit.State
     , notice : Maybe ( Theme.Tone, String )
@@ -136,6 +148,12 @@ type Msg
     | CustomersMsg Page.Customers.Msg
     | OrganisationsMsg Page.Organisations.Msg
     | NewTicketMsg Page.NewTicket.Msg
+    | QueueMsg Page.MyQueue.Msg
+    | MacrosMsg Page.Macros.Msg
+    | SlaMsg Page.Sla.Msg
+    | ViewsMsg Page.Views.Msg
+    | AuditMsg Page.Audit.Msg
+    | ShortcutMsg Shortcut.Msg
     | EditMsg Page.TicketEdit.Msg
     | GotQueues (Result Api.Error (List Api.QueueInfo))
     | GotDashboard (Result Api.Error Api.Dashboard)
@@ -165,7 +183,7 @@ main =
         { init = init
         , update = update
         , view = view
-        , subscriptions = \_ -> Time.every 60000 Tick
+        , subscriptions = subscriptions
         , onUrlRequest = AppShell.onUrlRequest ShellMsg
         , onUrlChange = AppShell.onUrlChange ShellMsg
         }
@@ -197,6 +215,12 @@ init _ url key =
       , reply = emptyReply
       , customers = Page.Customers.init
       , organisations = Page.Organisations.init
+      , myQueue = Page.MyQueue.init
+      , macroPage = Page.Macros.init
+      , sla = Page.Sla.init
+      , views = Page.Views.init
+      , audit = Page.Audit.init
+      , shortcuts = Shortcut.init
       , newTicket = Page.NewTicket.init Locale.en
       , edit = Page.TicketEdit.init Locale.en
       , notice = Nothing
@@ -269,8 +293,12 @@ navigation settings =
     [ SideNav.section "Helpdesk"
         [ SideNav.item routeIds { key = Dashboard, label = Copy.dashboardTitle l, href = Route.href Dashboard }
             |> SideNav.withIcon Icon.barChart
+        , SideNav.item routeIds { key = MyQueue, label = Copy.p l "Min kø" "My queue", href = Route.href MyQueue }
+            |> SideNav.withIcon Icon.checkCircle
         , SideNav.item routeIds { key = Tickets "", label = Copy.ticketsTitle l, href = Route.href (Tickets "") }
             |> SideNav.withIcon Icon.inbox
+        , SideNav.item routeIds { key = Views, label = Route.title l Views, href = Route.href Views }
+            |> SideNav.withIcon Icon.search
         , SideNav.item routeIds { key = Customers "", label = Copy.customersTitle l, href = Route.href (Customers "") }
             |> SideNav.withIcon Icon.users
         , SideNav.item routeIds { key = Organisations "", label = Copy.organisationsTitle l, href = Route.href (Organisations "") }
@@ -278,12 +306,20 @@ navigation settings =
         , SideNav.item routeIds { key = Settings, label = Copy.settingsTitle l, href = Route.href Settings }
             |> SideNav.withIcon Icon.settings
         ]
+    , SideNav.section (Copy.p l "Teamleder" "Team lead")
+        [ SideNav.item routeIds { key = Macros, label = Route.title l Macros, href = Route.href Macros }
+            |> SideNav.withIcon Icon.messageSquare
+        , SideNav.item routeIds { key = Sla, label = Route.title l Sla, href = Route.href Sla }
+            |> SideNav.withIcon Icon.shieldCheck
+        , SideNav.item routeIds { key = Audit, label = Route.title l Audit, href = Route.href Audit }
+            |> SideNav.withIcon Icon.inbox
+        ]
     ]
 
 
 routeIds : Ids Route
 routeIds =
-    Ids.list Route.href [ Dashboard, Tickets "", Customers "", Organisations "", Settings ]
+    Ids.list Route.href [ Dashboard, MyQueue, Tickets "", Customers "", Organisations "", Settings, Macros, Sla, Audit, Views ]
 
 
 enter : Route -> Model -> ( Model, Cmd Msg )
@@ -309,6 +345,21 @@ loadPage model =
     case model.route of
         Dashboard ->
             ( { model | dashboard = Remote.refresh model.dashboard }, Api.get "/api/dashboard" Api.dashboard GotDashboard )
+
+        MyQueue ->
+            fromQueue (Page.MyQueue.open model.myQueue) model
+
+        Macros ->
+            fromMacros (Page.Macros.open model.macroPage) model
+
+        Views ->
+            fromViews (Page.Views.open (ServerList.toQueryString model.tickets) model.views) model
+
+        Sla ->
+            fromSla (Page.Sla.open model.sla) model
+
+        Audit ->
+            fromAudit (Page.Audit.open model.audit) model
 
         Tickets query ->
             let
@@ -368,6 +419,86 @@ loadPage model =
 
         _ ->
             ( model, Cmd.none )
+
+
+fromMacros : ( Page.Macros.State, Cmd Page.Macros.Msg, Page.Macros.Out ) -> Model -> ( Model, Cmd Msg )
+fromMacros ( state, cmd, out ) model =
+    case out of
+        Page.Macros.Stay ->
+            ( { model | macroPage = state }, Cmd.map MacrosMsg cmd )
+
+        Page.Macros.Expired ->
+            let
+                ( expired, expireCmd ) =
+                    expire { model | macroPage = state }
+            in
+            ( expired, Cmd.batch [ Cmd.map MacrosMsg cmd, expireCmd ] )
+
+
+fromViews : ( Page.Views.State, Cmd Page.Views.Msg, Page.Views.Out ) -> Model -> ( Model, Cmd Msg )
+fromViews ( state, cmd, out ) model =
+    case out of
+        Page.Views.Stay ->
+            ( { model | views = state }, Cmd.map ViewsMsg cmd )
+
+        Page.Views.Expired ->
+            let
+                ( expired, expireCmd ) =
+                    expire { model | views = state }
+            in
+            ( expired, Cmd.batch [ Cmd.map ViewsMsg cmd, expireCmd ] )
+
+
+fromSla : ( Page.Sla.State, Cmd Page.Sla.Msg, Page.Sla.Out ) -> Model -> ( Model, Cmd Msg )
+fromSla ( state, cmd, out ) model =
+    case out of
+        Page.Sla.Stay ->
+            ( { model | sla = state }, Cmd.map SlaMsg cmd )
+
+        Page.Sla.Expired ->
+            let
+                ( expired, expireCmd ) =
+                    expire { model | sla = state }
+            in
+            ( expired, Cmd.batch [ Cmd.map SlaMsg cmd, expireCmd ] )
+
+
+fromAudit : ( Page.Audit.State, Cmd Page.Audit.Msg, Page.Audit.Out ) -> Model -> ( Model, Cmd Msg )
+fromAudit ( state, cmd, out ) model =
+    case out of
+        Page.Audit.Stay ->
+            ( { model | audit = state }, Cmd.map AuditMsg cmd )
+
+        Page.Audit.Expired ->
+            let
+                ( expired, expireCmd ) =
+                    expire { model | audit = state }
+            in
+            ( expired, Cmd.batch [ Cmd.map AuditMsg cmd, expireCmd ] )
+
+
+fromQueue : ( Page.MyQueue.State, Cmd Page.MyQueue.Msg, Page.MyQueue.Out ) -> Model -> ( Model, Cmd Msg )
+fromQueue ( state, cmd, out ) model =
+    let
+        next =
+            { model | myQueue = state }
+
+        mapped =
+            Cmd.map QueueMsg cmd
+    in
+    case out of
+        Page.MyQueue.Stay ->
+            ( next, mapped )
+
+        Page.MyQueue.Expired ->
+            let
+                ( expired, expireCmd ) =
+                    expire next
+            in
+            ( expired, Cmd.batch [ mapped, expireCmd ] )
+
+        Page.MyQueue.Navigate id ->
+            ( next, Cmd.batch [ mapped, Nav.pushUrl model.key (Route.href (Ticket id)) ] )
 
 
 fromCustomers : ( Page.Customers.State, Cmd Page.Customers.Msg, Page.Customers.Out ) -> Model -> ( Model, Cmd Msg )
@@ -534,6 +665,11 @@ resetSession notice model =
         , macros = Remote.NotAsked
         , reply = emptyReply
         , customers = Page.Customers.init
+        , myQueue = Page.MyQueue.init
+        , macroPage = Page.Macros.init
+        , sla = Page.Sla.init
+        , views = Page.Views.init
+        , audit = Page.Audit.init
         , organisations = Page.Organisations.init
         , writes = model.writes + 1
         , newTicket = Page.NewTicket.init (locale model)
@@ -702,6 +838,41 @@ handle msg model =
 
         OrganisationsMsg inner ->
             fromOrganisations (Page.Organisations.update (locale model) (routeQuery model.route) inner model.organisations) model
+
+        QueueMsg inner ->
+            case currentUser model of
+                Just user ->
+                    fromQueue (Page.MyQueue.update (locale model) user (seed model) inner model.myQueue) model
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        MacrosMsg inner ->
+            fromMacros (Page.Macros.update model.settings (seed model) inner model.macroPage) model
+
+        ViewsMsg inner ->
+            fromViews (Page.Views.update model.settings (seed model) inner model.views) model
+
+        SlaMsg inner ->
+            fromSla (Page.Sla.update model.settings (seed model) inner model.sla) model
+
+        AuditMsg inner ->
+            fromAudit (Page.Audit.update inner model.audit) model
+
+        ShortcutMsg inner ->
+            let
+                ( state, fired ) =
+                    Shortcut.update (shortcuts model) inner model.shortcuts
+
+                next =
+                    { model | shortcuts = state }
+            in
+            case fired of
+                Just fire ->
+                    update fire next
+
+                Nothing ->
+                    ( next, Cmd.none )
 
         NewTicketMsg inner ->
             fromNewTicket (Page.NewTicket.update (locale model) (seed model) inner model.newTicket) model
@@ -945,6 +1116,45 @@ saveSettings model =
 
 
 
+-- SHORTCUTS
+
+
+subscriptions : Model -> Sub Msg
+subscriptions model =
+    Sub.batch
+        [ Time.every 60000 Tick
+        , Shortcut.subscription ShortcutMsg (shortcuts model) model.shortcuts
+        ]
+
+
+{-| All keyboard shortcuts of the application. The queue keys exist only on the queue page,
+so `a`, `s` and `o` never fire elsewhere.
+-}
+shortcuts : Model -> List (Shortcut.Shortcut Msg)
+shortcuts model =
+    let
+        l =
+            locale model
+
+        group =
+            Copy.p l "Min kø" "My queue"
+
+        key c =
+            Shortcut.char c
+    in
+    Shortcut.shortcut (Shortcut.sequence [ key 'g', key 'q' ]) (Copy.p l "Navigasjon" "Navigation") (Copy.p l "Gå til min kø" "Go to my queue") (Go MyQueue)
+        :: (if model.route == MyQueue then
+                [ Shortcut.shortcut (key 'a') group (Copy.p l "Ta valgt sak" "Take the selected ticket") (QueueMsg Page.MyQueue.Assign)
+                , Shortcut.shortcut (key 's') group (Copy.p l "Sett neste status" "Set the next status") (QueueMsg Page.MyQueue.Advance)
+                , Shortcut.shortcut (key 'o') group (Copy.p l "Åpne valgt sak" "Open the selected ticket") (QueueMsg Page.MyQueue.OpenSelected)
+                ]
+
+            else
+                []
+           )
+
+
+
 -- VIEW
 
 
@@ -1061,6 +1271,7 @@ shellView model user =
                 model.userMenu
             )
         , AppShell.pageTitle (Route.title l model.route)
+        , AppShell.shortcuts (Shortcut.listen ShortcutMsg (shortcuts model) model.shortcuts)
         , AppShell.contentMaxWidth 1400
         ]
         [ page model user ]
@@ -1075,6 +1286,21 @@ page model user =
     case model.route of
         Dashboard ->
             dashboardPage model user
+
+        MyQueue ->
+            Page.MyQueue.view model.settings user model.myQueue |> Html.map QueueMsg
+
+        Macros ->
+            Page.Macros.view model.settings user model.macroPage |> Html.map MacrosMsg
+
+        Views ->
+            Page.Views.view model.settings user model.views |> Html.map ViewsMsg
+
+        Sla ->
+            Page.Sla.view model.settings user model.sla |> Html.map SlaMsg
+
+        Audit ->
+            Page.Audit.view model.settings user model.audit |> Html.map AuditMsg
 
         Tickets _ ->
             ticketsPage model
@@ -1260,29 +1486,12 @@ ticketColumns settings =
     , Table.status (id "status") (Copy.filterStatus l) (\t -> ( Fmt.statusTone t.status, Copy.statusName l t.status )) [ Table.width 140 ]
     , Table.badge (id "priority") (Copy.priority l) (\t -> ( Fmt.priorityTone t.priority, Copy.priorityName l t.priority )) [ Table.width 110 ]
     , Table.badge (id "sla") (Copy.filterSla l) (\t -> ( Fmt.slaTone t.sla, Copy.slaName l t.sla )) [ Table.width 130, Table.unsortable ]
-    , Table.text (id "due") (Locale.pick l { nb = "Frist", en = "Due" }) (dueText settings) [ Table.width 130 ]
+    , Table.text (id "due") (Locale.pick l { nb = "Frist", en = "Due" }) (Fmt.nextDue settings) [ Table.width 130 ]
     , Table.text (id "queue") (Copy.queue l) .queue [ Table.width 120 ]
     , Table.text (id "assignee") (Copy.filterAssignee l) (\t -> Maybe.withDefault "—" t.assignee) [ Table.width 150 ]
     , Table.text (id "customer") (Copy.customer l) .customer [ Table.width 170 ]
     , Table.text (id "created") (Copy.created l) (.createdAt >> Fmt.dateTime settings) [ Table.width 160 ]
     ]
-
-
-{-| The next time that counts for the ticket: the first response while it is
-unanswered, then the resolution. A solved ticket has none.
--}
-dueText : Settings -> Api.Ticket -> String
-dueText settings ticket =
-    if ticket.status == "solved" || ticket.status == "closed" then
-        "—"
-
-    else
-        case ticket.firstRespondedAt of
-            Nothing ->
-                Fmt.due settings (min ticket.firstResponseDue ticket.resolutionDue)
-
-            Just _ ->
-                Fmt.due settings ticket.resolutionDue
 
 
 

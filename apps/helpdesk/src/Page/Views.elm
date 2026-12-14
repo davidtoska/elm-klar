@@ -1,0 +1,342 @@
+module Page.Views exposing (Msg, Out(..), State, init, open, update, view)
+
+{-| Saved views: stored ticket-list filters, personal and shared. A view is the query
+string of the ticket list; applying one opens the list with that query. A new view takes
+the query of the list as the user left it (`current`), which can be edited.
+-}
+
+import Api
+import Copy
+import Dict exposing (Dict)
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Json.Decode as D
+import Json.Encode as E
+import Klar.Alert as Alert
+import Klar.Badge as Badge
+import Klar.Button as Button
+import Klar.Card as Card
+import Klar.Checkbox as Checkbox
+import Klar.EmptyState as EmptyState
+import Klar.Icon as Icon
+import Klar.Layout as Layout
+import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote exposing (Remote)
+import Klar.RemoteView as RemoteView
+import Klar.Settings as Settings exposing (Settings)
+import Klar.Text as Text
+import Klar.TextInput as TextInput
+import Klar.Theme as Theme
+import Route
+
+
+type Out
+    = Stay
+    | Expired
+
+
+type alias View =
+    { id : Int, ownerId : Int, name : String, query : String, shared : Bool }
+
+
+type alias State =
+    { views : Remote (List View)
+    , name : String
+    , query : String
+    , shared : Bool
+    , errors : Dict String String
+    , message : Maybe String
+    , pending : Bool
+    , confirming : Maybe Int
+    , notice : Maybe ( Theme.Tone, String )
+    , key : Maybe String
+    , writes : Int
+    }
+
+
+type Msg
+    = Got (Result Api.Error (List View))
+    | Retry
+    | Name String
+    | Query String
+    | Shared Bool
+    | Create
+    | Created (Result Api.Error ())
+    | AskDelete Int
+    | CancelDelete
+    | Delete Int
+    | Deleted (Result Api.Error ())
+    | DismissNotice
+
+
+init : State
+init =
+    { views = Remote.NotAsked
+    , name = ""
+    , query = ""
+    , shared = False
+    , errors = Dict.empty
+    , message = Nothing
+    , pending = False
+    , confirming = Nothing
+    , notice = Nothing
+    , key = Nothing
+    , writes = 0
+    }
+
+
+decoder : D.Decoder (List View)
+decoder =
+    D.field "items"
+        (D.list
+            (D.map5 View
+                (D.field "id" D.int)
+                (D.field "ownerId" D.int)
+                (D.field "name" D.string)
+                (D.field "query" D.string)
+                (D.field "shared" D.bool)
+            )
+        )
+
+
+{-| `current` is the query of the ticket list, the starting point of a new view.
+-}
+open : String -> State -> ( State, Cmd Msg, Out )
+open current state =
+    ( { state
+        | views = Remote.refresh state.views
+        , query =
+            if String.isEmpty state.query then
+                current
+
+            else
+                state.query
+        , notice = Nothing
+        , confirming = Nothing
+      }
+    , load
+    , Stay
+    )
+
+
+load : Cmd Msg
+load =
+    Api.get "/api/views" decoder Got
+
+
+update : Settings -> String -> Msg -> State -> ( State, Cmd Msg, Out )
+update settings seed msg state =
+    let
+        l =
+            Settings.locale settings
+
+        unauthorized error =
+            error.status == 401
+    in
+    case msg of
+        Got (Ok views) ->
+            ( { state | views = Remote.settle state.views (Ok views) }, Cmd.none, Stay )
+
+        Got (Err error) ->
+            if unauthorized error then
+                ( state, Cmd.none, Expired )
+
+            else
+                ( { state | views = Remote.settle state.views (Err error.problem) }, Cmd.none, Stay )
+
+        Retry ->
+            ( { state | views = Remote.refresh state.views }, load, Stay )
+
+        Name value ->
+            ( { state | name = value, errors = Dict.remove "name" state.errors, key = Nothing }, Cmd.none, Stay )
+
+        Query value ->
+            ( { state | query = value, errors = Dict.remove "query" state.errors, key = Nothing }, Cmd.none, Stay )
+
+        Shared value ->
+            ( { state | shared = value, errors = Dict.remove "shared" state.errors, key = Nothing }, Cmd.none, Stay )
+
+        Create ->
+            if state.pending then
+                ( state, Cmd.none, Stay )
+
+            else
+                let
+                    writes =
+                        if state.key == Nothing then
+                            state.writes + 1
+
+                        else
+                            state.writes
+
+                    key =
+                        state.key |> Maybe.withDefault (seed ++ "-v" ++ String.fromInt writes)
+
+                    body =
+                        E.object [ ( "name", E.string state.name ), ( "query", E.string state.query ), ( "shared", E.bool state.shared ) ]
+                in
+                ( { state | pending = True, key = Just key, writes = writes, errors = Dict.empty, message = Nothing }
+                , Api.write "POST" key "/api/views" body Api.empty Created
+                , Stay
+                )
+
+        Created (Ok ()) ->
+            ( { state
+                | pending = False
+                , key = Nothing
+                , name = ""
+                , shared = False
+                , views = Remote.refresh state.views
+                , notice = Just ( Theme.Success, Copy.p l "Visningen er lagret." "The view is saved." )
+              }
+            , load
+            , Stay
+            )
+
+        Created (Err error) ->
+            if unauthorized error then
+                ( state, Cmd.none, Expired )
+
+            else
+                ( { state | pending = False, errors = error.fields, message = Just error.message }, Cmd.none, Stay )
+
+        AskDelete id ->
+            ( { state | confirming = Just id }, Cmd.none, Stay )
+
+        CancelDelete ->
+            ( { state | confirming = Nothing }, Cmd.none, Stay )
+
+        Delete id ->
+            let
+                key =
+                    seed ++ "-v" ++ String.fromInt (state.writes + 1)
+            in
+            ( { state | writes = state.writes + 1, pending = True }
+            , Api.write "DELETE" key ("/api/views/" ++ String.fromInt id) E.null Api.empty Deleted
+            , Stay
+            )
+
+        Deleted (Ok ()) ->
+            ( { state | pending = False, confirming = Nothing, views = Remote.refresh state.views, notice = Just ( Theme.Success, Copy.p l "Visningen er slettet." "The view is deleted." ) }
+            , load
+            , Stay
+            )
+
+        Deleted (Err error) ->
+            if unauthorized error then
+                ( state, Cmd.none, Expired )
+
+            else
+                ( { state | pending = False, confirming = Nothing, notice = Just ( Theme.Danger, error.message ) }, Cmd.none, Stay )
+
+        DismissNotice ->
+            ( { state | notice = Nothing }, Cmd.none, Stay )
+
+
+view : Settings -> Api.User -> State -> Html Msg
+view settings user state =
+    let
+        l =
+            Settings.locale settings
+    in
+    Layout.stack [ Layout.gap 16 ]
+        [ PageHeader.view
+            [ PageHeader.title (Copy.p l "Lagrede visninger" "Saved views")
+            , PageHeader.subtitle (Copy.p l "Filtre for sakslisten. Personlige, eller delt av en teamleder." "Filters for the ticket list. Personal, or shared by a team lead.")
+            ]
+        , state.notice
+            |> Maybe.map (\( tone, text ) -> Alert.view [ Alert.tone tone, Alert.onDismiss DismissNotice, Alert.settings settings ] text)
+            |> Maybe.withDefault (Html.text "")
+        , Card.view [ Card.title (Copy.p l "Ny visning" "New view"), Card.headingLevel 2 ]
+            [ Layout.stack [ Layout.gap 12 ]
+                [ state.message |> Maybe.map (Alert.view [ Alert.tone Theme.Danger, Alert.title (Copy.p l "Visningen ble ikke lagret" "The view was not saved"), Alert.settings settings ]) |> Maybe.withDefault (Html.text "")
+                , TextInput.view
+                    [ TextInput.id "view-name"
+                    , TextInput.label (Copy.p l "Navn" "Name")
+                    , TextInput.value state.name
+                    , TextInput.onInput Name
+                    , TextInput.onEnter Create
+                    , TextInput.required
+                    , TextInput.errorMaybe (Dict.get "name" state.errors)
+                    , TextInput.settings settings
+                    ]
+                , TextInput.view
+                    [ TextInput.id "view-query"
+                    , TextInput.label (Copy.p l "Filter (adressen til saksvisningen)" "Filter (the ticket list's query)")
+                    , TextInput.hint (Copy.p l "For eksempel status=open&assignee=me" "For example status=open&assignee=me")
+                    , TextInput.value state.query
+                    , TextInput.onInput Query
+                    , TextInput.verbatim
+                    , TextInput.errorMaybe (Dict.get "query" state.errors)
+                    , TextInput.settings settings
+                    ]
+                , if user.role == "agent" then
+                    Html.text ""
+
+                  else
+                    Checkbox.view [ Checkbox.id "view-shared", Checkbox.label (Copy.p l "Del med alle" "Share with everyone"), Checkbox.checked state.shared, Checkbox.onCheck Shared ]
+                , Dict.get "shared" state.errors |> Maybe.map (Alert.view [ Alert.tone Theme.Danger, Alert.settings settings ]) |> Maybe.withDefault (Html.text "")
+                , Layout.row [ Layout.gap 8 ]
+                    [ Button.view [ Button.primary, Button.id "view-save", Button.icon Icon.plus, Button.onClick Create, Button.loading state.pending, Button.settings settings ] (Copy.p l "Lagre visning" "Save view") ]
+                ]
+            ]
+        , Layout.stack [ Layout.gap 12, Layout.id "views-body" ]
+            (RemoteView.view
+                [ RemoteView.onRetry Retry, RemoteView.id "views-region", RemoteView.loadingLabel (Copy.p l "Laster visninger" "Loading views"), RemoteView.settings settings ]
+                state.views
+                (\views ->
+                    if List.isEmpty views then
+                        [ EmptyState.view [ EmptyState.title (Copy.p l "Ingen lagrede visninger" "No saved views"), EmptyState.settings settings ] ]
+
+                    else
+                        List.map (card settings user state) views
+                )
+            )
+        ]
+
+
+card : Settings -> Api.User -> State -> View -> Html Msg
+card settings user state view_ =
+    let
+        l =
+            Settings.locale settings
+
+        id =
+            String.fromInt view_.id
+
+        mayDelete =
+            view_.ownerId == user.id || user.role /= "agent"
+    in
+    Card.view
+        ([ Card.title view_.name, Card.headingLevel 2 ]
+            ++ (if view_.shared then
+                    [ Card.actions [ Badge.status Theme.Info (Copy.p l "Delt" "Shared") ] ]
+
+                else
+                    []
+               )
+        )
+        [ Layout.stack [ Layout.gap 8 ]
+            [ Text.caption
+                (if String.isEmpty view_.query then
+                    Copy.p l "Alle saker" "All tickets"
+
+                 else
+                    view_.query
+                )
+            , Layout.row [ Layout.gap 8, Layout.wrap, Layout.alignBaseline ]
+                (Html.a [ Attr.href (Route.href (Route.Tickets view_.query)), Attr.id ("view-open-" ++ id) ] [ Html.text (Copy.p l "Åpne i saksliste" "Open in the ticket list") ]
+                    :: (if not mayDelete then
+                            []
+
+                        else if state.confirming == Just view_.id then
+                            [ Button.view [ Button.danger, Button.small, Button.id ("view-confirm-" ++ id), Button.onClick (Delete view_.id), Button.loading state.pending, Button.settings settings ] (Copy.p l "Bekreft sletting" "Confirm delete")
+                            , Button.view [ Button.secondary, Button.small, Button.id ("view-keep-" ++ id), Button.onClick CancelDelete, Button.settings settings ] (Copy.p l "Behold" "Keep")
+                            ]
+
+                        else
+                            [ Button.view [ Button.secondary, Button.small, Button.id ("view-delete-" ++ id), Button.icon Icon.trash, Button.onClick (AskDelete view_.id), Button.settings settings ] (Copy.p l "Slett" "Delete") ]
+                       )
+                )
+            ]
+        ]

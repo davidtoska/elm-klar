@@ -12,6 +12,11 @@ import Url exposing (Url)
 type Route
     = SignIn
     | Dashboard
+    | MyQueue
+    | Macros
+    | Views
+    | Sla
+    | Audit
     | Tickets String
     | Ticket Int
     | NewTicket
@@ -43,6 +48,21 @@ fromUrl url =
 
         [ "sign-in" ] ->
             SignIn
+
+        [ "queue" ] ->
+            MyQueue
+
+        [ "macros" ] ->
+            Macros
+
+        [ "views" ] ->
+            Views
+
+        [ "sla" ] ->
+            Sla
+
+        [ "audit" ] ->
+            Audit
 
         [ "tickets" ] ->
             Tickets query
@@ -80,6 +100,21 @@ href route =
 
         Dashboard ->
             "#/"
+
+        MyQueue ->
+            "#/queue"
+
+        Macros ->
+            "#/macros"
+
+        Views ->
+            "#/views"
+
+        Sla ->
+            "#/sla"
+
+        Audit ->
+            "#/audit"
 
         Tickets "" ->
             "#/tickets"
@@ -156,6 +191,21 @@ title locale route =
 
         Dashboard ->
             Locale.pick locale { nb = "Oversikt", en = "Dashboard" }
+
+        MyQueue ->
+            Locale.pick locale { nb = "Min kø", en = "My queue" }
+
+        Macros ->
+            Locale.pick locale { nb = "Makroer", en = "Macros" }
+
+        Views ->
+            Locale.pick locale { nb = "Lagrede visninger", en = "Saved views" }
+
+        Sla ->
+            Locale.pick locale { nb = "SLA-avtaler", en = "SLA policies" }
+
+        Audit ->
+            Locale.pick locale { nb = "Revisjonslogg", en = "Audit log" }
 
         Tickets _ ->
             Locale.pick locale { nb = "Saker", en = "Tickets" }
