@@ -22,3 +22,30 @@ this file itself).
   indexes built after the bulk load.
 - Measured on the full seed: first page 0.29 s, offset 900 000 0.10 s, filtered at offset 20 000
   0.11 s.
+
+## Slice S2 (lane L6, run B4)
+
+4. `Klar.Chart` has no time axis: `line` takes `categories` (strings) or `dates`
+   (`Date.Date`, whole days). Five-minute samples over 1 h to 7 d are drawn as categories
+   (`HH:MM`, or `DD. HH:MM` beyond two days) with `Chart.maxLabels 8`; the gaps between
+   samples are not to scale. A `Chart.times : List Time.Posix -> Attribute msg` is wanted.
+5. `Settings.encodePreferences` writes `mode` and the density `normal`; the S1 server took
+   `theme` and only `comfortable`/`compact`, so PUT /preferences with the Klar body was a 422.
+   The server now takes both shapes. The wire format of preferences could be in the docs of
+   `Klar.Settings` next to a server example.
+6. klar-lint reports `Drawer.open ""` (opener without id), while the `Klar.Drawer` docs say a
+   drawer opened from `Table.onRowClick` must pass `""`. Marked `klar-lint: verified` in
+   `Page/Logs.elm`; the lint rule should accept a drawer opened from a row click.
+7. elm/time has no RFC 3339 parser and `Klar.Timeline.event` needs a `Time.Posix`; the app
+   carries its own (`Session.parseTime`). A `Klar.Date`/`Settings` helper would save every app
+   this.
+8. Restricting sorting to indexed columns needs `Table.unsortable` on each other column of the
+   ServerList table; there is no list-level "sortable columns" setting.
+
+## Application notes (S2)
+
+- Sorts by host, status and duration are now refused (422 on `sort`) instead of scanning a
+  million rows; the table marks those columns `unsortable`.
+- Seed: `PRAGMA synchronous=OFF` for the seed, 500 log rows and 1 000 samples per insert, log
+  indexes dropped and rebuilt inside the seed transaction. The full seed was not re-timed in
+  this slice (the machine was shared); the Go tests use a 200 to 5 000 line seed.

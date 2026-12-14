@@ -145,7 +145,10 @@ func (c *Ctx) logFilter(k serviceKeys) (*where, error) {
 	return w, nil
 }
 
-var logSorts = map[string]string{"time": "ts", "ts": "ts", "level": "level", "service": "service", "host": "host", "status": "status", "duration": "duration_ms"}
+// logSorts are the columns the list may be sorted by: only those with an index (ts, and the
+// (service,ts) and (level,ts) indexes). Sorting a million rows by host, status or duration has no
+// index to read and took about 5 s, so those sorts are refused with a field error.
+var logSorts = map[string]string{"time": "ts", "ts": "ts", "level": "level", "service": "service"}
 
 // orderBy builds the ORDER BY of the list. Time and the two indexed columns use the same
 // direction for the tie-break, so the index can serve them.
@@ -234,6 +237,9 @@ func (s *Server) listLogs(c *Ctx) (any, error) {
 		}
 	}
 	sortKey, dir := c.q("sort"), c.q("dir")
+	if _, ok := logSorts[sortKey]; sortKey != "" && !ok {
+		return nil, fieldError("sort", "Sort by time, service or level.")
+	}
 	order, byTime := logOrder(sortKey, dir, "")
 	total, err := countFor(c, w)
 	if err != nil {

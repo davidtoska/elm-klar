@@ -76,8 +76,11 @@ func recordFailure(email string) {
 	failures.Unlock()
 }
 
+// Preferences are written in the shape of Klar's Settings.encodePreferences: locale, mode and
+// density. Theme is the same value as mode, kept for older clients.
 type Preferences struct {
 	Locale  string `json:"locale"`
+	Mode    string `json:"mode"`
 	Theme   string `json:"theme"`
 	Density string `json:"density"`
 }
@@ -93,6 +96,7 @@ func (s *Server) sessionBody(db DB, a *Actor) (sessionBody, error) {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return sessionBody{}, err
 	}
+	p.Mode = p.Theme
 	return sessionBody{User: a, Preferences: p}, nil
 }
 
@@ -190,6 +194,7 @@ func (s *Server) getSession(c *Ctx) (any, error) { return s.sessionBody(c.db, c.
 func (s *Server) putPreferences(c *Ctx) (int, any, error) {
 	var in struct {
 		Locale  *string `json:"locale"`
+		Mode    *string `json:"mode"`
 		Theme   *string `json:"theme"`
 		Density *string `json:"density"`
 	}
@@ -216,7 +221,9 @@ func (s *Server) putPreferences(c *Ctx) (int, any, error) {
 	}
 	pick("locale", in.Locale, &p.Locale, "en", "nb")
 	pick("theme", in.Theme, &p.Theme, "light", "dark", "system")
-	pick("density", in.Density, &p.Density, "comfortable", "compact")
+	pick("mode", in.Mode, &p.Theme, "light", "dark", "system")
+	pick("density", in.Density, &p.Density, "comfortable", "normal", "compact")
+	p.Mode = p.Theme
 	if len(fields) > 0 {
 		return 0, nil, invalid(fields)
 	}

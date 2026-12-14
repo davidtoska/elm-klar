@@ -24,6 +24,32 @@ This is a work in progress, built in slices. See [SPEC.md](SPEC.md) for the targ
 
 The Elm client is a minimal shell (sign-in and the log explorer list) in this slice.
 
+## What exists now (slice S2)
+
+The client is a `Browser.application` with `Klar.AppShell`, a `SideNav` and path routes
+(`/`, `/metrics`, `/logs`, `/incidents`, `/incidents/{id}`, `/settings`), split into `Main`,
+`Route`, `Api`, `Session` and `Page/*`. Every screen is in English and Norwegian.
+
+| Screen | Path | What it does |
+| --- | --- | --- |
+| 1 Sign in | any, signed out | Email and password with field errors, demo-user buttons |
+| 2 Overview | `/` | Health tile per service (error rate, open incidents), firing rules, open incidents, error-rate chart (24 h) |
+| 3 Metrics | `/metrics` | Line chart per service; metric, range (1h, 6h, 24h, 7d) and service filter |
+| 5 Log explorer | `/logs` | Scrolling `ServerList` over 1 000 000 rows; search, rule filter (sent as `rule`), sort on time, service or level |
+| 6 Log line | `/logs` (drawer) | Fields, the lines before and after it in the same service, lines in the same trace |
+| 9 Incidents | `/incidents` | Server-paged table; search, status and severity filters, sort |
+| 10 Incident | `/incidents/{id}` | Summary and the timeline of events with who and when |
+| 14 Settings | `/settings` | Language, light or dark, density; kept on the server (`PUT /preferences`) |
+
+Server changes in S2: `GET /metrics/series` takes `range=1h|6h|24h|7d`; the log list sorts
+only by the indexed columns (`time`, `service`, `level`; other sorts are a 422 on `sort`);
+`PUT /preferences` reads the body of `Settings.encodePreferences` (`locale`, `mode`,
+`density` with `normal`); the seed runs with `synchronous=OFF`, batches of 500 log rows and
+builds the log indexes after the bulk load.
+
+Next slice: alert rules (7, 8), open incident form and incident updates (11), on-call (12),
+status page (13), audit (14), service detail (4) and saved log views.
+
 ## Run
 
 From `apps/pulse`, with the repository's tools installed:

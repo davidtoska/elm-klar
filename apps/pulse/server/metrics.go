@@ -263,8 +263,16 @@ func (s *Server) metricSeries(c *Ctx) (any, error) {
 	if v, ok := parseTimeParam(c.q("to")); ok {
 		to = v
 	}
+	ranges := map[string]int64{"1h": 3600, "6h": 6 * 3600, "24h": 24 * 3600, "7d": 7 * 24 * 3600}
 	if v, ok := parseTimeParam(c.q("from")); ok {
 		from = v
+	} else if r := c.q("range"); r != "" {
+		// range: the last 1h, 6h, 24h or 7d before to (by default the newest sample)
+		span, ok := ranges[r]
+		if !ok {
+			return nil, fieldError("range", "Use 1h, 6h, 24h or 7d.")
+		}
+		from = to - span
 	} else if c.q("to") != "" {
 		from = to - 24*3600
 	}
