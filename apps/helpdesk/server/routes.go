@@ -5,6 +5,7 @@ package main
 func (s *Server) routes() {
 	any1, lead, admin := opts{}, opts{min: rank("lead")}, opts{min: rank("admin")}
 
+	s.handle("GET /api/health", opts{public: true}, health)
 	s.handle("POST /api/session", opts{public: true, noKey: true}, signIn)
 	s.handle("GET /api/session", any1, currentSession)
 	s.handle("DELETE /api/session", opts{noKey: true}, signOut)

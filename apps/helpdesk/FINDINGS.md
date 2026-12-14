@@ -83,3 +83,17 @@ where, and the application workaround.
 
 - `go test ./server` passed once at the start (ok, 231 s on a busy machine); no server code changed.
 - `elm make`, `elm-format` and `klar-lint` pass. Not checked in a browser (focus order, Norwegian, dark).
+
+## Slice S3 (server split, first browser net; run B5, 14 Dec 2026)
+
+- `Klar.WorkQueue` rows are plain strings, with no trailing slot or badge/tone per row and no keys on
+  the selected item (`onKey`). Helpdesk's part of the consolidated WorkQueue request: it would put in
+  the slot an SLA chip (breached / at risk / paused), a priority mark, the assignee `Avatar` and a
+  "Draft" marker, and would bind `o`, `a`, `s` on the selected item through `onKey` instead of
+  `Klar.Shortcut`. Today the summary string carries the state word first and the rest is text.
+- Content-Security-Policy `script-src 'self'` forbids the inline `Elm.Main.init()` of the old
+  `index.html`; mounting moved to `public/boot.js`. No library issue.
+- The `Table` in the ticket list has no stable per-row test hook, so the browser case counts
+  `tbody tr`. A documented row role/label query would be steadier.
+- `go test ./server -short` skips only the size half of the full-seed test (it runs the
+  determinism check on the small seed); the full seed runs without `-short`.

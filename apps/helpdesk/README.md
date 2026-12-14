@@ -30,6 +30,14 @@ Server flags (`go run ./server`):
 | `--db` | `data/helpdesk.sqlite` | SQLite file |
 | `--public` | `public` | Compiled Elm client |
 | `--demo` | off | Seed the synthetic company when the database is empty |
+| `--seed-size` | `full` | `small` (400 tickets, under a second) or `full` (10 500 tickets); with `--demo` |
+| `--simulate`, `--simulate-interval` | off, `8s` | Accepted; simulated activity arrives in a later slice |
+| `--clock` | real clock | An RFC 3339 instant the server clock starts at, for demos and tests, for example `2026-12-09T10:30:00+01:00`. Only with `--demo`; without it the server refuses to start. Use a fresh `--db`: a database seeded under one clock is not adjusted when opened under an earlier one |
+
+`GET /api/health` answers `{"status":"ok","app":"helpdesk","schema":2}` without a session. Every
+answer carries the six security headers (nosniff, same-origin referrer policy, frame deny,
+same-origin opener policy, permissions policy, and a content security policy that allows scripts
+from this origin only, so `public/boot.js` mounts the client).
 
 ## Demo users
 
@@ -48,7 +56,8 @@ sign-ins for one email lock it for ten minutes.
 ## Test
 
     npm test          # go test ./server
-    npm run verify    # Elm build, then the Go tests
+    npm run test:browser  # two headless-browser cases on a small-seed server (needs Chrome or Edge)
+    npm run verify    # Elm build, the Go tests, then the browser cases
 
 The Go tests cover sign-in and roles, paging, sorting and filtering, validation errors per
 field, idempotent writes, revision conflicts, permissions, the SLA and macro behaviour, the
@@ -57,7 +66,10 @@ One test seeds the full 10 500 tickets twice and takes about half a minute on a 
 
 ## Layout
 
-    server/   main.go routes.go http.go store.go seed.go tickets.go admin.go dashboard.go *_test.go
+    server/   main.go routes.go http.go store.go list.go auth.go audit.go export.go seed.go
+              tickets.go messages.go macros.go sla.go customers.go organisations.go users.go
+              views.go search.go dashboard.go *_test.go (harness_test.go has the shared helpers)
+    scripts/  run.mjs server.mjs browser.test.mjs (npm run test:browser: cases C1 and T0)
     src/      Main.elm Api.elm Route.elm Copy.elm (English and Norwegian) Fmt.elm Listing.elm Options.elm
     src/Page/ Customers.elm Organisations.elm NewTicket.elm TicketEdit.elm MyQueue.elm Views.elm Macros.elm Sla.elm Audit.elm
-    public/   index.html (main.js is built)
+    public/   index.html boot.js (main.js is built)

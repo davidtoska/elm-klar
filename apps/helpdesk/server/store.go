@@ -24,11 +24,11 @@ func openStore(path string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)")
+	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_txlock=immediate")
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(6)
+	db.SetMaxOpenConns(4)
 	s := &Store{db: db}
 	if err = s.migrate(); err != nil {
 		db.Close()
@@ -37,11 +37,17 @@ func openStore(path string) (*Store, error) {
 	return s, nil
 }
 
+// migration is one numbered step of the schema.
+type migration struct {
+	version int
+	name    string
+	sql     string
+}
+
 // migrations are applied in order, each in its own transaction, and never edited
 // once released: a change is a new entry at the end.
-var migrations = []string{
-	// 1: core tables
-	`CREATE TABLE users(
+var migrations = []migration{
+	{1, "core tables", `CREATE TABLE users(
 	  id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
 	  role TEXT NOT NULL CHECK(role IN ('agent','lead','admin')),
 	  password_hash TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
@@ -81,9 +87,8 @@ var migrations = []string{
 	CREATE TABLE audit(
 	  id INTEGER PRIMARY KEY, at TEXT NOT NULL, actor_id INTEGER, actor_name TEXT NOT NULL,
 	  action TEXT NOT NULL, entity TEXT NOT NULL, entity_id INTEGER NOT NULL DEFAULT 0, detail TEXT NOT NULL DEFAULT '');
-	CREATE TABLE idempotency(key TEXT PRIMARY KEY, scope TEXT NOT NULL, status INTEGER NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL);`,
-	// 2: indexes for the list screens
-	`CREATE INDEX tickets_status ON tickets(status, created_at);
+	CREATE TABLE idempotency(key TEXT PRIMARY KEY, scope TEXT NOT NULL, status INTEGER NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL);`},
+	{2, "indexes for the list screens", `CREATE INDEX tickets_status ON tickets(status, created_at);
 	CREATE INDEX tickets_assignee ON tickets(assignee_id, status);
 	CREATE INDEX tickets_queue ON tickets(queue_id, status);
 	CREATE INDEX tickets_customer ON tickets(customer_id);
@@ -93,27 +98,45 @@ var migrations = []string{
 	CREATE INDEX customers_org ON customers(org_id);
 	CREATE INDEX audit_entity ON audit(entity, entity_id);
 	CREATE INDEX audit_at ON audit(at);
-	CREATE INDEX sessions_user ON sessions(user_id);`,
+	CREATE INDEX sessions_user ON sessions(user_id);`},
 }
 
 func (s *Store) migrate() error {
-	if _, err := s.db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
+	if _, err := s.db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, name TEXT NOT NULL DEFAULT '', applied_at TEXT NOT NULL)`); err != nil {
 		return err
+	}
+	// A database made before the name column existed: add it and name the applied versions.
+	var hasName int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('schema_migrations') WHERE name='name'`).Scan(&hasName); err != nil {
+		return err
+	}
+	if hasName == 0 {
+		if _, err := s.db.Exec(`ALTER TABLE schema_migrations ADD COLUMN name TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+		for _, m := range migrations {
+			if _, err := s.db.Exec(`UPDATE schema_migrations SET name=? WHERE version=?`, m.name, m.version); err != nil {
+				return err
+			}
+		}
 	}
 	var current int
 	if err := s.db.QueryRow(`SELECT COALESCE(MAX(version),0) FROM schema_migrations`).Scan(&current); err != nil {
 		return err
 	}
-	for i := current; i < len(migrations); i++ {
+	for _, m := range migrations {
+		if m.version <= current {
+			continue
+		}
 		tx, err := s.db.Begin()
 		if err != nil {
 			return err
 		}
-		if _, err = tx.Exec(migrations[i]); err != nil {
+		if _, err = tx.Exec(m.sql); err != nil {
 			tx.Rollback()
-			return fmt.Errorf("migration %d: %w", i+1, err)
+			return fmt.Errorf("migration %d: %w", m.version, err)
 		}
-		if _, err = tx.Exec(`INSERT INTO schema_migrations(version, applied_at) VALUES(?, datetime('now'))`, i+1); err != nil {
+		if _, err = tx.Exec(`INSERT INTO schema_migrations(version, name, applied_at) VALUES(?, ?, datetime('now'))`, m.version, m.name); err != nil {
 			tx.Rollback()
 			return err
 		}
