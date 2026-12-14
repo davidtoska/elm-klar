@@ -174,6 +174,74 @@ type Key
     | InvoicesIntro
     | ListLabelCustomers
     | ListLabelInvoices
+    | DashRevenueExpenses
+    | DashRevenue
+    | DashExpenses
+    | DashAged
+    | DashCash
+    | DashReceivables
+    | DashOverdue
+    | DashInvoicesWord
+    | DashOpenPeriods
+    | DashClosingPeriods
+    | DashDrafts
+    | DashUnmatched
+    | AgeCurrent
+    | Age1
+    | Age31
+    | Age61
+    | Age90
+    | DashAsOf
+    | DashNoPeriods
+    | DashAllPeriods
+    | ChartEmpty
+    | DashFigures
+    | PeriodsIntro
+    | ListLabelPeriods
+    | ColEntries
+    | ColDrafts
+    | ColRequestedBy
+    | ColClosedBy
+    | ColActions
+    | PeriodOpen
+    | PeriodClosing
+    | PeriodClosed
+    | RequestClose
+    | ApproveClose
+    | RejectClose
+    | NoteOptional
+    | ReasonLabel
+    | DialogRequestTitle
+    | DialogRequestText
+    | DialogApproveTitle
+    | DialogApproveText
+    | DialogRejectTitle
+    | DialogRejectText
+    | OwnRequestHint
+    | FilterStatus
+    | FilterYear
+    | FilterAll
+    | PeriodWorking
+    | AuditIntro
+    | ListLabelAudit
+    | ColWhen
+    | ColUser
+    | ColAction
+    | ColEntity
+    | ColDetail
+    | FilterEntity
+    | FilterUser
+    | FilterActionLabel
+    | DateFrom
+    | DateTo
+    | AuditDenied
+    | FiltersTitle
+    | FilterKind
+    | FilterCustomer
+    | FilterOverdueOnly
+    | ClearFilters
+    | FilterAnyCustomer
+    | FilterApplied
 
 
 text : Locale -> Key -> String
@@ -681,3 +749,207 @@ words key =
 
         ListLabelInvoices ->
             { nb = "Fakturaer og kreditnotaer", en = "Invoices and credit notes" }
+
+        DashRevenueExpenses ->
+            { nb = "Inntekter mot kostnader per måned (kroner)", en = "Revenue against expenses by month (kroner)" }
+
+        DashRevenue ->
+            { nb = "Inntekter", en = "Revenue" }
+
+        DashExpenses ->
+            { nb = "Kostnader", en = "Expenses" }
+
+        DashAged ->
+            { nb = "Fordringer etter alder (kroner)", en = "Receivables by age (kroner)" }
+
+        DashCash ->
+            { nb = "Bank", en = "Cash at bank" }
+
+        DashReceivables ->
+            { nb = "Utestående fordringer", en = "Receivables" }
+
+        DashOverdue ->
+            { nb = "Forfalt", en = "Overdue" }
+
+        DashInvoicesWord ->
+            { nb = "fakturaer", en = "invoices" }
+
+        DashOpenPeriods ->
+            { nb = "Åpne perioder", en = "Open periods" }
+
+        DashClosingPeriods ->
+            { nb = "Venter på godkjenning", en = "Waiting for approval" }
+
+        DashDrafts ->
+            { nb = "Fakturakladder", en = "Draft invoices" }
+
+        DashUnmatched ->
+            { nb = "Innbetalinger uten avstemming", en = "Unmatched bank payments" }
+
+        AgeCurrent ->
+            { nb = "Ikke forfalt", en = "Not due" }
+
+        Age1 ->
+            { nb = "1-30 dager", en = "1-30 days" }
+
+        Age31 ->
+            { nb = "31-60 dager", en = "31-60 days" }
+
+        Age61 ->
+            { nb = "61-90 dager", en = "61-90 days" }
+
+        Age90 ->
+            { nb = "over 90 dager", en = "over 90 days" }
+
+        DashAsOf ->
+            { nb = "Per", en = "As of" }
+
+        DashNoPeriods ->
+            { nb = "Ingen åpne perioder.", en = "No open periods." }
+
+        DashAllPeriods ->
+            { nb = "Alle perioder", en = "All periods" }
+
+        ChartEmpty ->
+            { nb = "Ingen tall å vise.", en = "No figures to show." }
+
+        DashFigures ->
+            { nb = "Nøkkeltall", en = "Key figures" }
+
+        PeriodsIntro ->
+            { nb = "Månedene i regnskapet. En lukking krever en forespørsel fra en regnskapsfører og godkjenning fra en annen kontrollør.", en = "The months of the books. A close needs a request from an accountant and approval from a different controller." }
+
+        ListLabelPeriods ->
+            { nb = "Perioder", en = "Periods" }
+
+        ColEntries ->
+            { nb = "Bilag", en = "Entries" }
+
+        ColDrafts ->
+            { nb = "Kladder", en = "Drafts" }
+
+        ColRequestedBy ->
+            { nb = "Forespurt av", en = "Requested by" }
+
+        ColClosedBy ->
+            { nb = "Lukket av", en = "Closed by" }
+
+        ColActions ->
+            { nb = "Handlinger", en = "Actions" }
+
+        PeriodOpen ->
+            { nb = "Åpen", en = "Open" }
+
+        PeriodClosing ->
+            { nb = "Venter på godkjenning", en = "Awaiting approval" }
+
+        PeriodClosed ->
+            { nb = "Lukket", en = "Closed" }
+
+        RequestClose ->
+            { nb = "Be om lukking", en = "Request close" }
+
+        ApproveClose ->
+            { nb = "Godkjenn lukking", en = "Approve close" }
+
+        RejectClose ->
+            { nb = "Avvis lukking", en = "Reject close" }
+
+        NoteOptional ->
+            { nb = "Merknad (valgfri)", en = "Note (optional)" }
+
+        ReasonLabel ->
+            { nb = "Begrunnelse", en = "Reason" }
+
+        DialogRequestTitle ->
+            { nb = "Be om lukking av perioden", en = "Request the close of the period" }
+
+        DialogRequestText ->
+            { nb = "Kontrolløren får forespørselen. Perioden tar ikke imot nye bilag før den er avvist eller lukket.", en = "A controller gets the request. The period takes no new entries until it is rejected or closed." }
+
+        DialogApproveTitle ->
+            { nb = "Godkjenn lukking", en = "Approve the close" }
+
+        DialogApproveText ->
+            { nb = "Perioden lukkes for godt. Bilag kan ikke lenger bokføres i den.", en = "The period is closed for good. Entries can no longer be posted in it." }
+
+        DialogRejectTitle ->
+            { nb = "Avvis lukking", en = "Reject the close" }
+
+        DialogRejectText ->
+            { nb = "Regnskapsføreren ser begrunnelsen og kan be om lukking på nytt.", en = "The accountant sees the reason and can request the close again." }
+
+        OwnRequestHint ->
+            { nb = "Du ba selv om lukkingen. En annen kontrollør må godkjenne den.", en = "You requested this close yourself. A different controller must approve it." }
+
+        FilterStatus ->
+            { nb = "Status", en = "Status" }
+
+        FilterYear ->
+            { nb = "År", en = "Year" }
+
+        FilterAll ->
+            { nb = "Alle", en = "All" }
+
+        PeriodWorking ->
+            { nb = "Lagrer ...", en = "Saving ..." }
+
+        AuditIntro ->
+            { nb = "Hvem gjorde hva og når. Hver endring skrives i samme transaksjon.", en = "Who did what and when. Every change is written in the same transaction." }
+
+        ListLabelAudit ->
+            { nb = "Revisjonslogg", en = "Audit log" }
+
+        ColWhen ->
+            { nb = "Tidspunkt", en = "When" }
+
+        ColUser ->
+            { nb = "Bruker", en = "User" }
+
+        ColAction ->
+            { nb = "Handling", en = "Action" }
+
+        ColEntity ->
+            { nb = "Objekt", en = "Object" }
+
+        ColDetail ->
+            { nb = "Detalj", en = "Detail" }
+
+        FilterEntity ->
+            { nb = "Objekttype", en = "Object type" }
+
+        FilterUser ->
+            { nb = "Bruker", en = "User" }
+
+        FilterActionLabel ->
+            { nb = "Handling", en = "Action" }
+
+        DateFrom ->
+            { nb = "Fra dato", en = "From date" }
+
+        DateTo ->
+            { nb = "Til dato", en = "To date" }
+
+        AuditDenied ->
+            { nb = "Revisjonsloggen er bare for kontrollører.", en = "The audit log is for controllers only." }
+
+        FiltersTitle ->
+            { nb = "Filtre", en = "Filters" }
+
+        FilterKind ->
+            { nb = "Type", en = "Type" }
+
+        FilterCustomer ->
+            { nb = "Kunde", en = "Customer" }
+
+        FilterOverdueOnly ->
+            { nb = "Bare forfalte", en = "Overdue only" }
+
+        ClearFilters ->
+            { nb = "Nullstill filtre", en = "Clear filters" }
+
+        FilterAnyCustomer ->
+            { nb = "Alle kunder", en = "All customers" }
+
+        FilterApplied ->
+            { nb = "Filtre er satt", en = "Filters are on" }

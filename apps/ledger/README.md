@@ -10,7 +10,12 @@ exist: sign-in, shell, settings, the four lists (accounts, journal, customers, i
 the detail and form screens: account (detail, create, edit), journal entry (detail, reversal,
 audit trail, new multi-line entry with a balance indicator, currency and rate), customer
 (detail with invoices, create, edit) and invoice (lines, payments, issue, register payment,
-credit note). The other screens in SPEC.md are placeholders in the navigation; their APIs are ready.
+credit note). Slice S4 adds the dashboard (key figures, revenue against expenses on a month axis, receivables by
+age, open periods; `src/Page/Dashboard.elm`), the invoice list filters (status, kind, dates, overdue, and `customerId`
+from the address) kept in the address as `#/invoices?status=issued&overdue=true`, the periods close workflow
+(request, approve, reject in a `ConfirmDialog`, `src/Page/Periods.elm`) and the audit log for controllers (server-paged
+table with search, object filter and date range, `src/Page/Audit.elm`). Not yet: invoice editor (12), reconciliation (13),
+reports (15), the command palette (18) and a customer picker in the invoice filters. The other screens are placeholders.
 
 Client layout: `src/Main.elm` (session, shell, settings, which page is open), `src/Page/*.elm`
 (one module per screen, each with its own Model, Msg, update and view), `src/Ui.elm` (copy,

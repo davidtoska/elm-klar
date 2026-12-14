@@ -19,8 +19,8 @@ A session is an HttpOnly cookie. Every request that changes data carries an
 
 ## Screens (client)
 
-Built so far: 1, 3, 5, 17 (slice S1/S2) and, in slice S3, 4, 6, 7, 8 (list and detail), 9 and 11
-(the invoice list is a plain server list; filters are slice S4). Not built: 2, 10 (filters), 12 to 16, 18.
+Built so far: 1, 3, 5, 17 (slice S1/S2), 4, 6, 7, 8, 9 and 11 (slice S3) and, in slice S4, 2, 10 (filters in
+the address), 14 and 16. Not built: 12, 13, 15, 18 (command palette).
 
 1. Sign in
 2. Dashboard: key figures, revenue against expenses by month (chart), receivables by age (chart), open periods

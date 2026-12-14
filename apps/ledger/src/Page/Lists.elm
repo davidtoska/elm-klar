@@ -9,16 +9,22 @@ import Copy exposing (Key(..))
 import Html exposing (Html)
 import Json.Decode exposing (Decoder)
 import Klar.Button as Button
+import Klar.Date as Date
+import Klar.DateRangePicker as DateRangePicker
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Settings exposing (Settings)
+import Klar.Switch as Switch
 import Klar.Table as Table
 import Klar.Theme as Theme
 import Route exposing (Route)
 import Ui exposing (Effect(..), t)
+import Url
+import Url.Builder
 
 
 type alias Model =
@@ -30,7 +36,26 @@ type alias Model =
     , customersStarted : Bool
     , invoices : ServerList.State Int Api.InvoiceRow
     , invoicesStarted : Bool
+    , invoiceFilters : InvoiceFilters
+    , invoiceRange : DateRangePicker.State
     }
+
+
+{-| The filters of the invoice list; they live in the address (`#/invoices?status=issued&overdue=true`).
+-}
+type alias InvoiceFilters =
+    { status : String
+    , kind : String
+    , customerId : String
+    , from : String
+    , to : String
+    , overdue : Bool
+    }
+
+
+noFilters : InvoiceFilters
+noFilters =
+    { status = "", kind = "", customerId = "", from = "", to = "", overdue = False }
 
 
 type Msg
@@ -42,6 +67,11 @@ type Msg
     | CustomersAnswer ServerList.Request (Result Api.Failure (ServerList.Answer Api.Customer))
     | InvoicesMsg (ServerList.Msg Api.InvoiceRow)
     | InvoicesAnswer ServerList.Request (Result Api.Failure (ServerList.Answer Api.InvoiceRow))
+    | StatusChosen String
+    | KindChosen String
+    | OverdueChosen Bool
+    | RangeMsg DateRangePicker.Msg
+    | ClearInvoiceFilters
 
 
 {-| A state that has asked nothing yet; `enter` asks for the first page.
@@ -56,11 +86,13 @@ init =
     , customersStarted = False
     , invoices = (ServerList.init "invoices" []).state
     , invoicesStarted = False
+    , invoiceFilters = noFilters
+    , invoiceRange = DateRangePicker.init "invoice-range"
     }
 
 
-enter : Route -> Model -> ( Model, Cmd Msg )
-enter route model =
+enter : Route -> String -> Model -> ( Model, Cmd Msg )
+enter route query model =
     case route of
         Route.Accounts ->
             if model.accountsStarted then
@@ -84,11 +116,24 @@ enter route model =
                 followCustomers { model | customersStarted = True } (ServerList.init "customers" [])
 
         Route.Invoices ->
-            if model.invoicesStarted then
-                ( model, Cmd.none )
+            let
+                wanted =
+                    filtersFromQuery query
+
+                synced =
+                    { model
+                        | invoiceFilters = wanted
+                        , invoiceRange = DateRangePicker.setValue (rangeOf wanted) model.invoiceRange
+                    }
+            in
+            if not model.invoicesStarted then
+                followInvoices { synced | invoicesStarted = True } (ServerList.init "invoices" [])
+
+            else if wanted /= model.invoiceFilters then
+                followInvoices synced (ServerList.mapTable (Table.setPage 1) synced.invoices)
 
             else
-                followInvoices { model | invoicesStarted = True } (ServerList.init "invoices" [])
+                ( model, Cmd.none )
 
         _ ->
             ( model, Cmd.none )
@@ -120,6 +165,138 @@ update msg model =
 
         InvoicesAnswer request result ->
             answered model request result model.invoices followInvoices
+
+        StatusChosen status ->
+            toAddress { model | invoiceFilters = setStatus status model.invoiceFilters }
+
+        KindChosen kind ->
+            let
+                filters =
+                    model.invoiceFilters
+            in
+            toAddress { model | invoiceFilters = { filters | kind = kind } }
+
+        OverdueChosen overdue ->
+            let
+                filters =
+                    model.invoiceFilters
+            in
+            toAddress { model | invoiceFilters = { filters | overdue = overdue } }
+
+        RangeMsg inner ->
+            let
+                ( range, cmd ) =
+                    DateRangePicker.update inner model.invoiceRange
+
+                filters =
+                    model.invoiceFilters
+
+                moved =
+                    { filters
+                        | from = DateRangePicker.from range |> Maybe.map Date.toIso |> Maybe.withDefault ""
+                        , to = DateRangePicker.to range |> Maybe.map Date.toIso |> Maybe.withDefault ""
+                    }
+            in
+            if moved /= filters then
+                let
+                    ( next, _, effect ) =
+                        toAddress { model | invoiceRange = range, invoiceFilters = moved }
+                in
+                ( next, Cmd.map RangeMsg cmd, effect )
+
+            else
+                ( { model | invoiceRange = range }, Cmd.map RangeMsg cmd, NoEffect )
+
+        ClearInvoiceFilters ->
+            toAddress { model | invoiceFilters = noFilters }
+
+
+{-| A changed filter goes to the address; `enter` then asks the server (page 1) when the address
+differs from the filters the list was asked with, so the address and the list cannot drift.
+The model keeps the old filters until then.
+-}
+toAddress : Model -> ( Model, Cmd Msg, Effect )
+toAddress wanted =
+    ( { wanted | invoiceFilters = wanted.invoiceFilters }, Cmd.none, GoTo (Route.href Route.Invoices ++ queryOfFilters wanted.invoiceFilters) )
+
+
+setStatus : String -> InvoiceFilters -> InvoiceFilters
+setStatus status filters =
+    { filters | status = status }
+
+
+rangeOf : InvoiceFilters -> Maybe ( Date.Date, Date.Date )
+rangeOf filters =
+    Maybe.map2 Tuple.pair (Date.fromIso filters.from) (Date.fromIso filters.to)
+
+
+queryOfFilters : InvoiceFilters -> String
+queryOfFilters f =
+    Url.Builder.toQuery
+        (List.filterMap identity
+            [ nonEmpty "status" f.status
+            , nonEmpty "kind" f.kind
+            , nonEmpty "customerId" f.customerId
+            , nonEmpty "from" f.from
+            , nonEmpty "to" f.to
+            , if f.overdue then
+                Just (Url.Builder.string "overdue" "true")
+
+              else
+                Nothing
+            ]
+        )
+
+
+nonEmpty : String -> String -> Maybe Url.Builder.QueryParameter
+nonEmpty name value =
+    if value == "" then
+        Nothing
+
+    else
+        Just (Url.Builder.string name value)
+
+
+filtersFromQuery : String -> InvoiceFilters
+filtersFromQuery query =
+    let
+        pairs =
+            query
+                |> String.split "&"
+                |> List.filterMap
+                    (\part ->
+                        case String.split "=" part of
+                            [ name, value ] ->
+                                Url.percentDecode value |> Maybe.map (Tuple.pair name)
+
+                            _ ->
+                                Nothing
+                    )
+
+        get name =
+            pairs |> List.filter (\( n, _ ) -> n == name) |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault ""
+
+        known allowed value =
+            if List.member value allowed then
+                value
+
+            else
+                ""
+
+        day name =
+            if Date.fromIso (get name) == Nothing then
+                ""
+
+            else
+                get name
+    in
+    { status = known [ "draft", "issued", "paid", "credited" ] (get "status")
+    , kind = known [ "invoice", "credit_note" ] (get "kind")
+    , customerId = get "customerId" |> String.toInt |> Maybe.map String.fromInt |> Maybe.withDefault ""
+    , from = day "from"
+    , to = day "to"
+    , overdue = get "overdue" == "true"
+    }
 
 
 plain : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, Effect )
@@ -171,7 +348,7 @@ followCustomers model step =
 followInvoices : Model -> ServerList.Step Int Api.InvoiceRow -> ( Model, Cmd Msg )
 followInvoices model step =
     ( { model | invoices = step.state }
-    , Cmd.batch (Cmd.map InvoicesMsg step.cmd :: List.map (fetch "invoices" Api.invoiceRowDecoder InvoicesAnswer) step.requests)
+    , Cmd.batch (Cmd.map InvoicesMsg step.cmd :: List.map (fetchWith "invoices" (invoiceParams model.invoiceFilters) Api.invoiceRowDecoder InvoicesAnswer) step.requests)
     )
 
 
@@ -181,10 +358,38 @@ fetch :
     -> (ServerList.Request -> Result Api.Failure (ServerList.Answer row) -> Msg)
     -> ServerList.Request
     -> Cmd Msg
-fetch path decoder toMsg request =
+fetch path =
+    fetchWith path []
+
+
+invoiceParams : InvoiceFilters -> List ( String, String )
+invoiceParams f =
+    [ ( "status", f.status )
+    , ( "kind", f.kind )
+    , ( "customerId", f.customerId )
+    , ( "from", f.from )
+    , ( "to", f.to )
+    , ( "overdue"
+      , if f.overdue then
+            "true"
+
+        else
+            ""
+      )
+    ]
+
+
+fetchWith :
+    String
+    -> List ( String, String )
+    -> Decoder row
+    -> (ServerList.Request -> Result Api.Failure (ServerList.Answer row) -> Msg)
+    -> ServerList.Request
+    -> Cmd Msg
+fetchWith path filters decoder toMsg request =
     Api.request
         { method = "GET"
-        , path = Api.listUrl path request
+        , path = Api.listUrlWith path filters request
         , key = ""
         , body = Nothing
         , decoder = Api.answer decoder
@@ -421,18 +626,70 @@ statusName settings status =
 
 viewInvoices : Settings -> Model -> Html Msg
 viewInvoices settings model =
+    let
+        f =
+            model.invoiceFilters
+
+        active =
+            f /= noFilters
+    in
     page settings
         PageInvoices
         InvoicesIntro
         []
-        (ServerList.viewTable InvoicesMsg
-            [ Table.ariaLabel (t settings ListLabelInvoices)
-            , Table.settings settings
-            , Table.columns (invoiceColumns settings)
-            , Table.rowId Ids.int .id
-            , Table.searchable
-            , Table.searchPlaceholder (t settings SearchPlaceholder)
-            , Table.pageSizes [ 25, 50, 100 ]
+        (Layout.stack [ Layout.gap 3 ]
+            [ Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignEnd ]
+                [ SegmentedControl.view
+                    [ SegmentedControl.label (t settings FilterStatus)
+                    , SegmentedControl.id "invoice-status"
+                    , SegmentedControl.options
+                        [ SegmentedControl.option "" (t settings FilterAll)
+                        , SegmentedControl.option "draft" (t settings StatusDraft)
+                        , SegmentedControl.option "issued" (t settings StatusIssued)
+                        , SegmentedControl.option "paid" (t settings StatusPaid)
+                        , SegmentedControl.option "credited" (t settings StatusCredited)
+                        ]
+                    , SegmentedControl.selected f.status
+                    , SegmentedControl.onChange StatusChosen
+                    ]
+                , SegmentedControl.view
+                    [ SegmentedControl.label (t settings FilterKind)
+                    , SegmentedControl.id "invoice-kind"
+                    , SegmentedControl.options
+                        [ SegmentedControl.option "" (t settings FilterAll)
+                        , SegmentedControl.option "invoice" (t settings KindInvoice)
+                        , SegmentedControl.option "credit_note" (t settings KindCreditNote)
+                        ]
+                    , SegmentedControl.selected f.kind
+                    , SegmentedControl.onChange KindChosen
+                    ]
+                , DateRangePicker.view RangeMsg
+                    [ DateRangePicker.label (t settings DateFrom ++ " - " ++ t settings DateTo)
+                    , DateRangePicker.settings settings
+                    ]
+                    model.invoiceRange
+                , Switch.view
+                    [ Switch.label (t settings FilterOverdueOnly)
+                    , Switch.id "invoice-overdue"
+                    , Switch.checked f.overdue
+                    , Switch.onCheck OverdueChosen
+                    , Switch.settings settings
+                    ]
+                , if active then
+                    Button.view [ Button.secondary, Button.small, Button.id "invoice-clear", Button.onClick ClearInvoiceFilters, Button.settings settings ] (t settings ClearFilters)
+
+                  else
+                    Html.text ""
+                ]
+            , ServerList.viewTable InvoicesMsg
+                [ Table.ariaLabel (t settings ListLabelInvoices)
+                , Table.settings settings
+                , Table.columns (invoiceColumns settings)
+                , Table.rowId Ids.int .id
+                , Table.searchable
+                , Table.searchPlaceholder (t settings SearchPlaceholder)
+                , Table.pageSizes [ 25, 50, 100 ]
+                ]
+                model.invoices
             ]
-            model.invoices
         )

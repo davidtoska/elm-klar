@@ -23,6 +23,7 @@ import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Locale as Locale
 import Klar.Menu as Menu
+import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
 import Klar.PasswordInput as PasswordInput
 import Klar.SegmentedControl as SegmentedControl
@@ -32,11 +33,14 @@ import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.Account
+import Page.Audit
 import Page.Customer
+import Page.Dashboard
 import Page.Entry
 import Page.EntryForm
 import Page.Invoice
 import Page.Lists
+import Page.Periods
 import Route exposing (Route)
 import Task
 import Time
@@ -74,6 +78,9 @@ type Page
     | EntryPage Page.Entry.Model
     | EntryFormPage Page.EntryForm.Model
     | InvoicePage Page.Invoice.Model
+    | DashboardPage Page.Dashboard.Model
+    | PeriodsPage Page.Periods.Model
+    | AuditPage Page.Audit.Model
 
 
 type alias Model =
@@ -84,6 +91,7 @@ type alias Model =
     , auth : Auth
     , seed : String
     , counter : Int
+    , query : String
     , signIn : SignInForm
     , userMenu : Menu.State
     , lists : Page.Lists.Model
@@ -112,6 +120,9 @@ type Msg
     | EntryMsg Page.Entry.Msg
     | EntryFormMsg Page.EntryForm.Msg
     | InvoiceMsg Page.Invoice.Msg
+    | DashboardMsg Page.Dashboard.Msg
+    | PeriodsMsg Page.Periods.Msg
+    | AuditMsg Page.Audit.Msg
     | GotTime ( Time.Zone, Time.Posix )
     | LanguageChosen String
     | ModeChosen Theme.Mode
@@ -167,6 +178,7 @@ init raw url key =
       , auth = Checking
       , seed = flags.seed
       , counter = 0
+      , query = Route.queryOf url
       , signIn = freshSignIn
       , userMenu = Menu.init "user-menu"
       , lists = Page.Lists.init
@@ -235,7 +247,7 @@ update msg model =
                             Route.fromUrl url
 
                         entered =
-                            { model | route = route, shell = AppShell.setPage (navigation model.settings (canAudit model)) (Route.section route) shell }
+                            { model | route = route, query = Route.queryOf url, shell = AppShell.setPage (navigation model.settings (canAudit model)) (Route.section route) shell }
 
                         ( next, enterCmd ) =
                             enter entered
@@ -399,6 +411,42 @@ update msg model =
                 _ ->
                     ( model, Cmd.none )
 
+        DashboardMsg inner ->
+            case model.page of
+                DashboardPage page ->
+                    let
+                        ( next, cmd, effect ) =
+                            Page.Dashboard.update inner page
+                    in
+                    apply effect ( { model | page = DashboardPage next }, Cmd.map DashboardMsg cmd )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        PeriodsMsg inner ->
+            case model.page of
+                PeriodsPage page ->
+                    let
+                        ( next, cmd, effect ) =
+                            Page.Periods.update inner page
+                    in
+                    apply effect ( { model | page = PeriodsPage next }, Cmd.map PeriodsMsg cmd )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        AuditMsg inner ->
+            case model.page of
+                AuditPage page ->
+                    let
+                        ( next, cmd, effect ) =
+                            Page.Audit.update inner page
+                    in
+                    apply effect ( { model | page = AuditPage next }, Cmd.map AuditMsg cmd )
+
+                _ ->
+                    ( model, Cmd.none )
+
         LanguageChosen code ->
             let
                 settings =
@@ -473,7 +521,7 @@ enter model =
                     ( { shelled | page = page }, cmd )
 
                 ( lists, listCmd ) =
-                    Page.Lists.enter model.route shelled.lists
+                    Page.Lists.enter model.route model.query shelled.lists
 
                 listed =
                     { shelled | lists = lists, page = NoPage }
@@ -534,6 +582,31 @@ enter model =
                             Page.EntryForm.init seed model.settings
                     in
                     open (EntryFormPage page) (Cmd.map EntryFormMsg cmd)
+
+                Route.Audit ->
+                    if canAudit model then
+                        let
+                            ( page, cmd ) =
+                                Page.Audit.init
+                        in
+                        open (AuditPage page) (Cmd.map AuditMsg cmd)
+
+                    else
+                        open NoPage Cmd.none
+
+                Route.Periods ->
+                    let
+                        ( page, cmd ) =
+                            Page.Periods.init seed
+                    in
+                    open (PeriodsPage page) (Cmd.map PeriodsMsg cmd)
+
+                Route.Dashboard ->
+                    let
+                        ( page, cmd ) =
+                            Page.Dashboard.init
+                    in
+                    open (DashboardPage page) (Cmd.map DashboardMsg cmd)
 
                 Route.InvoiceDetail id ->
                     let
@@ -715,8 +788,19 @@ viewShell model session =
             )
         , AppShell.pageTitle (pageName model model.route)
         , AppShell.contentMaxWidth 1400
+        , AppShell.overlays (pageOverlays model)
         ]
         [ viewPage model session ]
+
+
+pageOverlays : Model -> List (Overlay.Overlay Msg)
+pageOverlays model =
+    case model.page of
+        PeriodsPage page ->
+            List.map (Overlay.map PeriodsMsg) (Page.Periods.overlays model.settings page)
+
+        _ ->
+            []
 
 
 roleName : Model -> String -> String
@@ -864,14 +948,23 @@ viewPage model session =
         ( _, EntryFormPage page ) ->
             Html.map EntryFormMsg (Page.EntryForm.view model.settings page)
 
+        ( _, AuditPage page ) ->
+            Html.map AuditMsg (Page.Audit.view model.settings page)
+
+        ( Route.Audit, _ ) ->
+            viewPlaceholder model (t model PageAudit) (t model AuditDenied)
+
+        ( _, PeriodsPage page ) ->
+            Html.map PeriodsMsg (Page.Periods.view model.settings allowed session.user.name page)
+
+        ( _, DashboardPage page ) ->
+            Html.map DashboardMsg (Page.Dashboard.view model.settings page)
+
         ( _, InvoicePage page ) ->
             Html.map InvoiceMsg (Page.Invoice.view model.settings allowed page)
 
         ( Route.Settings, _ ) ->
             viewSettings model session
-
-        ( Route.Dashboard, _ ) ->
-            viewDashboard model
 
         ( Route.NotFound, _ ) ->
             viewPlaceholder model (t model PageNotFound) (t model PageNotFound)
@@ -883,14 +976,6 @@ viewPage model session =
 header : String -> String -> Html Msg
 header title subtitle =
     PageHeader.view [ PageHeader.title title, PageHeader.subtitle subtitle ]
-
-
-viewDashboard : Model -> Html Msg
-viewDashboard model =
-    Layout.stack [ Layout.gap 4 ]
-        [ header (t model WelcomeTitle) ""
-        , Text.paragraph (t model WelcomeText)
-        ]
 
 
 viewPlaceholder : Model -> String -> String -> Html Msg

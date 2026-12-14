@@ -70,3 +70,21 @@ Format: what, where, workaround. Nothing in the library was changed.
 
 11. **No leave guard on the forms.** `LeaveGuard` needs wiring in `Main` (a dirty flag per page); S3 shows
     `FormLayout.unsavedFlag` only. Left for S4.
+
+## Library friction, slice S4 (dashboard, filters in the address, periods, audit)
+
+12. **A filter outside the table has no place in `ServerList`.** Where: `Page.Lists` (invoices), `Page.Audit`.
+    `ServerList.setRule` takes a `Rule.Rule`, but status, kind, date range and overdue are plain query parameters
+    of this server. Workaround: the page keeps its own filter record, adds it in `Api.listUrlWith` when it sends
+    each `ServerList.Request`, and restarts with `ServerList.mapTable (Table.setPage 1)` (which asks again).
+    `ServerList.toQueryString` only covers the table and the rule, so the filters in the address are written
+    and read by hand (`filtersFromQuery`, `queryOfFilters`), and `Route.queryOf` had to be added.
+13. **`AppShell.overlays` needs the page's overlays mapped by `Main`.** `Page.Periods.overlays` returns
+    `Overlay Msg` and `Main.pageOverlays` maps it with `Overlay.map`; easy but a forgotten line is only found by klar-lint.
+14. **`ConfirmDialog` has no "no longer busy, field error" state.** A 422 on the reason field is shown on the
+    `TextInput` in the dialog body, but the only way back from busy is `setFailed`, so the dialog also shows the
+    problem banner. A `ConfirmDialog.setIdle` would let the field carry the message alone.
+15. **`Chart.byDate` needs a `Date.Date`, the server sends `YYYY-MM`.** `Date.fromIso (month ++ "-01")` in
+    `Page.Dashboard`; a month-granular axis (`byMonth`) would remove the suffix trick.
+16. **A client `Table` with `Table.remote` still needs its `State` in the model** for sorting; the table cannot be
+    a pure view. Fine, but easy to miss (the first draft used a constant state and sorting did nothing).

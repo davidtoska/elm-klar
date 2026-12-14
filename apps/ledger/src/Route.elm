@@ -1,4 +1,4 @@
-module Route exposing (Route(..), all, fromUrl, href, ids, section, toString)
+module Route exposing (Route(..), all, fromUrl, href, ids, queryOf, section, toString)
 
 import Klar.Ids as Ids exposing (Ids)
 import Url exposing (Url)
@@ -144,6 +144,17 @@ href route =
 ids : Ids Route
 ids =
     Ids.list toString (NotFound :: all)
+
+
+{-| The page's own query: what follows the `?` in the fragment, without the `?`.
+-}
+queryOf : Url -> String
+queryOf url =
+    url.fragment
+        |> Maybe.withDefault ""
+        |> String.split "?"
+        |> List.drop 1
+        |> String.join "?"
 
 
 {-| The route lives in the fragment: `#/journal`. Anything after a `?` is the page's own query.
