@@ -7,6 +7,7 @@ imports it, and the public modules reach these types through `Klar.Form.Core`.
 -}
 
 import Dict exposing (Dict)
+import Klar.Autocomplete as Autocomplete
 import Klar.Date exposing (Date)
 import Klar.DatePicker as DatePicker
 import Klar.DateRangePicker as DateRangePicker
@@ -26,6 +27,8 @@ import Klar.RuleBuilder as RuleBuilder
 import Klar.Select as Select
 import Klar.TagInput as TagInput
 import Klar.TimePicker as TimePicker
+import Klar.Transfer as Transfer
+import Klar.TreeSelect as TreeSelect
 import Set exposing (Set)
 
 
@@ -57,6 +60,7 @@ type alias Data =
     , submission : Submission.State
     , submitted : Maybe (Dict String Raw)
     , rowNotes : Dict String RowNote
+    , labels : Dict String { key : String, label : String }
     }
 
 
@@ -155,6 +159,10 @@ type Slot
     | SMasked MaskedInput.State
     | SMarkdown MarkdownEditor.State
     | SQuantity QuantitySlot
+    | SAutocomplete { key : String, state : Autocomplete.State String }
+    | STree (TreeSelect.State TreeSelect.Single String)
+    | STrees (TreeSelect.State TreeSelect.Multiple String)
+    | STransfer (Transfer.State String)
 
 
 {-| A quantity and the language its text was last typed in. `Nothing`: the text

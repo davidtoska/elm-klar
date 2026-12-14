@@ -8,6 +8,7 @@ types of `Klar.Form.Types`, and `Klar.Form.Core` imports it.
 -}
 
 import Dict exposing (Dict)
+import Klar.Autocomplete as Autocomplete
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
 import Klar.DateRangePicker as DateRangePicker
@@ -16,6 +17,7 @@ import Klar.FileDrop as FileDrop
 import Klar.Form.Text exposing (latestProblem, rowPrefix, writtenAmount)
 import Klar.Form.Types exposing (..)
 import Klar.Format as Format
+import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal.Quantity as Quantity
 import Klar.Locale as Locale exposing (Locale)
 import Klar.MarkdownEditor as MarkdownEditor
@@ -30,6 +32,8 @@ import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.TagInput as TagInput
 import Klar.TimePicker as TimePicker
+import Klar.Transfer as Transfer
+import Klar.TreeSelect as TreeSelect
 
 
 
@@ -252,6 +256,168 @@ rawOf slot =
                 Err _ ->
                     RUnreadable
 
+        SAutocomplete held ->
+            -- typed text that is no suggestion is no value: it stays, with a problem (rule 7)
+            case Autocomplete.picked held.state of
+                Just key ->
+                    RKey (Just key)
+
+                Nothing ->
+                    if String.trim (Autocomplete.text held.state) == "" then
+                        RKey Nothing
+
+                    else
+                        RUnreadable
+
+        STree state ->
+            RKey (TreeSelect.value state)
+
+        STrees state ->
+            RKeys (TreeSelect.values state)
+
+        STransfer state ->
+            RKeys (Transfer.values state)
+
+
+
+-- CONTROLS THAT TAKE OVER A SLOT
+-- A `choice` starts as a select slot and `choices` as a multi select slot. Every
+-- control of a choice reads any choice slot through its value (`asSelect`,
+-- `asTree`, `asAutocomplete` ...), and its own message puts its own state in the
+-- slot, made from the value, as a Markdown editor takes over a text. The slot
+-- belongs to the control that sent the last message, so one field can be drawn by
+-- two controls (a select on narrow screens, an autocomplete on wide ones).
+
+
+keyIds : Ids String
+keyIds =
+    Ids.make { toKey = identity, fromKey = Just }
+
+
+{-| The key of a choice slot, whichever control holds it (`Nothing` inside for
+an empty choice or text that is no suggestion); `Nothing` for any other slot.
+-}
+choiceKey : Slot -> Maybe (Maybe String)
+choiceKey slot =
+    case slot of
+        SSelect state ->
+            Just (Select.value state)
+
+        SAutocomplete held ->
+            Just (Autocomplete.picked held.state)
+
+        STree state ->
+            Just (TreeSelect.value state)
+
+        _ ->
+            Nothing
+
+
+{-| The keys of a slot of several choices, whichever control holds it.
+-}
+choiceKeys : Slot -> Maybe (List String)
+choiceKeys slot =
+    case slot of
+        SMulti state ->
+            Just (MultiSelect.values state)
+
+        STrees state ->
+            Just (TreeSelect.values state)
+
+        STransfer state ->
+            Just (Transfer.values state)
+
+        _ ->
+            Nothing
+
+
+asSelect : String -> Slot -> Maybe (Select.State String)
+asSelect key slot =
+    case slot of
+        SSelect state ->
+            Just state
+
+        _ ->
+            Maybe.map (\value -> Select.setValue value (Select.init key)) (choiceKey slot)
+
+
+asMulti : String -> Slot -> Maybe (MultiSelect.State String)
+asMulti key slot =
+    case slot of
+        SMulti state ->
+            Just state
+
+        _ ->
+            Maybe.map (\values -> MultiSelect.setValues values (MultiSelect.init key)) (choiceKeys slot)
+
+
+asTree : String -> Slot -> Maybe (TreeSelect.State TreeSelect.Single String)
+asTree key slot =
+    case slot of
+        STree state ->
+            Just state
+
+        _ ->
+            Maybe.map (treeFrom key) (choiceKey slot)
+
+
+asTrees : String -> Slot -> Maybe (TreeSelect.State TreeSelect.Multiple String)
+asTrees key slot =
+    case slot of
+        STrees state ->
+            Just state
+
+        _ ->
+            Maybe.map (treesFrom key) (choiceKeys slot)
+
+
+asTransfer : String -> Slot -> Maybe (Transfer.State String)
+asTransfer key slot =
+    case slot of
+        STransfer state ->
+            Just state
+
+        _ ->
+            Maybe.map (transferFrom key) (choiceKeys slot)
+
+
+{-| The label is what the field shows for the value: the option's, or the text
+for an unknown value that the view gives.
+-}
+asAutocomplete : String -> String -> Slot -> Maybe (Autocomplete.State String)
+asAutocomplete key label slot =
+    case slot of
+        SAutocomplete held ->
+            Just held.state
+
+        _ ->
+            Maybe.map (\value -> autocompleteFrom key value label) (choiceKey slot)
+
+
+autocompleteFrom : String -> Maybe String -> String -> Autocomplete.State String
+autocompleteFrom key value label =
+    case value of
+        Just chosen ->
+            Autocomplete.setOption (Select.option chosen label) (Autocomplete.init key)
+
+        Nothing ->
+            Autocomplete.init key
+
+
+treeFrom : String -> Maybe String -> TreeSelect.State TreeSelect.Single String
+treeFrom key value =
+    TreeSelect.setValue keyIds value (TreeSelect.init key TreeSelect.single)
+
+
+treesFrom : String -> List String -> TreeSelect.State TreeSelect.Multiple String
+treesFrom key values =
+    TreeSelect.setValues keyIds values (TreeSelect.init key TreeSelect.multiple)
+
+
+transferFrom : String -> List String -> Transfer.State String
+transferFrom key values =
+    Transfer.setValues keyIds values (Transfer.init key)
+
 
 putRaw : Raw -> Slot -> Slot
 putRaw raw slot =
@@ -306,6 +472,28 @@ putRaw raw slot =
                 { state = held.state |> Quantity.setText (Maybe.map writtenAmount amount |> Maybe.withDefault "") |> Quantity.setUnitKey key
                 , locale = Nothing
                 }
+
+        ( RKey key, SAutocomplete held ) ->
+            case key of
+                Nothing ->
+                    SAutocomplete { held | state = Autocomplete.clear held.state }
+
+                Just _ ->
+                    if key == Autocomplete.picked held.state then
+                        slot
+
+                    else
+                        -- the label is not known here: the view finds it among the options again
+                        SSelect (Select.setValue key (Select.init held.key))
+
+        ( RKey key, STree state ) ->
+            STree (TreeSelect.setValue keyIds key state)
+
+        ( RKeys chosen, STrees state ) ->
+            STrees (TreeSelect.setValues keyIds chosen state)
+
+        ( RKeys chosen, STransfer state ) ->
+            STransfer (Transfer.setValues keyIds chosen state)
 
         _ ->
             slot
@@ -371,6 +559,13 @@ controlProblem locale slot =
 
                 Ok _ ->
                     Nothing
+
+        SAutocomplete _ ->
+            if rawOf slot == RUnreadable then
+                Just (Locale.pick locale { nb = "Velg et av forslagene", en = "Choose one of the suggestions" })
+
+            else
+                Nothing
 
         _ ->
             Nothing

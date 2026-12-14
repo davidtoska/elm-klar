@@ -27,6 +27,7 @@ import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Validate as Validate
 import Page.Gallery.FormModel.Options as OptionStates
+import Page.Gallery.FormModel.Pickers as Pickers
 import Page.Gallery.FormModel.Terms as Terms
 import Page.Gallery.FormModel.UserName as UserName
 import Page.Gallery.FormModel.Wizard as Wizard
@@ -243,6 +244,7 @@ type alias Model =
     , terms : Terms.Model
     , options : OptionStates.Model
     , userName : UserName.Model
+    , pickers : Pickers.Model
     }
 
 
@@ -255,11 +257,12 @@ type Msg
     | TermsMsg Terms.Msg
     | OptionsMsg OptionStates.Msg
     | UserNameMsg UserName.Msg
+    | PickersMsg Pickers.Msg
 
 
 init : ( Model, Cmd Msg )
 init =
-    ( { form = Form.init form, saved = Nothing, wizard = Wizard.init, terms = Terms.init, options = OptionStates.init, userName = UserName.init }, Cmd.none )
+    ( { form = Form.init form, saved = Nothing, wizard = Wizard.init, terms = Terms.init, options = OptionStates.init, userName = UserName.init, pickers = Pickers.init }, Cmd.none )
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -280,6 +283,10 @@ update msg model =
         UserNameMsg inner ->
             UserName.update inner model.userName
                 |> Tuple.mapBoth (\userName -> { model | userName = userName }) (Cmd.map UserNameMsg)
+
+        PickersMsg inner ->
+            Pickers.update inner model.pickers
+                |> Tuple.mapBoth (\pickers -> { model | pickers = pickers }) (Cmd.map PickersMsg)
 
         FormMsg inner ->
             Form.update form inner model.form |> Tuple.mapBoth (\s -> { model | form = s }) (Cmd.map FormMsg)
@@ -441,6 +448,17 @@ view playground locale model =
                 , code = Just optionsCode
                 }
                 (Html.map OptionsMsg (OptionStates.view playground locale model.options))
+            ]
+        , Doc.configuredSection playground
+            [ "Form", "Form.Spec", "Autocomplete", "TreeSelect", "Transfer", "Picking" ]
+            "Type-ahead, trees and two lists"
+            "A choice can be typed (Form.autocomplete) or picked from a hierarchy (Form.treeSelect), and several choices can be checked in a tree (Form.multiTreeSelect) or moved between two lists (Form.transfer). Each control keeps its own state inside the form state, so the model has one Form.State. Type “con” and leave the customer field, type “zzz” and leave it (the text stays, with a problem), check Nordics, move two products, and press Save with a field empty."
+            [ Doc.example
+                { title = "A promotion"
+                , description = Just "The label, hint, required mark, problems and focus of the summary are the form's, as for a select."
+                , code = Just Pickers.code
+                }
+                (Html.map PickersMsg (Pickers.view locale model.pickers))
             ]
         ]
 

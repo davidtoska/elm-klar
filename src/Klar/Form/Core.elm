@@ -13,6 +13,8 @@ import File exposing (File)
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Keyed as Keyed
+import Json.Decode as Decode
+import Klar.Autocomplete as Autocomplete
 import Klar.Button as Button
 import Klar.Checkbox as Checkbox
 import Klar.Date as Date exposing (Date)
@@ -28,6 +30,7 @@ import Klar.Form.Types exposing (..)
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
+import Klar.Internal.Event as Event
 import Klar.Internal.Quantity as Quantity
 import Klar.Locale as Locale exposing (Locale)
 import Klar.MarkdownEditor as MarkdownEditor
@@ -36,6 +39,7 @@ import Klar.Money as Money exposing (Currency, Money)
 import Klar.MoneyInput as MoneyInput
 import Klar.MultiSelect as MultiSelect
 import Klar.NumberInput as NumberInput
+import Klar.Picking as Picking
 import Klar.QuantityInput as QuantityInput
 import Klar.Radio as Radio
 import Klar.Remote as Remote exposing (Remote)
@@ -52,6 +56,8 @@ import Klar.TagInput as TagInput
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.TimePicker as TimePicker
+import Klar.Transfer as Transfer
+import Klar.TreeSelect as TreeSelect
 import Klar.Validate as Validate
 import Set exposing (Set)
 
@@ -100,6 +106,10 @@ type Msg
     | MaskedMsg String MaskedInput.Msg
     | QuantityMsg String Locale QuantityInput.Msg
     | MarkdownMsg String MarkdownEditor.Msg
+      -- the label the view shows for the value, for a slot another control left
+    | AutocompleteMsg String String (Autocomplete.Msg String)
+    | TreeMsg String (TreeSelect.Msg String)
+    | TransferMsg String (Transfer.Msg String)
     | Picked String String
     | Slid String Float
     | Toggled String Bool
@@ -192,6 +202,7 @@ type View msg
         , hidden : Set String
         , submitting : Bool
         , askedNote : String
+        , labels : Dict String { key : String, label : String }
         }
 
 
@@ -1491,6 +1502,7 @@ init (Form form) =
         , submission = Submission.init form.prefix
         , submitted = Nothing
         , rowNotes = Dict.empty
+        , labels = Dict.empty
         }
 
 
@@ -1558,6 +1570,9 @@ query (Field field) (State data) =
         Just (SMulti state) ->
             MultiSelect.query state
 
+        Just (SAutocomplete held) ->
+            Autocomplete.query held.state
+
         _ ->
             ""
 
@@ -1572,6 +1587,10 @@ the latest hits. For a select with all its options, `set` is enough.
 -}
 setOption : Field (Maybe id) -> Select.Option id -> State step -> State step
 setOption (Field field) choice_ (State data) =
+    let
+        keyed =
+            Select.mapOption (keyOf field.toRaw << Just) choice_
+    in
     State
         { data
             | slots =
@@ -1580,13 +1599,19 @@ setOption (Field field) choice_ (State data) =
                         (\slot ->
                             case slot of
                                 SSelect state ->
-                                    SSelect (Select.setOption (Select.mapOption (keyOf field.toRaw << Just) choice_) state)
+                                    SSelect (Select.setOption keyed state)
+
+                                SAutocomplete held ->
+                                    SAutocomplete { held | state = Autocomplete.setOption keyed held.state }
 
                                 other ->
                                     other
                         )
                     )
                     data.slots
+
+            -- an autocomplete drawn later shows this label for this value
+            , labels = Dict.insert field.key { key = Option.value keyed, label = Option.label keyed } data.labels
         }
 
 
@@ -1864,8 +1889,8 @@ updateReady declared msg ((State data) as current) =
                     ( current, Cmd.none )
 
         SelectMsg key inner ->
-            case Dict.get key data.slots of
-                Just ((SSelect before) as old) ->
+            case slotAs (asSelect key) key data of
+                Just ( old, before ) ->
                     let
                         ( after, cmd ) =
                             Select.update inner before
@@ -1877,12 +1902,12 @@ updateReady declared msg ((State data) as current) =
                     , Cmd.map (SelectMsg key) cmd
                     )
 
-                _ ->
+                Nothing ->
                     ( current, Cmd.none )
 
         MultiMsg key inner ->
-            case Dict.get key data.slots of
-                Just ((SMulti before) as old) ->
+            case slotAs (asMulti key) key data of
+                Just ( old, before ) ->
                     let
                         ( after, cmd ) =
                             MultiSelect.update inner before
@@ -1894,7 +1919,85 @@ updateReady declared msg ((State data) as current) =
                     , Cmd.map (MultiMsg key) cmd
                     )
 
-                _ ->
+                Nothing ->
+                    ( current, Cmd.none )
+
+        AutocompleteMsg key label inner ->
+            case slotAs (asAutocomplete key label) key data of
+                Just ( old, before ) ->
+                    let
+                        ( after, cmd ) =
+                            Autocomplete.update inner before
+
+                        next =
+                            SAutocomplete { key = key, state = after }
+
+                        changed =
+                            stable (rawOf old) /= stable (rawOf next)
+
+                        -- typed text shows its problem when the list closes; a picked
+                        -- suggestion or an emptied field is a whole answer
+                        settledNow =
+                            (Autocomplete.isOpen before && not (Autocomplete.isOpen after))
+                                || (changed && rawOf next /= RUnreadable)
+                    in
+                    case old of
+                        SAutocomplete _ ->
+                            ( moved key old next current |> touchIf settledNow key
+                            , Cmd.map (AutocompleteMsg key "") cmd
+                            )
+
+                        _ ->
+                            if changed || Autocomplete.isOpen after then
+                                ( moved key old next current |> touchIf settledNow key
+                                , Cmd.map (AutocompleteMsg key "") cmd
+                                )
+
+                            else
+                                -- a late message (a timer of a field since reverted or set) changes nothing
+                                ( current, Cmd.none )
+
+                Nothing ->
+                    ( current, Cmd.none )
+
+        TreeMsg key inner ->
+            let
+                -- as a select: leaving the popup shows the field's problem
+                left before after =
+                    TreeSelect.isOpen before && not (TreeSelect.isOpen after)
+            in
+            case ( slotAs (asTree key) key data, slotAs (asTrees key) key data ) of
+                ( Just ( old, before ), _ ) ->
+                    let
+                        ( after, cmd ) =
+                            TreeSelect.update inner before
+                    in
+                    ( moved key old (STree after) current |> touchIf (left before after) key
+                    , Cmd.map (TreeMsg key) cmd
+                    )
+
+                ( Nothing, Just ( old, before ) ) ->
+                    let
+                        ( after, cmd ) =
+                            TreeSelect.update inner before
+                    in
+                    ( moved key old (STrees after) current |> touchIf (left before after) key
+                    , Cmd.map (TreeMsg key) cmd
+                    )
+
+                ( Nothing, Nothing ) ->
+                    ( current, Cmd.none )
+
+        TransferMsg key inner ->
+            case slotAs (asTransfer key) key data of
+                Just ( old, before ) ->
+                    let
+                        ( after, cmd ) =
+                            Transfer.update inner before
+                    in
+                    ( moved key old (STransfer after) current, Cmd.map (TransferMsg key) cmd )
+
+                Nothing ->
                     ( current, Cmd.none )
 
         NumberMsg key inner ->
@@ -2054,11 +2157,11 @@ updateReady declared msg ((State data) as current) =
                     ( current, Cmd.none )
 
         Picked key value ->
-            case Dict.get key data.slots of
-                Just ((SSelect before) as old) ->
+            case slotAs (asSelect key) key data of
+                Just ( old, before ) ->
                     ( moved key old (SSelect (Select.setValue (Just value) before)) current, Cmd.none )
 
-                _ ->
+                Nothing ->
                     ( current, Cmd.none )
 
         Slid key value ->
@@ -2148,8 +2251,20 @@ touchedBy slot key touched =
         SQuantity _ ->
             touched
 
+        SAutocomplete _ ->
+            touched
+
         _ ->
             Set.insert key touched
+
+
+{-| The slot of a field and that slot read as the state of a control: the
+control's own state, or one made from the value another control left.
+-}
+slotAs : (Slot -> Maybe a) -> String -> Data -> Maybe ( Slot, a )
+slotAs read key data =
+    Dict.get key data.slots
+        |> Maybe.andThen (\slot -> Maybe.map (Tuple.pair slot) (read slot))
 
 
 touch : String -> State step -> State step
@@ -3497,6 +3612,7 @@ bind locale toMsg ((Form form) as declared) (State data) =
                                 Nothing
                     )
                 |> String.join " "
+        , labels = data.labels
         }
 
 
@@ -3546,11 +3662,80 @@ mismatchText (View view) (Field field) wanted =
         ]
         [ Html.text
             (Locale.pick view.locale
-                { nb = "Feltet «" ++ field.label ++ "» er ikke deklarert som " ++ wanted ++ "."
+                { nb = "Feltet «" ++ field.label ++ "» er ikke deklarert som " ++ (kindWords wanted).nb ++ "."
                 , en = "The field \"" ++ field.label ++ "\" is not declared as " ++ wanted ++ "."
                 }
             )
         ]
+
+
+{-| The Norwegian words for the English name of a kind in `mismatch`.
+-}
+kindWords : String -> { en : String, nb : String }
+kindWords wanted =
+    { en = wanted
+    , nb =
+        case wanted of
+            "a choice" ->
+                "et valg"
+
+            "several choices" ->
+                "flere valg"
+
+            "text" ->
+                "tekst"
+
+            "a number" ->
+                "et tall"
+
+            "a date" ->
+                "en dato"
+
+            "a date and time" ->
+                "dato og tid"
+
+            "a period" ->
+                "en periode"
+
+            "a quantity" ->
+                "en mengde"
+
+            "a switch" ->
+                "en bryter"
+
+            "a toggle" ->
+                "av/på"
+
+            "a time" ->
+                "et klokkeslett"
+
+            "an amount" ->
+                "et beløp"
+
+            "an identifier" ->
+                "en identifikator"
+
+            "conditions" ->
+                "betingelser"
+
+            "files" ->
+                "filer"
+
+            "tags" ->
+                "stikkord"
+
+            _ ->
+                wanted
+    }
+
+
+{-| The declaration of a field and its slot read as the state of a control
+(see `asSelect` and the others): `Nothing` when the field is not of that kind.
+-}
+fieldAs : View msg -> Field c -> (String -> Slot -> Maybe a) -> Maybe ( Def, a )
+fieldAs bound handle read =
+    fieldDef bound handle
+        |> Maybe.andThen (\( def, slot ) -> Maybe.map (Tuple.pair def) (read def.key slot))
 
 
 textInput : View msg -> Field String -> List (TextInput.Attribute msg) -> Html msg
@@ -3620,8 +3805,8 @@ numberInput ((View view) as bound) field attributes =
 
 select : View msg -> Field (Maybe id) -> Remote (List (Select.Option id)) -> List (Select.Attribute String msg) -> Html msg
 select ((View view) as bound) ((Field field) as handle) options attributes =
-    case fieldDef bound handle of
-        Just ( def, SSelect state ) ->
+    case fieldAs bound handle asSelect of
+        Just ( def, state ) ->
             Select.view (\inner -> view.toMsg (SelectMsg def.key inner))
                 (Select.settings (Settings.withLocale view.locale Settings.default)
                     :: attributes
@@ -3642,8 +3827,8 @@ select ((View view) as bound) ((Field field) as handle) options attributes =
 -}
 multiSelect : View msg -> Field (List id) -> Remote (List (Select.Option id)) -> List (MultiSelect.Attribute String msg) -> Html msg
 multiSelect ((View view) as bound) ((Field field) as handle) options attributes =
-    case fieldDef bound handle of
-        Just ( def, SMulti state ) ->
+    case fieldAs bound handle asMulti of
+        Just ( def, state ) ->
             MultiSelect.view (\inner -> view.toMsg (MultiMsg def.key inner))
                 (MultiSelect.settings (Settings.withLocale view.locale Settings.default)
                     :: attributes
@@ -3657,6 +3842,187 @@ multiSelect ((View view) as bound) ((Field field) as handle) options attributes 
                 state
 
         _ ->
+            mismatch bound handle "several choices"
+
+
+autocomplete : View msg -> Field (Maybe id) -> Remote (List (Select.Option id)) -> List (Autocomplete.Attribute String msg) -> Html msg
+autocomplete ((View view) as bound) ((Field field) as handle) options attributes =
+    let
+        keyed =
+            Remote.map (List.map (Select.mapOption (keyOf field.toRaw << Just))) options
+
+        -- the text shown for the value: its option's label, the label given with
+        -- `setOption`, or "Unknown value" so a value is never an empty-looking field
+        labelFor key value =
+            let
+                fromOptions =
+                    Remote.toMaybe keyed
+                        |> Maybe.withDefault []
+                        |> List.filter (\option -> Just (Option.value option) == value)
+                        |> List.head
+                        |> Maybe.map Option.label
+
+                fromSetOption =
+                    Dict.get key view.labels
+                        |> Maybe.andThen
+                            (\known ->
+                                if Just known.key == value then
+                                    Just known.label
+
+                                else
+                                    Nothing
+                            )
+            in
+            case fromOptions of
+                Just text_ ->
+                    text_
+
+                Nothing ->
+                    Maybe.withDefault (Locale.pick view.locale { nb = "Ukjent verdi", en = "Unknown value" }) fromSetOption
+    in
+    case fieldDef bound handle of
+        Just ( def, slot ) ->
+            let
+                label =
+                    labelFor def.key (Maybe.andThen identity (choiceKey slot))
+            in
+            case asAutocomplete def.key label slot of
+                Just state ->
+                    Html.div
+                        [ Internal.cls [ "klar-form__control" ]
+
+                        -- the list may never open (fewer letters than `minChars`): leaving the field shows its problem
+                        , Event.on "focusout" (Decode.succeed (view.toMsg (Left def.key)))
+                        ]
+                        [ Autocomplete.view (\inner -> view.toMsg (AutocompleteMsg def.key label inner))
+                            (Autocomplete.settings (Settings.withLocale view.locale Settings.default)
+                                :: attributes
+                                ++ declaredAttributes def Autocomplete.hint Autocomplete.required
+                                ++ locking bound Autocomplete.readOnly
+                                ++ [ Autocomplete.label def.label
+                                   , Autocomplete.errorMaybe (problemOf bound def)
+                                   , Autocomplete.remote keyed
+                                   ]
+                            )
+                            state
+                        ]
+
+                Nothing ->
+                    mismatch bound handle "a choice"
+
+        Nothing ->
+            mismatch bound handle "a choice"
+
+
+treeSelect : View msg -> Field (Maybe id) -> Remote (List (Picking.Node id)) -> List (TreeSelect.Attribute String msg) -> Html msg
+treeSelect ((View view) as bound) ((Field field) as handle) nodes attributes =
+    let
+        draw def state =
+            TreeSelect.view (\inner -> view.toMsg (TreeMsg def.key inner))
+                (treeAttributes bound def (keyOf field.toRaw << Just) nodes attributes)
+                state
+    in
+    case fieldAs bound handle asTree of
+        Just ( def, state ) ->
+            draw def state
+
+        Nothing ->
+            mismatch bound handle "a choice"
+
+
+multiTreeSelect : View msg -> Field (List id) -> Remote (List (Picking.Node id)) -> List (TreeSelect.Attribute String msg) -> Html msg
+multiTreeSelect ((View view) as bound) ((Field field) as handle) nodes attributes =
+    let
+        draw def state =
+            TreeSelect.view (\inner -> view.toMsg (TreeMsg def.key inner))
+                (treeAttributes bound def (keyOf field.toRaw << List.singleton) nodes attributes)
+                state
+    in
+    case fieldAs bound handle asTrees of
+        Just ( def, state ) ->
+            draw def state
+
+        Nothing ->
+            mismatch bound handle "several choices"
+
+
+treeAttributes : View msg -> Def -> (id -> String) -> Remote (List (Picking.Node id)) -> List (TreeSelect.Attribute String msg) -> List (TreeSelect.Attribute String msg)
+treeAttributes ((View view) as bound) def toKey nodes attributes =
+    TreeSelect.settings (Settings.withLocale view.locale Settings.default)
+        :: attributes
+        ++ declaredAttributes def TreeSelect.hint TreeSelect.required
+        ++ locking bound TreeSelect.readOnly
+        ++ [ TreeSelect.label def.label
+           , TreeSelect.errorMaybe (problemOf bound def)
+           , TreeSelect.remote (Remote.map (List.map (keyedNode toKey)) nodes)
+           ]
+
+
+{-| A node with the field's key as its id, and everything else it had.
+-}
+keyedNode : (id -> String) -> Picking.Node id -> Picking.Node String
+keyedNode toKey node =
+    let
+        key =
+            toKey (Picking.id node)
+    in
+    Picking.lazy keyIds key (Picking.label node) (keyedChildren toKey (Picking.children node))
+        |> withMaybe Picking.withDescription (Picking.description node)
+        |> withMaybe Picking.withIcon (Picking.icon node)
+        |> Picking.withKeywords (Picking.keywords node)
+        |> (if Picking.isDisabled node then
+                Picking.disabled
+
+            else
+                identity
+           )
+
+
+{-| The form cannot ask the application to load a lazy node (it has no
+`loadRequests`), so children that are not asked for are drawn as none: the
+node is a leaf rather than a branch that loads for ever.
+-}
+keyedChildren : (id -> String) -> Remote (List (Picking.Node id)) -> Remote (List (Picking.Node String))
+keyedChildren toKey children =
+    case children of
+        Remote.NotAsked ->
+            Remote.Loaded []
+
+        _ ->
+            Remote.map (List.map (keyedNode toKey)) children
+
+
+withMaybe : (a -> b -> b) -> Maybe a -> b -> b
+withMaybe add maybe thing =
+    case maybe of
+        Just value ->
+            add value thing
+
+        Nothing ->
+            thing
+
+
+transfer : View msg -> Field (List id) -> Remote (List (Select.Option id)) -> List (Transfer.Attribute String msg) -> Html msg
+transfer ((View view) as bound) ((Field field) as handle) options attributes =
+    let
+        draw def state =
+            Transfer.view (\inner -> view.toMsg (TransferMsg def.key inner))
+                (Transfer.settings (Settings.withLocale view.locale Settings.default)
+                    :: attributes
+                    ++ declaredAttributes def Transfer.hint Transfer.required
+                    ++ locking bound Transfer.readOnly
+                    ++ [ Transfer.label def.label
+                       , Transfer.errorMaybe (problemOf bound def)
+                       , Transfer.remote keyIds (Remote.map (List.map (Select.mapOption (keyOf field.toRaw << List.singleton))) options)
+                       ]
+                )
+                state
+    in
+    case fieldAs bound handle asTransfer of
+        Just ( def, state ) ->
+            draw def state
+
+        Nothing ->
             mismatch bound handle "several choices"
 
 
@@ -3861,8 +4227,8 @@ a change to its options. The label is the legend of the group.
 -}
 radio : View msg -> Field (Maybe id) -> List (Select.Option id) -> List (Radio.Attribute String msg) -> Html msg
 radio ((View view) as bound) ((Field field) as handle) options attributes =
-    case fieldDef bound handle of
-        Just ( def, SSelect state ) ->
+    case fieldAs bound handle asSelect of
+        Just ( def, state ) ->
             Radio.view
                 (attributes
                     ++ declaredAttributes def Radio.hint Radio.required
@@ -3882,8 +4248,8 @@ radio ((View view) as bound) ((Field field) as handle) options attributes =
 
 segmented : View msg -> Field (Maybe id) -> List (Select.Option id) -> List (SegmentedControl.Attribute String msg) -> Html msg
 segmented ((View view) as bound) ((Field field) as handle) options attributes =
-    case fieldDef bound handle of
-        Just ( def, SSelect state ) ->
+    case fieldAs bound handle asSelect of
+        Just ( def, state ) ->
             SegmentedControl.view
                 (attributes
                     ++ declaredAttributes def SegmentedControl.hint SegmentedControl.required

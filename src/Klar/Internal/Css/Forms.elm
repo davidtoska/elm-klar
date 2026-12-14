@@ -1511,6 +1511,8 @@ css =
 
 /* Form.summary: the summary and the form's sr-only status line; only the summary takes part in the layout */
 .klar-form-status-slot { display: contents; }
+/* Form.autocomplete: the box that hears the field being left; no box of its own in the layout */
+.klar-form__control { display: contents; }
 
 @media (min-width: 880px) {
   .klar-form-section {

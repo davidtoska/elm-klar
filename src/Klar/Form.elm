@@ -7,7 +7,7 @@ module Klar.Form exposing
     , awaiting, answered
     , currentStep, attempted, advance, back, goTo
     , edit, left, problemText
-    , bind, textInput, textArea, markdownEditor, numberInput, select, multiSelect, radio, segmented, slider, switch, checkbox, datePicker, timePicker, dateTimePicker, dateRangePicker, moneyInput, maskedInput, quantityInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, moveRowUp, moveRowDown, stepper, stepBody, summary
+    , bind, textInput, textArea, markdownEditor, numberInput, select, multiSelect, autocomplete, treeSelect, multiTreeSelect, transfer, radio, segmented, slider, switch, checkbox, datePicker, timePicker, dateTimePicker, dateRangePicker, moneyInput, maskedInput, quantityInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, moveRowUp, moveRowDown, stepper, stepBody, summary
     )
 
 {-| A form as one value: the text and choices of every field, which fields the
@@ -215,8 +215,8 @@ types, so nothing is parsed twice:
 |---|---|---|
 | `text` | `String` | `textInput`, `textArea`, `markdownEditor` |
 | `number` | `Float` | `numberInput` |
-| `choice` | your id type | `select`, `radio` |
-| `choices` | a list of your ids | `multiSelect` |
+| `choice` | your id type | `select`, `autocomplete`, `treeSelect`, `radio`, `segmented` |
+| `choices` | a list of your ids | `multiSelect`, `multiTreeSelect`, `transfer` |
 | `toggle` | `Bool` | `switch`, `checkbox` |
 | `date` | [`Date`](Klar-Date) | `datePicker` |
 | `dateRange` | a pair of `Date` | `dateRangePicker` |
@@ -237,9 +237,17 @@ Declare such a field without `required`, and test it with
 runs at once ("the end date is after the start date"), on the step of its field;
 `Spec.check` waits for the whole record.
 
-**A choice among thousands.** Give `select` the attribute `Select.serverSearch`,
-fetch the options when `query` changes, and load a saved value with `setOption`,
-so its label shows before the first search.
+**A choice among thousands.** Give `select` the attribute `Select.serverSearch`
+(or `autocomplete` the attribute `Autocomplete.serverSearch`), fetch the options
+when `query` changes, and load a saved value with `setOption`, so its label shows
+before the first search.
+
+**Several controls for one field.** A `choice` or `choices` field can be drawn by
+any of its controls, also by two at once or by a different one on a narrow screen:
+each control reads the field's value, and the one the user works in keeps its own
+state in the form (the typed text, the open branches, the marks). A text typed in
+an autocomplete that is no suggestion is not a value, so another control shows the
+field empty.
 
 **Steps.** Declare them with `Spec.step`; the form then owns which step the user
 is on. Draw the fields of the current step inside `stepBody`: without it Elm reuses the
@@ -316,12 +324,13 @@ at `RuleBuilder.focusId`), and they are then in the summary, the stepper marks a
 
 # Drawing the form
 
-@docs bind, textInput, textArea, markdownEditor, numberInput, select, multiSelect, radio, segmented, slider, switch, checkbox, datePicker, timePicker, dateTimePicker, dateRangePicker, moneyInput, maskedInput, quantityInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, moveRowUp, moveRowDown, stepper, stepBody, summary
+@docs bind, textInput, textArea, markdownEditor, numberInput, select, multiSelect, autocomplete, treeSelect, multiTreeSelect, transfer, radio, segmented, slider, switch, checkbox, datePicker, timePicker, dateTimePicker, dateRangePicker, moneyInput, maskedInput, quantityInput, tagInput, fileDrop, ruleBuilder, addRow, removeRow, moveRowUp, moveRowDown, stepper, stepBody, summary
 
 -}
 
 import File exposing (File)
 import Html exposing (Html)
+import Klar.Autocomplete as Autocomplete
 import Klar.Button as Button
 import Klar.Checkbox as Checkbox
 import Klar.Date exposing (Date)
@@ -338,6 +347,7 @@ import Klar.Money exposing (Money)
 import Klar.MoneyInput as MoneyInput
 import Klar.MultiSelect as MultiSelect
 import Klar.NumberInput as NumberInput
+import Klar.Picking as Picking
 import Klar.QuantityInput as QuantityInput
 import Klar.Radio as Radio
 import Klar.Remote exposing (Remote)
@@ -352,6 +362,8 @@ import Klar.TagInput as TagInput
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.TimePicker as TimePicker
+import Klar.Transfer as Transfer
+import Klar.TreeSelect as TreeSelect
 
 
 
@@ -520,7 +532,8 @@ get =
 {-| Puts a value in a `choice` field together with its option, so that the field
 shows the option's label also when the options it is drawn with do not have it:
 a saved customer in a select that searches the server, whose options are only
-the latest hits. For a select that has all its options, `set` is enough.
+the latest hits. The same holds for an `autocomplete`. For a select that has
+all its options, `set` is enough.
 
     Form.setOption fields.customer (Select.option order.customerId order.customerName) state
 
@@ -531,7 +544,9 @@ setOption =
 
 
 {-| The search text of a `select` or `multiSelect` field while its list is open,
-and `""` otherwise (and for every other kind). For a choice among thousands of
+and `""` otherwise; for an `autocomplete` field the text to search for (it follows
+the typing after a pause, and is the label after `setOption`); `""` for every
+other kind. For a choice among thousands of
 records, give the select `Select.serverSearch` and fetch the options when the
 text changes: compare it before and after `update`. It follows the box after a
 pause of 300 ms in the typing, so write no debounce of your own, and send the
@@ -1106,6 +1121,71 @@ select =
 multiSelect : View msg -> Field (List id) -> Remote (List (Select.Option id)) -> List (MultiSelect.Attribute String msg) -> Html msg
 multiSelect =
     Core.multiSelect
+
+
+{-| A type-ahead field for a `choice` field: the user types and picks one of the
+suggestions, which are the same `Select.Option` values `select` takes. Use it
+where people know what they look for and type it (a customer, a product); use
+`select` when they browse the list. The value is the picked suggestion. Text
+that is no suggestion stays in the field and is no value: once the list closes
+or the user leaves the field it says "Choose one of the suggestions", and the form will not save it.
+A text that is exactly a suggestion's label (ignoring case and diacritics) is
+that suggestion once the list closes. A value whose label is in neither the
+options nor a `setOption` shows "Unknown value".
+
+    Form.autocomplete v fields.customer (Remote.Loaded customerOptions) []
+
+For thousands of records it is the same wiring as a `select` that searches the
+server: add `Autocomplete.serverSearch`, fetch when `query` changes, and load a
+saved value with `setOption` so its label shows before the first search.
+
+-}
+autocomplete : View msg -> Field (Maybe id) -> Remote (List (Select.Option id)) -> List (Autocomplete.Attribute String msg) -> Html msg
+autocomplete =
+    Core.autocomplete
+
+
+{-| A tree select for a `choice` field: the user picks one node of a hierarchy
+(a warehouse in a region, a category). The nodes are
+[`Klar.Picking`](Klar-Picking) nodes with your own ids, the same ids as the
+field's; build them whole with `Picking.branch` and `Picking.leaf`. The form
+cannot ask you to load a lazy node, so a `Picking.lazy` node whose children are
+`NotAsked` is drawn as a leaf.
+
+    Form.treeSelect v fields.warehouse (Remote.Loaded sites) [ TreeSelect.clearable ]
+
+-}
+treeSelect : View msg -> Field (Maybe id) -> Remote (List (Picking.Node id)) -> List (TreeSelect.Attribute String msg) -> Html msg
+treeSelect =
+    Core.treeSelect
+
+
+{-| A tree select with check boxes for a `choices` field. A checked branch is one
+id in the value (checking "Europe" gives `[ europe ]`), as in
+[`Klar.TreeSelect`](Klar-TreeSelect); the nodes are given as for `treeSelect`.
+So `Spec.atLeast` and `Spec.atMost` count a checked branch as one, however many
+nodes it holds.
+
+    Form.multiTreeSelect v fields.regions (Remote.Loaded regions) []
+
+-}
+multiTreeSelect : View msg -> Field (List id) -> Remote (List (Picking.Node id)) -> List (TreeSelect.Attribute String msg) -> Html msg
+multiTreeSelect =
+    Core.multiTreeSelect
+
+
+{-| Two lists, "Available" and "Chosen", for a `choices` field where the user
+assigns many items at once (products to a promotion). The items are the same
+`Select.Option` values `multiSelect` takes; the titles of the lists and the order
+are the application's attributes (`Transfer.titles`, `Transfer.order`). The focus
+of `focus` and of the summary goes to the filter box of "Available".
+
+    Form.transfer v fields.products (Remote.Loaded productOptions) []
+
+-}
+transfer : View msg -> Field (List id) -> Remote (List (Select.Option id)) -> List (Transfer.Attribute String msg) -> Html msg
+transfer =
+    Core.transfer
 
 
 {-| A switch for a `toggle` field. The hint of the declaration is its
