@@ -670,7 +670,33 @@ stepperSection playground locale model =
                     ]
                 ]
             )
+        , Doc.configuredExample playground
+            [ "Stepper" ]
+            { title = "Document chain"
+            , description = Just "Steps as links with a count: each is a real <a href>, the current one has aria-current=\"step\", and the count is part of the name (\"Delivery, 2\") and never cut off by a long label. Earlier steps are not marked completed: a chain of documents is not progress. No onSelect is needed; a link wins over onSelect. The demo links stay on this page."
+            , code = Just documentChainCode
+            }
+            (Stepper.view (Options.klarStepper playground (List.concat [ Config.keep playground "Stepper" "current" (Stepper.current 1), Config.keep playground "Stepper" "settings" (Stepper.settings (Settings.withLocale locale Settings.default)) ]))
+                documentChain
+            )
         ]
+
+
+documentChain : List Stepper.Step
+documentChain =
+    [ Stepper.step "Order" |> Stepper.withHref "#/components/navigation"
+    , Stepper.step "Delivery" |> Stepper.withHref "#/components/navigation" |> Stepper.withCount 2
+    , Stepper.step "Invoice" |> Stepper.withHref "#/components/navigation" |> Stepper.withCount 1
+    ]
+
+
+documentChainCode : String
+documentChainCode =
+    """Stepper.view [ Stepper.current 1 ]
+    [ Stepper.step "Order" |> Stepper.withHref "/orders/17"
+    , Stepper.step "Delivery" |> Stepper.withHref "/orders/17/delivery" |> Stepper.withCount 2
+    , Stepper.step "Invoice" |> Stepper.withHref "/orders/17/invoice" |> Stepper.withCount 1
+    ]"""
 
 
 narrowSteps : List Stepper.Step
