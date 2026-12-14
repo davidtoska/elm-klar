@@ -52,7 +52,8 @@ same way: focus moves in when it opens, `Tab` stays inside, focus returns to
 the opener when it closes, and `Escape`, a click on the backdrop and the close
 button close it unless it is `static` or `busy`. The page behind an open drawer
 cannot be scrolled, and the [`Overlay`](Klar-Overlay#Overlay) that `view` returns
-makes it `inert`. If the element that has focus inside the drawer is removed or
+makes it `inert`. To annotate a helper that returns it, `import Klar.Overlay as Overlay`
+and write `Overlay.Overlay Msg` (for example `overlays : Model -> List (Overlay.Overlay Msg)`). If the element that has focus inside the drawer is removed or
 disabled (a button replaced after an action), focus moves to the drawer itself.
 [Klar.Modal](Klar-Modal) and [Klar.Overlay](Klar-Overlay) explain all of this once,
 for every overlay.

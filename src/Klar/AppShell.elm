@@ -110,6 +110,9 @@ That is the one wiring of the frame, and the only one to write (not a `SideNav.i
     fragment (`#field-id`, `#totals`) is an element of the page: the content scrolls to it,
     it gets focus when it can take focus, and nothing is added to the history. So write
     every hash route as `#/...`: a link to `#orders` never changes the page.
+    Which to prefer: path routes (`/orders`, recipe 10 in `website/RECIPES.md`) for a
+    new application served by a server that falls back to `index.html`; `#/orders`
+    when it is served as a static file. The shell wiring is the same.
   - A new page (another path, or another route before the `?` of a `#/route?query`) closes
     the drawer and scrolls the content to the top. After a link that the shell followed,
     focus goes to the content, because the element that had it went with the old page;
@@ -945,7 +948,9 @@ init options =
 {-| Tells the shell which page is current: the link of the side menu that is marked
 and gets focus when the drawer opens. It also opens the groups that contain it. Pass
 the same entries you give to `sideNav`. Call it when the application starts and when
-the route changes; this is the one call a route change needs.
+the route changes; this is the one call a route change needs. The entries are used
+only to reveal the page's group; the labels you see come from the entries you give to
+`sideNav`, so a change of language needs no new `setPage`.
 
     AppShell.setPage navigation Orders model.shell
 
