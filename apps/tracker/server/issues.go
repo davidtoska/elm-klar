@@ -132,6 +132,7 @@ func projectID(db DB, v string) (int64, bool) {
 
 func (c *Ctx) issueFilters() *where {
 	w := &where{}
+	w.scopeIssues(c, "i")
 	if v, ok := projectID(c.db, c.q("project")); ok {
 		w.add("i.project=?", v)
 	}
@@ -267,7 +268,7 @@ func issueDetail(db DB, id int64) (*IssueDetail, error) {
 	if err = db.QueryRow(`SELECT i.description,i.reporter,u.name,(SELECT count(*) FROM comments WHERE issue=i.id) FROM issues i JOIN users u ON u.id=i.reporter WHERE i.id=?`, id).Scan(&d.Description, &d.ReporterID, &d.ReporterName, &d.Comments); err != nil {
 		return nil, err
 	}
-	rows, err := db.Query(issueSelect+issueFrom+`WHERE i.parent=? ORDER BY i.number LIMIT 300`, id)
+	rows, err := db.Query(issueSelect+issueFrom+`WHERE i.parent=? AND i.deleted_at = '' ORDER BY i.number LIMIT 300`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -285,7 +286,27 @@ func (s *Server) getIssue(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return issueDetail(c.db, id)
+	return c.visibleDetail(id)
+}
+
+// visibleDetail answers the issue detail of an issue the caller may see; a guest sees only the
+// children that are in their own scope.
+func (c *Ctx) visibleDetail(id int64) (any, error) {
+	if err := c.requireIssueVisible(id); err != nil {
+		return nil, err
+	}
+	d, err := issueDetail(c.db, id)
+	if err != nil || c.actor.Role != roleGuest {
+		return d, err
+	}
+	kept := []IssueRow{}
+	for _, ch := range d.Children {
+		if c.requireIssueVisible(ch.ID) == nil {
+			kept = append(kept, ch)
+		}
+	}
+	d.Children = kept
+	return d, nil
 }
 
 // getIssueByKey resolves WEB-12.
@@ -300,5 +321,5 @@ func (s *Server) getIssueByKey(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, errNotFound
 	}
-	return issueDetail(c.db, id)
+	return c.visibleDetail(id)
 }

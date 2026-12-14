@@ -6,7 +6,7 @@ import (
 
 func TestReports(t *testing.T) {
 	a := newApp(t, 1200)
-	token := a.viewer()
+	token := a.admin()
 	r := a.get(token, "/api/dashboard")
 	expect(t, r, 200)
 	d := r.obj(t)

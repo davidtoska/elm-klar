@@ -10,7 +10,7 @@ func TestIssueListFilters(t *testing.T) {
 	a := newApp(t, 1500)
 	token := a.member()
 	var all issueList
-	r := a.get(token, "/api/issues?pageSize=10")
+	r := a.get(a.admin(), "/api/issues?pageSize=10")
 	expect(t, r, 200)
 	r.into(t, &all)
 	if all.Total != 1500 || len(all.Items) != 10 || all.Page != 1 {

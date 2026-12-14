@@ -116,3 +116,7 @@ unknown sort key, parameter or filter value is 422 with the name in `fields`. Er
 
 The data clock of the dashboard is the newest issue change, because the seed is anchored in
 time (December 2026), not on the wall clock.
+
+## Who sees what (S6)
+
+Projects are `workspace` or `private`; a private project (LAB in the seed) and its issues exist only for its members and admins, everyone else gets 404. A guest sees only the projects they belong to and, in them, only the issues they reported or watch (Gus does not see Hanne's request in SUP, not in the list, the detail, search, comments or activity). Comments have no internal kind: a guest reads every comment on an issue they can see. Every issue query carries the literal `deleted_at = ''`. The seed has SUP (the three guests and their requests), LAB (private, led by Tora) and one deactivated user (`user05@northwind.test`, who keeps the issues they own).

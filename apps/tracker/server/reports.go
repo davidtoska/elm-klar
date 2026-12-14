@@ -44,6 +44,7 @@ func counts(db DB, query string, args ...any) ([]Count, error) {
 // dashboard gathers the numbers of the start page, for one project or all.
 func (s *Server) dashboard(c *Ctx) (any, error) {
 	w := &where{}
+	w.scopeIssues(c, "i")
 	if v, ok := projectID(c.db, c.q("project")); ok {
 		w.add("i.project=?", v)
 	}
@@ -133,6 +134,7 @@ func (s *Server) dashboard(c *Ctx) (any, error) {
 
 	sw := &where{}
 	sw.add("s.state='active'")
+	sw.scopeProjects(c, "p")
 	if v, ok := projectID(c.db, c.q("project")); ok {
 		sw.add("s.project=?", v)
 	}
@@ -166,6 +168,7 @@ type EpicRow struct {
 func (s *Server) roadmap(c *Ctx) (any, error) {
 	w := &where{}
 	w.add("i.type='epic'")
+	w.scopeIssues(c, "i")
 	if v, ok := projectID(c.db, c.q("project")); ok {
 		w.add("i.project=?", v)
 	}
@@ -187,7 +190,7 @@ func (s *Server) roadmap(c *Ctx) (any, error) {
 		err = c.db.QueryRow(`SELECT count(*),
  COALESCE(sum(CASE WHEN w.category='done' THEN 1 ELSE 0 END),0),COALESCE(sum(i.estimate),0),COALESCE(sum(CASE WHEN w.category='done' THEN i.estimate ELSE 0 END),0),
  MAX(NULLIF(i.due_date,'')),MIN(NULLIF(i.start_date,''))
- FROM issues i LEFT JOIN workflow_statuses w ON w.project=i.project AND w.key=i.status WHERE i.parent=?`, e.ID).
+ FROM issues i LEFT JOIN workflow_statuses w ON w.project=i.project AND w.key=i.status WHERE i.parent=? AND i.deleted_at = ''`, e.ID).
 			Scan(&er.Children, &er.DoneChildren, &er.Points, &er.DonePoints, &due, &start)
 		if err != nil {
 			return nil, err
@@ -210,7 +213,7 @@ func (s *Server) roadmap(c *Ctx) (any, error) {
 // so charts and "overdue" are measured from there and not from the wall clock.
 func (c *Ctx) asOf() string {
 	var v sql.NullString
-	_ = c.db.QueryRow(`SELECT MAX(substr(updated_at,1,10)) FROM issues`).Scan(&v)
+	_ = c.db.QueryRow(`SELECT MAX(substr(updated_at,1,10)) FROM issues WHERE deleted_at = ''`).Scan(&v)
 	if v.Valid {
 		return v.String
 	}

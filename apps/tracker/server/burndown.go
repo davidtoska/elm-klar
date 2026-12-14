@@ -19,6 +19,9 @@ func (s *Server) burndown(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err = c.requireSprintVisible(id); err != nil {
+		return nil, err
+	}
 	sp, err := sprintByID(c.db, id)
 	if err != nil {
 		return nil, err
@@ -33,7 +36,7 @@ func (s *Server) burndown(c *Ctx) (any, error) {
 	}
 	rows, err := c.db.Query(`SELECT i.estimate,COALESCE(ws.category,'todo'),substr(i.created_at,1,10),
  COALESCE((SELECT MAX(substr(a.at,1,10)) FROM activity a WHERE a.issue=i.id AND a.field='status'),'')
- FROM issues i LEFT JOIN workflow_statuses ws ON ws.project=i.project AND ws.key=i.status WHERE i.sprint=?`, id)
+ FROM issues i LEFT JOIN workflow_statuses ws ON ws.project=i.project AND ws.key=i.status WHERE i.sprint=? AND i.deleted_at = ''`, id)
 	if err != nil {
 		return nil, err
 	}

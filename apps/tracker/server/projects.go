@@ -21,6 +21,10 @@ type UserRow struct {
 func (s *Server) listUsers(c *Ctx) (any, error) {
 	w := &where{}
 	w.add("active=1")
+	if c.actor.Role == roleGuest { // only the people on the guest's own issues
+		cond, args := c.issueScope("i")
+		w.add("(id=? OR id IN (SELECT i.reporter FROM issues i WHERE "+cond+") OR id IN (SELECT i.assignee FROM issues i WHERE "+cond+"))", append(append([]any{c.actor.ID}, args...), args...)...)
+	}
 	if q := c.q("q"); q != "" {
 		w.add(`(name LIKE ? ESCAPE '\' OR email LIKE ? ESCAPE '\')`, likePattern(q), likePattern(q))
 	}
@@ -59,8 +63,8 @@ type ProjectRow struct {
 }
 
 const projectSelect = `SELECT p.id,p.key,p.name,p.description,p.lead,COALESCE(u.name,''),p.archived,p.created_at,
- (SELECT count(*) FROM issues i WHERE i.project=p.id),
- (SELECT count(*) FROM issues i JOIN workflow_statuses w ON w.project=i.project AND w.key=i.status WHERE i.project=p.id AND w.category<>'done')
+ (SELECT count(*) FROM issues i WHERE i.project=p.id AND i.deleted_at = ''),
+ (SELECT count(*) FROM issues i JOIN workflow_statuses w ON w.project=i.project AND w.key=i.status WHERE i.project=p.id AND i.deleted_at = '' AND w.category<>'done')
  FROM projects p LEFT JOIN users u ON u.id=p.lead `
 
 func scanProject(sc interface{ Scan(...any) error }) (ProjectRow, error) {
@@ -77,6 +81,7 @@ func scanProject(sc interface{ Scan(...any) error }) (ProjectRow, error) {
 
 func (s *Server) listProjects(c *Ctx) (any, error) {
 	w := &where{}
+	w.scopeProjects(c, "p")
 	if c.q("archived") != "1" {
 		w.add("p.archived=0")
 	}
@@ -181,6 +186,9 @@ func (s *Server) getProject(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err = c.requireProjectVisible(id); err != nil {
+		return nil, err
+	}
 	return projectDetail(c.db, id)
 }
 
@@ -230,9 +238,12 @@ func (s *Server) createProject(c *Ctx) (int, any, error) {
 	}
 	id, _ := res.LastInsertId()
 	for _, st := range defaultWorkflow {
-		if _, err = c.db.Exec(`INSERT INTO workflow_statuses VALUES(?,?,?,?,?)`, id, st.Key, st.Name, st.Category, st.Position); err != nil {
+		if _, err = c.db.Exec(`INSERT INTO workflow_statuses(project,key,name,category,position) VALUES(?,?,?,?,?)`, id, st.Key, st.Name, st.Category, st.Position); err != nil {
 			return 0, nil, err
 		}
+	}
+	if err = finishProject(c.db); err != nil {
+		return 0, nil, err
 	}
 	c.note("create", "project", id, "Created project "+key+" "+name)
 	d, err := projectDetail(c.db, id)
@@ -336,9 +347,12 @@ func (s *Server) putMembers(c *Ctx) (int, any, error) {
 		return 0, nil, err
 	}
 	for _, u := range in.UserIDs {
-		if _, err = c.db.Exec(`INSERT OR IGNORE INTO project_members VALUES(?,?)`, id, u); err != nil {
+		if _, err = c.db.Exec(`INSERT OR IGNORE INTO project_members(project,user) VALUES(?,?)`, id, u); err != nil {
 			return 0, nil, err
 		}
+	}
+	if err = finishProject(c.db); err != nil {
+		return 0, nil, err
 	}
 	c.note("update", "members", id, fmt.Sprintf("Set %d members on %s", len(in.UserIDs), cur.Key))
 	d, err := projectDetail(c.db, id)

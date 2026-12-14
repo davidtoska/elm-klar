@@ -374,6 +374,9 @@ func (s *Server) createIssue(c *Ctx) (int, any, error) {
 		return 0, nil, err
 	}
 	rec.ID, _ = res.LastInsertId()
+	if err = finishIssue(c.db, rec.ID); err != nil {
+		return 0, nil, err
+	}
 	if _, err = c.db.Exec(`UPDATE projects SET next_number=next_number+1 WHERE id=?`, rec.Project); err != nil {
 		return 0, nil, err
 	}

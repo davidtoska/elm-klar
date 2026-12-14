@@ -16,12 +16,16 @@ func (s *Server) board(c *Ctx) (any, error) {
 	if !ok || project < 0 {
 		return nil, c.fieldError("project", c.say("Name the project.", "Oppgi prosjektet."))
 	}
+	if err := c.requireProjectVisible(project); err != nil {
+		return nil, err
+	}
 	flow, err := workflowOf(c.db, project)
 	if err != nil {
 		return nil, err
 	}
 	w := &where{}
 	w.add("i.project=?", project)
+	w.scopeIssues(c, "i")
 	switch sp := c.q("sprint"); sp {
 	case "":
 	case "none":

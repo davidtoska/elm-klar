@@ -23,10 +23,12 @@ type SavedView struct {
 func (s *Server) listViews(c *Ctx) (any, error) {
 	w := &where{}
 	w.add("(v.user=? OR v.shared=1)", c.actor.ID)
+	vis, vargs := c.visibleProjects("vp")
+	w.add("(v.project IS NULL OR v.project IN (SELECT vp.id FROM projects vp WHERE "+vis+"))", vargs...)
 	if v, ok := projectID(c.db, c.q("project")); ok {
 		w.add("(v.project=? OR v.project IS NULL)", v)
 	}
-	rows, err := c.db.Query(`SELECT v.id,v.user,u.name,v.project,v.name,v.filters,v.shared,v.created_at FROM saved_views v JOIN users u ON u.id=v.user`+w.sql()+` ORDER BY v.name`, w.args...)
+	rows, err := c.db.Query(`SELECT v.id,v.user,u.name,v.project,v.name,v.json,v.shared,v.created_at FROM saved_views v JOIN users u ON u.id=v.user`+w.sql()+` ORDER BY v.name`, w.args...)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +87,7 @@ func (s *Server) createView(c *Ctx) (int, any, error) {
 		shared = 1
 	}
 	stamp := c.nowText()
-	res, err := c.db.Exec(`INSERT INTO saved_views(user,project,name,filters,shared,created_at) VALUES(?,?,?,?,?,?)`, c.actor.ID, in.ProjectID, name, string(raw), shared, stamp)
+	res, err := c.db.Exec(`INSERT INTO saved_views(user,project,name,json,shared,created_at) VALUES(?,?,?,?,?,?)`, c.actor.ID, in.ProjectID, name, string(raw), shared, stamp)
 	if err != nil {
 		return 0, nil, err
 	}

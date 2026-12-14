@@ -16,7 +16,10 @@ func (s *Server) search(c *Ctx) (any, error) {
 		return map[string]any{"issues": issues, "projects": projects}, nil
 	}
 	if m := issueKeyPattern.FindStringSubmatch(q); m != nil {
-		rows, err := c.db.Query(issueSelect+issueFrom+`WHERE p.key=? AND i.number=?`, strings.ToUpper(m[1]), m[2])
+		kw := &where{}
+		kw.scopeIssues(c, "i")
+		kw.add("p.key=? AND i.number=?", strings.ToUpper(m[1]), m[2])
+		rows, err := c.db.Query(issueSelect+issueFrom+kw.sql(), kw.args...)
 		if err != nil {
 			return nil, err
 		}
@@ -24,7 +27,10 @@ func (s *Server) search(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	rows, err := c.db.Query(issueSelect+issueFrom+`WHERE (i.title LIKE ? ESCAPE '\' OR (p.key||'-'||i.number) LIKE ? ESCAPE '\') ORDER BY i.updated_at DESC LIMIT 8`, likePattern(q), likePattern(q))
+	tw := &where{}
+	tw.scopeIssues(c, "i")
+	tw.add(`(i.title LIKE ? ESCAPE '\' OR (p.key||'-'||i.number) LIKE ? ESCAPE '\')`, likePattern(q), likePattern(q))
+	rows, err := c.db.Query(issueSelect+issueFrom+tw.sql()+` ORDER BY i.updated_at DESC LIMIT 8`, tw.args...)
 	if err != nil {
 		return nil, err
 	}
@@ -41,7 +47,10 @@ func (s *Server) search(c *Ctx) (any, error) {
 			issues = append(issues, m)
 		}
 	}
-	prows, err := c.db.Query(projectSelect+`WHERE p.archived=0 AND (p.name LIKE ? ESCAPE '\' OR p.key LIKE ? ESCAPE '\') ORDER BY p.name LIMIT 5`, likePattern(q), likePattern(q))
+	pw := &where{}
+	pw.scopeProjects(c, "p")
+	pw.add(`p.archived=0 AND (p.name LIKE ? ESCAPE '\' OR p.key LIKE ? ESCAPE '\')`, likePattern(q), likePattern(q))
+	prows, err := c.db.Query(projectSelect+pw.sql()+` ORDER BY p.name LIMIT 5`, pw.args...)
 	if err != nil {
 		return nil, err
 	}

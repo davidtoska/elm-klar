@@ -23,6 +23,9 @@ func (s *Server) listComments(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err = c.requireIssueVisible(id); err != nil {
+		return nil, err
+	}
 	pg := c.paging(50)
 	var total int
 	if err = c.db.QueryRow(`SELECT count(*) FROM comments WHERE issue=?`, id).Scan(&total); err != nil {
@@ -113,6 +116,9 @@ func (s *Server) issueActivity(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err = c.requireIssueVisible(id); err != nil {
+		return nil, err
+	}
 	pg := c.paging(50)
 	var total int
 	if err = c.db.QueryRow(`SELECT count(*) FROM activity WHERE issue=?`, id).Scan(&total); err != nil {
@@ -129,6 +135,7 @@ func (s *Server) issueActivity(c *Ctx) (any, error) {
 // workspaceActivity is the feed of the whole workspace, newest first.
 func (s *Server) workspaceActivity(c *Ctx) (any, error) {
 	w := &where{}
+	w.scopeIssues(c, "i")
 	if v, ok := projectID(c.db, c.q("project")); ok {
 		w.add("i.project=?", v)
 	}

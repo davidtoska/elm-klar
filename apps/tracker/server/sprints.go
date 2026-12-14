@@ -28,10 +28,10 @@ type SprintRow struct {
 }
 
 const sprintSelect = `SELECT s.id,s.project,p.key,s.name,s.goal,s.state,s.start_date,s.end_date,s.capacity,s.created_at,
- (SELECT count(*) FROM issues i WHERE i.sprint=s.id),
- (SELECT COALESCE(sum(i.estimate),0) FROM issues i WHERE i.sprint=s.id),
- (SELECT COALESCE(sum(i.estimate),0) FROM issues i JOIN workflow_statuses w ON w.project=i.project AND w.key=i.status WHERE i.sprint=s.id AND w.category='done'),
- (SELECT count(*) FROM issues i JOIN workflow_statuses w ON w.project=i.project AND w.key=i.status WHERE i.sprint=s.id AND w.category='done')
+ (SELECT count(*) FROM issues i WHERE i.sprint=s.id AND i.deleted_at = ''),
+ (SELECT COALESCE(sum(i.estimate),0) FROM issues i WHERE i.sprint=s.id AND i.deleted_at = ''),
+ (SELECT COALESCE(sum(i.estimate),0) FROM issues i JOIN workflow_statuses w ON w.project=i.project AND w.key=i.status WHERE i.sprint=s.id AND i.deleted_at = '' AND w.category='done'),
+ (SELECT count(*) FROM issues i JOIN workflow_statuses w ON w.project=i.project AND w.key=i.status WHERE i.sprint=s.id AND i.deleted_at = '' AND w.category='done')
  FROM sprints s JOIN projects p ON p.id=s.project `
 
 func scanSprint(sc interface{ Scan(...any) error }) (SprintRow, error) {
@@ -43,13 +43,14 @@ func scanSprint(sc interface{ Scan(...any) error }) (SprintRow, error) {
 
 func (s *Server) listSprints(c *Ctx) (any, error) {
 	w := &where{}
+	w.scopeProjects(c, "p")
 	if v, ok := projectID(c.db, c.q("project")); ok {
 		w.add("s.project=?", v)
 	}
 	w.in("s.state", c.csv("state"))
 	pg := c.paging(50)
 	var total int
-	if err := c.db.QueryRow(`SELECT count(*) FROM sprints s`+w.sql(), w.args...).Scan(&total); err != nil {
+	if err := c.db.QueryRow(`SELECT count(*) FROM sprints s JOIN projects p ON p.id=s.project`+w.sql(), w.args...).Scan(&total); err != nil {
 		return nil, err
 	}
 	args := append(append([]any{}, w.args...), pg.Size, pg.Offset)
@@ -80,6 +81,9 @@ func sprintByID(db DB, id int64) (*SprintRow, error) {
 func (s *Server) getSprint(c *Ctx) (any, error) {
 	id, err := c.pathID("id")
 	if err != nil {
+		return nil, err
+	}
+	if err = c.requireSprintVisible(id); err != nil {
 		return nil, err
 	}
 	return sprintByID(c.db, id)

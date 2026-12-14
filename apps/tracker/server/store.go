@@ -79,6 +79,120 @@ CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);`,
 	// as the bytes of its own text, so its hex is what the new format stores; old hashes still verify.
 	`UPDATE users SET password_hash='pbkdf2$'||substr(password_hash,1,instr(password_hash,'$')-1)||'$'||lower(hex(salt))||'$'||substr(password_hash,instr(password_hash,'$')+1) WHERE password_hash<>'' AND password_hash NOT LIKE 'pbkdf2$%';
 ALTER TABLE users DROP COLUMN salt;`,
+	// 7: the domain around projects: visibility, template, workflow mode, leads, WIP limits, resolutions,
+	// the initial status and the transition table. Backfills come from the rows that exist.
+	`ALTER TABLE projects ADD COLUMN visibility TEXT NOT NULL DEFAULT 'workspace' CHECK(visibility IN('workspace','private'));
+ALTER TABLE projects ADD COLUMN template TEXT NOT NULL DEFAULT 'simple';
+ALTER TABLE projects ADD COLUMN workflow_mode TEXT NOT NULL DEFAULT 'free' CHECK(workflow_mode IN('free','strict'));
+ALTER TABLE projects ADD COLUMN color TEXT NOT NULL DEFAULT '';
+ALTER TABLE projects ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE project_members ADD COLUMN is_lead INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE workflow_statuses ADD COLUMN wip_limit INTEGER CHECK(wip_limit IS NULL OR wip_limit BETWEEN 1 AND 50);
+ALTER TABLE workflow_statuses ADD COLUMN resolution TEXT NOT NULL DEFAULT '';
+ALTER TABLE workflow_statuses ADD COLUMN is_initial INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE workflow_transitions(project INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, from_status TEXT NOT NULL, to_status TEXT NOT NULL, name TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(project,from_status,to_status));
+CREATE UNIQUE INDEX workflow_transitions_name ON workflow_transitions(project,from_status,name);
+ALTER TABLE users ADD COLUMN current_project INTEGER REFERENCES projects(id);
+` + derivedProjectColumns,
+	// 8: releases first, then the issue columns and the partial indexes (every one `_live`).
+	`CREATE TABLE releases(id INTEGER PRIMARY KEY, project INTEGER NOT NULL REFERENCES projects(id), name TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'planned' CHECK(state IN('planned','released','archived')), target_date TEXT NOT NULL DEFAULT '', released_at TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1, UNIQUE(project,name));
+DROP INDEX issues_project_status;
+DROP INDEX issues_assignee;
+DROP INDEX issues_sprint;
+DROP INDEX issues_parent;
+DROP INDEX issues_updated;
+ALTER TABLE issues ADD COLUMN rank INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE issues ADD COLUMN resolution TEXT NOT NULL DEFAULT '';
+ALTER TABLE issues ADD COLUMN has_estimate INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE issues ADD COLUMN triaged_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE issues ADD COLUMN started_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE issues ADD COLUMN closed_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE issues ADD COLUMN deleted_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE issues ADD COLUMN deleted_by INTEGER REFERENCES users(id);
+ALTER TABLE issues ADD COLUMN release INTEGER REFERENCES releases(id);
+ALTER TABLE issues ADD COLUMN comment_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE comments ADD COLUMN parent INTEGER REFERENCES comments(id);
+ALTER TABLE comments ADD COLUMN edited_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE comments ADD COLUMN deleted_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE comments ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE activity ADD COLUMN version_after INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE activity ADD COLUMN bulk_op INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX issues_updated_live ON issues(updated_at, id) WHERE deleted_at = '';
+CREATE INDEX issues_rank_live ON issues(project, rank) WHERE deleted_at = '';
+CREATE INDEX issues_status_live ON issues(project, status) WHERE deleted_at = '';
+CREATE INDEX issues_assignee_live ON issues(assignee, status) WHERE deleted_at = '';
+CREATE INDEX issues_sprint_live ON issues(sprint) WHERE deleted_at = '';
+CREATE INDEX issues_parent_live ON issues(parent) WHERE deleted_at = '';
+CREATE INDEX issues_reporter_live ON issues(reporter) WHERE deleted_at = '';
+CREATE INDEX issues_due_live ON issues(due_date) WHERE deleted_at = '';
+CREATE INDEX issues_untriaged_live ON issues(project, created_at) WHERE deleted_at = '' AND triaged_at = '';
+CREATE INDEX issues_trash ON issues(deleted_at) WHERE deleted_at <> '';
+` + derivedIssueColumns,
+	// 9: links, watchers, sprint membership over time, the daily counters, per-person capacity.
+	`CREATE TABLE issue_links(id INTEGER PRIMARY KEY, source INTEGER NOT NULL REFERENCES issues(id) ON DELETE CASCADE, target INTEGER NOT NULL REFERENCES issues(id) ON DELETE CASCADE, kind TEXT NOT NULL CHECK(kind IN('blocks','duplicates','relates')), created_by INTEGER NOT NULL REFERENCES users(id), created_at TEXT NOT NULL, UNIQUE(source,target,kind));
+CREATE INDEX issue_links_target ON issue_links(target);
+CREATE TABLE watchers(issue INTEGER NOT NULL REFERENCES issues(id) ON DELETE CASCADE, user INTEGER NOT NULL REFERENCES users(id), PRIMARY KEY(issue,user));
+CREATE INDEX watchers_user ON watchers(user);
+CREATE TABLE sprint_issues(sprint INTEGER NOT NULL REFERENCES sprints(id) ON DELETE CASCADE, issue INTEGER NOT NULL REFERENCES issues(id) ON DELETE CASCADE, added_at TEXT NOT NULL, removed_at TEXT NOT NULL DEFAULT '', committed INTEGER NOT NULL DEFAULT 0, outcome TEXT NOT NULL DEFAULT '' CHECK(outcome IN('','completed','carried','removed')), points_at_start INTEGER NOT NULL DEFAULT 0, points_at_end INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(sprint,issue));
+CREATE INDEX sprint_issues_issue ON sprint_issues(issue);
+CREATE TABLE sprint_days(sprint INTEGER NOT NULL REFERENCES sprints(id) ON DELETE CASCADE, day TEXT NOT NULL, remaining INTEGER NOT NULL, completed INTEGER NOT NULL, scope INTEGER NOT NULL, open_issues INTEGER NOT NULL, PRIMARY KEY(sprint,day));
+CREATE TABLE project_days(project INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, day TEXT NOT NULL, todo INTEGER NOT NULL, doing INTEGER NOT NULL, done INTEGER NOT NULL, created INTEGER NOT NULL, closed INTEGER NOT NULL, PRIMARY KEY(project,day));
+CREATE TABLE sprint_capacity(sprint INTEGER NOT NULL REFERENCES sprints(id) ON DELETE CASCADE, user INTEGER NOT NULL REFERENCES users(id), points INTEGER NOT NULL, PRIMARY KEY(sprint,user));
+ALTER TABLE sprints ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE sprints ADD COLUMN started_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE sprints ADD COLUMN closed_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE sprints ADD COLUMN committed_points INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sprints ADD COLUMN committed_issues INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sprints ADD COLUMN completed_points INTEGER NOT NULL DEFAULT 0;`,
+	// 10: notifications, bulk operations, and the saved views' new shape (filters becomes json).
+	`CREATE TABLE notifications(id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), kind TEXT NOT NULL, issue INTEGER REFERENCES issues(id) ON DELETE CASCADE, actor INTEGER REFERENCES users(id), title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, read_at TEXT NOT NULL DEFAULT '', dismissed_at TEXT NOT NULL DEFAULT '');
+CREATE INDEX notifications_user ON notifications(user, id);
+CREATE INDEX notifications_user_issue ON notifications(user, issue);
+CREATE TABLE notification_settings(user INTEGER NOT NULL REFERENCES users(id), kind TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(user,kind));
+CREATE TABLE bulk_ops(id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), at TEXT NOT NULL, action TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, changes TEXT NOT NULL DEFAULT '[]', skipped TEXT NOT NULL DEFAULT '[]', undone_at TEXT NOT NULL DEFAULT '');
+ALTER TABLE saved_views ADD COLUMN scope TEXT NOT NULL DEFAULT 'issues';
+ALTER TABLE saved_views ADD COLUMN json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(json));
+ALTER TABLE saved_views ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE saved_views ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+UPDATE saved_views SET json=filters;
+ALTER TABLE saved_views DROP COLUMN filters;
+CREATE INDEX audit_log_entity ON audit_log(entity, entity_id);
+CREATE INDEX audit_log_at ON audit_log(at, id);`,
+}
+
+// derivedProjectColumns and derivedIssueColumns fill the columns that follow from other columns.
+// They are idempotent, so the migrations use them for old rows and the code runs them again after
+// anything that inserts a project, a status or an issue without these columns (finishRows).
+const derivedProjectColumns = `INSERT OR IGNORE INTO project_members(project,user) SELECT id,lead FROM projects WHERE lead IS NOT NULL;
+UPDATE project_members SET is_lead=1 WHERE user=(SELECT lead FROM projects WHERE projects.id=project_members.project);
+UPDATE workflow_statuses SET resolution='done' WHERE category='done' AND resolution='';
+UPDATE workflow_statuses SET is_initial=1 WHERE key=(SELECT w.key FROM workflow_statuses w WHERE w.project=workflow_statuses.project ORDER BY w.position, w.key LIMIT 1) AND NOT EXISTS(SELECT 1 FROM workflow_statuses x WHERE x.project=workflow_statuses.project AND x.is_initial=1);
+`
+
+const derivedIssueColumns = `UPDATE issues SET rank=id*1024 WHERE rank=0;
+UPDATE issues SET has_estimate=1 WHERE estimate>0 AND has_estimate=0;
+UPDATE issues SET triaged_at=created_at WHERE triaged_at='';
+UPDATE issues SET resolution='done', closed_at=updated_at WHERE closed_at='' AND EXISTS(SELECT 1 FROM workflow_statuses w WHERE w.project=issues.project AND w.key=issues.status AND w.category='done');
+UPDATE issues SET comment_count=(SELECT count(*) FROM comments WHERE comments.issue=issues.id) WHERE comment_count<>(SELECT count(*) FROM comments WHERE comments.issue=issues.id);
+`
+
+// finishRows runs the idempotent backfills for rows made by code that predates the new columns.
+func finishRows(db DB) error {
+	_, err := db.Exec(derivedProjectColumns + derivedIssueColumns)
+	return err
+}
+
+// finishProject does the same for the small tables a project write touches.
+func finishProject(db DB) error {
+	_, err := db.Exec(derivedProjectColumns)
+	return err
+}
+
+// finishIssue gives a new issue its rank, estimate flag and triage stamp. Created by a member,
+// lead or admin, it is triaged at creation (the guest rule arrives with S13).
+func finishIssue(db DB, id int64) error {
+	_, err := db.Exec(`UPDATE issues SET rank=id*1024, has_estimate=(estimate>0), triaged_at=created_at WHERE id=?`, id)
+	return err
 }
 
 func openStore(path string) (*Store, error) {

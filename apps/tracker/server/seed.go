@@ -36,6 +36,8 @@ var projectSeeds = []struct{ Key, Name, About string }{
 	{"DSN", "Design System", "Components, tokens and guidelines."},
 	{"BIL", "Billing", "Plans, invoices and payments."},
 	{"SEC", "Security", "Access, audits and hardening."},
+	{"SUP", "Customer Support", "Requests from customers; guests see only their own."},
+	{"LAB", "Research Lab", "Private experiments of the mobile team."},
 }
 
 var labelSeeds = []struct{ Name, Color string }{
@@ -161,7 +163,7 @@ func (s *Store) seed(cfg seedConfig) error {
 		switch ps.Key { // the leads of section 2: Ivar leads WEB and API, Tora leads MOB
 		case "WEB", "API":
 			lead = userIDs[1]
-		case "MOB":
+		case "MOB", "LAB":
 			lead = userIDs[5]
 		}
 		pid := exec(`INSERT INTO projects(workspace,key,name,description,lead,created_at) VALUES(1,?,?,?,?,?)`, ps.Key, ps.Name, ps.About, lead, stamp(first))
@@ -171,12 +173,25 @@ func (s *Store) seed(cfg seedConfig) error {
 			flow = []StatusInfo{{"backlog", "Backlog", "todo", 0}, {"todo", "To do", "todo", 1}, {"in_progress", "In progress", "doing", 2}, {"blocked", "Blocked", "doing", 3}, {"review", "In review", "doing", 4}, {"done", "Done", "done", 5}}
 		}
 		for _, st := range flow {
-			exec(`INSERT INTO workflow_statuses VALUES(?,?,?,?,?)`, pid, st.Key, st.Name, st.Category, st.Position)
+			exec(`INSERT INTO workflow_statuses(project,key,name,category,position) VALUES(?,?,?,?,?)`, pid, st.Key, st.Name, st.Category, st.Position)
 			p.flow = append(p.flow, st.Key)
 		}
 		for _, k := range rng.Perm(len(memberIDs))[:16] {
-			exec(`INSERT INTO project_members VALUES(?,?)`, pid, memberIDs[k])
+			exec(`INSERT INTO project_members(project,user) VALUES(?,?)`, pid, memberIDs[k])
 			p.members = append(p.members, memberIDs[k])
+		}
+		exec(`INSERT OR IGNORE INTO project_members(project,user) VALUES(?,?)`, pid, lead)
+		switch ps.Key { // section 2: who is on which project
+		case "WEB":
+			exec(`INSERT OR IGNORE INTO project_members(project,user) VALUES(?,?),(?,?)`, pid, userIDs[2], pid, userIDs[3])
+		case "API", "DSN":
+			exec(`INSERT OR IGNORE INTO project_members(project,user) VALUES(?,?)`, pid, userIDs[2])
+		case "MOB":
+			exec(`INSERT OR IGNORE INTO project_members(project,user) VALUES(?,?)`, pid, userIDs[3])
+		case "SUP": // the three customer contacts
+			exec(`INSERT OR IGNORE INTO project_members(project,user) VALUES(?,?),(?,?),(?,?)`, pid, userIDs[6], pid, userIDs[7], pid, userIDs[8])
+		case "LAB":
+			exec(`UPDATE projects SET visibility='private' WHERE id=?`, pid)
 		}
 		for _, l := range labelSeeds {
 			p.labels = append(p.labels, exec(`INSERT INTO labels(project,name,color) VALUES(?,?,?)`, pid, l.Name, l.Color))
@@ -438,12 +453,18 @@ func (s *Store) seed(cfg seedConfig) error {
 	for _, p := range projects {
 		exec(`UPDATE projects SET next_number=? WHERE id=?`, p.nextNum, p.id)
 	}
+	// SUP holds the customers' requests: the three guests report them in turn. One person is deactivated.
+	exec(`UPDATE issues SET reporter=CASE id%3 WHEN 0 THEN ? WHEN 1 THEN ? ELSE ? END WHERE project=(SELECT id FROM projects WHERE key='SUP')`, userIDs[6], userIDs[7], userIDs[8])
+	exec(`UPDATE users SET active=0, deactivated_at=? WHERE email='user05@northwind.test'`, stamp(anchor))
 	// Saved views.
-	exec(`INSERT INTO saved_views(user,project,name,filters,shared,created_at) VALUES(?,NULL,'My open bugs','{"assignee":"me","type":"bug","open":"1"}',0,?)`, userIDs[2], stamp(anchor))
-	exec(`INSERT INTO saved_views(user,project,name,filters,shared,created_at) VALUES(?,NULL,'Urgent and open','{"priority":"urgent","open":"1"}',1,?)`, userIDs[0], stamp(anchor))
-	exec(`INSERT INTO saved_views(user,project,name,filters,shared,created_at) VALUES(?,NULL,'Unassigned backlog','{"assignee":"none","sprint":"none","open":"1"}',1,?)`, userIDs[0], stamp(anchor))
+	exec(`INSERT INTO saved_views(user,project,name,json,shared,created_at) VALUES(?,NULL,'My open bugs','{"assignee":"me","type":"bug","open":"1"}',0,?)`, userIDs[2], stamp(anchor))
+	exec(`INSERT INTO saved_views(user,project,name,json,shared,created_at) VALUES(?,NULL,'Urgent and open','{"priority":"urgent","open":"1"}',1,?)`, userIDs[0], stamp(anchor))
+	exec(`INSERT INTO saved_views(user,project,name,json,shared,created_at) VALUES(?,NULL,'Unassigned backlog','{"assignee":"none","sprint":"none","open":"1"}',1,?)`, userIDs[0], stamp(anchor))
 	exec(`INSERT INTO audit_log(at,user,user_name,method,path,action,entity,entity_id,summary) VALUES(?,?,'Ada Nilsen','SEED','','seed','workspace',1,?)`, stamp(anchor), userIDs[0], fmt.Sprintf("Seeded %d issues", total))
 	if err != nil {
+		return err
+	}
+	if err = finishRows(tx); err != nil {
 		return err
 	}
 	return tx.Commit()

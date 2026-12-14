@@ -109,9 +109,12 @@ func (s *Server) putWorkflow(c *Ctx) (int, any, error) {
 		return 0, nil, err
 	}
 	for i, st := range in.Statuses {
-		if _, err = c.db.Exec(`INSERT INTO workflow_statuses VALUES(?,?,?,?,?)`, id, st.Key, strings.TrimSpace(st.Name), st.Category, i); err != nil {
+		if _, err = c.db.Exec(`INSERT INTO workflow_statuses(project,key,name,category,position) VALUES(?,?,?,?,?)`, id, st.Key, strings.TrimSpace(st.Name), st.Category, i); err != nil {
 			return 0, nil, err
 		}
+	}
+	if err = finishProject(c.db); err != nil {
+		return 0, nil, err
 	}
 	c.note("update", "workflow", id, fmt.Sprintf("Changed the workflow of %s to %d statuses", cur.Key, len(in.Statuses)))
 	d, err := projectDetail(c.db, id)
