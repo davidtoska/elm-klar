@@ -1,7 +1,16 @@
-module Route exposing (Route(..), all, fromUrl, href, ids, queryOf, section, toString)
+module Route exposing (Route(..), all, href, ids, parse, queryOf, section, title, toString)
 
+{-| The addresses of the application: real paths (`/journal/12`), parsed with `Url.Parser`
+(recipe 10). `parse (hrefOf route)` is the route for every route; an address no screen owns is
+`NotFound`. Only screens that are built have a route: Reconciliation, Reports and the others
+arrive with their slices.
+-}
+
+import Copy
 import Klar.Ids as Ids exposing (Ids)
+import Klar.Locale exposing (Locale)
 import Url exposing (Url)
+import Url.Parser as Parser exposing ((</>), Parser)
 
 
 type Route
@@ -19,9 +28,7 @@ type Route
     | CustomerEdit Int
     | Invoices
     | InvoiceDetail Int
-    | Reconciliation
     | Periods
-    | Reports
     | Audit
     | Settings
     | NotFound
@@ -31,7 +38,7 @@ type Route
 -}
 all : List Route
 all =
-    [ Dashboard, Accounts, Journal, Customers, Invoices, Reconciliation, Periods, Reports, Audit, Settings ]
+    [ Dashboard, Accounts, Journal, Customers, Invoices, Periods, Audit, Settings ]
 
 
 {-| The entry of the side navigation a route belongs to.
@@ -70,6 +77,8 @@ section route =
             other
 
 
+{-| The path without its first slash; also the id of a navigation entry.
+-}
 toString : Route -> String
 toString route =
     case route of
@@ -115,14 +124,8 @@ toString route =
         InvoiceDetail id ->
             "invoices/" ++ String.fromInt id
 
-        Reconciliation ->
-            "reconciliation"
-
         Periods ->
             "periods"
-
-        Reports ->
-            "reports"
 
         Audit ->
             "audit"
@@ -136,7 +139,7 @@ toString route =
 
 href : Route -> String
 href route =
-    "#/" ++ toString route
+    "/" ++ toString route
 
 
 {-| The side navigation knows only its own entries.
@@ -146,60 +149,96 @@ ids =
     Ids.list toString (NotFound :: all)
 
 
-{-| The page's own query: what follows the `?` in the fragment, without the `?`.
+{-| The page's own query: what follows the `?`, without the `?`.
 -}
 queryOf : Url -> String
 queryOf url =
-    url.fragment
-        |> Maybe.withDefault ""
-        |> String.split "?"
-        |> List.drop 1
-        |> String.join "?"
+    Maybe.withDefault "" url.query
 
 
-{-| The route lives in the fragment: `#/journal`. Anything after a `?` is the page's own query.
+parser : Parser (Route -> a) a
+parser =
+    Parser.oneOf
+        [ Parser.map Dashboard Parser.top
+        , Parser.map Accounts (Parser.s "accounts")
+        , Parser.map AccountNew (Parser.s "accounts" </> Parser.s "new")
+        , Parser.map AccountDetail (Parser.s "accounts" </> Parser.int)
+        , Parser.map AccountEdit (Parser.s "accounts" </> Parser.int </> Parser.s "edit")
+        , Parser.map Journal (Parser.s "journal")
+        , Parser.map JournalNew (Parser.s "journal" </> Parser.s "new")
+        , Parser.map JournalDetail (Parser.s "journal" </> Parser.int)
+        , Parser.map Customers (Parser.s "customers")
+        , Parser.map CustomerNew (Parser.s "customers" </> Parser.s "new")
+        , Parser.map CustomerDetail (Parser.s "customers" </> Parser.int)
+        , Parser.map CustomerEdit (Parser.s "customers" </> Parser.int </> Parser.s "edit")
+        , Parser.map Invoices (Parser.s "invoices")
+        , Parser.map InvoiceDetail (Parser.s "invoices" </> Parser.int)
+        , Parser.map Periods (Parser.s "periods")
+        , Parser.map Audit (Parser.s "audit")
+        , Parser.map Settings (Parser.s "settings")
+        ]
+
+
+parse : Url -> Route
+parse url =
+    Parser.parse parser url |> Maybe.withDefault NotFound
+
+
+{-| The name of the screen: the heading, the navigation entry and the document title.
 -}
-fromUrl : Url -> Route
-fromUrl url =
-    let
-        path =
-            url.fragment
-                |> Maybe.withDefault "/"
-                |> String.split "?"
-                |> List.head
-                |> Maybe.withDefault "/"
-                |> String.dropLeft 1
-    in
-    case String.split "/" path of
-        [ "accounts", "new" ] ->
-            AccountNew
+title : Locale -> Route -> String
+title locale route =
+    case route of
+        Dashboard ->
+            Copy.dashboard locale
 
-        [ "accounts", id ] ->
-            String.toInt id |> Maybe.map AccountDetail |> Maybe.withDefault NotFound
+        Accounts ->
+            Copy.accounts locale
 
-        [ "accounts", id, "edit" ] ->
-            String.toInt id |> Maybe.map AccountEdit |> Maybe.withDefault NotFound
+        AccountNew ->
+            Copy.newAccount locale
 
-        [ "journal", "new" ] ->
-            JournalNew
+        AccountDetail _ ->
+            Copy.account locale
 
-        [ "journal", id ] ->
-            String.toInt id |> Maybe.map JournalDetail |> Maybe.withDefault NotFound
+        AccountEdit _ ->
+            Copy.editAccount locale
 
-        [ "customers", "new" ] ->
-            CustomerNew
+        Journal ->
+            Copy.journal locale
 
-        [ "customers", id ] ->
-            String.toInt id |> Maybe.map CustomerDetail |> Maybe.withDefault NotFound
+        JournalNew ->
+            Copy.newEntry locale
 
-        [ "customers", id, "edit" ] ->
-            String.toInt id |> Maybe.map CustomerEdit |> Maybe.withDefault NotFound
+        JournalDetail _ ->
+            Copy.entry locale
 
-        [ "invoices", id ] ->
-            String.toInt id |> Maybe.map InvoiceDetail |> Maybe.withDefault NotFound
+        Customers ->
+            Copy.customers locale
 
-        _ ->
-            all
-                |> List.filter (\route -> toString route == path)
-                |> List.head
-                |> Maybe.withDefault NotFound
+        CustomerNew ->
+            Copy.newCustomer locale
+
+        CustomerDetail _ ->
+            Copy.customer locale
+
+        CustomerEdit _ ->
+            Copy.editCustomer locale
+
+        Invoices ->
+            Copy.invoices locale
+
+        InvoiceDetail _ ->
+            Copy.invoice locale
+
+        Periods ->
+            Copy.periods locale
+
+        Audit ->
+            Copy.auditLog locale
+
+        Settings ->
+            Copy.settings locale
+
+        NotFound ->
+            Copy.notFound locale

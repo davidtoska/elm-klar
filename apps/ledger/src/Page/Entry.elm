@@ -5,7 +5,7 @@ controller) the form that reverses it.
 -}
 
 import Api
-import Copy exposing (Key(..))
+import Copy.Legacy exposing (Key(..))
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar

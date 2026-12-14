@@ -5,7 +5,7 @@ and a rate. The server's 422 answers name `lines.2.debit`; they are put on the r
 -}
 
 import Api
-import Copy exposing (Key(..))
+import Copy.Legacy exposing (Key(..))
 import Dict
 import Html exposing (Html)
 import Json.Encode as Encode

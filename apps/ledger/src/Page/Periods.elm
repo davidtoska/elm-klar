@@ -6,7 +6,7 @@ the screen only hides what the signed-in user may not do, and shows the server's
 -}
 
 import Api
-import Copy exposing (Key(..))
+import Copy.Legacy exposing (Key(..))
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar

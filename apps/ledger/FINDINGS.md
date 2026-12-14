@@ -88,3 +88,20 @@ Format: what, where, workaround. Nothing in the library was changed.
     `Page.Dashboard`; a month-granular axis (`byMonth`) would remove the suffix trick.
 16. **A client `Table` with `Table.remote` still needs its `State` in the model** for sorting; the table cannot be
     a pure view. Fine, but easy to miss (the first draft used a constant state and sorting did nothing).
+
+## Slice S3 (run B5)
+
+13. **The route sweep finds nameless buttons and a repeated empty id inside Klar parts.**
+    Where: C3 (`checkPage` in `scripts/server.mjs`). On the forms (`/accounts/new`, `/journal/new`,
+    `/customers/new`, the two edit forms, an invoice page) one `button` has no accessible name, and
+    `/periods` and `/audit` draw elements with `id=""`. The app passes no id or label to these, so the
+    parts draw them. The first run's markup is printed by the test; the entries below say which part
+    once the test names it. Workaround: the sweep skips `id=""` and reports the nameless buttons.
+14. **`ServerList.fromQueryString` on a state that has never asked is the only way to start a list at
+    an address.** It works (the state asks once and `toQueryString` writes the address back), but the
+    page must call it on every address change and write the address only when the step asks, or the
+    address and the list loop. Workaround: `Page.ListKit.follow` writes the address only for a step
+    with requests. Entry 1 (a state that asks nothing) is answered by `refresh`, as the docs now say.
+15. **`StatusPage.pageNotFound` brings its own title and a heading level 2 by default.** The app needs
+    the one `h1` of the page there (COMMON 2.8), so it gives `StatusPage.headingLevel 1` and its own
+    title text. A `StatusPage.inShell` kind that draws the `h1` itself would remove the call.

@@ -1,0 +1,126 @@
+module Page.ListKit exposing (answered, follow, frame, link, newButton)
+
+{-| What the four list screens share: asking the server for a page and writing the list's
+query into the address (`/journal?sort=-date&page=2`), and the page frame.
+-}
+
+import Api
+import Context exposing (Context)
+import Html exposing (Html)
+import Json.Decode exposing (Decoder)
+import Klar.Button as Button
+import Klar.Icon as Icon
+import Klar.Layout as Layout
+import Klar.Link as Link
+import Klar.ServerList as ServerList
+import Klar.Settings exposing (Settings)
+import Route exposing (Route)
+import Ui exposing (Effect(..))
+
+
+{-| Turn a step of the list into a command and, when the step asks the server, into the
+address that describes the list now. `params` are the page's own filters.
+-}
+follow :
+    { path : String
+    , route : Route
+    , params : List ( String, String )
+    , decoder : Decoder row
+    , toList : ServerList.Msg row -> msg
+    , toAnswer : ServerList.Request -> Result Api.Failure (ServerList.Answer row) -> msg
+    }
+    -> ServerList.Step Int row
+    -> ( ServerList.State Int row, Cmd msg, Effect )
+follow config step =
+    ( step.state
+    , Cmd.batch
+        (Cmd.map config.toList step.cmd
+            :: List.map
+                (\request ->
+                    Api.request
+                        { method = "GET"
+                        , path = Api.listUrlWith config.path config.params request
+                        , key = ""
+                        , body = Nothing
+                        , decoder = Api.answer config.decoder
+                        , toMsg = config.toAnswer request
+                        }
+                )
+                step.requests
+        )
+    , if List.isEmpty step.requests then
+        NoEffect
+
+      else
+        ReplaceUrl (Route.href config.route ++ queryOf config.params (ServerList.toQueryString step.state))
+    )
+
+
+queryOf : List ( String, String ) -> String -> String
+queryOf params list =
+    let
+        own =
+            params
+                |> List.filter (\( _, value ) -> value /= "")
+                |> List.map (\( name, value ) -> name ++ "=" ++ value)
+                |> String.join "&"
+
+        joined =
+            [ list, own ] |> List.filter (not << String.isEmpty) |> String.join "&"
+    in
+    if String.isEmpty joined then
+        ""
+
+    else
+        "?" ++ joined
+
+
+{-| The step an answer of the server leads to; `Nothing` for a 401, which ends the session.
+-}
+answered :
+    ServerList.Request
+    -> Result Api.Failure (ServerList.Answer row)
+    -> ServerList.State Int row
+    -> Maybe (ServerList.Step Int row)
+answered request result state =
+    case result of
+        Err failure ->
+            if failure.status == 401 then
+                Nothing
+
+            else
+                Just (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) state)
+
+        Ok answer ->
+            Just (ServerList.update (ServerList.got request (Ok answer)) state)
+
+
+link : Settings -> Route -> String -> Html msg
+link settings route label =
+    Link.view [ Link.settings settings ] (Link.internal (Route.href route)) label
+
+
+{-| The "New ..." button, when the user may post.
+-}
+newButton : Context -> Route -> String -> List (Html msg)
+newButton context route label =
+    if Context.can context "post" then
+        [ Button.view
+            [ Button.primary
+            , Button.icon Icon.plus
+            , Button.href (Link.internal (Route.href route))
+            , Button.settings context.settings
+            ]
+            label
+        ]
+
+    else
+        []
+
+
+frame : Context -> { title : String, intro : String, actions : List (Html msg) } -> Html msg -> Html msg
+frame context config body =
+    Layout.stack [ Layout.gap 4 ]
+        [ Ui.pageHeader context.settings { title = config.title, subtitle = config.intro, back = Nothing, actions = config.actions, badges = [] }
+        , body
+        ]

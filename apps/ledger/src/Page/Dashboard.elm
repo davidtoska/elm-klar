@@ -6,7 +6,7 @@ own, so one failure does not hide the rest, and each has its own retry.
 -}
 
 import Api
-import Copy exposing (Key(..))
+import Copy.Legacy exposing (Key(..))
 import Html exposing (Html)
 import Klar
 import Klar.Card as Card

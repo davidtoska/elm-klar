@@ -22,7 +22,7 @@ a load. Nothing here knows a screen.
 -}
 
 import Api
-import Copy exposing (Key(..))
+import Copy.Legacy as Legacy exposing (Key(..))
 import Html exposing (Html)
 import Json.Decode exposing (Decoder)
 import Klar.Badge as Badge
@@ -49,11 +49,12 @@ type Effect
     = NoEffect
     | Unauthorized
     | GoTo String
+    | ReplaceUrl String
 
 
 t : Settings -> Key -> String
 t settings key =
-    Copy.text (Settings.locale settings) key
+    Legacy.text (Settings.locale settings) key
 
 
 money : Settings -> Money -> String

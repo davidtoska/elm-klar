@@ -6,7 +6,7 @@ with a 403, which the table shows as its failure state.
 -}
 
 import Api
-import Copy exposing (Key(..))
+import Copy.Legacy exposing (Key(..))
 import Html exposing (Html)
 import Klar.Date as Date
 import Klar.DateRangePicker as DateRangePicker
