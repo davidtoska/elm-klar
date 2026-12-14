@@ -15,12 +15,16 @@ This is a work in progress, built in slices. See [SPEC.md](SPEC.md) for the targ
   filtering, bulk update, comments, history, sprints (start and close), projects,
   workflow, labels, saved views, dashboard numbers, board, roadmap, search, audit log.
   Every write needs an `Idempotency-Key` and writes an audit row. Go handler tests cover it.
-- **Elm client** (`src/`): sign-in, application shell with navigation, the backlog (server
-  table with search, sort, filters, paging), issue detail (status change, comments,
-  history), settings (language, light/dark/system, density), English and Norwegian.
+- **Elm client** (`src/`, pages in `src/Page/`): sign-in, application shell with navigation,
+  the backlog (server table with search, sort, filters, paging, bulk edit of ticked rows),
+  issue detail (status change, Markdown comments, history), create and edit issue (declared
+  Klar form, server errors on the fields, version conflict, Idempotency-Key), projects (list,
+  detail, create, edit), sprints (list, plan with add and remove of issues, start, close,
+  create, edit), settings (language, light/dark/system, density, kept with
+  `Settings.encodePreferences`), English and Norwegian.
 
-Not built yet: dashboard charts, board, sprints, roadmap, forms for create and edit, bulk
-edit screen, command palette, saved views screen, audit screen, project settings.
+Not built yet: dashboard charts, board, roadmap, command palette, saved views screen, audit
+screen, editing the workflow, members and labels of a project.
 
 ## Run
 
@@ -75,7 +79,7 @@ body returns the first response (`Idempotent-Replay: true`). Lists answer
 
 | Path | Notes |
 | --- | --- |
-| `POST/GET/DELETE /session`, `PUT /preferences` | Sign in and out, language and theme |
+| `POST/GET/DELETE /session`, `PUT /preferences` | Sign in and out; preferences are `{locale, mode, density}` as `Settings.encodePreferences` writes them (`theme` is still read as `mode`; density may be `normal`) |
 | `GET /issues` | Filters: `project`, `status`, `type`, `priority`, `assignee` (`me`, `none`), `sprint` (`none`), `label`, `parent`, `open`, `overdue`, `q` |
 | `GET /issues/{id}`, `GET /issue-keys/WEB-12` | Detail with children and workflow |
 | `POST /issues`, `PUT /issues/{id}` (with `version`), `DELETE`, `POST /issues/bulk` | 422 per field, 409 `version_conflict` |
