@@ -1,0 +1,184 @@
+// Fleet browser cases (COMMON 4.3). One server (small seed, fixed clock) and one browser for the file.
+// F5: C1 sign in, C2 deep link and sign out, C3 route sweep (the app signs in and shows orders and
+// vehicles), C4 lists. C12 and the first half of C13 follow in the same file when they are built.
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { browser } from '../../../scripts/lib/browser.mjs';
+import { startApp, api, apiSignIn, people, see, gone, goto, signIn, checkPage, problems } from './server.mjs';
+
+let server;
+let page;
+
+before(async () => {
+  server = await startApp();
+  await fetch(server.url + '/api/health').catch(() => {});
+  page = await browser({ waitMs: 20000 });
+  // The app picks Norwegian from navigator.language on a first visit; pin English so a machine
+  // whose browser speaks Norwegian does not change the texts the cases wait for (C9 switches on purpose).
+  try { await page.send('Emulation.setUserAgentOverride', { userAgent: await page.evaluate('navigator.userAgent'), acceptLanguage: 'en-US' }); } catch { /* an old browser: the cases then run in its language */ }
+}, { timeout: 560000 });
+
+after(async () => {
+  const within = (work, ms) => Promise.race([work, new Promise(resolve => setTimeout(resolve, ms))]);
+  await within(page?.close(), 40000);
+  await within(server?.close(), 40000);
+}, { timeout: 120000 });
+
+// What a 401 on the first session check, or a refused sign-in, writes to the console.
+const expectedRefusals = /status of 40[13]|Failed to load resource/;
+
+const signOut = async () => {
+  await page.click('button', 'Sign out');
+  await page.wait('!!document.querySelector("#sign-in-email")', 'the sign-in form');
+};
+
+test('C1 sign in: a wrong password stays on the form, the right one opens the app', { timeout: 60000 }, async () => {
+  await goto(page, server.url + '/');
+  await page.wait('!!document.querySelector("#sign-in-email")', 'the sign-in form');
+  await see(page, 'Ada Admin · Administrator');
+  await see(page, 'Ola Hansen');
+
+  await page.click('button', 'Ada Admin · Administrator');
+  assert.equal(await page.evaluate('document.querySelector("#sign-in-email").value'), people.ada.email, 'one click fills the email');
+  await page.click('input[type=password]');
+  await page.send('Input.insertText', { text: 'not-the-password' });
+  await page.click('#sign-in');
+  await see(page, 'Email or password is wrong.');
+  assert.equal(await page.evaluate('document.querySelector("#sign-in-email").value'), people.ada.email, 'the email is kept');
+
+  await page.evaluate('(() => { const p = document.querySelector("input[type=password]"); p.focus(); p.select(); })()');
+  await page.send('Input.insertText', { text: people.ada.password });
+  await page.click('#sign-in');
+  await page.wait('!document.querySelector("#sign-in-email")', 'the sign-in form to go');
+  await see(page, people.ada.name);
+  await see(page, 'Dashboard');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+
+  const session = await api(server.url, await apiSignIn(server.url, people.ada), 'GET', '/api/session');
+  assert.equal(session.body.name, people.ada.name);
+  assert.ok(session.body.permissions.includes('audit.read'));
+});
+
+test('C2 deep link and sign out: the address survives sign-in, Back shows no data after sign-out', { timeout: 60000 }, async () => {
+  await signIn(page, server.url, people.ada);
+  await signOut();
+  await goto(page, server.url + '/orders?status=failed');
+  await page.wait('!!document.querySelector("#sign-in-email")', 'the sign-in form on a deep link');
+  await page.text('#sign-in-email', people.ada.email);
+  await page.click('input[type=password]');
+  await page.send('Input.insertText', { text: people.ada.password });
+  await page.click('#sign-in');
+  await page.wait('!document.querySelector("#sign-in-email")', 'the sign-in form to go');
+  await page.wait('location.pathname === "/orders" && location.search.includes("status=failed")', 'the deep link address kept');
+  await page.wait('document.body.innerText.includes("Failed")', 'failed orders');
+  const failed = await api(server.url, await apiSignIn(server.url, people.ada), 'GET', '/api/orders?status=failed&window=all&pageSize=1');
+  assert.equal(failed.status, 200);
+
+  await signOut();
+  await page.send('Runtime.evaluate', { expression: 'history.back()' });
+  await page.wait('!!document.querySelector("#sign-in-email")', 'the sign-in form after Back');
+  assert.ok(!(await page.evaluate('document.body.innerText.includes("NF-1")')), 'no order data after sign-out');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('C3 route sweep: the app signs in and shows orders and vehicles', { timeout: 120000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.ada);
+  const orders = await api(server.url, cookie, 'GET', '/api/orders?pageSize=25');
+  const vehicles = await api(server.url, cookie, 'GET', '/api/vehicles?pageSize=25');
+  assert.equal(orders.status, 200);
+  assert.equal(vehicles.status, 200);
+  assert.ok(orders.body.total > 0 && vehicles.body.total > 0);
+
+  await signIn(page, server.url, people.ada);
+  await see(page, people.ada.name);
+  const firstOrder = orders.body.items[0].number;
+  const firstPlate = vehicles.body.items[0].plate;
+  const routes = [
+    ['/', 'Dashboard', null],
+    ['/orders', 'Orders', firstOrder],
+    ['/vehicles', 'Vehicles', firstPlate],
+    ['/settings', 'Settings', null],
+    ['/no-such-page', 'Page not found', null],
+  ];
+  const failures = [];
+  for (const [route, heading, expected] of routes) {
+    await goto(page, server.url + route);
+    await page.wait(`Array.from(document.querySelectorAll("h1")).some(h => h.textContent.includes(${JSON.stringify(heading)}))`, `the heading ${heading} on ${route}`);
+    if (expected) await see(page, expected);
+    // Data drawn, no error state.
+    await page.wait('!document.body.innerText.includes("Loading")', `${route} to finish loading`);
+    const alerts = await page.evaluate('Array.from(document.querySelectorAll("[role=alert]")).map(e => e.textContent.trim())');
+    if (alerts.length) failures.push(`${route}: alert ${alerts.join(' | ')}`);
+    for (const issue of await checkPage(page)) failures.push(`${route}: ${issue}`);
+  }
+  assert.deepEqual(failures, []);
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+// Finds the first element of `selector` whose accessible name matches `pattern`, tags it and clicks it.
+async function pressMatching(selector, pattern) {
+  await page.wait(`Array.from(document.querySelectorAll(${JSON.stringify(selector)})).some(e => ${pattern}.test(e.getAttribute('aria-label') || e.textContent))`, `${selector} ${pattern}`);
+  await page.evaluate(`(() => { document.querySelectorAll('[data-probe]').forEach(e => e.removeAttribute('data-probe')); Array.from(document.querySelectorAll(${JSON.stringify(selector)})).find(e => ${pattern}.test(e.getAttribute('aria-label') || e.textContent)).setAttribute('data-probe', '1'); })()`);
+  await page.click('[data-probe="1"]');
+}
+
+const address = () => page.evaluate('location.pathname + location.search');
+
+test('C4 list: search, sort, filter, window, the address carries them, reload keeps them, the export link downloads', { timeout: 120000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.ada);
+  await signIn(page, server.url, people.ada, '/orders');
+  const defaultTotal = (await api(server.url, cookie, 'GET', '/api/orders?pageSize=1')).body.total;
+
+  // The window line and the "All dates" link (plan 6.2).
+  await see(page, 'Showing orders due in the last 90 days');
+  await see(page, 'All dates');
+  await page.click('button', 'All dates');
+  await page.wait('location.search.includes("window=all")', 'window=all in the address');
+  await gone(page, 'Showing orders due in the last 90 days');
+  const allTotal = (await api(server.url, cookie, 'GET', '/api/orders?pageSize=1&window=all')).body.total;
+  assert.ok(allTotal >= defaultTotal);
+  await see(page, String(allTotal));
+
+  // A filter (the address carries it), page 2 and a sort.
+  await goto(page, server.url + '/orders?status=failed&window=all');
+  const failed = (await api(server.url, cookie, 'GET', '/api/orders?pageSize=1&window=all&status=failed')).body.total;
+  assert.ok(failed > 0, 'the seed has failed orders');
+  await see(page, String(failed));
+  await pressMatching('button', /^\s*Number\s*$/);
+  await page.wait('location.search.includes("sort=number")', 'sort=number in the address');
+  assert.ok((await address()).includes('status=failed'), 'the filter stays in the address');
+  await page.wait(`document.querySelector('table, [role=table], [role=grid]')?.innerText.includes('Failed')`, 'failed rows');
+
+  // Reload keeps the filter and the sort.
+  const before = await address();
+  await goto(page, server.url + before);
+  await page.wait('document.body.innerText.includes("Failed")', 'rows after reload');
+  const after = await address();
+  assert.ok(after.includes('status=failed') && after.includes('sort=number'), `reload kept the query: ${after}`);
+
+  // Search, with a text that finds nothing and one that finds an order.
+  const first = (await api(server.url, cookie, 'GET', '/api/orders?pageSize=1&window=all&status=failed&sort=number&dir=asc')).body.items[0];
+  await page.text('input[id$="-search"]', first.number);
+  await page.wait(`location.search.includes("search=${first.number}")`, 'the search in the address');
+  await see(page, first.number);
+
+  // Page 2 of the whole list.
+  await goto(page, server.url + '/orders?window=all&size=25');
+  await pressMatching('button', /^(Next page|Neste side)/);
+  await page.wait('location.search.includes("page=2")', 'page=2 in the address');
+
+  // The export link answers CSV with total + 1 lines and the address does not change.
+  await goto(page, server.url + '/orders?status=failed&window=all');
+  const href = await page.evaluate(`(document.querySelector('#export-csv') || {}).href || null`);
+  assert.ok(href && href.includes('/api/orders/export.csv') && href.includes('status=failed'), `export link: ${href}`);
+  const file = await fetch(href, { headers: { Cookie: cookie } });
+  assert.match(file.headers.get('content-type'), /^text\/csv/);
+  assert.equal((await file.text()).replace(/^﻿/, '').trim().split('\n').length, failed + 1);
+
+  // Vehicles keep their filter in the address too.
+  await goto(page, server.url + '/vehicles?status=in_service');
+  const vehicles = (await api(server.url, cookie, 'GET', '/api/vehicles?pageSize=1&status=in_service')).body.total;
+  await see(page, String(vehicles));
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});

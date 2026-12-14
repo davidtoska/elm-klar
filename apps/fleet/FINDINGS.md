@@ -109,3 +109,9 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
     Oslo only there (`ensureUsers` skips depot codes that do not exist); tests that need her second depot
     call `addKristiansand`. The plan's "SELECT total in the window" is the count with the window condition,
     not a separate query. `dispatched` orders (route in `loading`) appear with F4's staging, not in F3's seed.
+
+## F5 (B12)
+
+- `ServerList.fromQueryString` asks again for every address it is given until the first answer has come. A page that writes the address after every asking step (as the docs show) and reads it on every address change then loops without end and freezes the tab. Workaround: `Lists.follow` writes the address only when it differs from the address the page already has. The docs of `ServerList` and recipe 11 should say so.
+- KLAR GAP: `Table.exportCsv` writes the visible page on the client, and `Klar.Link.internal` is taken by the router, so a link to the server's CSV file (the whole answer of the query) is a plain `<a download>` in `Ui.exportLink`. A `Link` target for a server file would remove it.
+- `Table.sortableColumns` is needed on a server table whose backend sorts by fewer keys than the columns: a column the server does not sort answered 422 on a click.

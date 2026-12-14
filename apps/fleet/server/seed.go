@@ -33,7 +33,7 @@ var seedSizes = map[string]seedSize{
 		looseNew: 100, tomorrowNew: 46, cancelled: 6, growthFrom: 0.8},
 	"full": {name: "full", depots: 6, drivers: []int{26, 16, 13, 12, 9, 8}, vehicles: []int{20, 12, 10, 9, 7, 6},
 		routesBase: []int{7, 4, 3, 3, 2, 2}, customers: 2400, sitesMax: 5, recipientsPerWebshop: 22,
-		backDays: 730, aheadDays: 14, townStops: [2]int{12, 17}, regStops: [2]int{5, 8}, regionalEvery: 1,
+		backDays: 730, aheadDays: 14, townStops: [2]int{14, 19}, regStops: [2]int{5, 8}, regionalEvery: 1,
 		shiftBackDays: 182, looseNew: 1200, tomorrowNew: 60, cancelled: 900, growthFrom: 0.4},
 }
 

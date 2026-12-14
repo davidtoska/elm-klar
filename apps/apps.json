@@ -81,12 +81,16 @@
         "output": "public/main.js"
       },
       "format": [
-        "src"
+        "src",
+        "tests"
       ],
       "lint": [
         "src"
       ],
-      "verify": "verify"
+      "verify": "verify",
+      "browserTests": [
+        "apps/fleet/scripts/browser.test.mjs"
+      ]
     },
     {
       "name": "people",

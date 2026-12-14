@@ -12,7 +12,6 @@ module Api exposing
     , OrderDetail
     , Paged
     , PodFile
-    , Query
     , QueueException
     , RouteDetail
     , RouteStop
@@ -28,15 +27,17 @@ module Api exposing
     , depotsDecoder
     , driverDecoder
     , driverDetailDecoder
+    , exportUrl
     , failureProblem
     , get
     , hitsDecoder
     , itemsDecoder
-    , listPath
+    , listUrl
     , maintenanceListDecoder
     , orderDecoder
     , orderDetailDecoder
     , pagedDecoder
+    , paramValue
     , queueExceptionDecoder
     , routeDetailDecoder
     , routeSummaryDecoder
@@ -45,6 +46,7 @@ module Api exposing
     , userDecoder
     , vehicleDecoder
     , vehicleDetailDecoder
+    , withParam
     )
 
 {-| The HTTP boundary: every request and every decoder of the Fleet client.
@@ -60,6 +62,8 @@ import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Form.Submission as Submission
 import Klar.Remote as Remote
+import Klar.ServerList as ServerList
+import Klar.Table as Table
 import Time
 import Url.Builder
 
@@ -307,18 +311,6 @@ type alias Tiles =
     }
 
 
-{-| What a list asks the server for.
--}
-type alias Query =
-    { page : Int
-    , size : Int
-    , sort : String
-    , descending : Bool
-    , search : String
-    , filters : List ( String, String )
-    }
-
-
 
 -- DECODERS
 
@@ -374,7 +366,7 @@ pagedDecoder item =
         |> required "page" D.int
         |> required "pageSize" D.int
         |> required "windowDays" D.int
-        |> required "windowFrom" (D.maybe D.string)
+        |> D.map2 (|>) (D.maybe (D.field "windowFrom" D.string))
 
 
 orderDecoder : Decoder Order
@@ -620,30 +612,50 @@ submissionError failure =
 -- REQUESTS
 
 
-{-| The address of a list, with its paging, sorting and filters.
+{-| The address of a list for a `ServerList` request. `ServerList.Request` says `page` and
+`pageSize` in its query; the server says `page`, `pageSize`, `sort`, `dir` and `q`. The page's own
+parameters (`status`, `window`) go through as they are. This is the one place of the mapping.
 -}
-listPath : String -> Query -> String
-listPath resource query =
+listUrl : String -> ServerList.Request -> String
+listUrl resource request =
     Url.Builder.absolute [ "api", resource ]
-        ([ Url.Builder.int "page" query.page
-         , Url.Builder.int "pageSize" query.size
-         , Url.Builder.string "sort" query.sort
-         , Url.Builder.string "dir"
-            (if query.descending then
-                "desc"
-
-             else
-                "asc"
-            )
-         ]
-            ++ (if String.isEmpty (String.trim query.search) then
-                    []
-
-                else
-                    [ Url.Builder.string "q" (String.trim query.search) ]
-               )
-            ++ List.map (\( name, value ) -> Url.Builder.string name value) query.filters
+        (Url.Builder.int "page" request.query.page
+            :: Url.Builder.int "pageSize" request.query.pageSize
+            :: queryParts request.query request.params
         )
+
+
+{-| The same list as a CSV file: the whole answer of the query, without paging.
+-}
+exportUrl : String -> Table.Query -> List ( String, String ) -> String
+exportUrl resource query params =
+    Url.Builder.absolute [ "api", resource, "export.csv" ] (queryParts query params)
+
+
+queryParts : Table.Query -> List ( String, String ) -> List Url.Builder.QueryParameter
+queryParts query params =
+    List.concat
+        [ case query.sort of
+            ( column, direction ) :: _ ->
+                [ Url.Builder.string "sort" (Table.columnName column)
+                , Url.Builder.string "dir"
+                    (if direction == Table.Descending then
+                        "desc"
+
+                     else
+                        "asc"
+                    )
+                ]
+
+            [] ->
+                []
+        , if String.isEmpty (String.trim query.search) then
+            []
+
+          else
+            [ Url.Builder.string "q" (String.trim query.search) ]
+        , List.map (\( name, value ) -> Url.Builder.string name value) params
+        ]
 
 
 get : String -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
@@ -746,3 +758,22 @@ failureProblem failure =
         )
         |> Remote.withCode failure.code
         |> Remote.withDetail failure.message
+
+
+{-| The page's own parameters of a list with one set or taken away.
+-}
+withParam : String -> Maybe String -> List ( String, String ) -> List ( String, String )
+withParam name value params =
+    List.filter (\( other, _ ) -> other /= name) params
+        ++ (case value of
+                Just text ->
+                    [ ( name, text ) ]
+
+                Nothing ->
+                    []
+           )
+
+
+paramValue : String -> List ( String, String ) -> Maybe String
+paramValue name params =
+    List.filter (\( other, _ ) -> other == name) params |> List.head |> Maybe.map Tuple.second

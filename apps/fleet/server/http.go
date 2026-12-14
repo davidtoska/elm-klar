@@ -452,6 +452,9 @@ func respond(w http.ResponseWriter, status int, result any, err error) {
 		respondError(w, err)
 		return
 	}
+	if _, done := result.(streamed); done {
+		return
+	}
 	if result == nil {
 		w.WriteHeader(http.StatusNoContent)
 		return

@@ -15,5 +15,12 @@
         },
         "indirect": {"elm/bytes": "1.0.8", "elm/virtual-dom": "1.0.5"}
     },
-    "test-dependencies": {"direct": {}, "indirect": {}}
+    "test-dependencies": {
+        "direct": {
+            "elm-explorations/test": "2.2.1"
+        },
+        "indirect": {
+            "elm/random": "1.0.0"
+        }
+    }
 }

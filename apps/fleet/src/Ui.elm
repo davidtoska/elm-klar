@@ -7,6 +7,7 @@ module Ui exposing
     , dateTimeText
     , driverTone
     , exceptionTone
+    , exportLink
     , failureAlert
     , kg
     , link
@@ -15,6 +16,7 @@ module Ui exposing
     , priorityTone
     , routeTone
     , staff
+    , statusOptions
     , t
     , vehicleTone
     , windowMinutes
@@ -27,12 +29,16 @@ write, the colour of a status and the way a server timestamp is shown.
 
 import Api exposing (Failure)
 import Browser.Navigation as Nav
+import Clock
 import Copy
 import Html exposing (Html)
+import Html.Attributes as Attr
 import Klar.Alert as Alert
 import Klar.Date as Date
 import Klar.Format as Format
 import Klar.Link as Link
+import Klar.Locale as Locale
+import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Theme as Theme
 import Time
@@ -153,12 +159,7 @@ windowText settings start end =
 -}
 windowMinutes : Int -> Int -> String
 windowMinutes from to =
-    clock from ++ " – " ++ clock to
-
-
-clock : Int -> String
-clock minutes =
-    String.padLeft 2 '0' (String.fromInt (minutes // 60)) ++ ":" ++ String.padLeft 2 '0' (String.fromInt (modBy 60 minutes))
+    Clock.window from to
 
 
 link : Settings.Settings -> String -> String -> Html msg
@@ -261,3 +262,20 @@ driverTone active =
 
     else
         Theme.Neutral
+
+
+{-| The options of a status `Select`, each with its text in the language.
+-}
+statusOptions : Locale.Locale -> List String -> List (Select.Option String)
+statusOptions locale values =
+    List.map (\value -> Select.option value (Copy.status locale value)) values
+
+
+{-| The CSV file of a list as it is cut now: the server's whole answer, not the page.
+A `download` link, so the application does not take the click as navigation and the address stays.
+-- KLAR GAP: `Klar.Link` has no link to a server file that the browser downloads (`internal`
+is taken by the router), so this is a plain anchor.
+-}
+exportLink : Settings.Settings -> String -> Html msg
+exportLink settings url =
+    Html.a [ Attr.href url, Attr.download "", Attr.id "export-csv" ] [ Html.text (t settings Copy.ExportCsv) ]

@@ -13,6 +13,8 @@ func (s *Server) registerTable() {
 	s.write("PUT /api/session/password", anySignedIn, s.changePassword)
 	s.read("GET /api/rules", anySignedIn, s.rules)
 	s.read("GET /api/orders", "order.read", s.orderList)
+	s.read("GET /api/orders/export.csv", "export.csv", s.orderExport)
+	s.read("GET /api/vehicles/export.csv", "export.csv", s.vehicleExport)
 	s.read("GET /api/orders/{id}", "order.read", s.orderDetail)
 	s.read("GET /api/routes", "route.read", s.routeList)
 	s.read("GET /api/routes/{id}", "route.read", s.routeDetail)

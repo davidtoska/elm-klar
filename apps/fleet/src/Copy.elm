@@ -68,6 +68,8 @@ type Key
     | OnTimeRate
     | WelcomeBack String
     | WindowLine Int String
+    | AllDatesLink
+    | ExportCsv
     | DriverHome
     | NotFoundTitle
     | NotFoundBody
@@ -372,6 +374,12 @@ text locale key =
                 { nb = "Viser ordrer med leveringsdato siste " ++ String.fromInt days ++ " dager, fra " ++ from ++ "."
                 , en = "Showing orders due in the last " ++ String.fromInt days ++ " days, from " ++ from ++ "."
                 }
+
+            ExportCsv ->
+                { nb = "Eksporter CSV", en = "Export CSV" }
+
+            AllDatesLink ->
+                { nb = "Alle datoer", en = "All dates" }
 
             DriverHome ->
                 { nb = "Se dagens ruter under Ordrer.", en = "See today's deliveries under Orders." }
