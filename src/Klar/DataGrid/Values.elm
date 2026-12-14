@@ -1,0 +1,379 @@
+module Klar.DataGrid.Values exposing (dataRows, editedCells, firstFrom, formatNumber, isErr, isNumeric, keyed, outsideRange, rowSaveOf, seriesOf, setTyped, shownOf, shownSave, typedText, verdict)
+
+{-| The cells' values: how a column shows, reads and checks a typed text, and the rows' saves.
+-}
+
+import Dict exposing (Dict)
+import Klar.Calendar.Parse as Parse
+import Klar.DataGrid.Series as Series
+import Klar.DataGrid.Types exposing (ColumnData, Config, Edited, Kind(..), RowSave(..), StateData)
+import Klar.Date as Date exposing (Date)
+import Klar.Format as Format
+import Klar.Internal.Number as Number
+import Klar.Locale as Locale exposing (Locale)
+import Klar.Money as Money
+import Klar.Remote as Remote exposing (Remote)
+
+
+typedText : String -> String -> Dict String (Dict String String) -> Maybe String
+typedText row column typed =
+    Dict.get row typed |> Maybe.andThen (Dict.get column)
+
+
+setTyped : String -> String -> Maybe String -> Dict String (Dict String String) -> Dict String (Dict String String)
+setTyped row column value typed =
+    let
+        cells =
+            Dict.get row typed |> Maybe.withDefault Dict.empty
+
+        next =
+            case value of
+                Just v ->
+                    Dict.insert column v cells
+
+                Nothing ->
+                    Dict.remove column cells
+    in
+    if Dict.isEmpty next then
+        Dict.remove row typed
+
+    else
+        Dict.insert row next typed
+
+
+{-| The rows there are to read: those of `Loaded` and of `Kept`, none otherwise.
+-}
+dataRows : Config id row msg -> Maybe (List row)
+dataRows config =
+    Remote.toMaybe config.remote
+
+
+{-| The rows with their keys: from `rowId`, else their position.
+-}
+keyed : Config id row msg -> List ( String, row )
+keyed config =
+    List.indexedMap (\index row -> ( config.rowKey index row, row )) (Maybe.withDefault [] (dataRows config))
+
+
+isNumeric : ColumnData row -> Bool
+isNumeric c =
+    case c.kind of
+        NumberKind _ ->
+            True
+
+        MoneyKind _ ->
+            True
+
+        TextKind _ ->
+            False
+
+        DateKind _ ->
+            False
+
+        ChoiceKind _ ->
+            False
+
+
+{-| The text of a cell from the row, as the language writes it.
+-}
+shownOf : Locale -> ColumnData row -> row -> String
+shownOf locale c row =
+    case c.kind of
+        TextKind k ->
+            k.get row
+
+        NumberKind k ->
+            case k.get row of
+                Just value ->
+                    formatNumber locale value
+
+                Nothing ->
+                    ""
+
+        MoneyKind k ->
+            case k.get row of
+                Just amount ->
+                    if Money.currencyOf amount == k.currency then
+                        Money.toAmountString locale amount
+
+                    else
+                        -- an amount of another currency says so: an edit reads the column's
+                        Money.toString locale amount
+
+                Nothing ->
+                    ""
+
+        DateKind k ->
+            Maybe.map (Format.date locale) (k.get row) |> Maybe.withDefault ""
+
+        ChoiceKind k ->
+            k.label row
+
+
+{-| The series a line of source texts makes in a column of this kind, for the fill
+handle (`Klar.DataGrid.Series`): the text at each place (0 is the first source cell), as
+the column shows it. Numbers, amounts and dates make a series; text and choices repeat
+(`Nothing`), and so does a source with a blank or unreadable text in it. The texts are
+read with the column's own reading but without its rules: a value of the series that
+breaks `range` or `whole` is written all the same and shows its problem, as if typed.
+An amount the currency cannot hold is `Nothing` at its place (the cell repeats its source).
+-}
+seriesOf : { a | locale : Locale, today : Maybe Date } -> ColumnData row -> List String -> Maybe (Int -> Maybe String)
+seriesOf reading c texts =
+    let
+        locale =
+            reading.locale
+
+        all read =
+            List.foldr (\t acc -> Maybe.map2 (::) (read t) acc) (Just []) texts
+    in
+    case c.kind of
+        NumberKind _ ->
+            all (\t -> Result.toMaybe (Number.read locale t))
+                |> Maybe.andThen Series.decimal
+                |> Maybe.map (\at i -> Just (formatNumber locale (at i)))
+
+        MoneyKind k ->
+            all (\t -> Result.toMaybe (Money.parse locale k.currency t) |> Maybe.map Money.toMinor)
+                |> Maybe.andThen Series.whole
+                |> Maybe.map (\at i -> Money.fromMinor k.currency (at i) |> Maybe.map (Money.toAmountString locale))
+
+        DateKind _ ->
+            all
+                (\t ->
+                    Parse.date { locale = locale, today = reading.today, min = Nothing, max = Nothing, isDisabled = \_ -> False } t
+                        |> Result.toMaybe
+                        |> Maybe.andThen identity
+                        |> Maybe.map Date.toEpochDay
+                )
+                |> Maybe.andThen Series.whole
+                |> Maybe.map (\at i -> Just (Format.date locale (Date.fromEpochDay (at i))))
+
+        TextKind _ ->
+            Nothing
+
+        ChoiceKind _ ->
+            Nothing
+
+
+formatNumber : Locale -> Float -> String
+formatNumber locale value =
+    let
+        -- the fewest decimals (at most 10) that write the value exactly; reading
+        -- String.fromFloat would miss "1e-7"
+        exact p =
+            let
+                scale =
+                    10 ^ toFloat p
+            in
+            p >= 10 || toFloat (round (value * scale)) / scale == value
+
+        places =
+            firstFrom 0 exact
+    in
+    Format.decimal locale places value
+
+
+firstFrom : Int -> (Int -> Bool) -> Int
+firstFrom n ok =
+    if ok n then
+        n
+
+    else
+        firstFrom (n + 1) ok
+
+
+{-| What a typed text means for the row: how to write it in, or the problem.
+-}
+verdict : { a | locale : Locale, today : Maybe Date } -> ColumnData row -> String -> Result String (row -> row)
+verdict reading c typed =
+    let
+        locale =
+            reading.locale
+
+        blank =
+            String.trim typed == ""
+
+        requiredText =
+            Locale.pick locale { nb = "Må fylles ut", en = "Required" }
+    in
+    if blank && c.required then
+        Err requiredText
+
+    else
+        case c.kind of
+            TextKind k ->
+                Ok (k.set typed)
+
+            MoneyKind k ->
+                if blank then
+                    Ok (k.set Nothing)
+
+                else
+                    Money.parse locale k.currency typed
+                        |> Result.mapError (Money.problemText locale)
+                        |> Result.andThen
+                            (\amount ->
+                                if c.whole && modBy (10 ^ Money.decimals k.currency) (Money.toMinor amount) /= 0 then
+                                    Err (Locale.pick locale { nb = "Må være et helt beløp", en = "Must be a whole amount" })
+
+                                else
+                                    case c.range of
+                                        Just ( low, high ) ->
+                                            if Money.toFloat amount < low || Money.toFloat amount > high then
+                                                Err (outsideRange locale low high)
+
+                                            else
+                                                Ok (k.set (Just amount))
+
+                                        Nothing ->
+                                            Ok (k.set (Just amount))
+                            )
+
+            DateKind k ->
+                case Parse.date { locale = locale, today = reading.today, min = Nothing, max = Nothing, isDisabled = \_ -> False } typed of
+                    Ok value ->
+                        Ok (k.set value)
+
+                    Err problem ->
+                        Err (Parse.message locale problem)
+
+            ChoiceKind k ->
+                if blank then
+                    Ok k.clear
+
+                else
+                    case k.pick typed of
+                        [ write ] ->
+                            Ok write
+
+                        [] ->
+                            Err (Locale.pick locale { nb = "Velg et av valgene", en = "Choose one of the options" })
+
+                        _ ->
+                            -- never pick one of two options with the same name behind the user's back
+                            Err (Locale.pick locale { nb = "Flere valg har dette navnet", en = "Several options have this name" })
+
+            NumberKind k ->
+                if blank then
+                    Ok (k.set Nothing)
+
+                else
+                    case Number.read locale typed of
+                        Err failure ->
+                            Err (Maybe.withDefault (Locale.pick locale { nb = "Må være et tall", en = "Must be a number" }) (Number.failureText locale failure))
+
+                        Ok value ->
+                            if c.whole && toFloat (round value) /= value then
+                                Err (Locale.pick locale { nb = "Må være et helt tall", en = "Must be a whole number" })
+
+                            else
+                                case c.range of
+                                    Just ( low, high ) ->
+                                        if value < low || value > high then
+                                            Err (outsideRange locale low high)
+
+                                        else
+                                            Ok (k.set (Just value))
+
+                                    Nothing ->
+                                        Ok (k.set (Just value))
+
+
+outsideRange : Locale -> Float -> Float -> String
+outsideRange locale low high =
+    Locale.pick locale
+        { nb = "Må være mellom " ++ formatNumber locale low ++ " og " ++ formatNumber locale high
+        , en = "Must be between " ++ formatNumber locale low ++ " and " ++ formatNumber locale high
+        }
+
+
+editedCells : Config id row msg -> StateData -> String -> row -> List (Edited row)
+editedCells config s key row =
+    List.filterMap
+        (\c ->
+            case typedText key c.id s.typed of
+                Just value ->
+                    if c.editable && value /= shownOf config.locale c row then
+                        Just { column = c, typed = value, verdict = verdict config c value }
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+        )
+        config.columns
+
+
+
+-- CHANGES
+
+
+rowSaveOf : Remote () -> Maybe RowSave
+rowSaveOf save =
+    case save of
+        Remote.NotAsked ->
+            Nothing
+
+        Remote.Loading ->
+            Just Saving
+
+        Remote.Loaded () ->
+            Just Saved
+
+        Remote.Failed problem ->
+            Just (NotSaved { problem = problem, retrying = Remote.isRefreshing save })
+
+        Remote.Kept _ ->
+            case Remote.staleProblem save of
+                Just problem ->
+                    Just (NotSaved { problem = problem, retrying = Remote.isRefreshing save })
+
+                Nothing ->
+                    if Remote.isRefreshing save then
+                        Just Saving
+
+                    else
+                        Just Saved
+
+
+{-| The save a row shows, with the row's id: none without `saves` or `rowId`. A row
+that was saved and has typed text again (`edited`: a cell whose text differs from the
+row) shows no "saved", which would say the opposite of its "changed" marks.
+-}
+shownSave : Config id row msg -> Bool -> row -> Maybe ( id, RowSave )
+shownSave config edited row =
+    case ( config.saves, config.toId ) of
+        ( Just saveOf, Just toId ) ->
+            let
+                id =
+                    toId row
+            in
+            case rowSaveOf (saveOf id) of
+                Just Saved ->
+                    if edited then
+                        Nothing
+
+                    else
+                        Just ( id, Saved )
+
+                other ->
+                    Maybe.map (Tuple.pair id) other
+
+        _ ->
+            Nothing
+
+
+
+-- IDS
+
+
+isErr : Result e a -> Bool
+isErr result =
+    case result of
+        Err _ ->
+            True
+
+        Ok _ ->
+            False

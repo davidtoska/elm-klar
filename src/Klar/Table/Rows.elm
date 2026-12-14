@@ -25,7 +25,11 @@ prepareRows loc givenColumns array =
                 State model ->
                     visibleColumns model allColumns
             )
-                |> List.filter .searchable
+                -- a column written in the zone (`Table.dateTime`) is left out: these rows
+                -- know only the locale, so its text here would be in UTC. The table still
+                -- searches the other columns here and reads that one per row
+                -- (`Processing.processMatches`).
+                |> List.filter (\col -> col.searchable && not (isZoned col))
 
         -- one pass formats the searched columns of each row once: the text to search
         -- in, and each column's text kept as a group number
@@ -100,6 +104,16 @@ prepareRows loc givenColumns array =
                 allColumns
                 |> Dict.fromList
         }
+
+
+isZoned : ColumnConfig row msg -> Bool
+isZoned col =
+    case col.zoned of
+        Just _ ->
+            True
+
+        Nothing ->
+            False
 
 
 {-| A column with more distinct texts than this is not kept for grouping (an id, a

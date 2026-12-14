@@ -11,6 +11,7 @@ module Klar.Table.Index exposing
     , matchCount
     , matching
     , pageIndices
+    , searchTextAt
     , totalsOf
     , totalsOver
     , withHaystack
@@ -224,6 +225,13 @@ sumList numbers positions sum found =
 hasHaystack : Index -> Bool
 hasHaystack (Index index) =
     index.haystack /= Nothing
+
+
+{-| The search text of the row at this position, if the index has search texts.
+-}
+searchTextAt : Index -> Int -> Maybe String
+searchTextAt (Index index) position =
+    index.haystack |> Maybe.andThen (Array.get position)
 
 
 {-| Does the index know the order of this column?

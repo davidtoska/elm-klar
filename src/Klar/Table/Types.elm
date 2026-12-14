@@ -288,6 +288,12 @@ type alias ColumnConfig row msg =
 
     -- a money column: its footers add the amounts exactly, per currency
     , money : Maybe (row -> Money)
+
+    -- a column whose text needs the whole settings, not only the locale (the zone of
+    -- `Table.dateTime`): `Config.finish` puts it in `value` with the table's
+    -- settings, whatever the order of the attributes. Prepared rows, made with only a
+    -- locale, leave such a column out of their search text and groups.
+    , zoned : Maybe (Settings -> row -> String)
     }
 
 

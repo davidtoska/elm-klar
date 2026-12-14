@@ -16,8 +16,8 @@ See [ROADMAP.md](https://github.com/davidtoska/elm-klar/blob/main/ROADMAP.md) fo
 - Standalone Elm/Go/SQLite applications: [apps/](https://github.com/davidtoska/elm-klar/blob/main/apps/README.md).
 - Developing the library: [AGENTS.md](https://github.com/davidtoska/elm-klar/blob/main/AGENTS.md).
 
-After publication, install with `elm install davidtoska/elm-klar`. For now,
-use the source-directory setup in [AI.md](https://github.com/davidtoska/elm-klar/blob/main/AI.md#getting-klar-into-a-project).
+From 1.0.0 the package installs with `elm install davidtoska/elm-klar`. Until
+then, use the source-directory setup in [AI.md](https://github.com/davidtoska/elm-klar/blob/main/AI.md#getting-klar-into-a-project).
 Klar supports Elm 0.19.x and is developed with 0.19.3.
 
 ## A small example
@@ -46,10 +46,12 @@ wiring for the shell, settings, table, HTTP requests and overlays.
 
 ## What Klar provides
 
-The toolkit includes tables and server lists, searchable and hierarchical
-pickers, forms and validation, an editable data grid, exact money, dates and
-recurrence, a day and week time grid, charts,
-overlays, keyboard navigation, Markdown, diffs and review workflows.
+The package exposes 157 modules: tables and server lists, searchable and
+hierarchical pickers, forms and validation, an editable data grid (`Klar.DataGrid`),
+exact money, dates and recurrence, a day, week and month time grid (`Klar.TimeGrid`),
+charts including heat maps, overlays, menus and a menubar, keyboard navigation,
+Markdown with a configurable toolbar, diffs, permission matrices, rules and
+review workflows, and small pieces such as `PinInput`, `Indicator` and `ShowMore`.
 Use the [generated module index](https://github.com/davidtoska/elm-klar/blob/main/ai/modules/README.md) for the complete catalog.
 
 - **Plain Elm.** The library depends only on official `elm/*` packages. It has
@@ -73,8 +75,8 @@ npm run dev
 ```
 
 Open `http://localhost:8000`. The website introduces the library and provides
-live component demonstrations, an attribute inspector, generated API references
-and documentation for people and agents. Press `Ctrl K` to find a component.
+live component demonstrations, a gallery of composed screens (Blocks), an
+attribute inspector, generated API references and documentation for people and agents. Press `Ctrl K` to find a component.
 Local startup also builds and launches Calendar, Kitchen Sink, RealWorld and Harbor as
 separate Go processes, with persistent SQLite databases. Open them from Applications;
 Ctrl+C stops all processes. `npm start` runs the same launcher. To choose another

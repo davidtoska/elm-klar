@@ -47,6 +47,7 @@ import Showcase.Fixture.Types exposing (Order, OrderId, OrderStatus(..), Priorit
 import Showcase.Options as Options
 import Showcase.Sample as Sample
 import Task
+import Time
 import View.Ids exposing (orderRows)
 import View.Labels as Labels
 
@@ -1079,6 +1080,7 @@ columnIds :
     , orders : Table.ColumnId
     , overdue : Table.ColumnId
     , owner : Table.ColumnId
+    , placed : Table.ColumnId
     , priority : Table.ColumnId
     , progress : Table.ColumnId
     , status : Table.ColumnId
@@ -1105,6 +1107,7 @@ columnIds =
     , orders = Table.columnId "orders"
     , overdue = Table.columnId "overdue"
     , owner = Table.columnId "owner"
+    , placed = Table.columnId "placed"
     , priority = Table.columnId "priority"
     , progress = Table.columnId "progress"
     , status = Table.columnId "status"
@@ -1437,12 +1440,25 @@ kindColumns playground locale =
     , Table.badge columnIds.status "Status" statusEntry [ Table.width 108, Table.sortNumber (.status >> statusRank) ]
     , Table.bool columnIds.overdue "Overdue" isOverdue [ Table.filterSelect ]
     , Table.date columnIds.created "Created" .created [ Table.width 100 ]
+    , Table.dateTime columnIds.placed "Placed" placedAt []
     , Table.maybeDate columnIds.delivered "Delivered" .delivered [ Table.width 112 ]
     , Table.int columnIds.lines "Lines" .lines [ Table.width 96, Table.footerSum ]
     , Table.money columnIds.total "Total" (.total >> dollars) [ Table.width 136, Table.filterRange, Table.footerSum ]
     , Table.custom columnIds.progress "Progress" (viewProgress playground locale) [ Table.width 112, Table.sortNumber (steps >> toFloat), Table.exportAs progressText ]
     , Table.actions columnIds.actions "Actions" (orderButtons playground) []
     ]
+
+
+{-| The moment the order was placed: in the day it was created, at a time of
+the working day that follows from its lines (the fixture has no time of its own).
+-}
+placedAt : Order -> Time.Posix
+placedAt o =
+    let
+        minuteOfDay =
+            8 * 60 + modBy 600 (o.lines * 97)
+    in
+    Time.millisToPosix ((Date.toEpochDay o.created * 1440 + minuteOfDay) * 60000)
 
 
 orderCount : Locale -> List Order -> String
@@ -2072,7 +2088,7 @@ columnsSection playground locale columns =
         [ Doc.configuredExample playground
             [ "Table" ]
             { title = "One helper for each kind of value"
-            , description = Just "Order is text drawn with your own cell and counted in the footer, Priority a status dot, Status a badge, Overdue a yes / no column, Created a date, Delivered a date that may be missing, Lines an integer, Total an amount of money (Klar.Money) that sorts, filters by range and adds up exactly in the footer, Progress your own content with a sort and an export value (see the CSV file), and the last column holds inline buttons that never trigger a row click and are left out of the CSV file."
+            , description = Just "Order is text drawn with your own cell and counted in the footer, Priority a status dot, Status a badge, Overdue a yes / no column, Created a date, Placed a moment written in the zone of the settings (it ends in “UTC” while the settings have no zone) and exported as ISO 8601 in UTC, Delivered a date that may be missing, Lines an integer, Total an amount of money (Klar.Money) that sorts, filters by range and adds up exactly in the footer, Progress your own content with a sort and an export value (see the CSV file), and the last column holds inline buttons that never trigger a row click and are left out of the CSV file."
             , code = Just kindsCode
             }
             (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
@@ -2158,6 +2174,7 @@ kindsCode =
         , Table.badge (columnIds.status) "Status" statusEntry []
         , Table.bool (columnIds.overdue) "Overdue" isOverdue [ Table.filterSelect ]
         , Table.date (columnIds.created) "Created" .created []
+        , Table.dateTime (columnIds.placed) "Placed" placedAt []
         , Table.maybeDate (columnIds.delivered) "Delivered" .delivered []
         , Table.int (columnIds.lines) "Lines" .lines [ Table.footerSum ]
         , Table.money (columnIds.total) "Total" .total [ Table.filterRange, Table.footerSum ]

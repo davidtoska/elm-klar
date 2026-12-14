@@ -1,0 +1,328 @@
+module Klar.DataGrid.Types exposing (Action(..), Box, Cell, ColumnData, Config, Edited, Editing, Env, Filling, Hop, Kind(..), Pointer, Range, RowSave(..), Said, Saying(..), Scope(..), Start(..), StateData, Step, Target, Write(..), Writes)
+
+{-| What the parts of the data grid share: what the state keeps, the settings, the messages and the view's environment.
+-}
+
+import Array exposing (Array)
+import Dict exposing (Dict)
+import Klar.Date as Date exposing (Date)
+import Klar.Internal.Window as Window
+import Klar.Locale as Locale exposing (Locale)
+import Klar.Money as Money exposing (Currency, Money)
+import Klar.Remote as Remote exposing (Remote)
+import Klar.Settings as Settings exposing (Settings)
+
+
+type alias StateData =
+    { id : String
+    , cell : Maybe Cell
+
+    -- the other corner of a range of cells (the focused cell is the first): Nothing is no range
+    , anchor : Maybe Cell
+
+    -- the far corner of the range when Tab or Enter moved the focus inside it (Nothing: the
+    -- focused cell is the far corner); read only while there is an anchor
+    , corner : Maybe Cell
+
+    -- a pointer drag that extends a range: the cell it extends from (Nothing: no drag)
+    , drag : Maybe Cell
+
+    -- a touch pointer pressed the cell that already had the focus: its click starts editing
+    , tap : Maybe Cell
+
+    -- a drag of the fill handle: the cell the pointer is over (Nothing: no fill drag); the
+    -- source is the range (or the focused cell), the cells filled are worked out by the view
+    , fill : Maybe Cell
+    , typed : Dict String (Dict String String)
+    , editing : Maybe Editing
+
+    -- undo: the typed text before each step (newest first), the text to come back to and
+    -- the cell each step changed; `said` is what the status line announces
+    , past : List Step
+    , future : List Step
+    , said : Maybe Said
+
+    -- the scroll offset of a `virtual` grid, in pixels
+    , scroll : Float
+
+    -- counts the times the clipboard box was written to by the browser (a paste, a cut):
+    -- the next view selects its text again (see `viewProxy`)
+    , rounds : Int
+
+    -- the text of the range, put in the clipboard box for the one view between a copy or
+    -- cut key (or `beforecopy`) and the copy itself; every other message drops it, so the
+    -- range is never formatted on an ordinary view (see `viewProxy`)
+    , clip : Maybe String
+    }
+
+
+type alias Step =
+    { typed : Dict String (Dict String String)
+
+    -- the cell to focus when the step is undone (the first cell of a paste or a clear)
+    , cell : Cell
+    , scope : Scope
+    }
+
+
+{-| What a step changed: one cell, a whole row (`revertRow`: its cell has no column),
+or a block of cells written at once (a paste, a cut, a range cleared), with their number.
+-}
+type Scope
+    = OneCell
+    | WholeRow
+    | Cells Write Int
+
+
+{-| How a block of cells was written (`Fill`: Mod+D or Mod+R).
+-}
+type Write
+    = Paste
+    | Cut
+    | Clear
+    | Fill
+
+
+type alias Said =
+    { what : Saying
+
+    -- flips with each announcement, so the same words are announced again
+    , flip : Bool
+    }
+
+
+type Saying
+    = SaidStep { undone : Bool, cell : Cell, scope : Scope }
+    | SaidWrite Write { done : Int, total : Int }
+    | SaidCopy Int
+    | SaidTooMany Int
+      -- a key that would edit a read-only cell: the column (its header is said)
+    | SaidReadOnly String
+      -- a whole box selected by one key (Mod+A, Shift+Space, Mod+Space): its number of cells
+    | SaidSelected Int
+
+
+{-| A block of cells to write, worked out by the view when the key or the clipboard
+event comes (as a move carries its target): each cell's new typed text (`Nothing` when
+it is the row's own text), the first cell of the block, how many cells were written
+(`done`, editable cells inside the grid) and how many the block had (`total`).
+-}
+type alias Writes =
+    { cells : List { row : String, column : String, text : Maybe String }
+    , at : Cell
+    , done : Int
+    , total : Int
+    }
+
+
+{-| A fill-handle drag let go: the cells it writes (as Mod+D and Mod+R do) and the range
+that follows it, the source and the filled cells together (its corners; the focus stays).
+-}
+type alias Filling =
+    { writes : Writes
+    , anchor : Cell
+    , corner : Cell
+    }
+
+
+{-| Where a key's undo goes: the first step whose row is still in the grid (the steps
+before it are dropped) and the cell to focus, as any other move.
+-}
+type alias Hop =
+    { skip : Int
+    , target : Target
+    }
+
+
+type alias Cell =
+    { row : String
+    , column : String
+    }
+
+
+type alias Editing =
+    { row : String
+    , column : String
+
+    -- what was typed in the cell before this edit, for Escape
+    , before : Maybe String
+
+    -- the row's own text for this cell: an edit that ends with it leaves nothing
+    -- typed (Enter, Enter down a column pins no copies, and a later refresh of the
+    -- row shows through)
+    , own : String
+    }
+
+
+{-| The messages of the grid: what its `Msg` wraps.
+-}
+type Action
+    = Focused String String
+    | Moved Target
+    | Extended Cell Target
+    | Boxed Box
+    | DragNearEdge Pointer
+    | Collapsed
+    | Escaped
+    | Stretched Cell
+    | Cycled Target
+    | Pressed { drag : Maybe Cell, tap : Maybe Cell }
+    | Released
+    | FillPressed Cell
+    | FillOver Cell
+    | Filled (Maybe Filling)
+    | FilledDown (Maybe Filling)
+    | Scrolled Float
+    | Started Start { row : String, column : String, text : String, own : String }
+    | Typed String
+    | Committed (Maybe Target)
+    | Cancelled
+    | Cleared { row : String, column : String, own : String }
+    | Undid (Maybe Hop)
+    | Redid (Maybe Hop)
+    | Wrote Write Writes
+    | Copying String
+    | Copied Int
+    | TooMany Int
+    | Refused String
+    | Restored
+    | NoOp
+
+
+{-| How a key started editing: with the cell's text (Enter, F2, a double click) or
+an empty text (Backspace, Delete), or with a printable key, which a fast typist's
+next key adds to while the text box is not focused yet.
+-}
+type Start
+    = WithText
+    | WithKey
+
+
+{-| A whole box selected by one key (Mod+A, Shift+Space, Mod+Space): its anchor and far
+corner, the focused cell (it stays where it is, inside the box) and the number of cells,
+which the status line says.
+-}
+type alias Box =
+    { anchor : Cell
+    , far : Cell
+    , at : Cell
+    , count : Int
+    }
+
+
+{-| Where the pointer of a range drag is: on the page (for the grid's own scroll area,
+whose place `Dom.getElement` gives on the page) and in the window (for the page's scroll).
+-}
+type alias Pointer =
+    { pageX : Float
+    , pageY : Float
+    , clientY : Float
+    }
+
+
+type alias Target =
+    { row : String
+    , column : String
+    , domId : String
+
+    -- in a `virtual` grid: the row's index and the scroll offset that brings it into
+    -- view, worked out from the last scroll event (so the row is drawn at once)
+    , top : Maybe { index : Int, offset : Float }
+    }
+
+
+type alias Config id row msg =
+    { rowKey : Int -> row -> String
+    , toId : Maybe (row -> id)
+    , remote : Remote (List row)
+    , onRetry : Maybe msg
+    , columns : List (ColumnData row)
+    , ariaLabel : String
+    , locale : Locale
+    , settings : Settings
+    , today : Maybe Date
+    , virtual : Bool
+    , saves : Maybe (id -> Remote ())
+    , onRetrySave : Maybe (id -> msg)
+    }
+
+
+type alias ColumnData row =
+    { id : String
+    , header : String
+    , kind : Kind row
+    , editable : Bool
+    , required : Bool
+    , range : Maybe ( Float, Float )
+    , whole : Bool
+    }
+
+
+type Kind row
+    = TextKind { get : row -> String, set : String -> row -> row }
+    | NumberKind { get : row -> Maybe Float, set : Maybe Float -> row -> row }
+    | MoneyKind { currency : Currency, get : row -> Maybe Money, set : Maybe Money -> row -> row }
+    | DateKind { get : row -> Maybe Date, set : Maybe Date -> row -> row }
+    | ChoiceKind { labels : List String, label : row -> String, pick : String -> List (row -> row), clear : row -> row }
+
+
+{-| A typed cell that differs from its row: the column, the typed text and what it
+means. A read-only column has no typed cells that count.
+-}
+type alias Edited row =
+    { column : ColumnData row
+    , typed : String
+    , verdict : Result String (row -> row)
+    }
+
+
+{-| Where a row's save stands, read from its `Remote ()` (see `saves`).
+-}
+type RowSave
+    = Saving
+    | Saved
+    | NotSaved { problem : Remote.Problem, retrying : Bool }
+
+
+{-| The box of selected cells, as indexes of rows and columns (from 0), ends included.
+-}
+type alias Range =
+    { top : Int
+    , bottom : Int
+    , start : Int
+    , end : Int
+    }
+
+
+type alias Env msg =
+    { toMsg : Action -> msg
+    , state : StateData
+    , keys : Array String
+    , columnIds : Array String
+    , editable : Array Bool
+    , lastRow : Int
+    , lastCol : Int
+    , stop : Maybe ( String, String )
+    , range : Maybe Range
+
+    -- the row's own text of the cell at a row and a column index (for a paste or a clear,
+    -- which leave nothing typed where the text is the row's own)
+    , ownAt : Int -> Int -> String
+
+    -- the series a fill drag extends: the source texts of one line read by the column at
+    -- this index (`seriesOf`); called only when a fill is let go, never by the view itself
+    , seriesAt : Int -> List String -> Maybe (Int -> Maybe String)
+
+    -- a range as tab-separated text, for the clipboard: called only by the decoder of a
+    -- copy or cut (never by the view itself), so a large range costs nothing per view
+    , rangeText : Range -> String
+
+    -- a fill drag going on: the box it fills from (`source`) and the cells it would fill
+    -- (`box`, drawn with a dashed outline)
+    , fill : Maybe { source : Range, box : Range }
+    , geometry : Maybe Window.Geometry
+    , pageRows : Int
+    , changedText : String
+    , locale : Locale
+    , today : Maybe Date
+    }

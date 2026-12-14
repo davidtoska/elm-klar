@@ -210,15 +210,15 @@ blank =
 windowTests : Test
 windowTests =
     describe "the window of columns"
-        [ test "before the box is measured the first 40 role columns are drawn, the others are empty" <|
+        [ test "before the box is measured the first 45 role columns are drawn (25 in a 2560 pixel box, a chunk of 16 and 4 more), the others are empty" <|
             \_ ->
                 viewAt start
                     |> Expect.all
                         [ H.has (cellOf 1 1)
-                        , H.has (cellOf 1 40)
-                        , H.none (cellOf 1 41)
+                        , H.has (cellOf 1 45)
+                        , H.none (cellOf 1 46)
                         , H.none (cellOf 1 200)
-                        , H.count (21 * 160) blank
+                        , H.count (21 * 155) blank
                         ]
         , test "every row keeps one element per column, drawn or not: the header, a group row and a permission row" <|
             \_ ->
@@ -239,8 +239,8 @@ windowTests =
             \_ ->
                 viewAt start
                     |> Expect.all
-                        [ H.has [ H.attr "aria-label" "Orders, Role 40: 5 of 10 granted" ]
-                        , H.none [ H.attr "aria-label" "Orders, Role 41: 5 of 10 granted" ]
+                        [ H.has [ H.attr "aria-label" "Orders, Role 45: 5 of 10 granted" ]
+                        , H.none [ H.attr "aria-label" "Orders, Role 46: 5 of 10 granted" ]
                         ]
         ]
 
@@ -287,19 +287,20 @@ keyTests =
                 viewAt (start |> through (focusIn 2 1) |> through (keyDown "End" 2 1))
                     |> Expect.all
                         [ theStop >> Query.has (cellOf 1 200)
-                        , H.has (cellOf 1 170)
+                        , H.has (cellOf 1 173)
                         , H.has (cellOf 5 185)
                         , H.none (cellOf 1 1)
-                        , H.none (cellOf 1 160)
+                        , H.none (cellOf 1 172)
                         ]
         , test "ArrowRight from the last drawn column draws the next one and moves the stop to it" <|
             \_ ->
-                viewAt (start |> through (focusIn 2 40) |> through (keyDown "ArrowRight" 2 40))
+                viewAt (start |> through (focusIn 2 45) |> through (keyDown "ArrowRight" 2 45))
                     |> Expect.all
-                        [ theStop >> Query.has (cellOf 1 41)
-                        , H.has (cellOf 1 56)
-                        , H.has (cellOf 1 9)
-                        , H.none (cellOf 1 8)
+                        [ theStop >> Query.has (cellOf 1 46)
+                        , H.has (cellOf 1 61)
+                        , H.none (cellOf 1 62)
+                        , H.has (cellOf 1 13)
+                        , H.none (cellOf 1 12)
                         ]
         , test "Home from the last role goes to the label (sticky, so the columns in view stay), and ArrowRight then draws the first role again" <|
             \_ ->
@@ -340,14 +341,14 @@ keyTests =
 scrollTests : Test
 scrollTests =
     describe "scrolling sideways"
-        [ test "scrolled to role 101 in a box of 1000 pixels, the roles 89 to 120 are drawn (8 more on each side, in chunks of 8), and the stop" <|
+        [ test "scrolled to role 101 in a box of 1000 pixels, the roles 93 to 125 are drawn (the chunk of 16 from role 97, the 9 columns in view, 4 more on each side), and the stop" <|
             \_ ->
                 viewAt (start |> through (scrolledAcross 10800))
                     |> Expect.all
-                        [ H.has (cellOf 1 89)
-                        , H.has (cellOf 1 120)
-                        , H.none (cellOf 1 88)
-                        , H.none (cellOf 1 121)
+                        [ H.has (cellOf 1 93)
+                        , H.has (cellOf 1 125)
+                        , H.none (cellOf 1 92)
+                        , H.none (cellOf 1 126)
                         , H.has (cellOf 1 1)
                         , H.has [ Selector.id "wide/h/r100" ]
                         ]

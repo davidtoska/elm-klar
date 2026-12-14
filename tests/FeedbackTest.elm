@@ -720,6 +720,28 @@ themeColorTest spec dark =
                 |> List.head
                 |> Maybe.map (Tuple.second >> .h)
                 |> Maybe.withDefault 150
+
+        -- a chart token the theme sets, or else the scale step the stylesheet draws it from
+        chartOr slot step =
+            case List.filter (\( n, _ ) -> n == slot) chart of
+                ( _, c ) :: _ ->
+                    c
+
+                [] ->
+                    scaleStep step
+
+        scaleStep step =
+            Palette.scale spec dark
+                |> List.filter (\( n, _ ) -> n == step)
+                |> List.head
+                |> Maybe.map Tuple.second
+                |> Maybe.withDefault { h = 0, s = 0, l = 50 }
+
+        slot3 =
+            chartOr "chart-3" "blue-400"
+
+        slot3Contrast =
+            Palette.contrast slot3 (scaleStep "white")
     in
     test name <|
         \_ ->
@@ -729,6 +751,11 @@ themeColorTest spec dark =
                 , \_ -> nearAccent |> Expect.equal []
                 , \_ -> (chartAccent.s >= 50) |> Expect.equal True |> Expect.onFail "chart-1 has hardly any color"
                 , \_ -> (Palette.hueDistance chartAccent.h chartGreen >= 40) |> Expect.equal True |> Expect.onFail "chart-1 and chart-2 are too close"
+                , \_ ->
+                    (dark || slot3Contrast >= 3)
+                        |> Expect.equal True
+                        |> Expect.onFail ("chart-3 is " ++ String.fromFloat (toFloat (round (slot3Contrast * 100)) / 100) ++ " : 1 on the white surface, under 3 : 1")
+                , \_ -> (dark || slot3.l > (chartOr "chart-1" "blue-600").l) |> Expect.equal True |> Expect.onFail "chart-3 is not lighter than chart-1"
                 ]
                 ()
 

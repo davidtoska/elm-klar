@@ -204,7 +204,8 @@ focus is always drawn, the keys reach every column, and every drawn cell says it
 (`aria-colindex`). Measured (`--optimize`, a laptop under load): 500 roles and 25 permissions
 (12 500 cells) take 0.6 s to draw first and 35 to 70 ms per key or toggle; 500 roles and 100
 permissions (50 000 cells) about 1.7 to 2 s first, 105 to 125 ms per key and 190 to 220 ms per
-toggle, and a sideways scroll that brings new columns in 0.4 s. Above about 10 000 cells add
+toggle; scrolling sideways draws again only once per 16 columns (0.1 s at 25 permissions,
+0.4 s at 100), and costs nothing in between. Above about 10 000 cells add
 `virtual`, which draws only the rows in view too: the same 500 by 100 matrix then takes 0.65 s
 to draw first, 50 to 80 ms per key, 75 to 100 ms per toggle and 0.3 s per screenful of scrolling.
 Header checkboxes act
@@ -264,6 +265,7 @@ import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Internal.Window as Window
 import Klar.Locale as Locale exposing (Locale)
 import Klar.PermissionMatrix.Codes exposing (..)
+import Klar.PermissionMatrix.Columns as Columns
 import Klar.PermissionMatrix.Grid as Grid exposing (ColumnKey(..), RowKey(..))
 import Klar.PermissionMatrix.Keys exposing (..)
 import Klar.Remote as Remote exposing (Remote)
@@ -1177,15 +1179,12 @@ acrossGeometry across count =
 
 
 {-| The role columns drawn for this sideways scroll: from `first` up to, not including,
-`end` (role places, from 0).
+`end` (role places, from 0). They change once per chunk of columns scrolled (see
+`Klar.PermissionMatrix.Columns`), so most scroll events send no message.
 -}
-columnWindow : Across -> Int -> { first : Int, end : Int }
+columnWindow : Across -> Int -> Columns.Span
 columnWindow across count =
-    let
-        w =
-            Window.window { overscan = 8, chunk = 8 } (acrossGeometry across count) across.left
-    in
-    { first = w.first, end = w.end }
+    Columns.span (acrossGeometry across count) across.left
 
 
 {-| The DOM id of the box the grid scrolls in.
@@ -2960,28 +2959,6 @@ drawGroupRow t codedRoles prefix name rowNumber packed stopColumn grantedCode =
             else
                 "false"
 
-        labelCell =
-            Html.th
-                (Internal.cls [ "klar-permissions__th", "klar-permissions__th--group" ]
-                    :: Attr.attribute "role" "rowheader"
-                    :: Attr.scope "row"
-                    :: Attr.attribute "aria-expanded" expanded
-                    :: Attr.attribute "aria-label" (t.groupName name total)
-                    :: stopAttrsAt prefix labelIdSuffix rowNumber 0 stopColumn
-                )
-                [ Html.span [ Internal.cls [ "klar-permissions__chevron" ], Attr.attribute "aria-hidden" "true" ]
-                    [ Icon.sized Icon.Small
-                        (if open then
-                            Icon.chevronDown
-
-                         else
-                            Icon.chevronRight
-                        )
-                    ]
-                , Html.span [ Internal.cls [ "klar-permissions__content", "klar-permissions__group-name" ] ] [ Html.text name ]
-                , Html.span [ Internal.cls [ "klar-permissions__content", "klar-permissions__count", "klar-tabular" ] ] [ Html.text (String.fromInt total) ]
-                ]
-
         summary r yes =
             Html.td
                 (Internal.cls [ "klar-permissions__cell", "klar-permissions__cell--summary" ]
@@ -3007,7 +2984,50 @@ drawGroupRow t codedRoles prefix name rowNumber packed stopColumn grantedCode =
         , Attr.attribute "aria-rowindex" (String.fromInt (rowNumber + 1))
         , Internal.cls [ "klar-permissions__row", "klar-permissions__row--group" ]
         ]
-        (labelCell :: placeColumns coded.count blankSummary summary coded.roles counts)
+        (Lazy.lazy6 drawGroupLabel t prefix name rowNumber packed (labelStop stopColumn)
+            :: placeColumns coded.count blankSummary summary coded.roles counts
+        )
+
+
+{-| The label cell of a group row (its name, its chevron and how many members it has), with
+`Html.Lazy` of its own, as `drawPermissionHeader`. `stopColumn` is `labelStop` of the row's stop.
+-}
+drawGroupLabel : Texts -> String -> String -> Int -> Int -> Int -> Html msg
+drawGroupLabel t prefix name rowNumber packed stopColumn =
+    let
+        total =
+            packed // 2
+
+        open =
+            modBy 2 packed == 1
+
+        expanded =
+            if open then
+                "true"
+
+            else
+                "false"
+    in
+    Html.th
+        (Internal.cls [ "klar-permissions__th", "klar-permissions__th--group" ]
+            :: Attr.attribute "role" "rowheader"
+            :: Attr.scope "row"
+            :: Attr.attribute "aria-expanded" expanded
+            :: Attr.attribute "aria-label" (t.groupName name total)
+            :: stopAttrsAt prefix labelIdSuffix rowNumber 0 stopColumn
+        )
+        [ Html.span [ Internal.cls [ "klar-permissions__chevron" ], Attr.attribute "aria-hidden" "true" ]
+            [ Icon.sized Icon.Small
+                (if open then
+                    Icon.chevronDown
+
+                 else
+                    Icon.chevronRight
+                )
+            ]
+        , Html.span [ Internal.cls [ "klar-permissions__content", "klar-permissions__group-name" ] ] [ Html.text name ]
+        , Html.span [ Internal.cls [ "klar-permissions__content", "klar-permissions__count", "klar-tabular" ] ] [ Html.text (String.fromInt total) ]
+        ]
 
 
 viewPermissionRow : Env role permission msg -> Int -> PermissionInfo permission -> Html msg
@@ -3070,57 +3090,6 @@ that changed; a role column outside the window of columns is an empty cell (`bla
 drawPermissionRow : Texts -> String -> String -> String -> Int -> Int -> Int -> String -> Html Bool
 drawPermissionRow t codedRoles prefix label rowNumber rowFlags stopColumn codedCells =
     let
-        hasCheckbox =
-            hasFlag rowHasCheckbox rowFlags
-
-        checkbox =
-            if hasCheckbox then
-                Just
-                    (Checkbox.view
-                        [ Checkbox.ariaLabel (t.grantRowToAll label)
-                        , Checkbox.size Small
-                        , Checkbox.checked (hasFlag rowAllGranted rowFlags)
-                        , Checkbox.indeterminate (hasFlag rowSomeGranted rowFlags)
-                        , Checkbox.id (prefix ++ labelIdSuffix)
-                        , Checkbox.tabIndex
-                            (if stopColumn == 0 then
-                                0
-
-                             else
-                                -1
-                            )
-                        , Checkbox.onCheck identity
-                        ]
-                    )
-
-            else
-                Nothing
-
-        header =
-            Html.th
-                (Internal.cls
-                    [ "klar-permissions__th"
-                    , "klar-permissions__th--permission"
-                    , if hasFlag rowIndented rowFlags then
-                        "klar-permissions__th--indented"
-
-                      else
-                        ""
-                    ]
-                    :: Attr.attribute "role" "rowheader"
-                    :: Attr.scope "row"
-                    :: Internal.attrIf hasCheckbox (Attr.attribute "aria-label" label)
-                    :: (if hasCheckbox then
-                            placeOf rowNumber 0
-
-                        else
-                            stopAttrsAt prefix labelIdSuffix rowNumber 0 stopColumn
-                       )
-                )
-                [ Internal.viewMaybe identity checkbox
-                , Html.span [ Internal.cls [ "klar-permissions__name" ], Attr.title label ] [ Html.text label ]
-                ]
-
         drawOne r segment =
             let
                 column =
@@ -3148,7 +3117,81 @@ drawPermissionRow t codedRoles prefix label rowNumber rowFlags stopColumn codedC
             decodeRoles codedRoles
     in
     Html.tr [ Attr.attribute "role" "row", Attr.attribute "aria-rowindex" (String.fromInt (rowNumber + 1)), Internal.cls [ "klar-permissions__row" ] ]
-        (header :: placeColumns coded.count blankCell drawOne coded.roles (String.split separator codedCells))
+        (Lazy.lazy6 drawPermissionHeader t prefix label rowNumber rowFlags (labelStop stopColumn)
+            :: placeColumns coded.count blankCell drawOne coded.roles (String.split separator codedCells)
+        )
+
+
+{-| The column of the tab stop as the label cell of a row sees it: 0 when the stop is the
+label, -1 when it is elsewhere (in this row or another), so that the lazy label cell is
+not drawn again when the stop moves among the cells of its row.
+-}
+labelStop : Int -> Int
+labelStop stopColumn =
+    if stopColumn == 0 then
+        0
+
+    else
+        -1
+
+
+{-| The label cell of a permission row (its name and the checkbox that grants it to every
+role), with `Html.Lazy` of its own: when the row is drawn again because other cells changed
+or the window of columns moved, the label (and its checkbox) is skipped. `stopColumn` is
+`labelStop` of the row's stop.
+-}
+drawPermissionHeader : Texts -> String -> String -> Int -> Int -> Int -> Html Bool
+drawPermissionHeader t prefix label rowNumber rowFlags stopColumn =
+    let
+        hasCheckbox =
+            hasFlag rowHasCheckbox rowFlags
+
+        checkbox =
+            if hasCheckbox then
+                Just
+                    (Checkbox.view
+                        [ Checkbox.ariaLabel (t.grantRowToAll label)
+                        , Checkbox.size Small
+                        , Checkbox.checked (hasFlag rowAllGranted rowFlags)
+                        , Checkbox.indeterminate (hasFlag rowSomeGranted rowFlags)
+                        , Checkbox.id (prefix ++ labelIdSuffix)
+                        , Checkbox.tabIndex
+                            (if stopColumn == 0 then
+                                0
+
+                             else
+                                -1
+                            )
+                        , Checkbox.onCheck identity
+                        ]
+                    )
+
+            else
+                Nothing
+    in
+    Html.th
+        (Internal.cls
+            [ "klar-permissions__th"
+            , "klar-permissions__th--permission"
+            , if hasFlag rowIndented rowFlags then
+                "klar-permissions__th--indented"
+
+              else
+                ""
+            ]
+            :: Attr.attribute "role" "rowheader"
+            :: Attr.scope "row"
+            :: Internal.attrIf hasCheckbox (Attr.attribute "aria-label" label)
+            :: (if hasCheckbox then
+                    placeOf rowNumber 0
+
+                else
+                    stopAttrsAt prefix labelIdSuffix rowNumber 0 stopColumn
+               )
+        )
+        [ Internal.viewMaybe identity checkbox
+        , Html.span [ Internal.cls [ "klar-permissions__name" ], Attr.title label ] [ Html.text label ]
+        ]
 
 
 {-| The roles as one string, which the lazy rows take and compare by value: how many role

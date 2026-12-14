@@ -63,18 +63,20 @@ commitment to build the whole list before publication.
 | Navigation and overlays | NavigationMenu, Popconfirm, HoverCard, Tour; tab overflow/closing/reordering, breadcrumb collapse, cursor pagination, workspace switching, favourites/recent items, Anchor/Affix and a notification bell |
 | Table family | TreeTable and PivotTable; shared typed column concepts where useful, card/table interoperability, conditional formatting and Stat target views (`Klar.DataGrid` and Stat trends exist) |
 | Review and rules | Typed query language for FilterBar, mention suggestions in CommentThread, user/role pickers and sharing dialogs |
-| Existing interaction components | Menu submenus/checkable items, non-modal Drawer, hoverable/Escape-dismissable Tooltip, Kanban dragging/swimlanes, MarkdownEditor typing history |
+| Existing interaction components | non-modal Drawer, Kanban pointer dragging/swimlanes, MarkdownEditor typing history beyond the toolbar buttons |
 | AI conversation | Grouping, date separators, jump-to-latest, virtualization, composer attachments/slash commands, typed turn parts, tool/reasoning cards, citations, provenance and usage displays |
 | AI editing | Natural language to a reviewable Rule, per-hunk proposals, suggested form values, message regeneration/branches/feedback, schema forms, prompt variables, history and recorded redaction reveals |
-| Forms | Persistable wizard drafts, ColorPicker, remaining conditional field-group needs, time-zone-aware fields, session timeout; OTP/PIN, ratings and watermarks only when needed |
+| Forms | Persistable wizard drafts, ColorPicker, remaining conditional field-group needs, time-zone-aware fields, session timeout; ratings and watermarks only when needed |
 | Files and media | Upload previews, CSV import/mapping/validation, media metadata, native audio/video compositions, ICS/vCard export; ZIP/XLSX/PDF generation, file management and lightboxes are separate projects |
-| Planning and graphics | Month and agenda event views, a second time zone in the TimeGrid gutter, chart curves and treemaps (`Klar.TimeGrid`, chart time axes and heat maps exist); Scheduler, Gantt, Sankey, org charts and barcodes are separate projects |
+| Planning and graphics | An agenda event view, a second time zone in the TimeGrid gutter, chart curves and treemaps (`Klar.TimeGrid` with its month view, chart time axes and heat maps exist); Scheduler, Gantt, Sankey, org charts and barcodes are separate projects |
 | Cross-cutting | More locales, right-to-left CSS/keyboard behavior and report printing refinements |
 
 `Klar.DataGrid` (editable cells, range selection, copy and paste, undo, virtual scrolling) is built;
 its design is in [website/GRID.md](website/GRID.md). Formulas and merged cells stay outside
 its scope until a real application needs them. `Klar.TimeGrid` is described in
-[website/TIMEGRID.md](website/TIMEGRID.md).
+[website/TIMEGRID.md](website/TIMEGRID.md). Also built since the first draft of this
+list: `Klar.Menubar`, menu submenus and checkable items, hoverable and Escape-dismissable
+tooltips, `Klar.PinInput`, `Klar.Indicator`, `Klar.ShowMore` and `Klar.PermissionMatrix`.
 
 Rich-text editing, maps, embedded PDF viewers, signature pads and image cropping
 remain outside the library's current scope. Application integrations may supply

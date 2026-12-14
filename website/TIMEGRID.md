@@ -181,7 +181,8 @@ events never jump: a gesture is a proposal the application accepts.
     Density from `Settings`: the slot height is a token (`--klar-timegrid-slot-h`, smaller in
     compact, larger in comfortable). Forced colors: events get a `CanvasText` border, the focused
     event and cell a `Highlight` outline, the now line `Highlight`, the skipped hour `GrayText`
-    hatching, the drop preview a dashed `Highlight` border.
+    hatching, the drop preview a dashed `Highlight` border, the sticky header, corner and hours
+    a `Canvas` background (opaque over what scrolls under them).
 13. **Both locales.** Every built-in text (All day, New event, +n more, Loading events,
     No events in this period, the announcements, "continues", "does not exist", Saving, the
     help line) is `Locale.pick { en, nb }`. Weekday and date texts through `Klar.Format`;
@@ -426,7 +427,10 @@ Built December 2026: `src/Klar/TimeGrid/Wall.elm`, `Layout.elm`, `Span.elm` (not
   pointer; tested in `TimeGridGrabTest`), cut texts "starts 06:30" / "ends 20:00", edge
   marks, the look classes (tone, category 0-7, tentative, cancelled, pending, locked) on
   tokens, `maxHeight` and `reveal`.
-- **Open:** headers in two rows for resources (day once over its resources), horizontal
-  scroll with a sticky gutter past a minimum column width, a browser pass of the "+n" popup
+- **Since done:** headers in two rows for resources (day once over its resources), and
+  horizontal scroll past a minimum column width with sticky hours (`inset-inline-start`, so on
+  the right in a right-to-left page) and a sticky header, `scroll-padding` that keeps a focused
+  slot clear of both; browser-tested with a week of five docks and a day of twelve.
+- **Open:** a browser pass of the "+n" popup
   near the bottom edge and in a scrolled body (the absolute fallback is clipped by the
   body without CSS anchor positioning).

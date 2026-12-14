@@ -594,7 +594,10 @@ stylesheet draws slots 1, 3 and 7 from the accent scale, which is gray when the
 accent has hardly any color (Graphite, Slate): those themes get a calm blue for
 them instead, so that five series are not five grays. Slot 2 is green, which is
 too close to an accent within 40 degrees of it (Teal): those themes get a violet
-for it instead.
+for it instead. Slot 3 is the light accent step (400), which is under 3:1 on the
+white surface for an accent that is bright at that lightness (Ocean, Teal, Sand):
+in a light mode it is darkened in its own hue until it reaches 3:1 (WCAG 1.4.11),
+so it stays the accent and stays lighter than slot 1.
 -}
 chartColors : Spec -> Bool -> List ( String, Color )
 chartColors spec dark =
@@ -631,8 +634,52 @@ chartColors spec dark =
 
             else
                 []
+
+        scaled step =
+            scale spec dark
+                |> List.filter (\( name, _ ) -> name == step)
+                |> List.head
+                |> Maybe.map Tuple.second
+
+        slot3 =
+            case List.filter (\( slot, _ ) -> slot == "chart-3") accentSlots of
+                ( _, c ) :: _ ->
+                    Just c
+
+                [] ->
+                    scaled "blue-400"
+
+        darken surface c =
+            if contrast c surface >= 3.05 || c.l <= 1 then
+                c
+
+            else
+                darken surface { c | l = c.l - 0.5 }
+
+        fittedSlot3 =
+            case ( dark, slot3, scaled "white" ) of
+                ( False, Just c, Just surface ) ->
+                    let
+                        fitted =
+                            darken surface c
+                    in
+                    if fitted == c then
+                        []
+
+                    else
+                        [ ( "chart-3", fitted ) ]
+
+                _ ->
+                    []
+
+        withoutSlot3 =
+            if List.isEmpty fittedSlot3 then
+                accentSlots
+
+            else
+                List.filter (\( slot, _ ) -> slot /= "chart-3") accentSlots
     in
-    accentSlots ++ greenSlot
+    withoutSlot3 ++ greenSlot ++ fittedSlot3
 
 
 {-| One `:root` rule from declarations, or nothing when there are none.
