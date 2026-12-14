@@ -373,6 +373,8 @@ import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Internal.Escape as Escape
 import Klar.Internal.Event as Event
+import Klar.Internal.Keys as Notation
+import Klar.Kbd.Aria as Aria
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Settings as Settings exposing (Settings)
@@ -443,6 +445,7 @@ type alias Config msg =
     , onStrayDrop : Maybe msg
     , shortcuts : Maybe (Html.Attribute msg)
     , locale : Locale
+    , mac : Bool
     , density : Density
     }
 
@@ -501,6 +504,7 @@ defaults =
     , onStrayDrop = Nothing
     , shortcuts = Nothing
     , locale = Locale.default
+    , mac = False
     , density = Normal
     }
 
@@ -809,6 +813,7 @@ settings value =
             { config
                 | density = Settings.density value
                 , locale = Settings.locale value
+                , mac = Settings.platform value == Settings.mac
             }
         )
 
@@ -1712,23 +1717,23 @@ viewBar config strings =
 viewSearch : Config msg -> Texts -> msg -> Html msg
 viewSearch config strings msg =
     Html.button
-        [ Internal.cls [ "klar-app-shell__search" ]
-        , Attr.id (searchId config.id)
-        , Attr.type_ "button"
+        ([ Internal.cls [ "klar-app-shell__search" ]
+         , Attr.id (searchId config.id)
+         , Attr.type_ "button"
 
-        -- The name contains the visible text (WCAG "label in name").
-        , Attr.attribute "aria-label" (Maybe.withDefault strings.searchLabel config.searchPlaceholder)
-        , Attr.title
+         -- The name contains the visible text (WCAG "label in name").
+         , Attr.attribute "aria-label" (Maybe.withDefault strings.searchLabel config.searchPlaceholder)
+         , Attr.title
             (if List.isEmpty config.searchShortcut then
                 strings.searchLabel
 
              else
                 strings.searchLabel ++ " (" ++ String.join "+" config.searchShortcut ++ ")"
             )
-        , Internal.attrIf (not (List.isEmpty config.searchShortcut))
-            (Attr.attribute "aria-keyshortcuts" (String.join "+" (List.map ariaKey config.searchShortcut)))
-        , Events.onClick msg
-        ]
+         , Events.onClick msg
+         ]
+            ++ searchAria config
+        )
         [ Icon.view Icon.search
         , Html.span [ Internal.cls [ "klar-app-shell__search-text" ] ]
             [ Html.text (Maybe.withDefault strings.search config.searchPlaceholder) ]
@@ -1737,13 +1742,18 @@ viewSearch config strings msg =
         ]
 
 
-ariaKey : String -> String
-ariaKey cap =
-    if cap == "Ctrl" then
-        "Control"
+searchAria : Config msg -> List (Html.Attribute msg)
+searchAria config =
+    if List.isEmpty config.searchShortcut then
+        []
 
     else
-        cap
+        case Aria.keyShortcuts { mac = config.mac } (Notation.Keys (String.join "+" config.searchShortcut)) of
+            Just value ->
+                [ Attr.attribute "aria-keyshortcuts" value ]
+
+            Nothing ->
+                []
 
 
 viewUser : Config msg -> Html msg

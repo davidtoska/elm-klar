@@ -123,6 +123,7 @@ import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Keys as Notation
+import Klar.Kbd.Aria as Aria
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut exposing (Shortcut)
@@ -528,6 +529,7 @@ type Attribute msg
 
 type alias Config =
     { locale : Locale
+    , mac : Bool
     , showShortcuts : Bool
     }
 
@@ -535,7 +537,7 @@ type alias Config =
 configure : List (Attribute msg) -> Config
 configure attributes =
     List.foldl (\(Attribute change) config -> change config)
-        { locale = Locale.default, showShortcuts = False }
+        { locale = Locale.default, mac = False, showShortcuts = False }
         attributes
 
 
@@ -546,7 +548,7 @@ English.
 -}
 settings : Settings -> Attribute msg
 settings given =
-    Attribute (\config -> { config | locale = Settings.locale given })
+    Attribute (\config -> { config | locale = Settings.locale given, mac = Settings.platform given == Settings.mac })
 
 
 {-| Shows `Ctrl Z` and `Ctrl Shift Z` in the tooltips and tells assistive
@@ -634,11 +636,16 @@ controls attributes messages ((History state) as history) =
                 name
 
         hintAttributes keys =
-            if config.showShortcuts then
-                [ Button.htmlAttrs [ Attr.attribute "aria-keyshortcuts" (String.join " " (List.map ariaKeys keys)) ] ]
+            case List.filterMap (Aria.keyShortcuts { mac = config.mac }) keys of
+                [] ->
+                    []
 
-            else
-                []
+                spoken ->
+                    if config.showShortcuts then
+                        [ Button.htmlAttrs [ Attr.attribute "aria-keyshortcuts" (String.join " " spoken) ] ]
+
+                    else
+                        []
 
         undoName =
             named (Locale.pick language { nb = "Angre", en = "Undo" }) (undoLabel history)
@@ -697,24 +704,6 @@ keyCaps keys =
     Notation.words keys
         |> List.map (String.join "+")
         |> String.join " "
-
-
-{-| `aria-keyshortcuts` names the keys the way `KeyboardEvent.key` does.
--}
-ariaKeys : Shortcut.Keys -> String
-ariaKeys keys =
-    Notation.words keys
-        |> List.map (\step -> String.join "+" (List.map ariaKey step))
-        |> String.join " "
-
-
-ariaKey : String -> String
-ariaKey cap =
-    if cap == "Ctrl" then
-        "Control"
-
-    else
-        cap
 
 
 announcement : Locale -> Moved key -> String

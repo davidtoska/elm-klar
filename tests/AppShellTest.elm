@@ -204,6 +204,19 @@ suite =
                         |> Query.fromHtml
                         |> Query.find [ Selector.id "ops-content" ]
                         |> Query.has [ Selector.attribute (Attr.attribute "aria-label" "Innhold") ]
+            , test "the search button says its shortcut as aria-keyshortcuts, Meta on a Mac" <|
+                \_ ->
+                    let
+                        searchKeys platform =
+                            shell [ AppShell.onSearch "search", AppShell.settings (Settings.withPlatform platform Settings.default) ]
+                                |> Query.fromHtml
+                                |> Query.find [ Selector.class "klar-app-shell__search" ]
+                    in
+                    Expect.all
+                        [ \_ -> searchKeys Settings.pc |> Query.has [ Selector.attribute (Attr.attribute "aria-keyshortcuts" "Control+K") ]
+                        , \_ -> searchKeys Settings.mac |> Query.has [ Selector.attribute (Attr.attribute "aria-keyshortcuts" "Meta+K") ]
+                        ]
+                        ()
             , test "the title of the page is in a polite live region" <|
                 \_ ->
                     shell [ AppShell.pageTitle "Orders" ]
