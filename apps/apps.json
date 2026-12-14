@@ -99,7 +99,8 @@
         "output": "public/main.js"
       },
       "format": [
-        "src"
+        "src",
+        "tests"
       ],
       "lint": [
         "src"
