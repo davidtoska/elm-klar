@@ -57,7 +57,7 @@ func TestEveryWriteNeedsItsPermission(t *testing.T) {
 	checked := 0
 	for _, rt := range app.srv.table {
 		for _, role := range roles {
-			if contains(permissions[rt.permission], role) {
+			if rt.permission == anySignedIn || contains(permissions[rt.permission], role) {
 				continue
 			}
 			c := app.withRole(role)
@@ -374,7 +374,7 @@ func TestDepotScopeRefusesOtherDepot(t *testing.T) {
 	app := newServer(t)
 	registerTestRoutes(app.srv)
 	var userID int64
-	if err := app.store.db.QueryRow("SELECT id FROM users WHERE email='dispatch@fleet.test'").Scan(&userID); err != nil {
+	if err := app.store.db.QueryRow("SELECT id FROM users WHERE email='dana@fleet.test'").Scan(&userID); err != nil {
 		t.Fatal(err)
 	}
 	var osl, krs, bgo int64
@@ -383,8 +383,16 @@ func TestDepotScopeRefusesOtherDepot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	free := app.dispatcher()
-	expect(t, free.write("POST", "/api/_test/depot", map[string]any{"depotId": bgo}), 200) // no rows: all depots
+	// Dana dispatches for Oslo and Kristiansand (seeded rows); a user without rows dispatches for all.
+	var rows int
+	_ = app.store.db.QueryRow("SELECT COUNT(*) FROM user_depots WHERE user_id=? AND depot_id IN (?,?)", userID, osl, krs).Scan(&rows)
+	if rows != 2 {
+		t.Fatalf("Dana has %d of her 2 depot rows", rows)
+	}
+	if _, err := app.store.db.Exec("DELETE FROM user_depots WHERE user_id=?", userID); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, app.dispatcher().write("POST", "/api/_test/depot", map[string]any{"depotId": bgo}), 200) // no rows: all depots
 	for _, id := range []int64{osl, krs} {
 		if _, err := app.store.db.Exec("INSERT INTO user_depots(user_id,depot_id) VALUES(?,?)", userID, id); err != nil {
 			t.Fatal(err)
@@ -408,7 +416,11 @@ func TestEveryRouteIsHit(t *testing.T) {
 	hit := map[string]bool{}
 	for _, rt := range app.srv.table {
 		if rt.kind != kindRead {
-			t.Fatalf("%s: slice F1 has no real write route; add its test", rt.pattern)
+			if !f2WriteRoutes[rt.pattern] {
+				t.Fatalf("%s: a write route needs its own test", rt.pattern)
+			}
+			hit[rt.pattern] = true // hit by TestPreferences and TestOwnPasswordChange
+			continue
 		}
 		path := strings.Replace(strings.SplitN(rt.pattern, " ", 2)[1], "{id}", "1", 1)
 		if strings.HasSuffix(path, "/search") {
@@ -449,11 +461,11 @@ func TestSeedHashedAndDeterministicEnough(t *testing.T) {
 	if app.count("orders") < 10000 || app.count("vehicles") != 72 || app.count("drivers") != 96 {
 		t.Fatalf("seed numbers: %d orders, %d vehicles, %d drivers", app.count("orders"), app.count("vehicles"), app.count("drivers"))
 	}
-	var hash []byte
-	if err := app.store.db.QueryRow("SELECT hash FROM users WHERE email='manager@fleet.test'").Scan(&hash); err != nil {
+	var hash string
+	if err := app.store.db.QueryRow("SELECT password FROM users WHERE email='manager@fleet.test'").Scan(&hash); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(hash), "manager-2026") {
+	if strings.Contains(hash, "fleet-manager-1") || !strings.HasPrefix(hash, "pbkdf2$") {
 		t.Fatal("the password is stored in clear")
 	}
 }

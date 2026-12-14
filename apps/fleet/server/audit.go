@@ -108,7 +108,7 @@ func (s *Server) auditList(c *Ctx) (any, error) {
 	if raw := v.Get("user"); raw != "" {
 		n, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || n < 1 {
-			return nil, fieldProblem("user", "Must be a user id.")
+			return nil, fieldProblem("user", "Must be a user id.", "Må være en bruker-id.")
 		}
 		l.and("a.user_id=?", n)
 	}

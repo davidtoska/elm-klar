@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -14,45 +16,81 @@ import (
 	"time"
 )
 
+// options are the flags of COMMON 1.2.
+type options struct {
+	host, database, public, clock string
+	port                          int
+	demo, simulate                bool
+	seedSize                      string
+	simulateInterval              time.Duration
+}
+
+// parseOptions reads the command line and checks it. A bad flag is an error with one line
+// that says why; main prints it and exits.
+func parseOptions(args []string, out io.Writer) (options, error) {
+	var o options
+	fs := flag.NewFlagSet("fleet", flag.ContinueOnError)
+	fs.SetOutput(out)
+	fs.StringVar(&o.host, "host", "127.0.0.1", "Loopback address to listen on")
+	fs.IntVar(&o.port, "port", 8803, "TCP port; 0 picks a free port")
+	fs.StringVar(&o.database, "db", "data/fleet.sqlite", "SQLite file (never reset by startup)")
+	fs.StringVar(&o.public, "public", "public", "Directory of the compiled client")
+	fs.BoolVar(&o.demo, "demo", false, "Seed an empty database with synthetic data and list demo users")
+	fs.StringVar(&o.seedSize, "seed-size", "full", "Size of the demo seed: small or full")
+	fs.BoolVar(&o.simulate, "simulate", false, "Simulate activity (the ticker arrives in a later slice)")
+	fs.DurationVar(&o.simulateInterval, "simulate-interval", 8*time.Second, "Time between simulated events")
+	fs.StringVar(&o.clock, "clock", "", "Start the server clock at this RFC 3339 time (needs --demo)")
+	if err := fs.Parse(args); err != nil {
+		return o, err
+	}
+	if o.seedSize != "small" && o.seedSize != "full" {
+		return o, errors.New("--seed-size must be small or full")
+	}
+	if o.simulateInterval <= 0 {
+		return o, errors.New("--simulate-interval must be positive")
+	}
+	if ip := net.ParseIP(o.host); ip == nil || !ip.IsLoopback() {
+		return o, errors.New("Fleet serves synthetic data and must bind to a loopback address (--host 127.0.0.1)")
+	}
+	if _, err := startClock(o.demo, o.clock, time.Now); err != nil {
+		return o, err
+	}
+	return o, nil
+}
+
 func main() {
-	port := flag.Int("port", 8803, "TCP port on the loopback address; 0 picks a free port")
-	addr := flag.String("addr", "", "Full listen address (overrides --port), for example 127.0.0.1:0")
-	database := flag.String("db", "data/fleet.sqlite", "SQLite file (never reset by startup)")
-	public := flag.String("public", "public", "Compiled Elm assets")
-	demo := flag.Bool("demo", false, "Seed an empty database with synthetic data and list demo users")
-	flag.Parse()
-	listen := *addr
-	if listen == "" {
-		listen = fmt.Sprintf("127.0.0.1:%d", *port)
-	}
-	host, _, err := net.SplitHostPort(listen)
+	o, err := parseOptions(os.Args[1:], os.Stderr)
 	if err != nil {
-		log.Fatal(err)
+		if !errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintln(os.Stderr, "fleet:", err)
+		}
+		os.Exit(2)
 	}
-	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
-		log.Fatal("Fleet serves synthetic data and must bind to a loopback address.")
-	}
-	if dir := filepath.Dir(*database); dir != "." {
+	now, _ := startClock(o.demo, o.clock, time.Now)
+	if dir := filepath.Dir(o.database); dir != "." {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			log.Fatal(err)
 		}
 	}
-	store, err := openStore(*database)
+	store, err := openStore(o.database)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer store.db.Close()
-	store.expireIdempotency(time.Now())
-	if *demo {
-		if err := store.seed(time.Now()); err != nil {
+	store.expireIdempotency(now())
+	if o.demo {
+		// The seed is built around the local date of the server clock (Europe/Oslo).
+		if err := store.seed(now().In(osloZone())); err != nil {
 			log.Fatal(err)
 		}
 	}
-	listener, err := net.Listen("tcp", listen)
+	listener, err := net.Listen("tcp", net.JoinHostPort(o.host, fmt.Sprint(o.port)))
 	if err != nil {
 		log.Fatal(err)
 	}
-	server := &http.Server{Handler: buildServer(store, *public, filepath.Dir(*database), *demo), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+	srv := buildServer(store, o.public, filepath.Dir(o.database), o.demo)
+	srv.now = now
+	server := &http.Server{Handler: srv, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	fmt.Printf("Fleet ready at http://%s\n", listener.Addr())
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

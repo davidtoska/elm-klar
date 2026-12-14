@@ -50,7 +50,7 @@ func (u *user) can(permission string) bool {
 // require is the check a handler makes for a permission that is not the route's own.
 func (c *Ctx) require(permission string) error {
 	if !c.u.can(permission) {
-		return apiError(403, "forbidden", "You need the permission "+permission+" to do this.")
+		return apiError(403, "forbidden", "You need the permission "+permission+" to do this.", "Du trenger tillatelsen "+permission+" for å gjøre dette.")
 	}
 	return nil
 }
@@ -86,5 +86,6 @@ func (c *Ctx) requireDepot(depotID int64) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	return apiError(403, "forbidden", fmt.Sprintf("This record belongs to depot %s. You dispatch for %s.", record, strings.Join(own, ", ")))
+	return apiError(403, "forbidden", fmt.Sprintf("This record belongs to depot %s. You dispatch for %s.", record, strings.Join(own, ", ")),
+		fmt.Sprintf("Denne oppføringen tilhører depot %s. Du planlegger for %s.", record, strings.Join(own, ", ")))
 }

@@ -41,7 +41,7 @@ func (s *Server) dashboard(q *Ctx) (any, error) {
 	if raw := q.r.URL.Query().Get("days"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 || n > 90 {
-			return nil, fieldProblem("days", "Days must be between 1 and 90.")
+			return nil, fieldProblem("days", "Days must be between 1 and 90.", "Dager må være mellom 1 og 90.")
 		}
 		days = n
 	}
@@ -122,7 +122,7 @@ func (s *Server) search(q *Ctx) (any, error) {
 		return map[string]any{"items": []hit{}}, nil
 	}
 	if len(text) > 60 {
-		return nil, fieldProblem("q", "Use at most 60 characters.")
+		return nil, fieldProblem("q", "Use at most 60 characters.", "Bruk høyst 60 tegn.")
 	}
 	l := likePattern(text)
 	out := []hit{}
