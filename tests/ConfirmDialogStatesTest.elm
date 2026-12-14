@@ -54,6 +54,18 @@ draw locale state =
         |> Query.fromHtml
 
 
+{-| The dialog without `onCancel`: it closes itself, through its own messages.
+-}
+drawSelfClosing : ConfirmDialog.State -> Query.Single Msg
+drawSelfClosing state =
+    Overlay.host
+        { attributes = []
+        , page = []
+        , overlays = [ ConfirmDialog.view DialogMsg [ ConfirmDialog.onConfirm Confirmed ] state "Delete order?" ]
+        }
+        |> Query.fromHtml
+
+
 attr : String -> String -> Selector.Selector
 attr name value =
     Selector.attribute (Html.Attributes.attribute name value)
@@ -102,6 +114,83 @@ suite =
                             , Query.find [ Selector.id "delete-cancel" ] >> Event.simulate Event.click >> Event.toResult >> Expect.err
                             ]
             ]
+        , describe "the request ends in exactly two ways"
+            [ test "done: close ends busy and closes the dialog" <|
+                \_ ->
+                    ConfirmDialog.setBusy opened
+                        |> ConfirmDialog.close
+                        |> Tuple.first
+                        |> Expect.all
+                            [ ConfirmDialog.isBusy >> Expect.equal False
+                            , ConfirmDialog.isOpen >> Expect.equal False
+                            , ConfirmDialog.problem >> Expect.equal Nothing
+                            ]
+            , test "the next opening after a done request starts idle" <|
+                \_ ->
+                    ConfirmDialog.setBusy opened
+                        |> ConfirmDialog.close
+                        |> Tuple.first
+                        |> ConfirmDialog.open ""
+                        |> Tuple.first
+                        |> Expect.all
+                            [ ConfirmDialog.isBusy >> Expect.equal False
+                            , ConfirmDialog.isOpen >> Expect.equal True
+                            ]
+            , test "failed: setFailed ends busy and keeps the dialog open with the problem" <|
+                \_ ->
+                    ConfirmDialog.setBusy opened
+                        |> ConfirmDialog.setFailed failure
+                        |> Expect.all
+                            [ ConfirmDialog.isBusy >> Expect.equal False
+                            , ConfirmDialog.isOpen >> Expect.equal True
+                            , ConfirmDialog.problem >> Expect.equal (Just failure)
+                            ]
+            , test "a built-in cancel sent before the dialog was drawn busy is ignored" <|
+                \_ ->
+                    case drawSelfClosing opened |> Query.find [ Selector.id "delete-cancel" ] |> Event.simulate Event.click |> Event.toResult of
+                        Ok (DialogMsg inner) ->
+                            ConfirmDialog.setBusy opened
+                                |> ConfirmDialog.update inner
+                                |> Tuple.first
+                                |> Expect.all
+                                    [ ConfirmDialog.isOpen >> Expect.equal True
+                                    , ConfirmDialog.isBusy >> Expect.equal True
+                                    ]
+
+                        other ->
+                            Expect.fail ("expected a dialog message, got " ++ Debug.toString other)
+            , test "an Escape sent before the dialog was drawn busy is ignored" <|
+                \_ ->
+                    case drawSelfClosing opened |> escapeOn of
+                        Ok (DialogMsg inner) ->
+                            ConfirmDialog.setBusy opened
+                                |> ConfirmDialog.update inner
+                                |> Tuple.first
+                                |> Expect.all
+                                    [ ConfirmDialog.isOpen >> Expect.equal True
+                                    , ConfirmDialog.isBusy >> Expect.equal True
+                                    ]
+
+                        other ->
+                            Expect.fail ("expected a dialog message, got " ++ Debug.toString other)
+            , test "the same built-in cancel closes an idle dialog" <|
+                \_ ->
+                    case drawSelfClosing opened |> Query.find [ Selector.id "delete-cancel" ] |> Event.simulate Event.click |> Event.toResult of
+                        Ok (DialogMsg inner) ->
+                            ConfirmDialog.update inner opened
+                                |> Tuple.first
+                                |> ConfirmDialog.isOpen
+                                |> Expect.equal False
+
+                        other ->
+                            Expect.fail ("expected a dialog message, got " ++ Debug.toString other)
+            , test "clearFailure does not end a running request" <|
+                \_ ->
+                    ConfirmDialog.setBusy opened
+                        |> ConfirmDialog.clearFailure
+                        |> ConfirmDialog.isBusy
+                        |> Expect.equal True
+            ]
         , describe "after a failure"
             [ test "Escape cancels again" <|
                 \_ ->
@@ -130,6 +219,14 @@ suite =
                         |> Event.simulate Event.click
                         |> Event.toResult
                         |> Expect.equal (Ok Confirmed)
+            , test "setBusy again ends the failure" <|
+                \_ ->
+                    ConfirmDialog.setFailed failure opened
+                        |> ConfirmDialog.setBusy
+                        |> Expect.all
+                            [ ConfirmDialog.isBusy >> Expect.equal True
+                            , ConfirmDialog.problem >> Expect.equal Nothing
+                            ]
             , test "the alert region is drawn before any failure, so the failure is announced" <|
                 \_ ->
                     draw Locale.en opened

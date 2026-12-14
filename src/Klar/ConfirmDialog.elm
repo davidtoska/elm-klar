@@ -15,10 +15,20 @@ Use when: the user must confirm an action that is hard to undo or that affects o
 Do not use when: the dialog is a form with several fields to fill in (use `Klar.Modal`); one or two controls in `body`, such as a reason or a target to choose, are fine.
 Quick path: `init`, `open`, `update`, `view`, `setBusy`, `close`
 
-The life of a request:
+The life of a request, and the call that makes each step:
 
-    idle  -->  busy  -->  closed          (success)
-                 \--->  failed  -->  busy ...   (retry)
+    idle  --setBusy-->  busy  --close----->  closed     (done: it succeeded)
+                          \---setFailed-->  failed  --setBusy-->  busy ...   (Try again)
+
+A request leaves `busy` in exactly two ways: `close` when it is done, and
+`setFailed` when it failed. There is no third one: the person cannot cancel a
+request that runs (the cancel button is disabled, `Escape`, the backdrop and the
+close button do nothing, and the dialog ignores a cancel or close that was on its
+way), because the dialog cannot take back what the server may already have done.
+If the application gives up on the request itself (it timed out, the person
+navigated away), it says so with `setFailed` and a `Problem`, or closes the
+dialog with `close`. `open` starts a new question, idle, so do not call it while a
+request runs.
 
 The dialog is a small [Klar.Modal](Klar-Modal), so focus, `Escape`, the
 backdrop, scroll locking and the page behind it behave as described there. The
@@ -49,7 +59,11 @@ decides when to close:
         ( { model | dialog = ConfirmDialog.setFailed problem model.dialog }, Cmd.none )
 
     CancelDelete ->                                   -- onCancel
-        closeDialog model
+        if ConfirmDialog.isBusy model.dialog then
+            ( model, Cmd.none )
+
+        else
+            closeDialog model
 
     DialogMsg m ->
         let
@@ -94,9 +108,17 @@ backdrop. Give it whenever your model holds what is being confirmed (the
 `pending` order above), so that a cancel clears it. Without it the dialog closes
 itself and your model never hears of it. Either way the dialog forgets the typed
 text and the failure when it closes. While the request runs none of them sends
-it. (An event from the frame before the dialog re-rendered as busy can still
-slip through; if your `onCancel` handler closes the dialog, check
-`ConfirmDialog.isBusy` first.)
+it, and the dialog ignores its own cancel and close. Only your `onCancel` from a
+click in the frame before the dialog was drawn busy can still arrive: since
+`close` ends a busy dialog (it is how a request is done), have your `onCancel`
+handler do nothing while `ConfirmDialog.isBusy`, as in
+
+    CancelDelete ->
+        if ConfirmDialog.isBusy model.dialog then
+            ( model, Cmd.none )
+
+        else
+            closeDialog model
 
 Focus starts on the typed-confirmation field if there is one, otherwise on
 "Cancel", so that a stray `Enter` never confirms a destructive action. Screen
@@ -257,21 +279,31 @@ update msg ((State state) as current) =
                 closed =
                     Modal.isOpen state.modal && not (Modal.isOpen modal)
             in
-            ( State
-                (if closed then
-                    { state | modal = modal, phase = Idle, typed = "" }
+            if closed && state.phase == Busy then
+                -- A close from the frame before the dialog was drawn busy: a
+                -- running request is ended only by `close` or `setFailed`.
+                ( current, Cmd.none )
 
-                 else
-                    { state | modal = modal }
+            else
+                ( State
+                    (if closed then
+                        { state | modal = modal, phase = Idle, typed = "" }
+
+                     else
+                        { state | modal = modal }
+                    )
+                , Cmd.map ModalMsg cmd
                 )
-            , Cmd.map ModalMsg cmd
-            )
 
         Typed text ->
             ( State { state | typed = text }, Cmd.none )
 
         Cancel ->
-            close current
+            if state.phase == Busy then
+                ( current, Cmd.none )
+
+            else
+                close current
 
         FocusConfirm ->
             ( current, Internal.focus (confirmId state.id) Noop )
@@ -297,7 +329,9 @@ open opener (State state) =
 
 {-| Call this when the user confirmed and the request starts. The confirm button
 shows a spinner, the typed-confirmation field becomes read-only, and nothing can
-close the dialog until you call `close` or `setFailed`.
+close the dialog until you call `close` (the request succeeded) or `setFailed`
+(it failed). Nothing ends it from the dialog: the person cannot cancel a running
+request.
 -}
 setBusy : State -> State
 setBusy (State state) =
@@ -336,8 +370,9 @@ clearFailure (State state) =
 
 
 {-| Closes the dialog, forgets any typed text and failure, and gives focus back
-to its opener. Call it when the request succeeded, and from your `onCancel`
-handler.
+to its opener. Call it when the request succeeded (this is how a busy dialog is
+done: it ends `busy` too), and from your `onCancel` handler. It closes the dialog
+in every phase.
 -}
 close : State -> ( State, Cmd Msg )
 close (State state) =

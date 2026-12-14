@@ -37,6 +37,7 @@ type alias Model =
     , categories : Tree.State String
     , permissions : Tree.State String
     , orders : Tree.State String
+    , locations : Tree.State String
     , windowed : Tree.State String
     , failedTree : Tree.State String
     , retrying : Bool
@@ -48,6 +49,7 @@ type Msg
     | CategoriesMsg Tree.Msg
     | PermissionsMsg Tree.Msg
     | OrdersMsg Tree.Msg
+    | LocationsMsg Tree.Msg
     | WindowedMsg Tree.Msg
     | StateMsg Tree.Msg
     | FailedTreeMsg Tree.Msg
@@ -74,6 +76,7 @@ init =
             |> Tree.setExpandedIds Ids.string [ "orders", "admin" ]
             |> Tree.setCheckedIds Ids.string [ "orders-read", "orders-create", "products-read" ]
     , orders = Tree.init "order-tree"
+    , locations = Tree.init "location-tree" |> Tree.expandAll locationNodes
     , windowed = Tree.init "window-tree" |> Tree.expandAll windowedNodes
     , failedTree = Tree.init "tree-failed"
     , retrying = False
@@ -118,6 +121,13 @@ update failing msg model =
                     Tree.update inner model.orders
             in
             ( { model | orders = tree }, Cmd.map OrdersMsg cmd )
+
+        LocationsMsg inner ->
+            let
+                ( tree, cmd ) =
+                    Tree.update inner model.locations
+            in
+            ( { model | locations = tree }, Cmd.map LocationsMsg cmd )
 
         WindowedMsg inner ->
             let
@@ -189,6 +199,7 @@ view playground locale model =
         , categoriesExample playground locale model
         , permissionsExample playground locale model
         , ordersExample playground locale model
+        , locationsExample playground locale model
         , windowedExample playground locale model
         , statesExample playground locale model
         , oldTreesExample playground locale model
@@ -345,6 +356,54 @@ ordersExample playground locale model =
 (Tree.leaf Ids.string) ("all/" ++ order.id) order.customer |> Tree.withDescription order.id"""
         }
         (Html.Lazy.lazy2 (orderTree playground) locale model.orders)
+
+
+locationsExample : Config.Config -> Locale -> Model -> Html Msg
+locationsExample playground locale model =
+    Doc.configuredExample playground
+        [ "Tree", "Ids" ]
+        { title = "Built from a flat list of parent ids"
+        , description = Just "Storage locations as a database table sends them: one row each, with the id of its parent. Tree.fromFlat (the same function as Picking.fromFlat) builds the tree in the order of the rows. Bin C-07 names a parent that is not in the list, so it is shown at the top instead of being lost."
+        , code = Just """-- rows : List Location, each { id = "a1", parent = Just "zone-a", name = "Aisle 1", bins = 90 }
+Tree.fromFlat Ids.string
+    { id = .id
+    , parent = .parent
+    , label = .name
+    , decorate = \\row node -> Tree.withCount row.bins node
+    }
+    rows"""
+        }
+        (Tree.view LocationsMsg
+            (Options.klarTree playground
+                (List.concat
+                    [ Config.keep playground "Tree" "ariaLabel" (Tree.ariaLabel "Storage locations")
+                    , Config.keep playground "Tree" "settings" (Tree.settings (Settings.withLocale locale Settings.default))
+                    ]
+                )
+            )
+            model.locations
+            locationNodes
+        )
+
+
+{-| Storage locations as rows with a parent id, in the order a server sends them.
+-}
+locationNodes : List (Tree.Node String)
+locationNodes =
+    Tree.fromFlat Ids.string
+        { id = .id
+        , parent = .parent
+        , label = .name
+        , decorate = \row node -> Tree.withCount row.bins node
+        }
+        [ { id = "oslo", parent = Nothing, name = "Oslo warehouse", bins = 320 }
+        , { id = "zone-a", parent = Just "oslo", name = "Zone A", bins = 180 }
+        , { id = "a1", parent = Just "zone-a", name = "Aisle 1", bins = 90 }
+        , { id = "zone-b", parent = Just "oslo", name = "Zone B", bins = 140 }
+        , { id = "a2", parent = Just "zone-a", name = "Aisle 2", bins = 90 }
+        , { id = "bergen", parent = Nothing, name = "Bergen warehouse", bins = 75 }
+        , { id = "c07", parent = Just "zone-c", name = "Bin C-07", bins = 1 }
+        ]
 
 
 {-| The big tree on its own, so that it can be left alone while something else

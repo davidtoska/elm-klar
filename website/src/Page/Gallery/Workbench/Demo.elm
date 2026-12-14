@@ -63,6 +63,9 @@ type alias Notice =
 type alias Model =
     { queue : WorkQueue.State
     , cases : List Case
+
+    -- how many cases the queue has "fetched" so far: it pages through them with Load more
+    , loaded : Int
     , selectedCards : List CaseId
     , audit : List (AuditLog.Entry Int)
     , notices : List Notice
@@ -81,6 +84,7 @@ type alias Model =
 
 type Msg
     = QueueMsg WorkQueue.Msg
+    | LoadMoreCases
     | ConflictMsg Conflict.Msg
     | SelectCards (List CaseId)
     | OpenCase CaseId
@@ -117,6 +121,7 @@ init =
             , { id = CaseId 1043, number = "ORD-1043", customer = "Fjord Supply", amount = "8 200 NOK", reason = "Discount exceeds the account's agreed threshold." }
             , { id = CaseId 1044, number = "ORD-1044", customer = "Harbour Workshop", amount = "36 900 NOK", reason = "New customer requesting payment by invoice." }
             ]
+      , loaded = 2
       , selectedCards = []
       , audit = [ AuditLog.entry { id = 0, actor = "System", action = "Review desk opened", at = Time.millisToPosix 1792886400000 } |> AuditLog.withDetail "Three orders need a human decision. Open an order, then approve or reject it to see the history and notifications update." ]
       , notices = [ { id = 0, title = "Review required", body = "Three orders are waiting for your decision.", at = Time.millisToPosix 1792886400000, unread = True } ]
@@ -144,6 +149,9 @@ update msg model =
                     WorkQueue.update inner model.queue
             in
             ( { model | queue = queue }, Cmd.map QueueMsg cmd )
+
+        LoadMoreCases ->
+            ( { model | loaded = model.loaded + 2 }, Cmd.none )
 
         ConflictMsg inner ->
             let
@@ -179,6 +187,14 @@ update msg model =
                     in
                     ( { model
                         | cases = List.filter (\one -> one.id /= id) model.cases
+
+                        -- a decided case leaves the fetched page; the next one is not fetched by it
+                        , loaded =
+                            if List.any (\one -> one.id == id) (List.take model.loaded model.cases) then
+                                max 0 (model.loaded - 1)
+
+                            else
+                                model.loaded
                         , selectedCards = List.filter ((/=) id) model.selectedCards
                         , queue = WorkQueue.setSelected caseIds Nothing model.queue
                         , audit = event :: model.audit
@@ -331,8 +347,8 @@ view playground locale model =
             )
         , panel "Work queue"
             (WorkQueue.view QueueMsg
-                (Options.klarWorkQueue playground (List.concat [ Config.keep playground "WorkQueue" "searchable" WorkQueue.searchable, Config.keep playground "WorkQueue" "settings" (WorkQueue.settings (Settings.withLocale locale model.settings)), Config.keep playground "WorkQueue" "onRetry" (WorkQueue.onRetry (Retry "review-queue")) ]))
-                { label = "Orders awaiting review", items = remote model model.cases, ids = caseIds, id = .id, title = .number, summary = .customer, detail = detail }
+                (Options.klarWorkQueue playground (List.concat [ Config.keep playground "WorkQueue" "searchable" WorkQueue.searchable, Config.keep playground "WorkQueue" "settings" (WorkQueue.settings (Settings.withLocale locale model.settings)), Config.keep playground "WorkQueue" "onRetry" (WorkQueue.onRetry (Retry "review-queue")), Config.keep playground "WorkQueue" "onLoadMore" (WorkQueue.onLoadMore LoadMoreCases), Config.keep playground "WorkQueue" "totalCount" (WorkQueue.totalCount (List.length model.cases)) ]))
+                { label = "Orders awaiting review", items = remote model (List.take model.loaded model.cases), ids = caseIds, id = .id, title = .number, summary = .customer, detail = detail }
                 model.queue
             )
         , panel "The same records as cards"

@@ -35,6 +35,7 @@ type Msg
     | AssignShifted String
     | Moved String
     | Closed String
+    | LoadMore
 
 
 queueOf : List Order -> List (Queue.Attribute Order String Msg) -> Queue.State -> Html Msg
@@ -312,7 +313,89 @@ suite =
                         |> Query.find [ S.class "klar-work-queue__help" ]
                         |> Query.has [ S.containing [ S.text "Tab for detaljer" ], S.containing [ S.text "Assign to me" ] ]
             ]
+        , describe "paging"
+            [ test "without a total the status counts the loaded records" <|
+                \_ ->
+                    queue [ Queue.onLoadMore LoadMore ] selectedFirst
+                        |> status
+                        |> Query.has [ S.text "2 of 2 loaded" ]
+            , test "with a total the status adds it" <|
+                \_ ->
+                    queue [ Queue.onLoadMore LoadMore, Queue.totalCount 1340 ] selectedFirst
+                        |> status
+                        |> Query.has [ S.text "2 of 2 loaded · 1,340 in queue" ]
+            , test "and in Norwegian, with the Norwegian number format" <|
+                \_ ->
+                    queue [ Queue.totalCount 1340, Queue.settings (Settings.withLocale Locale.nb Settings.default) ] selectedFirst
+                        |> status
+                        |> Query.has [ S.text "2 av 2 innlastet · 1\u{00A0}340 i køen" ]
+            , test "Load more sends its message while records are missing" <|
+                \_ ->
+                    queue [ Queue.onLoadMore LoadMore, Queue.totalCount 40 ] selectedFirst
+                        |> Query.fromHtml
+                        |> Query.find [ S.tag "button", S.containing [ S.text "Load more" ] ]
+                        |> Event.simulate Event.click
+                        |> Event.toResult
+                        |> Expect.equal (Ok LoadMore)
+            , test "once the total is loaded the button stays, unavailable, so focus on it survives" <|
+                \_ ->
+                    queue [ Queue.onLoadMore LoadMore, Queue.totalCount 2 ] selectedFirst
+                        |> Query.fromHtml
+                        |> Query.find [ S.class "klar-workbench__more" ]
+                        |> Query.find [ S.tag "button" ]
+                        |> Expect.all
+                            [ Query.has [ S.text "All loaded", aria "aria-disabled" "true" ]
+                            , Query.hasNot [ S.attribute (Html.Attributes.disabled True) ]
+                            , Event.simulate Event.click >> Event.toResult >> Expect.err
+                            ]
+            , test "the button is the same element before and after the last page" <|
+                \_ ->
+                    Expect.all
+                        (List.map
+                            (\count _ ->
+                                queue [ Queue.onLoadMore LoadMore, Queue.totalCount count ] selectedFirst
+                                    |> Query.fromHtml
+                                    |> Query.findAll [ S.class "klar-workbench__more", S.containing [ S.tag "button" ] ]
+                                    |> Query.count (Expect.equal 1)
+                            )
+                            [ 40, 2 ]
+                        )
+                        ()
+            , test "All loaded in Norwegian" <|
+                \_ ->
+                    queue [ Queue.onLoadMore LoadMore, Queue.totalCount 2, Queue.settings (Settings.withLocale Locale.nb Settings.default) ] selectedFirst
+                        |> Query.fromHtml
+                        |> Query.find [ S.class "klar-workbench__more" ]
+                        |> Query.has [ S.text "Alt er lastet inn" ]
+            , test "a total below the loaded count is ignored" <|
+                \_ ->
+                    queue [ Queue.onLoadMore LoadMore, Queue.totalCount 1 ] selectedFirst
+                        |> Expect.all
+                            [ status >> Query.hasNot [ S.containing [ S.text "in queue" ] ]
+                            , Query.fromHtml >> Query.has [ S.containing [ S.text "Load more" ] ]
+                            ]
+            , test "an empty queue with a zero total offers no Load more" <|
+                \_ ->
+                    queueOf [] [ Queue.onLoadMore LoadMore, Queue.totalCount 0 ] (Queue.init "q")
+                        |> Query.fromHtml
+                        |> Query.hasNot [ S.containing [ S.text "Load more" ] ]
+            , test "an empty queue with records on the server offers Load more" <|
+                \_ ->
+                    queueOf [] [ Queue.onLoadMore LoadMore, Queue.totalCount 5 ] (Queue.init "q")
+                        |> Query.fromHtml
+                        |> Query.has [ S.containing [ S.text "Load more" ] ]
+            ]
         ]
+
+
+{-| The visible status above the list.
+-}
+status : Html Msg -> Query.Single Msg
+status html =
+    html
+        |> Query.fromHtml
+        |> Query.find [ S.class "klar-workbench__bar" ]
+        |> Query.find [ aria "role" "status" ]
 
 
 {-| The search message, taken from the search field as a person would type.

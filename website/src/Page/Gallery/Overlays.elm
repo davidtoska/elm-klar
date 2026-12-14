@@ -1253,7 +1253,7 @@ confirmSection playground model =
         , Doc.configuredExample playground
             [ "Checkbox", "Card", "Badge" ]
             { title = "Life of a request"
-            , description = Just "Confirm the deletion: the button shows a spinner and the dialog cannot be closed while the “server” works for a second and a half. On failure the dialog stays open with the problem and “Try again”. Turn off “Simulate a failure” to let it through; a notification with Undo follows."
+            , description = Just "Confirm the deletion: the button shows a spinner and the dialog cannot be closed (nor the request cancelled) while the “server” works for a second and a half. The request ends in one of two ways: ConfirmDialog.close when it is done, ConfirmDialog.setFailed when it failed; then the dialog stays open with the problem and “Try again”. Turn off “Simulate a failure” to let it through; a notification with Undo follows."
             , code = Just confirmLifecycleCode
             }
             (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
