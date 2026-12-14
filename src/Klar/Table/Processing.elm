@@ -9,7 +9,7 @@ import Klar.Internal.Window as Window
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Table.Blocks as Blocks exposing (Blocks)
-import Klar.Table.ColumnLogic exposing (findColumn, isSortable, sortKeyOf, sortLevel)
+import Klar.Table.ColumnLogic exposing (findColumn, hasFooter, isSortable, sortKeyOf, sortLevel)
 import Klar.Table.Columns exposing (status)
 import Klar.Table.Filter exposing (filterTest, searchTest, searchText, searchWords)
 import Klar.Table.Index as Index exposing (Index)
@@ -238,7 +238,7 @@ processClient config model allColumns visible source =
         Just col ->
             let
                 grouped =
-                    groupedPage config model col (groupTextsFor config.locale allColumns col.id source) (sourceArray source) matches
+                    groupedPage config model col (config.groupSubtotals && List.any hasFooter visible) (groupTextsFor config.locale allColumns col.id source) (sourceArray source) matches
             in
             { plain
                 | pageRows = grouped.pageRows
@@ -276,9 +276,13 @@ column's texts (`kept`, `Klar.Table.Rows.groupTextsFor`) no text is formatted: t
 pass reads the number of each row's text. The rest is worked out on each view. Order of the groups: the order the
 user's sort gives when the primary sort is on the group column (the rows are
 sorted by it, so the first row of each group comes in that order, in either
-direction), otherwise by the group key ascending, compared as the table's text
-sort does. The rows of a group keep the order of the user's sort. A collapsed group
-keeps its group row only.
+direction), otherwise by the rank `groupOrder` gives the first row of each group
+(lower first, ties by key), otherwise by the group key ascending, compared as the
+table's text sort does. The rows of a group keep the order of the user's sort. A
+collapsed group keeps its group row only. With `subtotals` an open group ends with
+a `SubtotalRow`, which is a visual row like a group row: it is not counted as a data
+row, and it stays on the page of the group's last data row (a page starts at its
+first data row or that row's group row, never at a subtotal row).
 
 Paging counts data rows of open groups (`pagedTotal`), as people read a page:
 a page holds `pageSize` data rows and the group rows among them. A page starts
@@ -295,11 +299,12 @@ groupedPage :
     Config row msg
     -> Model
     -> ColumnConfig row msg
+    -> Bool
     -> Maybe GroupTexts
     -> Array row
     -> Index.Matches
     -> { pageRows : List row, first : Int, rowCount : Int, page : Int, pageCount : Int, offset : Int, pagedTotal : Int, dataBefore : Int -> Int, keyPosition : Int -> Int, matchingRows : () -> List row, visualOffset : Int, pageStartOf : Int -> Int, allRows : Int, visual : Array VisualRow, groupRows : String -> List row, openRows : () -> List ( Int, row ), groupRowAbove : Int -> Maybe Int }
-groupedPage config model col kept array matches =
+groupedPage config model col subtotals kept array matches =
     let
         loc =
             config.locale
@@ -335,15 +340,36 @@ groupedPage config model col kept array matches =
         sortedOnGroup =
             (List.head model.sort |> Maybe.map Tuple.first) == Just col.id
 
+        -- the rank `groupOrder` gives a group: that of its first row
+        rankOf key =
+            case config.groupOrder of
+                Just rank ->
+                    membersOf key
+                        |> List.head
+                        |> Maybe.andThen (\position -> Array.get position array)
+                        |> Maybe.map rank
+                        |> Maybe.withDefault 0
+
+                Nothing ->
+                    0
+
         keys =
             if sortedOnGroup then
                 List.reverse firstSeen
 
             else
                 List.reverse firstSeen
-                    |> List.map (\key -> ( Sorting.textKey loc key, key ))
-                    |> List.sortWith (\( a, _ ) ( b, _ ) -> Sorting.compareKeys False a b)
-                    |> List.map Tuple.second
+                    |> List.map (\key -> { rank = rankOf key, text = Sorting.textKey loc key, key = key })
+                    |> List.sortWith
+                        (\a b ->
+                            case compare a.rank b.rank of
+                                EQ ->
+                                    Sorting.compareKeys False a.text b.text
+
+                                other ->
+                                    other
+                        )
+                    |> List.map .key
 
         membersOf key =
             Dict.get key byKey |> Maybe.withDefault [] |> List.reverse
@@ -372,10 +398,22 @@ groupedPage config model col kept array matches =
                         { rows = header :: acc.rows, places = acc.place :: acc.places, place = acc.place + size }
 
                     else
-                        { rows = List.foldl (\position rows -> DataRow position :: rows) (header :: acc.rows) members
-                        , places = List.foldl (\i places -> (acc.place + i) :: places) (acc.place :: acc.places) (List.range 0 (size - 1))
-                        , place = acc.place + size
-                        }
+                        let
+                            withRows =
+                                { rows = List.foldl (\position rows -> DataRow position :: rows) (header :: acc.rows) members
+                                , places = List.foldl (\i places -> (acc.place + i) :: places) (acc.place :: acc.places) (List.range 0 (size - 1))
+                                , place = acc.place + size
+                                }
+                        in
+                        if subtotals then
+                            -- the subtotal row has the place of the group's last row
+                            { withRows
+                                | rows = SubtotalRow { key = key, title = key, count = size } :: withRows.rows
+                                , places = (acc.place + size - 1) :: withRows.places
+                            }
+
+                        else
+                            withRows
                 )
                 { rows = [], places = [], place = 0 }
                 keys
@@ -403,7 +441,8 @@ groupedPage config model col kept array matches =
                             , dataPositions = acc.index :: acc.dataPositions
                             }
 
-                        GroupRow _ ->
+                        _ ->
+                            -- a group row or a subtotal row: not a data row
                             { acc | index = acc.index + 1, beforeList = acc.here :: acc.beforeList }
                 )
                 { index = 0, here = 0, beforeList = [ 0 ], dataPositions = [] }
@@ -433,7 +472,7 @@ groupedPage config model col kept array matches =
                 Just (DataRow _) ->
                     headerBefore (index - 1)
 
-                Nothing ->
+                _ ->
                     Nothing
 
         -- Where page n (0-based) starts among the visual rows: at its first data row,
@@ -505,7 +544,7 @@ groupedPage config model col kept array matches =
                 DataRow position ->
                     Array.get position array
 
-                GroupRow _ ->
+                _ ->
                     Nothing
     in
     { pageRows = visual |> Array.toList |> List.filterMap rowAtVisual
@@ -549,7 +588,7 @@ groupedPage config model col kept array matches =
                                 Array.get position array
                                     |> Maybe.map (Tuple.pair (Array.get index keyPositions |> Maybe.withDefault index))
 
-                            GroupRow _ ->
+                            _ ->
                                 Nothing
                     )
     , groupRowAbove = \index -> groupRowBefore everything (index - 1)
@@ -571,6 +610,10 @@ groupRowBefore everything position =
 
             Just (DataRow _) ->
                 groupRowBefore everything (position - 1)
+
+            Just (SubtotalRow _) ->
+                -- the end of the group before
+                Nothing
 
             Nothing ->
                 Nothing

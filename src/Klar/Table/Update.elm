@@ -72,6 +72,9 @@ step msg model =
         NoOp ->
             ( model, Cmd.none )
 
+        SortsPruned sortable inner ->
+            step inner { model | sort = List.filter (\( colId, _ ) -> List.member colId sortable) model.sort }
+
         SortClicked colId multi ->
             ( { model | sort = nextSort multi colId model.sort, page = 1, activeRow = 0, scroll = 0, settled = 0 }, Cmd.none )
 

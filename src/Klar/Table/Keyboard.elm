@@ -6,6 +6,7 @@ module Klar.Table.Keyboard exposing (..)
 import Array
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Internal.Composition as Composition
+import Klar.Internal.KeyBindings as KeyBindings
 import Klar.Internal.Window as Window
 import Klar.Table.DomIds exposing (rowDomId)
 import Klar.Table.Identity exposing (isJust, keysBetween)
@@ -114,30 +115,86 @@ rowKeysUnguarded ctx info =
                     else
                         Decode.fail "not on the row"
 
-                else if event.command && not event.alt && String.toLower event.key == "a" && ctx.hasSelect then
-                    -- Ctrl+A (Cmd+A): every row of the page, or every matching row of a table that scrolls
-                    Decode.succeed ( selectAllMsg ctx (allKeys ctx), True )
-
-                else if isFirstOrLast event then
-                    -- Ctrl+Home and Ctrl+End (the grid pattern's first and last row): as Home and End
-                    case rowKeyMsg ctx info event.key False of
-                        Just msg ->
-                            Decode.succeed ( msg, True )
-
-                        Nothing ->
-                            Decode.fail "unhandled key"
-
-                else if event.command || event.alt then
-                    Decode.fail "a key with Ctrl, Cmd or Alt"
-
                 else
-                    case rowKeyMsg ctx info event.key event.shift of
-                        Just msg ->
-                            Decode.succeed ( msg, True )
-
-                        Nothing ->
-                            Decode.fail "unhandled key"
+                    -- the application's keys (`onKey`) first: they never take a key
+                    -- of the table's own (`reservedSteps`)
+                    Decode.oneOf
+                        [ KeyBindings.match info.appKeys |> Decode.map (\msg -> ( msg, True ))
+                        , ownRowKeys ctx info event
+                        ]
             )
+
+
+{-| The steps the rows keep for themselves (see "Keyboard" in `Klar.Table`), in the
+notation of `Klar.Internal.Keys`: a binding of `Table.onKey` for one of them is
+dropped. Ctrl+Shift+A, Ctrl+Shift+Home and Ctrl+Shift+End are here because
+`ownRowKeys` takes them as Ctrl+A, Ctrl+Home and Ctrl+End.
+-}
+reservedSteps : List String
+reservedSteps =
+    [ "up"
+    , "down"
+    , "left"
+    , "right"
+    , "home"
+    , "end"
+    , "pageup"
+    , "pagedown"
+    , "enter"
+    , "space"
+    , "tab"
+    , "esc"
+    , "contextmenu"
+    , "shift+up"
+    , "shift+down"
+    , "shift+left"
+    , "shift+right"
+    , "shift+home"
+    , "shift+end"
+    , "shift+pageup"
+    , "shift+pagedown"
+    , "shift+enter"
+    , "shift+space"
+    , "shift+tab"
+    , "shift+esc"
+    , "shift+f10"
+    , "shift+contextmenu"
+    , "mod+a"
+    , "mod+home"
+    , "mod+end"
+    , "mod+shift+a"
+    , "mod+shift+home"
+    , "mod+shift+end"
+    ]
+
+
+{-| The table's own keys on the focused row itself.
+-}
+ownRowKeys : Ctx row msg -> RowInfo msg -> { key : String, targetId : String, command : Bool, alt : Bool, shift : Bool } -> Decoder ( msg, Bool )
+ownRowKeys ctx info event =
+    if event.command && not event.alt && String.toLower event.key == "a" && ctx.hasSelect then
+        -- Ctrl+A (Cmd+A): every row of the page, or every matching row of a table that scrolls
+        Decode.succeed ( selectAllMsg ctx (allKeys ctx), True )
+
+    else if isFirstOrLast event then
+        -- Ctrl+Home and Ctrl+End (the grid pattern's first and last row): as Home and End
+        case rowKeyMsg ctx info event.key False of
+            Just msg ->
+                Decode.succeed ( msg, True )
+
+            Nothing ->
+                Decode.fail "unhandled key"
+
+    else if event.command || event.alt then
+        Decode.fail "a key with Ctrl, Cmd or Alt"
+
+    else
+        case rowKeyMsg ctx info event.key event.shift of
+            Just msg ->
+                Decode.succeed ( msg, True )
+
+            Nothing ->
+                Decode.fail "unhandled key"
 
 
 {-| The menu key and Shift+F10 can also arrive as a `contextmenu` event, which
@@ -507,7 +564,8 @@ groupRowAbove ctx index =
                     Just (DataRow _) ->
                         search (position - 1)
 
-                    Nothing ->
+                    _ ->
+                        -- the subtotal row of the group before, or off the page
                         Nothing
     in
     case search (index - ctx.data.first - 1) of
@@ -547,6 +605,7 @@ groupRowKeys ctx index domId expanded toggle =
                             , click = Nothing
                             , menu = Nothing
                             , menuTrigger = ""
+                            , appKeys = []
                             }
 
                         answer =

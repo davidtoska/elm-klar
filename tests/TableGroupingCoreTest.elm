@@ -93,6 +93,9 @@ shape data =
 
                     DataRow position ->
                         Array.get position rows |> Maybe.map .name |> Maybe.withDefault "?"
+
+                    SubtotalRow subtotal ->
+                        "= " ++ subtotal.key ++ " (" ++ String.fromInt subtotal.count ++ ")"
             )
 
 

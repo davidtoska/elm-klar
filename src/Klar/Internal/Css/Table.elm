@@ -736,6 +736,13 @@ css =
 /* the aggregate of a first column with a footer, at the end of the name cell */
 .klar-table__group-aggregate--inline { margin-inline-start: auto; flex-shrink: 0; white-space: nowrap; }
 
+/* The subtotal row at the end of an open group (groupSubtotals): the cells of a group
+   row, below the group's rows, with a line above it; one line high like any row. */
+.klar-table__subtotal-row { background: var(--klar-surface-subtle); }
+/* a line drawn inside the cells, so the row keeps the row height a table that scrolls counts on */
+.klar-table__subtotal-row > .klar-table__td { box-shadow: inset 0 1px 0 var(--klar-border); }
+.klar-table__subtotal-row .klar-table__group-aggregate { color: var(--klar-text); font-weight: var(--klar-weight-bold); }
+
 .klar-table__group-toggle {
   display: inline-flex;
   align-items: center;

@@ -71,6 +71,7 @@ type alias Texts =
     , groupRows : Int -> String
     , expandGroup : String -> String
     , collapseGroup : String -> String
+    , subtotal : String -> String
     , hideDetails : String -> String
     , sortHint : String
     , multiSortHint : String
@@ -247,6 +248,7 @@ texts loc =
                            )
             , expandGroup = \title -> "Vis gruppen " ++ title
             , collapseGroup = \title -> "Skjul gruppen " ++ title
+            , subtotal = \title -> "Delsum: " ++ title
             , hideDetails = \name -> "Skjul detaljer for " ++ name
             , resizeColumn = \title -> "Endre bredden på kolonnen " ++ title
             , columnMenu = \title -> "Valg for kolonnen " ++ title
@@ -429,6 +431,7 @@ texts loc =
                            )
             , expandGroup = \title -> "Expand group " ++ title
             , collapseGroup = \title -> "Collapse group " ++ title
+            , subtotal = \title -> "Subtotal: " ++ title
             , hideDetails = \name -> "Hide details for " ++ name
             , resizeColumn = \title -> "Resize column " ++ title
             , columnMenu = \title -> "Options for column " ++ title
