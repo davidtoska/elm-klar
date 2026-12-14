@@ -1483,6 +1483,7 @@ init (Form form) =
         , baseline = Dict.map (\_ slot -> stable (rawOf slot)) slots
         , touched = Set.empty
         , server = Dict.empty
+        , unplaced = []
         , asked = Dict.empty
         , outside = []
         , current = 0
@@ -1728,7 +1729,7 @@ isDirty (State data) =
 -}
 markClean : State step -> State step
 markClean (State data) =
-    State { data | baseline = Dict.map (\_ slot -> stable (rawOf slot)) data.slots }
+    State { data | baseline = Dict.map (\_ slot -> stable (rawOf slot)) data.slots, unplaced = [] }
 
 
 revert : Form step fields values -> State step -> State step
@@ -1738,6 +1739,7 @@ revert (Form form) (State data) =
             | slots = rebuild data.baseline data.slots (form.defsAt form.prefix)
             , touched = Set.empty
             , server = Dict.empty
+            , unplaced = []
             , asked = Dict.empty
             , attempted = Set.empty
             , submission = Submission.reset data.submission
@@ -2928,13 +2930,22 @@ rejected found ((Form form) as declared) (State data) =
         defs =
             expandedDefs declared data
 
+        placed =
+            List.map (\p -> ( p, fieldOfServer declared data p.field )) found
+
         server =
-            found
-                |> List.filterMap (\p -> fieldOfServer declared data p.field |> Maybe.map (\key -> { p | field = key }))
+            placed
+                |> List.filterMap (\( p, key ) -> Maybe.map (\k -> { p | field = k }) key)
                 |> List.foldl (\p all -> Dict.update p.field (\old -> Just (Maybe.withDefault p.message old)) all) Dict.empty
 
+        -- a removed row or a form-level key: never dropped, the summary lists it at the form's level
+        unplaced =
+            placed
+                |> List.filter (\( _, key ) -> key == Nothing)
+                |> List.map (\( p, _ ) -> { label = p.label, message = p.message })
+
         withServer =
-            { data | server = server }
+            { data | server = server, unplaced = unplaced }
 
         first =
             standing (diagnose Locale.default declared withServer defs) defs |> List.head
@@ -3222,9 +3233,10 @@ advance ((Form form) as declared) ((State data) as current) =
                 }
 
     else
+        -- Save is the next save: what the last `rejected` could not place goes, as on `submit`
         case ( found, toValues Locale.default declared current ) of
             ( [], Ok values ) ->
-                { state = current, cmd = Cmd.none, submit = Just values }
+                { state = State { data | unplaced = [] }, cmd = Cmd.none, submit = Just values }
 
             _ ->
                 let
@@ -3236,7 +3248,7 @@ advance ((Form form) as declared) ((State data) as current) =
                             found |> List.head |> Maybe.map .step |> Maybe.withDefault data.current
 
                     moved_ =
-                        { data | current = target }
+                        { data | current = target, unplaced = [] }
                 in
                 { state = State (revealSteps (allSteps declared) defs moved_)
                 , cmd = FormLayout.focusSummary form.prefix NoOp
@@ -3422,21 +3434,32 @@ bind locale toMsg ((Form form) as declared) (State data) =
 
         listed =
             if List.isEmpty form.steps then
-                shown
+                shown ++ formLevel
 
             else if data.current == List.length form.steps - 1 && isEmptyStep data.current defs then
                 standing found defs
                     |> List.map
                         (\d ->
                             { field = d.target
-                            , label = d.label ++ " (" ++ stepLabel d.step ++ ")"
+                            , label =
+                                -- a problem of the whole form belongs to no step
+                                if d.field == "" then
+                                    d.label
+
+                                else
+                                    d.label ++ " (" ++ stepLabel d.step ++ ")"
                             , message = d.message
                             , step = d.step
                             }
                         )
+                    |> (\all -> all ++ formLevel)
 
             else
-                List.filter (\p -> p.step == data.current) shown
+                List.filter (\p -> p.step == data.current) shown ++ formLevel
+
+        -- what `rejected` could not place on a field: listed on every step, never a step's problem
+        formLevel =
+            List.map (\p -> { field = "", label = p.label, message = p.message, step = data.current }) data.unplaced
     in
     View
         { toMsg = toMsg
@@ -4408,7 +4431,8 @@ submit locale declared ((State data) as current) =
 
         next =
             { data
-                | submission =
+                | unplaced = []
+                , submission =
                     if attempt.request == Nothing && Submission.status attempt.state /= FormLayout.Submitting then
                         Submission.reset attempt.state
 

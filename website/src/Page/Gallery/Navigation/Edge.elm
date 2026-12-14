@@ -25,6 +25,7 @@ import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.PageHeader as PageHeader
 import Klar.Settings as Settings
+import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
 import Klar.Stepper as Stepper
 import Klar.Theme exposing (Size(..), Tone(..))
@@ -109,7 +110,7 @@ section playground locale model =
             , description =
                 Just
                     (Demo.actionText model.lastAction
-                        ++ ". Without AppShell.sidebar there is neither a side menu nor a menu button. The banner sits above the top bar, the names are cut, and the search field has a text of its own and no key caps (searchShortcut [])."
+                        ++ ". Without AppShell.sidebar there is neither a side menu nor a menu button. The banner sits above the top bar, the names are cut, and the search field has a text of its own and no key caps (searchShortcut (Shortcut.sequence []))."
                     )
             , code = Just shellPlainCode
             }
@@ -142,7 +143,7 @@ section playground locale model =
                             )
                         , Config.keep playground "AppShell" "onSearch" (AppShell.onSearch (Action "Search"))
                         , Config.keep playground "AppShell" "searchPlaceholder" (AppShell.searchPlaceholder "Search shipments ...")
-                        , Config.keep playground "AppShell" "searchShortcut" (AppShell.searchShortcut [])
+                        , Config.keep playground "AppShell" "searchShortcut" (AppShell.searchShortcut (Shortcut.sequence []))
                         , Config.keep playground
                             "AppShell"
                             "actions"
@@ -253,7 +254,7 @@ shellPlainCode =
         )
     , AppShell.onSearch OpenSearch
     , AppShell.searchPlaceholder "Search shipments ..."
-    , AppShell.searchShortcut [] -- no key caps
+    , AppShell.searchShortcut (Shortcut.sequence []) -- no key caps
     , AppShell.userName "Ada Augusta Lovelace-Montgomery-Featherstone"
     , AppShell.userRole "Head of operations, northern distribution center, Rotterdam"
     , AppShell.userAvatar (Avatar.view [ Avatar.decorative ] "Ada Augusta Lovelace-Montgomery-Featherstone")

@@ -49,6 +49,7 @@ type alias Data =
     , baseline : Dict String Raw
     , touched : Set String
     , server : Dict String String
+    , unplaced : List { label : String, message : String }
     , asked : Dict String Asked
     , outside : List Outside
     , current : Int

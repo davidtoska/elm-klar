@@ -390,6 +390,92 @@ suite =
                                 filled
                     in
                     Form.summary (bound state) |> showsText "Price rule 1, Conditions: These conditions overlap another rule"
+            , test "a problem rejected cannot place (a removed row, a form-level key) is listed for the whole form, never dropped" <|
+                \_ ->
+                    let
+                        ( state, _ ) =
+                            Form.rejected
+                                [ { field = "rules.5.discount", label = "", message = "Row 6 is gone", step = Nothing }
+                                , { field = "_", label = "Period", message = "The period is closed", step = Nothing }
+                                , { field = "_", label = "", message = "Try again later", step = Nothing }
+                                ]
+                                form
+                                filled
+                    in
+                    Expect.all
+                        [ \_ -> stepOf state |> Expect.equal (stepOf filled)
+                        , \_ -> Form.summary (bound state) |> showsText "Row 6 is gone"
+                        , \_ -> Form.summary (bound state) |> showsText "The period is closed"
+                        , \_ -> Form.summary (bound state) |> showsText "Try again later"
+                        , \_ -> Form.hasProblems form state |> Expect.equal False
+                        , \_ -> Form.summary (bound (Form.markClean state)) |> Query.fromHtml |> Query.hasNot [ Selector.text "The period is closed" ]
+                        ]
+                        ()
+            , test "an unplaced problem follows the user to every step, and the review step names no step for it" <|
+                \_ ->
+                    let
+                        ( state, _ ) =
+                            Form.rejected [ { field = "_", label = "", message = "The period is closed", step = Nothing } ] form filled
+
+                        onReview =
+                            Form.goTo form Review state |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ -> stepOf onReview |> Expect.equal (Just Review)
+                        , \_ -> Form.summary (bound onReview) |> showsText "The period is closed"
+                        , \_ -> Form.summary (bound onReview) |> Query.fromHtml |> Query.hasNot [ Selector.text "(Review)" ]
+                        ]
+                        ()
+            , test "an unplaced problem blocks neither Next nor Save of a form with steps, and Save clears it" <|
+                \_ ->
+                    let
+                        ( state, _ ) =
+                            Form.rejected [ { field = "_", label = "", message = "The period is closed", step = Nothing } ] form filled
+
+                        next s =
+                            (Form.advance form s).state
+
+                        pricing =
+                            next state
+
+                        review =
+                            next pricing
+
+                        saved =
+                            Form.advance form review
+                    in
+                    Expect.all
+                        [ \_ -> stepOf pricing |> Expect.equal (Just Pricing)
+                        , \_ -> stepOf review |> Expect.equal (Just Review)
+                        , \_ -> Form.goTo form Review state |> Tuple.first |> stepOf |> Expect.equal (Just Review)
+                        , \_ -> saved.submit |> Expect.notEqual Nothing
+                        , \_ -> Form.summary (bound saved.state) |> Query.fromHtml |> Query.hasNot [ Selector.text "The period is closed" ]
+                        ]
+                        ()
+            , test "an unplaced problem does not block Save of a form without steps, and Save clears it" <|
+                \_ ->
+                    let
+                        rule =
+                            Form.fields priceRule
+
+                        ready =
+                            Form.init priceRule
+                                |> Form.set rule.conditions bigOrders
+                                |> Form.set rule.discount (Just 5)
+                                |> Form.markClean
+
+                        ( state, _ ) =
+                            Form.rejected [ { field = "_", label = "Period", message = "The period is closed", step = Nothing } ] priceRule ready
+
+                        saved =
+                            Form.advance priceRule state
+                    in
+                    Expect.all
+                        [ \_ -> Form.summary (Form.bind Locale.en identity priceRule state) |> showsText "The period is closed"
+                        , \_ -> saved.submit |> Expect.equal (Just { condition = bigOrders, discount = 5 })
+                        , \_ -> Form.summary (Form.bind Locale.en identity priceRule saved.state) |> Query.fromHtml |> Query.hasNot [ Selector.text "The period is closed" ]
+                        ]
+                        ()
             ]
         ]
 

@@ -274,7 +274,7 @@ import Klar.Validate as Validate
 key, without the form prefix (`Email` becomes `email`). It changes no DOM id.
 Use it when the backend calls a field something else, such as `email_address`.
 `Form.finish` and `Form.rejected` match only an unambiguous key; unknown or
-ambiguous keys remain in the summary (`finish`) or are dropped (`rejected`).
+ambiguous keys remain in the summary as problems of the whole form, with both.
 
 A name from the server is tried in this order: a handle's `Form.domId`; a server
 key that only one field of the form's own level has (a key with dots, such as

@@ -14,6 +14,7 @@ import Klar.AppShell as AppShell
 import Klar.AppShell.Address as Address exposing (Effect(..), Follow(..), Landing(..))
 import Klar.Locale as Locale
 import Klar.Settings as Settings
+import Klar.Shortcut as Shortcut
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -215,6 +216,46 @@ suite =
                     Expect.all
                         [ \_ -> searchKeys Settings.pc |> Query.has [ Selector.attribute (Attr.attribute "aria-keyshortcuts" "Control+K") ]
                         , \_ -> searchKeys Settings.mac |> Query.has [ Selector.attribute (Attr.attribute "aria-keyshortcuts" "Meta+K") ]
+                        ]
+                        ()
+            , test "one Shortcut.Keys draws the caps, the title and the ARIA, so a Mac shows the ⌘ it announces" <|
+                \_ ->
+                    let
+                        search platform =
+                            shell [ AppShell.onSearch "search", AppShell.settings (Settings.withPlatform platform Settings.default) ]
+                                |> Query.fromHtml
+                                |> Query.find [ Selector.class "klar-app-shell__search" ]
+
+                        caps platform =
+                            search platform
+                                |> Query.find [ Selector.class "klar-app-shell__search-keys" ]
+                                |> Query.findAll [ Selector.class "klar-kbd" ]
+                    in
+                    Expect.all
+                        [ \_ -> search Settings.pc |> Query.has [ Selector.attribute (Attr.title "Search (Ctrl+K)") ]
+                        , \_ -> search Settings.mac |> Query.has [ Selector.attribute (Attr.title "Search (⌘ K)") ]
+                        , \_ -> caps Settings.pc |> Expect.all [ Query.count (Expect.equal 2), Query.index 0 >> Query.has [ Selector.text "Ctrl" ] ]
+                        , \_ -> caps Settings.mac |> Expect.all [ Query.count (Expect.equal 2), Query.index 0 >> Query.has [ Selector.text "⌘" ] ]
+                        , \_ -> search Settings.mac |> Query.hasNot [ Selector.text "Ctrl" ]
+                        ]
+                        ()
+            , test "searchShortcut takes the keys the application binds, and an empty sequence draws no caps, no title keys and no ARIA" <|
+                \_ ->
+                    let
+                        search keys =
+                            shell [ AppShell.onSearch "search", AppShell.searchShortcut keys ]
+                                |> Query.fromHtml
+                                |> Query.find [ Selector.class "klar-app-shell__search" ]
+                    in
+                    Expect.all
+                        [ \_ -> search (Shortcut.char '/') |> Query.has [ Selector.attribute (Attr.attribute "aria-keyshortcuts" "/"), Selector.attribute (Attr.title "Search (/)") ]
+                        , \_ ->
+                            search (Shortcut.sequence [])
+                                |> Expect.all
+                                    [ Query.findAll [ Selector.class "klar-app-shell__search-keys" ] >> Query.count (Expect.equal 0)
+                                    , Query.hasNot [ Selector.attribute (Attr.attribute "aria-keyshortcuts" "") ]
+                                    , Query.has [ Selector.attribute (Attr.title "Search") ]
+                                    ]
                         ]
                         ()
             , test "the title of the page is in a polite live region" <|
