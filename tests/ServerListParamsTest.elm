@@ -131,9 +131,18 @@ suite =
                 (ServerList.setParams [ ( "status", "issued" ) ] (declared (ServerList.init "invoices" []).state)).requests
                     |> List.map .params
                     |> Expect.equal [ [ ( "status", "issued" ) ] ]
-        , test "clearFilters takes them away and asks" <|
+        , test "clearFilters leaves them: they are the page's scope, not filters" <|
             \_ ->
-                (ServerList.clearFilters withStatus).requests
+                ServerList.params (ServerList.clearFilters withStatus).state
+                    |> Expect.equal [ ( "status", "issued" ) ]
+        , test "clearFilters with a rule asks with them" <|
+            \_ ->
+                (ServerList.clearFilters (answered (ServerList.setRule (Rule.allOf [ Rule.is "customer" "c1" ]) withStatus))).requests
+                    |> List.map .params
+                    |> Expect.equal [ [ ( "status", "issued" ) ] ]
+        , test "setParams [] takes them away and asks" <|
+            \_ ->
+                (ServerList.setParams [] withStatus).requests
                     |> List.map .params
                     |> Expect.equal [ [] ]
         , test "a list that scrolls sends them with every block" <|

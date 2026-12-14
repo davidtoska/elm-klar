@@ -1570,9 +1570,10 @@ Traps:
 - Do not append your own pairs to `toQueryString` by hand: the list writes the declared ones already.
 - Keep no `scope` field in the model beside the list: read it with `ServerList.params` (as
   `filtersOf`), or Back and a saved link show one thing and fetch another.
-- `clearFilters` and the table's own "Reset filters" take the parameters away too, and the table
-  counts them as active filters. Saved views do not store them; a filter a view should keep is a
-  rule condition.
+- Page parameters are the page's scope, not filters: the table does not count them as active
+  filters, and `clearFilters` and the table's own "Reset filters" leave them (an empty tab says "No
+  rows.", not "No matches"). Take them away with `setParams []`. Saved views do not store them; a
+  filter a view should keep is a rule condition.
 - The pairs come back sorted by name and then by value, without empty values; a name may come
   several times (`kind=credit&kind=invoice`, a set of values). Compare records (`filtersOf`), not
   lists you built in another order.

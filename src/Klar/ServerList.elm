@@ -6,6 +6,8 @@ module Klar.ServerList exposing
     , refresh, clearFilters, setRule, setViews, applyView, startSaveView
     , toQueryString, fromQueryString
     , setParamNames, setParams, params
+    , rowsAdded, showNewRows, newRowCount, viewNewRows, Attribute, settings
+    , setTotals, totals
     , rows, total, rule, query, savedViews, activeView
     , table, mapTable, mapRows, focus
     , Target(..), target
@@ -205,6 +207,22 @@ A server that cannot count sends `total = Nothing`; the list learns the end from
 first block that comes back shorter than its `limit`. Until then the filter bar shows
 no count (the table says "at least" in its range).
 
+**Starting over when something outside the list changes** (a time range, a host, a
+tab): keep it as a parameter of the page (its name declared once with `setParamNames`)
+and set it with `setParams` (or put it in the
+rule with `setRule`). A new value starts over at the top: the blocks of the old value
+are forgotten, the scroll area goes back to the first row, the first blocks are asked
+with the new value and the answers to the old one are dropped. There is nothing else
+to call. The same parameters ask for nothing, so a range that moves with the clock
+("the last 15 minutes", whose parameters stay the same) is asked again with `refresh`.
+
+    -- the time range Select of the page
+    RangeChanged range ->
+        follow model (ServerList.setParams [ ( "range", rangeKey range ) ] model.events)
+
+New rows that arrive at the top while the list is open (a live tail of a log) are
+`rowsAdded`: see "Rows added at the top".
+
 @docs initScrolling
 
 
@@ -275,6 +293,91 @@ ignored.
 @docs setParamNames, setParams, params
 
 
+# Rows added at the top
+
+A live tail: the server tells the page that new rows came at the top of the list (a
+log line, an event), by a poll or a socket of the application. Give the list their
+number with `rowsAdded`: the new rows that match the current query and come first in
+its sort (see `rowsAdded` for the contract). The list never moves the rows under the
+user:
+
+  - at the top of a list that scrolls (the scroll area at its first row), or on page 1
+    of a list with pages, it asks again for the rows on the screen, which stay there
+    until the answer comes, and the new rows appear at the top. A fast tail asks once
+    per answer, not once per arrival: rows that come while the answer is on its way are
+    asked for once more after it;
+  - scrolled down, or on a later page, it only counts them. `viewNewRows` then shows
+    "Show 3 new rows", which goes to the top (to page 1) and asks again, and moves focus
+    to the table; `showNewRows` does the same from a shortcut. Meanwhile both kinds of
+    list skip the added rows in their requests (`offset` is moved by their number), so
+    the next page, or the blocks the user scrolls to next, are the rows that followed
+    the ones they were reading, not the same rows again. An answer to a request made
+    before more rows came is asked again with the new number.
+
+`viewNewRows` is also the live region that announces waiting rows politely ("3 new
+rows", in English and Norwegian), at most once every three seconds with the count so
+far; rows shown in place at the top are not announced (they are where the user looks).
+Put it on the page even where the button is not wanted: above the table, or in the
+table's `toolbarActions`.
+
+    -- your socket or poll: { added : Int }
+    LogsAdded added ->
+        follow model (ServerList.rowsAdded added model.logs)
+
+    -- in view
+    ServerList.viewNewRows LogsMsg [ ServerList.settings model.settings ] model.logs
+
+The cap is the list's own memory: the table keeps a bounded number of blocks (and a
+list with pages one page), and added rows are never kept beside them, so a tail that
+runs for hours holds no more rows than a list that was just opened. The count grows
+without a cap until the user shows the rows. A new query (a search, a sort, a rule,
+`setParams`) starts over from the top and forgets the count. The `query` of a request
+says its page or block without the skipped rows: a backend that tails reads `offset`.
+A total in the answer counts the added rows too; the list takes them off, so the count
+and the last page stay those of the rows the user pages through.
+
+@docs rowsAdded, showNewRows, newRowCount, viewNewRows, Attribute, settings
+
+
+# Totals of all matching rows
+
+A server that sums the whole filtered set (not only the page) sends the sums beside
+the rows: give them to the list with `setTotals request`, in the branch that gives
+the answer to `got`, and read them with `totals`. They are text, keyed by a name of
+your choosing (a column name is a good one), so the server or your decoder formats
+them. `Answer` stays `{ rows, total }`: decode the answer and the totals side by side,
+and call `setTotals` with every answer that came, an empty `Dict` when the server sent
+none, so totals of an earlier filter never stay under new rows:
+
+    -- the body of GET /api/invoices: { rows, total, totals? }
+    invoicesDecoder : Decode.Decoder { answer : ServerList.Answer Invoice, totals : Dict String String }
+    invoicesDecoder =
+        Decode.map2 (\answer sums -> { answer = answer, totals = sums })
+            (Decode.map2 ServerList.Answer
+                (Decode.field "rows" (Decode.list invoiceDecoder))
+                (Decode.maybe (Decode.field "total" Decode.int))
+            )
+            (Decode.oneOf [ Decode.field "totals" (Decode.dict Decode.string), Decode.succeed Dict.empty ])
+
+    GotInvoices request (Ok body) ->
+        follow model
+            (ServerList.update (ServerList.got request (Ok body.answer))
+                (ServerList.setTotals request body.totals model.invoices)
+            )
+
+    -- in the columns, built in view: the footer ignores the rows of the page
+    Table.money (Table.columnId "amount") "Amount" .amount
+        [ Table.footer (\_ -> Dict.get "amount" (ServerList.totals model.invoices) |> Maybe.withDefault "") ]
+
+The totals stay until an answer to a later query brings its own, as the rows on the
+screen do, so a footer does not blink empty while the list asks. Elsewhere on the page
+(a summary line above the table), draw them with the state of `rows` (refreshing, old).
+While rows added at the top wait (`rowsAdded`), the server's totals include them,
+though the rows on the screen do not.
+
+@docs setTotals, totals
+
+
 # Reading the state
 
 @docs rows, total, rule, query, savedViews, activeView
@@ -291,20 +394,29 @@ ignored.
 
 -}
 
+import Browser.Dom as Dom
+import Dict exposing (Dict)
 import Html exposing (Html)
+import Html.Attributes as Attr
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Button as Button
 import Klar.FilterBar as FilterBar
+import Klar.Icon as Icon
 import Klar.Ids exposing (Ids)
 import Klar.Internal as Internal
 import Klar.Internal.Freshness as Freshness
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote(..))
 import Klar.Rule as Rule exposing (Rule)
 import Klar.RuleBuilder.Support as Support
 import Klar.SavedViews as SavedViews exposing (SavedView)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Table.Blocks as Blocks
+import Klar.Table.DomIds exposing (scrollDomId)
 import Klar.Table.Scrolling as Scrolling
+import Process
 import Task
 import Time
 import Url
@@ -355,6 +467,31 @@ type alias Inner id row =
     -- the latest answer for the query on the screen, which gives the filter bar its state.
     , scroll : Maybe (Table.Blocks row)
     , issued : Int
+
+    -- Rows added at the top on the server and not shown yet (`rowsAdded`). Both kinds of
+    -- list skip them in their requests (the server's offset is the page's or block's
+    -- plus `added`, kept in the ticket), so the rows the user reads and pages or scrolls
+    -- to next stay the same. An answer to a request that skipped another number is
+    -- asked again.
+    , added : Int
+
+    -- what the live region says: the rows that wait, as of the last announcement
+    -- (0: nothing). Set by `Announce`, at most once per `announceDelay`.
+    , said : Int
+
+    -- an `Announce` timer is on its way: arrivals until then are said together
+    , announcing : Bool
+
+    -- counts `rowsAdded`: a `CheckedTop` of an older arrival is dropped
+    , arrivals : Int
+
+    -- rows came at the top while the rows at the top were being asked (or the first
+    -- answer was on its way): ask once more when that answer is taken, instead of once
+    -- per arrival, whose answers a fast tail would make stale before they land
+    , topAgain : Bool
+
+    -- the server's sums of all the matching rows (`setTotals`), kept until new ones come
+    , totals : Dict String String
     }
 
 
@@ -389,6 +526,9 @@ type Msg row
     | RetryBlocks
     | ClearFilters
     | ScrolledToTop
+    | CheckedTop Int Bool
+    | ShowNewRows
+    | Announce
 
 
 {-| What happened: the new `state`, a command (to map into your message with `Cmd.map`),
@@ -417,7 +557,9 @@ the rows wanted: `offset` (the first, counting from 0) and `limit` (how many). W
 pages, `offset` and `limit` say the page of the query (`(page - 1) * pageSize` and
 `pageSize`); in a list that scrolls they say a block, and the query's `page` and
 `pageSize` say the same block as a page (`offset // limit + 1` and `limit`), so a
-backend that pages serves it too. `params` are the page's own filters, as `setParams`
+backend that pages serves it too. While rows added at the top wait (`rowsAdded`),
+`offset` is moved past them and the query's `page` is not: a backend that tails reads
+`offset`. `params` are the page's own filters, as `setParams`
 gave them (sorted by name, no empty value). Answer with `got request`; the ticket inside it lets the list drop an answer that
 is no longer wanted.
 -}
@@ -446,8 +588,9 @@ type alias Answer row =
 `Request` and goes back with `got`.
 -}
 type Ticket
-    = PageTicket Int
-    | BlockTicket Int
+    = -- the ticket, and the rows added at the top that the request skipped
+      PageTicket Int Int
+    | BlockTicket Int Int
 
 
 {-| A list with nothing loaded yet, called `id` (the ids of the three parts are made
@@ -520,6 +663,12 @@ start id views scroll =
                     , fresh = False
                     , scroll = scroll
                     , issued = 0
+                    , added = 0
+                    , said = 0
+                    , announcing = False
+                    , arrivals = 0
+                    , topAgain = False
+                    , totals = Dict.empty
                     }
                 )
     in
@@ -626,15 +775,22 @@ updateInner msg before =
         Answered request result ->
             -- one answer for both kinds of list: the ticket says which kind asked
             case ( before.scroll, request.ticket ) of
-                ( Nothing, PageTicket number ) ->
+                ( Nothing, PageTicket number skipped ) ->
                     if number /= before.ticket then
                         idle before
 
-                    else
-                        pageAnswered request result before
+                    else if skipped /= before.added then
+                        -- asked before more rows were added: the server's rows moved
+                        -- under it, so ask again with the rows that wait skipped
+                        ask before Cmd.none
 
-                ( Just blocks, BlockTicket number ) ->
-                    blockAnswered request number result blocks before
+                    else
+                        pageAnswered request skipped result before
+                            |> askTopAgain
+
+                ( Just blocks, BlockTicket number skipped ) ->
+                    blockAnswered request number skipped result blocks before
+                        |> askTopAgain
 
                 _ ->
                     -- a ticket of the other kind was never made by this list
@@ -644,10 +800,10 @@ updateInner msg before =
             let
                 wanted =
                     case ( ticket, before.scroll ) of
-                        ( PageTicket number, Nothing ) ->
+                        ( PageTicket number _, Nothing ) ->
                             number == before.ticket
 
-                        ( BlockTicket number, Just _ ) ->
+                        ( BlockTicket number _, Just _ ) ->
                             number > before.ticket
 
                         _ ->
@@ -697,6 +853,23 @@ updateInner msg before =
             -- its new offset
             idle before
 
+        CheckedTop arrival atTop ->
+            -- the scroll area was at its first row when rows were added: show them where
+            -- they are (nothing to announce), keeping the rows on the screen while they
+            -- are asked again
+            if arrival == before.arrivals && atTop && before.added > 0 then
+                showAtTop { before | added = 0, said = 0 }
+
+            else
+                idle before
+
+        ShowNewRows ->
+            -- the button goes away with the count: focus goes to the table
+            showNew before (Cmd.map TableMsg (Table.focus before.table))
+
+        Announce ->
+            idle { before | announcing = False, said = before.added }
+
 
 {-| What an answer to a list with pages says of the count: `known` when the server
 counted or the page was short (it is the last one), and `atLeast` for the pages (a
@@ -741,11 +914,18 @@ totalKey request =
     { query = { asked | page = 1, pageSize = 0 }, rule = request.rule, params = request.params }
 
 
-{-| The answer to the latest request of a list with pages.
+{-| The answer to the latest request of a list with pages, which skipped `skipped`
+rows added at the top: the offset and the total are counted without them.
 -}
-pageAnswered : Request -> Result Remote.Problem (Answer row) -> Inner id row -> Step id row
-pageAnswered request result before =
+pageAnswered : Request -> Int -> Result Remote.Problem (Answer row) -> Inner id row -> Step id row
+pageAnswered sent skipped sentResult before =
     let
+        request =
+            { sent | offset = sent.offset - skipped }
+
+        result =
+            Result.map (\answer -> { answer | total = Maybe.map (\n -> max 0 (n - skipped)) answer.total }) sentResult
+
         ticket =
             request.ticket
     in
@@ -832,19 +1012,38 @@ pageAnswered request result before =
 wait for it (the same query, not asked again by a refresh, not answered yet); only
 such an answer changes the state of the list.
 -}
-blockAnswered : Request -> Int -> Result Remote.Problem (Answer row) -> Table.Blocks row -> Inner id row -> Step id row
-blockAnswered request number result blocks before =
+blockAnswered : Request -> Int -> Int -> Result Remote.Problem (Answer row) -> Table.Blocks row -> Inner id row -> Step id row
+blockAnswered request number skipped result blocks before =
     let
+        -- the block the request was made for, before the added rows it skipped
         asked =
-            { offset = request.offset, limit = request.limit, ticket = number }
+            { offset = request.offset - skipped, limit = request.limit, ticket = number }
     in
     if not (Blocks.awaits asked blocks) then
         idle before
 
+    else if skipped /= before.added then
+        -- Asked before more rows were added at the top: the server's rows moved under
+        -- it. Drop the answer and ask for the block again with the rows that wait
+        -- skipped: failed and retried, it is missing again (shown rows of a refresh are
+        -- kept, old). A block that had failed on its own is asked again with it.
+        moreBlocks
+            { before
+                | scroll =
+                    Just
+                        (Blocks.received asked (Err (Remote.problem Remote.server)) blocks
+                            |> Blocks.retry
+                        )
+            }
+            Cmd.none
+
     else
         let
+            -- the skipped rows are not in the blocks' count either
             received =
-                Blocks.received asked result blocks
+                Blocks.received asked
+                    (Result.map (\block -> { block | total = Maybe.map (\n -> max 0 (n - skipped)) block.total }) result)
+                    blocks
 
             answered =
                 case result of
@@ -989,6 +1188,11 @@ ask inner cmd =
                     | scroll = Just (Blocks.resetToTop blocks)
                     , ticket = inner.issued
                     , rows = Remote.refresh inner.rows
+
+                    -- from the top, the rows added there are in the answers
+                    , added = 0
+                    , said = 0
+                    , topAgain = False
                 }
                 (Cmd.batch [ cmd, Scrolling.scrollToTop inner.id ScrolledToTop ])
 
@@ -997,11 +1201,20 @@ ask inner cmd =
                 ticket =
                     inner.ticket + 1
 
-                next =
+                q =
+                    Table.query inner.table
+
+                asked =
                     { inner | ticket = ticket, rows = Remote.refresh inner.rows }
 
-                q =
-                    Table.query next.table
+                -- page 1 brings the rows added at the top; a later page skips them,
+                -- as a list that scrolls does, so its rows are the ones the user expects
+                next =
+                    if q.page <= 1 then
+                        { asked | added = 0, said = 0, topAgain = False }
+
+                    else
+                        asked
             in
             { state = State next
             , cmd = cmd
@@ -1009,9 +1222,9 @@ ask inner cmd =
                 [ { query = q
                   , rule = FilterBar.rule next.filterBar
                   , params = next.params
-                  , offset = (max 1 q.page - 1) * q.pageSize
+                  , offset = (max 1 q.page - 1) * q.pageSize + next.added
                   , limit = q.pageSize
-                  , ticket = PageTicket ticket
+                  , ticket = PageTicket ticket next.added
                   }
                 ]
             , save = Nothing
@@ -1046,9 +1259,9 @@ moreBlocks inner cmd =
                         { query = r.query
                         , rule = currentRule
                         , params = inner.params
-                        , offset = r.offset
+                        , offset = r.offset + inner.added
                         , limit = r.limit
-                        , ticket = BlockTicket r.ticket
+                        , ticket = BlockTicket r.ticket inner.added
                         }
                     )
                     made
@@ -1170,9 +1383,11 @@ refreshInner inner =
             ask inner Cmd.none
 
 
-{-| Takes away every filter: the chips of the filter bar, the column filters, the
-search of the table and the page's own parameters (`setParams`). The table's own "Reset
-filters" button does it too; use this for a command or a shortcut ("Clear filters").
+{-| Takes away every filter: the chips of the filter bar, the column filters and the
+search of the table. The page's own parameters (`setParams`) are the scope of the page,
+not filters, and stay (a tab stays the tab); take them away with `setParams []`. The
+table's own "Reset filters" button does the same; use this for a command or a shortcut
+("Clear filters").
 -}
 clearFilters : State id row -> Step id row
 clearFilters (State before) =
@@ -1180,7 +1395,6 @@ clearFilters (State before) =
         { before
             | filterBar = FilterBar.clear before.filterBar
             , table = Table.clearFilters before.table
-            , params = []
         }
         Cmd.none
 
@@ -1242,8 +1456,9 @@ values); the list keeps the pairs sorted by name and then by value, each pair on
 the order of several values is not kept. Send them as `request.params`.
 `toQueryString` writes them and `fromQueryString` reads the declared names back, so a link
 and Back restore them; read your record from `params` after any step rather than keeping
-a copy that can drift. `setParams []` and `clearFilters` take them away; the table counts
-them as active filters (its empty state says "no matches" and offers its reset).
+a copy that can drift. `setParams []` takes them away. They are the scope of the page,
+not filters: the table does not count them as active filters (an empty tab says "no
+rows", not "no matches"), and its "Reset filters" and `clearFilters` leave them.
 
 A saved view keeps the rule and the query, not these parameters, and applying a view
 leaves them as they are. So a filter that the user should save in a view, or see as a
@@ -1328,6 +1543,277 @@ dropRepeats items =
 
         _ ->
             items
+
+
+{-| Tells the list that `count` rows were added at the top on the server (a live tail).
+
+**The contract:** `count` is the number of new rows that match the list's current
+request (its search, rule and `params`) and come first in its current sort (newest
+first). The list skips that many rows in its requests, so a count that is not that
+hides real rows: when the rows came elsewhere in the order (the user sorted oldest
+first) or you cannot tell whether they match, call `refresh` instead. A count your poll
+learned for an earlier query is not for this one: drop it (compare what the poll asked
+with `query` and `params`); a new query forgets the count anyway.
+
+At the top of a list that scrolls, or on page 1 of a list with pages, the rows on the
+screen are asked again and stay until the answer comes, and the new rows appear at the
+top; arrivals while that answer is on its way are asked for once more after it, not
+once each. Elsewhere the list only counts them: the user's place and focus stay, the
+requests skip the added rows (so the next page or block is the one the user expects),
+and `viewNewRows` offers "Show 3 new rows", announced politely at most once every few
+seconds. Rows shown in place are not announced. A failed first request and a `count`
+below 1 change nothing; rows added before the first answer came (also while a list
+that may not ask yet waits) are asked for once more after it.
+
+    LogsAdded added ->
+        follow model (ServerList.rowsAdded added model.logs)
+
+The step has a command (a list that scrolls looks where its scroll area is; the
+announcement waits on a timer): follow it like any other. When the table is not on the
+page, a list that scrolls counts the rows; they show after `showNewRows`, or with the
+next arrival once the user is at the top.
+
+-}
+rowsAdded : Int -> State id row -> Step id row
+rowsAdded count (State before) =
+    if count < 1 then
+        idle before
+
+    else if not (hasData before.rows) then
+        -- the first answer is on its way and may not have them: ask once more after it
+        if Remote.isLoading before.rows || Remote.isRefreshing before.rows then
+            idle { before | topAgain = True }
+
+        else
+            idle before
+
+    else
+        let
+            arrival =
+                before.arrivals + 1
+
+            arrived =
+                { before | arrivals = arrival, fresh = False }
+
+            waiting =
+                { arrived | added = before.added + count, announcing = True }
+
+            -- arrivals until the timer goes off are said together
+            announce =
+                if before.announcing then
+                    Cmd.none
+
+                else
+                    Process.sleep announceDelay |> Task.perform (\_ -> Announce)
+        in
+        case before.scroll of
+            Just _ ->
+                -- counted (and skipped) until the scroll area says it is at the top
+                { state = State waiting
+                , cmd =
+                    Cmd.batch
+                        [ announce
+                        , Dom.getViewportOf (scrollDomId before.id)
+                            |> Task.attempt
+                                (\result ->
+                                    case result of
+                                        Ok viewport ->
+                                            CheckedTop arrival (viewport.viewport.y <= 0)
+
+                                        Err _ ->
+                                            CheckedTop arrival False
+                                )
+                        ]
+                , requests = []
+                , save = Nothing
+                }
+
+            Nothing ->
+                if (Table.query before.table).page <= 1 then
+                    showAtTop arrived
+
+                else
+                    { state = State waiting, cmd = announce, requests = [], save = Nothing }
+
+
+{-| How long the live region waits before it says how many rows wait, so a fast tail
+is announced every few seconds, not on every arrival.
+-}
+announceDelay : Float
+announceDelay =
+    3000
+
+
+{-| Rows came at the top while the user is there: ask for the rows on the screen again
+(they stay until the answer), or, while that answer is on its way, once more after it.
+-}
+showAtTop : Inner id row -> Step id row
+showAtTop inner =
+    if Remote.isRefreshing inner.rows || Remote.isLoading inner.rows then
+        idle { inner | topAgain = True }
+
+    else
+        refreshInner inner
+
+
+{-| After an answer was taken: rows that came at the top meanwhile are asked for now,
+once, when the rows have settled; a failure forgets them (Try again asks anyway).
+-}
+askTopAgain : Step id row -> Step id row
+askTopAgain step =
+    case step.state of
+        State inner ->
+            if not inner.topAgain || Remote.isRefreshing inner.rows || Remote.isLoading inner.rows then
+                step
+
+            else if Remote.isFailed inner.rows || Remote.staleProblem inner.rows /= Nothing then
+                { step | state = State { inner | topAgain = False } }
+
+            else
+                let
+                    again =
+                        refreshInner { inner | topAgain = False }
+                in
+                { again | cmd = Cmd.batch [ step.cmd, again.cmd ], requests = step.requests ++ again.requests, save = step.save }
+
+
+{-| Shows the rows added at the top (`rowsAdded`), as the button of `viewNewRows` does:
+a list that scrolls goes back to its first row and a list with pages to page 1, and asks
+again. For a shortcut or a command; with no rows waiting it asks again from the top all
+the same. Unlike the button it leaves focus where it is.
+-}
+showNewRows : State id row -> Step id row
+showNewRows (State before) =
+    showNew { before | fresh = False } Cmd.none
+
+
+showNew : Inner id row -> Cmd (Msg row) -> Step id row
+showNew before cmd =
+    let
+        cleared =
+            { before | added = 0, said = 0 }
+    in
+    case before.scroll of
+        Just _ ->
+            ask cleared cmd
+
+        Nothing ->
+            ask { cleared | table = Table.setPage 1 before.table } cmd
+
+
+{-| How many rows were added at the top (`rowsAdded`) and are not shown yet: 0 when
+none wait, and after they were shown or the query changed.
+-}
+newRowCount : State id row -> Int
+newRowCount (State inner) =
+    inner.added
+
+
+{-| An attribute of `viewNewRows`.
+-}
+type Attribute
+    = Attribute (NewRowsConfig -> NewRowsConfig)
+
+
+type alias NewRowsConfig =
+    { locale : Locale }
+
+
+{-| The language of `viewNewRows`, from the application's settings (default English).
+-}
+settings : Settings -> Attribute
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
+
+
+{-| The rows added at the top (`rowsAdded`): a polite live region that announces them
+("3 new rows"), always on the page, and, while rows wait, a small button "Show 3 new
+rows" (`showNewRows`, then focus on the table). Put it above the table or in the
+table's `toolbarActions`; it takes no room while nothing waits.
+
+    ServerList.viewNewRows LogsMsg [ ServerList.settings model.settings ] model.logs
+
+-}
+viewNewRows : (Msg row -> msg) -> List Attribute -> State id row -> Html msg
+viewNewRows toMsg attributes (State inner) =
+    let
+        config =
+            List.foldl (\(Attribute change) acc -> change acc) { locale = Locale.en } attributes
+
+        rowsText n =
+            if n == 1 then
+                Locale.pick config.locale { en = "1 new row", nb = "1 ny rad" }
+
+            else
+                Locale.pick config.locale
+                    { en = String.fromInt n ++ " new rows"
+                    , nb = String.fromInt n ++ " nye rader"
+                    }
+
+        -- set at most once per `announceDelay`, when the count grew
+        announced =
+            if inner.said < 1 then
+                ""
+
+            else
+                rowsText inner.said
+    in
+    Html.div []
+        [ Html.div [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status", Attr.attribute "aria-live" "polite" ]
+            [ Html.text announced ]
+        , Internal.viewIf (inner.added > 0)
+            (Button.view
+                [ Button.secondary
+                , Button.small
+                , Button.icon Icon.arrowUp
+                , Button.onClick (toMsg ShowNewRows)
+                ]
+                (Locale.pick config.locale
+                    { en = "Show " ++ rowsText inner.added
+                    , nb = "Vis " ++ rowsText inner.added
+                    }
+                )
+            )
+        ]
+
+
+{-| Gives the list the server's totals over all the rows that match the request (not
+only the page or block it answers): sums, counts, a balance, as text keyed by names of
+yours. They are kept when `request` is the latest of the list (an older one is
+ignored, as its rows are) and stay until later ones replace them. Call it beside `got`
+with the same request, for every answer that came, with an empty `Dict` when the
+server sent no totals (they are taken away then); the order of the two does not matter.
+
+    ServerList.setTotals request (Dict.fromList [ ( "amount", "12 450.00" ) ]) model.invoices
+
+-}
+setTotals : Request -> Dict String String -> State id row -> State id row
+setTotals request given (State inner) =
+    let
+        current =
+            case ( inner.scroll, request.ticket ) of
+                ( Nothing, PageTicket number _ ) ->
+                    number == inner.ticket
+
+                ( Just _, BlockTicket number _ ) ->
+                    number > inner.ticket
+
+                _ ->
+                    False
+    in
+    if current then
+        State { inner | totals = given }
+
+    else
+        State inner
+
+
+{-| The totals the server sent last for the list (`setTotals`), empty before any. Show
+them in a `Table.footer` or above the table (see "Totals of all matching rows").
+-}
+totals : State id row -> Dict String String
+totals (State inner) =
+    inner.totals
 
 
 {-| Replaces the saved views, for example when they came from the backend after the
@@ -1914,7 +2400,8 @@ viewTable toMsg attributes (State inner) =
                 ]
          )
             ++ [ Table.onRefresh (toMsg Refresh)
-               , Table.activeExternalFilters (Rule.conditionCount (FilterBar.rule inner.filterBar) + List.length inner.params)
+               , -- the page's parameters are its scope, not filters: not counted, not reset
+                 Table.activeExternalFilters (Rule.conditionCount (FilterBar.rule inner.filterBar))
                , Table.onResetFilters (toMsg ClearFilters)
                ]
             ++ attributes
