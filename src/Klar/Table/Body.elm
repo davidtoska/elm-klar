@@ -18,6 +18,7 @@ import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Internal.Window as Window
+import Klar.Link.Destination as Destination
 import Klar.Menu as Menu
 import Klar.Remote exposing (Problem)
 import Klar.Search as Search
@@ -1050,20 +1051,31 @@ viewRow ctx index row key expanded =
         (List.concat
             [ selectCell
             , expandCell
-            , List.indexedMap (viewCell ctx row) ctx.visible
+            , List.indexedMap (viewCell ctx tabStop row) ctx.visible
             , menuCell
             ]
         )
 
 
-viewCell : Ctx row msg -> row -> Int -> ColumnConfig row msg -> Html msg
-viewCell ctx row index col =
+{-| A data cell. `tabStop` is the row's (`Just -1` on a row that is not the
+table's tab stop): the link of a `Table.link` column takes it, as the checkbox
+and the menu button do, so the rows stay one tab stop.
+-}
+viewCell : Ctx row msg -> Maybe Int -> row -> Int -> ColumnConfig row msg -> Html msg
+viewCell ctx tabStop row index col =
     let
         value =
             col.value ctx.loc row
 
         blank =
             String.isEmpty (String.trim value)
+
+        shown =
+            if col.searchable && not (String.isEmpty ctx.model.search) then
+                Search.highlight ctx.model.search value
+
+            else
+                [ Html.text value ]
 
         content =
             case col.cell of
@@ -1074,11 +1086,13 @@ viewCell ctx row index col =
                     if blank then
                         [ Html.span [ Internal.cls [ "klar-table__empty" ] ] [ Html.text "–" ] ]
 
-                    else if col.searchable && not (String.isEmpty ctx.model.search) then
-                        Search.highlight ctx.model.search value
-
                     else
-                        [ Html.text value ]
+                        case col.link of
+                            Just toTarget ->
+                                [ viewLink ctx tabStop (toTarget row) shown ]
+
+                            Nothing ->
+                                shown
     in
     Html.td
         [ Internal.cls (dataCellClasses ctx index col)
@@ -1093,6 +1107,42 @@ viewCell ctx row index col =
         , Internal.attrIf (col.tooltip && not blank && not (isJust col.cell)) (Attr.title value)
         ]
         [ Html.div [ Internal.cls [ "klar-table__cell" ] ] content ]
+
+
+{-| The link of a `Table.link` cell, drawn as `Link.view [ Link.standalone ]` draws
+a link (the same classes, `href` attribute, new tab for a page on the web with its
+`target`, `rel`, arrow icon and the "(opens in a new tab)" text for screen readers,
+`download` for a file), but with the text as the table shows it (a search match
+in a `<mark>`) and the row's tab stop. `data-klar-row-control` lets the row's keys
+know the link (see `Keyboard.isRowControl`).
+-}
+viewLink : Ctx row msg -> Maybe Int -> Destination.Target -> List (Html msg) -> Html msg
+viewLink ctx tabStop target shown =
+    let
+        newTab =
+            Destination.opensInNewTab target
+
+        file =
+            Destination.fileName target
+    in
+    Html.a
+        [ Internal.cls [ "klar-link", "klar-link--standalone", "klar-table__link" ]
+        , Destination.hrefAttribute target
+        , Internal.attrIf newTab (Attr.attribute "target" "_blank")
+        , Internal.attrIf newTab (Attr.attribute "rel" "noopener noreferrer")
+        , Maybe.withDefault Internal.noAttr (Maybe.map (Attr.attribute "download") file)
+        , Attr.attribute "data-klar-row-control" "link"
+        , Maybe.withDefault Internal.noAttr (Maybe.map Attr.tabindex tabStop)
+        ]
+        [ Html.span [ Internal.cls [ "klar-link__text" ] ]
+            (shown
+                ++ [ Internal.viewIf newTab
+                        (Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (" " ++ ctx.t.opensInNewTab) ])
+                   ]
+            )
+        , Internal.viewIf newTab
+            (Html.span [ Internal.cls [ "klar-link__external" ] ] [ Icon.sized Icon.Small Icon.externalLink ])
+        ]
 
 
 {-| Shift+click on the checkbox of a row (or its cell): the rows from the anchor

@@ -11,6 +11,7 @@ import Json.Decode as Decode exposing (Decoder)
 import Klar.Internal as Internal
 import Klar.Table.ColumnLogic exposing (isSortable)
 import Klar.Table.DomIds exposing (rowDomId, scrollDomId)
+import Klar.Table.Identity exposing (isJust)
 import Klar.Table.Resize as Resize
 import Klar.Table.Types exposing (Align(..), ColumnConfig, Ctx, DataStatus(..), FilterKind(..), Msg(..))
 import Klar.Table.Window exposing (defaultVirtualHeight)
@@ -112,7 +113,7 @@ that can be focused, controls in a cell) for the keyboard to reach?
 hasFocusableContent : Ctx row msg -> Bool
 hasFocusableContent ctx =
     ctx.interactiveRows
-        || List.any (\col -> isSortable col || usableFilter col /= Nothing || col.controls) ctx.visible
+        || List.any (\col -> isSortable col || usableFilter col /= Nothing || col.controls || isJust col.link) ctx.visible
 
 
 {-| What each column without a fixed width gets when the table is as narrow as

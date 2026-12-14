@@ -9,6 +9,7 @@ import Html exposing (Html)
 import Klar.EmptyState as EmptyState
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Internal.Window as Window
+import Klar.Link.Destination as Destination
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Money as Money exposing (Money)
@@ -294,6 +295,10 @@ type alias ColumnConfig row msg =
     -- settings, whatever the order of the attributes. Prepared rows, made with only a
     -- locale, leave such a column out of their search text and groups.
     , zoned : Maybe (Settings -> row -> String)
+
+    -- a link column (`Table.link`): where each row's link leads; the text of
+    -- the link is `value`, so it sorts, searches, filters and exports as a text
+    , link : Maybe (row -> Destination.Target)
     }
 
 

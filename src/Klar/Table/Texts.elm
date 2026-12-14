@@ -109,6 +109,7 @@ type alias Texts =
     , pinEnd : String
     , unpin : String
     , hideColumn : String
+    , opensInNewTab : String
     }
 
 
@@ -151,6 +152,7 @@ texts loc =
                         n count ++ " filtre aktive"
             , activeFilters = "Aktive filtre"
             , resetFilters = "Nullstill filtre"
+            , opensInNewTab = "(åpnes i en ny fane)"
             , clearSearchAndFilters = "Nullstill søk og filtre"
             , describeContains = \title value -> title ++ " inneholder «" ++ value ++ "»"
             , columns = "Kolonner"
@@ -332,6 +334,7 @@ texts loc =
                         n count ++ " filters active"
             , activeFilters = "Active filters"
             , resetFilters = "Reset filters"
+            , opensInNewTab = "(opens in a new tab)"
             , clearSearchAndFilters = "Clear search and filters"
             , describeContains = \title value -> title ++ " contains “" ++ value ++ "”"
             , columns = "Columns"
