@@ -11,15 +11,15 @@ import { runGo } from '../../../scripts/lib/go.mjs';
 export const appDir = fileURLToPath(new URL('..', import.meta.url));
 
 // Builds ./server into a temporary directory, starts it on a free port with a temporary
-// database and the demo company, and waits for the ready line. The server has no --clock
-// and no --seed-size yet (S4 and S5), so `clock` and `seedSize` are accepted and ignored.
-export async function startApp({ name = 'ledger', dir = appDir, args = [] } = {}) {
+// database and the demo company, and waits for the ready line. It passes --seed-size (default small)
+// and a fixed --clock (default 2026-12-13T09:00+01:00) so no case depends on the day it runs.
+export async function startApp({ name = 'ledger', dir = appDir, args = [], clock = '2026-12-13T09:00:00+01:00', seedSize = 'small' } = {}) {
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), `klar-${name}-`));
   const binary = path.join(temporary, process.platform === 'win32' ? `${name}.exe` : name);
   const build = runGo(['build', '-o', binary, './server'], { cwd: dir, encoding: 'utf8' });
   if (build.status !== 0) throw Error(build.stderr || build.stdout || 'Ledger build failed.');
   const child = spawn(binary, ['--demo', '--port', '0', '--db', path.join(temporary, `${name}.sqlite`),
-    '--public', path.join(dir, 'public'), '--seed-scale', '25', ...args], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    '--public', path.join(dir, 'public'), '--seed-size', seedSize, '--clock', clock, ...args], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let output = '';
   child.stdout.on('data', chunk => { output += chunk; });
   child.stderr.on('data', chunk => { output += chunk; });

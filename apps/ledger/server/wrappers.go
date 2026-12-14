@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -158,8 +157,11 @@ func (s *Server) mutate(permission string, maxBytes int64, multipart bool, h han
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		key := r.Header.Get(idempotencyHeader)
-		sum := sha256.Sum256(body)
-		scope := strconv.FormatInt(u.ID, 10) + " " + r.Method + " " + r.URL.Path + " " + hex.EncodeToString(sum[:])
+		hash, err := bodyHash(r, body, multipart)
+		if err != nil {
+			writeProblem(w, err)
+			return
+		}
 
 		tx, err := s.store.db.Begin()
 		if err != nil {
@@ -167,7 +169,7 @@ func (s *Server) mutate(permission string, maxBytes int64, multipart bool, h han
 			return
 		}
 		defer func() { _ = tx.Rollback() }()
-		replayed, err := findReplay(tx, key, scope)
+		replayed, err := findReplay(tx, u.ID, key, r.Method, r.URL.Path, hash)
 		if err != nil {
 			writeProblem(w, err)
 			return
@@ -180,9 +182,15 @@ func (s *Server) mutate(permission string, maxBytes int64, multipart bool, h han
 			_, _ = w.Write(replayed.body)
 			return
 		}
+		var lastAudit int64
+		_ = tx.QueryRow(`SELECT COALESCE(MAX(id),0) FROM audit_log`).Scan(&lastAudit)
 		c := s.ctx(w, r, tx, u)
 		out, err := h(c)
 		if err != nil {
+			writeProblem(w, err)
+			return
+		}
+		if _, err := tx.Exec(`UPDATE audit_log SET idempotency_key=? WHERE id>? AND idempotency_key IS NULL`, key, lastAudit); err != nil {
 			writeProblem(w, err)
 			return
 		}
@@ -192,7 +200,7 @@ func (s *Server) mutate(permission string, maxBytes int64, multipart bool, h han
 			return
 		}
 		raw = append(raw, '\n')
-		if _, err := tx.Exec(`INSERT INTO idempotency(key,scope,status,body,at) VALUES(?,?,?,?,?)`, key, scope, c.status, string(raw), c.stamp()); err != nil {
+		if _, err := tx.Exec(`INSERT INTO idempotency(user_id,key,method,path,body_hash,status,body,at) VALUES(?,?,?,?,?,?,?,?)`, u.ID, key, r.Method, r.URL.Path, hash, c.status, string(raw), c.stamp()); err != nil {
 			writeProblem(w, err)
 			return
 		}

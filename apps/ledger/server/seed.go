@@ -102,11 +102,34 @@ type seedEntry struct {
 	lines                []lineInput
 }
 
-// seedDemo fills an empty database with a deterministic company. scale divides the
-// volume: 1 is the full demo (well over 10 000 journal lines), tests use a larger divisor.
-func seedDemo(store *Store, today time.Time, scale int) error {
-	if scale < 1 {
-		scale = 1
+// seedSize is the volume of a seed (COMMON 1.4). scale divides the full volumes; empty
+// stops after users, accounts and periods, so no document exists.
+type seedSize struct {
+	name  string
+	scale int
+	empty bool
+}
+
+var (
+	emptySeed = seedSize{name: "empty", scale: 25, empty: true}
+	smallSeed = seedSize{name: "small", scale: 25}
+	fullSeed  = seedSize{name: "full", scale: 1}
+)
+
+func parseSeedSize(s string) (seedSize, error) {
+	for _, z := range []seedSize{emptySeed, smallSeed, fullSeed} {
+		if z.name == s {
+			return z, nil
+		}
+	}
+	return seedSize{}, fmt.Errorf("--seed-size must be empty, small or full, not %q", s)
+}
+
+// seedDemo fills an empty database with a deterministic company of the given size
+// (full is well over 10 000 journal lines).
+func seedDemo(store *Store, today time.Time, size seedSize) error {
+	if size.scale < 1 {
+		size.scale = 1
 	}
 	var n int
 	if err := store.db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&n); err != nil {
@@ -120,13 +143,14 @@ func seedDemo(store *Store, today time.Time, scale int) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := seedAll(tx, today, scale); err != nil {
+	if err := seedAll(tx, today, size); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func seedAll(db DB, today time.Time, scale int) error {
+func seedAll(db DB, today time.Time, size seedSize) error {
+	scale := size.scale
 	rng := rand.New(rand.NewSource(20260101))
 	day := func(t time.Time) string { return t.Format("2006-01-02") }
 	today = time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
@@ -169,6 +193,9 @@ func seedAll(db DB, today time.Time, scale int) error {
 			return err
 		}
 		periodIDs[label], _ = res.LastInsertId()
+	}
+	if size.empty {
+		return nil
 	}
 	span := int(today.Sub(first).Hours() / 24)
 	randomDay := func() time.Time { return first.AddDate(0, 0, rng.Intn(span+1)) }
@@ -491,9 +518,4 @@ func nameOf(id, anna, ola int64) string {
 		return demoUsers[0].Name
 	}
 	return demoUsers[1].Name
-}
-
-// ensureSeed seeds a database that has no users yet.
-func ensureSeed(store *Store, today time.Time) error {
-	return seedDemo(store, today, 1)
 }

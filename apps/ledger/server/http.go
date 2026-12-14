@@ -2,8 +2,6 @@ package main
 
 import (
 	"bytes"
-	"crypto/subtle"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -71,6 +69,7 @@ type Ctx struct {
 	status int
 	today  string
 	srv    *Server
+	bad    fieldErrors // list parameters the builder refused (list.go)
 }
 
 // now is the server clock (COMMON 1.2): a handler never calls time.Now().
@@ -95,6 +94,7 @@ func (c *Ctx) decode(into any) error {
 		return fail(400, "badRequest", "The request body is too large or unreadable.")
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
 	if err := dec.Decode(into); err != nil {
 		return fail(400, "badRequest", "The request body is not valid JSON for this request.")
 	}
@@ -155,7 +155,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	s.mux.ServeHTTP(w, r)
+	s.mux.ServeHTTP(&langWriter{ResponseWriter: w, nb: wantsNorwegian(r.Header.Get("Accept-Language"))}, r)
 }
 
 // static serves the compiled client and falls back to index.html for client routes.
@@ -189,130 +189,14 @@ func writeProblem(w http.ResponseWriter, err error) {
 	if p.Fields == nil {
 		p.Fields = map[string]string{}
 	}
-	writeJSON(w, p.Status, p)
-}
-
-type replay struct {
-	status int
-	body   []byte
-}
-
-func findReplay(tx *sql.Tx, key, scope string) (*replay, error) {
-	var storedScope, body string
-	var status int
-	err := tx.QueryRow(`SELECT scope,status,body FROM idempotency WHERE key=?`, key).Scan(&storedScope, &status, &body)
-	if err == sql.ErrNoRows {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if subtle.ConstantTimeCompare([]byte(storedScope), []byte(scope)) != 1 {
-		return nil, fail(422, "idempotencyKeyReused", "This Idempotency-Key was already used for a different request.")
-	}
-	return &replay{status, []byte(body)}, nil
-}
-
-// Page is the shape of every list reply.
-type Page struct {
-	Items    any `json:"items"`
-	Total    int `json:"total"`
-	Page     int `json:"page"`
-	PageSize int `json:"pageSize"`
-}
-
-// listSpec describes one server-side list: a FROM clause, the selected columns, the
-// WHERE conditions collected from the query string, and the columns the client may sort by.
-type listSpec struct {
-	columns     string
-	from        string
-	where       []string
-	args        []any
-	sorts       map[string]string
-	defaultSort string
-	defaultDir  string
-}
-
-func (l *listSpec) and(cond string, args ...any) {
-	l.where = append(l.where, cond)
-	l.args = append(l.args, args...)
-}
-
-// like adds a case-insensitive contains match over several columns.
-func (l *listSpec) like(q string, columns ...string) {
-	if q == "" {
-		return
-	}
-	parts := make([]string, len(columns))
-	args := make([]any, len(columns))
-	esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q)
-	for i, col := range columns {
-		parts[i] = col + ` LIKE ? ESCAPE '\'`
-		args[i] = "%" + esc + "%"
-	}
-	l.and("("+strings.Join(parts, " OR ")+")", args...)
-}
-
-func (c *Ctx) paged(l *listSpec, scan func(*sql.Rows) (any, error)) (*Page, error) {
-	page, _ := strconv.Atoi(c.str("page"))
-	if page < 1 {
-		page = 1
-	}
-	size, _ := strconv.Atoi(c.str("pageSize"))
-	if size < 1 {
-		size = 25
-	}
-	if size > 200 {
-		size = 200
-	}
-	sortKey, dir := c.str("sort"), strings.ToLower(c.str("dir"))
-	expr, ok := l.sorts[sortKey]
-	if !ok {
-		expr, dir = l.sorts[l.defaultSort], l.defaultDir
-	}
-	if dir != "asc" && dir != "desc" {
-		dir = "asc"
-	}
-	where := ""
-	if len(l.where) > 0 {
-		where = " WHERE " + strings.Join(l.where, " AND ")
-	}
-	var total int
-	if err := c.db.QueryRow("SELECT COUNT(*) FROM "+l.from+where, l.args...).Scan(&total); err != nil {
-		return nil, err
-	}
-	query := "SELECT " + l.columns + " FROM " + l.from + where + " ORDER BY " + expr + " " + dir + ", 1 " + dir +
-		" LIMIT " + strconv.Itoa(size) + " OFFSET " + strconv.Itoa((page-1)*size)
-	rows, err := c.db.Query(query, l.args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []any{}
-	for rows.Next() {
-		item, err := scan(rows)
-		if err != nil {
-			return nil, err
+	if lw, ok := w.(*langWriter); ok && lw.nb {
+		cp := *p
+		cp.Fields = map[string]string{}
+		for k, v := range p.Fields {
+			cp.Fields[k] = v
 		}
-		items = append(items, item)
+		localize(&cp)
+		p = &cp
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return &Page{Items: items, Total: total, Page: page, PageSize: size}, nil
-}
-
-// validDate reports whether s is a calendar date YYYY-MM-DD.
-func validDate(s string) bool {
-	_, err := time.Parse("2006-01-02", s)
-	return err == nil
-}
-
-func (c *Ctx) dateFilter(l *listSpec, column string) {
-	if from := c.str("from"); validDate(from) {
-		l.and(column+" >= ?", from)
-	}
-	if to := c.str("to"); validDate(to) {
-		l.and(column+" <= ?", to)
-	}
+	writeJSON(w, p.Status, p)
 }

@@ -156,6 +156,15 @@ ALTER TABLE accounts RENAME COLUMN revision TO version;
 ALTER TABLE customers RENAME COLUMN revision TO version;
 ALTER TABLE invoices RENAME COLUMN revision TO version;
 `},
+	{4, "idempotency per user with body hash, audit summary and key", `
+DROP TABLE idempotency;
+CREATE TABLE idempotency(
+  user_id INTEGER NOT NULL, key TEXT NOT NULL, method TEXT NOT NULL, path TEXT NOT NULL,
+  body_hash TEXT NOT NULL, status INTEGER NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL,
+  PRIMARY KEY(user_id, key));
+ALTER TABLE audit_log ADD COLUMN summary TEXT NOT NULL DEFAULT '';
+ALTER TABLE audit_log ADD COLUMN idempotency_key TEXT;
+`},
 }
 
 func (s *Store) migrate() error {

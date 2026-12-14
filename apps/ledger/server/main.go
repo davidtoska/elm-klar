@@ -20,8 +20,24 @@ func main() {
 	database := flag.String("db", "data/ledger.sqlite", "SQLite file (never reset by startup)")
 	public := flag.String("public", "public", "Compiled Elm assets")
 	demo := flag.Bool("demo", false, "Seed the demo company when the database has no users")
-	seedScale := flag.Int("seed-scale", 1, "Divides the demo volumes (1 is the full seed; tests use 25). S5 replaces it with --seed-size")
+	seedName := flag.String("seed-size", "full", "Demo volume: empty, small or full")
+	clockFlag := flag.String("clock", "", "Start the server clock at this RFC 3339 time (needs --demo)")
+	flag.Bool("simulate", false, "Simulated activity (not built yet)")
+	flag.Duration("simulate-interval", 8*time.Second, "Time between simulated steps")
 	flag.Parse()
+
+	size, err := parseSeedSize(*seedName)
+	if err != nil {
+		log.Fatal(err)
+	}
+	start, err := parseClock(*clockFlag, *demo)
+	if err != nil {
+		log.Fatal(err)
+	}
+	clock := func() time.Time { return time.Now().UTC() }
+	if !start.IsZero() {
+		clock = clockFrom(start)
+	}
 
 	ip := net.ParseIP(*host)
 	if ip == nil || !ip.IsLoopback() {
@@ -32,9 +48,10 @@ func main() {
 		log.Fatal(err)
 	}
 	defer store.db.Close()
+	_ = purgeIdempotency(store.db, clock())
 	if *demo {
 		started := time.Now()
-		if err := seedDemo(store, time.Now().UTC(), *seedScale); err != nil {
+		if err := seedDemo(store, osloDay(clock()), size); err != nil {
 			log.Fatal(err)
 		}
 		log.Printf("demo data ready (%s)", time.Since(started).Round(time.Millisecond))
@@ -43,7 +60,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	server := &http.Server{Handler: newServer(store, *public, *demo), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+	app := newServer(store, *public, *demo)
+	app.now = clock
+	server := &http.Server{Handler: app, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	fmt.Printf("Ledger ready at http://%s\n", listener.Addr())
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
