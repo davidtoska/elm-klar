@@ -32,6 +32,15 @@ func (s *Server) routeTable() []route {
 		{"read", "GET", "/api/users", "service.read", false, s.listUsers},
 		{"read", "GET", "/api/teams", "service.read", false, s.listTeams},
 		{"read", "GET", "/api/audit", "audit.read", false, s.listAudit},
+		{"read", "GET", "/api/services", "service.read", false, s.listServices},
+		{"read", "GET", "/api/services/export.csv", "service.read", false, s.exportServices},
+		{"read", "GET", "/api/services/{key}", "service.read", false, s.getService},
+		{"write", "POST", "/api/services", "service.edit", false, s.createService},
+		{"write", "PUT", "/api/services/{key}", "service.edit", false, s.updateService},
+		{"write", "DELETE", "/api/services/{key}", "service.archive", false, s.archiveService},
+		{"read", "GET", "/api/services/{key}/dependencies", "service.read", false, s.getDependencies},
+		{"read", "GET", "/api/services/{key}/impact", "service.read", false, s.getImpact},
+		{"read", "GET", "/api/services/{key}/deploys", "service.read", false, s.listServiceDeploys},
 	}
 }
 

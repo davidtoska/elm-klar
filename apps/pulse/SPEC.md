@@ -59,9 +59,13 @@ action, entity, entity_id, summary, detail, idempotency_key)`; `teams(id, key, n
 version)`; `team_members(team_id, user_id, is_lead)`; `saved_views(user_id NULL, list, json,
 updated_at)` (NULL user = locked shared views, two per list `incidents`, `logs`, `deploys`);
 `notifications` (from S17); `sequences` (`nextNumber`, incident numbers from 1000).
-Later slices add their migrations at the end of the list (catalogue S3, telemetry S6, ...).
+Migration 2 `catalogue` (S3): `services(id, key, name, kind, tier, team_id, description, runbook_url,
+repo, language, policy_id, version, archived_at)`, `service_tags`, `service_status` (written by the
+evaluator, never by a person, so it takes no part in `version`), `service_dependencies(service_id,
+depends_on_id, mode, critical)` (no cycle: 422 `wouldCycle` on `dependsOn`), `hosts`, `deploys`.
+Later slices add their migrations at the end of the list (telemetry S6, ...).
 
-## Routes built (S2)
+## Routes built (S2, S3)
 
 | Route | Permission |
 |---|---|
@@ -72,7 +76,15 @@ Later slices add their migrations at the end of the list (catalogue S3, telemetr
 | `GET`, `PUT /api/saved-views/{list}` | signed in |
 | `GET /api/users` (`active=1` is the picker; without it `user.admin`), `GET /api/teams` | `service.read` |
 | `GET /api/audit` (entity, action, user, q, from, to) | `audit.read` |
+| `GET /api/services` (`rule`, `q`, sort name, key, tier, kind, team, status, errorRate, p95), `GET /api/services/export.csv`, `GET /api/services/{key}` | `service.read` |
+| `POST /api/services`, `PUT /api/services/{key}` (needs `version`; body `teamKey`, `tags`, `dependsOn[{key,mode,critical}]`) | `service.edit` + `ownsTeam` |
+| `DELETE /api/services/{key}` (archive, 204) | `service.archive` |
+| `GET /api/services/{key}/dependencies`, `/impact`, `/deploys` | `service.read` |
 
+Decisions of S3 (14 Dec): the list filter is `rule=` only (D4). `errorRate`, `p95` and `spark` are zeros
+and `openIncidents` 0 until S6 and S16; `sort=errorRate|p95` sorts by a constant until then. Seeded
+service statuses other than `operational` are placeholders for the evaluator of S11. Open incidents
+are looked up in the tables `incidents` and `incident_services` when S16 creates them (nothing is open before).
 `GET /api/session` answers `user` (with `teams`), `permissions`, `preferences`, `demo`, `now`
 (Unix ms), `zone {name, offsets[{at, minutes}]}` (UTC offsets from 400 days before to 400 days
 after now, so the client needs no time zone database) and `teams` (every team with members).
@@ -82,7 +94,7 @@ after now, so the client needs no time zone database) and `teams` (every team wi
 | Screen | State |
 |---|---|
 | Sign-in (demo users) and a signed-in placeholder | partial: placeholder, S4 replaces `Main` |
-| All 25 screens of plan section 4 | planned (S4 onwards) |
+| All 25 screens of plan section 4 | planned (S4 onwards); the Services and Service API exists (S3) |
 
 ## Reconciliation of `03a010b` (S1) and `cede4bf` (S1b)
 

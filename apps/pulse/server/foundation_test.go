@@ -307,7 +307,7 @@ func TestEveryWriteNeedsItsPermission(t *testing.T) {
 			t.Errorf("%s %s has no permission", r.method, r.pattern)
 		}
 		if r.permission == signedIn {
-			expect(t, x.do(req{method: r.method, path: strings.ReplaceAll(r.pattern, "{list}", "logs"), body: "{}"}), 401)
+			expect(t, x.do(req{method: r.method, path: walkPath(r.pattern), body: "{}"}), 401)
 			continue
 		}
 		for _, role := range roles {
@@ -315,7 +315,7 @@ func TestEveryWriteNeedsItsPermission(t *testing.T) {
 				continue
 			}
 			before := x.rowCounts()
-			w := x.do(req{as: role, method: r.method, path: strings.ReplaceAll(r.pattern, "{list}", "logs"), body: "{}"})
+			w := x.do(req{as: role, method: r.method, path: walkPath(r.pattern), body: "{}"})
 			if w.Code != 403 {
 				t.Errorf("%s %s as %s: %d", r.method, r.pattern, role, w.Code)
 			}
@@ -348,7 +348,7 @@ func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 func TestEveryRouteIsHit(t *testing.T) {
 	for _, r := range newTestServer(t).s.routeTable() {
 		x := newTestServer(t)
-		w := x.do(req{as: "admin", method: r.method, path: strings.ReplaceAll(r.pattern, "{list}", "logs"), body: bodyFor(r), key: "walk"})
+		w := x.do(req{as: "admin", method: r.method, path: walkPath(r.pattern), body: bodyFor(r), key: "walk"})
 		if w.Code == 404 || w.Code == 405 || w.Code >= 500 {
 			t.Errorf("%s %s: %d %s", r.method, r.pattern, w.Code, w.Body.String())
 		}
@@ -445,4 +445,9 @@ func TestIdempotencyMissing(t *testing.T) {
 	}
 	expect(t, x.do(req{as: "engineer", method: "PUT", path: "/api/preferences", body: body, key: "k3"}), 200)
 	expect(t, x.do(req{as: "engineer", method: "PUT", path: "/api/preferences", body: `{"locale":"en","mode":"dark","density":"normal","theme":"x"}`}), 400)
+}
+
+// walkPath fills the placeholders of a route pattern with values that exist in the small seed.
+func walkPath(pattern string) string {
+	return strings.NewReplacer("{list}", "logs", "{key}", "payments").Replace(pattern)
 }

@@ -96,6 +96,44 @@ func (c *Ctx) dateParam(l *listSpec, name string) (time.Time, bool) {
 	return t, true
 }
 
+// orderBy reads sort and dir, records a problem for an unknown key or direction, and returns the
+// ORDER BY text built from the list's own map (never from the request).
+func (c *Ctx) orderBy(l *listSpec) string {
+	sortKey, dir := l.defaultSort, strings.ToUpper(l.defaultDir)
+	if v := c.q("sort"); v != "" {
+		if _, ok := l.sorts[v]; !ok {
+			l.bad("sort", c.say("Unknown sort key: "+v, "Ukjent sorteringsnøkkel: "+v))
+		} else {
+			sortKey = v
+		}
+	}
+	if v := c.q("dir"); v != "" {
+		switch strings.ToLower(v) {
+		case "asc":
+			dir = "ASC"
+		case "desc":
+			dir = "DESC"
+		default:
+			l.bad("dir", c.say("Use asc or desc.", "Bruk asc eller desc."))
+		}
+	}
+	if dir != "DESC" {
+		dir = "ASC"
+	}
+	order := l.sorts[sortKey] + " " + dir
+	if l.primaryKey != "" {
+		order += ", " + l.primaryKey + " " + dir
+	}
+	return order
+}
+
+func (l *listSpec) condition() string {
+	if len(l.where) == 0 {
+		return ""
+	}
+	return " WHERE " + strings.Join(l.where, " AND ")
+}
+
 type Page struct {
 	Items    any `json:"items"`
 	Total    int `json:"total"`
@@ -120,41 +158,14 @@ func (c *Ctx) paged(l *listSpec, scan func(*sql.Rows) (any, error)) (*Page, erro
 	}
 	intParam("page", 1, 1_000_000, &page)
 	intParam("pageSize", 1, 200, &size)
-	sortKey, dir := l.defaultSort, strings.ToUpper(l.defaultDir)
-	if v := c.q("sort"); v != "" {
-		if _, ok := l.sorts[v]; !ok {
-			l.bad("sort", c.say("Unknown sort key: "+v, "Ukjent sorteringsnøkkel: "+v))
-		} else {
-			sortKey = v
-		}
-	}
-	if v := c.q("dir"); v != "" {
-		switch strings.ToLower(v) {
-		case "asc":
-			dir = "ASC"
-		case "desc":
-			dir = "DESC"
-		default:
-			l.bad("dir", c.say("Use asc or desc.", "Bruk asc eller desc."))
-		}
-	}
+	order := c.orderBy(l)
 	if len(l.fields) > 0 {
 		return nil, c.invalid(l.fields)
 	}
-	if dir != "DESC" {
-		dir = "ASC"
-	}
-	cond := ""
-	if len(l.where) > 0 {
-		cond = " WHERE " + strings.Join(l.where, " AND ")
-	}
+	cond := l.condition()
 	var total int
 	if err := c.db.QueryRow("SELECT COUNT(*) FROM "+l.from+cond, l.args...).Scan(&total); err != nil {
 		return nil, err
-	}
-	order := l.sorts[sortKey] + " " + dir
-	if l.primaryKey != "" {
-		order += ", " + l.primaryKey + " " + dir
 	}
 	args := append(append([]any{}, l.args...), size, (page-1)*size)
 	rows, err := c.db.Query("SELECT "+l.columns+" FROM "+l.from+cond+" ORDER BY "+order+" LIMIT ? OFFSET ?", args...)

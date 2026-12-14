@@ -42,10 +42,17 @@ type ruleField struct {
 	column  string
 	choices []string
 	convert func(string) (any, bool)
+	// exists makes the field a property of a side table (the tags of a service): the condition is
+	// wrapped in EXISTS (SELECT 1 ... AND <exists> AND column <op> ?) and negated operators become NOT EXISTS.
+	exists string
 }
 
-const maxRuleDepth = 8
+// maxRuleDepth is how many groups may sit inside one another (plan 5.3); maxRuleNodes caps the whole rule.
+const maxRuleDepth = 3
 const maxRuleNodes = 64
+
+// ruleProblem is the first thing wrong with a rule, in both languages.
+type ruleProblem struct{ en, nb string }
 
 var operatorsByKind = map[fieldKind][]string{
 	kindText:   {"is", "isNot", "contains", "notContains", "startsWith", "endsWith", "anyOf", "noneOf", "empty", "notEmpty"},
@@ -77,36 +84,39 @@ func parseRule(raw string) (*ruleNode, error) {
 	return &n, nil
 }
 
-// validate returns a message for the first problem it finds, or "". Incomplete conditions (no
-// operands yet) are allowed in a draft only when allowIncomplete is true.
-func (n *ruleNode) validate(fields map[string]ruleField, allowIncomplete bool) string {
+// validate returns the first problem it finds, or nil. Incomplete conditions (no operands yet) are
+// allowed in a draft only when allowIncomplete is true.
+func (n *ruleNode) validate(fields map[string]ruleField, allowIncomplete bool) *ruleProblem {
 	count := 0
 	return n.check(fields, allowIncomplete, 1, &count)
 }
 
-func (n *ruleNode) check(fields map[string]ruleField, allowIncomplete bool, depth int, count *int) string {
+func (n *ruleNode) check(fields map[string]ruleField, allowIncomplete bool, depth int, count *int) *ruleProblem {
 	*count++
-	if depth > maxRuleDepth || *count > maxRuleNodes {
-		return "The rule is too large."
+	if *count > maxRuleNodes {
+		return &ruleProblem{"The rule has too many parts.", "Regelen har for mange deler."}
 	}
 	switch n.Type {
 	case "group":
+		if depth > maxRuleDepth {
+			return &ruleProblem{fmt.Sprintf("Groups may be nested %d deep at most.", maxRuleDepth), fmt.Sprintf("Grupper kan være nestet høyst %d nivåer.", maxRuleDepth)}
+		}
 		if n.Combinator != "all" && n.Combinator != "any" {
-			return "A group must be \"all\" or \"any\"."
+			return &ruleProblem{"A group must be \"all\" or \"any\".", "En gruppe må være \"all\" eller \"any\"."}
 		}
 		for _, ch := range n.Children {
 			if ch == nil {
-				return "A group has an empty child."
+				return &ruleProblem{"A group has an empty child.", "En gruppe har et tomt ledd."}
 			}
-			if msg := ch.check(fields, allowIncomplete, depth+1, count); msg != "" {
-				return msg
+			if p := ch.check(fields, allowIncomplete, depth+1, count); p != nil {
+				return p
 			}
 		}
-		return ""
+		return nil
 	case "condition":
 		f, ok := fields[n.Field]
 		if !ok {
-			return "Unknown field \"" + n.Field + "\"."
+			return &ruleProblem{"Unknown field \"" + n.Field + "\".", "Ukjent felt \"" + n.Field + "\"."}
 		}
 		allowed := false
 		for _, op := range operatorsByKind[f.kind] {
@@ -115,42 +125,43 @@ func (n *ruleNode) check(fields map[string]ruleField, allowIncomplete bool, dept
 			}
 		}
 		if !allowed {
-			return "The operator \"" + n.Operator + "\" does not fit the field \"" + n.Field + "\"."
+			return &ruleProblem{"The operator \"" + n.Operator + "\" does not fit the field \"" + n.Field + "\".", "Operatoren \"" + n.Operator + "\" passer ikke til feltet \"" + n.Field + "\"."}
 		}
 		lo, hi := operandCount(n.Operator)
 		if len(n.Values) > hi || (len(n.Values) < lo && !allowIncomplete) {
-			return "The condition on \"" + n.Field + "\" needs a value."
+			return &ruleProblem{"The condition on \"" + n.Field + "\" needs a value.", "Vilkåret på \"" + n.Field + "\" trenger en verdi."}
 		}
 		if len(n.Values) < lo {
-			return ""
+			return nil
 		}
 		for _, v := range n.Values {
 			switch f.kind {
 			case kindNumber:
 				if _, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err != nil {
-					return "\"" + v + "\" is not a number (field \"" + n.Field + "\")."
+					return &ruleProblem{"\"" + v + "\" is not a number (field \"" + n.Field + "\").", "\"" + v + "\" er ikke et tall (felt \"" + n.Field + "\")."}
 				}
 			case kindDate:
 				if strings.Contains(n.Operator, "Days") {
 					if _, err := strconv.Atoi(strings.TrimSpace(v)); err != nil {
-						return "\"" + v + "\" is not a whole number of days."
+						return &ruleProblem{"\"" + v + "\" is not a whole number of days.", "\"" + v + "\" er ikke et helt antall dager."}
 					}
 				} else if _, err := time.Parse("2006-01-02", v); err != nil {
-					return "\"" + v + "\" is not a date (YYYY-MM-DD)."
+					return &ruleProblem{"\"" + v + "\" is not a date (YYYY-MM-DD).", "\"" + v + "\" er ikke en dato (ÅÅÅÅ-MM-DD)."}
 				}
 			case kindChoice:
+				unknown := &ruleProblem{"\"" + v + "\" is not a known value of \"" + n.Field + "\".", "\"" + v + "\" er ikke en kjent verdi for \"" + n.Field + "\"."}
 				if f.convert != nil {
 					if _, ok := f.convert(v); !ok {
-						return "\"" + v + "\" is not a known value of \"" + n.Field + "\"."
+						return unknown
 					}
 				} else if len(f.choices) > 0 && !contains(f.choices, v) {
-					return "\"" + v + "\" is not a known value of \"" + n.Field + "\"."
+					return unknown
 				}
 			}
 		}
-		return ""
+		return nil
 	}
-	return "Unknown node type \"" + n.Type + "\"."
+	return &ruleProblem{"Unknown node type \"" + n.Type + "\".", "Ukjent nodetype \"" + n.Type + "\"."}
 }
 
 func contains(list []string, v string) bool {
@@ -237,6 +248,9 @@ func (b *sqlBuilder) val(f ruleField, v string) any {
 }
 
 func (b *sqlBuilder) condition(f ruleField, n *ruleNode) string {
+	if f.exists != "" {
+		return b.existsCondition(f, n)
+	}
 	col := f.column
 	add := func(v any) string { b.args = append(b.args, v); return "?" }
 	if f.kind == kindDate {
@@ -452,4 +466,59 @@ func escapeLike(q string) string {
 // likePattern is the escaped pattern for "contains" (COMMON 1.12).
 func likePattern(q string) string {
 	return "%" + escapeLike(q) + "%"
+}
+
+// existsCondition compiles a condition on a side table (the tags of a service): the positive form
+// is EXISTS over the rows that satisfy the condition, a negated operator is NOT EXISTS of its
+// positive twin, so "tag is not pci" means "no pci tag", not "some other tag".
+func (b *sqlBuilder) existsCondition(f ruleField, n *ruleNode) string {
+	switch n.Operator {
+	case "empty":
+		return "NOT EXISTS (" + f.exists + ")"
+	case "notEmpty":
+		return "EXISTS (" + f.exists + ")"
+	}
+	positive := map[string]string{"isNot": "is", "noneOf": "anyOf", "notContains": "contains"}
+	negate := false
+	twin := *n
+	if op, ok := positive[n.Operator]; ok {
+		twin.Operator, negate = op, true
+	}
+	inner := f
+	inner.exists = ""
+	cond := b.condition(inner, &twin)
+	if cond == "" {
+		return ""
+	}
+	s := "EXISTS (" + f.exists + " AND " + cond + ")"
+	if negate {
+		return "NOT " + s
+	}
+	return s
+}
+
+// ruleFilter reads the list's rule= parameter, checks it against the list's whitelist and adds it
+// to the query as a condition whose values are arguments only (plan 6.2, deviation D4). A problem
+// is recorded as a 422 on the parameter "rule". A draft with incomplete conditions is allowed: the
+// filter bar sends what it has, and an incomplete condition is left out.
+func (c *Ctx) ruleFilter(l *listSpec, fields map[string]ruleField) {
+	raw := c.q("rule")
+	if raw == "" {
+		return
+	}
+	if len(raw) > 8192 {
+		l.bad("rule", c.say("The rule is too long.", "Regelen er for lang."))
+		return
+	}
+	n, err := parseRule(raw)
+	if err != nil {
+		l.bad("rule", c.say("The rule is not a valid rule.", "Regelen er ikke en gyldig regel."))
+		return
+	}
+	if p := n.validate(fields, true); p != nil {
+		l.bad("rule", c.say(p.en, p.nb))
+		return
+	}
+	cond, args := n.toSQL(fields, c.now())
+	l.and(cond, args...)
 }

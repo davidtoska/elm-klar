@@ -39,4 +39,31 @@ CREATE TABLE notifications(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFE
   at TEXT NOT NULL, read_at TEXT, dismissed_at TEXT);
 CREATE INDEX notifications_user ON notifications(user_id, dismissed_at, at);
 CREATE TABLE sequences(name TEXT PRIMARY KEY, next INTEGER NOT NULL);`},
+	{2, "catalogue", `
+CREATE TABLE services(id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN('service','datastore','queue','external')),
+  tier INTEGER NOT NULL CHECK(tier BETWEEN 1 AND 3), team_id INTEGER NOT NULL REFERENCES teams(id),
+  description TEXT NOT NULL DEFAULT '', runbook_url TEXT NOT NULL DEFAULT '', repo TEXT NOT NULL DEFAULT '',
+  language TEXT NOT NULL DEFAULT '', policy_id INTEGER, version INTEGER NOT NULL DEFAULT 1, archived_at TEXT);
+CREATE INDEX services_team ON services(team_id);
+CREATE INDEX services_name ON services(name);
+CREATE TABLE service_tags(service_id INTEGER NOT NULL REFERENCES services(id), tag TEXT NOT NULL,
+  PRIMARY KEY(service_id, tag));
+CREATE INDEX service_tags_tag ON service_tags(tag);
+CREATE TABLE service_status(service_id INTEGER PRIMARY KEY REFERENCES services(id),
+  status TEXT NOT NULL CHECK(status IN('operational','degraded','outage','maintenance')), since TEXT NOT NULL);
+CREATE INDEX service_status_status ON service_status(status);
+CREATE TABLE service_dependencies(service_id INTEGER NOT NULL REFERENCES services(id),
+  depends_on_id INTEGER NOT NULL REFERENCES services(id), mode TEXT NOT NULL CHECK(mode IN('sync','async')),
+  critical INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(service_id, depends_on_id), CHECK(service_id <> depends_on_id));
+CREATE INDEX service_dependencies_on ON service_dependencies(depends_on_id);
+CREATE TABLE hosts(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, service_id INTEGER NOT NULL REFERENCES services(id),
+  region TEXT NOT NULL, zone TEXT NOT NULL);
+CREATE INDEX hosts_service ON hosts(service_id);
+CREATE TABLE deploys(id INTEGER PRIMARY KEY, service_id INTEGER NOT NULL REFERENCES services(id), version_tag TEXT NOT NULL,
+  commit_sha TEXT NOT NULL, author_id INTEGER NOT NULL REFERENCES users(id), at TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN('succeeded','rolled_back')), note TEXT NOT NULL DEFAULT '',
+  rolled_back_at TEXT, rolled_back_by INTEGER REFERENCES users(id));
+CREATE INDEX deploys_service_at ON deploys(service_id, at);
+CREATE INDEX deploys_at ON deploys(at, id);`},
 }

@@ -7,7 +7,11 @@ server and SQLite (`modernc.org/sqlite`). English and Norwegian. All data is syn
 See [SPEC.md](SPEC.md) for the target and [FINDINGS.md](FINDINGS.md) for the friction met
 while using Klar. The build plan is `.autobuild/apps/pulse.md` in the autobuild checkout.
 
-## Status (slice S2, 14 Dec 2026)
+## Status (slice S3, 14 Dec 2026)
+
+S3 added the catalogue on the server: services, tags, dependencies (no cycles), hosts and
+deploys, the list contract with `rule=` that every later list copies, the CSV export and the
+impact and dependency routes. Details of S2 follow.
 
 S2 reconciled the foundation. The server follows COMMON 1.2-1.16: one route table under
 `/api` (no `/api/v1`), five roles and 36 named permissions, the per-team rule `ownsTeam`,
@@ -70,7 +74,19 @@ All on the sign-in page with `--demo`. Synthetic people; the passwords are demo 
 | Teams | 6 | 6 |
 | Shared locked saved views | 2 per list (`incidents`, `logs`, `deploys`) | same |
 
-## API (S2)
+## Seed (area `catalogue`)
+
+| | Small | Full |
+| --- | --- | --- |
+| Services (kinds service, datastore, queue, external; tiers 1-3) | 15 | 32 |
+| Hosts, named `<service>-<n>` (`payments-1` exists in both) | 58 | 140 |
+| Deploys (working hours, fewer on Fridays; about 3 % rolled back; four scripted in the last 6 hours) | 80 over 30 days | 9 000 over 24 months |
+| Statuses | placeholders: two each of degraded, outage, maintenance until the evaluator (S11) derives them | same |
+
+Edge case: `legacy-batch` has every optional field empty. Edges that name a service the small
+seed leaves out are left out too.
+
+## API (S2, S3)
 
 | Route | Needs |
 | --- | --- |
@@ -81,7 +97,14 @@ All on the sign-in page with `--demo`. Synthetic people; the passwords are demo 
 | `GET`, `PUT /api/saved-views/{list}` | signed in |
 | `GET /api/users`, `GET /api/teams` | `service.read` (`/users` without `active=1`: `user.admin`) |
 | `GET /api/audit` | `audit.read` |
+| `GET /api/services`, `/services/export.csv`, `/services/{key}` | `service.read` |
+| `POST /api/services`, `PUT /api/services/{key}` | `service.edit` and the person's team (`notYourTeam`) |
+| `DELETE /api/services/{key}` (archive; 409 `hasOpenIncident`) | `service.archive` |
+| `GET /api/services/{key}/dependencies?direction=down\|up&depth=1-5`, `/impact`, `/deploys` | `service.read` |
 
+A services list also takes `rule=<Rule.encode JSON>` over the fields `service`, `team`, `tier`,
+`kind`, `status` and `tag` (deviation D4: no named filter parameters); a field or operator
+outside that list, a value of the wrong kind or groups nested more than 3 deep is 422 on `rule`.
 Errors are `{"code","message","fields","current"}`; lists take `page`, `pageSize`, `sort`,
 `dir`, `q`, `from`, `to` and answer `{"items","total","page","pageSize"}`; an unknown sort
 key or value is 422.

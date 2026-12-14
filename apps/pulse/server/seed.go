@@ -9,13 +9,15 @@ import (
 
 // seedSize holds the row counts of one seed. smallSeed is for Go and browser tests, fullSeed for the demo.
 type seedSize struct {
-	name  string
-	users int
+	name    string
+	users   int
+	deploys int // rows of deploys
+	hosts   int // total hosts; 0 keeps the per-service base counts
 }
 
 var (
-	smallSeed = seedSize{name: "small", users: 16}
-	fullSeed  = seedSize{name: "full", users: 64}
+	smallSeed = seedSize{name: "small", users: 16, deploys: 80}
+	fullSeed  = seedSize{name: "full", users: 64, deploys: 9000, hosts: 140}
 )
 
 func seedSizeNamed(name string) (seedSize, bool) {
@@ -41,6 +43,7 @@ type seedArea struct {
 // seedAreas grows by one entry per slice: catalogue, telemetry, logs, alerts, oncall, incidents, ...
 var seedAreas = []seedArea{
 	{1, "foundation", "users", seedFoundation},
+	{2, "catalogue", "services", seedCatalogue},
 }
 
 // seedProgress receives one line per area; main prints them.

@@ -69,3 +69,15 @@ open until S8 (metrics chart) and S10 (log explorer) meet them again. Entry 5 is
 13. Load: in runs B6 and B7 the Go test binary did not finish on an overloaded machine. On a
     quiet machine the first `go vet` (SQLite compile) took 2 min 19 s, the test compile 3 min,
     and the 23 tests 3.5 to 15 s.
+
+## Slice S3 (catalogue on the server, run B8)
+
+1. `rule.go` changed from "kept untouched": `validate` now returns a bilingual `ruleProblem`, groups may
+   nest 3 deep (plan 5.3; B3 allowed 8), and a `ruleField.exists` makes `tag` an `EXISTS` over a side table
+   (`tag is not pci` means no pci tag). `Ctx.ruleFilter` is the one place a list reads `rule=`.
+2. `list.go` has `orderBy` and `condition` so the CSV export shares every parameter with the list.
+3. A handler that writes its own body (CSV) returns `rawDone{}`; `serve` then writes nothing more.
+4. `TestEveryRouteIsHit` and the permission walk fill `{key}` with `payments` (`walkPath`).
+5. Cycle refusal is code `wouldCycle`, status 422, problem on field `dependsOn`; an unknown, repeated or
+   self dependency is on `dependsOn.<n>.key`. S4's form must map both.
+6. No library shortfall found in S3 (server only).

@@ -255,6 +255,9 @@ func (s *Server) serve(kind, permission string, h handler) http.HandlerFunc {
 			respondError(c, w, err)
 			return
 		}
+		if _, done := out.(rawDone); done {
+			return // the handler wrote the whole answer (a CSV)
+		}
 		if c.status == http.StatusNoContent {
 			w.WriteHeader(c.status)
 			return
