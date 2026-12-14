@@ -802,7 +802,7 @@ view toMsg attributes (State raw) =
                     [ viewDays ctx
                     , viewTodayButton ctx
                     , if config.fromBackend then
-                        -- klar-live: verified config.fromBackend is set by the application and does not change while the calendar is on screen
+                        -- (live region in DayView.viewMarksStatus) config.fromBackend is set by the application and does not change while the calendar is on screen
                         viewMarksStatus ctx
 
                       else

@@ -2988,9 +2988,9 @@
         "Klar.Theme",
         "Klar.VirtualList",
         "Klar.Badge",
+        "Klar.Date",
         "Klar.FilterBar",
-        "Klar.Locale",
-        "Klar.Menu"
+        "Klar.Locale"
       ],
       "keywords": [
         "table",
