@@ -142,6 +142,20 @@
         "src"
       ],
       "verify": "verify"
+    },
+    {
+      "name": "pulse",
+      "elm": {
+        "entry": "src/Main.elm",
+        "output": "public/main.js"
+      },
+      "format": [
+        "src"
+      ],
+      "lint": [
+        "src"
+      ],
+      "verify": "verify"
     }
   ]
 }
