@@ -1,73 +1,121 @@
 # Pulse: specification
 
-Pulse is an operations monitoring application for a fictional platform team ("Northwind
-Platform"): metric dashboards, a log explorer, alert rules, incidents with a timeline, an
-on-call schedule and a status page editor. It is a demo that exercises Klar on time
-series, a million-row server list and rule editing. Elm client, Go `net/http` server,
-SQLite (`modernc.org/sqlite`). English and Norwegian; light and dark theme.
+Updated 14 Dec 2026 (slice S2). The product and the slice order are in the build plan
+(`.autobuild/apps/pulse.md`, sections 1-3 are the source of this file).
 
-## Users and roles
+Pulse is the operations console of **Brygga Commerce AS**, a fictional Nordic e-commerce and
+payments platform (Oslo, 64 engineers, 32 services). It shows how the system is doing (metrics,
+logs, errors), tells the right person when it is not (alert rules, on-call, escalation), carries
+the response (incidents, timeline, status page) and the learning afterwards (postmortems, SLOs,
+a reliability report). The server simulates the platform from a deterministic model. Elm client,
+Go `net/http` server, SQLite (`modernc.org/sqlite`). English and Norwegian, light and dark.
+All data is synthetic; seed text is English.
 
-| Role        | Can do |
-|-------------|--------|
-| `viewer`    | Read everything (dashboards, logs, rules, incidents, schedule, status page); save personal log views and preferences. |
-| `responder` | Viewer plus open and update incidents, post timeline events, acknowledge, change the status of a status-page component. |
-| `admin`     | Responder plus alert rules (create, edit, enable, delete), services, on-call shifts, status page content and posts, the audit log. |
+## Roles
 
-Demo users (see README): Ada Admin, Ivar Admin (admin), Rita Responder, Ola Responder
-(responder), Vera Viewer (viewer). Other seeded users are on call but cannot sign in.
+Five roles, 36 named permissions (`server/auth.go`, table `permissions`). A route names the
+permission it needs; the client only hides or disables.
 
-## Screens (target: 14)
+| Role | Demo user | Team | In short |
+|---|---|---|---|
+| `admin` | Ingrid Solberg | Platform | everything, users and roles, simulator, audit |
+| `lead` | Marcus Lindqvist | Payments (lead) | as engineer, plus manage incidents, publish postmortems, edit schedules and policies of own team |
+| `engineer` | Aisha Rahman (Payments), Jonas Økland (Payments, Platform) | | respond to incidents, edit rules, services, dashboards and SLOs of own teams |
+| `comms` | Emma Nygård (Support) | | read operations, declare incidents, add notes, edit the status page, post public updates |
+| `viewer` | Thomas Berg (Finance) | | read-only; no logs (they may hold customer data) |
 
-1. Sign in
-2. Overview: service health tiles, open incidents, firing rules, error-rate chart
-3. Metrics: chart per metric with a time axis, range picker (1h, 6h, 24h, 7d), service filter, step
-4. Service detail: its metrics, recent logs, incidents, on-call now
-5. Log explorer: ServerList over 1 000 000 rows (scrolling), search, sort, rule filter, saved views
-6. Log line detail (drawer): fields, trace id, context lines around it
-7. Alert rules: list with state (enabled, firing)
-8. Alert rule editor: RuleBuilder, severity, window, test against current data
-9. Incidents: list with filters (status, severity, service)
-10. Incident detail: timeline of events, status and severity changes, notes, assign
-11. Open incident (form with server errors)
-12. On-call schedule: week grid per layer (primary, secondary), current responders
-13. Status page editor: components, groups, posts (incident, maintenance, notice), preview
-14. Settings and audit log (language, theme, density; admin: audit)
+| Permissions held by | Count |
+|---|---|
+| admin | 36 |
+| lead | 32 |
+| engineer | 26 |
+| comms | 15 |
+| viewer | 8 (the `*.read` of service, metrics, incident, oncall, status, report, slo, dashboard) |
 
-## Data
+Per-record rule (`ownsTeam`, `auth.go`): a service, alert rule, SLO, schedule, escalation policy
+and dashboard belong to a team. `lead` and `engineer` change one only as a member of that team,
+otherwise 403 `notYourTeam` naming the team. Everyone with the read permission sees all records.
+Support and Finance (Emma, Thomas) are departments, not engineering teams: they have no team row.
 
-`users`, `sessions`, `preferences`, `services` (8), `metric_series` (service x metric,
-40) with `metric_samples` (5 minute samples for 7 days), `log_lines` (1 000 000 rows: ts,
-service, level, host, message, trace id, HTTP status, duration), `alert_rules` (the rule is
-stored as JSON in the shape of `Klar.Rule.encode`), `incidents` with `incident_events`
-(the timeline), `oncall_shifts`, `status_components`, `status_posts`, `status_page`,
-`saved_views`, `audit`, `idempotency`, `schema_migrations`. Times are UTC; logs and samples
-store unix seconds, other tables RFC 3339 text.
+## Conventions (COMMON 1)
 
-## Main journeys
+- API under `/api`, no version segment and no extra header. Every answer error is a `Problem`
+  (`code`, `message`, `fields`, `current` with a conflict). Codes are camelCase.
+- A write is registered with `s.write(permission, ...)` through the route table (`routes.go`): JSON,
+  an `Idempotency-Key` of 1-120 characters, one transaction, audit row, stored answer. Sign-in and
+  the demo switch need no key. `query` routes read only (none yet).
+- Moments in answers are Unix milliseconds in fields named `at` or ending in `At`. Stored as
+  UTC RFC 3339 text. The server clock is `c.now()`; `--clock <RFC 3339>` (with `--demo`) freezes it.
+- Lists: `page`, `pageSize` (1-200), `sort`, `dir`, `q`, `from`, `to` (`YYYY-MM-DD`); an unknown
+  value is 422 with the parameter in `fields`. From S3 the filter bar sends one `rule=` (deviation D4).
+- Messages are written in both languages where they are made (`c.say(en, nb)`).
+- Preferences: one JSON object `{"locale","mode","density"}` per user, `PUT /preferences`.
 
-1. Sign in, read the overview, open a service with a degraded metric.
-2. Find the cause in the logs: scroll a million rows, filter with a rule (service is
-   `checkout` and level is any of `error`, `fatal`), save the view, open a line.
-3. An alert fires: open the rule, adjust the threshold in the RuleBuilder, test it.
-4. Open an incident, assign the commander, add notes, move it to resolved; the timeline
-   keeps each change with who and when.
-5. Check who is on call, add or move a shift.
-6. Mark a component as degraded and publish a status post; the public status endpoint shows it.
+## Data model (migration 1, `foundation`)
 
-## HTTP API (JSON, `/api/v1`, cookie session)
+`users(id, email, name, role, title, time_zone, active, password_hash, version, created_at)`;
+`sessions`; `preferences(user_id, json)`; `idempotency`; `audit_log(id, at, user_id, user_name,
+action, entity, entity_id, summary, detail, idempotency_key)`; `teams(id, key, name, color_hex,
+version)`; `team_members(team_id, user_id, is_lead)`; `saved_views(user_id NULL, list, json,
+updated_at)` (NULL user = locked shared views, two per list `incidents`, `logs`, `deploys`);
+`notifications` (from S17); `sequences` (`nextNumber`, incident numbers from 1000).
+Later slices add their migrations at the end of the list (catalogue S3, telemetry S6, ...).
 
-Writes need roles as above, `X-Pulse-Request: 1` and an `Idempotency-Key`; each writes audit rows.
-Errors are `{code,message,fields}`.
+## Routes built (S2)
 
-- `POST/DELETE /session`, `GET /session`, `PUT /preferences`, `GET /demo-users` (demo only), `GET /health`
-- `GET /users`, `GET|POST|PUT /services`
-- `GET /overview`, `GET /metrics/catalog`, `GET /metrics/series?service&metric&from&to&step&agg`
-- `GET /logs?offset&limit&q&sort&dir&rule&service&level&from&to&cursor`, `GET /logs/{id}` (with context),
-  `GET /logs/histogram`, `GET /logs/facets`
-- `GET|POST /alert-rules`, `GET|PUT|DELETE /alert-rules/{id}`, `GET /alert-rules/{id}/evaluate`
-- `GET|POST /incidents`, `GET|PUT /incidents/{id}`, `POST /incidents/{id}/events`
-- `GET /oncall/shifts`, `GET /oncall/now`, `POST|PUT|DELETE /oncall/shifts[/{id}]`
-- `GET /status/page`, `PUT /status/page`, `GET|POST /status/components`, `PUT|DELETE /status/components/{id}`,
-  `GET|POST /status/posts`, `PUT|DELETE /status/posts/{id}`, `GET /public/status` (no sign-in)
-- `GET|POST /saved-views`, `DELETE /saved-views/{id}`, `GET /audit` (admin)
+| Route | Permission |
+|---|---|
+| `GET /api/health` | none: `{"status":"ok","app":"pulse","schema":n}` |
+| `POST /api/session` (sign in), `GET`, `DELETE /api/session` | none; signed in |
+| `PUT /api/preferences`, `PUT /api/profile` (name, time zone from 12, `version`) | signed in |
+| `GET /api/demo-users`, `POST /api/demo-session` (switch demo user) | only with `--demo` |
+| `GET`, `PUT /api/saved-views/{list}` | signed in |
+| `GET /api/users` (`active=1` is the picker; without it `user.admin`), `GET /api/teams` | `service.read` |
+| `GET /api/audit` (entity, action, user, q, from, to) | `audit.read` |
+
+`GET /api/session` answers `user` (with `teams`), `permissions`, `preferences`, `demo`, `now`
+(Unix ms), `zone {name, offsets[{at, minutes}]}` (UTC offsets from 400 days before to 400 days
+after now, so the client needs no time zone database) and `teams` (every team with members).
+
+## Screens
+
+| Screen | State |
+|---|---|
+| Sign-in (demo users) and a signed-in placeholder | partial: placeholder, S4 replaces `Main` |
+| All 25 screens of plan section 4 | planned (S4 onwards) |
+
+## Reconciliation of `03a010b` (S1) and `cede4bf` (S1b)
+
+| File of `03a010b` | S2 | Written again by |
+|---|---|---|
+| `.gitignore` | kept | |
+| `FINDINGS.md` | changed (B3 notes kept, S2 added) | every slice |
+| `README.md` | changed | every slice |
+| `SPEC.md` | changed (this file) | every slice |
+| `elm.json` | kept | S4 adds test dependencies |
+| `go.mod` | kept | |
+| `go.sum` | kept | |
+| `package.json` | kept | S4 (`verify`) |
+| `public/boot.js` | changed (flags, two optional ports) | S4 |
+| `public/index.html` | changed (print.css link) | |
+| `scripts/run.mjs` | changed (`--simulate`, `--public`) | |
+| `server/alerts.go` | removed | S11 |
+| `server/auth.go` | changed (hash format, 36 permissions, `ownsTeam`, demo switch) | |
+| `server/http.go` | changed (`/api`, wrappers, headers, embed) | |
+| `server/incidents.go` | removed | S16 |
+| `server/logs.go` | removed | S9 |
+| `server/main.go` | changed (port 8806, flags, clock) | |
+| `server/metrics.go` | removed | S6 |
+| `server/migrations.go` | changed (one `foundation` migration, D10) | |
+| `server/oncall.go` | removed | S15 |
+| `server/rules.go` | kept as `rule.go` | S3 (whitelist `toSQL`) |
+| `server/seed.go` | changed (areas); log generator removed | S9 (`git show 03a010b:apps/pulse/server/seed.go`) |
+| `server/server_test.go` | removed | foundation tests in `foundation_test.go` |
+| `server/status.go` | removed | S21 |
+| `server/store.go` | changed (4 connections, named migrations, `nextNumber`) | |
+| `src/Main.elm` | changed (sign-in and placeholder, 248 lines) | S4 |
+
+Run B4's `cede4bf` (client, not in the 26): `src/Api.elm`, `Route.elm`, `Session.elm` and
+`Page/{Overview,Metrics,Logs,Incidents,Incident}.elm` are removed because they speak `/api/v1`.
+S4 (shell, routes), S8 (metrics), S10 (logs) and S18-S19 (incidents) write them again and may read
+them with `git show cede4bf:apps/pulse/src/<file>`.

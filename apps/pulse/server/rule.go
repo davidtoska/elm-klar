@@ -448,3 +448,8 @@ func evalText(n *ruleNode, v string) bool {
 func escapeLike(q string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q)
 }
+
+// likePattern is the escaped pattern for "contains" (COMMON 1.12).
+func likePattern(q string) string {
+	return "%" + escapeLike(q) + "%"
+}

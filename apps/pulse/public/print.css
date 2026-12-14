@@ -1,0 +1,17 @@
+/* Print: the pages under /print/... draw only the document (COMMON 1.19). */
+@page {
+  size: A4;
+  margin: 15mm;
+}
+
+.print-hide {
+  display: none !important;
+}
+
+.print-row {
+  break-inside: avoid;
+}
+
+.print-section {
+  break-after: avoid;
+}
