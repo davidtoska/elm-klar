@@ -10,12 +10,13 @@ Each cell has one of seven color steps; a gap is hatched and read as "No value".
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
-import Klar.Chart.Config exposing (configure, heightOf)
+import Klar.Chart.Colors exposing (toneClass)
+import Klar.Chart.Config exposing (configure, heightOf, stateFor)
 import Klar.Chart.Keys as Keys exposing (Keys)
 import Klar.Chart.Numbers exposing (formatLabel, formatValue, pct)
 import Klar.Chart.Preparation exposing (labelledIndexes)
-import Klar.Chart.Shared exposing (dataTable, header, plotFrameWithTrend, shell, trendNote, withState, xLabel)
-import Klar.Chart.Texts exposing (gridSummaryLine, texts, trendSentence, valueIn)
+import Klar.Chart.Shared exposing (dataTable, header, legendView, plotFrameWithTrend, shell, trendNote, withState, xLabel)
+import Klar.Chart.Texts exposing (gridSummaryLine, stateCountSentence, texts, trendSentence, valueIn)
 import Klar.Chart.Types exposing (Attribute, Config, Grid(..))
 import Klar.Internal as Internal
 
@@ -142,7 +143,7 @@ gridTrend config (Grid value) =
                 known
 
         written ( place, v ) =
-            valueIn (formatValue config v) place
+            valueIn (stateWords config v) place
     in
     case ( extreme (<), extreme (>) ) of
         ( Just low, Just high ) ->
@@ -158,6 +159,49 @@ gridTrend config (Grid value) =
 
         _ ->
             Nothing
+
+
+{-| A value in words: its number as the tooltips write it, then its state when the
+map has `states` ("87 %, Critical"); only the state when the number is written as
+nothing (a `valueFormat` that returns "", for a map of states alone).
+-}
+stateWords : Config msg -> Float -> String
+stateWords config v =
+    let
+        number =
+            formatValue config v
+    in
+    case stateFor config v of
+        Just s ->
+            if String.trim number == "" then
+                s.label
+
+            else
+                number ++ ", " ++ s.label
+
+        Nothing ->
+            number
+
+
+{-| The number of cells in each state, in the order of the states, for the trend
+note ("Critical: 3 cells."); a state without cells is left out.
+-}
+stateTrend : Config msg -> Grid -> List String
+stateTrend config grid_ =
+    let
+        found =
+            List.filterMap (stateFor config) (cellsInside grid_)
+    in
+    config.states
+        |> List.filterMap
+            (\s ->
+                case List.length (List.filter (\c -> c == s) found) of
+                    0 ->
+                        Nothing
+
+                    count ->
+                        Just (stateCountSentence config.locale s.label count)
+            )
 
 
 heatmapBody : Config msg -> Grid -> Html msg
@@ -185,6 +229,10 @@ heatmapBody config (Grid value) =
         scale =
             { lo = lo, hi = hi }
 
+        -- a value in words: its number, and its state when the map has states
+        written v =
+            stateWords config v
+
         rows =
             value.rows
                 |> List.indexedMap
@@ -194,7 +242,7 @@ heatmapBody config (Grid value) =
                                 (\entry ->
                                     case entry of
                                         Just v ->
-                                            formatValue config v
+                                            written v
 
                                         Nothing ->
                                             t.noValue
@@ -211,7 +259,7 @@ heatmapBody config (Grid value) =
                 shown =
                     case maybeValue of
                         Just v ->
-                            formatValue config v
+                            written v
 
                         Nothing ->
                             t.noValue
@@ -219,11 +267,19 @@ heatmapBody config (Grid value) =
                 tip =
                     rowName ++ " · " ++ columnName ++ ": " ++ shown
 
+                colorOf v =
+                    case stateFor config v of
+                        Just s ->
+                            [ "klar-chart__cell--state", toneClass s.tone ]
+
+                        Nothing ->
+                            [ stepClass (stepOf scale v) ]
+
                 inner =
                     case maybeValue of
                         Just v ->
                             Html.span
-                                [ Internal.cls [ "klar-chart__cell", stepClass (stepOf scale v) ] ]
+                                [ Internal.cls ("klar-chart__cell" :: colorOf v) ]
                                 (if roomForLabels then
                                     [ Html.span [ Internal.cls [ "klar-chart__cell-value", "klar-tabular" ] ] [ Html.text (formatLabel config v) ] ]
 
@@ -308,11 +364,19 @@ heatmapBody config (Grid value) =
                 ]
 
         trends =
-            List.filterMap identity [ gridTrend config (Grid value) ]
+            List.filterMap identity [ gridTrend config (Grid value) ] ++ stateTrend config (Grid value)
 
         legend =
             if config.legend == Just False then
                 Html.text ""
+
+            else if not (List.isEmpty config.states) then
+                legendView config.id
+                    "bar"
+                    (List.map
+                        (\s -> { label = s.label, cls = toneClass s.tone, shape = "", detail = "", dashed = False, select = Nothing })
+                        config.states
+                    )
 
             else
                 Html.div [ Internal.cls [ "klar-chart__scale", "klar-tabular" ] ]

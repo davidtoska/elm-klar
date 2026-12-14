@@ -7,6 +7,7 @@ import Array
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Lazy as Lazy
+import Klar.Chart.Annotations as Annotations
 import Klar.Chart.Axis exposing (axisFor, buildAxis, niceNum, verticalTicks, widen, xPos, yPos)
 import Klar.Chart.Config exposing (area, ariaLabel, categories, centerCaption, centerLabel, configure, dates, description, emptyText, height, heightOf, hideLegend, horizontal, id, includeZero, legend, locale, maxLabels, onRetry, onSelect, pointsOnHover, range, referenceValues, selectable, settings, showLegend, stacked, thresholds, title, tone, unit, valueFormat, valueLabels, width, yMax, yMin, zoneToneFor)
 import Klar.Chart.Keys as Keys exposing (Keys)
@@ -97,7 +98,7 @@ barBody config seriesList prepared =
             summaryLine config t.bar (List.length prepared.series) n
 
         keys =
-            Keys.keys config "bar" n (\() -> List.map (barTip config prepared) (List.range 0 (n - 1)))
+            Keys.keys config "bar" n (\() -> List.map (barTipWith config prepared placed) (List.range 0 (n - 1)))
 
         -- dates that are not evenly spaced sit at their true place (vertical bars only)
         placed =
@@ -169,7 +170,9 @@ barBody config seriesList prepared =
                 )
 
         trends =
-            seriesTrends config (not (List.isEmpty config.dates && List.isEmpty config.times)) prepared ++ referenceTrend config (formatValue config)
+            seriesTrends config (not (List.isEmpty config.dates && List.isEmpty config.times)) prepared
+                ++ referenceTrend config (formatValue config)
+                ++ Annotations.sentences config prepared placed
     in
     shell config
         "bar"
@@ -280,6 +283,22 @@ barTableOf config prepared =
                )
         )
         (barTableRows config prepared)
+
+
+{-| The tooltip of a category of a bar chart: `barTip` with a line for each annotation
+nearest to it.
+-}
+barTipWith : Config msg -> Prepared -> Maybe Placement -> Int -> String
+barTipWith config prepared placed =
+    if List.isEmpty config.annotations then
+        barTip config prepared
+
+    else
+        let
+            notes =
+                Annotations.notes config prepared placed (List.range 0 (prepared.n - 1))
+        in
+        \i -> Annotations.withNotes notes i (barTip config prepared i)
 
 
 barPlot : Config msg -> Keys -> Axis -> Prepared -> Maybe Placement -> Html msg
@@ -487,7 +506,7 @@ barPlot config keys axis prepared placed =
                         i
                 )
                 i
-                (barTip config prepared i)
+                (barTipWith config prepared placed i)
                 (case placed of
                     Just p ->
                         [ slotAt (xAtIndex p i) p.width ]
@@ -522,6 +541,11 @@ barPlot config keys axis prepared placed =
                         )
                     )
                , gridLine horizontalBars "klar-chart__axis" zero
+               , if horizontalBars then
+                    Html.text ""
+
+                 else
+                    Annotations.view config prepared placed
                , referenceView config
                     (formatValue config)
                     (heightOf config 220)

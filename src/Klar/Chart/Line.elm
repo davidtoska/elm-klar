@@ -6,6 +6,7 @@ module Klar.Chart.Line exposing (..)
 import Array exposing (Array)
 import Html exposing (Html)
 import Html.Lazy as Lazy
+import Klar.Chart.Annotations as Annotations
 import Klar.Chart.Axis exposing (axisFor, buildAxis, niceNum, verticalTicks, widen, xPos, yPos)
 import Klar.Chart.Buckets as Buckets
 import Klar.Chart.Config exposing (area, ariaLabel, categories, centerCaption, centerLabel, configure, dates, description, emptyText, height, heightOf, hideLegend, horizontal, id, includeZero, legend, locale, maxLabels, onRetry, onSelect, pointsOnHover, range, referenceValues, selectable, settings, showLegend, stacked, thresholds, title, tone, unit, valueFormat, valueLabels, width, yMax, yMin, zoneToneFor)
@@ -90,16 +91,21 @@ lineBody config seriesList prepared =
             else
                 Nothing
 
+        tipOf =
+            lineTip config prepared placed slotIndexes
+
         keys =
             case slotIndexes of
                 Just indexes ->
-                    Keys.keys config "line" (List.length indexes) (\() -> List.map (slotTip config prepared) indexes)
+                    Keys.keys config "line" (List.length indexes) (\() -> List.map tipOf indexes)
 
                 Nothing ->
-                    Keys.keys config "line" n (\() -> List.map (slotTip config prepared) (List.range 0 (n - 1)))
+                    Keys.keys config "line" n (\() -> List.map tipOf (List.range 0 (n - 1)))
 
         trends =
-            seriesTrends config True prepared ++ referenceTrend config (formatValue config)
+            seriesTrends config True prepared
+                ++ referenceTrend config (formatValue config)
+                ++ Annotations.sentences config prepared placed
     in
     shell config
         "line"
@@ -217,6 +223,25 @@ bucketSlots prepared placed =
         (Buckets.chunks order)
 
 
+{-| The tooltip of a category of a line chart: `slotTip` with a line for each
+annotation nearest to it among the slots (`bucketSlotIndexes`, or every category).
+-}
+lineTip : Config msg -> Prepared -> Maybe Placement -> Maybe (List Int) -> Int -> String
+lineTip config prepared placed bucketSlotIndexes =
+    if List.isEmpty config.annotations then
+        slotTip config prepared
+
+    else
+        let
+            notes =
+                Annotations.notes config
+                    prepared
+                    placed
+                    (Maybe.withDefault (List.range 0 (prepared.n - 1)) bucketSlotIndexes)
+        in
+        \i -> Annotations.withNotes notes i (slotTip config prepared i)
+
+
 linePlot : Config msg -> Keys -> Axis -> Prepared -> Maybe Placement -> Bool -> Html msg
 linePlot =
     linePlotWith Nothing
@@ -258,6 +283,9 @@ linePlotWith bucketSlotIndexes config keys axis prepared placed showPoints =
 
         yAt v =
             yPos axis v
+
+        tipOf =
+            lineTip config prepared placed bucketSlotIndexes
 
         baselineY =
             clamp 0 100 (yPos axis 0)
@@ -377,7 +405,7 @@ linePlotWith bucketSlotIndexes config keys axis prepared placed showPoints =
                 slotCount
                 place
                 i
-                (slotTip config prepared i)
+                (tipOf i)
                 (case ( bucketSlotIndexes, placed ) of
                     ( Just _, _ ) ->
                         [ slotAt (xAt i) (100 / toFloat (max 1 slotCount)) ]
@@ -435,6 +463,7 @@ linePlotWith bucketSlotIndexes config keys axis prepared placed showPoints =
                     ]
                     (List.map slot slotList)
                , referenceView config (formatValue config) (heightOf config 220) False yAt
+               , Annotations.view config prepared placed
                ]
         )
 

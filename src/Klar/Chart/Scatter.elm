@@ -11,6 +11,7 @@ series' marker shape (`Colors.shapeClass`), the same shape as its legend swatch.
 
 -}
 
+import Dict
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
@@ -19,9 +20,10 @@ import Klar.Chart.Colors exposing (colorClass, shapeClass)
 import Klar.Chart.Config exposing (configure, heightOf, referenceValues, showLegend)
 import Klar.Chart.Data exposing (drawablePoints)
 import Klar.Chart.Keys as Keys
+import Klar.Chart.Masks exposing (maskUrl, polylineShape)
 import Klar.Chart.Numbers exposing (formatTick, formatValue, num, pct, smartFormat, tickGutter)
-import Klar.Chart.Shared exposing (dataTable, gridLine, header, legendView, plotFrameWithTrend, referenceLegend, referenceTrend, referenceView, shell, trendNote, withState, xTick, yLabel)
-import Klar.Chart.Texts exposing (correlation, relationSentence, summaryLine, texts, trendSentence)
+import Klar.Chart.Shared exposing (dataTable, gridLine, header, legendView, maskLayer, plotFrameWithTrend, referenceLegend, referenceTrend, referenceView, shell, trendNote, withState, xTick, yLabel)
+import Klar.Chart.Texts exposing (correlation, joinedSentence, orderTip, relationSentence, summaryLine, texts, trendSentence)
 import Klar.Chart.Types exposing (Attribute, Config, Point(..), PointSeries(..))
 import Klar.Internal as Internal
 
@@ -127,6 +129,123 @@ scatterBody config seriesList =
                 Nothing ->
                     shapeClass seriesIndex Nothing
 
+        seriesAt seriesIndex =
+            List.drop seriesIndex seriesList |> List.head |> Maybe.map (\(PointSeries s) -> s)
+
+        isJoined seriesIndex =
+            seriesAt seriesIndex |> Maybe.map .joined |> Maybe.withDefault False
+
+        isLabelled seriesIndex =
+            seriesAt seriesIndex |> Maybe.map .labelled |> Maybe.withDefault False
+
+        -- the drawn points of each joined series of two points or more, in the order given
+        routes =
+            List.range 0 (List.length seriesList - 1)
+                |> List.filter isJoined
+                |> List.map (\si -> ( si, List.filter (\n -> n.seriesIndex == si) drawn ))
+                |> List.filter (\( _, stops ) -> List.length stops >= 2)
+
+        -- the place of each point of a route in its order: point index -> ( place, count )
+        places =
+            routes
+                |> List.concatMap
+                    (\( _, stops ) ->
+                        List.indexedMap (\k n -> ( n.index, ( k + 1, List.length stops ) )) stops
+                    )
+                |> Dict.fromList
+
+        at n =
+            let
+                p =
+                    pointOf n.point
+            in
+            ( clamp 0 100 (xPos xAxis p.x), clamp 0 100 (yPos yAxis p.y) )
+
+        routeLine ( si, stops ) =
+            maskLayer [ "klar-chart__line", "klar-chart__route", classOf si ]
+                (maskUrl 0
+                    (polylineShape 2
+                        False
+                        (stops
+                            |> List.map (\n -> at n |> (\( x, y ) -> num x ++ "," ++ num y))
+                            |> String.join " "
+                        )
+                    )
+                )
+
+        -- a point named in words: its label, or its x and y
+        nameOf n =
+            let
+                p =
+                    pointOf n.point
+            in
+            case p.label of
+                Just text ->
+                    text
+
+                Nothing ->
+                    "(" ++ formatX p.x ++ ", " ++ formatValue config p.y ++ ")"
+
+        routeSentence ( si, stops ) =
+            case ( List.head stops, List.head (List.reverse stops) ) of
+                ( Just first, Just last ) ->
+                    Just (joinedSentence config.locale first.seriesName (List.length stops) (nameOf first) (nameOf last))
+
+                _ ->
+                    Nothing
+
+        -- a label written once more at the same place (a route that ends where it
+        -- starts) is left out: it would only cover itself
+        writtenLabels =
+            drawn
+                |> List.foldl
+                    (\n ( seen, acc ) ->
+                        case ( isLabelled n.seriesIndex, (pointOf n.point).label ) of
+                            ( True, Just text ) ->
+                                let
+                                    key =
+                                        ( text, at n )
+                                in
+                                if List.member key seen then
+                                    ( seen, acc )
+
+                                else
+                                    ( key :: seen, n :: acc )
+
+                            _ ->
+                                ( seen, acc )
+                    )
+                    ( [], [] )
+                |> Tuple.second
+                |> List.reverse
+
+        pointLabelOf n =
+            let
+                p =
+                    pointOf n.point
+
+                ( left, top ) =
+                    at n
+            in
+            case ( isLabelled n.seriesIndex, p.label ) of
+                ( True, Just text ) ->
+                    Html.span
+                        [ Internal.cls
+                            [ "klar-chart__point-label"
+                            , if left > 75 then
+                                "klar-chart__point-label--end"
+
+                              else
+                                ""
+                            ]
+                        , Internal.styleVars [ ( "left", pct left ), ( "top", pct top ) ]
+                        , Attr.attribute "aria-hidden" "true"
+                        ]
+                        [ Html.text text ]
+
+                _ ->
+                    Html.text ""
+
         -- the arrow keys walk the points in the order they are given, series by series
         keys =
             Keys.keys config "scatter" (List.length drawn) (\() -> List.map tipOf drawn)
@@ -143,6 +262,7 @@ scatterBody config seriesList =
                     , Just (xName ++ ": " ++ formatX p.x)
                     , Just (yName ++ ": " ++ formatValue config p.y)
                     , p.size |> Maybe.map (\s -> sizeName ++ ": " ++ smartFormat config.locale s)
+                    , Dict.get n.index places |> Maybe.map (\( place, count ) -> orderTip config.locale place count)
                     ]
                 )
 
@@ -229,7 +349,9 @@ scatterBody config seriesList =
             Html.div [ Internal.cls [ "klar-chart__plot" ] ]
                 (List.map (\tick -> gridLine False "klar-chart__grid" (yPos yAxis tick)) yAxis.ticks
                     ++ List.map (\tick -> gridLine True "klar-chart__grid" (xPos xAxis tick)) xAxis.ticks
+                    ++ List.map routeLine routes
                     ++ List.map dot drawn
+                    ++ List.map pointLabelOf writtenLabels
                     ++ [ referenceView config (formatValue config) height False (yPos yAxis) ]
                 )
 
@@ -289,6 +411,7 @@ scatterBody config seriesList =
                 , rangeOf yName (formatValue config) ys
                 , Maybe.map (relationSentence config.locale) (correlation (List.map2 Tuple.pair xs ys))
                 ]
+                ++ List.filterMap routeSentence routes
                 ++ referenceTrend config (formatValue config)
 
         rows =

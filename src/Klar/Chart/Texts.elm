@@ -246,6 +246,96 @@ referenceSentence loc label value =
         referenceName loc ++ ": " ++ label ++ ", " ++ at ++ " " ++ value ++ "."
 
 
+annotationName : Locale -> String
+annotationName loc =
+    Locale.pick loc { nb = "Merknad", en = "Annotation" }
+
+
+{-| An annotation in words, for the trend note: its label (left out when empty) and
+where it sits on the axis, written as the axis writes it in the data table.
+
+    "Annotation: Deploy 2.4, at 14 Dec 2026, 14:05."
+
+-}
+annotationSentence : Locale -> String -> String -> String
+annotationSentence loc label place =
+    let
+        at =
+            Locale.pick loc { nb = "ved", en = "at" }
+    in
+    if label == "" then
+        annotationName loc ++ " " ++ at ++ " " ++ place ++ "."
+
+    else
+        annotationName loc ++ ": " ++ label ++ ", " ++ at ++ " " ++ place ++ "."
+
+
+{-| An annotation as a line of the tooltip of the category it is nearest to.
+
+    "Annotation: Deploy 2.4"
+
+-}
+annotationTip : Locale -> String -> String
+annotationTip loc label =
+    if label == "" then
+        annotationName loc
+
+    else
+        annotationName loc ++ ": " ++ label
+
+
+{-| A joined point series in words, for the trend note: how many points it joins
+and its first and last point.
+
+    "Truck 1: 5 points in order, from Depot to Kongsberg."
+
+-}
+joinedSentence : Locale -> String -> Int -> String -> String -> String
+joinedSentence loc name count first last =
+    let
+        t =
+            texts loc
+    in
+    name
+        ++ ": "
+        ++ t.pointCount count
+        ++ Locale.pick loc { nb = " i rekkefølge, fra ", en = " in order, from " }
+        ++ first
+        ++ " "
+        ++ t.to_
+        ++ " "
+        ++ last
+        ++ "."
+
+
+{-| How many cells of a heat map are in a state, for the trend note.
+
+    "Critical: 3 cells."
+
+-}
+stateCountSentence : Locale -> String -> Int -> String
+stateCountSentence loc label count =
+    label
+        ++ ": "
+        ++ Format.int loc count
+        ++ " "
+        ++ Format.plural loc count { one = Locale.pick loc { nb = "celle", en = "cell" }, other = Locale.pick loc { nb = "celler", en = "cells" } }
+        ++ "."
+
+
+{-| The place of a point in a joined series, for its tooltip: "Point 2 of 5".
+-}
+orderTip : Locale -> Int -> Int -> String
+orderTip loc place count =
+    Locale.pick loc { nb = "Punkt", en = "Point" }
+        ++ " "
+        ++ Format.int loc place
+        ++ " "
+        ++ (texts loc).of_
+        ++ " "
+        ++ Format.int loc count
+
+
 capitalize : String -> String
 capitalize text =
     case String.uncons text of

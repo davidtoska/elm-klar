@@ -47,6 +47,12 @@ type PointSeries
         , points : List Point
         , color : Maybe Int
         , tone : Maybe Tone
+
+        -- joined by a line in the order given (`Chart.joined`)
+        , joined : Bool
+
+        -- the point labels drawn beside the points (`Chart.labelled`)
+        , labelled : Bool
         }
 
 
@@ -125,7 +131,32 @@ type alias Config msg =
     , xValueFormat : Maybe (Float -> String)
     , sizeLabel : Maybe String
     , reference : Maybe Reference
+    , annotations : List Annotation
+    , states : List CellState
     }
+
+
+{-| A state of a heat map cell (`Chart.states`): the cells up to `upTo` are in it.
+-}
+type alias CellState =
+    { upTo : Float
+    , label : String
+    , tone : Tone
+    }
+
+
+{-| A marker at a point of the category or time axis (`Chart.annotationAt`,
+`Chart.annotationOn`): a vertical line through the plot with a short label.
+-}
+type Annotation
+    = Annotation { at : AnnotationAt, label : String }
+
+
+{-| Where an annotation sits: at a moment (a `times` or `dates` axis) or at a category.
+-}
+type AnnotationAt
+    = AtMoment Time.Posix
+    | AtCategory String
 
 
 {-| A reference line across the plot at a value on the value axis (`Chart.referenceLine`).

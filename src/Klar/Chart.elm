@@ -5,12 +5,13 @@ module Klar.Chart exposing
     , Segment, segment, segmentSlot, segmentTone
     , Attribute, title, description, ariaLabel, id, width, height, tone, settings, unit, valueFormat
     , categories, dates, times, area, pointsOnHover, stacked, horizontal, valueLabels, legend, hideLegend, yMin, yMax, includeZero, referenceLine, maxLabels
+    , Annotation, annotations, annotationAt, annotationOn
     , combo, comboRemote, asBars, asLine, secondaryAxis
     , secondaryUnit, secondaryValueFormat, secondaryYMin, secondaryYMax
     , scatter, scatterRemote
-    , Point, point, pointSize, pointLabel, PointSeries, pointSeries, pointSlot, pointTone
+    , Point, point, pointSize, pointLabel, PointSeries, pointSeries, pointSlot, pointTone, joined, labelled
     , xAxisLabel, yAxisLabel, xMin, xMax, xValueFormat, sizeLabel
-    , Grid, grid, heatmap, heatmapRemote
+    , Grid, grid, heatmap, heatmapRemote, states
     , onSelect
     , centerLabel, centerCaption, range, thresholds
     , onRetry, emptyText
@@ -180,6 +181,11 @@ axes and in the tooltips follow the language too, or your own `valueFormat`.
 @docs categories, dates, times, area, pointsOnHover, stacked, horizontal, valueLabels, legend, hideLegend, yMin, yMax, includeZero, referenceLine, maxLabels
 
 
+# Annotations
+
+@docs Annotation, annotations, annotationAt, annotationOn
+
+
 # Combo charts
 
 @docs combo, comboRemote, asBars, asLine, secondaryAxis
@@ -189,13 +195,13 @@ axes and in the tooltips follow the language too, or your own `valueFormat`.
 # Scatter and bubble charts
 
 @docs scatter, scatterRemote
-@docs Point, point, pointSize, pointLabel, PointSeries, pointSeries, pointSlot, pointTone
+@docs Point, point, pointSize, pointLabel, PointSeries, pointSeries, pointSlot, pointTone, joined, labelled
 @docs xAxisLabel, yAxisLabel, xMin, xMax, xValueFormat, sizeLabel
 
 
 # Heat maps
 
-@docs Grid, grid, heatmap, heatmapRemote
+@docs Grid, grid, heatmap, heatmapRemote, states
 
 
 # Selecting a category or segment
@@ -644,6 +650,81 @@ before the data table: "Reference line: SLA 95 %, at 95 %." ("Referanselinje: SL
 referenceLine : Float -> String -> Attribute msg
 referenceLine arg1 arg2 =
     fromCoreAttribute (Config.referenceLine arg1 arg2)
+
+
+{-| A marker at one point of the category or time axis: a deploy at 14:05, a price
+change in March. Make one with `annotationAt` or `annotationOn` and pass them to
+`annotations`.
+-}
+type Annotation
+    = Annotation Types.Annotation
+
+
+{-| Upright dotted markers through the plot at points of the horizontal axis, each
+with a short label at its top: deploys, releases, incidents, a price change. This is
+the vertical sister of `referenceLine`, which marks a value.
+
+    -- model.deploys : List { at : Time.Posix, version : String }
+    Chart.line
+        [ Chart.times (List.map .at model.samples)
+        , Chart.settings model.settings
+        , Chart.annotations
+            (List.map (\d -> Chart.annotationAt d.at ("Deploy " ++ d.version)) model.deploys)
+        ]
+        [ Chart.series "Errors" (List.map .errors model.samples) ]
+
+Drawn by `line`, `bar` and `combo`. A `horizontal` bar chart has its categories
+on the vertical axis and draws no markers, but says them in words like the other
+charts. The other charts ignore them. The last `annotations` given wins; by default
+a chart has none.
+
+The markers have their own color, never a series color, and stay visible in Windows
+high contrast. A label sits right of its line, or left of it in the last third of the
+plot; a label close to the one before it goes one row down (there is one extra row,
+so a third close label comes back to the first row). Keep labels short (a version, a
+word): they are not cut, and the full text is always in words below.
+
+For screen readers and the keyboard the markers are words: each is a sentence in the
+chart's text summary before the data table ("Annotation: Deploy 2.4, at 14 Dec 2026,
+14:05." and in Norwegian "Merknad: Deploy 2.4, ved ..."), and a line ("Annotation:
+Deploy 2.4") in the tooltip of the category nearest to it, which the arrow keys read.
+An annotation that is not on the axis (a category name that is not there, a moment
+on a chart with `categories`) is left out. A moment between two samples sits between
+them in time. One a little before the first or after the last moment falls in the
+plot's margin and is drawn; one outside the plot (well before the first or after the
+last moment) is not drawn but is said in the summary.
+
+-}
+annotations : List Annotation -> Attribute msg
+annotations list =
+    fromCoreAttribute (Config.annotations (List.map (\(Annotation a) -> a) list))
+
+
+{-| An annotation at a moment, for a chart with `times` or `dates`, with its label
+(the empty string for none). On a `times` axis it sits at the moment itself, between
+samples when it falls between them; on a `dates` axis it sits on the moment's day in
+the zone of the `settings`. A chart with `categories` leaves it out; use
+`annotationOn` there.
+
+    Chart.annotationAt deploy.at "Deploy 2.4"
+
+-}
+annotationAt : Time.Posix -> String -> Annotation
+annotationAt moment label =
+    Annotation (Config.annotationAt moment label)
+
+
+{-| An annotation at a category, by its name as given to `categories`, with its
+label (the empty string for none). It sits in the middle of the category's slot; a
+name that is not among the categories leaves it out. A chart with `times` or `dates`
+leaves it out; use `annotationAt` there.
+
+    Chart.annotationOn "Mar" "Price change"
+
+-}
+annotationOn : String -> String -> Annotation
+annotationOn category label =
+    Annotation (Config.annotationOn category label)
 
 
 {-| How a value is written on the axis, in the tooltips, the value labels, the
@@ -1118,6 +1199,8 @@ type PointSeries
         , points : List Types.Point
         , color : Maybe Int
         , tone : Maybe Tone
+        , joined : Bool
+        , labelled : Bool
         }
 
 
@@ -1309,6 +1392,38 @@ pointTone arg1 arg2 =
     fromCorePointSeries (Data.pointTone arg1 (unwrapPointSeries arg2))
 
 
+{-| Joins the points of the series with a line in the order given: a route through
+its stops, a path over a floor plan, a trajectory. Without it (the default) the
+points stand alone and their order does not matter.
+
+    Chart.pointSeries "Truck 1" (List.map (\s -> Chart.point s.east s.north |> Chart.pointLabel s.name) route.stops)
+        |> Chart.joined
+        |> Chart.labelled
+
+The line is 2 pixels in the series color and goes under the points; it skips a point
+that is not a finite number (the line then goes straight to the next one). For
+screen readers and the keyboard the order is words: the arrow keys walk the points in
+the order given, each tooltip ends with its place ("Point 2 of 5"), and the summary
+before the data table says "Truck 1: 5 points in order, from Depot to Kongsberg."
+(named by `pointLabel`, or by their x and y). A series of one point has no line.
+
+-}
+joined : PointSeries -> PointSeries
+joined arg1 =
+    fromCorePointSeries (Data.joined (unwrapPointSeries arg1))
+
+
+{-| Writes the `pointLabel` of each point of the series beside it, in the plot. By
+default a label is only in the tooltip, the data table and the text alternative.
+Use it for a few points (the stops of a route, the outliers); on a dense cloud the
+labels cover each other. A point without a `pointLabel` gets none. The written labels
+are hidden from screen readers, which already hear each label with its point.
+-}
+labelled : PointSeries -> PointSeries
+labelled arg1 =
+    fromCorePointSeries (Data.labelled (unwrapPointSeries arg1))
+
+
 {-| A scatter chart: every point at its x and y on two numeric axes, to show how two
 numbers relate. Add `pointSize` to the points for a bubble chart.
 
@@ -1437,12 +1552,45 @@ or 60 rows).
         )
 
 With `onSelect` every cell is a button that sends its index counted row by row
-(`row * columnCount + column`). The hidden data table has a row per grid row.
+(`row * columnCount + column`). The hidden data table has a row per grid row. With
+`states` the cells are colored by named states (ok, warning, critical) instead of the
+scale.
 
 -}
 heatmap : List (Attribute msg) -> Grid -> Html msg
 heatmap arg1 arg2 =
     Heatmap.heatmap (List.map unwrapAttribute arg1) (unwrapGrid arg2)
+
+
+{-| Colors the cells of a `heatmap` by named states instead of a scale: each state
+has an upper limit, a name and a meaning. A cell is in the first state whose limit
+its value does not exceed; beyond the last limit, in the last state. Use it when the
+reader acts on the state (ok, warning, critical), not on the size of the number.
+By default a heat map has no states and uses its scale.
+
+    Chart.heatmap
+        [ Chart.unit "%"
+        , Chart.states
+            [ { upTo = 70, label = "OK", tone = Success }
+            , { upTo = 90, label = "Warning", tone = Warning }
+            , { upTo = 100, label = "Critical", tone = Danger }
+            ]
+        ]
+        cpuGrid
+
+Color is never the only cue: every cell's tooltip, keyboard text and data table cell
+says its state after its value ("Mon · 14:00: 93 %, Critical"), the legend lists the
+states with their names, and the summary before the data table counts the cells of
+each state ("Critical: 3 cells."). For a map of states alone, give the cells the
+numbers of the states (0, 1, 2) and `Chart.valueFormat (\_ -> "")`: the words are then
+the state alone. The states are sorted by limit; a limit that is not a finite number
+leaves its state out. The last `states` given wins; the other charts ignore it. Write
+the names in the language of the page: they are your text.
+
+-}
+states : List { upTo : Float, label : String, tone : Tone } -> Attribute msg
+states arg1 =
+    fromCoreAttribute (Config.states arg1)
 
 
 {-| A heat map from a `Remote`, with every state of `lineRemote`.

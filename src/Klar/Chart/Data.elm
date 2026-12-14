@@ -120,7 +120,19 @@ pointSeries name points =
         , points = points
         , color = Nothing
         , tone = Nothing
+        , joined = False
+        , labelled = False
         }
+
+
+joined : PointSeries -> PointSeries
+joined (PointSeries s) =
+    PointSeries { s | joined = True }
+
+
+labelled : PointSeries -> PointSeries
+labelled (PointSeries s) =
+    PointSeries { s | labelled = True }
 
 
 {-| A point that can be drawn: both x and y are finite numbers.

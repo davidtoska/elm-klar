@@ -276,6 +276,35 @@ lineExamples playground locale model =
         )
     , Doc.configuredExample playground
         [ "Chart" ]
+        { title = "Annotations: deploys on a time axis"
+        , description = Just "annotations draws upright dotted markers at points of the horizontal axis, each with a short label: annotationAt for a moment on a times or dates axis (between samples when it falls between them), annotationOn for a category. Labels close together step down a row; past two thirds of the plot a label sits left of its line. The markers are hidden from screen readers, which hear each one in the summary before the data table (“Annotation: Deploy 2.4, at …”), and the arrow keys read it in the tooltip of the nearest sample."
+        , code = Just """Chart.line
+    [ Chart.title "Errors per 5 minutes"
+    , Chart.times (List.map .at samples)
+    , Chart.settings model.settings
+    , Chart.annotations
+        (List.map (\\d -> Chart.annotationAt d.at d.label) deploys)
+    ]
+    [ Chart.series "Errors" (List.map .errors samples) ]
+
+-- on a chart with categories
+Chart.annotations [ Chart.annotationOn "Mar" "Price change" ]"""
+        }
+        (Chart.line
+            (Options.klarChart playground
+                (List.concat
+                    [ Config.keep playground "Chart" "title" (Chart.title "Requests per 5 minutes, with deploys")
+                    , Config.keep playground "Chart" "times" (Chart.times (List.map .at fiveMinuteSamples))
+                    , Config.keep playground "Chart" "height" (Chart.height 200)
+                    , Config.keep playground "Chart" "settings" (Chart.settings (Settings.withZone Time.utc (Settings.withLocale locale Settings.default)))
+                    , Config.keep playground "Chart" "annotations" (Chart.annotations (List.map (\( minute, label ) -> Chart.annotationAt (sampleMoment minute) label) deploys))
+                    ]
+                )
+            )
+            [ Chart.series "Requests" (List.map .count fiveMinuteSamples) ]
+        )
+    , Doc.configuredExample playground
+        [ "Chart" ]
         { title = "10 000 points"
         , description = Just "Above 1 000 categories a line is drawn from 500 buckets: each bucket keeps its lowest and highest point, so the peak at reading 6 201 and the dip at reading 2 501 are still there. There are 500 slots for the pointer and the arrow keys instead of 10 000; each stands for one real reading (the first, the last, or the bucket's peak or dip), and its tooltip and onSelect name that reading. The value axis, the trend note and the data table use every value."
         , code = Just "Chart.line [ Chart.title \"Sensor readings\", Chart.onSelect PickedReading ] [ Chart.series \"Temperature\" readings ]"
@@ -323,6 +352,25 @@ lineExamples playground locale model =
             ]
         )
     ]
+
+
+{-| The deploys of the annotation example: minutes after 08:00 UTC on 14 December 2026
+and a label.
+-}
+deploys : List ( Int, String )
+deploys =
+    [ ( 62, "Deploy 2.4" ), ( 158, "Rollback" ), ( 190, "Deploy 2.4.1" ) ]
+
+
+{-| The moment `minute` minutes after 08:00 UTC on 14 December 2026.
+-}
+sampleMoment : Int -> Time.Posix
+sampleMoment minute =
+    Date.fromParts 2026 12 14
+        |> Maybe.map (Date.toPosix Time.utc)
+        |> Maybe.withDefault (Time.millisToPosix 0)
+        |> Time.posixToMillis
+        |> (\start -> Time.millisToPosix (start + (8 * 60 + minute) * 60000))
 
 
 {-| Four hours of samples every 5 minutes from 08:00 UTC on 14 December 2026, with the
@@ -933,6 +981,29 @@ scatterExamples playground locale =
             (common playground locale 300 "Warehouses by distance, volume and staff" ++ Chart.sizeLabel "Staff" :: axes)
             [ Chart.pointSeries "Warehouses" warehousePoints ]
         )
+    , Doc.configuredExample playground
+        [ "Chart" ]
+        { title = "A route through its stops"
+        , description = Just "joined draws a line through the points of a series in the order given (a delivery route, a path), under the points; labelled writes each pointLabel beside its point. The arrow keys walk the stops in route order and each tooltip ends with its place (“Point 2 of 6”); the summary before the data table says the route in words (“Truck 1: 6 points in order, from Depot to Depot.”)."
+        , code = Just """Chart.scatter [ Chart.xAxisLabel "East (km)", Chart.yAxisLabel "North (km)" ]
+    [ Chart.pointSeries "Truck 1"
+        (List.map (\\s -> Chart.point s.east s.north |> Chart.pointLabel s.name) stops)
+        |> Chart.joined
+        |> Chart.labelled
+    ]"""
+        }
+        (Chart.scatter
+            (common playground locale 280 "Delivery route, truck 1" ++ [ Chart.xAxisLabel "East (km)", Chart.yAxisLabel "North (km)" ])
+            [ Chart.pointSeries "Truck 1"
+                (List.map (\( east, north, name ) -> Chart.point east north |> Chart.pointLabel name)
+                    [ ( 0, 0, "Depot" ), ( 6, 4, "Customer A" ), ( 14, 9, "Customer B" ), ( 11, 17, "Customer C" ), ( 3, 12, "Customer D" ), ( 0, 0, "Depot" ) ]
+                )
+                |> Chart.joined
+                |> Chart.labelled
+            , Chart.pointSeries "Warehouses" [ Chart.point 8 14 |> Chart.pointLabel "North warehouse" ]
+                |> Chart.labelled
+            ]
+        )
     ]
 
 
@@ -1022,6 +1093,43 @@ heatmapExamples playground locale =
                     , [ Just 68, Just 84, Just 90, Just 79, Just 58, Just 31 ]
                     , [ Just 41, Just 62, Just 66, Just 52, Just 29, Nothing ]
                     , [ Just 22, Just 38, Just 41, Just 30, Just 17, Nothing ]
+                    ]
+                }
+            )
+        )
+    , Doc.configuredExample playground
+        [ "Chart" ]
+        { title = "Heat map of states: ok, warning, critical"
+        , description = Just "states colors each cell by a named state instead of a scale: a cell is in the first state whose limit its value does not exceed. The state is never only a color: the tooltip, the arrow keys and the data table say it after the value (“web-3 · 14:10: 96 %, Critical”), the legend names the states, and the summary before the table counts the cells in each."
+        , code = Just """Chart.heatmap
+    [ Chart.valueFormat percent
+    , Chart.states
+        [ { upTo = 70, label = "OK", tone = Success }
+        , { upTo = 90, label = "Warning", tone = Warning }
+        , { upTo = 100, label = "Critical", tone = Danger }
+        ]
+    ]
+    cpuGrid"""
+        }
+        (Chart.heatmap
+            (common playground locale 200 "CPU by server, last 30 minutes"
+                ++ [ Chart.valueFormat percent
+                   , Chart.valueLabels
+                   , Chart.states
+                        [ { upTo = 70, label = Locale.pick locale { en = "OK", nb = "OK" }, tone = Success }
+                        , { upTo = 90, label = Locale.pick locale { en = "Warning", nb = "Advarsel" }, tone = Warning }
+                        , { upTo = 100, label = Locale.pick locale { en = "Critical", nb = "Kritisk" }, tone = Danger }
+                        ]
+                   ]
+            )
+            (Chart.grid
+                { rows = [ "web-1", "web-2", "web-3", "db-1" ]
+                , columns = [ "13:45", "13:50", "13:55", "14:00", "14:05", "14:10" ]
+                , cells =
+                    [ [ Just 42, Just 45, Just 51, Just 48, Just 44, Just 40 ]
+                    , [ Just 55, Just 61, Just 72, Just 76, Just 68, Just 59 ]
+                    , [ Just 63, Just 71, Just 84, Just 93, Just 95, Just 96 ]
+                    , [ Just 31, Just 33, Nothing, Just 38, Just 36, Just 34 ]
                     ]
                 }
             )

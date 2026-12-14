@@ -13,6 +13,7 @@ the secondary axis acts as the only (left) axis.
 import Array
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Klar.Chart.Annotations as Annotations
 import Klar.Chart.Axis exposing (axisFor, secondaryAxisFor, verticalTicks, yPos)
 import Klar.Chart.Config exposing (configure, heightOf, referenceValues, selectable, showLegend)
 import Klar.Chart.Keys as Keys exposing (Keys)
@@ -214,6 +215,10 @@ comboBody config roles prepared =
                     )
                 |> (::) (categoryAt prepared i)
                 |> String.join "\n"
+                |> Annotations.withNotes notes i
+
+        notes =
+            Annotations.notes config prepared Nothing (List.range 0 (n - 1))
 
         headers =
             t.category
@@ -255,7 +260,7 @@ comboBody config roles prepared =
             valueText allSecondary
 
         plot =
-            comboPlot config keys n entries leftAxis axisOf tipOf referenceText
+            comboPlot config keys n entries leftAxis axisOf tipOf referenceText (Annotations.view config prepared Nothing)
 
         leftGutter =
             gutterOf (List.map (\tick -> leftTick tick) leftAxis.ticks)
@@ -263,6 +268,7 @@ comboBody config roles prepared =
         trends =
             List.filterMap (\e -> trendOf config True (valueText e.role.secondary) prepared e.series) (List.take 8 entries)
                 ++ referenceTrend config referenceText
+                ++ Annotations.sentences config prepared Nothing
 
         frame =
             case rightAxis of
@@ -394,8 +400,8 @@ legendOf config referenceText entries =
         )
 
 
-comboPlot : Config msg -> Keys -> Int -> List Entry -> Axis -> (Entry -> Axis) -> (Int -> String) -> (Float -> String) -> Html msg
-comboPlot config keys n entries leftAxis axisOf tipOf referenceText =
+comboPlot : Config msg -> Keys -> Int -> List Entry -> Axis -> (Entry -> Axis) -> (Int -> String) -> (Float -> String) -> Html msg -> Html msg
+comboPlot config keys n entries leftAxis axisOf tipOf referenceText annotationLayer =
     let
         barEntries =
             List.filter (\e -> e.role.bars) entries
@@ -524,5 +530,5 @@ comboPlot config keys n entries leftAxis axisOf tipOf referenceText =
                , gridLine False "klar-chart__axis" (clamp 0 100 (yPos leftAxis 0))
                ]
             ++ List.concatMap lineLayer lineEntries
-            ++ [ referenceView config referenceText (heightOf config 220) False (yPos leftAxis) ]
+            ++ [ referenceView config referenceText (heightOf config 220) False (yPos leftAxis), annotationLayer ]
         )

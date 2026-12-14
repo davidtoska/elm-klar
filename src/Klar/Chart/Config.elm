@@ -4,7 +4,7 @@ module Klar.Chart.Config exposing (..)
 -}
 
 import Klar.Chart.Numbers exposing (compact, dropTrailingZeros, firstJust, formatLabel, formatTick, formatValue, isWhole, missingOr, num, pct, percentText, roundTo, sanitize, smartFormat, stepDecimals, tickGutter, trimFraction)
-import Klar.Chart.Types exposing (Attribute(..), Axis, Config, Data(..), LegendItem, PSeries, Piece, Prepared, Segment(..), Series(..), Slice, State(..), Texts)
+import Klar.Chart.Types exposing (Annotation(..), AnnotationAt(..), Attribute(..), Axis, CellState, Config, Data(..), LegendItem, PSeries, Piece, Prepared, Segment(..), Series(..), Slice, State(..), Texts)
 import Klar.Date exposing (Date)
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Locale as Locale exposing (Locale)
@@ -63,6 +63,8 @@ configure attributes =
         , xValueFormat = Nothing
         , sizeLabel = Nothing
         , reference = Nothing
+        , annotations = []
+        , states = []
         }
         attributes
 
@@ -316,6 +318,53 @@ referenceLine value label =
                         |> Maybe.map (\v -> { value = v, label = String.trim label })
             }
         )
+
+
+{-| The annotations of a chart, in the order given; the last `annotations` given wins.
+An empty label is kept (the line is then named by its place alone).
+-}
+annotations : List Annotation -> Attribute msg
+annotations list =
+    Attribute (\config -> { config | annotations = list })
+
+
+annotationAt : Time.Posix -> String -> Annotation
+annotationAt moment label =
+    Annotation { at = AtMoment moment, label = String.trim label }
+
+
+annotationOn : String -> String -> Annotation
+annotationOn category label =
+    Annotation { at = AtCategory category, label = String.trim label }
+
+
+{-| The states of a heat map, sorted by their upper limit; a limit that is not a
+finite number leaves its state out.
+-}
+states : List CellState -> Attribute msg
+states list =
+    Attribute
+        (\config ->
+            { config
+                | states =
+                    list
+                        |> List.filterMap (\s -> sanitize s.upTo |> Maybe.map (\limit -> { s | upTo = limit, label = String.trim s.label }))
+                        |> List.sortBy .upTo
+            }
+        )
+
+
+{-| The state of a value: the first state whose limit it does not exceed; beyond the
+last limit, the last state. Nothing without states.
+-}
+stateFor : Config msg -> Float -> Maybe CellState
+stateFor config value =
+    case List.filter (\s -> value <= s.upTo) config.states |> List.head of
+        Just s ->
+            Just s
+
+        Nothing ->
+            config.states |> List.reverse |> List.head
 
 
 {-| The values the value axis must reach besides the data: the reference line's.
