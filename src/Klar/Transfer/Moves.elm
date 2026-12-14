@@ -56,10 +56,17 @@ rebuild env data =
             Set.fromList (List.map .key remembered)
 
         availableRows =
-            Lists.availableRows source keys (Lists.filterWords data.queries.available)
+            Lists.availableRows source
+                keys
+                (if env.serverSearch then
+                    []
+
+                 else
+                    Lists.filterWords data.queries.available
+                )
 
         chosenRows =
-            Lists.chosenRows source remembered (Lists.filterWords data.queries.chosen)
+            Lists.chosenRows env.serverSearch source remembered (Lists.filterWords data.queries.chosen)
 
         positions rows =
             rows
@@ -74,6 +81,7 @@ rebuild env data =
             Just
                 { options = env.options
                 , order = env.order
+                , serverSearch = env.serverSearch
                 , source = source
                 , rows = { available = availableRows, chosen = chosenRows }
                 , positions = { available = positions availableRows, chosen = positions chosenRows }
@@ -85,7 +93,7 @@ ensure : Env id -> Data id -> Data id
 ensure env data =
     case data.cache of
         Just cache ->
-            if cache.options == env.options && cache.order == env.order then
+            if cache.options == env.options && cache.order == env.order && cache.serverSearch == env.serverSearch then
                 data
 
             else

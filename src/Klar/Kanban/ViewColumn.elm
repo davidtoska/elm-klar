@@ -62,6 +62,9 @@ draw env columnIndex col =
         full =
             hasData ready && (col.limit |> Maybe.map (\maximum -> count >= maximum) |> Maybe.withDefault False)
 
+        over =
+            hasData ready && (col.limit |> Maybe.map (\maximum -> count > maximum) |> Maybe.withDefault False)
+
         movable =
             available && ready == Ready
 
@@ -82,7 +85,7 @@ draw env columnIndex col =
                         []
             in
             if hasData ready then
-                Html.span [ Internal.classes [ ( "klar-kanban__count", True ), ( "klar-kanban__count--full", full ) ] ]
+                Html.span [ Internal.classes [ ( "klar-kanban__count", True ), ( "klar-kanban__count--full", full ), ( "klar-kanban__count--over", over ) ] ]
                     ([ Html.text (number count ++ (col.limit |> Maybe.map (\cap -> " / " ++ number cap) |> Maybe.withDefault ""))
                      , Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (pick " cards" " kort") ]
                      ]
@@ -266,7 +269,15 @@ draw env columnIndex col =
                             []
                             freshness
                             [ if full then
-                                Html.p [ Internal.cls [ "klar-kanban__limit" ] ] [ Html.text (pick "WIP limit reached" "Grensen for pågående arbeid er nådd") ]
+                                Html.p [ Internal.cls [ "klar-kanban__limit" ] ]
+                                    [ Html.text
+                                        (if over then
+                                            pick "WIP limit exceeded" "Grensen for pågående arbeid er overskredet"
+
+                                         else
+                                            pick "WIP limit reached" "Grensen for pågående arbeid er nådd"
+                                        )
+                                    ]
 
                               else
                                 Html.text ""

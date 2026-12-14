@@ -227,6 +227,13 @@ announce locale names note =
                 ++ place proposal.target proposal.at proposal.total
                 ++ "."
                 ++ skippedText proposal.skipped proposal.unready
+                ++ (case proposal.over of
+                        Just cap ->
+                            pick_ " Over the work-in-progress limit of " " Over grensen for pågående arbeid på " ++ number_ cap ++ "."
+
+                        Nothing ->
+                            ""
+                   )
 
         Submitted title destination at ->
             title ++ pick_ ": move requested to " ": flytting forespurt til " ++ stageName destination ++ pick_ ", position " ", plassering " ++ number_ at

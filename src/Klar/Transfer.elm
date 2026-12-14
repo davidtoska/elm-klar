@@ -1,7 +1,7 @@
 module Klar.Transfer exposing
     ( State, init, Msg, update, view
-    , values, setValues, clear
-    , Attribute, options, remote, onRetry, titles, Order, sourceOrder, movedOrder, order
+    , values, setValues, setOptions, clear, query
+    , Attribute, options, remote, onRetry, serverSearch, titles, Order, sourceOrder, movedOrder, order
     , label, labelHidden, hint, error, errorMaybe, required, optionalText
     , valueText, disabled, readOnly, visibleRows, settings
     )
@@ -11,7 +11,7 @@ from one to the other.
 
 Use when: the user assigns many things to one thing, such as products to a promotion, users to a group or columns to an export.
 Do not use when: the user picks a few values from a list (as `Klar.MultiSelect`) or values in a hierarchy (as `Klar.TreeSelect`).
-Quick path: `init`, `update`, `view`, `options` (or `remote`), `values`, `setValues`
+Quick path: `init`, `update`, `view`, `options` (or `remote`), `values`, `setValues` (`setOptions` with `serverSearch`)
 
 See also [Klar.MultiSelect](Klar-MultiSelect) and [Klar.TreeSelect](Klar-TreeSelect).
 
@@ -113,14 +113,14 @@ English by default (see [Klar.Locale](Klar-Locale)).
 
 # Value
 
-@docs values, setValues, clear
+@docs values, setValues, setOptions, clear, query
 
 
 # Attributes
 
 Pass attributes to `view` in a list; later ones win over earlier ones.
 
-@docs Attribute, options, remote, onRetry, titles, Order, sourceOrder, movedOrder, order
+@docs Attribute, options, remote, onRetry, serverSearch, titles, Order, sourceOrder, movedOrder, order
 
 
 # Field
@@ -203,6 +203,8 @@ init domId =
         , chosen = []
         , chosenKeys = Set.empty
         , queries = { available = "", chosen = "" }
+        , searched = ""
+        , wait = 0
         , marks = { available = Set.empty, chosen = Set.empty }
         , cursors = { available = Nothing, chosen = Nothing }
         , anchors = { available = Nothing, chosen = Nothing }
@@ -273,6 +275,55 @@ labelOf key data =
         |> Maybe.map (\item -> Option.label item.option)
 
 
+{-| The text to fetch `serverSearch` items for: the "Available" box after a pause of 300 ms
+in the typing. Fetch when it changes (see `serverSearch`).
+-}
+query : State id -> String
+query (State data) =
+    data.searched
+
+
+{-| Replaces the chosen items with these options and remembers their labels, so
+"Chosen" shows them by name (not as "Unknown value") even when the items of "Available"
+are only the latest hits of a `serverSearch`. Use it for saved values, as
+`MultiSelect.setOptions` does.
+
+    Transfer.setOptions productIds [ Select.option sku1 "Coffee 1 kg" ] model.products
+
+-}
+setOptions : Ids id -> List (Option id) -> State id -> State id
+setOptions ids opts (State data) =
+    let
+        ( chosen, _ ) =
+            List.foldl
+                (\opt ( kept, seen ) ->
+                    let
+                        key =
+                            Ids.toKey ids (Option.value opt)
+                    in
+                    if Set.member key seen then
+                        ( kept, seen )
+
+                    else
+                        ( { key = key, id = Option.value opt, label = Just (Option.label opt) } :: kept, Set.insert key seen )
+                )
+                ( [], Set.empty )
+                opts
+
+        given =
+            List.reverse chosen
+
+        ordered =
+            case data.cache of
+                Just cache ->
+                    Lists.normalize cache.order cache.source given
+
+                Nothing ->
+                    given
+    in
+    State (settle { data | chosen = ordered, chosenKeys = Set.fromList (List.map .key ordered) })
+
+
 {-| Removes everything from "Chosen": `values` is empty again, without regard to
 what is locked.
 -}
@@ -288,7 +339,7 @@ settle : Data id -> Data id
 settle data =
     case data.cache of
         Just cache ->
-            rebuild { options = cache.options, source = cache.source, order = cache.order, visibleRows = 10, titles = { available = "", chosen = "" }, locale = Locale.default } data
+            rebuild { options = cache.options, source = cache.source, order = cache.order, visibleRows = 10, titles = { available = "", chosen = "" }, locale = Locale.default, serverSearch = cache.serverSearch } data
 
         Nothing ->
             data
@@ -390,12 +441,35 @@ advance msg data0 =
                             , tick = changed.ticks + 1
                             }
             in
-            ( { changed
-                | lists = put side list changed.lists
-                , announcement = announced
-                , ticks = changed.ticks + 1
-              }
-            , Cmd.map (ListMsg side) scroll
+            if side == Available && env.serverSearch then
+                ( { changed
+                    | lists = put side list changed.lists
+                    , ticks = changed.ticks + 1
+                    , announcement = Nothing
+                    , wait = changed.wait + 1
+                  }
+                , Cmd.batch
+                    [ Cmd.map (ListMsg side) scroll
+                    , Process.sleep 300 |> Task.perform (\_ -> Settle (changed.wait + 1))
+                    ]
+                )
+
+            else
+                ( { changed
+                    | lists = put side list changed.lists
+                    , announcement = announced
+                    , ticks = changed.ticks + 1
+                  }
+                , Cmd.map (ListMsg side) scroll
+                )
+
+        Settle ticket ->
+            ( if ticket == data0.wait then
+                { data0 | searched = data0.queries.available }
+
+              else
+                data0
+            , Cmd.none
             )
 
         Key side env move ->
@@ -587,6 +661,7 @@ configure attributes =
         , visibleRows = 10
         , locale = Locale.default
         , onRetry = Nothing
+        , serverSearch = False
         }
         attributes
 
@@ -632,6 +707,44 @@ remote ids data =
             Freshness.settle data
     in
     Attribute (\config -> { config | items = current, freshness = freshness, ids = Just ids })
+
+
+{-| The server does the searching in "Available". The box above that list no longer
+filters: the list shows the `remote` items exactly as they come (what is chosen is still
+taken out of it), and fetching is yours. Fetch when `Transfer.query` changes: it follows
+the text of the "Available" box after a pause of 300 ms, so **write no debounce of your
+own**, and drop an answer whose query is no longer the current one. `Remote.refresh`
+keeps the last hits on screen, dimmed and busy, until the new ones arrive; `Loading` and
+`Failed` (with `onRetry`) show as for any `remote`. The "Chosen" filter is unchanged and
+local. Use it with `remote`: with `options` the "Available" box no longer filters either.
+It implies `order movedOrder`, so the value does not depend on which hits were on screen.
+Give saved values to `setOptions` (not `setValues`), so "Chosen" shows their labels while
+the hits are only the latest ones. A row whose label is known is drawn as a normal row,
+also when a later search no longer has it. The live region says how many items were
+found ("12 shown in “Available”", in the language of `settings`) or that they could not be
+fetched.
+
+    -- in update
+    ProductsMsg inner ->
+        let
+            ( products, cmd ) =
+                Transfer.update inner model.products
+        in
+        if Transfer.query products /= Transfer.query model.products then
+            ( { model | products = products, found = Remote.refresh model.found }
+            , Cmd.batch [ Cmd.map ProductsMsg cmd, searchProducts (Transfer.query products) ]
+            )
+
+        else
+            ( { model | products = products }, Cmd.map ProductsMsg cmd )
+
+    -- in view
+    Transfer.view ProductsMsg [ Transfer.serverSearch, Transfer.remote productIds model.found ] model.products
+
+-}
+serverSearch : Attribute id msg
+serverSearch =
+    Attribute (\config -> { config | serverSearch = True })
 
 
 {-| The message to send when the user presses the "Try again" button of the error
@@ -867,20 +980,30 @@ view toMsg0 attributes (State data) =
                 ( Nothing, _ ) ->
                     Lists.emptySource
 
+        -- the value of a search on the server must not depend on which hits were on
+        -- screen, so it keeps the order the items were moved in
+        order_ =
+            if config.serverSearch then
+                Lists.MovedOrder
+
+            else
+                config.order
+
         env =
             { options = items
             , source = source
-            , order = config.order
+            , order = order_
             , visibleRows = config.visibleRows
             , titles = paneTitles
             , locale = config.locale
+            , serverSearch = config.serverSearch
             }
 
         -- the lists as they are for these items: the cache when it is for them
         current =
             case data.cache of
                 Just cache ->
-                    if cache.options == items && cache.order == config.order then
+                    if cache.options == items && cache.order == order_ && cache.serverSearch == config.serverSearch then
                         data
 
                     else
@@ -895,7 +1018,7 @@ view toMsg0 attributes (State data) =
         fresh =
             case data.cache of
                 Just cache ->
-                    cache.options == items && cache.order == config.order
+                    cache.options == items && cache.order == order_ && cache.serverSearch == config.serverSearch
 
                 Nothing ->
                     False
@@ -963,7 +1086,8 @@ view toMsg0 attributes (State data) =
 
                         Nothing ->
                             -- the one live region also says that the items are on
-                            -- their way (the loading rows are not a live region)
+                            -- their way (the loading rows are not a live region), and
+                            -- what a search on the server found
                             case config.items of
                                 Loading ->
                                     t.loading
@@ -971,8 +1095,19 @@ view toMsg0 attributes (State data) =
                                 NotAsked ->
                                     t.loading
 
+                                Failed _ ->
+                                    if config.serverSearch && data.queries.available /= "" then
+                                        t.unavailable
+
+                                    else
+                                        ""
+
                                 _ ->
-                                    ""
+                                    if config.serverSearch && data.queries.available /= "" then
+                                        t.filtered (Array.length (rowsOf Available current)) paneTitles.available
+
+                                    else
+                                        ""
                     )
                 ]
             ]

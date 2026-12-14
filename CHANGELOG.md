@@ -22,6 +22,11 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   `Kanban.validateMove` refuses a place by the application's rule with a reason, also inside
   a stage, `Kanban.replaceCard` puts the server's copy of a card in place, and a card whose
   save is on its way is `aria-busy`). A ConfirmDialog ignores its own cancel while busy.
+  `Kanban.allowOverLimit` lets a lead move a card into a full column: announced, shown over
+  its limit ("2 / 1", "WIP limit exceeded"); the server still checks the role.
+  `Transfer.serverSearch` and `Transfer.query` search the remote source as the user types
+  (after a 300 ms pause, like Autocomplete), announcing the count; `Transfer.setOptions`
+  labels saved values the current hits do not hold.
   `Stepper.withHref` and `withCount` draw a chain of documents (Order, Delivery (2), Invoice):
   real links, a count in the locale outside the cut label, and link steps never marked
   completed. `InlineEdit.number`, `date` and `choice` (with `required`, `min`, `max`) edit a
