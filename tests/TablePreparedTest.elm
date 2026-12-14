@@ -67,7 +67,7 @@ suite =
 
 withStates : String -> (Locale -> Table.State String -> Expect.Expectation) -> Test
 withStates description check =
-    fuzzWith { runs = 8, distribution = Test.noDistribution } (Fuzz.pair localeFuzzer stateFuzzer) description (\( locale, state ) -> check locale state)
+    fuzzWith { runs = 30, distribution = Test.noDistribution } (Fuzz.pair localeFuzzer stateFuzzer) description (\( locale, state ) -> check locale state)
 
 
 expectFooter : List String -> List (Table.Attribute String Order Msg) -> Table.State String -> Expect.Expectation

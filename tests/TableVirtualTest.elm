@@ -53,30 +53,11 @@ hasRow index query =
 -}
 drawn : Query.Single Msg -> ( Int, Int )
 drawn query =
-    drawnIn 999 query
-
-
-{-| The drawn rows are one window, far wider than the stride: probe every
-fourth index for a row, then walk out from it to both ends. About 250 queries
-instead of one per index.
--}
-drawnIn : Int -> Query.Single Msg -> ( Int, Int )
-drawnIn last query =
-    case List.filter (\index -> hasRow index query) (List.range 0 (last // 4) |> List.map ((*) 4)) |> List.head of
-        Nothing ->
-            ( -1, -1 )
-
-        Just hit ->
-            ( walk -1 hit query, walk 1 hit query )
-
-
-walk : Int -> Int -> Query.Single Msg -> Int
-walk step index query =
-    if index + step >= 0 && hasRow (index + step) query then
-        walk step (index + step) query
-
-    else
-        index
+    let
+        present =
+            List.filter (\index -> hasRow index query) (List.range 0 999)
+    in
+    ( List.head present |> Maybe.withDefault -1, List.reverse present |> List.head |> Maybe.withDefault -1 )
 
 
 scrolledTo : Float -> Table.State String -> Table.State String
@@ -290,4 +271,8 @@ serverMode =
 
 drawnOf : Query.Single Msg -> ( Int, Int )
 drawnOf query =
-    drawnIn 199 query
+    let
+        present =
+            List.filter (\index -> hasRow index query) (List.range 0 199)
+    in
+    ( List.head present |> Maybe.withDefault -1, List.reverse present |> List.head |> Maybe.withDefault -1 )
