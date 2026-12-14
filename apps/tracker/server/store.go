@@ -58,6 +58,23 @@ CREATE TABLE saved_views(id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCE
 CREATE INDEX audit_at ON audit(id);
 CREATE INDEX audit_entity ON audit(entity,entity_id);
 CREATE TABLE idempotency(user INTEGER NOT NULL, key TEXT NOT NULL, method TEXT NOT NULL, path TEXT NOT NULL, request_hash TEXT NOT NULL, status INTEGER NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(user,key));`,
+	// 5: five roles, people's profile columns, preferences as one JSON object, audit_log, meta.
+	// The old role column (viewer, member, admin) is copied into the new one and dropped.
+	`ALTER TABLE users ADD COLUMN title TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN color TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE users ADD COLUMN deactivated_at TEXT;
+ALTER TABLE users ADD COLUMN access TEXT NOT NULL DEFAULT 'member' CHECK(access IN('guest','viewer','member','lead','admin'));
+UPDATE users SET access=CASE role WHEN 'admin' THEN 'admin' WHEN 'viewer' THEN 'viewer' ELSE 'member' END;
+ALTER TABLE users DROP COLUMN role;
+ALTER TABLE users RENAME COLUMN access TO role;
+ALTER TABLE preferences ADD COLUMN json TEXT NOT NULL DEFAULT '{}';
+UPDATE preferences SET json=json_object('locale',locale,'mode',theme,'density',density);
+ALTER TABLE audit RENAME TO audit_log;
+ALTER TABLE audit_log ADD COLUMN user_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE audit_log ADD COLUMN detail TEXT NOT NULL DEFAULT '';
+UPDATE audit_log SET user_name=COALESCE((SELECT name FROM users WHERE users.id=audit_log.user),'');
+CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);`,
 }
 
 func openStore(path string) (*Store, error) {

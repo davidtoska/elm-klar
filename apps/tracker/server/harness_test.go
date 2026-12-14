@@ -155,8 +155,8 @@ func newFreshApp(t *testing.T, issues int) *app {
 func (a *app) login(email, password string) string {
 	a.t.Helper()
 	body, _ := json.Marshal(map[string]string{"email": email, "password": password})
-	r := httptest.NewRequest("POST", "/api/v1/session", bytes.NewReader(body))
-	r.Header.Set(requestHeader, "1")
+	r := httptest.NewRequest("POST", "/api/session", bytes.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	a.h.ServeHTTP(w, r)
 	for _, c := range w.Result().Cookies() {
@@ -168,9 +168,9 @@ func (a *app) login(email, password string) string {
 	return ""
 }
 
-func (a *app) admin() string  { return a.login("ada@northwind.test", "admin-demo-pass") }
-func (a *app) member() string { return a.login("mia@northwind.test", "member-demo-pass") }
-func (a *app) viewer() string { return a.login("vera@northwind.test", "viewer-demo-pass") }
+func (a *app) admin() string  { return a.login("ada@northwind.test", "tracker-admin-1") }
+func (a *app) member() string { return a.login("mia@northwind.test", "tracker-member-1") }
+func (a *app) viewer() string { return a.login("vera@northwind.test", "tracker-viewer-1") }
 
 func (a *app) get(token, path string) reply {
 	r := httptest.NewRequest("GET", path, nil)
@@ -197,7 +197,7 @@ func (a *app) sendKey(token, method, path, key string, body any) reply {
 		rd = bytes.NewReader(b)
 	}
 	r := httptest.NewRequest(method, path, rd)
-	r.Header.Set(requestHeader, "1")
+	r.Header.Set("Content-Type", "application/json")
 	if key != "" {
 		r.Header.Set(idempotencyKey, key)
 	}

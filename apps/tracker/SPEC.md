@@ -7,13 +7,20 @@ Norwegian; the interface has a light and a dark theme.
 
 ## Users and roles
 
+Changed 14 Dec 2026 (S4): five roles as sets of 24 named permissions (`server/perms.go`; the
+plan section 2 has the matrix). A route names the permission it needs and no handler compares
+roles. A lead holds sprint, release, project, workflow and board-override permissions only
+in the projects they lead (`projects.lead` until S6 adds `is_lead`).
+
 | Role      | Can do |
 |-----------|--------|
-| `viewer`  | Read everything in the workspace; save personal views and preferences. |
-| `member`  | Viewer plus create and edit issues, comment, bulk edit, move cards on the board. |
-| `admin`   | Member plus delete issues; manage projects, sprints (create, start, close), workflow, labels and members; read the audit log. ("Project admin" is a workspace role in this version.) |
+| `guest`   | Read, create issues and comments, edit the title and description of issues they reported (`issue.editOwn`). Limiting reads to their own requests is S6. |
+| `viewer`  | Read, export, reports, save personal views. |
+| `member`  | Viewer plus create and edit issues, comment, bulk edit, move cards, rank. |
+| `lead`    | Member plus share views, delete issues, and manage sprints, projects and workflow of the projects they lead. |
+| `admin`   | Lead everywhere, plus create projects, manage users and read the audit log. |
 
-Demo sign-in: three personas per role family, see README. Other seeded users cannot sign in.
+Demo sign-in: eight people, see README. Other seeded users cannot sign in.
 
 ## Screens (target: 14)
 
@@ -36,7 +43,7 @@ Demo sign-in: three personas per role family, see README. Other seeded users can
 
 ## Data model
 
-- `workspaces`, `users` (role, password hash), `sessions`, `preferences`
+- `workspaces`, `users` (role of five, title, colour, version, deactivated_at, password hash), `sessions`, `preferences` (one JSON object), `meta` (migration 5)
 - `projects` (key such as `WEB`, lead, counter for issue numbers)
 - `workflow_statuses` per project (key, name, category todo/doing/done, position)
 - `sprints` (project, state planned/active/closed, start, end, capacity in points)
@@ -46,7 +53,7 @@ Demo sign-in: three personas per role family, see README. Other seeded users can
   start and due date, version)
 - `comments`, `activity` (field-level history of each issue, the largest table with issues)
 - `saved_views` (a name and a stored filter, personal or shared)
-- `audit` (every write: who, what, when, request path, idempotency key)
+- `audit_log` (every write: who and their name then, what, when, request path, idempotency key; renamed from `audit` in migration 5)
 - `idempotency` (stored responses by key)
 
 Domain rules: an issue number is unique per project; a parent must be an epic of the same
@@ -56,13 +63,14 @@ estimate is 0 to 100 points; status must exist in the project's workflow.
 
 ## API conventions
 
-JSON under `/api/v1`. Cookie session (`tracker_session`, HttpOnly) plus the header
-`X-Tracker-Request: 1` on writes. Every POST, PUT and DELETE (except sign-in and
+JSON under `/api` (14 Dec 2026: was `/api/v1`). Cookie session (`tracker_session`, HttpOnly,
+SameSite Lax; Strict is S5); a write with an `Origin` that is not this server is 403, and a body that is not JSON is 415. Every POST, PUT and DELETE (except sign-in and
 sign-out) needs `Idempotency-Key`; a repeat returns the stored response with
 `Idempotent-Replay: true`, the same key with another body is a 422. Lists take `page`,
 `pageSize`, `sort`, `dir` and filters, and answer `{items, total, page, pageSize}`.
-Errors are `{code, message, fields}` with a message per field name (422 validation, 409
-version conflict with the current record, 403 role, 404).
+Errors are `{code, message, fields}` with camelCase codes and a message per field name (422
+`validation`, 409 `conflict` with the current record, 403 `forbidden`, 404 `notFound`). Lists answer
+422 for an unknown sort key, parameter or filter value.
 
 ## Main journeys
 

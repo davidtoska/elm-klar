@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -16,18 +18,11 @@ import (
 )
 
 const (
-	roleViewer = "viewer"
-	roleMember = "member"
-	roleAdmin  = "admin"
-
 	sessionCookie   = "tracker_session"
 	idempotencyKey  = "Idempotency-Key"
-	requestHeader   = "X-Tracker-Request"
 	maxBody         = 1 << 20
 	sessionLifetime = 12 * time.Hour
 )
-
-var roleRank = map[string]int{roleViewer: 1, roleMember: 2, roleAdmin: 3}
 
 type Actor struct {
 	ID        int64  `json:"id"`
@@ -70,10 +65,10 @@ func (c *Ctx) decode(v any) error {
 	d := json.NewDecoder(bytes.NewReader(c.body))
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
-		return fail(400, "bad_request", "The request body is not valid: "+err.Error())
+		return fail(400, "badRequest", "The request body is not valid: "+err.Error())
 	}
 	if d.More() {
-		return fail(400, "bad_request", "Only one JSON value is permitted.")
+		return fail(400, "badRequest", "Only one JSON value is permitted.")
 	}
 	return nil
 }
@@ -154,24 +149,29 @@ func (s *Server) authenticate(r *http.Request) (*Actor, error) {
 	return &a, nil
 }
 
-func requireRole(a *Actor, min string) error {
-	if roleRank[a.Role] < roleRank[min] {
-		return fail(403, "forbidden", "Your role ("+a.Role+") may not do this. It needs "+min+".")
-	}
-	return nil
-}
-
-// readHandler wraps a GET handler for a signed-in user whose role is at least min.
-func (s *Server) readHandler(min string, handler func(*Ctx) (any, error)) http.HandlerFunc {
+// readHandler wraps a GET handler for a signed-in user who holds one of the permissions. A list
+// has a rule: its query is checked before the handler runs, so a bad parameter is 422.
+func (s *Server) readHandler(perms []string, rule *listRule, handler func(*Ctx) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		a, err := s.authenticate(r)
 		if err != nil {
 			respondError(w, err)
 			return
 		}
-		if err = requireRole(a, min); err != nil {
-			respondError(w, err)
+		if !a.canAny(perms) {
+			respondError(w, forbiddenFor(a, perms))
 			return
+		}
+		if rule != nil {
+			query, perr := url.ParseQuery(r.URL.RawQuery) // Go would drop a pair with a bare ";" without a word
+			if perr != nil {
+				respondError(w, fieldError("query", "The query string is not valid: "+perr.Error()))
+				return
+			}
+			if err = validateList(query, rule); err != nil {
+				respondError(w, err)
+				return
+			}
 		}
 		c := &Ctx{w: w, r: r, s: s, actor: a, db: s.store.db}
 		out, err := handler(c)
@@ -186,15 +186,15 @@ func (s *Server) readHandler(min string, handler func(*Ctx) (any, error)) http.H
 // writeHandler wraps a POST, PUT or DELETE handler. It is the only way to change data, so every
 // write checks the role and the request header, needs an Idempotency-Key, runs in one
 // transaction with its audit rows, and stores its response for replays.
-func (s *Server) writeHandler(min string, handler func(*Ctx) (int, any, error)) http.HandlerFunc {
+func (s *Server) writeHandler(perms []string, handler func(*Ctx) (int, any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		a, err := s.authenticate(r)
 		if err != nil {
 			respondError(w, err)
 			return
 		}
-		if err = requireRole(a, min); err != nil {
-			respondError(w, err)
+		if !a.canAny(perms) {
+			respondError(w, forbiddenFor(a, perms))
 			return
 		}
 		if err = checkWriteHeaders(r); err != nil {
@@ -203,12 +203,12 @@ func (s *Server) writeHandler(min string, handler func(*Ctx) (int, any, error)) 
 		}
 		key := r.Header.Get(idempotencyKey)
 		if key == "" || len(key) > 200 {
-			respondError(w, &Problem{Status: 400, Code: "idempotency_required", Message: "Writes need an Idempotency-Key header of 1 to 200 characters.", Fields: map[string]string{idempotencyKey: "Required."}})
+			respondError(w, &Problem{Status: 400, Code: "idempotencyKeyRequired", Message: "Writes need an Idempotency-Key header of 1 to 200 characters.", Fields: map[string]string{idempotencyKey: "Required."}})
 			return
 		}
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 		if err != nil {
-			respondError(w, fail(413, "too_large", "The request body is too large."))
+			respondError(w, fail(413, "payloadTooLarge", "The request body is too large."))
 			return
 		}
 		sum := sha256.Sum256(append([]byte(r.Method+" "+r.URL.Path+"\n"), body...))
@@ -226,12 +226,16 @@ func (s *Server) writeHandler(min string, handler func(*Ctx) (int, any, error)) 
 	}
 }
 
+// checkWriteHeaders refuses a write whose Origin is present and is not this server, and a write
+// that carries a body that is not JSON. The cookie is SameSite=Strict as well.
 func checkWriteHeaders(r *http.Request) error {
-	if r.Header.Get(requestHeader) != "1" {
-		return fail(403, "csrf", "A same-origin application request is required.")
-	}
 	if origin := r.Header.Get("Origin"); origin != "" && !strings.HasSuffix(origin, "//"+r.Host) {
-		return fail(403, "csrf", "The request origin does not match this application.")
+		return fail(403, "forbidden", "The request origin does not match this application.")
+	}
+	if r.ContentLength != 0 {
+		if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+			return fail(415, "unsupportedMedia", "Send the body as application/json.")
+		}
 	}
 	return nil
 }
@@ -247,7 +251,7 @@ func (s *Server) transact(a *Actor, r *http.Request, w http.ResponseWriter, key,
 	err = tx.QueryRow(`SELECT request_hash,status,body FROM idempotency WHERE user=? AND key=?`, a.ID, key).Scan(&storedHash, &storedStatus, &storedBody)
 	if err == nil {
 		if storedHash != hash {
-			return 0, nil, &Problem{Status: 422, Code: "idempotency_key_reused", Message: "This Idempotency-Key was already used for a different request.", Fields: map[string]string{idempotencyKey: "Use a new key for a different request."}}
+			return 0, nil, &Problem{Status: 422, Code: "idempotencyKeyReused", Message: "This Idempotency-Key was already used for a different request.", Fields: map[string]string{idempotencyKey: "Use a new key for a different request."}}
 		}
 		w.Header().Set("Idempotent-Replay", "true")
 		if storedStatus == http.StatusNoContent {

@@ -145,6 +145,9 @@ func (s *Server) createSprint(c *Ctx) (int, any, error) {
 	if !in.ProjectID.Set || in.ProjectID.Null {
 		bad["projectId"] = "Choose a project."
 	} else {
+		if err := c.requireProject("sprint.manage", in.ProjectID.Value); err != nil {
+			return 0, nil, err
+		}
 		var key string
 		if err := c.db.QueryRow(`SELECT key FROM projects WHERE id=? AND archived=0`, in.ProjectID.Value).Scan(&key); err != nil {
 			bad["projectId"] = "That project does not exist or is archived."
@@ -177,8 +180,11 @@ func (s *Server) updateSprint(c *Ctx) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
+	if err = c.requireProject("sprint.manage", cur.ProjectID); err != nil {
+		return 0, nil, err
+	}
 	if cur.State == "closed" {
-		return 0, nil, fail(409, "sprint_closed", "A closed sprint cannot be changed.")
+		return 0, nil, fail(409, "sprintClosed", "A closed sprint cannot be changed.")
 	}
 	if in.ProjectID.Set {
 		return 0, nil, fieldError("projectId", "A sprint cannot move to another project.")
@@ -204,12 +210,15 @@ func (s *Server) startSprint(c *Ctx) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
+	if err = c.requireProject("sprint.manage", cur.ProjectID); err != nil {
+		return 0, nil, err
+	}
 	if cur.State != "planned" {
-		return 0, nil, fail(409, "sprint_state", "Only a planned sprint can start.")
+		return 0, nil, fail(409, "sprintState", "Only a planned sprint can start.")
 	}
 	var other string
 	if err = c.db.QueryRow(`SELECT name FROM sprints WHERE project=? AND state='active'`, cur.ProjectID).Scan(&other); err == nil {
-		return 0, nil, &Problem{Status: 409, Code: "sprint_active", Message: "\"" + other + "\" is still active. Close it first.", Fields: map[string]string{"state": "Another sprint is active."}}
+		return 0, nil, &Problem{Status: 409, Code: "sprintActive", Message: "\"" + other + "\" is still active. Close it first.", Fields: map[string]string{"state": "Another sprint is active."}}
 	}
 	if _, err = c.db.Exec(`UPDATE sprints SET state='active' WHERE id=?`, id); err != nil {
 		return 0, nil, err
@@ -238,8 +247,11 @@ func (s *Server) closeSprint(c *Ctx) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
+	if err = c.requireProject("sprint.manage", cur.ProjectID); err != nil {
+		return 0, nil, err
+	}
 	if cur.State != "active" {
-		return 0, nil, fail(409, "sprint_state", "Only an active sprint can close.")
+		return 0, nil, fail(409, "sprintState", "Only an active sprint can close.")
 	}
 	var target any
 	if in.MoveOpenTo != nil {

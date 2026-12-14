@@ -9,13 +9,19 @@ import (
 	"time"
 )
 
-// Demo sign-in personas. The passwords are documented in README.md; only these users can sign in.
-var demoUsers = []struct{ Name, Email, Role, Password string }{
-	{"Ada Admin", "ada@northwind.test", roleAdmin, "admin-demo-pass"},
-	{"Ivar Admin", "ivar@northwind.test", roleAdmin, "admin-demo-pass"},
-	{"Mia Member", "mia@northwind.test", roleMember, "member-demo-pass"},
-	{"Ola Member", "ola@northwind.test", roleMember, "member-demo-pass"},
-	{"Vera Viewer", "vera@northwind.test", roleViewer, "viewer-demo-pass"},
+// Demo sign-in personas (section 2 of the plan). The passwords are documented in README.md and
+// follow tracker-<role>-<n>; only these users can sign in. Liam is a seeded reporter without one.
+// The first five keep their positions: the saved views below belong to userIDs[0] and userIDs[2].
+var demoUsers = []struct{ Name, Email, Role, Password, Title string }{
+	{"Ada Nilsen", "ada@northwind.test", roleAdmin, "tracker-admin-1", "Workspace administrator"},
+	{"Ivar Berg", "ivar@northwind.test", roleLead, "tracker-lead-1", "Engineering lead"},
+	{"Mia Dahl", "mia@northwind.test", roleMember, "tracker-member-1", "Developer"},
+	{"Ola Haugen", "ola@northwind.test", roleMember, "tracker-member-2", "Developer"},
+	{"Vera Moen", "vera@northwind.test", roleViewer, "tracker-viewer-1", "Auditor"},
+	{"Tora Lund", "tora@northwind.test", roleLead, "tracker-lead-2", "Mobile lead"},
+	{"Gus Fjeld", "gus@fjordbank.test", roleGuest, "tracker-guest-1", "Customer contact, Fjordbank"},
+	{"Hanne Vik", "hanne@nordkraft.test", roleGuest, "tracker-guest-2", "Customer contact, Nordkraft"},
+	{"Liam Aasen", "liam@bergenmedia.test", roleGuest, "", "Customer contact, Bergen Media"},
 }
 
 var firstNames = []string{"Anna", "Bjorn", "Camilla", "Daniel", "Elin", "Fredrik", "Greta", "Henrik", "Ingrid", "Jonas", "Kari", "Lars", "Marte", "Nils", "Oda", "Per", "Ragnhild", "Sindre", "Tora", "Unni", "Vegard", "Wilma", "Yngve", "Aase", "Magnus", "Sofie", "Tobias", "Live", "Erik", "Hanna"}
@@ -45,7 +51,10 @@ var epicNames = []string{"Self-service onboarding", "Multi-tenant settings", "Fa
 
 type seedConfig struct{ Issues int }
 
-var fullSeed = seedConfig{Issues: 12000}
+var (
+	fullSeed  = seedConfig{Issues: 12000}
+	smallSeed = seedConfig{Issues: 300} // Go and browser tests
+)
 
 type seedIssue struct {
 	id, project, number        int64
@@ -109,10 +118,14 @@ func (s *Store) seed(cfg seedConfig) error {
 	// Users: the demo personas first, then the rest of the company without passwords.
 	var userIDs, memberIDs []int64
 	for _, u := range demoUsers {
-		salt := newSalt()
-		id := exec(`INSERT INTO users(workspace,email,name,role,salt,password_hash) VALUES(1,?,?,?,?,?)`, u.Email, u.Name, u.Role, salt, hashPassword(u.Password, salt))
+		salt, hash := "", ""
+		if u.Password != "" {
+			salt = newSalt()
+			hash = hashPassword(u.Password, salt)
+		}
+		id := exec(`INSERT INTO users(workspace,email,name,role,title,salt,password_hash) VALUES(1,?,?,?,?,?,?)`, u.Email, u.Name, u.Role, u.Title, salt, hash)
 		userIDs = append(userIDs, id)
-		if u.Role != roleViewer {
+		if u.Role != roleViewer && u.Role != roleGuest {
 			memberIDs = append(memberIDs, id)
 		}
 	}
@@ -146,6 +159,12 @@ func (s *Store) seed(cfg seedConfig) error {
 	projects := make([]*projectInfo, len(projectSeeds))
 	for i, ps := range projectSeeds {
 		lead := memberIDs[pick(len(memberIDs))]
+		switch ps.Key { // the leads of section 2: Ivar leads WEB and API, Tora leads MOB
+		case "WEB", "API":
+			lead = userIDs[1]
+		case "MOB":
+			lead = userIDs[5]
+		}
 		pid := exec(`INSERT INTO projects(workspace,key,name,description,lead,created_at) VALUES(1,?,?,?,?,?)`, ps.Key, ps.Name, ps.About, lead, stamp(first))
 		p := &projectInfo{id: pid, weight: 3 + (len(projectSeeds)-i)%5, nextNum: 1}
 		flow := defaultWorkflow
@@ -424,7 +443,7 @@ func (s *Store) seed(cfg seedConfig) error {
 	exec(`INSERT INTO saved_views(user,project,name,filters,shared,created_at) VALUES(?,NULL,'My open bugs','{"assignee":"me","type":"bug","open":"1"}',0,?)`, userIDs[2], stamp(anchor))
 	exec(`INSERT INTO saved_views(user,project,name,filters,shared,created_at) VALUES(?,NULL,'Urgent and open','{"priority":"urgent","open":"1"}',1,?)`, userIDs[0], stamp(anchor))
 	exec(`INSERT INTO saved_views(user,project,name,filters,shared,created_at) VALUES(?,NULL,'Unassigned backlog','{"assignee":"none","sprint":"none","open":"1"}',1,?)`, userIDs[0], stamp(anchor))
-	exec(`INSERT INTO audit(at,user,method,path,action,entity,entity_id,summary) VALUES(?,?,'SEED','','seed','workspace',1,?)`, stamp(anchor), userIDs[0], fmt.Sprintf("Seeded %d issues", total))
+	exec(`INSERT INTO audit_log(at,user,user_name,method,path,action,entity,entity_id,summary) VALUES(?,?,'Ada Nilsen','SEED','','seed','workspace',1,?)`, stamp(anchor), userIDs[0], fmt.Sprintf("Seeded %d issues", total))
 	if err != nil {
 		return err
 	}

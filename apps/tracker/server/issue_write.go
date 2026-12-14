@@ -44,6 +44,12 @@ type issuePatch struct {
 	Version     Opt[int]      `json:"version"`
 }
 
+// touchesMoreThanText reports whether the patch sets anything besides title, description and version.
+func (p issuePatch) touchesMoreThanText() bool {
+	return p.Project.Set || p.Type.Set || p.Status.Set || p.Priority.Set || p.Estimate.Set || p.Assignee.Set ||
+		p.Sprint.Set || p.Parent.Set || p.Labels.Set || p.StartDate.Set || p.DueDate.Set
+}
+
 type issueRec struct {
 	ID, Project             int64
 	Number                  int
@@ -383,7 +389,7 @@ func (s *Server) createIssue(c *Ctx) (int, any, error) {
 
 func conflict(db DB, id int64) error {
 	cur, _ := issueDetail(db, id)
-	return &Problem{Status: 409, Code: "version_conflict", Message: "Someone else changed this issue. Review the current version and apply your change again.", Fields: map[string]string{"version": "The issue changed after you opened it."}, Current: cur}
+	return &Problem{Status: 409, Code: "conflict", Message: "Someone else changed this issue. Review the current version and apply your change again.", Fields: map[string]string{"version": "The issue changed after you opened it."}, Current: cur}
 }
 
 func (s *Server) updateIssue(c *Ctx) (int, any, error) {
@@ -398,6 +404,12 @@ func (s *Server) updateIssue(c *Ctx) (int, any, error) {
 	before, err := loadIssue(c.db, id)
 	if err != nil {
 		return 0, nil, err
+	}
+	if !c.actor.can("issue.edit") {
+		// issue.editOwn: the reporter may change the title and the description, nothing else.
+		if before.Reporter != c.actor.ID || p.touchesMoreThanText() {
+			return 0, nil, forbiddenFor(c.actor, []string{"issue.edit"})
+		}
 	}
 	if !p.Version.Set || p.Version.Null {
 		return 0, nil, fieldError("version", "Send the version you edited.")

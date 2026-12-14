@@ -1,32 +1,101 @@
 package main
 
 import (
+	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 )
 
-// paging reads page, pageSize or offset and limit. pageSize is 1 to 200.
+// paging reads page (1-based) and pageSize (1 to 200). The wrapper has already refused anything
+// else (validateList), so a bad number never reaches here. Lists page; there is no offset form yet.
 type paging struct{ Page, Size, Offset int }
 
 func (c *Ctx) paging(defaultSize int) paging {
 	size := defaultSize
-	if n, err := strconv.Atoi(c.q("pageSize")); err == nil && n > 0 {
+	if n, err := strconv.Atoi(c.q("pageSize")); err == nil && n > 0 && n <= 200 {
 		size = n
-	}
-	if n, err := strconv.Atoi(c.q("limit")); err == nil && n > 0 {
-		size = n
-	}
-	if size > 200 {
-		size = 200
-	}
-	if off, err := strconv.Atoi(c.q("offset")); err == nil && off >= 0 && c.q("offset") != "" {
-		return paging{Page: off/size + 1, Size: size, Offset: off}
 	}
 	page := 1
 	if n, err := strconv.Atoi(c.q("page")); err == nil && n > 0 {
 		page = n
 	}
 	return paging{Page: page, Size: size, Offset: (page - 1) * size}
+}
+
+// listRule declares what a list accepts: its sort keys and its filters. A filter with a nil value
+// list takes any text; one with values takes only those (several, comma-separated).
+type listRule struct {
+	sorts   map[string]string
+	filters map[string][]string
+}
+
+// validateList answers 422 with the name of every parameter that is unknown or has a bad value.
+func validateList(query url.Values, rule *listRule) error {
+	bad := map[string]string{}
+	for name, values := range query {
+		v := strings.TrimSpace(values[0])
+		switch name {
+		case "page":
+			if n, err := strconv.Atoi(v); err != nil || n < 1 {
+				bad[name] = "Must be a whole number from 1."
+			}
+		case "pageSize":
+			if n, err := strconv.Atoi(v); err != nil || n < 1 || n > 200 {
+				bad[name] = "Must be a whole number from 1 to 200."
+			}
+		case "sort":
+			if _, ok := rule.sorts[v]; !ok {
+				bad[name] = "Unknown sort key. Use one of: " + strings.Join(sortedKeys(rule.sorts), ", ") + "."
+			}
+		case "dir":
+			if v != "asc" && v != "desc" {
+				bad[name] = "Must be asc or desc."
+			}
+		case "from", "to":
+			if _, ok := parseDate(v); !ok {
+				bad[name] = "Must be a date as YYYY-MM-DD."
+			}
+		case "q":
+		default:
+			allowed, known := rule.filters[name]
+			if !known {
+				bad[name] = "Unknown parameter."
+				continue
+			}
+			if allowed == nil {
+				continue
+			}
+			for _, part := range strings.Split(v, ",") {
+				if part = strings.TrimSpace(part); part != "" && !contains(allowed, part) {
+					bad[name] = "Unknown value " + part + ". Use one of: " + strings.Join(allowed, ", ") + "."
+					break
+				}
+			}
+		}
+	}
+	if len(bad) > 0 {
+		return invalid(bad)
+	}
+	return nil
+}
+
+func sortedKeys(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func contains(list []string, v string) bool {
+	for _, s := range list {
+		if s == v {
+			return true
+		}
+	}
+	return false
 }
 
 type Page struct {

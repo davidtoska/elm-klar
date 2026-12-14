@@ -13,7 +13,7 @@ func TestBoardMoveIsIdempotentVersionCheckedAndAudited(t *testing.T) {
 	var board struct {
 		Columns []BoardColumn `json:"columns"`
 	}
-	a.get(member, "/api/v1/board?project=WEB").into(t, &board)
+	a.get(member, "/api/board?project=WEB").into(t, &board)
 	var card IssueRow
 	var from string
 	for _, col := range board.Columns {
@@ -33,10 +33,10 @@ func TestBoardMoveIsIdempotentVersionCheckedAndAudited(t *testing.T) {
 			break
 		}
 	}
-	path := fmt.Sprintf("/api/v1/issues/%d", card.ID)
+	path := fmt.Sprintf("/api/issues/%d", card.ID)
 	body := map[string]any{"version": card.Version, "status": target}
 	expect(t, a.sendKey(a.viewer(), "PUT", path, "move-v", body), 403)
-	audits := a.count(`SELECT count(*) FROM audit`)
+	audits := a.count(`SELECT count(*) FROM audit_log`)
 	first := a.sendKey(member, "PUT", path, "move-1", body)
 	expect(t, first, 200)
 	replay := a.sendKey(member, "PUT", path, "move-1", body)
@@ -44,7 +44,7 @@ func TestBoardMoveIsIdempotentVersionCheckedAndAudited(t *testing.T) {
 	if replay.Header.Get("Idempotent-Replay") != "true" {
 		t.Fatal("the repeat of a move must be a replay")
 	}
-	if a.count(`SELECT count(*) FROM audit`) != audits+1 {
+	if a.count(`SELECT count(*) FROM audit_log`) != audits+1 {
 		t.Fatal("one move writes one audit row")
 	}
 	// The same version again, with a new key, is stale: 409 with the current record.
@@ -52,10 +52,10 @@ func TestBoardMoveIsIdempotentVersionCheckedAndAudited(t *testing.T) {
 	expect(t, stale, 409)
 	var p Problem
 	stale.into(t, &p)
-	if p.Code != "version_conflict" || p.Current == nil {
+	if p.Code != "conflict" || p.Current == nil {
 		t.Fatalf("conflict: %s", stale.Raw)
 	}
-	a.get(member, "/api/v1/board?project=WEB").into(t, &board)
+	a.get(member, "/api/board?project=WEB").into(t, &board)
 	found := false
 	for _, col := range board.Columns {
 		for _, it := range col.Items {
@@ -73,7 +73,7 @@ func TestBurndown(t *testing.T) {
 	a := newApp(t, 600)
 	var sprint int64
 	_ = a.store.db.QueryRow(`SELECT id FROM sprints WHERE state='active' ORDER BY id LIMIT 1`).Scan(&sprint)
-	path := fmt.Sprintf("/api/v1/sprints/%d/burndown", sprint)
+	path := fmt.Sprintf("/api/sprints/%d/burndown", sprint)
 	expect(t, a.get("", path), 401)
 	r := a.get(a.viewer(), path)
 	expect(t, r, 200)
@@ -95,5 +95,5 @@ func TestBurndown(t *testing.T) {
 		}
 		prev = *d.Remaining
 	}
-	expect(t, a.get(a.viewer(), "/api/v1/sprints/99999/burndown"), 404)
+	expect(t, a.get(a.viewer(), "/api/sprints/99999/burndown"), 404)
 }

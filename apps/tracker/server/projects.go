@@ -244,6 +244,9 @@ func (s *Server) updateProject(c *Ctx) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
+	if err = c.requireProject("project.manage", id); err != nil {
+		return 0, nil, err
+	}
 	var in struct {
 		Name        Opt[string] `json:"name"`
 		Description Opt[string] `json:"description"`
@@ -309,6 +312,9 @@ func (s *Server) putMembers(c *Ctx) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
+	if err = c.requireProject("project.manage", id); err != nil {
+		return 0, nil, err
+	}
 	var in struct {
 		UserIDs []int64 `json:"userIds"`
 	}
@@ -344,6 +350,9 @@ var colorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 func (s *Server) createLabel(c *Ctx) (int, any, error) {
 	id, err := c.pathID("id")
 	if err != nil {
+		return 0, nil, err
+	}
+	if err = c.requireProject("project.manage", id); err != nil {
 		return 0, nil, err
 	}
 	var in struct {
@@ -388,8 +397,12 @@ func (s *Server) deleteLabel(c *Ctx) (int, any, error) {
 		return 0, nil, err
 	}
 	var name string
-	if err = c.db.QueryRow(`SELECT name FROM labels WHERE id=?`, id).Scan(&name); err != nil {
+	var project int64
+	if err = c.db.QueryRow(`SELECT name,project FROM labels WHERE id=?`, id).Scan(&name, &project); err != nil {
 		return 0, nil, errNotFound
+	}
+	if err = c.requireProject("project.manage", project); err != nil {
+		return 0, nil, err
 	}
 	if _, err = c.db.Exec(`DELETE FROM issue_labels WHERE label=?`, id); err != nil {
 		return 0, nil, err
