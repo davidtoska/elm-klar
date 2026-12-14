@@ -3,10 +3,11 @@
 Klar friction met while building Helpdesk on the public API only. Each item says what,
 where, and the application workaround.
 
-- `ServerList.Request` carries a `Rule` tree that the backend must walk by hand
-  (`Main.ruleValues`). Workaround: collect the values of "is" and "is any of" conditions per
-  field, limited with `Rule.withOperators [ Is, IsAnyOf ]`. A `Rule.valuesOf` would cover the
-  common case.
+- (Fixed in the library, adopted in S3) `Rule.valuesOf fields id rule` replaced the app's own
+  rule walker (`Listing.url`). Remaining catch: it needs the filter bar's `fields`, and a choice
+  field whose options come from the server (queues) has none until they are loaded, so a queue
+  filter in a pasted address is dropped by the first request. Workaround: none yet; the next
+  request after the queues arrive is right.
 - `Rule.choiceField` needs a row accessor even when the server filters; the assignee field
   uses `\_ -> ""`.
 - `ServerList.init` always returns a first request, and the list is created before sign-in.
@@ -18,10 +19,12 @@ where, and the application workaround.
 - `SavedViews` holds a Rule plus Query, but the backend stores a query string; still open.
 - `Menu.item` has no navigation helper, so a user-menu "Settings" entry needs its own `Go`
   message.
-- A 401 inside a `ServerList` answer cannot be intercepted, because `got` takes a
-  `Remote.Problem`. The table shows the failure instead of returning to sign-in.
-- Times are strings: `Date.fromIso` reads only the date, so `Fmt.posix` adds the time of day
-  by hand. `Format.duration` takes milliseconds, which the name does not say.
+- (Fixed in the docs, adopted in S3) A 401 inside a `ServerList` answer: the message carries the
+  `Api.Error`, and `Remote.kind problem == Remote.unauthorized` is checked before `got`
+  (tickets, customers and organisations lists).
+- (Fixed, adopted) `Date.posixFromIso` now reads the server's times; `Fmt.posix` is one line.
+  `Table.dateTime` is not in this checkout of the library (no such function in `Klar.Table`),
+  so the tables format times with `Table.text` and `Fmt.dateTime`. `Format.duration` takes milliseconds, which the name does not say.
 - Minor: the progress output of `elm make` makes errors hard to read when piped, and
   shadowing rules reject common lambda names.
 
@@ -30,3 +33,32 @@ where, and the application workaround.
 - `go test ./server` passes (13 tests; the full 10 500-ticket seed runs twice).
 - `elm make` succeeds; the client was opened in a browser for sign-in, the ticket list and
   ticket detail. Norwegian, dark mode and keyboard-only flows are not yet checked.
+
+## Slice S3 (detail screens and forms)
+
+- `Spec.text`, `Spec.choice` ... take the label as a plain string, so a form in two languages
+  must be declared by a function of the locale (`form : Locale -> Form ...`) and its handles
+  read with `Form.fields (form l)` on every use. It works (a handle only carries a key and the
+  label), but the docs say a form is a constant. A `Spec.labelled : (Locale -> String)` or
+  `Form.bind` taking the labels would avoid rebuilding the declaration.
+- `Form.select` with `Select.serverSearch` needs the application to compare `Form.query` before
+  and after `Form.update`, remember the text it sent, and drop a late answer. It is the one
+  place a ticket counter is still hand-written (`Page.NewTicket.search`).
+- A form with a revision (optimistic locking) keeps `revision` outside the form. On a 409 the
+  page takes the new revision but keeps the user's edits (`Page.TicketEdit.load`); there is no
+  helper for "keep my edits, show theirs" short of `ConflictResolver`, which was not used.
+- `Form.setOption` is needed for each choice field to show a label before its options have
+  loaded; `Form.set` alone leaves the select showing the raw id.
+- Idempotency-Key: the library has nothing for it. Each page keeps `key : Maybe String`, made
+  when a submit starts, reused by a retry (`Submission.view` retry) and cleared by any edit.
+- `Settings.encodePreferences` / `preferencesDecoder`: not adopted. Helpdesk keeps language and
+  mode on the server (`PUT /api/me`), which is the better home; the functions would need a port
+  and `localStorage` for the sign-in screen only.
+- `Table` in client mode has no `dateTime` column kind (see above) and a `Table.custom` link
+  column needs an explicit `Table.sortText` to be sortable in a server list.
+
+## Verified boundaries (slice S3, 14 Dec 2026)
+
+- `elm make`, `elm-format` and `klar-lint` (no warnings) pass; `go vet` and `gofmt` are clean;
+  `go test ./server` passes, with two new tests for the detail screens.
+- Not yet checked in a browser: the new forms (focus order, Norwegian, dark mode).

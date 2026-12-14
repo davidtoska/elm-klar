@@ -32,6 +32,7 @@ import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Markdown as Markdown
 import Klar.Menu as Menu
@@ -50,6 +51,11 @@ import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Listing
+import Page.Customers
+import Page.NewTicket
+import Page.Organisations
+import Page.TicketEdit
 import Route exposing (Route(..))
 import Task
 import Time
@@ -101,6 +107,10 @@ type alias Model =
     , detail : Remote Api.Detail
     , macros : Remote (List Api.Macro)
     , reply : Reply
+    , customers : Page.Customers.State
+    , organisations : Page.Organisations.State
+    , newTicket : Page.NewTicket.State
+    , edit : Page.TicketEdit.State
     , notice : Maybe ( Theme.Tone, String )
     , started : Int
     , writes : Int
@@ -122,6 +132,11 @@ type Msg
     | UserMenuMsg Menu.Msg
     | MacroMenuMsg Menu.Msg
     | TicketsMsg (ServerList.Msg Api.Ticket)
+    | GotTickets ServerList.Request (Result Api.Error (ServerList.Answer Api.Ticket))
+    | CustomersMsg Page.Customers.Msg
+    | OrganisationsMsg Page.Organisations.Msg
+    | NewTicketMsg Page.NewTicket.Msg
+    | EditMsg Page.TicketEdit.Msg
     | GotQueues (Result Api.Error (List Api.QueueInfo))
     | GotDashboard (Result Api.Error Api.Dashboard)
     | RetryDashboard
@@ -180,6 +195,10 @@ init _ url key =
       , detail = Remote.NotAsked
       , macros = Remote.NotAsked
       , reply = emptyReply
+      , customers = Page.Customers.init
+      , organisations = Page.Organisations.init
+      , newTicket = Page.NewTicket.init Locale.en
+      , edit = Page.TicketEdit.init Locale.en
       , notice = Nothing
       , started = 0
       , writes = 0
@@ -252,8 +271,10 @@ navigation settings =
             |> SideNav.withIcon Icon.barChart
         , SideNav.item routeIds { key = Tickets "", label = Copy.ticketsTitle l, href = Route.href (Tickets "") }
             |> SideNav.withIcon Icon.inbox
-        , SideNav.item routeIds { key = Customers, label = Locale.pick l { nb = "Kunder", en = "Customers" }, href = Route.href Customers }
+        , SideNav.item routeIds { key = Customers "", label = Copy.customersTitle l, href = Route.href (Customers "") }
             |> SideNav.withIcon Icon.users
+        , SideNav.item routeIds { key = Organisations "", label = Copy.organisationsTitle l, href = Route.href (Organisations "") }
+            |> SideNav.withIcon Icon.building
         , SideNav.item routeIds { key = Settings, label = Copy.settingsTitle l, href = Route.href Settings }
             |> SideNav.withIcon Icon.settings
         ]
@@ -262,7 +283,7 @@ navigation settings =
 
 routeIds : Ids Route
 routeIds =
-    Ids.list Route.href [ Dashboard, Tickets "", Customers, Settings ]
+    Ids.list Route.href [ Dashboard, Tickets "", Customers "", Organisations "", Settings ]
 
 
 enter : Route -> Model -> ( Model, Cmd Msg )
@@ -314,15 +335,131 @@ loadPage model =
             )
 
         Ticket id ->
-            ( { model | detailId = id, detail = Remote.Loading, macros = Remote.refresh model.macros, reply = emptyReply }
+            let
+                ( edit, editCmd ) =
+                    Page.TicketEdit.open (locale model) model.edit
+            in
+            ( { model | detailId = id, detail = Remote.Loading, macros = Remote.refresh model.macros, reply = emptyReply, edit = edit }
             , Cmd.batch
                 [ Api.get ("/api/tickets/" ++ String.fromInt id) Api.detail (GotDetail id)
                 , Api.get "/api/macros" Api.macro GotMacros
+                , Cmd.map EditMsg editCmd
                 ]
             )
 
+        NewTicket ->
+            let
+                ( newTicket, cmd ) =
+                    Page.NewTicket.open (locale model) model.newTicket
+            in
+            ( { model | newTicket = newTicket }, Cmd.map NewTicketMsg cmd )
+
+        Customers query ->
+            fromCustomers (Page.Customers.openList query model.customers) model
+
+        Customer id ->
+            fromCustomers (Page.Customers.openDetail id model.customers) model
+
+        Organisations query ->
+            fromOrganisations (Page.Organisations.openList (locale model) query model.organisations) model
+
+        Organisation id ->
+            fromOrganisations (Page.Organisations.openDetail id model.organisations) model
+
         _ ->
             ( model, Cmd.none )
+
+
+fromCustomers : ( Page.Customers.State, Cmd Page.Customers.Msg, Page.Customers.Out ) -> Model -> ( Model, Cmd Msg )
+fromCustomers ( state, cmd, out ) model =
+    let
+        next =
+            { model | customers = state }
+    in
+    case out of
+        Page.Customers.Stay ->
+            ( next, Cmd.map CustomersMsg cmd )
+
+        Page.Customers.Expired ->
+            let
+                ( expired, expireCmd ) =
+                    expire next
+            in
+            ( expired, Cmd.batch [ Cmd.map CustomersMsg cmd, expireCmd ] )
+
+        Page.Customers.Address query ->
+            ( next, Cmd.batch [ Cmd.map CustomersMsg cmd, Nav.replaceUrl model.key (Route.href (Customers query)) ] )
+
+
+fromOrganisations : ( Page.Organisations.State, Cmd Page.Organisations.Msg, Page.Organisations.Out ) -> Model -> ( Model, Cmd Msg )
+fromOrganisations ( state, cmd, out ) model =
+    let
+        next =
+            { model | organisations = state }
+    in
+    case out of
+        Page.Organisations.Stay ->
+            ( next, Cmd.map OrganisationsMsg cmd )
+
+        Page.Organisations.Expired ->
+            let
+                ( expired, expireCmd ) =
+                    expire next
+            in
+            ( expired, Cmd.batch [ Cmd.map OrganisationsMsg cmd, expireCmd ] )
+
+        Page.Organisations.Address query ->
+            ( next, Cmd.batch [ Cmd.map OrganisationsMsg cmd, Nav.replaceUrl model.key (Route.href (Organisations query)) ] )
+
+
+fromNewTicket : ( Page.NewTicket.State, Cmd Page.NewTicket.Msg, Page.NewTicket.Out ) -> Model -> ( Model, Cmd Msg )
+fromNewTicket ( state, cmd, out ) model =
+    let
+        next =
+            { model | newTicket = state }
+    in
+    case out of
+        Page.NewTicket.Stay ->
+            ( next, Cmd.map NewTicketMsg cmd )
+
+        Page.NewTicket.Expired ->
+            let
+                ( expired, expireCmd ) =
+                    expire next
+            in
+            ( expired, Cmd.batch [ Cmd.map NewTicketMsg cmd, expireCmd ] )
+
+        Page.NewTicket.Created id ->
+            ( next, Cmd.batch [ Cmd.map NewTicketMsg cmd, Nav.pushUrl model.key (Route.href (Ticket id)) ] )
+
+
+fromEdit : ( Page.TicketEdit.State, Cmd Page.TicketEdit.Msg, Page.TicketEdit.Out ) -> Model -> ( Model, Cmd Msg )
+fromEdit ( state, cmd, out ) model =
+    let
+        next =
+            { model | edit = state }
+
+        mapped =
+            Cmd.map EditMsg cmd
+    in
+    case out of
+        Page.TicketEdit.Stay ->
+            ( next, mapped )
+
+        Page.TicketEdit.Expired ->
+            let
+                ( expired, expireCmd ) =
+                    expire next
+            in
+            ( expired, Cmd.batch [ mapped, expireCmd ] )
+
+        Page.TicketEdit.Updated detail ->
+            ( { next | detail = Remote.Loaded detail, notice = Nothing, edit = Page.TicketEdit.load (locale model) detail state }, mapped )
+
+        Page.TicketEdit.Conflict ->
+            ( { next | notice = Just ( Theme.Warning, Copy.conflictKept (locale model) ) }
+            , Cmd.batch [ mapped, Api.get ("/api/tickets/" ++ String.fromInt model.detailId) Api.detail (GotDetail model.detailId) ]
+            )
 
 
 {-| The one place that turns what the ticket list asks for into commands and the address.
@@ -346,79 +483,18 @@ followTickets plan model =
                     Cmd.none
     in
     ( { model | tickets = plan.state }
-    , Cmd.batch (Cmd.map TicketsMsg plan.cmd :: address :: List.map fetchTickets plan.requests)
+    , Cmd.batch (Cmd.map TicketsMsg plan.cmd :: address :: List.map (fetchTickets (locale model) (Remote.withDefault [] model.queues)) plan.requests)
     )
 
 
-fetchTickets : ServerList.Request -> Cmd Msg
-fetchTickets request =
-    Api.get (ticketsUrl request)
+{-| The answer to a list request is looked at before the list sees it: a 401 means the
+session is gone (a list cannot send the user to sign in).
+-}
+fetchTickets : Locale -> List Api.QueueInfo -> ServerList.Request -> Cmd Msg
+fetchTickets l queues request =
+    Api.get (Listing.url "tickets" (ticketFields l queues) [ "status", "priority", "sla", "queue", "assignee" ] [] request)
         (D.map2 ServerList.Answer (D.field "items" (D.list Api.ticket)) (D.map Just (D.field "total" D.int)))
-        (\result -> TicketsMsg (ServerList.got request (Result.mapError .problem result)))
-
-
-{-| The list's query and rule in the server's own parameters.
--}
-ticketsUrl : ServerList.Request -> String
-ticketsUrl request =
-    let
-        query =
-            request.query
-
-        search =
-            if String.isEmpty (String.trim query.search) then
-                []
-
-            else
-                [ Builder.string "q" (String.trim query.search) ]
-
-        sort =
-            case query.sort of
-                ( column, direction ) :: _ ->
-                    [ Builder.string "sort" (Table.columnName column)
-                    , Builder.string "dir"
-                        (if direction == Table.Ascending then
-                            "asc"
-
-                         else
-                            "desc"
-                        )
-                    ]
-
-                [] ->
-                    []
-
-        filter name =
-            case ruleValues name request.rule of
-                [] ->
-                    []
-
-                values ->
-                    [ Builder.string name (String.join "," values) ]
-    in
-    Builder.absolute [ "api", "tickets" ]
-        (Builder.int "page" query.page
-            :: Builder.int "size" query.pageSize
-            :: search
-            ++ sort
-            ++ List.concatMap filter [ "status", "priority", "sla", "queue", "assignee" ]
-        )
-
-
-{-| The values the filter bar holds for one field ("is" and "is any of" conditions).
--}
-ruleValues : String -> Rule.Rule -> List String
-ruleValues name rule =
-    case rule of
-        Rule.ConditionRule condition ->
-            if condition.field == name && (condition.operator == Rule.Is || condition.operator == Rule.IsAnyOf) then
-                condition.values
-
-            else
-                []
-
-        Rule.GroupRule group ->
-            List.concatMap (ruleValues name) group.children
+        (GotTickets request)
 
 
 
@@ -457,6 +533,11 @@ resetSession notice model =
         , detail = Remote.NotAsked
         , macros = Remote.NotAsked
         , reply = emptyReply
+        , customers = Page.Customers.init
+        , organisations = Page.Organisations.init
+        , writes = model.writes + 1
+        , newTicket = Page.NewTicket.init (locale model)
+        , edit = Page.TicketEdit.init (locale model)
     }
 
 
@@ -606,6 +687,28 @@ handle msg model =
         TicketsMsg inner ->
             followTickets (ServerList.update inner model.tickets) model
 
+        GotTickets request (Ok answer) ->
+            followTickets (ServerList.update (ServerList.got request (Ok answer)) model.tickets) model
+
+        GotTickets request (Err error) ->
+            if Remote.kind error.problem == Remote.unauthorized then
+                expire model
+
+            else
+                followTickets (ServerList.update (ServerList.got request (Err error.problem)) model.tickets) model
+
+        CustomersMsg inner ->
+            fromCustomers (Page.Customers.update (routeQuery model.route) inner model.customers) model
+
+        OrganisationsMsg inner ->
+            fromOrganisations (Page.Organisations.update (locale model) (routeQuery model.route) inner model.organisations) model
+
+        NewTicketMsg inner ->
+            fromNewTicket (Page.NewTicket.update (locale model) (seed model) inner model.newTicket) model
+
+        EditMsg inner ->
+            fromEdit (Page.TicketEdit.update (locale model) (seed model) inner model.edit) model
+
         GotQueues result ->
             ( { model | queues = Remote.settle model.queues (Result.mapError .problem result) }, Cmd.none )
 
@@ -617,7 +720,12 @@ handle msg model =
 
         GotDetail id result ->
             if id == model.detailId then
-                ( { model | detail = Remote.settle model.detail (Result.mapError .problem result) }, Cmd.none )
+                ( { model
+                    | detail = Remote.settle model.detail (Result.mapError .problem result)
+                    , edit = result |> Result.map (\detail -> Page.TicketEdit.load (locale model) detail model.edit) |> Result.withDefault model.edit
+                  }
+                , Cmd.none
+                )
 
             else
                 ( model, Cmd.none )
@@ -666,7 +774,7 @@ handle msg model =
 
         Replied id (Ok detail) ->
             if id == model.detailId then
-                ( { model | detail = Remote.Loaded detail, reply = emptyReply, notice = Nothing }, Cmd.none )
+                ( { model | detail = Remote.Loaded detail, reply = emptyReply, notice = Nothing, edit = Page.TicketEdit.load (locale model) detail model.edit }, Cmd.none )
 
             else
                 ( model, Cmd.none )
@@ -716,7 +824,7 @@ handle msg model =
 
         Changed id (Ok detail) ->
             if id == model.detailId then
-                ( { model | detail = Remote.Loaded detail, notice = Nothing }, Cmd.none )
+                ( { model | detail = Remote.Loaded detail, notice = Nothing, edit = Page.TicketEdit.load (locale model) detail model.edit }, Cmd.none )
 
             else
                 ( model, Cmd.none )
@@ -744,6 +852,31 @@ handle msg model =
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none )
+
+
+{-| The query part of the address of a list page.
+-}
+routeQuery : Route -> String
+routeQuery route =
+    case route of
+        Customers query ->
+            query
+
+        Organisations query ->
+            query
+
+        Tickets query ->
+            query
+
+        _ ->
+            ""
+
+
+{-| What makes the Idempotency-Keys of this page load different from every other.
+-}
+seed : Model -> String
+seed model =
+    "hd" ++ String.fromInt model.started ++ "-" ++ String.fromInt model.writes
 
 
 updateSignIn : (SignInForm -> SignInForm) -> Model -> Model
@@ -875,6 +1008,7 @@ signInPage model notice =
                         , PasswordInput.view PasswordMsg
                             [ PasswordInput.label (Copy.password l)
                             , PasswordInput.onEnter SubmitSignIn
+                            , PasswordInput.settings model.settings
                             ]
                             form.password
                         , Button.view
@@ -955,10 +1089,19 @@ page model user =
             dashboardPage model user
 
         NewTicket ->
-            plannedPage model
+            Page.NewTicket.view model.settings model.newTicket |> Html.map NewTicketMsg
 
-        Customers ->
-            plannedPage model
+        Customers _ ->
+            Page.Customers.viewList model.settings model.customers |> Html.map CustomersMsg
+
+        Customer _ ->
+            Page.Customers.viewDetail model.settings model.customers |> Html.map CustomersMsg
+
+        Organisations _ ->
+            Page.Organisations.viewList model.settings model.organisations |> Html.map OrganisationsMsg
+
+        Organisation _ ->
+            Page.Organisations.viewDetail model.settings model.organisations |> Html.map OrganisationsMsg
 
         NotFound ->
             Layout.stack [ Layout.gap 16 ]
@@ -1010,12 +1153,12 @@ dashboardBody model d =
             String.fromInt (round value) ++ " %"
     in
     [ Layout.grid [ Layout.minColumn 200, Layout.gap 16 ]
-        [ Stat.view [ Stat.label (Copy.openTickets l), Stat.int d.open ]
-        , Stat.view [ Stat.label (Copy.breachedTickets l), Stat.int d.breached ]
-        , Stat.view [ Stat.label (Copy.atRiskTickets l), Stat.int d.atRisk ]
-        , Stat.view [ Stat.label (Copy.unassignedTickets l), Stat.int d.unassigned ]
-        , Stat.view [ Stat.label (Copy.firstResponseRate l), Stat.value (percent d.firstResponseCompliance) ]
-        , Stat.view [ Stat.label (Copy.resolutionRate l), Stat.value (percent d.resolutionCompliance) ]
+        [ Stat.view [ Stat.label (Copy.openTickets l), Stat.int d.open, Stat.settings model.settings ]
+        , Stat.view [ Stat.label (Copy.breachedTickets l), Stat.int d.breached, Stat.settings model.settings ]
+        , Stat.view [ Stat.label (Copy.atRiskTickets l), Stat.int d.atRisk, Stat.settings model.settings ]
+        , Stat.view [ Stat.label (Copy.unassignedTickets l), Stat.int d.unassigned, Stat.settings model.settings ]
+        , Stat.view [ Stat.label (Copy.firstResponseRate l), Stat.value (percent d.firstResponseCompliance), Stat.settings model.settings ]
+        , Stat.view [ Stat.label (Copy.resolutionRate l), Stat.value (percent d.resolutionCompliance), Stat.settings model.settings ]
         ]
     , Card.view [ Card.title (Copy.queuesTitle l) ]
         [ DescriptionList.view [ DescriptionList.settings model.settings, DescriptionList.bordered ]
@@ -1059,6 +1202,8 @@ ticketsPage model =
                     |> Maybe.map (\total -> [ Badge.status Theme.Neutral (Format.int l total) ])
                     |> Maybe.withDefault []
                 )
+            , PageHeader.actions
+                [ Button.view [ Button.primary, Button.id "new-ticket", Button.icon Icon.plus, Button.href (Link.internal (Route.href NewTicket)), Button.settings model.settings ] (Copy.newTicketAction l) ]
             ]
         , ServerList.viewFilterBar TicketsMsg
             [ FilterBar.fields (ticketFields l queues), FilterBar.settings model.settings, FilterBar.ariaLabel (Copy.ticketList l) ]
@@ -1249,7 +1394,10 @@ ticketBody model detail =
                     else
                         List.map (messageCard model) detail.messages
                    )
-                ++ [ replyForm model detail ]
+                ++ [ replyForm model detail
+                   , Page.TicketEdit.viewEdit model.settings model.edit |> Html.map EditMsg
+                   , Page.TicketEdit.viewCsat model.settings model.edit detail.ticket |> Html.map EditMsg
+                   ]
             )
         , Layout.stack [ Layout.gap 16, Layout.width 340 ] (sidebar model detail)
         ]

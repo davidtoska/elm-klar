@@ -15,18 +15,7 @@ import Time
 -}
 posix : String -> Maybe Time.Posix
 posix text =
-    let
-        number from to =
-            String.slice from to text |> String.toInt
-    in
-    Maybe.map4
-        (\day hour minute second ->
-            Time.millisToPosix (Time.posixToMillis (Date.toPosix Time.utc day) + ((hour * 3600 + minute * 60 + second) * 1000))
-        )
-        (Date.fromIso (String.left 10 text))
-        (number 11 13)
-        (number 14 16)
-        (number 17 19)
+    Date.posixFromIso text
 
 
 dateTime : Settings -> String -> String

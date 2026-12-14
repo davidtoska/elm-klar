@@ -1,0 +1,348 @@
+module Page.Organisations exposing (Msg, Out(..), State, init, openDetail, openList, update, viewDetail, viewList)
+
+{-| The organisation list (plan filter, search, sorting) and the organisation detail with
+its plan and customers.
+-}
+
+import Api
+import Copy
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Json.Decode as D
+import Klar.Badge as Badge
+import Klar.Card as Card
+import Klar.DescriptionList as DescriptionList
+import Klar.EmptyState as EmptyState
+import Klar.FilterBar as FilterBar
+import Klar.Ids as Ids
+import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
+import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote exposing (Remote)
+import Klar.RemoteView as RemoteView
+import Klar.Rule as Rule
+import Klar.ServerList as ServerList
+import Klar.Settings as Settings exposing (Settings)
+import Klar.Table as Table
+import Klar.Text as Text
+import Klar.Theme as Theme
+import Listing
+import Route
+import Url.Builder as Builder
+
+
+type Out
+    = Stay
+    | Expired
+    | Address String
+
+
+type alias State =
+    { list : ServerList.State Int Api.Organisation
+    , id : Int
+    , organisation : Remote Api.Organisation
+    , customers : Remote (List Api.Customer)
+    , table : Table.State Int
+    }
+
+
+type Msg
+    = ListMsg (ServerList.Msg Api.Organisation)
+    | GotList ServerList.Request (Result Api.Error (ServerList.Answer Api.Organisation))
+    | GotOrganisation Int (Result Api.Error Api.Organisation)
+    | GotCustomers Int (Result Api.Error (Api.Page Api.Customer))
+    | TableMsg Table.Msg
+    | Retry
+
+
+init : State
+init =
+    { list = (ServerList.init "organisations" []).state
+    , id = 0
+    , organisation = Remote.NotAsked
+    , customers = Remote.NotAsked
+    , table = Table.init "organisation-customers"
+    }
+
+
+plans : List String
+plans =
+    [ "free", "team", "business", "enterprise" ]
+
+
+fields : Locale -> List (Rule.Field Api.Organisation)
+fields l =
+    [ Rule.choiceField "plan" (Copy.plan l) (List.map (\value -> { value = value, label = Copy.planName l value }) plans) .plan
+        |> Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]
+    ]
+
+
+
+-- LOADING
+
+
+openList : Locale -> String -> State -> ( State, Cmd Msg, Out )
+openList l query state =
+    let
+        plan =
+            if ServerList.toQueryString state.list == query && Remote.toMaybe (ServerList.rows state.list) /= Nothing && not (Remote.isFailed (ServerList.rows state.list)) then
+                ServerList.refresh state.list
+
+            else
+                let
+                    fromAddress =
+                        ServerList.fromQueryString query state.list
+                in
+                if List.isEmpty fromAddress.requests then
+                    ServerList.refresh fromAddress.state
+
+                else
+                    fromAddress
+    in
+    follow l query plan state
+
+
+openDetail : Int -> State -> ( State, Cmd Msg, Out )
+openDetail id state =
+    ( { state | id = id, organisation = Remote.Loading, customers = Remote.Loading }
+    , Cmd.batch
+        [ Api.get ("/api/organisations/" ++ String.fromInt id) Api.organisation (GotOrganisation id)
+        , Api.get (Builder.absolute [ "api", "customers" ] [ Builder.int "org" id, Builder.int "size" 100 ])
+            (Api.page Api.customer)
+            (GotCustomers id)
+        ]
+    , Stay
+    )
+
+
+follow : Locale -> String -> ServerList.Step Int Api.Organisation -> State -> ( State, Cmd Msg, Out )
+follow l current plan state =
+    let
+        query =
+            ServerList.toQueryString plan.state
+    in
+    ( { state | list = plan.state }
+    , Cmd.batch (Cmd.map ListMsg plan.cmd :: List.map (fetch l) plan.requests)
+    , if query /= current then
+        Address query
+
+      else
+        Stay
+    )
+
+
+fetch : Locale -> ServerList.Request -> Cmd Msg
+fetch l request =
+    Api.get (Listing.url "organisations" (fields l) [ "plan" ] [] request)
+        (D.map2 ServerList.Answer (D.field "items" (D.list Api.organisation)) (D.map Just (D.field "total" D.int)))
+        (GotList request)
+
+
+
+-- UPDATE
+
+
+update : Locale -> String -> Msg -> State -> ( State, Cmd Msg, Out )
+update l current msg state =
+    case msg of
+        ListMsg inner ->
+            follow l current (ServerList.update inner state.list) state
+
+        GotList request (Ok answer) ->
+            follow l current (ServerList.update (ServerList.got request (Ok answer)) state.list) state
+
+        GotList request (Err error) ->
+            if Remote.kind error.problem == Remote.unauthorized then
+                ( state, Cmd.none, Expired )
+
+            else
+                follow l current (ServerList.update (ServerList.got request (Err error.problem)) state.list) state
+
+        GotOrganisation id result ->
+            if id /= state.id then
+                ( state, Cmd.none, Stay )
+
+            else
+                case result of
+                    Err error ->
+                        ( { state | organisation = Remote.settle state.organisation (Err error.problem) }, Cmd.none, unauthorized error )
+
+                    Ok organisation ->
+                        ( { state | organisation = Remote.settle state.organisation (Ok organisation) }, Cmd.none, Stay )
+
+        GotCustomers id result ->
+            if id /= state.id then
+                ( state, Cmd.none, Stay )
+
+            else
+                case result of
+                    Err error ->
+                        ( { state | customers = Remote.settle state.customers (Err error.problem) }, Cmd.none, unauthorized error )
+
+                    Ok page ->
+                        ( { state | customers = Remote.settle state.customers (Ok page.items) }, Cmd.none, Stay )
+
+        TableMsg inner ->
+            let
+                ( table, cmd ) =
+                    Table.update inner state.table
+            in
+            ( { state | table = table }, Cmd.map TableMsg cmd, Stay )
+
+        Retry ->
+            openDetail state.id { state | organisation = Remote.refresh state.organisation, customers = Remote.refresh state.customers }
+
+
+unauthorized : Api.Error -> Out
+unauthorized error =
+    if Remote.kind error.problem == Remote.unauthorized then
+        Expired
+
+    else
+        Stay
+
+
+
+-- VIEW
+
+
+planBadge : Locale -> String -> Html msg
+planBadge l plan =
+    Badge.status
+        (if plan == "enterprise" then
+            Theme.Primary
+
+         else
+            Theme.Neutral
+        )
+        (Copy.planName l plan)
+
+
+viewList : Settings -> State -> Html Msg
+viewList settings state =
+    let
+        l =
+            Settings.locale settings
+    in
+    Layout.stack [ Layout.gap 16 ]
+        [ PageHeader.view
+            [ PageHeader.title (Copy.organisationsTitle l)
+            , PageHeader.badges
+                (ServerList.total state.list
+                    |> Maybe.map (\total -> [ Badge.status Theme.Neutral (String.fromInt total) ])
+                    |> Maybe.withDefault []
+                )
+            ]
+        , ServerList.viewFilterBar ListMsg
+            [ FilterBar.fields (fields l), FilterBar.settings settings, FilterBar.ariaLabel (Copy.organisationList l) ]
+            state.list
+        , ServerList.viewTable ListMsg
+            [ Table.columns (columns settings)
+            , Table.rowId Ids.int .id
+            , Table.rowLabel .name
+            , Table.searchable
+            , Table.searchPlaceholder (Copy.searchOrganisations l)
+            , Table.ariaLabel (Copy.organisationList l)
+            , Table.pageSizes [ 25, 50, 100 ]
+            , Table.settings settings
+            , Table.emptyState [ EmptyState.title (Copy.noOrganisationsMatch l), EmptyState.settings settings ]
+            ]
+            state.list
+        ]
+
+
+columns : Settings -> List (Table.Column Api.Organisation msg)
+columns settings =
+    let
+        l =
+            Settings.locale settings
+
+        id name =
+            Table.columnId name
+    in
+    [ Table.custom (id "name")
+        (Copy.nameLabel l)
+        (\o -> Html.a [ Attr.href (Route.href (Route.Organisation o.id)) ] [ Html.text o.name ])
+        [ Table.minWidth 220, Table.sortText .name ]
+    , Table.badge (id "plan") (Copy.plan l) (\o -> ( planTone o.plan, Copy.planName l o.plan )) [ Table.width 140 ]
+    , Table.text (id "domain") (Copy.domain l) .domain [ Table.minWidth 200, Table.unsortable ]
+    , Table.int (id "customers") (Copy.customerCount l) .customers [ Table.width 110 ]
+    ]
+
+
+planTone : String -> Theme.Tone
+planTone plan =
+    if plan == "enterprise" then
+        Theme.Primary
+
+    else
+        Theme.Neutral
+
+
+viewDetail : Settings -> State -> Html Msg
+viewDetail settings state =
+    let
+        l =
+            Settings.locale settings
+
+        title =
+            Remote.toMaybe state.organisation |> Maybe.map .name |> Maybe.withDefault (Route.title l (Route.Organisation state.id))
+    in
+    Layout.stack [ Layout.gap 16 ]
+        [ PageHeader.view
+            ([ PageHeader.title title, PageHeader.backLink { href = Route.href (Route.Organisations ""), label = Copy.backToOrganisations l } ]
+                ++ (case Remote.toMaybe state.organisation of
+                        Just organisation ->
+                            [ PageHeader.badges [ planBadge l organisation.plan ] ]
+
+                        Nothing ->
+                            []
+                   )
+            )
+        , Layout.stack [ Layout.gap 16, Layout.id "organisation-body" ]
+            (RemoteView.view
+                [ RemoteView.onRetry Retry, RemoteView.id "organisation-region", RemoteView.loadingLabel (Copy.loadingOrganisation l), RemoteView.settings settings ]
+                state.organisation
+                (\organisation ->
+                    [ Card.view [ Card.title (Copy.details l), Card.headingLevel 2, Card.subtitle (Copy.customerTickets l organisation.tickets organisation.open) ]
+                        [ DescriptionList.view [ DescriptionList.settings settings ]
+                            [ DescriptionList.text (Copy.nameLabel l) organisation.name
+                            , DescriptionList.html (Copy.plan l) (planBadge l organisation.plan)
+                            , DescriptionList.text (Copy.domain l) organisation.domain
+                            , DescriptionList.text (Copy.customerCount l) (String.fromInt organisation.customers)
+                            ]
+                        ]
+                    , Layout.stack [ Layout.gap 8 ]
+                        [ Text.headingAt 2 (Copy.customersOf l)
+                        , Table.view TableMsg
+                            [ Table.columns (customerColumns l)
+                            , Table.remote state.customers
+                            , Table.rowId Ids.int .id
+                            , Table.rowLabel .name
+                            , Table.ariaLabel (Copy.customersOf l)
+                            , Table.onRetry Retry
+                            , Table.settings settings
+                            , Table.emptyState [ EmptyState.title (Copy.noCustomersInOrganisation l), EmptyState.settings settings ]
+                            ]
+                            state.table
+                        ]
+                    ]
+                )
+            )
+        ]
+
+
+customerColumns : Locale -> List (Table.Column Api.Customer msg)
+customerColumns l =
+    let
+        id name =
+            Table.columnId name
+    in
+    [ Table.custom (id "name")
+        (Copy.nameLabel l)
+        (\c -> Html.a [ Attr.href (Route.href (Route.Customer c.id)) ] [ Html.text c.name ])
+        [ Table.minWidth 200, Table.sortText .name ]
+    , Table.text (id "email") (Copy.email l) .email [ Table.minWidth 220 ]
+    , Table.int (id "tickets") (Copy.ticketCount l) .tickets [ Table.width 100 ]
+    , Table.int (id "open") (Copy.openCount l) .open [ Table.width 100 ]
+    ]

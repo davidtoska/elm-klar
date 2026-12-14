@@ -15,7 +15,10 @@ type Route
     | Tickets String
     | Ticket Int
     | NewTicket
-    | Customers
+    | Customers String
+    | Customer Int
+    | Organisations String
+    | Organisation Int
     | Settings
     | NotFound
 
@@ -51,7 +54,16 @@ fromUrl url =
             String.toInt id |> Maybe.map Ticket |> Maybe.withDefault NotFound
 
         [ "customers" ] ->
-            Customers
+            Customers query
+
+        [ "customers", id ] ->
+            String.toInt id |> Maybe.map Customer |> Maybe.withDefault NotFound
+
+        [ "organisations" ] ->
+            Organisations query
+
+        [ "organisations", id ] ->
+            String.toInt id |> Maybe.map Organisation |> Maybe.withDefault NotFound
 
         [ "settings" ] ->
             Settings
@@ -81,8 +93,23 @@ href route =
         NewTicket ->
             "#/tickets/new"
 
-        Customers ->
+        Customers "" ->
             "#/customers"
+
+        Customers query ->
+            "#/customers?" ++ query
+
+        Customer id ->
+            "#/customers/" ++ String.fromInt id
+
+        Organisations "" ->
+            "#/organisations"
+
+        Organisations query ->
+            "#/organisations?" ++ query
+
+        Organisation id ->
+            "#/organisations/" ++ String.fromInt id
 
         Settings ->
             "#/settings"
@@ -104,6 +131,18 @@ key route =
 
         NewTicket ->
             Tickets ""
+
+        Customers _ ->
+            Customers ""
+
+        Customer _ ->
+            Customers ""
+
+        Organisations _ ->
+            Organisations ""
+
+        Organisation _ ->
+            Organisations ""
 
         other ->
             other
@@ -127,8 +166,17 @@ title locale route =
         NewTicket ->
             Locale.pick locale { nb = "Ny sak", en = "New ticket" }
 
-        Customers ->
+        Customers _ ->
             Locale.pick locale { nb = "Kunder", en = "Customers" }
+
+        Customer id ->
+            Locale.pick locale { nb = "Kunde #", en = "Customer #" } ++ String.fromInt id
+
+        Organisations _ ->
+            Locale.pick locale { nb = "Organisasjoner", en = "Organisations" }
+
+        Organisation id ->
+            Locale.pick locale { nb = "Organisasjon #", en = "Organisation #" } ++ String.fromInt id
 
         Settings ->
             Locale.pick locale { nb = "Innstillinger", en = "Settings" }

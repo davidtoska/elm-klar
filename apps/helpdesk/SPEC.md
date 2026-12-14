@@ -24,14 +24,14 @@ intake), and customer satisfaction (CSAT) is entered on the ticket after it is s
 3. **Ticket list**: server paging, sorting, filtering by status, priority, SLA, queue,
    assignee, tag and text; the filters live in the address. (built)
 4. **Ticket detail**: conversation (Markdown), internal notes, reply form, quick actions,
-   macros, customer card, related tickets, history. (built; edit form and CSAT next)
-5. **New ticket**: create form with server field errors and an Idempotency-Key. (next)
+   macros, customer card, related tickets, history. (built, including the edit form and CSAT)
+5. **New ticket**: create form with server field errors and an Idempotency-Key. (built)
 6. **My queue** (work queue): my tickets ordered by next SLA due, keyboard triage
    (j/k, Enter, r, a, s). (next)
 7. **Saved views**: stored filters, personal and shared. (API done; client next)
-8. **Customers**: paged list with ticket counts. (API done)
-9. **Customer detail** with its tickets. (API done)
-10. **Organisations**: list and detail with plan and customers. (API done)
+8. **Customers**: paged list with ticket counts. (built)
+9. **Customer detail** with its tickets. (built)
+10. **Organisations**: list and detail with plan and customers. (built; read-only, the API has no customer or organisation writes)
 11. **Macros**: list, edit, create, delete (lead). (API done)
 12. **SLA policies**: first-response and resolution targets per priority (lead). (API done)
 13. **Audit log**: who did what, when, filterable (lead). (API done)
