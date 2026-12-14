@@ -469,3 +469,42 @@ func TestDashboardSearchAndShifts(t *testing.T) {
 		t.Fatalf("status %d", r.status)
 	}
 }
+
+// The detail screens of the client decode exactly these fields.
+func TestDetailShapesForScreens(t *testing.T) {
+	d := dispatcher(t)
+	has := func(where string, m map[string]any, keys ...string) {
+		t.Helper()
+		for _, k := range keys {
+			if _, ok := m[k]; !ok {
+				t.Fatalf("%s lacks %q: %v", where, k, m)
+			}
+		}
+	}
+	order := d.get("/api/orders/1")
+	expect(t, order, 200)
+	has("order", order.body, "id", "number", "address", "depotId", "version", "createdAt", "updatedAt", "routeId", "routeCode", "stop", "exceptions", "files")
+	var routeID int64
+	_ = testServer.store.db.QueryRow("SELECT id FROM routes LIMIT 1").Scan(&routeID)
+	route := d.get(fmt.Sprintf("/api/routes/%d", routeID))
+	expect(t, route, 200)
+	has("route", route.body, "route", "stops")
+	has("route summary", route.body["route"].(map[string]any), "code", "driverId", "vehicleId", "capacityKg", "loadKg", "stops", "doneStops")
+	driver := d.get("/api/drivers/1")
+	expect(t, driver, 200)
+	has("driver", driver.body, "driver", "routes")
+	vehicle := d.get("/api/vehicles/1")
+	expect(t, vehicle, 200)
+	has("vehicle", vehicle.body, "depotId", "version", "maintenance", "routes")
+	depots := d.get("/api/depots")
+	expect(t, depots, 200)
+	has("depots", depots.body, "items")
+	// the order form's 422 names every field of the form
+	bad := d.write("POST", "/api/orders", map[string]any{"depotId": 0, "weightKg": 0, "windowStart": "x", "windowEnd": "y"})
+	expect(t, bad, 422)
+	for _, k := range []string{"customer", "address", "city", "depotId", "windowStart", "windowEnd", "weightKg"} {
+		if fieldsOf(bad)[k] == "" {
+			t.Fatalf("no message for %s: %v", k, fieldsOf(bad))
+		}
+	}
+}

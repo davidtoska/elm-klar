@@ -1,22 +1,43 @@
 module Api exposing
     ( DemoUser
+    , Depot
+    , Driver
+    , DriverDetail
+    , Exception
     , Failure
+    , Maintenance
     , Order
+    , OrderDetail
     , Paged
+    , PodFile
     , Query
+    , RouteDetail
+    , RouteStop
+    , RouteSummary
+    , StopInfo
     , Tiles
     , User
     , Vehicle
+    , VehicleDetail
     , dashboardDecoder
     , demoUsersDecoder
+    , depotsDecoder
+    , driverDecoder
+    , driverDetailDecoder
     , failureProblem
     , get
     , listPath
+    , maintenanceListDecoder
     , orderDecoder
+    , orderDetailDecoder
     , pagedDecoder
+    , routeDetailDecoder
+    , routeSummaryDecoder
     , send
+    , submissionError
     , userDecoder
     , vehicleDecoder
+    , vehicleDetailDecoder
     )
 
 {-| The HTTP boundary: every request and every decoder of the Fleet client.
@@ -30,6 +51,7 @@ import Dict exposing (Dict)
 import Http
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Klar.Form.Submission as Submission
 import Klar.Remote as Remote
 import Url.Builder
 
@@ -58,26 +80,152 @@ type alias Order =
     { id : Int
     , number : String
     , customer : String
+    , address : String
     , city : String
+    , depotId : Int
     , depotName : String
     , status : String
     , windowStart : String
     , windowEnd : String
     , weightKg : Int
     , priority : String
+    , version : Int
+    , createdAt : String
+    , updatedAt : String
+    , routeId : Maybe Int
+    , routeCode : Maybe String
+    , stopId : Maybe Int
+    }
+
+
+type alias StopInfo =
+    { id : Int
+    , seq : Int
+    , status : String
+    , completedAt : Maybe String
+    , onTime : Maybe Bool
+    , note : String
+    }
+
+
+type alias Exception =
+    { id : Int
+    , kind : String
+    , status : String
+    , note : String
+    , resolution : String
+    , reportedBy : String
+    , createdAt : String
+    , resolvedAt : Maybe String
+    }
+
+
+type alias PodFile =
+    { id : Int
+    , filename : String
+    , contentType : String
+    , size : Int
+    , uploadedBy : String
+    , createdAt : String
+    }
+
+
+type alias OrderDetail =
+    { order : Order
+    , stop : Maybe StopInfo
+    , exceptions : List Exception
+    , files : List PodFile
     }
 
 
 type alias Vehicle =
     { id : Int
     , plate : String
+    , depotId : Int
     , depotName : String
     , kind : String
     , capacityKg : Int
     , status : String
     , odometerKm : Int
     , nextServiceOn : String
+    , version : Int
     }
+
+
+type alias Maintenance =
+    { id : Int
+    , kind : String
+    , dueOn : String
+    , doneOn : Maybe String
+    , note : String
+    }
+
+
+type alias RouteSummary =
+    { id : Int
+    , code : String
+    , depotName : String
+    , driverId : Int
+    , driverName : String
+    , vehicleId : Int
+    , plate : String
+    , plannedOn : String
+    , status : String
+    , capacityKg : Int
+    , stops : Int
+    , doneStops : Int
+    , loadKg : Int
+    }
+
+
+type alias VehicleDetail =
+    { vehicle : Vehicle
+    , maintenance : List Maintenance
+    , routes : List RouteSummary
+    }
+
+
+type alias RouteStop =
+    { stopId : Int
+    , seq : Int
+    , status : String
+    , completedAt : Maybe String
+    , onTime : Maybe Bool
+    , orderId : Int
+    , number : String
+    , customer : String
+    , address : String
+    , city : String
+    , windowStart : String
+    , windowEnd : String
+    , weightKg : Int
+    }
+
+
+type alias RouteDetail =
+    { route : RouteSummary
+    , stops : List RouteStop
+    }
+
+
+type alias Driver =
+    { id : Int
+    , name : String
+    , licence : String
+    , phone : String
+    , depotName : String
+    , active : Bool
+    }
+
+
+type alias DriverDetail =
+    { driver : Driver
+    , routes : List RouteSummary
+    }
+
+
+type alias Depot =
+    { id : Int, code : String, name : String, city : String }
 
 
 type alias Tiles =
@@ -107,6 +255,13 @@ type alias Query =
 -- DECODERS
 
 
+{-| Pipeline step: the next argument of a record constructor comes from this field.
+-}
+required : String -> Decoder a -> Decoder (a -> b) -> Decoder b
+required name decoder =
+    D.map2 (|>) (D.field name decoder)
+
+
 userDecoder : Decoder User
 userDecoder =
     D.map4 User (D.field "id" D.int) (D.field "email" D.string) (D.field "name" D.string) (D.field "role" D.string)
@@ -124,34 +279,176 @@ pagedDecoder item =
 
 orderDecoder : Decoder Order
 orderDecoder =
-    D.map8 (\id number customer city depotName status windowStart windowEnd -> { id = id, number = number, customer = customer, city = city, depotName = depotName, status = status, windowStart = windowStart, windowEnd = windowEnd })
-        (D.field "id" D.int)
-        (D.field "number" D.string)
-        (D.field "customer" D.string)
-        (D.field "city" D.string)
-        (D.field "depotName" D.string)
-        (D.field "status" D.string)
-        (D.field "windowStart" D.string)
-        (D.field "windowEnd" D.string)
-        |> D.andThen
-            (\partial ->
-                D.map2 (\weight priority -> { id = partial.id, number = partial.number, customer = partial.customer, city = partial.city, depotName = partial.depotName, status = partial.status, windowStart = partial.windowStart, windowEnd = partial.windowEnd, weightKg = weight, priority = priority })
-                    (D.field "weightKg" D.int)
-                    (D.field "priority" D.string)
-            )
+    D.succeed Order
+        |> required "id" D.int
+        |> required "number" D.string
+        |> required "customer" D.string
+        |> required "address" D.string
+        |> required "city" D.string
+        |> required "depotId" D.int
+        |> required "depotName" D.string
+        |> required "status" D.string
+        |> required "windowStart" D.string
+        |> required "windowEnd" D.string
+        |> required "weightKg" D.int
+        |> required "priority" D.string
+        |> required "version" D.int
+        |> required "createdAt" D.string
+        |> required "updatedAt" D.string
+        |> required "routeId" (D.nullable D.int)
+        |> required "routeCode" (D.nullable D.string)
+        |> required "stopId" (D.nullable D.int)
+
+
+stopInfoDecoder : Decoder StopInfo
+stopInfoDecoder =
+    D.succeed StopInfo
+        |> required "id" D.int
+        |> required "seq" D.int
+        |> required "status" D.string
+        |> required "completedAt" (D.nullable D.string)
+        |> required "onTime" (D.nullable D.bool)
+        |> required "note" D.string
+
+
+exceptionDecoder : Decoder Exception
+exceptionDecoder =
+    D.succeed Exception
+        |> required "id" D.int
+        |> required "kind" D.string
+        |> required "status" D.string
+        |> required "note" D.string
+        |> required "resolution" D.string
+        |> required "reportedBy" D.string
+        |> required "createdAt" D.string
+        |> required "resolvedAt" (D.nullable D.string)
+
+
+podFileDecoder : Decoder PodFile
+podFileDecoder =
+    D.succeed PodFile
+        |> required "id" D.int
+        |> required "filename" D.string
+        |> required "contentType" D.string
+        |> required "size" D.int
+        |> required "uploadedBy" D.string
+        |> required "createdAt" D.string
+
+
+orderDetailDecoder : Decoder OrderDetail
+orderDetailDecoder =
+    D.map4 OrderDetail
+        orderDecoder
+        (D.field "stop" (D.nullable stopInfoDecoder))
+        (D.field "exceptions" (D.list exceptionDecoder))
+        (D.field "files" (D.list podFileDecoder))
 
 
 vehicleDecoder : Decoder Vehicle
 vehicleDecoder =
-    D.map8 Vehicle
-        (D.field "id" D.int)
-        (D.field "plate" D.string)
-        (D.field "depotName" D.string)
-        (D.field "kind" D.string)
-        (D.field "capacityKg" D.int)
-        (D.field "status" D.string)
-        (D.field "odometerKm" D.int)
-        (D.field "nextServiceOn" D.string)
+    D.succeed Vehicle
+        |> required "id" D.int
+        |> required "plate" D.string
+        |> required "depotId" D.int
+        |> required "depotName" D.string
+        |> required "kind" D.string
+        |> required "capacityKg" D.int
+        |> required "status" D.string
+        |> required "odometerKm" D.int
+        |> required "nextServiceOn" D.string
+        |> required "version" D.int
+
+
+maintenanceDecoder : Decoder Maintenance
+maintenanceDecoder =
+    D.succeed Maintenance
+        |> required "id" D.int
+        |> required "kind" D.string
+        |> required "dueOn" D.string
+        |> required "doneOn" (D.nullable D.string)
+        |> required "note" D.string
+
+
+maintenanceListDecoder : Decoder (List Maintenance)
+maintenanceListDecoder =
+    D.field "items" (D.list maintenanceDecoder)
+
+
+routeSummaryDecoder : Decoder RouteSummary
+routeSummaryDecoder =
+    D.succeed RouteSummary
+        |> required "id" D.int
+        |> required "code" D.string
+        |> required "depotName" D.string
+        |> required "driverId" D.int
+        |> required "driverName" D.string
+        |> required "vehicleId" D.int
+        |> required "plate" D.string
+        |> required "plannedOn" D.string
+        |> required "status" D.string
+        |> required "capacityKg" D.int
+        |> required "stops" D.int
+        |> required "doneStops" D.int
+        |> required "loadKg" D.int
+
+
+vehicleDetailDecoder : Decoder VehicleDetail
+vehicleDetailDecoder =
+    D.map3 VehicleDetail
+        vehicleDecoder
+        (D.field "maintenance" (D.list maintenanceDecoder))
+        (D.field "routes" (D.list routeSummaryDecoder))
+
+
+routeStopDecoder : Decoder RouteStop
+routeStopDecoder =
+    D.succeed RouteStop
+        |> required "stopId" D.int
+        |> required "seq" D.int
+        |> required "status" D.string
+        |> required "completedAt" (D.nullable D.string)
+        |> required "onTime" (D.nullable D.bool)
+        |> required "orderId" D.int
+        |> required "number" D.string
+        |> required "customer" D.string
+        |> required "address" D.string
+        |> required "city" D.string
+        |> required "windowStart" D.string
+        |> required "windowEnd" D.string
+        |> required "weightKg" D.int
+
+
+routeDetailDecoder : Decoder RouteDetail
+routeDetailDecoder =
+    D.map2 RouteDetail
+        (D.field "route" routeSummaryDecoder)
+        (D.field "stops" (D.list routeStopDecoder))
+
+
+driverDecoder : Decoder Driver
+driverDecoder =
+    D.succeed Driver
+        |> required "id" D.int
+        |> required "name" D.string
+        |> required "licence" D.string
+        |> required "phone" D.string
+        |> required "depotName" D.string
+        |> required "active" D.bool
+
+
+driverDetailDecoder : Decoder DriverDetail
+driverDetailDecoder =
+    D.map2 DriverDetail
+        (D.field "driver" driverDecoder)
+        (D.field "routes" (D.list routeSummaryDecoder))
+
+
+depotsDecoder : Decoder (List Depot)
+depotsDecoder =
+    D.field "items"
+        (D.list
+            (D.map4 Depot (D.field "id" D.int) (D.field "code" D.string) (D.field "name" D.string) (D.field "city" D.string))
+        )
 
 
 dashboardDecoder : Decoder Tiles
@@ -166,6 +463,18 @@ dashboardDecoder =
             (D.field "serviceDueSoon" D.int)
             (D.field "onTimeRate" D.float)
         )
+
+
+{-| A rejected save: 422 keeps the server's per-field messages for the form's fields,
+everything else (a 409 included) is a problem of the whole save.
+-}
+submissionError : Failure -> Submission.Error
+submissionError failure =
+    if failure.status == 422 && not (Dict.isEmpty failure.fields) then
+        Submission.Rejected (Dict.toList failure.fields |> List.map (\( field, message ) -> { field = field, message = message }))
+
+    else
+        Submission.Failed (failureProblem failure)
 
 
 

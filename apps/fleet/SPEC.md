@@ -19,23 +19,23 @@ Stack: Elm client (public Klar modules only), Go `net/http` server, SQLite throu
 Demo users are documented in README.md. Passwords are stored as salted PBKDF2-SHA256.
 A session is an HttpOnly cookie; a driver user is tied to one driver record.
 
-## Screens (target 12+; S2 builds the first four)
+## Screens (target 12+; built: 1, 2, 3, 4, 5, 7, 8, 9, 10; marked [built])
 
-1. Sign-in (demo users listed, never their passwords).
-2. Dashboard: stat tiles, on-time rate per day (line), orders by status (bar),
+1. [built] Sign-in (demo users listed, never their passwords).
+2. [built] Dashboard: stat tiles, on-time rate per day (line), orders by status (bar),
    exceptions by kind, vehicles by status.
-3. Orders list: server paging, sort, filter (status, depot, priority, date, text).
-4. Order detail with stop, exceptions, proof of delivery.
-5. Order create/edit form with per-field server errors and version conflicts.
+3. [built] Orders list: server paging, sort, filter (status, depot, priority, date, text).
+4. [built] Order detail with stop, exceptions, proof of delivery.
+5. [built] Order create/edit form with per-field server errors and version conflicts.
 6. Route board (Kanban by route status) for one day and depot.
-7. Route detail: stops in sequence, load against vehicle capacity, status actions.
-8. Vehicles list; 9. vehicle detail with maintenance history and create/edit.
-10. Drivers list and detail.
+7. [built] Route detail: stops in sequence, load against vehicle capacity, status actions.
+8. [built] Vehicles list; 9. [built] vehicle detail with maintenance history and create/edit.
+10. [built] Drivers list and detail.
 11. Shifts: time grid with drivers as resources.
 12. Exceptions queue with resolve action.
 13. Driver mobile view: today's route and stop recording with proof upload.
 14. Audit log (manager).
-15. Settings: language (English, Norwegian), theme (light, dark), density.
+15. [built] Settings: language (English, Norwegian), theme (light, dark), density.
 16. Search and command palette across orders, vehicles, drivers.
 
 ## Data model

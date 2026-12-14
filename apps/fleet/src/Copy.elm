@@ -74,6 +74,88 @@ type Key
     | SessionExpired
     | WrongCredentials
     | OnlyForRole
+    | NewOrder
+    | EditOrder
+    | OrderTitle
+    | NewVehicle
+    | EditVehicle
+    | VehicleTitle
+    | RouteTitle
+    | Drivers
+    | DriverTitle
+    | BackToOrders
+    | BackToVehicles
+    | BackToDrivers
+    | Edit
+    | Cancel
+    | Delivery
+    | Address
+    | Created
+    | Updated
+    | RouteLabel
+    | DriverLabel
+    | VehicleLabel
+    | NotOnRoute
+    | StopTitle
+    | NoStop
+    | NoStopHint
+    | Sequence
+    | CompletedAt
+    | OnTime
+    | Yes
+    | No
+    | Note
+    | ExceptionsTitle
+    | NoExceptions
+    | ProofTitle
+    | NoProof
+    | Download
+    | WindowStart
+    | WindowEnd
+    | WindowEndsBefore
+    | WindowTooLong
+    | WindowSection
+    | WindowHint
+    | SavedOk
+    | OrderLocked
+    | ConflictTitle
+    | ConflictBody
+    | MergedNotice
+    | CreateOrder
+    | SaveChanges
+    | PlannedOn
+    | Stops
+    | LoadTitle
+    | LoadHint
+    | OverCapacity
+    | StopsTitle
+    | NoStops
+    | RouteActionFailed
+    | RouteAction String
+    | MaintenanceHistory
+    | NoMaintenance
+    | ScheduleMaintenance
+    | DueOn
+    | DoneOn
+    | Actions
+    | MarkDone
+    | MaintenanceScheduled
+    | MaintenanceCompleted
+    | RecentRoutes
+    | NoRoutes
+    | Progress
+    | PlateFormat
+    | LoadLatest
+    | VehicleConflictBody
+    | CreateVehicle
+    | AllDrivers
+    | Active
+    | Inactive
+    | Name
+    | Licence
+    | Phone
+    | NoDrivers
+    | SearchDrivers
 
 
 text : Locale -> Key -> String
@@ -269,6 +351,269 @@ text locale key =
             OnlyForRole ->
                 { nb = "Denne siden er ikke tilgjengelig for din rolle.", en = "This page is not available for your role." }
 
+            NewOrder ->
+                { nb = "Ny ordre", en = "New order" }
+
+            EditOrder ->
+                { nb = "Rediger ordre", en = "Edit order" }
+
+            OrderTitle ->
+                { nb = "Ordre", en = "Order" }
+
+            NewVehicle ->
+                { nb = "Nytt kjøretøy", en = "New vehicle" }
+
+            EditVehicle ->
+                { nb = "Rediger kjøretøy", en = "Edit vehicle" }
+
+            VehicleTitle ->
+                { nb = "Kjøretøy", en = "Vehicle" }
+
+            RouteTitle ->
+                { nb = "Rute", en = "Route" }
+
+            Drivers ->
+                { nb = "Sjåfører", en = "Drivers" }
+
+            DriverTitle ->
+                { nb = "Sjåfør", en = "Driver" }
+
+            BackToOrders ->
+                { nb = "Til ordrer", en = "Back to orders" }
+
+            BackToVehicles ->
+                { nb = "Til kjøretøy", en = "Back to vehicles" }
+
+            BackToDrivers ->
+                { nb = "Til sjåfører", en = "Back to drivers" }
+
+            Edit ->
+                { nb = "Rediger", en = "Edit" }
+
+            Cancel ->
+                { nb = "Avbryt", en = "Cancel" }
+
+            Delivery ->
+                { nb = "Levering", en = "Delivery" }
+
+            Address ->
+                { nb = "Adresse", en = "Address" }
+
+            Created ->
+                { nb = "Opprettet", en = "Created" }
+
+            Updated ->
+                { nb = "Endret", en = "Updated" }
+
+            RouteLabel ->
+                { nb = "Rute", en = "Route" }
+
+            DriverLabel ->
+                { nb = "Sjåfør", en = "Driver" }
+
+            VehicleLabel ->
+                { nb = "Kjøretøy", en = "Vehicle" }
+
+            NotOnRoute ->
+                { nb = "Ikke på en rute", en = "Not on a route" }
+
+            StopTitle ->
+                { nb = "Stopp", en = "Stop" }
+
+            NoStop ->
+                { nb = "Ingen stopp ennå", en = "No stop yet" }
+
+            NoStopHint ->
+                { nb = "Ordren er ikke lagt på en rute.", en = "The order has not been assigned to a route." }
+
+            Sequence ->
+                { nb = "Nr.", en = "No." }
+
+            CompletedAt ->
+                { nb = "Fullført", en = "Completed" }
+
+            OnTime ->
+                { nb = "I tide", en = "On time" }
+
+            Yes ->
+                { nb = "Ja", en = "Yes" }
+
+            No ->
+                { nb = "Nei", en = "No" }
+
+            Note ->
+                { nb = "Merknad", en = "Note" }
+
+            ExceptionsTitle ->
+                { nb = "Avvik", en = "Exceptions" }
+
+            NoExceptions ->
+                { nb = "Ingen avvik", en = "No exceptions" }
+
+            ProofTitle ->
+                { nb = "Leveringsbevis", en = "Proof of delivery" }
+
+            NoProof ->
+                { nb = "Ingen filer lastet opp", en = "No files uploaded" }
+
+            Download ->
+                { nb = "Last ned", en = "Download" }
+
+            WindowStart ->
+                { nb = "Vindu fra", en = "Window start" }
+
+            WindowEnd ->
+                { nb = "Vindu til", en = "Window end" }
+
+            WindowEndsBefore ->
+                { nb = "Vinduet må slutte etter at det starter.", en = "The window must end after it starts." }
+
+            WindowTooLong ->
+                { nb = "Et vindu kan være høyst 12 timer.", en = "A window may be at most 12 hours." }
+
+            WindowSection ->
+                { nb = "Tidsvindu og last", en = "Time window and load" }
+
+            WindowHint ->
+                { nb = "Vinduet er høyst 12 timer. Vekten er mellom 1 og 20 000 kg.", en = "The window is at most 12 hours. The weight is between 1 and 20,000 kg." }
+
+            SavedOk ->
+                { nb = "Lagret.", en = "Saved." }
+
+            OrderLocked ->
+                { nb = "En ordre som er sendt ut eller avsluttet kan ikke endres.", en = "A dispatched or finished order can no longer be edited." }
+
+            ConflictTitle ->
+                { nb = "Andre har endret dette", en = "Someone else changed this" }
+
+            ConflictBody ->
+                { nb = "Velg per felt om din eller deres verdi skal gjelde, og lagre på nytt.", en = "Choose per field whether your value or theirs applies, then save again." }
+
+            MergedNotice ->
+                { nb = "De andre endringene er hentet inn. Kontroller og lagre på nytt.", en = "The other changes were loaded. Check them and save again." }
+
+            CreateOrder ->
+                { nb = "Opprett ordre", en = "Create order" }
+
+            SaveChanges ->
+                { nb = "Lagre endringer", en = "Save changes" }
+
+            PlannedOn ->
+                { nb = "Dato", en = "Date" }
+
+            Stops ->
+                { nb = "Stopp", en = "Stops" }
+
+            LoadTitle ->
+                { nb = "Last mot kapasitet", en = "Load against capacity" }
+
+            LoadHint ->
+                { nb = "Summen av ordrevekt på ruten mot kjøretøyets kapasitet.", en = "The weight of the orders on the route against the vehicle's capacity." }
+
+            OverCapacity ->
+                { nb = "Lasten er større enn kjøretøyets kapasitet.", en = "The load is larger than the vehicle's capacity." }
+
+            StopsTitle ->
+                { nb = "Stopp i rekkefølge", en = "Stops in sequence" }
+
+            NoStops ->
+                { nb = "Ruten har ingen stopp", en = "The route has no stops" }
+
+            RouteActionFailed ->
+                { nb = "Statusen kunne ikke endres", en = "The status could not be changed" }
+
+            RouteAction target ->
+                case target of
+                    "planned" ->
+                        { nb = "Planlegg", en = "Plan" }
+
+                    "draft" ->
+                        { nb = "Tilbake til utkast", en = "Back to draft" }
+
+                    "dispatched" ->
+                        { nb = "Send ut", en = "Dispatch" }
+
+                    "in_progress" ->
+                        { nb = "Start ruten", en = "Start route" }
+
+                    "completed" ->
+                        { nb = "Fullfør ruten", en = "Complete route" }
+
+                    other ->
+                        { nb = other, en = other }
+
+            MaintenanceHistory ->
+                { nb = "Vedlikeholdshistorikk", en = "Maintenance history" }
+
+            NoMaintenance ->
+                { nb = "Ingen vedlikehold registrert", en = "No maintenance recorded" }
+
+            ScheduleMaintenance ->
+                { nb = "Planlegg vedlikehold", en = "Schedule maintenance" }
+
+            DueOn ->
+                { nb = "Forfall", en = "Due" }
+
+            DoneOn ->
+                { nb = "Utført", en = "Done" }
+
+            Actions ->
+                { nb = "Handlinger", en = "Actions" }
+
+            MarkDone ->
+                { nb = "Marker utført", en = "Mark done" }
+
+            MaintenanceScheduled ->
+                { nb = "Vedlikehold er planlagt.", en = "Maintenance scheduled." }
+
+            MaintenanceCompleted ->
+                { nb = "Vedlikehold er markert som utført.", en = "Maintenance marked as done." }
+
+            RecentRoutes ->
+                { nb = "Siste ruter", en = "Latest routes" }
+
+            NoRoutes ->
+                { nb = "Ingen ruter", en = "No routes" }
+
+            Progress ->
+                { nb = "Fremdrift", en = "Progress" }
+
+            PlateFormat ->
+                { nb = "Bruk to bokstaver, mellomrom og fire eller fem sifre, som AB 12345.", en = "Use two letters, a space and four or five digits, like AB 12345." }
+
+            LoadLatest ->
+                { nb = "Hent siste versjon", en = "Load latest" }
+
+            VehicleConflictBody ->
+                { nb = "Kjøretøyet er endret av andre. Hent siste versjon og legg inn endringene dine på nytt.", en = "The vehicle was changed by someone else. Load the latest version and enter your changes again." }
+
+            CreateVehicle ->
+                { nb = "Opprett kjøretøy", en = "Create vehicle" }
+
+            AllDrivers ->
+                { nb = "Alle sjåfører", en = "All drivers" }
+
+            Active ->
+                { nb = "Aktiv", en = "Active" }
+
+            Inactive ->
+                { nb = "Inaktiv", en = "Inactive" }
+
+            Name ->
+                { nb = "Navn", en = "Name" }
+
+            Licence ->
+                { nb = "Førerkort", en = "Licence" }
+
+            Phone ->
+                { nb = "Telefon", en = "Phone" }
+
+            NoDrivers ->
+                { nb = "Ingen sjåfører funnet", en = "No drivers found" }
+
+            SearchDrivers ->
+                { nb = "Søk etter navn", en = "Search by name" }
+
 
 {-| The words of the server's fixed vocabulary: order and vehicle statuses.
 -}
@@ -310,6 +655,42 @@ status locale value =
 
         "cargo-bike" ->
             Locale.pick locale { nb = "Lastesykkel", en = "Cargo bike" }
+
+        "draft" ->
+            Locale.pick locale { nb = "Utkast", en = "Draft" }
+
+        "in_progress" ->
+            Locale.pick locale { nb = "Underveis", en = "In progress" }
+
+        "completed" ->
+            Locale.pick locale { nb = "Fullført", en = "Completed" }
+
+        "pending" ->
+            Locale.pick locale { nb = "Venter", en = "Pending" }
+
+        "late" ->
+            Locale.pick locale { nb = "For sen", en = "Late" }
+
+        "damaged" ->
+            Locale.pick locale { nb = "Skadet", en = "Damaged" }
+
+        "open" ->
+            Locale.pick locale { nb = "Åpen", en = "Open" }
+
+        "resolved" ->
+            Locale.pick locale { nb = "Løst", en = "Resolved" }
+
+        "service" ->
+            Locale.pick locale { nb = "Service", en = "Service" }
+
+        "inspection" ->
+            Locale.pick locale { nb = "Kontroll", en = "Inspection" }
+
+        "repair" ->
+            Locale.pick locale { nb = "Reparasjon", en = "Repair" }
+
+        "tires" ->
+            Locale.pick locale { nb = "Dekk", en = "Tires" }
 
         other ->
             other
