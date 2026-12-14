@@ -1,0 +1,62 @@
+package main
+
+import ()
+
+type BoardColumn struct {
+	StatusInfo
+	Total  int        `json:"total"`
+	Points int        `json:"points"`
+	Items  []IssueRow `json:"items"`
+}
+
+// board returns the cards of one project grouped by status. A column carries at most 40 cards;
+// total says how many exist.
+func (s *Server) board(c *Ctx) (any, error) {
+	project, ok := projectID(c.db, c.q("project"))
+	if !ok || project < 0 {
+		return nil, fieldError("project", "Name the project.")
+	}
+	flow, err := workflowOf(c.db, project)
+	if err != nil {
+		return nil, err
+	}
+	w := &where{}
+	w.add("i.project=?", project)
+	switch sp := c.q("sprint"); sp {
+	case "":
+	case "none":
+		w.add("i.sprint IS NULL")
+	case "active":
+		w.add("i.sprint IN (SELECT id FROM sprints WHERE project=? AND state='active')", project)
+	default:
+		w.add("i.sprint=?", sp)
+	}
+	if a := c.q("assignee"); a != "" {
+		if a == "me" {
+			w.add("i.assignee=?", c.actor.ID)
+		} else {
+			w.add("i.assignee=?", a)
+		}
+	}
+	w.in("i.type", c.csv("type"))
+	if q := c.q("q"); q != "" {
+		w.add(`i.title LIKE ? ESCAPE '\'`, likePattern(q))
+	}
+	cols := []BoardColumn{}
+	for _, st := range flow {
+		col := BoardColumn{StatusInfo: st, Items: []IssueRow{}}
+		cw := &where{parts: append([]string{"i.status=?"}, w.parts...), args: append([]any{st.Key}, w.args...)}
+		if err = c.db.QueryRow(`SELECT count(*),COALESCE(sum(i.estimate),0) FROM issues i`+cw.sql(), cw.args...).Scan(&col.Total, &col.Points); err != nil {
+			return nil, err
+		}
+		rows, err := c.db.Query(issueSelect+issueFrom+cw.sql()+` ORDER BY i.priority DESC, i.id LIMIT 40`, cw.args...)
+		if err != nil {
+			return nil, err
+		}
+		if col.Items, err = scanIssues(rows); err != nil {
+			return nil, err
+		}
+		cols = append(cols, col)
+	}
+	return map[string]any{"projectId": project, "columns": cols}, nil
+}

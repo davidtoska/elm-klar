@@ -1,6 +1,6 @@
 module Main exposing (main)
 
-import Api exposing (Dashboard, Department, Employee, Failure, Me, Page)
+import Api exposing (Dashboard, Department, Employee, Failure, Me, Page, SearchResult)
 import Browser
 import Browser.Navigation as Nav
 import Copy exposing (Key(..))
@@ -13,25 +13,32 @@ import Klar.Alert as Alert
 import Klar.AppShell as AppShell
 import Klar.Button as Button
 import Klar.Card as Card
+import Klar.Chart as Chart
+import Klar.CommandPalette as CommandPalette
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.PasswordInput as PasswordInput
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Settings as Settings
+import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
 import Klar.Stat as Stat
 import Klar.Table as Table
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.Approvals
+import Page.Audit
 import Page.Department
+import Page.Departments
 import Page.EmployeeDetail
 import Page.EmployeeForm
 import Page.Leave
@@ -47,6 +54,9 @@ type NavPage
     | NavDirectory_
     | NavLeave_
     | NavReviews_
+    | NavDepartments_
+    | NavApprovals_
+    | NavAudit_
     | NavSettings_
 
 
@@ -60,6 +70,9 @@ type OpenPage
     | DepartmentPage Page.Department.Model
     | LeavePage Page.Leave.Model
     | ReviewsPage Page.Reviews.Model
+    | ApprovalsPage Page.Approvals.Model
+    | AuditPage Page.Audit.Model
+    | DepartmentsPage Page.Departments.Model
 
 
 type alias Model =
@@ -89,6 +102,11 @@ type alias Model =
 
     -- dashboard
     , dashboard : Remote Dashboard
+
+    -- command palette
+    , shortcut : Shortcut.State
+    , palette : CommandPalette.State
+    , paletteHits : Remote SearchResult
 
     -- settings
     , languageSelect : Select.State String
@@ -124,6 +142,16 @@ type Msg
     | DepartmentMsg Page.Department.Msg
     | LeaveMsg Page.Leave.Msg
     | ReviewsMsg Page.Reviews.Msg
+    | ApprovalsMsg Page.Approvals.Msg
+    | AuditMsg Page.Audit.Msg
+    | DepartmentsMsg Page.Departments.Msg
+      -- command palette
+    | ShortcutMsg Shortcut.Msg
+    | OpenPalette
+    | PaletteMsg CommandPalette.Msg
+    | GotHits String (Result Failure SearchResult)
+    | RetryHits
+    | GoTo Route
       -- dashboard
     | GotDashboard (Result Failure Dashboard)
     | RefreshDashboard
@@ -141,7 +169,7 @@ main =
         { init = init
         , update = update
         , view = view
-        , subscriptions = \_ -> Sub.none
+        , subscriptions = \model -> Shortcut.subscription ShortcutMsg shortcuts model.shortcut
         , onUrlRequest = LinkClicked
         , onUrlChange = UrlChanged
         }
@@ -157,7 +185,7 @@ init nonce url key =
       , nonce = nonce
       , writes = 0
       , route = route
-      , shell = AppShell.init { id = "people", key = key, url = url } |> AppShell.setPage (navigation Locale.en) (navPage route)
+      , shell = AppShell.init { id = "people", key = key, url = url } |> AppShell.setPage (navigation Locale.en []) (navPage route)
       , settings = Settings.default |> Settings.withTheme Theme.ocean
       , session = Remote.Loading
       , notice = Nothing
@@ -171,6 +199,9 @@ init nonce url key =
       , departments = Remote.NotAsked
       , page = NoPage
       , dashboard = Remote.NotAsked
+      , shortcut = Shortcut.init
+      , palette = CommandPalette.init "palette"
+      , paletteHits = Remote.NotAsked
       , languageSelect = Select.init "settings-language"
       , themeSelect = Select.init "settings-theme"
       , densitySelect = Select.init "settings-density"
@@ -213,6 +244,18 @@ navPage route =
         Route.Reviews ->
             NavReviews_
 
+        Route.Departments ->
+            NavDepartments_
+
+        Route.Department _ ->
+            NavDepartments_
+
+        Route.Approvals ->
+            NavApprovals_
+
+        Route.Audit ->
+            NavAudit_
+
         _ ->
             NavDirectory_
 
@@ -235,6 +278,15 @@ navIds =
                     NavReviews_ ->
                         "reviews"
 
+                    NavDepartments_ ->
+                        "departments"
+
+                    NavApprovals_ ->
+                        "approvals"
+
+                    NavAudit_ ->
+                        "audit"
+
                     NavSettings_ ->
                         "settings"
         , fromKey =
@@ -252,6 +304,15 @@ navIds =
                     "reviews" ->
                         Just NavReviews_
 
+                    "departments" ->
+                        Just NavDepartments_
+
+                    "approvals" ->
+                        Just NavApprovals_
+
+                    "audit" ->
+                        Just NavAudit_
+
                     "settings" ->
                         Just NavSettings_
 
@@ -260,18 +321,36 @@ navIds =
         }
 
 
-navigation : Locale -> List (SideNav.Entry NavPage Msg)
-navigation lang =
+navigation : Locale -> List String -> List (SideNav.Entry NavPage Msg)
+navigation lang permissions =
     let
         label key =
             Copy.text lang key
+
+        pick nb en =
+            Locale.pick lang { nb = nb, en = en }
+
+        only permission entries =
+            if List.member permission permissions then
+                entries
+
+            else
+                []
     in
     [ SideNav.item navIds { key = NavDashboard_, label = label NavDashboard, href = Route.toPath Route.Dashboard } |> SideNav.withIcon Icon.home
     , SideNav.item navIds { key = NavDirectory_, label = label NavDirectory, href = Route.toPath Route.Directory } |> SideNav.withIcon Icon.users
+    , SideNav.item navIds { key = NavDepartments_, label = pick "Organisasjon" "Organization", href = Route.toPath Route.Departments } |> SideNav.withIcon Icon.building
     , SideNav.item navIds { key = NavLeave_, label = label NavLeave, href = Route.toPath Route.Leave } |> SideNav.withIcon Icon.calendar
-    , SideNav.item navIds { key = NavReviews_, label = label NavReviews, href = Route.toPath Route.Reviews } |> SideNav.withIcon Icon.layers
-    , SideNav.item navIds { key = NavSettings_, label = label NavSettings, href = Route.toPath Route.Settings } |> SideNav.withIcon Icon.settings
     ]
+        ++ only "leave.approve" [ SideNav.item navIds { key = NavApprovals_, label = pick "Godkjenninger" "Leave approvals", href = Route.toPath Route.Approvals } |> SideNav.withIcon Icon.check ]
+        ++ [ SideNav.item navIds { key = NavReviews_, label = label NavReviews, href = Route.toPath Route.Reviews } |> SideNav.withIcon Icon.layers ]
+        ++ only "audit.view" [ SideNav.item navIds { key = NavAudit_, label = pick "Revisjonslogg" "Audit log", href = Route.toPath Route.Audit } |> SideNav.withIcon Icon.list ]
+        ++ [ SideNav.item navIds { key = NavSettings_, label = label NavSettings, href = Route.toPath Route.Settings } |> SideNav.withIcon Icon.settings ]
+
+
+permissionsOf : Model -> List String
+permissionsOf model =
+    Remote.toMaybe model.session |> Maybe.map .permissions |> Maybe.withDefault []
 
 
 can : Model -> String -> Bool
@@ -283,7 +362,7 @@ enter : Route -> Model -> ( Model, Cmd Msg )
 enter route model =
     let
         base =
-            { model | route = route, shell = AppShell.setPage (navigation (locale model)) (navPage route) model.shell }
+            { model | route = route, shell = AppShell.setPage (navigation (locale model) (permissionsOf model)) (navPage route) model.shell }
     in
     case route of
         Route.Dashboard ->
@@ -318,8 +397,17 @@ enter route model =
         Route.EmployeeEdit id ->
             withContext base (\ctx -> Page.EmployeeForm.init ctx (Just id) |> openPage base FormPage FormMsg)
 
+        Route.Departments ->
+            Page.Departments.init |> openPage base DepartmentsPage DepartmentsMsg
+
         Route.Department id ->
             Page.Department.init id |> openPage base DepartmentPage DepartmentMsg
+
+        Route.Approvals ->
+            withContext base (\ctx -> Page.Approvals.init ctx |> openPage base ApprovalsPage ApprovalsMsg)
+
+        Route.Audit ->
+            Page.Audit.init |> openPage base AuditPage AuditMsg
 
         Route.Leave ->
             withContext base (\ctx -> Page.Leave.init ctx |> openPage base LeavePage LeaveMsg)
@@ -639,6 +727,90 @@ update msg model =
                 _ ->
                     ( model, Cmd.none )
 
+        ApprovalsMsg inner ->
+            case model.page of
+                ApprovalsPage pm ->
+                    pageUpdate model Page.Approvals.update ApprovalsPage ApprovalsMsg inner pm
+
+                _ ->
+                    ( model, Cmd.none )
+
+        AuditMsg inner ->
+            case model.page of
+                AuditPage pm ->
+                    pageUpdate model Page.Audit.update AuditPage AuditMsg inner pm
+
+                _ ->
+                    ( model, Cmd.none )
+
+        DepartmentsMsg inner ->
+            case model.page of
+                DepartmentsPage pm ->
+                    pageUpdate model Page.Departments.update DepartmentsPage DepartmentsMsg inner pm
+
+                _ ->
+                    ( model, Cmd.none )
+
+        ShortcutMsg inner ->
+            let
+                ( state, fired ) =
+                    Shortcut.update shortcuts inner model.shortcut
+            in
+            case fired of
+                Just next ->
+                    update next { model | shortcut = state }
+
+                Nothing ->
+                    ( { model | shortcut = state }, Cmd.none )
+
+        OpenPalette ->
+            let
+                ( palette, cmd ) =
+                    CommandPalette.open "open-palette" model.palette
+            in
+            ( { model | palette = palette, paletteHits = Remote.NotAsked }, Cmd.map PaletteMsg cmd )
+
+        PaletteMsg inner ->
+            let
+                ( palette, cmd ) =
+                    CommandPalette.update inner model.palette
+
+                text =
+                    String.trim (CommandPalette.query palette)
+            in
+            if CommandPalette.query palette /= CommandPalette.query model.palette then
+                if text == "" then
+                    ( { model | palette = palette, paletteHits = Remote.NotAsked }, Cmd.map PaletteMsg cmd )
+
+                else
+                    ( { model | palette = palette, paletteHits = Remote.Loading }
+                    , Cmd.batch
+                        [ Cmd.map PaletteMsg cmd
+                        , searchHits text
+                        ]
+                    )
+
+            else
+                ( { model | palette = palette }, Cmd.map PaletteMsg cmd )
+
+        GotHits asked result ->
+            -- An answer to a text that is no longer the palette's comes too late.
+            if asked == String.trim (CommandPalette.query model.palette) then
+                ( { model | paletteHits = settle model.paletteHits result }, Cmd.none ) |> sessionGuard result
+
+            else
+                ( model, Cmd.none )
+
+        RetryHits ->
+            let
+                text =
+                    String.trim (CommandPalette.query model.palette)
+            in
+            ( { model | paletteHits = Remote.Loading }, searchHits text )
+
+        GoTo route ->
+            ( model, Nav.pushUrl model.key (Route.toPath route) )
+
         GotDashboard result ->
             ( { model | dashboard = settle model.dashboard result }, Cmd.none ) |> sessionGuard result
 
@@ -716,7 +888,7 @@ applySettings settings model =
         , languageSelect = Select.setValue (Just (Locale.toCode (Settings.locale settings))) model.languageSelect
         , themeSelect = Select.setValue (Just (Theme.modeKey (Settings.mode settings))) model.themeSelect
         , densitySelect = Select.setValue (Just (densityKey (Settings.density settings))) model.densitySelect
-        , shell = AppShell.setPage (navigation (Settings.locale settings)) (navPage model.route) model.shell
+        , shell = AppShell.setPage (navigation (Settings.locale settings) (permissionsOf model)) (navPage model.route) model.shell
     }
 
 
@@ -889,10 +1061,16 @@ shellView model me =
         , AppShell.brand (AppShell.brandLink { name = "People", href = Route.toPath Route.Dashboard, logo = Just (Icon.sized Icon.Large Icon.users) })
         , AppShell.userName me.user.name
         , AppShell.userRole (roleLabel (locale model) me.user.role)
-        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation (locale model)), SideNav.current (navPage model.route), SideNav.settings model.settings ] model.shell)
+        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation (locale model) me.permissions), SideNav.current (navPage model.route), SideNav.settings model.settings ] model.shell)
         , AppShell.pageTitle "People"
+        , AppShell.shortcuts (Shortcut.listen ShortcutMsg shortcuts model.shortcut)
+        , AppShell.overlays (overlays model me)
         , AppShell.contentMaxWidth 1500
-        , AppShell.actions [ Button.view [ Button.ghost, Button.small, Button.settings model.settings, Button.icon Icon.logOut, Button.onClick SignOut ] (t model SignOutLabel) ]
+        , AppShell.actions
+            [ Button.view [ Button.ghost, Button.small, Button.id "open-palette", Button.settings model.settings, Button.icon Icon.search, Button.onClick OpenPalette ]
+                (Locale.pick (locale model) { nb = "Søk (Ctrl K)", en = "Search (Ctrl K)" })
+            , Button.view [ Button.ghost, Button.small, Button.settings model.settings, Button.icon Icon.logOut, Button.onClick SignOut ] (t model SignOutLabel)
+            ]
         ]
         [ Layout.stack [ Layout.gap 6 ]
             [ noticeView model
@@ -983,6 +1161,39 @@ routeView model me =
                             Nothing
                 )
 
+        Route.Departments ->
+            pageView model
+                (\ctx pm ->
+                    case pm of
+                        DepartmentsPage m ->
+                            Just (Html.map DepartmentsMsg (Page.Departments.view ctx m))
+
+                        _ ->
+                            Nothing
+                )
+
+        Route.Approvals ->
+            pageView model
+                (\ctx pm ->
+                    case pm of
+                        ApprovalsPage m ->
+                            Just (Html.map ApprovalsMsg (Page.Approvals.view ctx m))
+
+                        _ ->
+                            Nothing
+                )
+
+        Route.Audit ->
+            pageView model
+                (\ctx pm ->
+                    case pm of
+                        AuditPage m ->
+                            Just (Html.map AuditMsg (Page.Audit.view ctx m))
+
+                        _ ->
+                            Nothing
+                )
+
         Route.Settings ->
             settingsView model
 
@@ -991,6 +1202,96 @@ routeView model me =
                 [ PageHeader.view [ PageHeader.title (t model NotFoundTitle) ]
                 , EmptyState.view [ EmptyState.title (t model NotFoundTitle), EmptyState.description (t model NotFoundHint), EmptyState.settings model.settings ]
                 ]
+
+
+
+-- Shortcuts, overlays and the command palette
+
+
+searchHits : String -> Cmd Msg
+searchHits text =
+    Api.get (Url.Builder.absolute [ "api", "search" ] [ Url.Builder.string "q" text ]) Api.searchDecoder (GotHits text)
+
+
+shortcuts : List (Shortcut.Shortcut Msg)
+shortcuts =
+    [ Shortcut.shortcut (Shortcut.mod (Shortcut.char 'k')) "Navigation" "Command palette" OpenPalette
+        |> Shortcut.inInputs
+    ]
+
+
+{-| The dialogs of the open page and the command palette.
+-}
+overlays : Model -> Me -> List (Overlay Msg)
+overlays model me =
+    let
+        pageOverlays =
+            case ( model.page, context model ) of
+                ( ApprovalsPage pm, Just ctx ) ->
+                    List.map (Klar.Overlay.map ApprovalsMsg) (Page.Approvals.overlays ctx pm)
+
+                _ ->
+                    []
+    in
+    pageOverlays ++ [ paletteView model me ]
+
+
+paletteView : Model -> Me -> Overlay Msg
+paletteView model me =
+    let
+        lang =
+            locale model
+
+        pick nb en =
+            Locale.pick lang { nb = nb, en = en }
+
+        go label icon route =
+            CommandPalette.item label (GoTo route) |> CommandPalette.withIcon icon
+
+        permitted permission entries =
+            if List.member permission me.permissions then
+                entries
+
+            else
+                []
+
+        screens =
+            [ go (t model NavDashboard) Icon.home Route.Dashboard |> CommandPalette.withKeywords [ "home", "dashboard" ]
+            , go (t model NavDirectory) Icon.users Route.Directory |> CommandPalette.withKeywords [ "employees", "people", "ansatte" ]
+            , go (pick "Organisasjon" "Organization") Icon.building Route.Departments |> CommandPalette.withKeywords [ "departments", "avdelinger", "org chart" ]
+            , go (t model NavLeave) Icon.calendar Route.Leave
+            , go (t model NavReviews) Icon.layers Route.Reviews
+            , go (t model NavSettings) Icon.settings Route.Settings
+            ]
+                ++ permitted "leave.approve" [ go (pick "Godkjenninger" "Leave approvals") Icon.check Route.Approvals |> CommandPalette.withKeywords [ "approve", "godkjenn" ] ]
+                ++ permitted "audit.view" [ go (pick "Revisjonslogg" "Audit log") Icon.list Route.Audit |> CommandPalette.withKeywords [ "audit", "log" ] ]
+                ++ permitted "employees.create" [ go (t model NewEmployee) Icon.plus Route.EmployeeNew |> CommandPalette.withKeywords [ "create", "hire", "ny" ] ]
+
+        employeeItems hits =
+            List.map
+                (\e ->
+                    go (e.firstName ++ " " ++ e.lastName) Icon.user (Route.Employee e.id)
+                        |> CommandPalette.withDescription (e.title ++ ", " ++ e.departmentName)
+                )
+                hits.employees
+
+        departmentItems hits =
+            List.map (\d -> go d.name Icon.building (Route.Department d.id) |> CommandPalette.withDescription d.headName) hits.departments
+    in
+    CommandPalette.view PaletteMsg
+        [ CommandPalette.settings model.settings
+        , CommandPalette.placeholder (pick "Søk etter ansatte, avdelinger og sider" "Search people, departments and screens")
+        , CommandPalette.ariaLabel (pick "Kommandopalett" "Command palette")
+        , CommandPalette.sections
+            [ CommandPalette.section (pick "Sider" "Screens") screens
+            , CommandPalette.remote (pick "Ansatte" "Employees") (Remote.map employeeItems model.paletteHits)
+                |> CommandPalette.onRetry RetryHits
+                |> CommandPalette.withEmptyText (pick "Ingen ansatte" "No employees")
+            , CommandPalette.remote (pick "Avdelinger" "Departments") (Remote.map departmentItems model.paletteHits)
+                |> CommandPalette.withEmptyText (pick "Ingen avdelinger" "No departments")
+            ]
+        ]
+        model.palette
 
 
 
@@ -1050,6 +1351,7 @@ dashboardView model me =
                             , statCard model (t model OpenReviews) d.openReviews Icon.layers
                             , statCard model (t model OnboardingOpen) d.onboarding Icon.building
                             ]
+                        , chartsView model d
                         ]
                     )
                 )
@@ -1061,6 +1363,60 @@ dashboardView model me =
                 , EmptyState.actions [ Button.view [ Button.primary, Button.settings model.settings, Button.href (Link.internal (Route.toPath Route.Directory)) ] (t model NavDirectory) ]
                 , EmptyState.settings model.settings
                 ]
+        ]
+
+
+{-| Headcount by department, hires per month and leave days by kind. The numbers
+come from the server, scoped to the company or the manager's team.
+-}
+chartsView : Model -> Dashboard -> Html Msg
+chartsView model d =
+    let
+        lang =
+            locale model
+
+        pick nb en =
+            Locale.pick lang { nb = nb, en = en }
+
+        values items =
+            List.map (.value >> toFloat) items
+    in
+    Layout.grid [ Layout.minColumn 420, Layout.gap 4 ]
+        [ Card.view [ Card.title (pick "Ansatte per avdeling" "Headcount by department") ]
+            [ Chart.bar
+                [ Chart.categories (List.map .label d.byDepartment)
+                , Chart.horizontal
+                , Chart.valueLabels
+                , Chart.hideLegend
+                , Chart.id "chart-headcount"
+                , Chart.ariaLabel (pick "Ansatte per avdeling" "Headcount by department")
+                , Chart.emptyText (pick "Ingen data" "No data")
+                , Chart.settings model.settings
+                ]
+                [ Chart.series (pick "Ansatte" "Employees") (values d.byDepartment) ]
+            ]
+        , Card.view [ Card.title (pick "Ansettelser per måned" "Hires per month") ]
+            [ Chart.bar
+                [ Chart.categories (List.map .label d.hiresPerMonth)
+                , Chart.hideLegend
+                , Chart.id "chart-hires"
+                , Chart.includeZero
+                , Chart.ariaLabel (pick "Ansettelser per måned, siste 12 måneder" "Hires per month, last 12 months")
+                , Chart.emptyText (pick "Ingen data" "No data")
+                , Chart.settings model.settings
+                ]
+                [ Chart.series (pick "Ansettelser" "Hires") (values d.hiresPerMonth) ]
+            ]
+        , Card.view [ Card.title (pick "Fraværsdager etter type i år" "Leave days by kind this year") ]
+            [ Chart.donut
+                [ Chart.id "chart-leave"
+                , Chart.centerCaption (pick "dager" "days")
+                , Chart.ariaLabel (pick "Fraværsdager etter type" "Leave days by kind")
+                , Chart.emptyText (pick "Ingen godkjent fravær i år" "No approved leave this year")
+                , Chart.settings model.settings
+                ]
+                (List.map (\k -> Chart.segment (Copy.leaveKindLabel lang k.label) (toFloat k.value)) d.leaveByKind)
+            ]
         ]
 
 

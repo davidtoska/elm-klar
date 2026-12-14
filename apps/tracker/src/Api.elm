@@ -14,15 +14,18 @@ module Api exposing
     , Status
     , User
     , activityPageDecoder
+    , andMap
     , commentDecoder
     , commentPageDecoder
     , failureProblem
     , get
+    , issueDecoder
     , issueDetailDecoder
     , issuePageDecoder
     , keyDone
     , keyFor
     , newKeyBook
+    , pageDecoder
     , projectDetailDecoder
     , projectsDecoder
     , send

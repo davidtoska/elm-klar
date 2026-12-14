@@ -1,8 +1,9 @@
-module Fmt exposing (dateTime, due, posix, priorityTone, slaTone, statusTone)
+module Fmt exposing (dateTime, due, nextDue, posix, priorityTone, slaTone, statusTone)
 
 {-| Reading the server's times (UTC, `2026-12-01T12:00:00Z`) and the tones of the badges.
 -}
 
+import Api
 import Klar.Date as Date
 import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
@@ -106,3 +107,20 @@ slaTone sla =
 
         _ ->
             Theme.Neutral
+
+
+{-| The next time that counts for a ticket: the first response while it is unanswered,
+then the resolution. A solved or closed ticket has none.
+-}
+nextDue : Settings -> Api.Ticket -> String
+nextDue settings ticket =
+    if ticket.status == "solved" || ticket.status == "closed" then
+        "—"
+
+    else
+        case ticket.firstRespondedAt of
+            Nothing ->
+                due settings (min ticket.firstResponseDue ticket.resolutionDue)
+
+            Just _ ->
+                due settings ticket.resolutionDue

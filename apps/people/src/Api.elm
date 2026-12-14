@@ -15,6 +15,7 @@ module Api exposing
     , OnboardingTask
     , Page
     , Review
+    , SearchResult
     , User
     , balanceDecoder
     , dashboardDecoder
@@ -33,6 +34,7 @@ module Api exposing
     , onboardingTaskDecoder
     , reviewDecoder
     , reviewPageDecoder
+    , searchDecoder
     , send
     , sessionBody
     , userDecoder
@@ -166,6 +168,10 @@ type alias Review =
     }
 
 
+type alias SearchResult =
+    { employees : List Employee, departments : List Department }
+
+
 type alias EmployeeOption =
     { id : Int, name : String, number : String, title : String }
 
@@ -253,19 +259,29 @@ historyPageDecoder =
         (D.map6 HistoryEntry (D.field "id" D.int) (D.field "at" D.string) (D.field "actor" D.string) (D.field "field" D.string) (D.field "old" D.string) (D.field "new" D.string))
 
 
+departmentDecoder : Decoder Department
+departmentDecoder =
+    D.map6 Department
+        (D.field "id" D.int)
+        (D.field "name" D.string)
+        (D.field "parentId" D.int)
+        (D.field "headName" D.string)
+        (D.field "employeeCount" D.int)
+        (D.oneOf [ D.field "depth" D.int, D.succeed 0 ])
+
+
 departmentsDecoder : Decoder (List Department)
 departmentsDecoder =
-    D.field "items"
-        (D.list
-            (D.map6 Department
-                (D.field "id" D.int)
-                (D.field "name" D.string)
-                (D.field "parentId" D.int)
-                (D.field "headName" D.string)
-                (D.field "employeeCount" D.int)
-                (D.field "depth" D.int)
-            )
-        )
+    D.field "items" (D.list departmentDecoder)
+
+
+{-| The answer of the search used by the command palette.
+-}
+searchDecoder : Decoder SearchResult
+searchDecoder =
+    D.map2 SearchResult
+        (D.field "employees" (D.list employeeDecoder))
+        (D.field "departments" (D.list departmentDecoder))
 
 
 labelledDecoder : Decoder (List Labelled)

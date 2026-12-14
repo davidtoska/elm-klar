@@ -62,3 +62,24 @@ where, and the application workaround.
 - `elm make`, `elm-format` and `klar-lint` (no warnings) pass; `go vet` and `gofmt` are clean;
   `go test ./server` passes, with two new tests for the detail screens.
 - Not yet checked in a browser: the new forms (focus order, Norwegian, dark mode).
+
+## Slice S4 (queue, views, macros, SLA, audit)
+
+- `Klar.WorkQueue` has no "open" action: Enter on the list is not exposed, so Enter-to-open cannot be
+  bound without also firing on the detail buttons. Helpdesk binds `o` through `Klar.Shortcut` (declared
+  only while the queue route is shown) and shows an "Open ticket" link in the detail pane.
+- `Klar.WorkQueue.view` takes the whole loaded list (no paging); the queue asks for 100 rows
+  (`size=100`, `sort=due`). A real queue needs `onLoadMore` and an append, which the app has not written.
+- `Klar.Shortcut` needs the shortcut list as a function of the model to enable keys per page
+  (`Main.shortcuts`); `Shortcut.listen` goes in `AppShell.shortcuts`, `subscription` in `subscriptions`.
+- `SavedViews` (Rule plus Query) still does not fit a backend that stores a query string; the Views
+  screen is plain `TextInput` + `Card`, not `Klar.SavedViews`.
+- Macros and SLA forms use `TextInput`/`SegmentedControl` directly rather than `Klar.Form`, because
+  the server's field keys (`2.firstResponseMinutes` style, `setStatus`) are not a form declaration;
+  server errors are mapped by hand with `Dict.get` per field. A `Form` with dynamic rows would help.
+- Not built: dashboard charts (Klar.Chart), command palette over `/api/search`.
+
+## Verified boundaries (slice S4, 14 Dec 2026)
+
+- `go test ./server` passed once at the start (ok, 231 s on a busy machine); no server code changed.
+- `elm make`, `elm-format` and `klar-lint` pass. Not checked in a browser (focus order, Norwegian, dark).

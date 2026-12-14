@@ -4,9 +4,11 @@ Customer support tickets with SLA timers, built with Klar (Elm), a Go HTTP serve
 SQLite. See [SPEC.md](SPEC.md) for the screens, roles and data model, and
 [FINDINGS.md](FINDINGS.md) for what the application found missing or awkward in Klar.
 
-Status: slices S1 to S3. The Go server is complete for the specified API; the Elm client has
+Status: slices S1 to S4. The Go server is complete for the specified API; the Elm client has
 sign-in, the shell, dashboard counts, the ticket list, the ticket detail with its edit form and
-CSAT, the new ticket form, customers and organisations (list and detail) and settings.
+CSAT, the new ticket form, customers and organisations (list and detail), settings, and (S4) My queue with keyboard triage
+(`j`/`k`, `a` take, `s` next status, `o` open, `g q` go to the queue), saved views, macros, SLA policies
+and the audit log (the last three for team leads). Dashboard charts and the command palette (`Ctrl+K`) are next.
 
 ## Run
 
@@ -57,5 +59,5 @@ One test seeds the full 10 500 tickets twice and takes about half a minute on a 
 
     server/   main.go routes.go http.go store.go seed.go tickets.go admin.go dashboard.go *_test.go
     src/      Main.elm Api.elm Route.elm Copy.elm (English and Norwegian) Fmt.elm Listing.elm Options.elm
-    src/Page/ Customers.elm Organisations.elm NewTicket.elm TicketEdit.elm
+    src/Page/ Customers.elm Organisations.elm NewTicket.elm TicketEdit.elm MyQueue.elm Views.elm Macros.elm Sla.elm Audit.elm
     public/   index.html (main.js is built)

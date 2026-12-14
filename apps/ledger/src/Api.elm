@@ -1,7 +1,9 @@
 module Api exposing
     ( Account
     , Audit
+    , AuditRow
     , Customer
+    , Dashboard
     , Entry
     , EntryLine
     , EntryRow
@@ -11,12 +13,15 @@ module Api exposing
     , InvoiceRow
     , Keys
     , Payment
+    , Period
     , Session
     , User
     , accountDecoder
     , answer
+    , auditRowDecoder
     , currencies
     , customerDecoder
+    , dashboardDecoder
     , entryDecoder
     , entryRowDecoder
     , fieldMessage
@@ -26,8 +31,10 @@ module Api exposing
     , itemsDecoder
     , listDecoder
     , listUrl
+    , listUrlWith
     , moneyIn
     , nokMoney
+    , periodDecoder
     , request
     , sessionDecoder
     , settleKey
@@ -38,169 +45,173 @@ module Api exposing
     )
 
 {-| The HTTP boundary: one place that sends requests, with an Idempotency-Key on every
-change, and maps every transport failure to a `Failure` once.
+change, and maps every transport failure to a `Failure` once. The types and decoders of each
+area live in `Api.Accounts`, `Api.Journal`, `Api.Customers`, `Api.Invoices`, `Api.Session` and
+`Api.Reports`; the new pages import those directly. The section "Re-exports" below only keeps
+the names the five screens of run B3 (Account, Customer, Entry, EntryForm, Invoice) still use,
+and goes with them (S7, S9, S10, S11, S12).
 -}
 
+import Api.Accounts as Accounts
+import Api.Customers as Customers
+import Api.Invoices as Invoices
+import Api.Journal as Journal
+import Api.Json as Json
+import Api.Reports as Reports
+import Api.Session as Session
 import Dict exposing (Dict)
 import Http
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
-import Klar.Date as Date
 import Klar.Form.Submission as Submission
-import Klar.Money as Money exposing (Money)
+import Klar.Money exposing (Money)
 import Klar.Remote as Remote
 import Klar.ServerList as ServerList
 import Klar.Table as Table
-import Time
 import Url.Builder
 
 
+
+-- RE-EXPORTS (temporary, see the module comment)
+
+
 type alias User =
-    { id : Int, email : String, name : String, role : String }
+    Session.User
 
 
 type alias Session =
-    { user : User, permissions : List String }
+    Session.Session
 
 
 type alias Account =
-    { id : Int
-    , code : String
-    , name : String
-    , kind : String
-    , parentId : Maybe Int
-    , parentName : String
-    , postable : Bool
-    , active : Bool
-    , revision : Int
-    , balance : Money
-    , children : Int
-    }
+    Accounts.Account
 
 
 type alias EntryRow =
-    { id : Int
-    , number : String
-    , date : String
-    , memo : String
-    , currency : String
-    , total : Int
-    , baseTotal : Money
-    , lines : Int
-    , status : String
-    , source : String
-    , createdBy : String
-    }
+    Journal.EntryRow
 
 
 type alias Audit =
-    { id : Int
-    , at : Time.Posix
-    , userName : String
-    , action : String
-    , detail : String
-    }
+    Journal.Audit
 
 
 type alias EntryLine =
-    { id : Int
-    , accountId : Int
-    , accountCode : String
-    , accountName : String
-    , debit : Money
-    , credit : Money
-    , memo : String
-    }
+    Journal.EntryLine
 
 
 type alias Entry =
-    { id : Int
-    , number : String
-    , date : String
-    , memo : String
-    , currency : String
-    , total : Money
-    , baseTotal : Money
-    , status : String
-    , source : String
-    , createdBy : String
-    , period : String
-    , ratePpm : Int
-    , reversesId : Maybe Int
-    , reversesNumber : String
-    , reversedById : Maybe Int
-    , reversedByNumber : String
-    , lines : List EntryLine
-    , trail : List Audit
-    }
+    Journal.Entry
 
 
 type alias Customer =
-    { id : Int
-    , number : String
-    , name : String
-    , email : String
-    , country : String
-    , currency : String
-    , vatNo : String
-    , paymentDays : Int
-    , active : Bool
-    , revision : Int
-    , outstanding : Money
-    , invoices : Int
-    }
+    Customers.Customer
 
 
 type alias InvoiceRow =
-    { id : Int
-    , number : String
-    , kind : String
-    , customerId : Int
-    , customerName : String
-    , issueDate : String
-    , dueDate : String
-    , currency : String
-    , status : String
-    , net : Money
-    , vat : Money
-    , gross : Money
-    , paid : Money
-    , outstanding : Money
-    , overdue : Bool
-    }
+    Invoices.InvoiceRow
 
 
 type alias InvoiceLine =
-    { description : String
-    , quantity : Int
-    , unitPrice : Money
-    , vatBp : Int
-    , net : Money
-    , vat : Money
-    }
+    Invoices.InvoiceLine
 
 
 type alias Payment =
-    { id : Int
-    , date : String
-    , amount : Money
-    , by : String
-    }
+    Invoices.Payment
 
 
 type alias Invoice =
-    { row : InvoiceRow
-    , ratePpm : Int
-    , creditOf : Maybe Int
-    , creditedBy : Maybe Int
-    , entryId : Maybe Int
-    , note : String
-    , revision : Int
-    , createdBy : String
-    , lines : List InvoiceLine
-    , payments : List Payment
-    , trail : List Audit
-    }
+    Invoices.Invoice
+
+
+type alias Period =
+    Reports.Period
+
+
+type alias AuditRow =
+    Reports.AuditRow
+
+
+type alias Dashboard =
+    Reports.Dashboard
+
+
+sessionDecoder : Decoder Session
+sessionDecoder =
+    Session.sessionDecoder
+
+
+accountDecoder : Decoder Account
+accountDecoder =
+    Accounts.accountDecoder
+
+
+entryRowDecoder : Decoder EntryRow
+entryRowDecoder =
+    Journal.entryRowDecoder
+
+
+entryDecoder : Decoder Entry
+entryDecoder =
+    Journal.entryDecoder
+
+
+customerDecoder : Decoder Customer
+customerDecoder =
+    Customers.customerDecoder
+
+
+invoiceRowDecoder : Decoder InvoiceRow
+invoiceRowDecoder =
+    Invoices.invoiceRowDecoder
+
+
+invoiceDecoder : Decoder Invoice
+invoiceDecoder =
+    Invoices.invoiceDecoder
+
+
+periodDecoder : Decoder Period
+periodDecoder =
+    Reports.periodDecoder
+
+
+auditRowDecoder : Decoder AuditRow
+auditRowDecoder =
+    Reports.auditRowDecoder
+
+
+dashboardDecoder : Decoder Dashboard
+dashboardDecoder =
+    Reports.dashboardDecoder
+
+
+nokMoney : String -> Decoder Money
+nokMoney =
+    Json.nokMoney
+
+
+moneyIn : String -> String -> Decoder Money
+moneyIn =
+    Json.moneyIn
+
+
+answer : Decoder row -> Decoder (ServerList.Answer row)
+answer =
+    Json.answer
+
+
+listDecoder : Decoder row -> Decoder (List row)
+listDecoder =
+    Json.listDecoder
+
+
+itemsDecoder : Decoder row -> Decoder ( List row, Int )
+itemsDecoder =
+    Json.itemsDecoder
+
+
+
+-- FAILURE
 
 
 {-| What went wrong: the server's own error body when there is one.
@@ -291,259 +302,20 @@ settleKey result keys =
 
 
 
--- DECODERS
-
-
-andMap : Decoder a -> Decoder (a -> b) -> Decoder b
-andMap =
-    Decode.map2 (|>)
-
-
-userDecoder : Decoder User
-userDecoder =
-    Decode.map4 User
-        (Decode.field "id" Decode.int)
-        (Decode.field "email" Decode.string)
-        (Decode.field "name" Decode.string)
-        (Decode.field "role" Decode.string)
-
-
-sessionDecoder : Decoder Session
-sessionDecoder =
-    Decode.map2 Session
-        (Decode.field "user" userDecoder)
-        (Decode.field "permissions" (Decode.list Decode.string))
-
-
-nokMoney : String -> Decoder Money
-nokMoney name =
-    Decode.field name (Money.minorDecoder Money.nok)
-
-
-{-| An amount in the currency named by another field of the same object.
--}
-moneyIn : String -> String -> Decoder Money
-moneyIn currencyField name =
-    Decode.field currencyField Decode.string
-        |> Decode.andThen
-            (\code ->
-                Decode.field name (Money.minorDecoder (Money.currency code |> Maybe.withDefault Money.nok))
-            )
-
-
-req : String -> Decoder a -> Decoder (a -> b) -> Decoder b
-req name decoder =
-    andMap (Decode.field name decoder)
-
-
-accountDecoder : Decoder Account
-accountDecoder =
-    Decode.succeed Account
-        |> req "id" Decode.int
-        |> req "code" Decode.string
-        |> req "name" Decode.string
-        |> req "kind" Decode.string
-        |> req "parentId" (Decode.nullable Decode.int)
-        |> req "parentName" Decode.string
-        |> req "postable" Decode.bool
-        |> req "active" Decode.bool
-        |> req "revision" Decode.int
-        |> andMap (nokMoney "balance")
-        |> req "children" Decode.int
-
-
-entryRowDecoder : Decoder EntryRow
-entryRowDecoder =
-    Decode.succeed EntryRow
-        |> req "id" Decode.int
-        |> req "number" Decode.string
-        |> req "date" Decode.string
-        |> req "memo" Decode.string
-        |> req "currency" Decode.string
-        |> req "total" Decode.int
-        |> andMap (nokMoney "baseTotal")
-        |> req "lines" Decode.int
-        |> req "status" Decode.string
-        |> req "source" Decode.string
-        |> req "createdBy" Decode.string
-
-
-posixDecoder : Decoder Time.Posix
-posixDecoder =
-    Decode.string
-        |> Decode.andThen
-            (\text ->
-                case Date.posixFromIso text of
-                    Just posix ->
-                        Decode.succeed posix
-
-                    Nothing ->
-                        Decode.fail ("Not a timestamp: " ++ text)
-            )
-
-
-auditDecoder : Decoder Audit
-auditDecoder =
-    Decode.succeed Audit
-        |> req "id" Decode.int
-        |> req "at" posixDecoder
-        |> req "userName" Decode.string
-        |> req "action" Decode.string
-        |> req "detail" Decode.string
-
-
-entryLineDecoder : String -> Decoder EntryLine
-entryLineDecoder code =
-    let
-        major name =
-            Decode.field name (Money.minorDecoder (Money.currency code |> Maybe.withDefault Money.nok))
-    in
-    Decode.succeed EntryLine
-        |> req "id" Decode.int
-        |> req "accountId" Decode.int
-        |> req "accountCode" Decode.string
-        |> req "accountName" Decode.string
-        |> andMap (major "debit")
-        |> andMap (major "credit")
-        |> req "memo" Decode.string
-
-
-entryDecoder : Decoder Entry
-entryDecoder =
-    Decode.field "currency" Decode.string
-        |> Decode.andThen
-            (\code ->
-                Decode.succeed Entry
-                    |> req "id" Decode.int
-                    |> req "number" Decode.string
-                    |> req "date" Decode.string
-                    |> req "memo" Decode.string
-                    |> req "currency" Decode.string
-                    |> andMap (moneyIn "currency" "total")
-                    |> andMap (nokMoney "baseTotal")
-                    |> req "status" Decode.string
-                    |> req "source" Decode.string
-                    |> req "createdBy" Decode.string
-                    |> req "period" Decode.string
-                    |> req "ratePpm" Decode.int
-                    |> req "reversesId" (Decode.nullable Decode.int)
-                    |> req "reversesNumber" Decode.string
-                    |> req "reversedById" (Decode.nullable Decode.int)
-                    |> req "reversedByNumber" Decode.string
-                    |> req "lineItems" (Decode.list (entryLineDecoder code))
-                    |> req "trail" (Decode.list auditDecoder)
-            )
-
-
-customerDecoder : Decoder Customer
-customerDecoder =
-    Decode.succeed Customer
-        |> req "id" Decode.int
-        |> req "number" Decode.string
-        |> req "name" Decode.string
-        |> req "email" Decode.string
-        |> req "country" Decode.string
-        |> req "currency" Decode.string
-        |> req "vatNo" Decode.string
-        |> req "paymentDays" Decode.int
-        |> req "active" Decode.bool
-        |> req "revision" Decode.int
-        |> andMap (nokMoney "outstanding")
-        |> req "invoices" Decode.int
-
-
-invoiceRowDecoder : Decoder InvoiceRow
-invoiceRowDecoder =
-    Decode.succeed InvoiceRow
-        |> req "id" Decode.int
-        |> req "number" Decode.string
-        |> req "kind" Decode.string
-        |> req "customerId" Decode.int
-        |> req "customerName" Decode.string
-        |> req "issueDate" Decode.string
-        |> req "dueDate" Decode.string
-        |> req "currency" Decode.string
-        |> req "status" Decode.string
-        |> andMap (moneyIn "currency" "net")
-        |> andMap (moneyIn "currency" "vat")
-        |> andMap (moneyIn "currency" "gross")
-        |> andMap (moneyIn "currency" "paid")
-        |> andMap (moneyIn "currency" "outstanding")
-        |> req "overdue" Decode.bool
-
-
-invoiceDecoder : Decoder Invoice
-invoiceDecoder =
-    Decode.field "currency" Decode.string
-        |> Decode.andThen
-            (\code ->
-                let
-                    currency =
-                        Money.currency code |> Maybe.withDefault Money.nok
-
-                    amount name =
-                        Decode.field name (Money.minorDecoder currency)
-
-                    lineDecoder =
-                        Decode.succeed InvoiceLine
-                            |> req "description" Decode.string
-                            |> req "quantity" Decode.int
-                            |> andMap (amount "unitPrice")
-                            |> req "vatBp" Decode.int
-                            |> andMap (amount "net")
-                            |> andMap (amount "vat")
-
-                    paymentDecoder =
-                        Decode.succeed Payment
-                            |> req "id" Decode.int
-                            |> req "date" Decode.string
-                            |> andMap (amount "amount")
-                            |> req "by" Decode.string
-                in
-                Decode.succeed Invoice
-                    |> andMap invoiceRowDecoder
-                    |> req "ratePpm" Decode.int
-                    |> req "creditOf" (Decode.nullable Decode.int)
-                    |> req "creditedBy" (Decode.nullable Decode.int)
-                    |> req "entryId" (Decode.nullable Decode.int)
-                    |> req "note" Decode.string
-                    |> req "revision" Decode.int
-                    |> req "createdBy" Decode.string
-                    |> req "lines" (Decode.list lineDecoder)
-                    |> req "payments" (Decode.list paymentDecoder)
-                    |> req "trail" (Decode.list auditDecoder)
-            )
-
-
-{-| A server list answers `{ items, total, page, pageSize }`.
--}
-answer : Decoder row -> Decoder (ServerList.Answer row)
-answer rowDecoder =
-    Decode.map2 (\rows total -> { rows = rows, total = Just total })
-        (Decode.field "items" (Decode.list rowDecoder))
-        (Decode.field "total" Decode.int)
-
-
-{-| The `items` of a list answer.
--}
-listDecoder : Decoder row -> Decoder (List row)
-listDecoder rowDecoder =
-    Decode.field "items" (Decode.list rowDecoder)
-
-
-{-| `{ items, total }` as a plain list and the total, for a short list outside a table.
--}
-itemsDecoder : Decoder row -> Decoder ( List row, Int )
-itemsDecoder rowDecoder =
-    Decode.map2 Tuple.pair
-        (Decode.field "items" (Decode.list rowDecoder))
-        (Decode.field "total" Decode.int)
+-- LISTS
 
 
 {-| The address of one page of a server list, from the list's own request.
 -}
 listUrl : String -> ServerList.Request -> String
 listUrl path r =
+    listUrlWith path [] r
+
+
+{-| The same with the page's own filters (name and value; an empty value is left out).
+-}
+listUrlWith : String -> List ( String, String ) -> ServerList.Request -> String
+listUrlWith path filters r =
     let
         sort =
             case r.query.sort of
@@ -569,7 +341,15 @@ listUrl path r =
                 [ Url.Builder.string "q" (String.trim r.query.search) ]
     in
     Url.Builder.absolute [ "api", path ]
-        ([ Url.Builder.int "page" r.query.page, Url.Builder.int "pageSize" r.query.pageSize ] ++ sort ++ search)
+        ([ Url.Builder.int "page" r.query.page, Url.Builder.int "pageSize" r.query.pageSize ]
+            ++ sort
+            ++ search
+            ++ (filters |> List.filter (\( _, value ) -> value /= "") |> List.map (\( name, value ) -> Url.Builder.string name value))
+        )
+
+
+
+-- TRANSPORT
 
 
 {-| One request. A change (anything but GET) carries the Idempotency-Key the caller made.

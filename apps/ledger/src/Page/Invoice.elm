@@ -5,7 +5,7 @@ allows: issue a draft, register a payment, credit an unpaid invoice in full.
 -}
 
 import Api
-import Copy exposing (Key(..))
+import Copy.Legacy exposing (Key(..))
 import Dict
 import Html exposing (Html)
 import Json.Encode as Encode

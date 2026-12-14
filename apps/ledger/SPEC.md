@@ -1,80 +1,97 @@
 # Ledger: specification
 
-Ledger is a demo application for a small company's accounting and invoicing. It is a
-consumer of Klar: the Elm client uses only public `Klar.*` modules, the server is Go
-`net/http` with SQLite (`modernc.org/sqlite`). Base currency is NOK. Amounts are integer
-minor units plus a currency code; nothing is stored as a float.
+Rewritten in slice S3 (run B5, 14 Dec 2026) from the plan `.autobuild/apps/ledger.md`. The plan
+is the source for slices; this file says what is built (the screen table) and what the product
+is. Where the two differ, the plan wins and this file names the difference.
 
-## Users and roles
+Ledger is the accounting and invoicing system of one company, **Fjordvik Handel AS** (a fictional
+Bergen wholesaler of marine equipment). It is a consumer of Klar: the Elm client uses only
+public `Klar.*` modules, the server is Go `net/http` with SQLite (`modernc.org/sqlite`). Base
+currency is NOK. Amounts are integer minor units plus a currency code, never a float. All data is
+synthetic and the seed text is English.
 
-| Role | Can do |
-| --- | --- |
-| accountant | Post journal entries, maintain accounts and customers, draft and issue invoices and credit notes, register payments, reconcile bank transactions, request a period close |
-| controller | Everything an accountant can, and approve or reject a period close (a different person than the requester), reverse journal entries, read the audit log |
-| viewer | Read everything except the audit log |
+## 1. Product
 
-Sign-in is by email and password (demo passwords are in the README, stored as PBKDF2 hashes).
-A session is an HttpOnly cookie. Every request that changes data carries an
-`Idempotency-Key` header, and every change writes an audit log row in the same transaction.
+Sales invoices and credit notes, a bank feed reconciled against them, a general ledger with
+manual journal entries, the Norwegian VAT return per two-month term, monthly period close with a
+second approver, and three statements (trial balance, profit and loss, balance sheet) with
+drill-down to the voucher. The tail adds supplier bills, bank rules, reminders and a budget per
+account. Kept from the first version: the double-entry rules, issue posts receivables, revenue and
+VAT, a close needs a second person, the six journeys below.
 
-## Screens (client)
+Rules that hold today (server): an entry needs two or more lines and equal debit and credit; a
+closed or closing period refuses postings; reversal posts a mirror entry; issuing assigns the
+number and posts; a credit note reverses an issued unpaid invoice in full; a payment may not
+exceed the outstanding amount; a stale `revision` on an account, customer or draft invoice is 409.
 
-Built so far: 1, 3, 5, 17 (slice S1/S2) and, in slice S3, 4, 6, 7, 8 (list and detail), 9 and 11
-(the invoice list is a plain server list; filters are slice S4). Not built: 2, 10 (filters), 12 to 16, 18.
+Journeys: (1) post a foreign-currency entry and fix a validation error on a line; (2) draft,
+issue and pay an invoice in parts; (3) match a bank line to an invoice; (4) request, approve and
+then be refused a posting into the closed period; (5) reverse a wrong entry and read the audit
+log; (6) read the dashboard, VAT and aged receivables as a viewer who cannot change anything.
 
-1. Sign in
-2. Dashboard: key figures, revenue against expenses by month (chart), receivables by age (chart), open periods
-3. Chart of accounts: tree view and a paged table with search and kind filter
-4. Account detail and edit (create/edit form with server errors)
-5. Journal: paged, sorted, filtered list (date range, status, currency, text)
-6. Journal entry detail: lines, status, reversal link, audit trail
-7. New journal entry: multi-line form, balance indicator, currency and rate
-8. Customers: list with search; customer detail with invoices
-9. Customer form (create/edit)
-10. Invoices and credit notes: list with filters (status, kind, customer, dates, overdue)
-11. Invoice detail: lines, payments, issue, register payment, credit note
-12. Invoice editor (draft)
-13. Bank reconciliation: unmatched bank transactions matched to open invoices
-14. Periods: close workflow (request, approve, reject)
-15. Reports: VAT report, aged receivables, trial balance
-16. Audit log (controller)
-17. Settings: language (English, Norwegian), light/dark, about the signed-in user
-18. Command palette / global search (keyboard `Ctrl+K`)
+## 2. Roles and permissions
 
-## Data model
+Today three roles (accountant, controller, viewer) and four permissions (`read`, `post`,
+`approve`, `audit`) in a Go map. The plan (section 2) replaces them in S4 with five roles
+(admin, controller, accountant, sales, auditor), 30 named permissions and nine demo users;
+until then the client hides what the session's permissions do not allow and the server decides.
+A route the role may not open shows the No access page and names the permission.
 
-- `users`, `sessions`, `audit_log`, `idempotency`, `counters` (number sequences)
-- `accounts`: tree through `parent_id`; `kind` asset, liability, equity, revenue, expense; header accounts are not postable
-- `periods`: one per month; `open`, `closing` (close requested), `closed`
-- `journal_entries` and `journal_lines`: entry has a currency and a rate (ppm NOK per unit);
-  a line has either a debit or a credit; debits equal credits; base-currency amounts are kept on the lines
-- `customers`
-- `invoices` and `invoice_lines`: kind `invoice` or `credit_note`; status draft, issued, paid, credited; VAT per line in basis points
-- `payments`, `bank_transactions`: a bank transaction is matched to an invoice by reconciliation, which creates a payment and a journal entry
+## 3. Domain model (built)
 
-## Rules
+`users`, `sessions`, `audit_log`, `idempotency`, `counters`; `accounts` (tree), `periods`
+(`open`, `closing`, `closed`), `journal_entries` and `journal_lines` (entry currency and
+rate in ppm, base-currency amounts on the lines), `customers`, `invoices` and `invoice_lines`
+(kind, status, VAT per line in basis points), `payments`, `bank_transactions`. The end-state
+tables, migrations and invariants are in plan section 3; `revision` becomes `version` in S4.
 
-- A journal entry needs at least two lines, each with exactly one positive side, and equal debit and credit totals.
-- An entry date must fall in an open period. A closed or closing period rejects postings.
-- Reversing an entry posts a mirror entry (controller only) and marks the original `reversed`.
-- Issuing an invoice assigns its number and posts: debit receivables, credit revenue and output VAT.
-- A credit note is a full reversal of an issued, unpaid invoice.
-- A payment may not exceed the outstanding amount; a full payment sets the invoice `paid`.
-- Closing a period needs a request from an accountant, then approval by a controller who is not the requester.
-- Editing an account, customer or draft invoice carries a `revision`; a stale revision returns 409.
+## 4. Screens
 
-## Main journeys
+State per screen: `built`, `partial: what is missing`, `planned (slice)`. The five pages of run
+B3 are `partial`: they work and are tested in a browser, but keep their texts in `Copy.Legacy` and
+their own transport types until the slice that replaces them.
 
-1. Accountant signs in, posts a foreign-currency journal entry, fixes a validation error on the lines, and sees it in the journal.
-2. Accountant drafts an invoice for a customer, issues it, registers a part payment, then the rest.
-3. Accountant matches a bank transaction to an invoice in reconciliation.
-4. Accountant requests the close of a period; controller approves it; posting into it is then refused.
-5. Controller reverses a wrong entry and checks the audit log.
-6. Anyone reads the VAT report, aged receivables and the dashboard; a viewer cannot change anything.
+| Route | Screen | State |
+|---|---|---|
+| `/sign-in` (any address while signed out) | Sign in | built (demo users per role; S4: nine users) |
+| `/` | Dashboard | partial: run B4 tiles and charts; S18 replaces it (the plan redirects `/` to `/journal` until S18, but the page exists) |
+| `/accounts` | Chart of accounts | built (list, query in the address); S9 adds the tree |
+| `/accounts/:id`, `/accounts/new`, `/accounts/:id/edit` | Account detail and form | partial: `Copy.Legacy`; S9 |
+| `/journal` | Journal | built (list, query in the address); S10 adds filters and saved views |
+| `/journal/:id` | Journal entry | partial: `Copy.Legacy`; S10 |
+| `/journal/new` | New journal entry | partial: form with rows, no grid; S11 |
+| `/customers` | Customers | built (list, query in the address); S7 adds filters |
+| `/customers/:id`, `/customers/new`, `/customers/:id/edit` | Customer detail and form | partial: `Copy.Legacy`; S7 |
+| `/invoices` | Invoices | partial: five filters and the list in the address; S12 |
+| `/invoices/:id` | Invoice | partial: issue, payment, full credit; `Copy.Legacy`; S12 |
+| `/periods` | Periods | partial: close request, approve, reject (run B4); S21 |
+| `/audit` | Audit log | partial: needs `audit`, else No access (run B4); S22 |
+| `/settings` | Settings | built (language, mode, who is signed in); S6 adds density and the server copy |
+| any other address | Not found, inside the shell | built |
+| a route the role may not open | No access, names the permission | built |
+| `/bank`, `/bank/import`, `/bank/reconcile` | Bank | planned (S14-S16) |
+| `/reports/*`, `/reports/vat/:term` | Statements, VAT | planned (S19, S20) |
+| `/periods/:id` | Close workspace | planned (S21) |
+| `/admin/users`, `/admin/roles` | Administration | planned (S22) |
+| `/search`, `/notifications` | Search, notifications | planned (S24) |
 
-## HTTP API (summary)
+Navigation shows only built screens. Addresses are real paths (`/journal/12`), parsed with
+`Url.Parser` in `src/Route.elm`; the Go server answers `index.html` for every path that is not
+`/api/...` or a file. A list keeps its query in the address (`/journal?sort=-date&page=2`).
+
+## 5. Client layout
+
+`Main` (flags, session, shell, dispatch), `Route`, `Context` (settings, user, permissions, key
+seed, `meta`), `Navigation`, `Api` (transport, `Failure`, `toProblem`, list URLs, idempotency keys)
+with `Api.Session`, `Api.Accounts`, `Api.Journal`, `Api.Customers`, `Api.Invoices`, `Api.Reports`
+and `Api.Json`, `Copy` and `Copy.Shell`, `Copy.Lists` (texts as functions, COMMON 1.13),
+`Copy.Legacy` (the old `Key` union, temporary), `Ui`, and `Page.*` one module per screen.
+`Api.elm` still re-exports the types of the five partial pages; it goes with them.
+
+## 6. HTTP API (summary)
 
 JSON under `/api`. Lists return `{items, total, page, pageSize}` and accept `page`, `pageSize`
-(max 200), `sort`, `dir` (asc, desc), `q` and per-list filters. Errors return
-`{code, message, fields}`; validation errors are 422 with a message per field name
-(`lines.1.debit` for a line field). See `server/http.go` for the route table.
+(max 200), `sort`, `dir`, `q` and per-list filters. Errors return `{code, message, fields}`;
+validation errors are 422 with a message per field name (`lines.1.debit` for a line field).
+Sessions, `/api/me`, the route table and idempotency are as in the code (`server/http.go`); S4
+and S5 bring them in line with COMMON 1.5-1.12.

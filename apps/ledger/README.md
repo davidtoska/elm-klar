@@ -5,21 +5,25 @@ Go (`net/http`) and SQLite (`modernc.org/sqlite`). It is a consumer of Klar: the
 client imports only public `Klar.*` modules. The product description is in
 [SPEC.md](SPEC.md); friction found in Klar is in [FINDINGS.md](FINDINGS.md).
 
-Status: the server (all of the API in SPEC.md, with tests) and the client slices S1 to S3
-exist: sign-in, shell, settings, the four lists (accounts, journal, customers, invoices) and
-the detail and form screens: account (detail, create, edit), journal entry (detail, reversal,
-audit trail, new multi-line entry with a balance indicator, currency and rate), customer
-(detail with invoices, create, edit) and invoice (lines, payments, issue, register payment,
-credit note). The other screens in SPEC.md are placeholders in the navigation; their APIs are ready.
+Status (slice S3, run B5): the client follows COMMON 1.13 and 1.15 for its frame. Addresses are
+real paths (`/journal/12`, `/invoices?status=issued`), the four lists (accounts, journal,
+customers, invoices) keep their query in the address and survive a reload, an unknown address shows
+Not found inside the shell, and a route the role may not open shows No access. Built screens:
+sign-in, dashboard, accounts, journal, customers, invoices (five filters), periods (close
+workflow), audit log (controllers), settings, and the five pages of run B3 (account, customer,
+journal entry, new entry, invoice), which keep their texts in `Copy.Legacy` until their slices
+replace them. Reconciliation and reports have no page yet and no navigation entry. Browser cases
+C1, C3 and C4 run in `scripts/browser.test.mjs`. The product plan is
+`.autobuild/apps/ledger.md`; SPEC.md says what is built.
 
-Client layout: `src/Main.elm` (session, shell, settings, which page is open), `src/Page/*.elm`
-(one module per screen, each with its own Model, Msg, update and view), `src/Ui.elm` (copy,
-formatting, the form frame), `src/Api.elm` (requests, decoders, Idempotency-Key handling),
-`src/Copy.elm` (English and Norwegian). Every form is a `Klar.Form.Spec` form: client rules
-first, then the server's 422 messages put on the fields they name (`lines.2.debit` on the third
-line), a 409 shows the server's version in a `ConflictResolver`, and a write that got no answer
-(network, timeout) is retried with the same Idempotency-Key. Preferences (language, mode) are
-stored with `Settings.encodePreferences` in `localStorage` (`ledger-preferences`).
+Client layout: `src/Main.elm` (session, shell, which page is open), `src/Route.elm` (path routes),
+`src/Context.elm`, `src/Navigation.elm`, `src/Page/*.elm` (one module per screen), `src/Api.elm`
+(transport) and `src/Api/*.elm` (types and decoders per area), `src/Copy.elm` and `src/Copy/*.elm`
+(texts as functions, English and Norwegian), `src/Ui.elm` (helpers). Every form is a
+`Klar.Form.Spec` form: client rules first, then the server's 422 messages put on the fields they name,
+a 409 shows the server's version in a `ConflictResolver`, and a write that got no answer is retried
+with the same Idempotency-Key. Preferences (language, mode) are stored with
+`Settings.encodePreferences` in `localStorage` (`ledger-preferences`).
 
 ## Run
 
@@ -39,7 +43,8 @@ Flags of the server (`go run ./server`): `--port` (default 8801, 0 picks one), `
 
 ```sh
 npm test               # go test ./server (temporary databases; the full seed test takes a few seconds)
-npm run verify         # build + test
+npm run test:browser   # the browser cases (C1, C3, C4); needs Chrome or Edge, builds the server into a temp directory
+npm run verify         # build + go test + browser cases
 ```
 
 ## Demo users

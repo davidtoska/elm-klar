@@ -2,10 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"net/http"
-	"regexp"
-	"strings"
-	"time"
 )
 
 type Count struct {
@@ -157,73 +153,6 @@ func (s *Server) dashboard(c *Ctx) (any, error) {
 	return out, nil
 }
 
-// andWhere adds one condition to an existing " WHERE ..." clause or starts one.
-func andWhere(scope, cond string) string {
-	if scope == "" {
-		return " WHERE " + cond
-	}
-	return scope + " AND " + cond
-}
-
-type BoardColumn struct {
-	StatusInfo
-	Total  int        `json:"total"`
-	Points int        `json:"points"`
-	Items  []IssueRow `json:"items"`
-}
-
-// board returns the cards of one project grouped by status. A column carries at most 40 cards;
-// total says how many exist.
-func (s *Server) board(c *Ctx) (any, error) {
-	project, ok := projectID(c.db, c.q("project"))
-	if !ok || project < 0 {
-		return nil, fieldError("project", "Name the project.")
-	}
-	flow, err := workflowOf(c.db, project)
-	if err != nil {
-		return nil, err
-	}
-	w := &where{}
-	w.add("i.project=?", project)
-	switch sp := c.q("sprint"); sp {
-	case "":
-	case "none":
-		w.add("i.sprint IS NULL")
-	case "active":
-		w.add("i.sprint IN (SELECT id FROM sprints WHERE project=? AND state='active')", project)
-	default:
-		w.add("i.sprint=?", sp)
-	}
-	if a := c.q("assignee"); a != "" {
-		if a == "me" {
-			w.add("i.assignee=?", c.actor.ID)
-		} else {
-			w.add("i.assignee=?", a)
-		}
-	}
-	w.in("i.type", c.csv("type"))
-	if q := c.q("q"); q != "" {
-		w.add(`i.title LIKE ? ESCAPE '\'`, likePattern(q))
-	}
-	cols := []BoardColumn{}
-	for _, st := range flow {
-		col := BoardColumn{StatusInfo: st, Items: []IssueRow{}}
-		cw := &where{parts: append([]string{"i.status=?"}, w.parts...), args: append([]any{st.Key}, w.args...)}
-		if err = c.db.QueryRow(`SELECT count(*),COALESCE(sum(i.estimate),0) FROM issues i`+cw.sql(), cw.args...).Scan(&col.Total, &col.Points); err != nil {
-			return nil, err
-		}
-		rows, err := c.db.Query(issueSelect+issueFrom+cw.sql()+` ORDER BY i.priority DESC, i.id LIMIT 40`, cw.args...)
-		if err != nil {
-			return nil, err
-		}
-		if col.Items, err = scanIssues(rows); err != nil {
-			return nil, err
-		}
-		cols = append(cols, col)
-	}
-	return map[string]any{"projectId": project, "columns": cols}, nil
-}
-
 type EpicRow struct {
 	IssueRow
 	Children     int `json:"childCount"`
@@ -277,170 +206,13 @@ func (s *Server) roadmap(c *Ctx) (any, error) {
 	return map[string]any{"items": out, "total": len(out)}, nil
 }
 
-var issueKeyPattern = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9]{1,5})-(\d+)$`)
-
-// search feeds the command palette: issues by key or title, and projects.
-func (s *Server) search(c *Ctx) (any, error) {
-	q := c.q("q")
-	issues := []IssueRow{}
-	projects := []ProjectRow{}
-	if q == "" {
-		return map[string]any{"issues": issues, "projects": projects}, nil
+// asOf is the data clock: the date of the newest issue change. Demo data is anchored in time,
+// so charts and "overdue" are measured from there and not from the wall clock.
+func (c *Ctx) asOf() string {
+	var v sql.NullString
+	_ = c.db.QueryRow(`SELECT MAX(substr(updated_at,1,10)) FROM issues`).Scan(&v)
+	if v.Valid {
+		return v.String
 	}
-	if m := issueKeyPattern.FindStringSubmatch(q); m != nil {
-		rows, err := c.db.Query(issueSelect+issueFrom+`WHERE p.key=? AND i.number=?`, strings.ToUpper(m[1]), m[2])
-		if err != nil {
-			return nil, err
-		}
-		if issues, err = scanIssues(rows); err != nil {
-			return nil, err
-		}
-	}
-	rows, err := c.db.Query(issueSelect+issueFrom+`WHERE (i.title LIKE ? ESCAPE '\' OR (p.key||'-'||i.number) LIKE ? ESCAPE '\') ORDER BY i.updated_at DESC LIMIT 8`, likePattern(q), likePattern(q))
-	if err != nil {
-		return nil, err
-	}
-	more, err := scanIssues(rows)
-	if err != nil {
-		return nil, err
-	}
-	for _, m := range more {
-		dup := false
-		for _, i := range issues {
-			dup = dup || i.ID == m.ID
-		}
-		if !dup {
-			issues = append(issues, m)
-		}
-	}
-	prows, err := c.db.Query(projectSelect+`WHERE p.archived=0 AND (p.name LIKE ? ESCAPE '\' OR p.key LIKE ? ESCAPE '\') ORDER BY p.name LIMIT 5`, likePattern(q), likePattern(q))
-	if err != nil {
-		return nil, err
-	}
-	defer prows.Close()
-	for prows.Next() {
-		p, err := scanProject(prows)
-		if err != nil {
-			return nil, err
-		}
-		projects = append(projects, p)
-	}
-	return map[string]any{"issues": issues, "projects": projects}, prows.Err()
-}
-
-type AuditRow struct {
-	ID         int64  `json:"id"`
-	At         string `json:"at"`
-	UserID     *int64 `json:"userId"`
-	UserName   string `json:"userName"`
-	Method     string `json:"method"`
-	Path       string `json:"path"`
-	Action     string `json:"action"`
-	Entity     string `json:"entity"`
-	EntityID   int64  `json:"entityId"`
-	Summary    string `json:"summary"`
-	Idempotent string `json:"idempotencyKey"`
-}
-
-var auditSorts = map[string]string{"at": "a.id", "action": "a.action", "entity": "a.entity", "user": "u.name COLLATE NOCASE"}
-
-func (s *Server) listAudit(c *Ctx) (any, error) {
-	w := &where{}
-	w.in("a.entity", c.csv("entity"))
-	w.in("a.action", c.csv("action"))
-	if v := c.q("user"); v != "" {
-		w.add("a.user=?", v)
-	}
-	if q := c.q("q"); q != "" {
-		w.add(`a.summary LIKE ? ESCAPE '\'`, likePattern(q))
-	}
-	if v := c.q("from"); v != "" {
-		w.add("a.at>=?", v)
-	}
-	if v := c.q("to"); v != "" {
-		w.add("a.at<=?", v+"T23:59:59Z")
-	}
-	pg := c.paging(50)
-	var total int
-	if err := c.db.QueryRow(`SELECT count(*) FROM audit a`+w.sql(), w.args...).Scan(&total); err != nil {
-		return nil, err
-	}
-	args := append(append([]any{}, w.args...), pg.Size, pg.Offset)
-	rows, err := c.db.Query(`SELECT a.id,a.at,a.user,COALESCE(u.name,''),a.method,a.path,a.action,a.entity,a.entity_id,a.summary,a.idempotency_key FROM audit a LEFT JOIN users u ON u.id=a.user`+w.sql()+` ORDER BY `+c.sortClause(auditSorts, "a.id DESC")+` LIMIT ? OFFSET ?`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []AuditRow{}
-	for rows.Next() {
-		var r AuditRow
-		var user sql.NullInt64
-		if err = rows.Scan(&r.ID, &r.At, &user, &r.UserName, &r.Method, &r.Path, &r.Action, &r.Entity, &r.EntityID, &r.Summary, &r.Idempotent); err != nil {
-			return nil, err
-		}
-		if user.Valid {
-			r.UserID = &user.Int64
-		}
-		items = append(items, r)
-	}
-	return Page{Items: items, Total: total, Page: pg.Page, PageSize: pg.Size}, rows.Err()
-}
-
-func (s *Server) routes() {
-	m := s.mux
-	m.HandleFunc("POST /api/v1/session", s.signIn)
-	m.HandleFunc("DELETE /api/v1/session", s.signOut)
-	m.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) {
-		respond(w, 200, map[string]any{"ok": true, "schema": s.store.schemaVersion(), "time": time.Now().UTC().Format(time.RFC3339)})
-	})
-	if s.demo {
-		m.HandleFunc("GET /api/v1/demo-users", s.demoUsers)
-	}
-	s.read("/api/v1/session", s.getSession)
-	s.write("PUT /api/v1/preferences", roleViewer, s.putPreferences)
-
-	s.read("/api/v1/users", s.listUsers)
-	s.read("/api/v1/projects", s.listProjects)
-	s.read("/api/v1/projects/{id}", s.getProject)
-	s.write("POST /api/v1/projects", roleAdmin, s.createProject)
-	s.write("PUT /api/v1/projects/{id}", roleAdmin, s.updateProject)
-	s.write("PUT /api/v1/projects/{id}/workflow", roleAdmin, s.putWorkflow)
-	s.write("PUT /api/v1/projects/{id}/members", roleAdmin, s.putMembers)
-	s.write("POST /api/v1/projects/{id}/labels", roleAdmin, s.createLabel)
-	s.write("DELETE /api/v1/labels/{id}", roleAdmin, s.deleteLabel)
-	s.read("/api/v1/labels", s.listLabels)
-
-	s.read("/api/v1/issues", s.listIssues)
-	s.read("/api/v1/issues/{id}", s.getIssue)
-	s.read("/api/v1/issue-keys/{key}", s.getIssueByKey)
-	s.read("/api/v1/issues/{id}/comments", s.listComments)
-	s.read("/api/v1/issues/{id}/activity", s.issueActivity)
-	s.write("POST /api/v1/issues", roleMember, s.createIssue)
-	s.write("PUT /api/v1/issues/{id}", roleMember, s.updateIssue)
-	s.write("DELETE /api/v1/issues/{id}", roleAdmin, s.deleteIssue)
-	s.write("POST /api/v1/issues/bulk", roleMember, s.bulkUpdate)
-	s.write("POST /api/v1/issues/{id}/comments", roleMember, s.addComment)
-	s.read("/api/v1/activity", s.workspaceActivity)
-
-	s.read("/api/v1/sprints", s.listSprints)
-	s.read("/api/v1/sprints/{id}", s.getSprint)
-	s.write("POST /api/v1/sprints", roleAdmin, s.createSprint)
-	s.write("PUT /api/v1/sprints/{id}", roleAdmin, s.updateSprint)
-	s.write("POST /api/v1/sprints/{id}/start", roleAdmin, s.startSprint)
-	s.write("POST /api/v1/sprints/{id}/close", roleAdmin, s.closeSprint)
-
-	s.read("/api/v1/saved-views", s.listViews)
-	s.write("POST /api/v1/saved-views", roleViewer, s.createView)
-	s.write("DELETE /api/v1/saved-views/{id}", roleViewer, s.deleteView)
-
-	s.read("/api/v1/dashboard", s.dashboard)
-	s.read("/api/v1/board", s.board)
-	s.read("/api/v1/roadmap", s.roadmap)
-	s.read("/api/v1/search", s.search)
-	s.read("/api/v1/audit", func(c *Ctx) (any, error) {
-		if err := requireRole(c.actor, roleAdmin); err != nil {
-			return nil, err
-		}
-		return s.listAudit(c)
-	})
+	return "1970-01-01"
 }

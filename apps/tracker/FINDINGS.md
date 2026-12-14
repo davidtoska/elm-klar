@@ -63,6 +63,23 @@ not yet been driven in a browser (S3 forms, projects and sprints included).
 14. **`Date.fromIso` on an empty string** is `Nothing`, which is what a cleared date field
     needs; the server wants `""` to clear a date and the form gives `Nothing`: the encoder
     writes `""`.
+15. **`Kanban.applyMove` returns columns without the server's answer.** After a confirmed move
+    the card in the board still carries the old `version` and status. `Column` is opaque, so
+    `Page.Board.replaceCard` rebuilds every column from `Kanban.cards` with `Kanban.column` and
+    keeps its own list of ids and names. A `Kanban.replaceCard` (or a `mapCards`) would remove it.
+16. **A move inside one column cannot be refused by the board.** The server orders cards by
+    priority, so a same-column move is only a message ("cards stay in priority order"); the board
+    state has already moved its proposal. `Kanban.move` reports `source == target` and the app
+    ignores it. Library-side, an attribute such as `Kanban.reorderable False` would say so up front.
+17. **Chart categories are strings; dates for weeks need `Chart.byDate`.** The weekly chart uses
+    `byCategory` with ISO week starts, because `byDate` wants `Klar.Date` values and the server sends
+    text. Works, but the axis labels are raw ISO dates. `Chart.seriesMaybe` is what makes the
+    burn-down stop at the data clock; the ideal line is a `dashed` series.
+18. **`Remote.settle` on a board stays in the app's types.** `Kanban.view` takes a
+    `Remote (List Column)` but `Column` has no `Remote` of its own, so the page keeps its own
+    `Remote Loaded` record (columns plus ids) and maps it on every draw.
+19. **Not driven in a browser.** The board, dashboard, activity and audit screens compile and pass
+    `klar-lint`, and their endpoints have Go tests, but no page has been opened in a browser yet.
 
 ## Checked and fine (by compiling and linting only)
 

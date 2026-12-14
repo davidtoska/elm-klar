@@ -767,3 +767,56 @@ func TestFormSupportEndpoints(t *testing.T) {
 		t.Fatalf("employee options: %d", got.status)
 	}
 }
+
+// The approvals screen reads the pending queue of the team (manager) or everyone (HR),
+// filtered by status and kind, and decides one request; the decision is in the audit log.
+func TestApprovalQueueAndAuditOfDecision(t *testing.T) {
+	_, r := setup(t)
+	made := r.employee.write("POST", "/api/leave-requests", map[string]any{"kind": "study", "startDate": "2027-04-12", "endDate": "2027-04-13", "reason": "Course"})
+	if made.status != 201 {
+		t.Fatalf("create leave: %d %v", made.status, made.body)
+	}
+	id := made.body["id"].(float64)
+	queue := r.manager.get("/api/leave-requests?scope=team&status=pending&kind=study&sort=startDate&dir=asc&pageSize=50")
+	if queue.status != 200 {
+		t.Fatalf("manager queue: %d %v", queue.status, queue.body)
+	}
+	found := false
+	for _, l := range items(queue) {
+		if l["status"] != "pending" || l["kind"] != "study" {
+			t.Fatalf("queue filters ignored: %v", l)
+		}
+		if l["id"].(float64) == id {
+			found = true
+			if l["canDecide"] != true || l["employeeName"] == "" || l["departmentName"] == "" {
+				t.Fatalf("queue row: %v", l)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("the new request is not in the manager's queue")
+	}
+	if got := r.employee.get("/api/leave-requests?scope=team&status=pending"); got.status != 403 {
+		t.Fatalf("employee read the team queue: %d", got.status)
+	}
+	if got := r.manager.get("/api/leave-requests?scope=all&status=pending"); got.status != 403 {
+		t.Fatalf("manager read the company queue: %d", got.status)
+	}
+	if got := r.hr.get("/api/leave-requests?scope=all&status=pending&pageSize=5"); got.status != 200 || len(items(got)) != 5 {
+		t.Fatalf("hr queue: %d", got.status)
+	}
+	path := fmt.Sprintf("/api/leave-requests/%d/decision", int64(id))
+	if got := r.manager.write("POST", path, map[string]string{"decision": "reject", "comment": "Not now"}); got.status != 200 || got.body["status"] != "rejected" {
+		t.Fatalf("reject: %d %v", got.status, got.body)
+	}
+	log := r.hr.get("/api/audit?entity=leave&action=reject&sort=id&dir=desc")
+	if log.status != 200 || len(items(log)) < 1 || items(log)[0]["entityId"].(float64) != id {
+		t.Fatalf("audit of the rejection: %v", log.body)
+	}
+	gone := r.manager.get("/api/leave-requests?scope=team&status=pending&kind=study&pageSize=50")
+	for _, l := range items(gone) {
+		if l["id"].(float64) == id {
+			t.Fatal("a decided request is still in the queue")
+		}
+	}
+}

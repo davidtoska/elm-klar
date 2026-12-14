@@ -1,16 +1,19 @@
 module Api exposing
-    ( DemoUser
+    ( AuditEntry
+    , DemoUser
     , Depot
     , Driver
     , DriverDetail
     , Exception
     , Failure
+    , Hit
     , Maintenance
     , Order
     , OrderDetail
     , Paged
     , PodFile
     , Query
+    , QueueException
     , RouteDetail
     , RouteStop
     , RouteSummary
@@ -19,6 +22,7 @@ module Api exposing
     , User
     , Vehicle
     , VehicleDetail
+    , auditDecoder
     , dashboardDecoder
     , demoUsersDecoder
     , depotsDecoder
@@ -26,11 +30,14 @@ module Api exposing
     , driverDetailDecoder
     , failureProblem
     , get
+    , hitsDecoder
+    , itemsDecoder
     , listPath
     , maintenanceListDecoder
     , orderDecoder
     , orderDetailDecoder
     , pagedDecoder
+    , queueExceptionDecoder
     , routeDetailDecoder
     , routeSummaryDecoder
     , send
@@ -73,7 +80,7 @@ type alias DemoUser =
 
 
 type alias Paged a =
-    { items : List a, total : Int, page : Int, size : Int }
+    { items : List a, total : Int, page : Int, pageSize : Int }
 
 
 type alias Order =
@@ -118,6 +125,41 @@ type alias Exception =
     , createdAt : String
     , resolvedAt : Maybe String
     }
+
+
+{-| One row of the exception queue (an exception with its order).
+-}
+type alias QueueException =
+    { id : Int
+    , orderId : Int
+    , orderNumber : String
+    , customer : String
+    , kind : String
+    , status : String
+    , note : String
+    , resolution : String
+    , reportedBy : String
+    , createdAt : String
+    , resolvedAt : Maybe String
+    }
+
+
+type alias AuditEntry =
+    { id : Int
+    , at : String
+    , userName : String
+    , role : String
+    , action : String
+    , entity : String
+    , entityId : Maybe Int
+    , detail : String
+    }
+
+
+{-| One hit of the command palette search.
+-}
+type alias Hit =
+    { kind : String, id : Int, title : String, hint : String }
 
 
 type alias PodFile =
@@ -175,6 +217,7 @@ type alias RouteSummary =
     , stops : Int
     , doneStops : Int
     , loadKg : Int
+    , version : Int
     }
 
 
@@ -272,9 +315,14 @@ demoUsersDecoder =
     D.list (D.map3 DemoUser (D.field "email" D.string) (D.field "name" D.string) (D.field "role" D.string))
 
 
+itemsDecoder : Decoder a -> Decoder (List a)
+itemsDecoder item =
+    D.field "items" (D.list item)
+
+
 pagedDecoder : Decoder a -> Decoder (Paged a)
 pagedDecoder item =
-    D.map4 Paged (D.field "items" (D.list item)) (D.field "total" D.int) (D.field "page" D.int) (D.field "size" D.int)
+    D.map4 Paged (D.field "items" (D.list item)) (D.field "total" D.int) (D.field "page" D.int) (D.field "pageSize" D.int)
 
 
 orderDecoder : Decoder Order
@@ -322,6 +370,43 @@ exceptionDecoder =
         |> required "reportedBy" D.string
         |> required "createdAt" D.string
         |> required "resolvedAt" (D.nullable D.string)
+
+
+queueExceptionDecoder : Decoder QueueException
+queueExceptionDecoder =
+    D.succeed QueueException
+        |> required "id" D.int
+        |> required "orderId" D.int
+        |> required "orderNumber" D.string
+        |> required "customer" D.string
+        |> required "kind" D.string
+        |> required "status" D.string
+        |> required "note" D.string
+        |> required "resolution" D.string
+        |> required "reportedBy" D.string
+        |> required "createdAt" D.string
+        |> required "resolvedAt" (D.nullable D.string)
+
+
+auditDecoder : Decoder AuditEntry
+auditDecoder =
+    D.succeed AuditEntry
+        |> required "id" D.int
+        |> required "at" D.string
+        |> required "userName" D.string
+        |> required "role" D.string
+        |> required "action" D.string
+        |> required "entity" D.string
+        |> required "entityId" (D.nullable D.int)
+        |> required "detail" D.string
+
+
+hitsDecoder : Decoder (List Hit)
+hitsDecoder =
+    D.field "items"
+        (D.list
+            (D.map4 Hit (D.field "kind" D.string) (D.field "id" D.int) (D.field "title" D.string) (D.field "hint" D.string))
+        )
 
 
 podFileDecoder : Decoder PodFile
@@ -390,6 +475,7 @@ routeSummaryDecoder =
         |> required "stops" D.int
         |> required "doneStops" D.int
         |> required "loadKg" D.int
+        |> required "version" D.int
 
 
 vehicleDetailDecoder : Decoder VehicleDetail
@@ -487,7 +573,7 @@ listPath : String -> Query -> String
 listPath resource query =
     Url.Builder.absolute [ "api", resource ]
         ([ Url.Builder.int "page" query.page
-         , Url.Builder.int "size" query.size
+         , Url.Builder.int "pageSize" query.size
          , Url.Builder.string "sort" query.sort
          , Url.Builder.string "dir"
             (if query.descending then
@@ -558,19 +644,18 @@ ifEmpty raw =
         raw
 
 
-{-| The server answers `{"error": {"code", "message", "fields": [{"field", "message"}]}}`.
+{-| The server answers the flat Problem `{"code", "message", "fields": {"name": "text"}}`
+(COMMON 1.11); a `conflict` also carries `current`, which no screen reads yet.
 -}
 failureDecoder : Decoder Failure
 failureDecoder =
-    D.field "error"
-        (D.map3 (Failure 0)
-            (D.field "code" D.string)
-            (D.field "message" D.string)
-            (D.oneOf
-                [ D.field "fields" (D.list (D.map2 Tuple.pair (D.field "field" D.string) (D.field "message" D.string))) |> D.map Dict.fromList
-                , D.succeed Dict.empty
-                ]
-            )
+    D.map3 (Failure 0)
+        (D.field "code" D.string)
+        (D.field "message" D.string)
+        (D.oneOf
+            [ D.field "fields" (D.dict D.string)
+            , D.succeed Dict.empty
+            ]
         )
 
 

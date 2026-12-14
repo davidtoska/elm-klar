@@ -62,3 +62,29 @@ workaround. Klar was not changed.
 
 Open for later slices: `Klar.Tree` for the org chart, `PermissionMatrix` fed from
 `GET /api/permissions`, `ConflictResolver` for the 409, `ConfirmDialog` for destructive actions.
+
+S4 (approvals, org chart, charts, audit log, command palette):
+
+17. **`Tree.viewRemote` takes `Remote (List (Node id))`, but the nodes of a hierarchy are built from a
+    flat list** (`GET /api/departments` answers the tree flattened with `parentId`). The application
+    folds the list into `Tree.branch`/`Tree.leaf` on every render (`Page.Departments.nodes`); fine for
+    tens of departments, a quadratic filter for thousands. There is no `Tree.fromParents` helper.
+18. **A `Tree` sends no messages, so "open the detail" and "what is selected" are two different reads:**
+    `Tree.onOpen` gives the id of an Enter or double click, while the selected node is read with
+    `Tree.selectedId` after `Tree.update`. Works, but the split has to be learned from the docs.
+19. **`Modal` takes its body as `List (Html msg)` and a form inside needs its own `Form.State` per target.**
+    The decide dialog re-creates the `Form.State` on every open (`Form.init`) so an old comment or server
+    error never shows on the next request. `Modal.setInitialFocus` needs the id of the field, which `TextArea.id`
+    provides, so the id string lives in two places.
+20. **A page with an overlay needs a second function and a hand-written case in `Main`.** `Page.Approvals.overlays`
+    returns `Overlay Msg`, and `Main.overlays` maps it with `Overlay.map`; every new page with a dialog adds a case.
+    An `Overlay` that a page could return from `view` itself would remove this wiring.
+21. **`CommandPalette.open` wants an opener id** and klar-lint rightly rejects `""`; the palette therefore needs a
+    visible "Search (Ctrl K)" button with an id, which is also the discoverable way in.
+22. **`CommandPalette.remote` sections share one request here:** employees and departments come from one
+    `/api/search`, so both sections map the same `Remote SearchResult`. An answer for a text that is no longer
+    the palette's is dropped by comparing the text (`GotHits asked`), as documented.
+23. **`Chart.bar` with `horizontal` and 12 long department names** shows values and a hidden table well, but there is no
+    way to link a bar to the department page except `onSelect` with an index; not used.
+24. **Table filter state as the request** (`Table.query .filters`) is copied again for approvals and audit; the
+    repeated `fetch` + generation counter in three pages suggests `Klar.ServerList` should have been tried (see 3).

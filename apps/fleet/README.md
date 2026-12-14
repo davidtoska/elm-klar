@@ -6,14 +6,21 @@ delivery exceptions and on-time performance. Elm client (public Klar modules onl
 Go `net/http` server, SQLite (`modernc.org/sqlite`). All data is synthetic.
 [SPEC.md](SPEC.md) describes the target; [FINDINGS.md](FINDINGS.md) lists Klar friction.
 
-Status: slices S1 to S3. The Go server is complete for orders, routes, stops, proof of
-delivery, exceptions, vehicles, maintenance, drivers, shifts, dashboard, search and audit.
-The Elm client has sign-in, the shell, the dashboard tiles, orders and vehicles lists, order
-detail and create/edit (422 per field, 409 field-by-field resolver), route detail (stops,
-load against capacity, status actions), vehicle detail (maintenance history, schedule and
-complete) and create/edit, drivers list and detail, and settings (language, colour mode,
-density, kept with `Settings.encodePreferences`). Screens live in `src/Page/*.elm`; the
-route board, shifts, exception queue, driver view, audit log and search are still to build.
+Status: slice F1 (server frame) of the new plan `.autobuild/apps/fleet.md`. The server has
+the request frame of COMMON 1.6-1.12: a flat error body, the four route wrappers (read,
+write, query, upload) registered from one table, a permission map of 27 named permissions
+over six roles, idempotency per user with a body hash, one audit writer, one list builder
+(`pageSize`, 422 on an unknown sort or filter value) and migration 3 (`infra`). Only the
+handlers the client uses are on the new frame: session, orders list and detail, vehicles
+list, dashboard, search and the audit list. The other handlers (order, route, stop,
+proof, exception, vehicle, maintenance, driver and shift writes and details) were deleted
+and return in the slices that own them.
+
+Screens now built: sign-in, dashboard (stat tiles), orders list, vehicles list and
+settings. The order detail and form, route detail and board, vehicle detail and form,
+drivers, exceptions queue, audit log and the command palette were taken out of the tree
+in F1; they return in F8-F10, F23, F25 and the slices after them (plan section 0). The
+orders and vehicles lists have no row links until then.
 
 ## Run
 
@@ -48,19 +55,35 @@ every day, in progress today.
 
 ## API (summary)
 
-All under `/api`. Lists: `?page&size&sort&dir&q` plus filters; answer
-`{items,total,page,size}`. Writes need an `Idempotency-Key` header. Errors:
-`{"error":{"code","message","fields":[{"field","message"}]}}`.
+All under `/api`. Lists: `?page&pageSize&sort&dir&q` plus filters (`from`, `to` as dates);
+answer `{items,total,page,pageSize}`. An unknown sort key, filter value or date is 422 with
+the parameter in `fields`. Writes need `Content-Type: application/json` and an
+`Idempotency-Key` header of 1 to 120 characters; the same key with the same body replays
+the stored answer (`Idempotent-Replay: true`), the same key with another request is 422
+`idempotencyKeyReused`. Errors are one flat body:
+`{"code","message","fields":{"name":"text"}}` (and `current` with a 409 `conflict`).
 
-- `POST/GET/DELETE /api/session`, `GET /api/demo-users`
-- `GET /api/orders`, `GET|PUT|DELETE /api/orders/{id}`, `POST /api/orders`,
-  `POST|DELETE /api/orders/{id}/assign`
-- `GET /api/routes`, `GET /api/routes/{id}`, `POST /api/routes`, `PUT /api/routes/{id}/status`
-- `POST /api/stops/{id}/result`, `POST /api/stops/{id}/files?filename=`, `GET /api/files/{id}`
-- `GET /api/exceptions`, `POST /api/exceptions/{id}/resolve`
-- `GET|POST /api/vehicles`, `GET|PUT|DELETE /api/vehicles/{id}`,
-  `POST /api/vehicles/{id}/maintenance`, `POST /api/maintenance/{id}/complete`
-- `GET /api/drivers`, `GET /api/drivers/{id}`, `GET /api/shifts?from&to`, `GET /api/depots`
-- `GET /api/dashboard`, `GET /api/search?q=`, `GET /api/audit` (manager)
+- `POST/GET/DELETE /api/session`, `GET /api/demo-users` (no permission, no key)
+- `GET /api/orders` and `GET /api/orders/{id}` (`order.read`; a driver sees only own orders)
+- `GET /api/vehicles` (`vehicle.read`)
+- `GET /api/dashboard`, `GET /api/search?q=` (`report.read`)
+- `GET /api/audit` (`audit.read`: admin and manager)
 
-Uploaded proof-of-delivery files are stored under `<db directory>/pod/`.
+The route table is `server/routes.go`; each row names its permission and its wrapper.
+Permissions and roles are in `server/perms.go`. The seeded demo users still have the three
+roles above; the other three roles (admin, mechanic, viewer) are seeded in F2.
+
+## Migrations
+
+1 `core`, 2 `route version`, 3 `infra` (F1: `idempotency` and `audit_log` made again in
+their final shape, `user_depots`, `preferences`, `saved_views`, `notifications`,
+`planning_rules`). Migrations are never edited once committed.
+
+## Against the bar (COMMON 2.2), after F1
+
+| Measure | Now |
+| --- | --- |
+| Screens built | 5 (target 24) |
+| Go test functions | 20 (`server/frame_test.go`; harness in `harness_test.go`) |
+| Browser cases | 0 (no browser file yet) |
+| elm-test cases | 0 (no `tests/` yet) |

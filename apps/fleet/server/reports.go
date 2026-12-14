@@ -19,12 +19,7 @@ type dayPerformance struct {
 	Rate      float64 `json:"rate"`
 }
 
-func (s *Server) registerReports() {
-	s.handle("GET /api/dashboard", s.dashboard, "dispatcher", "manager")
-	s.handle("GET /api/search", s.search, "dispatcher", "manager")
-}
-
-func (q *request) counts(query string, args ...any) ([]count, error) {
+func (q *Ctx) counts(query string, args ...any) ([]count, error) {
 	rows, err := q.db.Query(query, args...)
 	if err != nil {
 		return nil, err
@@ -41,7 +36,7 @@ func (q *request) counts(query string, args ...any) ([]count, error) {
 	return out, rows.Err()
 }
 
-func (s *Server) dashboard(q *request) (any, error) {
+func (s *Server) dashboard(q *Ctx) (any, error) {
 	days := 30
 	if raw := q.r.URL.Query().Get("days"); raw != "" {
 		n, err := strconv.Atoi(raw)
@@ -121,7 +116,7 @@ type hit struct {
 }
 
 // search feeds the command palette: a few orders, vehicles and drivers.
-func (s *Server) search(q *request) (any, error) {
+func (s *Server) search(q *Ctx) (any, error) {
 	text := strings.TrimSpace(q.r.URL.Query().Get("q"))
 	if text == "" {
 		return map[string]any{"items": []hit{}}, nil
@@ -129,7 +124,7 @@ func (s *Server) search(q *request) (any, error) {
 	if len(text) > 60 {
 		return nil, fieldProblem("q", "Use at most 60 characters.")
 	}
-	l := like(text)
+	l := likePattern(text)
 	out := []hit{}
 	add := func(kind, query string, args ...any) error {
 		rows, err := q.db.Query(query, args...)

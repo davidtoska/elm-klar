@@ -14,9 +14,12 @@ type Route
     | Employee Int
     | EmployeeNew
     | EmployeeEdit Int
+    | Departments
     | Department Int
     | Leave
     | Reviews
+    | Approvals
+    | Audit
     | Settings
     | NotFound
 
@@ -29,9 +32,12 @@ parser =
         , Parser.map EmployeeNew (s "people" </> s "new")
         , Parser.map EmployeeEdit (s "people" </> Parser.int </> s "edit")
         , Parser.map Employee (s "people" </> Parser.int)
+        , Parser.map Departments (s "departments")
         , Parser.map Department (s "departments" </> Parser.int)
         , Parser.map Leave (s "leave")
         , Parser.map Reviews (s "reviews")
+        , Parser.map Approvals (s "approvals")
+        , Parser.map Audit (s "audit")
         , Parser.map Settings (s "settings")
         ]
 
@@ -59,6 +65,9 @@ toPath route =
         EmployeeEdit id ->
             "/people/" ++ String.fromInt id ++ "/edit"
 
+        Departments ->
+            "/departments"
+
         Department id ->
             "/departments/" ++ String.fromInt id
 
@@ -67,6 +76,12 @@ toPath route =
 
         Reviews ->
             "/reviews"
+
+        Approvals ->
+            "/approvals"
+
+        Audit ->
+            "/audit"
 
         Settings ->
             "/settings"

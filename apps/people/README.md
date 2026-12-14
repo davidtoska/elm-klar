@@ -4,7 +4,7 @@ An HR application for a company of about 3,000 employees, built with Elm, Klar,
 Go and SQLite. See [SPEC.md](SPEC.md) for users, screens, data model and journeys
 and [FINDINGS.md](FINDINGS.md) for the friction met while consuming Klar.
 
-Status: slice S3. The Go server (schema migrations, deterministic seed,
+Status: slice S4. The Go server (schema migrations, deterministic seed,
 sessions, roles, audit log, idempotent writes, server paging/sorting/filtering,
 handler tests) is complete for employees, departments, leave, reviews,
 onboarding, audit, dashboard and search. The Elm client has the shell, sign-in,
@@ -12,7 +12,12 @@ directory, dashboard figures, settings and, as page modules in `src/Page/`:
 employee detail (sections, onboarding checklist, change history), the employee
 create/edit form (server field errors, version conflict), department detail with
 members, my leave (balance, requests, new request, cancel) and performance
-reviews (list, create, submit). The other screens in the spec are the next slice.
+reviews (list, create, submit). Slice S4 adds: leave approvals (`/approvals`, manager and HR: pending queue,
+decide dialog with a comment and server field errors), the org chart (`/departments`, Klar.Tree),
+dashboard charts (headcount by department, hires per month, leave days by kind), the audit log
+(`/audit`, HR: server paging, sorting, search, entity and action filters) and a command palette
+(Ctrl K or the Search button: screens, employees and departments from `/api/search`).
+The team calendar, onboarding and the PermissionMatrix are the next slice.
 
 ## Run
 
@@ -76,4 +81,5 @@ Lists answer `{items,total,page,pageSize}` and take `page`, `pageSize` (1 to 200
 - `src/`: `Main.elm` (shell, sign-in, directory, dashboard, settings, routing to the pages),
   `Api.elm` (HTTP boundary), `Route.elm`, `Copy.elm` (English and Norwegian),
   `Shared.elm` (context of a page, failure mapping, Idempotency-Key discipline),
-  `Page/*.elm` (one module per screen: its own model, messages, update and view).
+  `Page/*.elm` (one module per screen: its own model, messages, update and view; `Approvals`, `Departments`
+  and `Audit` are new; their texts are written beside their use with `Shared.pick`, Norwegian then English).

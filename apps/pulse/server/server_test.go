@@ -246,11 +246,17 @@ func TestLogPagingSortingAndTotals(t *testing.T) {
 		t.Fatalf("cursor page starts at %d", next.Rows[0].ID)
 	}
 	expect(t, a.get(tok, "/api/v1/logs?cursor=5&sort=level"), 422)
-	byDuration := a.logs(tok, "limit=20&sort=duration&dir=desc")
-	for i := 1; i < len(byDuration.Rows); i++ {
-		if byDuration.Rows[i].DurationMs > byDuration.Rows[i-1].DurationMs {
-			t.Fatal("duration not descending")
+	// only the indexed columns sort: an unindexed sort is a field error, not a 5 s scan
+	for _, col := range []string{"duration", "status", "host", "message"} {
+		r := a.get(tok, "/api/v1/logs?limit=20&sort="+col)
+		expect(t, r, 422)
+		if r.obj(t)["fields"].(map[string]any)["sort"] == nil {
+			t.Fatalf("sort=%s: no sort field error: %s", col, r.Raw)
 		}
+	}
+	byService := a.logs(tok, "limit=200&sort=service&dir=desc")
+	if len(byService.Rows) != 200 {
+		t.Fatalf("service sort: %d rows", len(byService.Rows))
 	}
 	byLevel := a.logs(tok, "limit=200&sort=level&dir=asc")
 	for i := 1; i < len(byLevel.Rows); i++ {
@@ -261,7 +267,7 @@ func TestLogPagingSortingAndTotals(t *testing.T) {
 	// the pages cover every row once
 	seen := map[int64]bool{}
 	for off := 0; off < 3000; off += 200 {
-		for _, r := range a.logs(tok, fmt.Sprintf("limit=200&offset=%d&sort=status&dir=desc", off)).Rows {
+		for _, r := range a.logs(tok, fmt.Sprintf("limit=200&offset=%d&sort=service&dir=desc", off)).Rows {
 			if seen[r.ID] {
 				t.Fatalf("row %d on two pages", r.ID)
 			}
@@ -596,4 +602,67 @@ func TestOverviewAndServices(t *testing.T) {
 	if len(d.obj(t)["series"].([]any)) != len(metricSeeds) {
 		t.Fatalf("series of the new service: %s", d.Raw)
 	}
+}
+
+func TestPreferencesInSettingsShape(t *testing.T) {
+	a := newApp(t, 200)
+	tok := a.viewer()
+	// the body Settings.encodePreferences writes
+	r := a.send(tok, "PUT", "/api/v1/preferences", map[string]string{"locale": "nb", "mode": "dark", "density": "normal"})
+	expect(t, r, 200)
+	var p Preferences
+	a.get(tok, "/api/v1/session").into(t, &struct{ Preferences *Preferences }{&p})
+	if p.Locale != "nb" || p.Mode != "dark" || p.Theme != "dark" || p.Density != "normal" {
+		t.Fatalf("preferences after PUT: %+v", p)
+	}
+	bad := a.send(tok, "PUT", "/api/v1/preferences", map[string]string{"mode": "sepia", "density": "tiny"})
+	expect(t, bad, 422)
+	fields := bad.obj(t)["fields"].(map[string]any)
+	if fields["mode"] == nil || fields["density"] == nil {
+		t.Fatalf("field errors: %s", bad.Raw)
+	}
+	if n := a.count(`SELECT count(*) FROM audit WHERE entity='preferences'`); n != 1 {
+		t.Fatalf("audit rows for preferences: %d", n)
+	}
+	expect(t, a.send("", "PUT", "/api/v1/preferences", map[string]string{"mode": "dark"}), 401)
+}
+
+func TestSeedRebuildsLogIndexes(t *testing.T) {
+	a := newApp(t, 1200)
+	for _, ix := range logIndexes {
+		if a.count(`SELECT count(*) FROM sqlite_master WHERE type='index' AND name=?`, ix[0]) != 1 {
+			t.Fatalf("index %s missing after the seed", ix[0])
+		}
+	}
+	if n := a.count(`SELECT count(*) FROM log_lines`); n != 1200 {
+		t.Fatalf("log lines: %d", n)
+	}
+}
+
+func TestMetricSeriesRange(t *testing.T) {
+	a := newApp(t, 200)
+	tok := a.viewer()
+	for _, c := range []struct {
+		r    string
+		span float64
+	}{{"1h", 3600}, {"6h", 6 * 3600}, {"24h", 24 * 3600}} {
+		m := a.get(tok, "/api/v1/metrics/series?metric=cpu_percent&service=checkout&range="+c.r).obj(t)
+		if m["to"].(float64)-m["from"].(float64) != c.span {
+			t.Fatalf("range %s: from %v to %v", c.r, m["from"], m["to"])
+		}
+		pts := m["series"].([]any)[0].(map[string]any)["points"].([]any)
+		if len(pts) == 0 || len(pts) > 2000 {
+			t.Fatalf("range %s: %d points", c.r, len(pts))
+		}
+	}
+	all := a.get(tok, "/api/v1/metrics/series?metric=error_rate_percent&range=6h").obj(t)
+	if len(all["series"].([]any)) != 8 {
+		t.Fatalf("every service: %d series", len(all["series"].([]any)))
+	}
+	bad := a.get(tok, "/api/v1/metrics/series?metric=cpu_percent&range=2y")
+	expect(t, bad, 422)
+	if bad.obj(t)["fields"].(map[string]any)["range"] == nil {
+		t.Fatalf("no range field error: %s", bad.Raw)
+	}
+	expect(t, a.get("", "/api/v1/metrics/series?metric=cpu_percent&range=1h"), 401)
 }

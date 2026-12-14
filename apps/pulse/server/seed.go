@@ -100,11 +100,22 @@ func (s *Store) seed(cfg seedConfig) error {
 	}
 	rng := rand.New(rand.NewPCG(20261214, 13))
 	anchor := cfg.Anchor
+	// The bulk load runs without fsync (the pool has one connection, so the pragma holds for the
+	// whole seed) and builds the log indexes once at the end instead of updating them per row.
+	if _, err := s.db.Exec(`PRAGMA synchronous=OFF`); err != nil {
+		return err
+	}
+	defer s.db.Exec(`PRAGMA synchronous=NORMAL`)
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	for _, name := range logIndexes {
+		if _, err = tx.Exec(`DROP INDEX IF EXISTS ` + name[0]); err != nil {
+			return err
+		}
+	}
 	exec := func(q string, args ...any) int64 {
 		if err != nil {
 			return 0
@@ -145,7 +156,7 @@ func (s *Store) seed(cfg seedConfig) error {
 		serviceIDs[sv.Key] = id
 		serviceList = append(serviceList, id)
 	}
-	const sampleBatch = 300
+	const sampleBatch = 1000
 	sample, err2 := tx.Prepare(`INSERT INTO metric_samples(series,ts,value) VALUES ` + strings.TrimSuffix(strings.Repeat("(?,?,?),", sampleBatch), ","))
 	if err2 != nil {
 		return err2
@@ -291,8 +302,16 @@ func (s *Store) seed(cfg seedConfig) error {
 	if err != nil {
 		return err
 	}
+	for _, name := range logIndexes {
+		if _, err = tx.Exec(`CREATE INDEX ` + name[0] + ` ON log_lines(` + name[1] + `)`); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
+
+// logIndexes are the indexes of log_lines (as migration 3 creates them), rebuilt after the seed.
+var logIndexes = [][2]string{{"log_lines_ts", "ts"}, {"log_lines_service", "service,ts"}, {"log_lines_level", "level,ts"}}
 
 func cond(field, op string, values ...string) string {
 	b, _ := json.Marshal(map[string]any{"type": "condition", "field": field, "operator": op, "values": values})
@@ -303,7 +322,7 @@ func ruleJSON(combinator string, conds ...string) string {
 	return `{"type":"group","combinator":"` + combinator + `","not":false,"children":[` + strings.Join(conds, ",") + `]}`
 }
 
-const logBatch = 100
+const logBatch = 500
 
 func seedLogs(tx *sql.Tx, rng *rand.Rand, cfg seedConfig, serviceIDs map[string]int64) error {
 	one := "(?,?,?,?,?,?,?,?)"

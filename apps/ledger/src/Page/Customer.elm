@@ -5,7 +5,7 @@ field errors and the 409 of a changed revision.
 -}
 
 import Api
-import Copy exposing (Key(..))
+import Copy.Legacy exposing (Key(..))
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar

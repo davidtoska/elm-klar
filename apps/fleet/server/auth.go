@@ -12,10 +12,10 @@ import (
 	"time"
 )
 
-const (
-	pbkdf2Rounds = 60000
-	sessionHours = 12
-)
+const sessionHours = 12
+
+// pbkdf2Rounds is a variable so tests can lower it (the harness sets 1000).
+var pbkdf2Rounds = 60000
 
 func hashPassword(password string, salt []byte) []byte {
 	key, err := pbkdf2.Key(sha256.New, password, salt, pbkdf2Rounds, 32)
@@ -50,7 +50,25 @@ func (s *Server) currentUser(r *http.Request) *user {
 	if driver.Valid {
 		u.DriverID = &driver.Int64
 	}
+	u.Depots = s.depotsOf(u.ID)
 	return &u
+}
+
+// depotsOf lists the depots a user dispatches for; none means all (plan section 2).
+func (s *Server) depotsOf(userID int64) []int64 {
+	rows, err := s.store.db.Query("SELECT depot_id FROM user_depots WHERE user_id=? ORDER BY depot_id", userID)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if rows.Scan(&id) == nil {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 func (s *Server) registerAuth() {
@@ -86,7 +104,6 @@ func (s *Server) registerAuth() {
 		}
 		respond(w, 200, out, nil)
 	})
-	s.handle("GET /api/audit", s.auditList, "manager")
 }
 
 func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
@@ -139,8 +156,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	_, err = tx.Exec("INSERT INTO sessions(token,user_id,created_at,expires_at) VALUES(?,?,?,?)", tok, u.ID, now.Format(time.RFC3339), now.Add(sessionHours*time.Hour).Format(time.RFC3339))
 	if err == nil {
-		_, err = tx.Exec("INSERT INTO audit_log(at,user_id,user_name,role,action,entity,entity_id,detail) VALUES(?,?,?,?,?,?,?,?)",
-			now.Format(time.RFC3339), u.ID, u.Name, u.Role, "signin", "session", u.ID, "")
+		err = auditRow(tx, now, u.ID, u.Name, "auth.login", "session", u.ID, "Signed in", nil, "")
 	}
 	if err == nil {
 		err = tx.Commit()
@@ -156,57 +172,10 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(sessionCookie); err == nil {
 		if u := s.currentUser(r); u != nil {
-			_, _ = s.store.db.Exec("INSERT INTO audit_log(at,user_id,user_name,role,action,entity,entity_id,detail) VALUES(?,?,?,?,?,?,?,?)",
-				s.now().UTC().Format(time.RFC3339), u.ID, u.Name, u.Role, "signout", "session", u.ID, "")
+			_ = auditRow(s.store.db, s.now(), u.ID, u.Name, "auth.logout", "session", u.ID, "Signed out", nil, "")
 		}
 		_, _ = s.store.db.Exec("DELETE FROM sessions WHERE token=?", c.Value)
 	}
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, MaxAge: -1})
 	w.WriteHeader(http.StatusNoContent)
-}
-
-type auditEntry struct {
-	ID       int64  `json:"id"`
-	At       string `json:"at"`
-	UserName string `json:"userName"`
-	Role     string `json:"role"`
-	Action   string `json:"action"`
-	Entity   string `json:"entity"`
-	EntityID *int64 `json:"entityId"`
-	Detail   string `json:"detail"`
-}
-
-var auditSorts = map[string]string{"at": "a.at", "user": "a.user_name", "action": "a.action", "entity": "a.entity", "id": "a.id"}
-
-func (s *Server) auditList(q *request) (any, error) {
-	p, err := q.listParams(auditSorts, "at")
-	if err != nil {
-		return nil, err
-	}
-	if q.r.URL.Query().Get("dir") == "" {
-		p.Dir = "desc"
-	}
-	w := &where{}
-	if v := p.Query.Get("entity"); v != "" {
-		w.add("a.entity=?", v)
-	}
-	if v := p.Query.Get("action"); v != "" {
-		w.add("a.action=?", v)
-	}
-	if v := p.Query.Get("q"); v != "" {
-		w.add("(a.user_name LIKE ? ESCAPE '\\' OR a.detail LIKE ? ESCAPE '\\')", like(v), like(v))
-	}
-	return q.paged(p, auditSorts, w, "SELECT COUNT(*) FROM audit_log a",
-		"SELECT a.id,a.at,a.user_name,a.role,a.action,a.entity,a.entity_id,a.detail FROM audit_log a",
-		func(rows *sql.Rows) (any, error) {
-			var e auditEntry
-			var id sql.NullInt64
-			if err := rows.Scan(&e.ID, &e.At, &e.UserName, &e.Role, &e.Action, &e.Entity, &id, &e.Detail); err != nil {
-				return nil, err
-			}
-			if id.Valid {
-				e.EntityID = &id.Int64
-			}
-			return e, nil
-		})
 }
