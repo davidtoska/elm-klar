@@ -32,6 +32,9 @@ after(async () => {
 
 // ---- helpers ----
 
+// the app rewrites the query of /services, so wait for the path, not the exact href (brief, pitfall 3)
+const goToList = async (suffix = '') => { await page.send('Page.navigate', { url: app.url + '/services' + suffix }); await page.wait('location.pathname === "/services" && document.readyState === "complete"', 'the list'); };
+
 const text = () => page.evaluate('document.body.innerText');
 const see = (words) => page.wait(`document.body.innerText.includes(${JSON.stringify(words)})`, `text "${words}"`);
 const gone = (words) => page.wait(`!document.body.innerText.includes(${JSON.stringify(words)})`, `no text "${words}"`);
@@ -153,7 +156,7 @@ test('C3 route sweep: every route as the administrator shows its heading and its
 test('C4 list: search, sort and filter are in the address and the request, reload keeps them', { timeout: 60000 }, async () => {
   await signInAs('ingrid');
   const total = (await getJson('/api/services?pageSize=200')).body.total;
-  await page.navigate(app.url + '/services');
+  await goToList();
   await page.wait(`document.querySelectorAll("tbody tr").length === ${Math.min(total, 25)}`, 'the rows');
   // search
   await page.text('input[placeholder="Search name, key or description"]', 'pay');
@@ -164,11 +167,18 @@ test('C4 list: search, sort and filter are in the address and the request, reloa
   await clickRole('columnheader', 'Error rate');
   await page.wait('location.search.includes("errorRate")', 'the sort in the address');
   // the filter "Team is Payments" through the filter bar
-  await page.navigate(app.url + '/services');
+  await goToList();
   await clickRole('button', 'Add filter');
+  await mark('document.querySelector(\'button[id$="-draft-n1-field"]\')');
+  await page.click('[data-t="1"]');
   await clickRole('option', 'Team');
   await see('Team');
+  if (!(await page.evaluate('Array.from(document.querySelectorAll("[role=option]")).some(o => o.textContent.trim() === "Payments")'))) {
+    await mark('document.querySelector(\'button[id$="-draft-n1-value"], button[id$="-draft-n1-values"]\')');
+    await page.click('[data-t="1"]');
+  }
   await clickRole('option', 'Payments');
+  if (await page.evaluate('!!(' + byRole('button', 'Add') + ')')) { await mark(byRole('button', 'Add')); await page.click('[data-t="1"]'); }
   await page.wait('location.search.includes("rule=")', 'the rule in the address');
   const query = await page.evaluate('location.search');
   assert.ok(!/[?&](team|status|tier|kind)=/.test(query), 'no named filter parameter in the address');
@@ -180,7 +190,7 @@ test('C4 list: search, sort and filter are in the address and the request, reloa
   await page.wait(`document.querySelectorAll("tbody tr").length === ${payments}`, 'the filtered rows equal the API total');
   assert.ok(payments > 0 && payments < total);
   // reload keeps it
-  await page.navigate(app.url + '/services' + query);
+  await goToList(query);
   await page.wait(`document.querySelectorAll("tbody tr").length === ${payments}`, 'the filter after a reload');
   assert.deepEqual(problems(), []);
 });
@@ -226,7 +236,7 @@ test('Palette: Ctrl+K, a typed name and Enter open the service', { timeout: 6000
   await page.wait('!!document.querySelector("[role=dialog] input, [role=combobox]")', 'the palette');
   await page.send('Input.insertText', { text: 'payments' });
   await page.wait('document.querySelectorAll("[role=option]").length > 0 && Array.from(document.querySelectorAll("[role=option]")).some(o => o.textContent.includes("payments"))', 'the hit');
-  await mark('Array.from(document.querySelectorAll("[role=option]")).find(o => /(^|\\s)payments$/.test(o.textContent.trim()))');
+  await mark('Array.from(document.querySelectorAll("[role=option]")).find(o => /^Payments\\s*payments$/.test(o.textContent.trim()))');
   await page.click('[data-t="1"]');
   await waitHeading('Payments');
   assert.ok((await where()).startsWith('/services/payments'));
