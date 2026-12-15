@@ -117,3 +117,11 @@ open until S8 (metrics chart) and S10 (log explorer) meet them again. Entry 5 is
 4. C4 (list filter) asserted that the request carries `rule=` right after the address changed, before the request had finished; the case now waits for that request. It failed once in a whole-file run and never alone.
 5. S9: a rule on `host` has up to 140 choices; the filter bar sends the host name and the server maps it to an id per request (there is no host index; the capped scan keeps it cheap enough).
 6. S9: `rowInserter` (seed_telemetry.go) takes a `DB` now so the tick can write lines in a step transaction.
+
+## Slice S10 (run B17)
+
+1. The page keeps its own time window (`model.window`) and gives it to `Api.Logs.linesPath`, the histogram and the CSV link. `ServerList.Request.params` is not a safe source for it: after the typed search changed, the request had no `since`/`until` and the server answered 422 ("Rows 1-100 could not be loaded").
+2. A scrolling `ServerList` asks for blocks only after the scroll settles, and only for the blocks under the viewport. A programmatic jump to the bottom asks for the last block (offset 500 of 600) and never for blocks 2-5; a test that wants "the third block" sets `scrollTop` to about 42% of `scrollHeight` and waits for `offset=200`. Scrolling in small steps does not help either (the debounce restarts). Worth one sentence in the ServerList doc.
+3. The table's virtual list renders spacer rows in `tbody`, so "every row contains X" is false; test the match count and one visible row instead. The row opens on a real click in a cell (`onRowClick`), not on `tr.click()`.
+4. The capped answer ("Searched the newest 250 000 lines") cannot be reached with the small seed (600 lines). It is covered by elm-test (decoder, text) and the Go cap tests (`TestLogs...` over the cap in `logs_test.go`); a browser case needs a server with the full seed.
+5. No page-check helper exists in `scripts/lib/browser.mjs`; `browser-logs.test.mjs` has a local `checkPage` (one h1 and one main, named controls, no duplicate ids, no sideways scroll). It would be worth lifting into `apps/testkit` (the orchestrator's).

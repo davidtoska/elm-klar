@@ -13,6 +13,8 @@ S8 adds the Overview at `/` (tiles, health matrix, request and error lines, rece
 
 S9 (B16) adds logs on the server: migration `logs`, 600 lines in the small seed and 1 000 000 in the full one, `GET /api/logs` (offset/limit, `q`, `rule`, `since`/`until`), `/logs/histogram`, `/logs/{id}`, `/logs/{id}/context`, `/logs/tail`, `/traces/{id}` and `/logs/export.csv`. The explorer screen is S10.
 
+S10 (B16-B17) adds the log explorer at `/logs`: the scrolling list in blocks, the typed query and the filter-bar chips in the address, a histogram with click-to-narrow, the Event and Context tabs, row actions, the 422 text and the capped-answer alert, the CSV link and a stacked 390 px layout. Tests: elm-test 66, browser file `browser-logs.test.mjs` (J2: blocks, query, chip, JSON, Context 41, 422, page check; J2 narrow). The capped alert is covered by an elm-test case (decoder and text) and the Go cap tests; the small seed cannot reach the 250 000-line cap in a browser.
+
 ## Earlier status (slice S4, 14 Dec 2026)
 
 S4 built the client shell: `Browser.application` with path routes, a session model `Checking | SignedOut | SignedIn`, the server-offset clock (`Clock.elm`, the settings's now is the server's), preferences kept on the server and in `localStorage`, a command palette (Ctrl+K, finds services), the shortcut sheet (`?`), toasts, sign-in with the demo users, Services (list with `rule=` in the address and a CSV link), Service (facts, Dependencies, Deploys, History), Settings, Not found and No access. S5 (partial, run B12) adds the service form at `/services/new` and `/services/:key/edit`: one `Klar.Form` spec, the server's field problems on their fields, the version on save and a `ConflictResolver` on 409; Edit on a service is open to an administrator and the owning team, disabled with "Owned by team ..." for others. The depends-on field searches the server (`MultiSelect.serverSearch`, one request after the typing pause; chosen services keep their labels). Tests: `npm run test:elm` (34 cases) and `npm run test:browser` (16 cases: C1-C4, C5, C5b, C5c, C6, C7, C8, C8b, C9, C10, C14, C15, palette).
@@ -141,8 +143,8 @@ key or value is 422.
 | Demo users | 6+ | 6 |
 | Go test functions | 60+ | 75 after S9; every route of the table hit; coverage not measured by the lane |
 | `go test ./server -short` | 20 s | 14.9 s (test binary run, compile excluded) |
-| elm-test cases | 15+ | 60 |
-| Browser cases | 22+ | 16 (C1-C10 parts, C14, C15 CSV, palette, ownership, leave guard, depends-on search) |
+| elm-test cases | 15+ | 66 |
+| Browser cases | 22+ | 27 over four files (16 in `browser.test.mjs`, 2 telemetry, 7 observe, 2 logs) |
 | klar-lint | 0 and 0 | ok |
 | Largest Elm module / Go file | 800 / 600 | `Page/Service.elm` 620 / `auth.go` 459 |
 | `main.js` | 3.5 MB | 0.25 MB |
