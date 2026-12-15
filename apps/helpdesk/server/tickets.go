@@ -39,9 +39,12 @@ type Ticket struct {
 	Version            int      `json:"version"`
 	Csat               *int     `json:"csat"`
 	CsatComment        string   `json:"csatComment"`
-	// Sla is "ok", "atRisk", "breached" while the ticket is active and
-	// "met" or "missed" once it is solved.
-	Sla string `json:"sla"`
+	WaitingOn          string   `json:"waitingOn"`
+	Type               string   `json:"type"`
+	// Awaiting is whose turn it is: "agent" while the customer waits, else "customer".
+	Awaiting string  `json:"awaiting"`
+	Sla      SlaInfo `json:"sla"`
+	st       slaStored
 }
 
 type Message struct {
@@ -59,7 +62,9 @@ const ticketFrom = ` FROM tickets t JOIN customers cu ON cu.id=t.customer_id JOI
  JOIN queues qu ON qu.id=t.queue_id LEFT JOIN users u ON u.id=t.assignee_id `
 
 const ticketColumns = `SELECT t.id,t.subject,t.status,t.priority,t.queue_id,qu.name,t.assignee_id,u.name,t.customer_id,cu.name,cu.org_id,o.name,t.channel,
- t.created_at,t.updated_at,t.first_response_due,t.resolution_due,t.first_responded_at,t.resolved_at,t.version,t.csat,t.csat_comment`
+ t.created_at,t.updated_at,t.first_response_due,t.resolution_due,t.first_responded_at,t.resolved_at,t.version,t.csat,t.csat_comment,
+ t.waiting_on,t.type,t.sla_plan_id,t.next_due_at,t.at_risk_at,t.next_response_due,t.sla_paused_at,t.first_response_breached_at,t.resolution_breached_at,
+ t.last_customer_message_at,t.last_agent_message_at`
 
 var activeStatuses = map[string]bool{"new": true, "open": true, "pending": true}
 var allStatuses = []string{"new", "open", "pending", "solved", "closed"}
@@ -82,7 +87,8 @@ func scanTicket(row scanner) (Ticket, error) {
 	var assigneeID, csat sql.NullInt64
 	var assignee, first, resolved sql.NullString
 	err := row.Scan(&t.ID, &t.Subject, &t.Status, &t.Priority, &t.QueueID, &t.Queue, &assigneeID, &assignee, &t.CustomerID, &t.Customer, &t.OrgID, &t.Org,
-		&t.Channel, &t.CreatedAt, &t.UpdatedAt, &t.FirstResponseDueAt, &t.ResolutionDueAt, &first, &resolved, &t.Version, &csat, &t.CsatComment)
+		&t.Channel, &t.CreatedAt, &t.UpdatedAt, &t.FirstResponseDueAt, &t.ResolutionDueAt, &first, &resolved, &t.Version, &csat, &t.CsatComment,
+		&t.WaitingOn, &t.Type, &t.st.planID, &t.st.nextDueAt, &t.st.atRiskAt, &t.st.nextResponseDue, &t.st.pausedAt, &t.st.frBreached, &t.st.resBreached, &t.st.lastCust, &t.st.lastAgent)
 	if err != nil {
 		return t, err
 	}
@@ -143,7 +149,11 @@ func getTicket(db DB, id int64, now time.Time) (Ticket, error) {
 	if err = loadTags(db, list); err != nil {
 		return t, err
 	}
-	list[0].Sla = slaState(list[0], now)
+	env, err := loadSlaEnv(db)
+	if err != nil {
+		return t, err
+	}
+	env.fill(&list[0], now)
 	return list[0], nil
 }
 
@@ -171,8 +181,12 @@ func listTickets(c *Ctx) (any, error) {
 	if err = loadTags(c.db, items); err != nil {
 		return nil, err
 	}
+	env, err := loadSlaEnv(c.db)
+	if err != nil {
+		return nil, err
+	}
 	for i := range items {
-		items[i].Sla = slaState(items[i], c.now)
+		env.fill(&items[i], c.now)
 		page.Items[i] = items[i]
 	}
 	return page, nil
@@ -265,6 +279,7 @@ type ticketInput struct {
 	Subject    string  `json:"subject"`
 	Body       string  `json:"body"`
 	Status     string  `json:"status"`
+	WaitingOn  string  `json:"waitingOn"`
 	Priority   string  `json:"priority"`
 	Channel    string  `json:"channel"`
 	QueueID    int64   `json:"queueId"`
@@ -306,6 +321,9 @@ func (c *Ctx) validateTicket(in *ticketInput, creating bool) error {
 	} else if !contains(allStatuses, in.Status) {
 		f["status"] = c.say("Choose a status.", "Velg en status.")
 	}
+	if in.WaitingOn != "" && in.WaitingOn != "customer" && in.WaitingOn != "vendor" {
+		f["waitingOn"] = c.say("Choose customer or vendor.", "Velg customer eller vendor.")
+	}
 	if in.AssigneeID != nil && !exists(c.db, `SELECT COUNT(*) FROM users WHERE id=? AND active=1`, *in.AssigneeID) {
 		f["assigneeId"] = c.say("That agent does not exist or is inactive.", "Den agenten finnes ikke eller er deaktivert.")
 	}
@@ -345,20 +363,31 @@ func createTicket(c *Ctx) (any, error) {
 	if !c.canAssign(nil, in.AssigneeID) {
 		return nil, oneInvalid("assigneeId", c.say("Agents can only assign a new ticket to themselves.", "Agenter kan bare tildele en ny sak til seg selv."))
 	}
-	first, resolve, err := c.policy(in.Priority)
+	env, err := loadSlaEnv(c.db)
 	if err != nil {
 		return nil, err
 	}
 	now := c.now
-	res, err := c.db.Exec(`INSERT INTO tickets(subject,status,priority,queue_id,assignee_id,customer_id,channel,created_at,updated_at,first_response_due,resolution_due) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+	var cname string
+	var orgID int64
+	if err = c.db.QueryRow(`SELECT name,org_id FROM customers WHERE id=?`, in.CustomerID).Scan(&cname, &orgID); err != nil {
+		return nil, err
+	}
+	// A phone or chat ticket made by staff was answered live: its first response is met.
+	var answered any
+	if in.Channel == "phone" || in.Channel == "chat" {
+		answered = stamp(now)
+	}
+	day, hour, weekday := deriveDays(now)
+	res, err := c.db.Exec(`INSERT INTO tickets(subject,status,priority,queue_id,assignee_id,customer_id,channel,created_at,updated_at,first_response_due,resolution_due,first_responded_at,
+	  org_id,status_since,last_customer_message_at,created_day,created_hour,created_weekday) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		in.Subject, "new", in.Priority, in.QueueID, in.AssigneeID, in.CustomerID, in.Channel,
-		stamp(now), stamp(now), stamp(now.Add(first)), stamp(now.Add(resolve)))
+		stamp(now), stamp(now), stamp(now), stamp(now), answered, orgID, stamp(now), stamp(now), day, hour, weekday)
 	if err != nil {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
-	var cname string
-	if err = c.db.QueryRow(`SELECT name FROM customers WHERE id=?`, in.CustomerID).Scan(&cname); err != nil {
+	if err = applySLA(c.db, env, id, now, slaChange{replan: true}); err != nil {
 		return nil, err
 	}
 	if _, err = c.db.Exec(`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at) VALUES(?,?,?,?,?,?,?)`,
@@ -412,32 +441,22 @@ func updateTicket(c *Ctx) (any, error) {
 	if !c.canAssign(cur.AssigneeID, in.AssigneeID) {
 		return nil, &Problem{Status: 403, Code: "forbidden", Message: c.say("Only a team lead can reassign another agent's ticket.", "Bare en teamleder kan gi en annen agents sak til noen andre."), Fields: map[string]string{"assigneeId": c.say("Only a team lead can reassign another agent's ticket.", "Bare en teamleder kan gi en annen agents sak til noen andre.")}}
 	}
-	if in.Status == "new" && cur.FirstRespondedAt != nil {
-		return nil, oneInvalid("status", c.say("A ticket that has been answered cannot go back to new.", "En besvart sak kan ikke bli ny igjen."))
-	}
 	if cur.Status == "closed" && in.Status != "closed" && rank(c.user.Role) < rank("lead") {
 		return nil, oneInvalid("status", c.say("Only a team lead can reopen a closed ticket.", "Bare en teamleder kan gjenåpne en lukket sak."))
 	}
-	frd, rd := cur.FirstResponseDueAt, cur.ResolutionDueAt
-	if in.Priority != cur.Priority {
-		first, resolve, err := c.policy(in.Priority)
-		if err != nil {
-			return nil, err
-		}
-		created, _ := time.Parse(timeLayout, string(cur.CreatedAt))
-		frd, rd = moment(stamp(created.Add(first))), moment(stamp(created.Add(resolve)))
+	// The first change by an agent to a new ticket opens it, unless the request sets a status.
+	if cur.Status == "new" && in.Status == "new" && (idText(cur.AssigneeID) != idText(in.AssigneeID) || cur.Priority != in.Priority || cur.QueueID != in.QueueID || cur.Subject != in.Subject) {
+		in.Status = "open"
 	}
-	var resolved any
-	switch {
-	case activeStatuses[in.Status]:
-		resolved = nil
-	case cur.ResolvedAt != nil:
-		resolved = string(*cur.ResolvedAt)
-	default:
-		resolved = stamp(c.now)
+	if in.Status == cur.Status && in.WaitingOn == "" {
+		in.WaitingOn = cur.WaitingOn
 	}
-	res, err := c.db.Exec(`UPDATE tickets SET subject=?,status=?,priority=?,queue_id=?,assignee_id=?,first_response_due=?,resolution_due=?,resolved_at=?,updated_at=?,version=version+1 WHERE id=? AND version=?`,
-		in.Subject, in.Status, in.Priority, in.QueueID, in.AssigneeID, frd, rd, resolved, stamp(c.now), id, in.Version)
+	waiting, err := c.checkMove(cur, in.Status, in.WaitingOn, hasPublicAgentMessage(c.db, id), in.AssigneeID)
+	if err != nil {
+		return nil, err
+	}
+	res, err := c.db.Exec(`UPDATE tickets SET subject=?,priority=?,queue_id=?,assignee_id=?,updated_at=?,version=version+1 WHERE id=? AND version=?`,
+		in.Subject, in.Priority, in.QueueID, in.AssigneeID, stamp(c.now), id, in.Version)
 	if err != nil {
 		return nil, err
 	}
@@ -447,6 +466,13 @@ func updateTicket(c *Ctx) (any, error) {
 	if err = setTags(c.db, id, in.Tags); err != nil {
 		return nil, err
 	}
+	env, err := loadSlaEnv(c.db)
+	if err != nil {
+		return nil, err
+	}
+	if err = applySLA(c.db, env, id, c.now, slaChange{move: true, status: in.Status, waitingOn: waiting, replan: cur.QueueID != in.QueueID}); err != nil {
+		return nil, err
+	}
 	var changes []change
 	diff := func(name, a, b string) {
 		if a != b {
@@ -454,6 +480,7 @@ func updateTicket(c *Ctx) (any, error) {
 		}
 	}
 	diff("status", cur.Status, in.Status)
+	diff("waitingOn", cur.WaitingOn, waiting)
 	diff("priority", cur.Priority, in.Priority)
 	diff("queueId", strconv.FormatInt(cur.QueueID, 10), strconv.FormatInt(in.QueueID, 10))
 	diff("assigneeId", idText(cur.AssigneeID), idText(in.AssigneeID))

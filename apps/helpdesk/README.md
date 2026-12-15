@@ -73,6 +73,11 @@ per user; same key and request replays with `Idempotent-Replay: true`, another r
 milliseconds in fields ending `At`. Records that can be edited carry `version`; a stale save is 409
 `conflict` with `current`. Messages follow `Accept-Language` (`nb` or `en`).
 
+SLA (slice S8): every ticket answers `sla: {state, clock, dueAt, remainingMinutes, running, planName}` and
+`awaiting`; the list filters `sla=breached|atRisk|paused|ok|met|missed` and sorts by `due`;
+`GET /api/sla/preview` shows the plan and due times a new ticket would get; `GET /api/session` carries the
+Oslo `zone`. A scheduler goroutine sweeps the clocks every minute (also without `--simulate`).
+
 ## Test
 
     npm test          # go test ./server

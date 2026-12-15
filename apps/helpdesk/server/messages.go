@@ -11,52 +11,56 @@ type messageInput struct {
 	Body     string `json:"body"`
 	Internal bool   `json:"internal"`
 	Status   string `json:"status"`
-	Version  int    `json:"version"`
+	// WaitingOn says whom a "pending" status waits on: customer (the default) or vendor.
+	WaitingOn string `json:"waitingOn"`
+	Version   int    `json:"version"`
 }
 
 // addMessage appends an agent message and applies its effect on the ticket: the
 // first public reply stops the first-response clock, a new ticket becomes open,
 // an unassigned ticket goes to the author, and an optional status is applied.
-func (c *Ctx) addMessage(t Ticket, body string, internal bool, status string) error {
+func (c *Ctx) addMessage(t Ticket, body string, internal bool, status, waitingOn string) error {
 	if t.Status == "closed" {
 		return fail(409, "ticketClosed", "A closed ticket cannot take new messages. Reopen it first.", "En lukket sak kan ikke få nye meldinger. Gjenåpne den først.")
 	}
 	now := stamp(c.now)
-	if _, err := c.db.Exec(`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at) VALUES(?,?,?,?,?,?,?)`,
-		t.ID, "agent", c.user.ID, c.user.Name, boolInt(internal), body, now); err != nil {
-		return err
-	}
 	next := t.Status
 	if status != "" {
 		next = status
 	} else if t.Status == "new" {
 		next = "open"
 	}
-	if next == "new" && t.FirstRespondedAt != nil {
-		next = t.Status
-	}
-	var first any
-	if t.FirstRespondedAt != nil {
-		first = string(*t.FirstRespondedAt)
-	}
-	if t.FirstRespondedAt == nil && !internal {
-		first = now
-	}
-	var resolved any
-	if t.ResolvedAt != nil {
-		resolved = string(*t.ResolvedAt)
-	}
-	if activeStatuses[next] {
-		resolved = nil
-	} else if t.ResolvedAt == nil {
-		resolved = now
-	}
+	// Validate the move before anything is written: the message itself counts as the reply
+	// that a pending (customer) status needs, when it is public.
 	var assignee any = t.AssigneeID
-	if t.AssigneeID == nil && !internal {
-		assignee = c.user.ID
+	assignID := t.AssigneeID
+	if t.AssigneeID == nil && (!internal || next == "solved") {
+		assignee, assignID = c.user.ID, &c.user.ID
 	}
-	_, err := c.db.Exec(`UPDATE tickets SET status=?,first_responded_at=?,resolved_at=?,assignee_id=?,updated_at=?,version=version+1 WHERE id=?`, next, first, resolved, assignee, now, t.ID)
-	return err
+	if next == t.Status && waitingOn == "" {
+		waitingOn = t.WaitingOn
+	}
+	waiting, err := c.checkMove(t, next, waitingOn, !internal || hasPublicAgentMessage(c.db, t.ID), assignID)
+	if err != nil {
+		return err
+	}
+	if _, err = c.db.Exec(`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at) VALUES(?,?,?,?,?,?,?)`,
+		t.ID, "agent", c.user.ID, c.user.Name, boolInt(internal), body, now); err != nil {
+		return err
+	}
+	if !internal {
+		if _, err = c.db.Exec(`UPDATE tickets SET last_agent_message_at=?,first_responded_at=COALESCE(first_responded_at,?) WHERE id=?`, now, now, t.ID); err != nil {
+			return err
+		}
+	}
+	if _, err = c.db.Exec(`UPDATE tickets SET assignee_id=?,updated_at=?,version=version+1 WHERE id=?`, assignee, now, t.ID); err != nil {
+		return err
+	}
+	env, err := loadSlaEnv(c.db)
+	if err != nil {
+		return err
+	}
+	return applySLA(c.db, env, t.ID, c.now, slaChange{move: true, status: next, waitingOn: waiting})
 }
 
 func boolInt(b bool) int {
@@ -93,7 +97,10 @@ func postMessage(c *Ctx) (any, error) {
 	if in.Version != 0 && in.Version != t.Version {
 		return nil, &Problem{Status: 409, Code: "conflict", Message: c.say("Someone else changed this ticket. Review the current version.", "Noen andre har endret saken. Se gjennom den nåværende versjonen."), Fields: map[string]string{}, Current: t}
 	}
-	if err = c.addMessage(t, in.Body, in.Internal, in.Status); err != nil {
+	if in.WaitingOn != "" && in.WaitingOn != "customer" && in.WaitingOn != "vendor" {
+		return nil, oneInvalid("waitingOn", c.say("Choose customer or vendor.", "Velg customer eller vendor."))
+	}
+	if err = c.addMessage(t, in.Body, in.Internal, in.Status, in.WaitingOn); err != nil {
 		return nil, err
 	}
 	action := "ticket.reply"

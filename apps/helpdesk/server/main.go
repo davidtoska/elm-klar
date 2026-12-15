@@ -115,10 +115,15 @@ func main() {
 	if err = srv.pruneIdempotency(); err != nil {
 		log.Fatal(err)
 	}
+	// Rows made before the state columns existed get their derived values once.
+	if err = backfillOnce(store, now()); err != nil {
+		log.Fatal(err)
+	}
 	server := &http.Server{Handler: srv, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	fmt.Printf("Helpdesk ready at http://%s\n", listener.Addr())
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go srv.runScheduler(ctx)
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)
@@ -131,6 +136,19 @@ func main() {
 		log.Fatal(err)
 	}
 	<-drained
+}
+
+// backfillOnce runs backfillDerived in its own transaction.
+func backfillOnce(store *Store, now time.Time) error {
+	tx, err := store.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = backfillDerived(tx, now); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // localDay is the start of the local (Europe/Oslo) calendar day of an instant: the "today"

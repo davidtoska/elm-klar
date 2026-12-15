@@ -1,9 +1,5 @@
 package main
 
-import (
-	"time"
-)
-
 type DayCount struct {
 	Day     string `json:"day"`
 	Created int    `json:"created"`
@@ -62,10 +58,9 @@ func dashboard(c *Ctx) (any, error) {
 		days = n
 	}
 	d := Dashboard{Days: days, ByStatus: map[string]int{}, ByPriority: map[string]int{}, Queues: []QueueLoad{}, Agents: []AgentLoad{}, CsatDistribution: make([]int, 5)}
-	now := stamp(c.now)
-	soon := stamp(c.now.Add(time.Hour))
-	late := stamp(c.now.Add(2 * time.Hour))
-	breached := `(t.status IN ('new','open','pending') AND ((t.first_responded_at IS NULL AND t.first_response_due<?) OR t.resolution_due<?))`
+	// The same conditions as the ticket list's sla filter, so a tile and its list agree.
+	breached, bargs, _ := slaWhere("breached", c.now)
+	atRisk, rargs, _ := slaWhere("atRisk", c.now)
 
 	rows, err := c.db.Query(`SELECT status,COUNT(*) FROM tickets GROUP BY status`)
 	if err != nil {
@@ -101,17 +96,17 @@ func dashboard(c *Ctx) (any, error) {
 	if err = c.db.QueryRow(`SELECT COUNT(*) FROM tickets WHERE assignee_id IS NULL AND status IN ('new','open','pending')`).Scan(&d.Unassigned); err != nil {
 		return nil, err
 	}
-	if err = c.db.QueryRow(`SELECT COUNT(*) FROM tickets t WHERE `+breached, now, now).Scan(&d.Breached); err != nil {
+	if err = c.db.QueryRow(`SELECT COUNT(*) FROM tickets t WHERE `+breached, bargs...).Scan(&d.Breached); err != nil {
 		return nil, err
 	}
-	if err = c.db.QueryRow(`SELECT COUNT(*) FROM tickets t WHERE t.status IN ('new','open','pending') AND NOT `+breached+` AND ((t.first_responded_at IS NULL AND t.first_response_due<?) OR t.resolution_due<?)`, now, now, soon, late).Scan(&d.AtRisk); err != nil {
+	if err = c.db.QueryRow(`SELECT COUNT(*) FROM tickets t WHERE `+atRisk, rargs...).Scan(&d.AtRisk); err != nil {
 		return nil, err
 	}
 
 	rows, err = c.db.Query(`SELECT q.id,q.name,
 	  COUNT(CASE WHEN t.status IN ('new','open','pending') THEN 1 END),
 	  COUNT(CASE WHEN `+breached+` THEN 1 END)
-	  FROM queues q LEFT JOIN tickets t ON t.queue_id=q.id GROUP BY q.id ORDER BY q.id`, now, now)
+	  FROM queues q LEFT JOIN tickets t ON t.queue_id=q.id GROUP BY q.id ORDER BY q.id`, bargs...)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +124,7 @@ func dashboard(c *Ctx) (any, error) {
 	  COUNT(CASE WHEN t.status IN ('new','open','pending') THEN 1 END),
 	  COUNT(CASE WHEN `+breached+` THEN 1 END)
 	  FROM users u JOIN tickets t ON t.assignee_id=u.id WHERE u.active=1 GROUP BY u.id
-	  HAVING COUNT(CASE WHEN t.status IN ('new','open','pending') THEN 1 END)>0 ORDER BY 3 DESC, u.name LIMIT 30`, now, now)
+	  HAVING COUNT(CASE WHEN t.status IN ('new','open','pending') THEN 1 END)>0 ORDER BY 3 DESC, u.name LIMIT 30`, bargs...)
 	if err != nil {
 		return nil, err
 	}

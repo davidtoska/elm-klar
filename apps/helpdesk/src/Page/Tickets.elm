@@ -202,7 +202,7 @@ fields l queues =
     in
     [ pick (Copy.filterStatus l) (List.map (\s -> ( s, Copy.statusName l s )) [ "new", "open", "pending", "solved", "closed" ]) .status "status"
     , pick (Copy.filterPriority l) (List.map (\s -> ( s, Copy.priorityName l s )) [ "urgent", "high", "normal", "low" ]) .priority "priority"
-    , pick (Copy.filterSla l) (List.map (\s -> ( s, Copy.slaName l s )) [ "breached", "atRisk", "ok" ]) .sla "sla"
+    , pick (Copy.filterSla l) (List.map (\s -> ( s, Copy.slaName l s )) [ "breached", "atRisk", "paused", "ok" ]) .sla "sla"
     , pick (Copy.filterQueue l) (List.map (\q -> ( String.fromInt q.id, q.name )) queues) (.queueId >> String.fromInt) "queue"
     , pick (Copy.filterAssignee l) [ ( "me", Copy.mine l ), ( "none", Copy.unassigned l ) ] (\_ -> "") "assignee"
     ]

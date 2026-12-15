@@ -1,0 +1,179 @@
+package main
+
+import (
+	"time"
+)
+
+// The ticket state machine (plan section 3). new -> open | pending | solved; open <->
+// pending; open | pending -> solved; solved -> open (a reopen) or closed. Nothing moves back
+// to new. Deviation, stated in SPEC.md: a lead may still reopen a closed ticket and an agent
+// may close a solved one until the automation "Solved 4 days: close" exists (slice S22).
+
+// hasPublicAgentMessage says whether the desk has already written to the customer.
+func hasPublicAgentMessage(db DB, id int64) bool {
+	return exists(db, `SELECT COUNT(*) FROM messages WHERE ticket_id=? AND author_kind='agent' AND internal=0`, id)
+}
+
+// checkMove validates a status move against the machine and returns the waiting_on that
+// goes with the new status. pendingReply says a public agent message exists or comes in
+// the same request; assignee is the assignee the ticket will have.
+func (c *Ctx) checkMove(cur Ticket, to, waitingOn string, pendingReply bool, assignee *int64) (string, error) {
+	status := func(en, nb string) error { return oneInvalid("status", c.say(en, nb)) }
+	if to != cur.Status {
+		switch {
+		case to == "new":
+			return "", status("A ticket cannot go back to new.", "En sak kan ikke bli ny igjen.")
+		case cur.Status == "solved" && to == "pending":
+			return "", status("A solved ticket can only be reopened or closed.", "En løst sak kan bare gjenåpnes eller lukkes.")
+		case cur.Status == "closed" && to != "open":
+			return "", status("A closed ticket can only be reopened by a team lead.", "En lukket sak kan bare gjenåpnes av en teamleder.")
+		}
+	}
+	if to == "solved" && assignee == nil {
+		return "", oneInvalid("assigneeId", c.say("A solved ticket needs an assignee.", "En løst sak trenger en ansvarlig."))
+	}
+	if to != "pending" {
+		if waitingOn != "" {
+			return "", oneInvalid("waitingOn", c.say("Only a pending ticket waits on someone.", "Bare en ventende sak venter på noen."))
+		}
+		return "", nil
+	}
+	if waitingOn == "" {
+		waitingOn = "customer" // until the client asks whom the desk waits on (slice S9)
+	}
+	if waitingOn == "customer" && !pendingReply {
+		msg := c.say("Reply to the customer before waiting on them.", "Svar kunden før du venter på dem.")
+		return "", &Problem{Status: 422, Code: "replyFirst", Message: "Some fields need attention.", Fields: map[string]string{"status": msg}, nb: "Noen felt må rettes."}
+	}
+	return waitingOn, nil
+}
+
+// customerMessage records a message from the customer: it restarts the next-response
+// clock, and a pending or solved ticket is open again (a solved one counts a reopen). A
+// closed ticket refuses it until follow-up tickets exist (slice S32).
+func customerMessage(db DB, now time.Time, id int64, body string) error {
+	t, err := getTicket(db, id, now)
+	if err != nil {
+		return err
+	}
+	if t.Status == "closed" {
+		return fail(409, "closed", "A closed ticket cannot take new messages.", "En lukket sak kan ikke få nye meldinger.")
+	}
+	n := stamp(now)
+	var author, name any
+	if err = db.QueryRow(`SELECT id,name FROM customers WHERE id=?`, t.CustomerID).Scan(&author, &name); err != nil {
+		return err
+	}
+	if _, err = db.Exec(`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at) VALUES(?,?,?,?,?,?,?)`, id, "customer", author, name, 0, body, n); err != nil {
+		return err
+	}
+	if _, err = db.Exec(`UPDATE tickets SET last_customer_message_at=?,updated_at=?,version=version+1 WHERE id=?`, n, n, id); err != nil {
+		return err
+	}
+	env, err := loadSlaEnv(db)
+	if err != nil {
+		return err
+	}
+	ch := slaChange{}
+	if t.Status == "pending" || t.Status == "solved" {
+		ch = slaChange{move: true, status: "open"}
+	}
+	return applySLA(db, env, id, now, ch)
+}
+
+// backfillDerived fills what SQL cannot compute for rows made before the state columns
+// existed (and for the seed): Oslo day buckets, message times, the pause of a pending
+// ticket and the clocks. It touches only rows whose created_day is empty, so a second run
+// changes nothing.
+func backfillDerived(db DB, now time.Time) error {
+	type row struct {
+		id                                 int64
+		created, updated, status, resolved string
+	}
+	var todo []row
+	rows, err := db.Query(`SELECT id,created_at,updated_at,status,COALESCE(resolved_at,'') FROM tickets WHERE created_day=''`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var r row
+		if err = rows.Scan(&r.id, &r.created, &r.updated, &r.status, &r.resolved); err != nil {
+			rows.Close()
+			return err
+		}
+		todo = append(todo, r)
+	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	if len(todo) == 0 {
+		return nil
+	}
+	type last struct{ cust, agent string }
+	times := map[int64]last{}
+	mrows, err := db.Query(`SELECT ticket_id,COALESCE(MAX(CASE WHEN author_kind='customer' THEN created_at END),''),
+	  COALESCE(MAX(CASE WHEN author_kind='agent' AND internal=0 THEN created_at END),'') FROM messages GROUP BY ticket_id`)
+	if err != nil {
+		return err
+	}
+	for mrows.Next() {
+		var id int64
+		var l last
+		if err = mrows.Scan(&id, &l.cust, &l.agent); err != nil {
+			mrows.Close()
+			return err
+		}
+		times[id] = l
+	}
+	if err = mrows.Err(); err != nil {
+		mrows.Close()
+		return err
+	}
+	mrows.Close()
+	env, err := loadSlaEnv(db)
+	if err != nil {
+		return err
+	}
+	upd, err := db.Prepare(`UPDATE tickets SET created_day=?,created_hour=?,created_weekday=?,resolved_day=?,status_since=?,waiting_on=?,sla_paused_at=?,
+	  last_customer_message_at=?,last_agent_message_at=?,closed_at=? WHERE id=?`)
+	if err != nil {
+		return err
+	}
+	defer upd.Close()
+	for _, r := range todo {
+		day, hour, wd := deriveDays(parseStamp(r.created))
+		resolvedDay := ""
+		if r.resolved != "" {
+			resolvedDay, _, _ = deriveDays(parseStamp(r.resolved))
+		}
+		waiting, pausedAt, closedAt := "", "", ""
+		if r.status == "pending" {
+			waiting, pausedAt = "customer", r.updated
+		}
+		if r.status == "closed" {
+			closedAt = r.resolved
+		}
+		l := times[r.id]
+		if _, err = upd.Exec(day, hour, wd, resolvedDay, r.updated, waiting, pausedAt, l.cust, l.agent, closedAt, r.id); err != nil {
+			return err
+		}
+		if err = applySLA(db, env, r.id, now, slaChange{replan: true}); err != nil {
+			return err
+		}
+	}
+	// Clocks already past due in old data are stamped silently: the scheduler writes its
+	// audit rows only for what passes its due time while the desk runs.
+	n := stamp(now)
+	for _, q := range []string{
+		`UPDATE tickets SET first_response_breached_at=first_response_due WHERE status IN ('new','open','pending') AND first_responded_at IS NULL AND first_response_due<=? AND first_response_breached_at=''`,
+		`UPDATE tickets SET resolution_breached_at=resolution_due WHERE status IN ('new','open','pending') AND NOT (status='pending' AND waiting_on='customer') AND resolution_due<=? AND resolution_breached_at=''`,
+		`UPDATE tickets SET at_risk_seen_due=next_due_at WHERE status IN ('new','open','pending') AND at_risk_at<=? AND at_risk_seen_due=''`,
+	} {
+		if _, err = db.Exec(q, n); err != nil {
+			return err
+		}
+	}
+	return nil
+}

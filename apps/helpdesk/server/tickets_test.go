@@ -50,20 +50,22 @@ func TestTicketListPagingSortingFiltering(t *testing.T) {
 	var breached Page[Ticket]
 	c.get("/api/tickets?sla=breached&pageSize=200", &breached)
 	now := testNow.Format(timeLayout)
-	want := count(t, e, `SELECT COUNT(*) FROM tickets WHERE status IN ('new','open','pending') AND ((first_responded_at IS NULL AND first_response_due<?) OR resolution_due<?)`, now, now)
+	want := count(t, e, `SELECT COUNT(*) FROM tickets WHERE status IN ('new','open','pending') AND (next_due_at<=? OR resolution_breached_at<>'')`, now)
 	if breached.Total != want || want == 0 {
 		t.Fatalf("breached: %d, want %d", breached.Total, want)
 	}
 	for _, tk := range breached.Items {
-		if tk.Sla != "breached" {
-			t.Fatalf("ticket %d is %s", tk.ID, tk.Sla)
+		if tk.Sla.State != "breached" {
+			t.Fatalf("ticket %d is %s", tk.ID, tk.Sla.State)
 		}
 	}
 	var risk, ok Page[Ticket]
 	c.get("/api/tickets?sla=atRisk&pageSize=200", &risk)
 	c.get("/api/tickets?sla=ok&pageSize=200", &ok)
-	if breached.Total+risk.Total+ok.Total != count(t, e, `SELECT COUNT(*) FROM tickets WHERE status IN ('new','open','pending')`) {
-		t.Fatalf("sla buckets %d+%d+%d do not add up to the active tickets", breached.Total, risk.Total, ok.Total)
+	var paused Page[Ticket]
+	c.get("/api/tickets?sla=paused&pageSize=200", &paused)
+	if breached.Total+risk.Total+ok.Total+paused.Total != count(t, e, `SELECT COUNT(*) FROM tickets WHERE status IN ('new','open','pending')`) {
+		t.Fatalf("sla buckets %d+%d+%d+%d do not add up to the active tickets", breached.Total, risk.Total, ok.Total, paused.Total)
 	}
 	var mine Page[Ticket]
 	c.get("/api/tickets?assignee=me&pageSize=200", &mine)
@@ -114,17 +116,20 @@ func TestCreateTicketValidation(t *testing.T) {
 		t.Fatalf("validation: %d %s", status, body)
 	}
 	before := count(t, e, `SELECT COUNT(*) FROM tickets`)
-	status, body = c.write("POST", "/api/tickets", map[string]any{"subject": "Printer on fire", "body": "It is **smoking**.", "priority": "urgent", "channel": "phone", "customerId": 1, "queueId": 2, "tags": []int{1, 5}})
+	status, body = c.write("POST", "/api/tickets", map[string]any{"subject": "Printer on fire", "body": "It is **smoking**.", "priority": "urgent", "channel": "web", "customerId": 1, "queueId": 2, "tags": []int{1, 5}})
 	if status != 201 {
 		t.Fatalf("create: %d %s", status, body)
 	}
 	var d Detail
 	decodeInto(t, body, &d)
-	if d.Ticket.Status != "new" || len(d.Messages) != 1 || len(d.Ticket.Tags) != 2 || d.Ticket.Sla != "ok" && d.Ticket.Sla != "atRisk" {
+	if d.Ticket.Status != "new" || len(d.Messages) != 1 || len(d.Ticket.Tags) != 2 || d.Ticket.Sla.State != "ok" && d.Ticket.Sla.State != "atRisk" {
 		t.Fatalf("created ticket: %+v", d.Ticket)
 	}
-	if want := testNow.Add(30 * time.Minute).Format(timeLayout); string(d.Ticket.FirstResponseDueAt) != want {
-		t.Fatalf("urgent first-response due %s, want %s", d.Ticket.FirstResponseDueAt, want)
+	// The urgent first-response target is 15, 30 or 60 business minutes, by the plan of the
+	// customer's organisation; Tuesday 13:00 Oslo is inside every calendar's hours.
+	due := parseStamp(string(d.Ticket.FirstResponseDueAt)).Sub(testNow)
+	if due != 15*time.Minute && due != 30*time.Minute && due != 60*time.Minute {
+		t.Fatalf("urgent first-response due in %v", due)
 	}
 	if count(t, e, `SELECT COUNT(*) FROM tickets`) != before+1 {
 		t.Fatal("one ticket added")
@@ -215,7 +220,8 @@ func TestTicketEditFormAndCsat(t *testing.T) {
 	if status, _ = c.write("POST", path+"/csat", map[string]any{"score": 4}); status != 409 {
 		t.Fatalf("rating an open ticket: %d", status)
 	}
-	solve := map[string]any{"subject": "Edited", "status": "solved", "priority": "high", "queueId": 2, "tags": []int{1, 2}, "version": saved.Ticket.Version}
+	// A solved ticket needs an assignee (slice S8), so the solving save names one.
+	solve := map[string]any{"subject": "Edited", "status": "solved", "priority": "high", "queueId": 2, "assigneeId": 2, "tags": []int{1, 2}, "version": saved.Ticket.Version}
 	if status, out = c.write("PUT", path, solve); status != 200 {
 		t.Fatalf("solve: %d %s", status, out)
 	}
